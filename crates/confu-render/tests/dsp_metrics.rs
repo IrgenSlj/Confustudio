@@ -230,3 +230,82 @@ fn ladder_matches_the_linear_analog_response() {
         }
     }
 }
+
+// ------------------------------------------------- oversampling, saturation
+
+use confu_dsp::oversample::Oversampler2x;
+use confu_dsp::saturate::{Saturator, tanh_curve};
+
+/// Gain of the 2× decimation path for a high-rate (96 kHz) tone at
+/// `base_bin * 48000 / N` Hz, measured at the bin it lands on after
+/// decimation (folded for tones above 24 kHz), in dB.
+fn decimation_gain_db(base_bin: usize) -> f64 {
+    let mut os = Oversampler2x::new();
+    let w = std::f64::consts::TAU * base_bin as f64 / (2 * N) as f64;
+    let mut n = 0_u64;
+    let mut high_rate_tone = || {
+        let s = (0.5 * (w * n as f64).sin()) as f32;
+        n += 1;
+        s
+    };
+    // The closure ignores the upsampled input and injects the high-rate tone,
+    // so only the decimation filter is measured.
+    let out: Vec<f32> = (0..24_000 + N)
+        .map(|_| os.process(0.0, |_| high_rate_tone()))
+        .skip(24_000)
+        .collect();
+    let landed = if base_bin < N / 2 {
+        base_bin
+    } else {
+        N - base_bin
+    };
+    20.0 * (confu_render::spectrum::bin_amplitude(&out, landed) / 0.5).log10()
+}
+
+#[test]
+fn half_band_is_flat_in_the_passband_and_rejects_the_stopband() {
+    let bin = |hz: f64| (hz * N as f64 / f64::from(SR)).round() as usize;
+    for hz in [1_000.0, 5_000.0, 10_000.0, 15_000.0, 19_200.0] {
+        let g = decimation_gain_db(bin(hz));
+        println!("half-band passband {hz} Hz: {g:+.4} dB");
+        assert!(g.abs() < 0.01, "{hz} Hz: {g} dB");
+    }
+    for hz in [28_800.0, 32_000.0, 40_000.0, 47_000.0] {
+        let g = decimation_gain_db(bin(hz));
+        println!("half-band stopband {hz} Hz: {g:.1} dB");
+        assert!(g < -70.0, "{hz} Hz rejected only {g} dB");
+    }
+}
+
+#[test]
+fn oversampled_saturation_aliases_far_less_than_naive() {
+    // ~5 kHz, odd bin so harmonics and aliases never share a bin.
+    let bin = 6_827;
+    let tone: Vec<f32> = (0..24_000 + N)
+        .map(|i| (0.8 * (std::f64::consts::TAU * bin as f64 * i as f64 / N as f64).sin()) as f32)
+        .collect();
+
+    let drive = 10.0;
+    let naive: Vec<f32> = tone[24_000..]
+        .iter()
+        .map(|&x| tanh_curve(drive * x))
+        .collect();
+    let mut sat = Saturator::default();
+    sat.set(drive, 0.0, SR);
+    let oversampled: Vec<f32> = tone.iter().map(|&x| sat.tick(x)).skip(24_000).collect();
+
+    let naive_db = aliasing_below_db(&naive, bin, AUDIBLE_BIN);
+    let os_db = aliasing_below_db(&oversampled, bin, AUDIBLE_BIN);
+    println!(
+        "tanh x{drive} at 5 kHz, aliasing below 16 kHz: naive {naive_db:.1} dB, 4x {os_db:.1} dB"
+    );
+    assert!(
+        os_db < naive_db - 20.0,
+        "4x {os_db:.1} vs naive {naive_db:.1}"
+    );
+    assert!(os_db < SATURATION_ALIASING_LIMIT_DB, "{os_db:.1} dB");
+}
+
+/// Baseline for hard (x10) tanh saturation of a 5 kHz tone through the 4×
+/// saturator, audible band. Measured in M1; tighten when improved.
+const SATURATION_ALIASING_LIMIT_DB: f64 = -66.0; // measured -69.1
