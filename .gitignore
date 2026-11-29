@@ -1,16 +1,15 @@
-node_modules
-.DS_Store
-.DS_Store?
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-.env
-.env.local
-.env.*
-.claude/worktrees/
-.idea/
-*.log
-.vscode/
+# Rust
+/target
+
+# Web app (M3+)
+node_modules/
 dist/
-build/
+
+# Local environment and editors
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/
+.claude/worktrees/
+*.log
