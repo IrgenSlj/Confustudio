@@ -1,4 +1,0 @@
-{
-  "project": {
-    "name": "Truncated fixture",
-    "banks": [

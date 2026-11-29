@@ -1,43 +1,21 @@
 ## Summary
 
-<!-- What changes, why now, and which plan item/issue owns it? -->
+<!-- What changes and why. -->
 
-## Boundary and rollback
+## Plan
 
-- Plan phase / PR sequence item:
-- Contracts changed:
-- Migration or compatibility impact:
-- Rollback path:
+- Milestone:
+- Acceptance criteria moved forward (from `docs/PLAN.md`):
+- Status table updated: yes / not needed
 
-## Test plan
+## Checks
 
-- [ ] `npm run lint`
-- [ ] `npm run format`
-- [ ] `npm test`
-- [ ] Added the regression, fixture, or baseline before the fix
-- [ ] Manual browser/audio check described below
+- [ ] `cargo fmt --all --check`
+- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+- [ ] `cargo test --workspace`
+- [ ] WASM build + `scripts/check-wasm.mjs` (if the engine changed)
 
-<!-- Add relevant migration, security, audio, browser, accessibility, PWA,
-performance, or AI eval evidence. Do not mark irrelevant boxes. -->
+## Audio evidence
 
-## Measurements
-
-<!-- Before/after size, latency, CPU, jitter, render count, accessibility, etc. -->
-
-## Security and data
-
-<!-- Trust boundaries, hostile cases, secrets/logging, persistence, recovery. -->
-
-## Documentation
-
-- [ ] Roadmap status updated
-- [ ] Architecture/manual/migration/security/deploy docs updated where applicable
-- [ ] No target behavior is described as shipped before its acceptance gate
-
-## Notes for reviewers
-
-<!-- Risks, deliberate deferrals, screenshots/listening notes, and follow-ups. -->
-
-## Linked issues
-
-<!-- Fixes #123 / Refs #123 -->
+<!-- For DSP or engine changes: measurements before/after, renders, CPU
+numbers, listening notes. Delete if not relevant. -->
