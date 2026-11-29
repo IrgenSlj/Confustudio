@@ -106,7 +106,8 @@ pub trait Module: Send {
     fn descriptor(&self) -> &'static ModuleDescriptor;
     /// Called off the hot path. Allocate everything here.
     fn prepare(&mut self, ctx: &PrepareContext);   // sample rate, max block
-    fn reset(&mut self);                           // clear state, keep allocation
+    /// Clear state, keep allocation, jump (unsmoothed) to these param values.
+    fn reset(&mut self, params: &[f32]);
     /// Realtime. Must not allocate, lock, or block.
     fn process(&mut self, ctx: &mut ProcessContext);
 }
@@ -401,7 +402,7 @@ Read with `git show prototype-final:<path>`.
 
 | Milestone | State       | Notes |
 | --------- | ----------- | ----- |
-| M0 Workspace and toolchain | in progress | branch `reset/rust-platform` |
+| M0 Workspace and toolchain | done (pending CI on the PR) | native == WASM bit-identical, zero imports, 54 KB WASM; branch `reset/rust-platform` |
 | M1 DSP foundations         | not started | |
 | M2 Engine core             | not started | |
 | M3 Web host                | not started | |

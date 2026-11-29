@@ -1,0 +1,14 @@
+[package]
+name = "confu-dsp"
+description = "Realtime DSP building blocks for CONFUstudio. no_std: cannot allocate or do I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+libm.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+//! Realtime DSP building blocks.
+//!
+//! This crate is `no_std` on purpose: nothing in it can allocate, lock, or do
+//! I/O, so everything here is safe to call from the audio thread.
+
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+pub mod math;
+pub mod osc;
+pub mod smooth;

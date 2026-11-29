@@ -1,0 +1,67 @@
+//! First-party modules and the registry that names them.
+//!
+//! Adding a module: write `src/<name>.rs` with a `DESCRIPTOR` and a type that
+//! implements [`Module`], then add it to [`REGISTRY`] and [`create`]. The
+//! generic tests in `confu-render` pick it up automatically.
+
+use confu_sdk::{Module, ModuleDescriptor};
+
+pub mod osc;
+
+/// Every module type this build knows, by descriptor.
+pub static REGISTRY: &[&ModuleDescriptor] = &[&osc::DESCRIPTOR];
+
+/// Instantiates a module by descriptor id. Allocates; never call this on the
+/// audio thread's hot path.
+pub fn create(id: &str) -> Option<Box<dyn Module>> {
+    match id {
+        "confu.osc" => Some(Box::new(osc::Osc::new())),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_registered_module_can_be_created() {
+        for descriptor in REGISTRY {
+            let module = create(descriptor.id)
+                .unwrap_or_else(|| panic!("{} is registered but not creatable", descriptor.id));
+            assert_eq!(module.descriptor().id, descriptor.id);
+        }
+    }
+
+    #[test]
+    fn ids_are_unique_and_namespaced() {
+        for (i, a) in REGISTRY.iter().enumerate() {
+            assert!(a.id.starts_with("confu."), "{} is not namespaced", a.id);
+            for b in &REGISTRY[i + 1..] {
+                assert_ne!(a.id, b.id);
+            }
+        }
+    }
+
+    #[test]
+    fn param_descriptors_are_well_formed() {
+        for descriptor in REGISTRY {
+            for (i, p) in descriptor.params.iter().enumerate() {
+                let at = format!("{}.{}", descriptor.id, p.id);
+                assert!(p.min < p.max, "{at}: min must be below max");
+                assert!(
+                    (p.min..=p.max).contains(&p.default),
+                    "{at}: default out of range"
+                );
+                assert!(p.smoothing_ms >= 0.0, "{at}: negative smoothing");
+                if p.curve == confu_sdk::Curve::Exponential {
+                    assert!(p.min > 0.0, "{at}: exponential curve needs min > 0");
+                }
+                assert!(
+                    descriptor.params[i + 1..].iter().all(|q| q.id != p.id),
+                    "{at}: duplicate param id"
+                );
+            }
+        }
+    }
+}

@@ -1,0 +1,101 @@
+//! Minimal JSON output for descriptors. Hand-written to keep the dependency
+//! count at zero; the shape is the contract the web app generates code from.
+
+use std::fmt::Write;
+
+use confu_sdk::{Curve, ModuleDescriptor, ParamDescriptor, PortDescriptor};
+
+/// Serializes the registry as `{"modules":[...]}`.
+pub fn descriptors(registry: &[&ModuleDescriptor]) -> String {
+    let modules: Vec<String> = registry.iter().map(|m| module(m)).collect();
+    format!("{{\"modules\":[{}]}}", modules.join(","))
+}
+
+fn module(m: &ModuleDescriptor) -> String {
+    let params: Vec<String> = m.params.iter().map(param).collect();
+    let inputs: Vec<String> = m.inputs.iter().map(port).collect();
+    let outputs: Vec<String> = m.outputs.iter().map(port).collect();
+    format!(
+        "{{\"id\":{},\"name\":{},\"version\":{},\"kind\":{},\"params\":[{}],\"inputs\":[{}],\"outputs\":[{}]}}",
+        string(m.id),
+        string(m.name),
+        m.version,
+        string(m.kind.as_str()),
+        params.join(","),
+        inputs.join(","),
+        outputs.join(","),
+    )
+}
+
+fn param(p: &ParamDescriptor) -> String {
+    let curve = match p.curve {
+        Curve::Linear => "{\"type\":\"linear\"}".to_owned(),
+        Curve::Exponential => "{\"type\":\"exponential\"}".to_owned(),
+        Curve::Stepped(n) => format!("{{\"type\":\"stepped\",\"steps\":{n}}}"),
+    };
+    format!(
+        "{{\"id\":{},\"name\":{},\"unit\":{},\"min\":{},\"max\":{},\"default\":{},\"curve\":{},\"smoothingMs\":{}}}",
+        string(p.id),
+        string(p.name),
+        string(p.unit.as_str()),
+        number(p.min),
+        number(p.max),
+        number(p.default),
+        curve,
+        number(p.smoothing_ms),
+    )
+}
+
+fn port(p: &PortDescriptor) -> String {
+    format!(
+        "{{\"id\":{},\"name\":{},\"kind\":{},\"channels\":{}}}",
+        string(p.id),
+        string(p.name),
+        string(p.kind.as_str()),
+        p.channels
+    )
+}
+
+fn number(x: f32) -> String {
+    // Descriptors are validated finite by the registry tests; guard anyway so
+    // the output is always valid JSON.
+    if x.is_finite() {
+        format!("{x}")
+    } else {
+        "null".to_owned()
+    }
+}
+
+fn string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_strings() {
+        assert_eq!(string("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
+    }
+
+    #[test]
+    fn emits_the_registry() {
+        let out = descriptors(confu_modules::REGISTRY);
+        assert!(out.starts_with("{\"modules\":[{\"id\":\"confu.osc\""));
+        assert!(out.contains("\"curve\":{\"type\":\"exponential\"}"));
+    }
+}

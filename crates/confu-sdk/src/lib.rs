@@ -1,0 +1,95 @@
+//! The module contract.
+//!
+//! A module is a descriptor (what it is, which params and ports it has) plus a
+//! realtime `process` function. Descriptors are the single source of truth:
+//! UI controls, document schemas, automation targets and MIDI learn are all
+//! generated from them.
+//!
+//! Keep this crate small. A change here must serve at least two modules.
+
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+mod descriptor;
+
+pub use descriptor::{
+    Curve, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor, PortKind, Unit,
+};
+
+/// Fixed facts about the environment a module runs in. Passed to
+/// [`Module::prepare`], which is the only place a module may allocate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrepareContext {
+    /// Samples per second.
+    pub sample_rate: f32,
+    /// Largest number of frames any single `process` call will ask for.
+    pub max_block: usize,
+}
+
+/// A timed event inside one block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Event {
+    /// Frame offset from the start of the block.
+    pub offset: u32,
+    /// What happens.
+    pub kind: EventKind,
+}
+
+/// Event payloads.
+///
+/// Pitch is in octaves relative to C4 (1.0 per octave), so `0.0` is C4 and
+/// `0.75` is A4 (with equal temperament, 440 Hz).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EventKind {
+    /// Start a note.
+    NoteOn {
+        /// Octaves relative to C4.
+        pitch: f32,
+        /// `0.0..=1.0`.
+        velocity: f32,
+    },
+    /// Release a note.
+    NoteOff {
+        /// Octaves relative to C4.
+        pitch: f32,
+    },
+}
+
+/// Everything a module sees during one `process` call.
+///
+/// Two lifetimes on purpose: `'a` is this call's borrow of the port arrays and
+/// `'io` is the life of the buffers themselves. With a single lifetime a host
+/// could not reuse one port array across blocks, because `&mut [&mut T]` is
+/// invariant in its inner lifetime.
+pub struct ProcessContext<'a, 'io> {
+    /// Frames to produce. Every buffer below holds at least this many.
+    pub frames: usize,
+    /// Current param values, in descriptor order, already clamped to range.
+    /// Modules smooth them as their descriptor says.
+    pub params: &'a [f32],
+    /// Events for this block, sorted by offset.
+    pub events: &'a [Event],
+    /// One buffer per input port, in descriptor order.
+    pub inputs: &'a [&'io [f32]],
+    /// One buffer per output port, in descriptor order.
+    pub outputs: &'a mut [&'io mut [f32]],
+}
+
+/// A unit of DSP.
+pub trait Module: Send {
+    /// The static description of this module type.
+    fn descriptor(&self) -> &'static ModuleDescriptor;
+
+    /// Called off the realtime path whenever the sample rate or block size
+    /// changes. Allocate everything the module needs here.
+    fn prepare(&mut self, ctx: &PrepareContext);
+
+    /// Clears state (voices, delay lines, phases) without allocating, and
+    /// jumps to `params` with no smoothing.
+    fn reset(&mut self, params: &[f32]);
+
+    /// Realtime. Must not allocate, lock, block, or do I/O.
+    fn process(&mut self, ctx: &mut ProcessContext<'_, '_>);
+}

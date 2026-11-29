@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "targets/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/IrgenSlj/Confustudio"
+
+[workspace.dependencies]
+libm = "0.2"
+confu-dsp = { path = "crates/confu-dsp" }
+confu-sdk = { path = "crates/confu-sdk" }
+confu-engine = { path = "crates/confu-engine" }
+confu-modules = { path = "crates/confu-modules" }
+confu-render = { path = "crates/confu-render" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

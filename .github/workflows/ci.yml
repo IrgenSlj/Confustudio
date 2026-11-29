@@ -2,36 +2,39 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
-jobs:
-  test:
-    runs-on: ubuntu-latest
+env:
+  CARGO_TERM_COLOR: always
 
+jobs:
+  rust:
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
 
-      - name: Dependency audit
-        run: npm run audit:deps
+      - name: Format
+        run: cargo fmt --all --check
 
-      - name: Lint
-        run: npm run lint
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Format check
-        run: npm run format
+      - name: Test
+        run: cargo test --workspace
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Build the engine for WASM
+        run: cargo build -p confu-web --target wasm32-unknown-unknown --release
 
-      - name: Run tests
-        run: npm test
+      - name: Render natively
+        run: cargo run -p confu-cli --release -- render --seconds 1 --out target/tone.wav
+
+      - name: Zero imports, and native == WASM bit for bit
+        run: node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/tone.wav
