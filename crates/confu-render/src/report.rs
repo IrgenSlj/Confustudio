@@ -1,0 +1,231 @@
+//! The DSP quality report: every measured number the platform ratchets on.
+//!
+//! [`dsp_metrics`] computes the metrics; `confu measure` prints them and
+//! `confu measure --write-golden` stores them in `tests/golden/metrics.json`.
+//! The golden test fails if any metric gets worse than its stored value.
+//! Every metric is defined so that **lower is better**.
+//!
+//! The helpers here are also used by the spec tests in `tests/dsp_metrics.rs`.
+
+use confu_dsp::noise::PinkNoise;
+use confu_dsp::osc::{Oscillator, Waveform};
+use confu_dsp::oversample::Oversampler2x;
+use confu_dsp::saturate::{Saturator, tanh_curve};
+
+use crate::spectrum::{aliasing_below_db, band_power, bin_amplitude, db, harmonic_analysis};
+
+/// Sample rate of every measurement.
+pub const SR: f32 = 48_000.0;
+
+/// Analysis window. A power of two, so a phase increment `bin / N` is exact
+/// in `f32` and test tones land exactly on their bins. (With N = 48000 the
+/// increment rounds, the tone drifts ~1e-4 Hz off-bin, and leakage floors
+/// every reading near -75 dB regardless of what is measured.)
+pub const N: usize = 65_536;
+
+/// Fundamental bins for oscillator tests: odd, hence coprime with `N`, so no
+/// alias can land on a harmonic bin. At 48 kHz: ~1009, ~4000, ~8000 Hz.
+pub const OSC_BINS: [usize; 3] = [1_377, 5_461, 10_923];
+
+/// Bin of 16 kHz, the edge of the band where aliasing counts as audible.
+pub const AUDIBLE_BIN: usize = 21_845;
+
+/// Settling time skipped before a measured window.
+const SKIP: usize = 4_800;
+
+/// Frequency of a bin.
+pub fn hz(bin: usize) -> f32 {
+    bin as f32 * SR / N as f32
+}
+
+/// Nearest bin to a frequency.
+pub fn bin(hz: f64) -> usize {
+    (hz * N as f64 / f64::from(SR)).round() as usize
+}
+
+/// One window of a band-limited oscillator at `bin`.
+pub fn band_limited_oscillator(waveform: Waveform, bin: usize) -> Vec<f32> {
+    let mut osc = Oscillator::new(waveform);
+    osc.set_frequency(hz(bin), SR);
+    (0..SKIP + N).map(|_| osc.tick()).skip(SKIP).collect()
+}
+
+/// One window of the naive (aliasing) version of `waveform` at `bin`.
+pub fn naive_oscillator(waveform: Waveform, bin: usize) -> Vec<f32> {
+    let inc = bin as f64 / N as f64;
+    (SKIP..SKIP + N)
+        .map(|i| {
+            let t = (i as f64 * inc).fract();
+            (match waveform {
+                Waveform::Saw => 2.0 * t - 1.0,
+                Waveform::Pulse => {
+                    if t < 0.5 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                }
+                Waveform::Triangle => 1.0 - 4.0 * (t - 0.5).abs(),
+                Waveform::Sine => (std::f64::consts::TAU * t).sin(),
+            }) as f32
+        })
+        .collect()
+}
+
+/// Aliasing of the band-limited oscillator: `(full band, below 16 kHz)` dB.
+pub fn oscillator_aliasing(waveform: Waveform, bin: usize) -> (f64, f64) {
+    let x = band_limited_oscillator(waveform, bin);
+    (
+        harmonic_analysis(&x, bin).aliasing_db(),
+        aliasing_below_db(&x, bin, AUDIBLE_BIN),
+    )
+}
+
+/// Gain (dB) of the 2× decimation filter for a high-rate (96 kHz) tone at
+/// `bin × 48000 / N` Hz, measured where it lands after decimation (folded for
+/// tones above 24 kHz).
+pub fn decimation_gain_db(bin: usize) -> f64 {
+    let mut os = Oversampler2x::new();
+    let w = std::f64::consts::TAU * bin as f64 / (2 * N) as f64;
+    let mut n = 0_u64;
+    let mut high_rate_tone = || {
+        let s = (0.5 * (w * n as f64).sin()) as f32;
+        n += 1;
+        s
+    };
+    // The closure ignores the upsampled input and injects the high-rate tone,
+    // so only the decimation filter is measured.
+    let out: Vec<f32> = (0..24_000 + N)
+        .map(|_| os.process(0.0, |_| high_rate_tone()))
+        .skip(24_000)
+        .collect();
+    let landed = if bin < N / 2 { bin } else { N - bin };
+    20.0 * (bin_amplitude(&out, landed) / 0.5).log10()
+}
+
+/// Audible-band aliasing of `tanh(drive·x)` on a 0.8-amplitude ~5 kHz tone:
+/// `(naive, through the 4× Saturator)` dB.
+pub fn saturation_aliasing(drive: f32) -> (f64, f64) {
+    let bin = 6_827;
+    let tone: Vec<f32> = (0..24_000 + N)
+        .map(|i| (0.8 * (std::f64::consts::TAU * bin as f64 * i as f64 / N as f64).sin()) as f32)
+        .collect();
+    let naive: Vec<f32> = tone[24_000..]
+        .iter()
+        .map(|&x| tanh_curve(drive * x))
+        .collect();
+    let mut sat = Saturator::default();
+    sat.set(drive, 0.0, SR);
+    let oversampled: Vec<f32> = tone.iter().map(|&x| sat.tick(x)).skip(24_000).collect();
+    (
+        aliasing_below_db(&naive, bin, AUDIBLE_BIN),
+        aliasing_below_db(&oversampled, bin, AUDIBLE_BIN),
+    )
+}
+
+/// Spectral slope of the pink noise generator in dB per octave.
+pub fn pink_slope() -> f64 {
+    let mut noise = PinkNoise::new(1_234);
+    let x: Vec<f32> = (0..192_000).map(|_| noise.tick()).collect();
+    // 192000 samples at 48 kHz: bin width 0.25 Hz, so 100 Hz is bin 400.
+    let low = band_power(&x, 360, 440);
+    let high = band_power(&x, 5_760, 7_040); // four octaves up
+    db(high / low) / 4.0
+}
+
+/// A named measurement. Lower is better.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Metric {
+    /// Dotted name, stable across runs.
+    pub name: String,
+    /// Value; lower is better.
+    pub value: f64,
+}
+
+fn metric(name: impl Into<String>, value: f64) -> Metric {
+    Metric {
+        name: name.into(),
+        value,
+    }
+}
+
+/// Computes every ratchet metric.
+pub fn dsp_metrics() -> Vec<Metric> {
+    let mut m = Vec::new();
+    for (waveform, label) in [
+        (Waveform::Saw, "saw"),
+        (Waveform::Pulse, "pulse"),
+        (Waveform::Triangle, "triangle"),
+        (Waveform::Sine, "sine"),
+    ] {
+        for b in OSC_BINS {
+            let khz = (hz(b) / 1_000.0).round() as u32;
+            let (full, audible) = oscillator_aliasing(waveform, b);
+            m.push(metric(format!("osc.{label}.{khz}khz.aliasing_db"), full));
+            m.push(metric(
+                format!("osc.{label}.{khz}khz.audible_aliasing_db"),
+                audible,
+            ));
+        }
+    }
+    let passband = [1_000.0, 5_000.0, 10_000.0, 15_000.0, 19_200.0]
+        .map(|f| decimation_gain_db(bin(f)).abs())
+        .into_iter()
+        .fold(0.0, f64::max);
+    m.push(metric("halfband.passband_deviation_db", passband));
+    let stopband = [28_800.0, 32_000.0, 40_000.0, 47_000.0]
+        .map(|f| decimation_gain_db(bin(f)))
+        .into_iter()
+        .fold(f64::NEG_INFINITY, f64::max);
+    m.push(metric("halfband.stopband_rejection_db", stopband));
+    m.push(metric(
+        "saturation.tanh_x10_5khz.audible_aliasing_db",
+        saturation_aliasing(10.0).1,
+    ));
+    m.push(metric(
+        "noise.pink.slope_error_db",
+        (pink_slope() + 3.0).abs(),
+    ));
+    m
+}
+
+/// Serializes metrics as the golden JSON file: one `"name": value` per line.
+pub fn to_golden_json(metrics: &[Metric]) -> String {
+    let body: Vec<String> = metrics
+        .iter()
+        .map(|m| format!("  \"{}\": {:.4}", m.name, m.value))
+        .collect();
+    format!("{{\n{}\n}}\n", body.join(",\n"))
+}
+
+/// Parses the golden JSON written by [`to_golden_json`].
+pub fn parse_golden_json(text: &str) -> Result<Vec<Metric>, String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('"'))
+        .map(|line| {
+            let line = line.trim_end_matches(',');
+            let (name, value) = line
+                .split_once(':')
+                .ok_or_else(|| format!("bad line: {line}"))?;
+            let name = name.trim().trim_matches('"').to_owned();
+            let value: f64 = value
+                .trim()
+                .parse()
+                .map_err(|_| format!("bad number in: {line}"))?;
+            Ok(Metric { name, value })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn golden_json_round_trips() {
+        let metrics = vec![metric("a.b_db", -12.3456), metric("c", 0.5)];
+        let parsed = parse_golden_json(&to_golden_json(&metrics)).unwrap();
+        assert_eq!(parsed, metrics);
+    }
+}

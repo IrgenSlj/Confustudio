@@ -2,8 +2,10 @@
 //!
 //! Everything that turns "it sounds right" into a number lives here.
 
+pub mod loudness;
 pub mod measure;
 pub mod quality;
+pub mod report;
 pub mod spectrum;
 pub mod wav;
 
