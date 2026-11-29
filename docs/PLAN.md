@@ -402,7 +402,7 @@ Read with `git show prototype-final:<path>`.
 
 | Milestone | State       | Notes |
 | --------- | ----------- | ----- |
-| M0 Workspace and toolchain | done (pending CI on the PR) | native == WASM bit-identical, zero imports, 54 KB WASM; branch `reset/rust-platform` |
+| M0 Workspace and toolchain | done | CI green on PR #49; native == WASM bit-identical, zero imports, 54 KB WASM; branch `reset/rust-platform` |
 | M1 DSP foundations         | not started | |
 | M2 Engine core             | not started | |
 | M3 Web host                | not started | |
