@@ -124,3 +124,109 @@ fn audible_limit_db(waveform: Waveform) -> f64 {
         Waveform::Sine => -135.0,
     }
 }
+
+// ---------------------------------------------------------------- filters
+
+use confu_dsp::filter::{Ladder, Svf, SvfMode};
+
+/// Steady-state gain of `process` at an exact bin, in dB.
+fn measured_gain_db(bin: usize, amplitude: f64, mut process: impl FnMut(f32) -> f32) -> f64 {
+    let settle = 24_000;
+    let w = std::f64::consts::TAU * bin as f64 / N as f64;
+    let out: Vec<f32> = (0..settle + N)
+        .map(|i| process((amplitude * (w * i as f64).sin()) as f32))
+        .skip(settle)
+        .collect();
+    20.0 * (confu_render::spectrum::bin_amplitude(&out, bin) / amplitude).log10()
+}
+
+/// Warped normalized frequency of the TPT prototypes.
+fn warped(bin: usize, cutoff: f64) -> f64 {
+    let f = bin as f64 * f64::from(SR) / N as f64;
+    let pi = std::f64::consts::PI;
+    (pi * f / f64::from(SR)).tan() / (pi * cutoff / f64::from(SR)).tan()
+}
+
+/// Bins from ~50 Hz to ~18 kHz.
+const RESPONSE_BINS: [usize; 9] = [69, 273, 683, 1_365, 2_731, 5_461, 10_923, 16_384, 24_576];
+
+#[test]
+fn svf_matches_the_analog_response_exactly() {
+    let cutoff = 1_000.0_f64;
+    for q in [0.5_f64, std::f64::consts::FRAC_1_SQRT_2, 4.0] {
+        let k = 1.0 / q;
+        for mode in [
+            SvfMode::Lowpass,
+            SvfMode::Bandpass,
+            SvfMode::Highpass,
+            SvfMode::Notch,
+        ] {
+            for bin in RESPONSE_BINS {
+                let w = warped(bin, cutoff);
+                let den = ((1.0 - w * w).powi(2) + (k * w).powi(2)).sqrt();
+                let num = match mode {
+                    SvfMode::Lowpass => 1.0,
+                    SvfMode::Bandpass => w,
+                    SvfMode::Highpass => w * w,
+                    SvfMode::Notch => (1.0 - w * w).abs(),
+                };
+                let expected = 20.0 * (num / den).log10();
+                let mut f = Svf::default();
+                f.set(cutoff as f32, q as f32, SR);
+                let got = measured_gain_db(bin, 0.5, |x| f.tick(x, mode));
+                // Below -90 dB the f32 noise floor dominates.
+                if expected > -90.0 {
+                    assert!(
+                        (got - expected).abs() < 0.01,
+                        "{mode:?} q={q} bin {bin}: {got:.4} dB vs {expected:.4} dB"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Complex arithmetic for the ladder's linear response.
+#[derive(Clone, Copy)]
+struct C(f64, f64);
+impl C {
+    fn mul(self, o: C) -> C {
+        C(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
+    }
+    fn div(self, o: C) -> C {
+        let d = o.0 * o.0 + o.1 * o.1;
+        C(
+            (self.0 * o.0 + self.1 * o.1) / d,
+            (self.1 * o.0 - self.0 * o.1) / d,
+        )
+    }
+    fn abs(self) -> f64 {
+        self.0.hypot(self.1)
+    }
+}
+
+#[test]
+fn ladder_matches_the_linear_analog_response() {
+    let cutoff = 1_000.0_f64;
+    for resonance in [0.0_f32, 0.5, 0.85] {
+        let k = f64::from(resonance * Ladder::MAX_FEEDBACK);
+        for bin in RESPONSE_BINS {
+            // H1 = 1 / (1 + jw); H = H1^4 / (1 + k·H1^4).
+            let w = warped(bin, cutoff);
+            let h1 = C(1.0, 0.0).div(C(1.0, w));
+            let h4 = h1.mul(h1).mul(h1).mul(h1);
+            let h = h4.div(C(1.0 + k * h4.0, k * h4.1));
+            let expected = 20.0 * h.abs().log10();
+            let mut f = Ladder::default();
+            f.set(cutoff as f32, resonance, SR);
+            // Small amplitude keeps the tanh linear.
+            let got = measured_gain_db(bin, 1e-3, |x| f.tick(x));
+            if expected > -80.0 {
+                assert!(
+                    (got - expected).abs() < 0.02,
+                    "res {resonance} bin {bin}: {got:.4} dB vs {expected:.4} dB"
+                );
+            }
+        }
+    }
+}

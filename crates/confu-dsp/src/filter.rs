@@ -1,0 +1,343 @@
+//! Zero-delay-feedback (topology-preserving transform) filters.
+//!
+//! Both filters are trapezoidal discretizations of analog prototypes with the
+//! cutoff pre-warped (`g = tan(π·fc/fs)`), so their small-signal response is
+//! exactly the analog response at the warped frequency
+//! `w = tan(π·f/fs) / tan(π·fc/fs)`. Coefficients may change every sample:
+//! TPT structures stay stable under fast modulation, unlike direct-form
+//! biquads.
+
+use crate::math;
+
+/// Cutoff limits as fractions of the sample rate. `tan` diverges at 0.5.
+const MIN_CUTOFF_RATIO: f32 = 1.0e-4;
+const MAX_CUTOFF_RATIO: f32 = 0.49;
+
+/// Pre-warped integrator gain for a cutoff.
+#[inline]
+fn prewarp(cutoff_hz: f32, sample_rate: f32) -> f32 {
+    let ratio = (cutoff_hz / sample_rate).clamp(MIN_CUTOFF_RATIO, MAX_CUTOFF_RATIO);
+    libm::tanf(core::f32::consts::PI * ratio)
+}
+
+/// State-variable filter response.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SvfMode {
+    /// 12 dB/octave low-pass.
+    #[default]
+    Lowpass,
+    /// Band-pass, peak gain `Q` at the cutoff.
+    Bandpass,
+    /// 12 dB/octave high-pass.
+    Highpass,
+    /// Band-reject.
+    Notch,
+}
+
+impl SvfMode {
+    /// Mode for a stepped param value (`0` LP, `1` BP, `2` HP, `3` notch).
+    pub fn from_index(index: f32) -> Self {
+        match libm::roundf(index) as i32 {
+            i32::MIN..=0 => Self::Lowpass,
+            1 => Self::Bandpass,
+            2 => Self::Highpass,
+            _ => Self::Notch,
+        }
+    }
+}
+
+/// All simultaneous SVF outputs for one input sample.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SvfOutputs {
+    /// Low-pass.
+    pub low: f32,
+    /// Band-pass.
+    pub band: f32,
+    /// High-pass.
+    pub high: f32,
+    /// Notch.
+    pub notch: f32,
+}
+
+/// Two-pole TPT state-variable filter (Zavalishin; Simper's formulation).
+#[derive(Clone, Copy, Debug)]
+pub struct Svf {
+    ic1: f32,
+    ic2: f32,
+    k: f32,
+    a1: f32,
+    a2: f32,
+    a3: f32,
+}
+
+impl Default for Svf {
+    fn default() -> Self {
+        let mut f = Self {
+            ic1: 0.0,
+            ic2: 0.0,
+            k: 0.0,
+            a1: 0.0,
+            a2: 0.0,
+            a3: 0.0,
+        };
+        f.set(1_000.0, core::f32::consts::FRAC_1_SQRT_2, 48_000.0);
+        f
+    }
+}
+
+impl Svf {
+    /// Lowest allowed Q. Below 0.5 the poles separate on the real axis.
+    pub const MIN_Q: f32 = 0.1;
+
+    /// Sets cutoff (clamped to a stable range) and Q (`1/√2` is Butterworth).
+    #[inline]
+    pub fn set(&mut self, cutoff_hz: f32, q: f32, sample_rate: f32) {
+        let g = prewarp(cutoff_hz, sample_rate);
+        self.k = 1.0 / q.max(Self::MIN_Q);
+        self.a1 = 1.0 / (1.0 + g * (g + self.k));
+        self.a2 = g * self.a1;
+        self.a3 = g * self.a2;
+    }
+
+    /// Clears the internal state.
+    pub fn reset(&mut self) {
+        self.ic1 = 0.0;
+        self.ic2 = 0.0;
+    }
+
+    /// Processes one sample and returns every response.
+    #[inline]
+    pub fn process(&mut self, x: f32) -> SvfOutputs {
+        let v3 = x - self.ic2;
+        let v1 = self.a1 * self.ic1 + self.a2 * v3;
+        let v2 = self.ic2 + self.a2 * self.ic1 + self.a3 * v3;
+        self.ic1 = 2.0 * v1 - self.ic1;
+        self.ic2 = 2.0 * v2 - self.ic2;
+        SvfOutputs {
+            low: v2,
+            band: v1,
+            high: x - self.k * v1 - v2,
+            notch: x - self.k * v1,
+        }
+    }
+
+    /// Processes one sample and returns the chosen response.
+    #[inline]
+    pub fn tick(&mut self, x: f32, mode: SvfMode) -> f32 {
+        let o = self.process(x);
+        match mode {
+            SvfMode::Lowpass => o.low,
+            SvfMode::Bandpass => o.band,
+            SvfMode::Highpass => o.high,
+            SvfMode::Notch => o.notch,
+        }
+    }
+}
+
+/// Four-pole (24 dB/octave) ladder low-pass with resonance.
+///
+/// Four TPT one-pole stages in a feedback loop. The feedback is solved
+/// instantaneously for the linear part, then a `tanh` on the loop input
+/// bounds what enters the stages to ±1. With fixed coefficients the output
+/// stays within ±1; under modulation, energy held in the stage states can
+/// overshoot (see [`Ladder::PEAK_BOUND`] and
+/// [`Ladder::PATHOLOGICAL_PEAK_BOUND`]). That
+/// makes self-oscillation (resonance near 1) stable, with its amplitude set by
+/// the saturation. Small signals are exactly linear.
+///
+/// Like the analog original, the passband drops by `1 / (1 + k)` as resonance
+/// rises; compensate downstream if wanted.
+#[derive(Clone, Copy, Debug)]
+pub struct Ladder {
+    s: [f32; 4],
+    big_g: f32,
+    k: f32,
+}
+
+impl Default for Ladder {
+    fn default() -> Self {
+        let mut f = Self {
+            s: [0.0; 4],
+            big_g: 0.0,
+            k: 0.0,
+        };
+        f.set(1_000.0, 0.0, 48_000.0);
+        f
+    }
+}
+
+impl Ladder {
+    /// Feedback gain at resonance 1. Linear self-oscillation starts at 4; the
+    /// margin above it guarantees oscillation builds and is then held by the
+    /// `tanh`.
+    pub const MAX_FEEDBACK: f32 = 4.2;
+
+    /// Largest output magnitude under realistic modulation, including
+    /// audio-rate cutoff FM, measured with ±4 white noise at full resonance.
+    pub const PEAK_BOUND: f32 = 1.0;
+
+    /// Hard safety bound for pathological modulation: cutoff and resonance
+    /// jumping randomly across their whole range on every sample. The output
+    /// stays finite and within this bound, but no real patch does this.
+    pub const PATHOLOGICAL_PEAK_BOUND: f32 = 2.0;
+
+    /// Sets cutoff (clamped to a stable range) and resonance (`0..=1`).
+    #[inline]
+    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
+        let g = prewarp(cutoff_hz, sample_rate);
+        self.big_g = g / (1.0 + g);
+        self.k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
+    }
+
+    /// Clears the internal state.
+    pub fn reset(&mut self) {
+        self.s = [0.0; 4];
+    }
+
+    /// Processes one sample.
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let g = self.big_g;
+        // Each stage is y = G·in + σ with σ = s·(1 − G). Chaining four gives
+        // y4 = G⁴·u + S, which with u = x − k·y4 solves to the line below.
+        let one_minus_g = 1.0 - g;
+        let sigma = |s: f32| s * one_minus_g;
+        let g2 = g * g;
+        let g4 = g2 * g2;
+        let big_s = g2 * g * sigma(self.s[0])
+            + g2 * sigma(self.s[1])
+            + g * sigma(self.s[2])
+            + sigma(self.s[3]);
+        let y4 = (g4 * x + big_s) / (1.0 + self.k * g4);
+
+        let mut signal = math::tanh(x - self.k * y4);
+        for s in &mut self.s {
+            let v = (signal - *s) * g;
+            let y = v + *s;
+            *s = y + v;
+            signal = y;
+        }
+        signal
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::noise::{Rng, WhiteNoise};
+    use std::vec::Vec;
+
+    const SR: f32 = 48_000.0;
+
+    #[test]
+    fn svf_dc_behaviour_matches_each_mode() {
+        let mut f = Svf::default();
+        f.set(1_000.0, 0.707, SR);
+        let mut last = f.process(1.0);
+        for _ in 0..48_000 {
+            last = f.process(1.0);
+        }
+        assert!((last.low - 1.0).abs() < 1e-4, "LP passes DC: {last:?}");
+        assert!(last.band.abs() < 1e-4, "BP blocks DC");
+        assert!(last.high.abs() < 1e-4, "HP blocks DC");
+        assert!((last.notch - 1.0).abs() < 1e-4, "notch passes DC");
+    }
+
+    #[test]
+    fn svf_survives_wild_modulation() {
+        let mut f = Svf::default();
+        let mut rng = Rng::new(3);
+        let mut noise = WhiteNoise::new(4);
+        for _ in 0..200_000 {
+            let cutoff = 20.0 * libm::powf(1_000.0, rng.next_unit());
+            let q = 0.1 + 30.0 * rng.next_unit();
+            f.set(cutoff, q, SR);
+            let o = f.process(noise.tick());
+            for v in [o.low, o.band, o.high, o.notch] {
+                assert!(v.is_finite() && v.abs() < 1_000.0, "{o:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ladder_passes_dc_at_zero_resonance() {
+        let mut f = Ladder::default();
+        f.set(1_000.0, 0.0, SR);
+        let mut y = 0.0;
+        for _ in 0..48_000 {
+            y = f.tick(0.1);
+        }
+        // tanh(0.1) = 0.0997 enters the stages; DC gain of the stages is 1.
+        assert!((y - libm::tanhf(0.1)).abs() < 1e-5, "{y}");
+    }
+
+    #[test]
+    fn ladder_self_oscillates_near_the_cutoff_and_stays_bounded() {
+        let mut f = Ladder::default();
+        f.set(1_000.0, 1.0, SR);
+        let mut out = Vec::with_capacity(96_000);
+        out.push(f.tick(0.5)); // a kick to start it
+        for _ in 1..96_000 {
+            out.push(f.tick(0.0));
+        }
+        let tail = &out[48_000..];
+        let peak = tail.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        assert!(peak <= 1.0, "bounded by the tanh: {peak}");
+        let rms = libm::sqrtf(tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32);
+        assert!(rms > 0.05, "keeps oscillating: rms {rms}");
+        let crossings = tail
+            .windows(2)
+            .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+            .count();
+        assert!(
+            (950..=1_050).contains(&crossings),
+            "oscillates near 1 kHz: {crossings} Hz"
+        );
+    }
+
+    #[test]
+    fn ladder_survives_wild_modulation() {
+        let mut f = Ladder::default();
+        let mut peak = 0.0_f32;
+        for seed in 1..=20 {
+            let mut rng = Rng::new(seed);
+            let mut noise = WhiteNoise::new(seed + 100);
+            for _ in 0..100_000 {
+                let cutoff = 20.0 * libm::powf(1_000.0, rng.next_unit());
+                f.set(cutoff, rng.next_unit(), SR);
+                let y = f.tick(4.0 * noise.tick());
+                assert!(y.is_finite(), "{y}");
+                peak = peak.max(y.abs());
+            }
+        }
+        std::println!("ladder peak under pathological modulation: {peak}");
+        assert!(peak <= Ladder::PATHOLOGICAL_PEAK_BOUND, "{peak}");
+    }
+
+    #[test]
+    fn ladder_stays_tight_under_audio_rate_fm() {
+        let mut f = Ladder::default();
+        let mut noise = WhiteNoise::new(9);
+        let mut peak = 0.0_f32;
+        for rate in [5.0, 100.0, 1_000.0, 3_000.0] {
+            f.reset();
+            for n in 0..96_000 {
+                let lfo = math::sin(math::TAU * rate * n as f32 / SR);
+                // Sweeps 100 Hz .. 10 kHz.
+                let cutoff = 1_000.0 * libm::powf(10.0, lfo);
+                f.set(cutoff, 1.0, SR);
+                peak = peak.max(f.tick(4.0 * noise.tick()).abs());
+            }
+        }
+        std::println!("ladder peak under audio-rate FM: {peak}");
+        assert!(peak <= Ladder::PEAK_BOUND, "{peak}");
+    }
+
+    #[test]
+    fn modes_map_from_indices() {
+        assert_eq!(SvfMode::from_index(0.0), SvfMode::Lowpass);
+        assert_eq!(SvfMode::from_index(1.0), SvfMode::Bandpass);
+        assert_eq!(SvfMode::from_index(2.0), SvfMode::Highpass);
+        assert_eq!(SvfMode::from_index(7.0), SvfMode::Notch);
+    }
+}
