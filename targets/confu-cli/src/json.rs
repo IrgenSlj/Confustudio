@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use confu_sdk::{Curve, ModuleDescriptor, ParamDescriptor, PortDescriptor};
+use confu_sdk::{Curve, ModuleDescriptor, ParamDescriptor, PortDescriptor, Smoothing};
 
 /// Serializes the registry as `{"modules":[...]}`.
 pub fn descriptors(registry: &[&ModuleDescriptor]) -> String {
@@ -33,8 +33,15 @@ fn param(p: &ParamDescriptor) -> String {
         Curve::Exponential => "{\"type\":\"exponential\"}".to_owned(),
         Curve::Stepped(n) => format!("{{\"type\":\"stepped\",\"steps\":{n}}}"),
     };
+    let smoothing = match p.smoothing {
+        Smoothing::None => "{\"type\":\"none\"}".to_owned(),
+        Smoothing::Exponential { ms } => {
+            format!("{{\"type\":\"exponential\",\"ms\":{}}}", number(ms))
+        }
+        Smoothing::Linear { ms } => format!("{{\"type\":\"linear\",\"ms\":{}}}", number(ms)),
+    };
     format!(
-        "{{\"id\":{},\"name\":{},\"unit\":{},\"min\":{},\"max\":{},\"default\":{},\"curve\":{},\"smoothingMs\":{}}}",
+        "{{\"id\":{},\"name\":{},\"unit\":{},\"min\":{},\"max\":{},\"default\":{},\"curve\":{},\"smoothing\":{}}}",
         string(p.id),
         string(p.name),
         string(p.unit.as_str()),
@@ -42,7 +49,7 @@ fn param(p: &ParamDescriptor) -> String {
         number(p.max),
         number(p.default),
         curve,
-        number(p.smoothing_ms),
+        smoothing,
     )
 }
 

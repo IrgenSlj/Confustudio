@@ -14,6 +14,7 @@ extern crate std;
 
 mod descriptor;
 
+pub use confu_dsp::smooth::SmoothingKind as Smoothing;
 pub use descriptor::{
     Curve, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor, PortKind, Unit,
 };
@@ -67,7 +68,7 @@ pub struct ProcessContext<'a, 'io> {
     /// Frames to produce. Every buffer below holds at least this many.
     pub frames: usize,
     /// Current param values, in descriptor order, already clamped to range.
-    /// Modules smooth them as their descriptor says.
+    /// Modules smooth them as their descriptor's [`Smoothing`] says.
     pub params: &'a [f32],
     /// Events for this block, sorted by offset.
     pub events: &'a [Event],

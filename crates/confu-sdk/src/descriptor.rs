@@ -121,8 +121,8 @@ pub struct ParamDescriptor {
     pub default: f32,
     /// Control travel mapping.
     pub curve: Curve,
-    /// Smoothing time constant. `0.0` for discrete params.
-    pub smoothing_ms: f32,
+    /// How the module approaches a new value.
+    pub smoothing: crate::Smoothing,
 }
 
 impl ParamDescriptor {
@@ -198,7 +198,7 @@ mod tests {
         max: 20_000.0,
         default: 440.0,
         curve: Curve::Exponential,
-        smoothing_ms: 20.0,
+        smoothing: crate::Smoothing::Exponential { ms: 20.0 },
     };
 
     #[test]

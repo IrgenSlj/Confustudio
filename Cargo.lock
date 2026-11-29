@@ -49,6 +49,7 @@ dependencies = [
 name = "confu-sdk"
 version = "0.1.0"
 dependencies = [
+ "confu-dsp",
  "libm",
 ]
 
