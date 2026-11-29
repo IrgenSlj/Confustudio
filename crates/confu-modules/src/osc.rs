@@ -3,7 +3,10 @@
 //! The M0 proof module. It exists to carry one signal through every layer of
 //! the platform, not to be a finished instrument.
 
-use confu_dsp::{osc::PolyBlepSaw, smooth::OnePole};
+use confu_dsp::{
+    osc::{Oscillator, Waveform},
+    smooth::OnePole,
+};
 use confu_sdk::{
     Curve, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor, PortKind,
     PrepareContext, ProcessContext, Unit,
@@ -58,7 +61,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 /// The oscillator module.
 #[derive(Debug)]
 pub struct Osc {
-    saw: PolyBlepSaw,
+    osc: Oscillator,
     freq: OnePole,
     level: OnePole,
     sample_rate: f32,
@@ -68,7 +71,7 @@ impl Osc {
     /// A new oscillator at default params. Call `prepare` before `process`.
     pub fn new() -> Self {
         Self {
-            saw: PolyBlepSaw::new(),
+            osc: Oscillator::new(Waveform::Saw),
             freq: OnePole::new(PARAMS[FREQ].default),
             level: OnePole::new(PARAMS[LEVEL].default),
             sample_rate: 48_000.0,
@@ -96,7 +99,7 @@ impl Module for Osc {
     }
 
     fn reset(&mut self, params: &[f32]) {
-        self.saw.reset(0.0);
+        self.osc.reset(0.0);
         self.freq.reset(params[FREQ]);
         self.level.reset(params[LEVEL]);
     }
@@ -105,8 +108,8 @@ impl Module for Osc {
         self.freq.set_target(ctx.params[FREQ]);
         self.level.set_target(ctx.params[LEVEL]);
         for sample in ctx.outputs[0][..ctx.frames].iter_mut() {
-            self.saw.set_frequency(self.freq.tick(), self.sample_rate);
-            *sample = self.saw.tick() * self.level.tick();
+            self.osc.set_frequency(self.freq.tick(), self.sample_rate);
+            *sample = self.osc.tick() * self.level.tick();
         }
     }
 }

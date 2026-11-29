@@ -4,6 +4,7 @@
 
 pub mod measure;
 pub mod quality;
+pub mod spectrum;
 pub mod wav;
 
 use confu_engine::Engine;

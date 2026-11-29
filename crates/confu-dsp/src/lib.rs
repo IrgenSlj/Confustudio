@@ -9,5 +9,6 @@
 extern crate std;
 
 pub mod math;
+pub mod noise;
 pub mod osc;
 pub mod smooth;
