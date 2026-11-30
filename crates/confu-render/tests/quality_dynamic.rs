@@ -83,6 +83,11 @@ fn render(
     out
 }
 
+/// Params that make an effect that rests bypassed actually process (a held
+/// repeat is left out: a loop never settles, by design).
+const ACTIVE_PARAMS: &[(&str, &[(&str, f32)])] =
+    &[("confu.punch", &[("filter", -0.6), ("crush", 0.5)])];
+
 fn defaults(d: &ModuleDescriptor) -> Vec<f32> {
     d.params.iter().map(|p| p.default).collect()
 }
@@ -117,8 +122,13 @@ fn smoothed_params_never_click_when_they_jump() {
                 );
                 let at = jump * BLOCK;
                 let around = max_step(&x[at - 64..at + 2_400]);
-                // The signal's own largest step at either setting.
-                let steady = max_step(&x[at - 9_600..at - 64]).max(max_step(&x[at + 4_800..]));
+                // The signal's own largest step at either setting, or at the
+                // default, which a smoothed jump also passes through (a
+                // bipolar filter is loudest at its centre).
+                let rest = render(d, 240, |_| defaults(d), 240);
+                let steady = max_step(&x[at - 9_600..at - 64])
+                    .max(max_step(&x[at + 4_800..]))
+                    .max(max_step(&rest[19_200..]));
                 let allowed = 1.5 * steady + 1.0e-3;
                 if around > allowed {
                     failures.push(format!(
@@ -139,9 +149,16 @@ fn tails_never_go_subnormal_and_settle_to_exact_silence() {
         if d.id == "confu.osc" {
             continue; // a free-running tone has no tail
         }
-        // One second of sound, then a minute of silence.
+        // One second of sound, then a minute of silence. Effects that rest
+        // bypassed run with their processing on.
         let blocks = 61 * 48_000 / BLOCK;
-        let x = render(d, blocks, |_| defaults(d), 48_000 / BLOCK);
+        let mut params = defaults(d);
+        for (_, worst) in ACTIVE_PARAMS.iter().filter(|(m, _)| *m == d.id) {
+            for (id, value) in *worst {
+                params[d.param_index(id).unwrap()] = *value;
+            }
+        }
+        let x = render(d, blocks, |_| params.clone(), 48_000 / BLOCK);
         if let Some(i) = x.iter().position(|s| s.is_subnormal()) {
             failures.push(format!("{}: subnormal output at sample {i}", d.id));
         }

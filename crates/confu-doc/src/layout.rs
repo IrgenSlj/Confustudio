@@ -26,9 +26,12 @@ impl Slot {
     pub const REVERB: u32 = 12;
     /// `confu.master`.
     pub const MASTER: u32 = 13;
+    /// `confu.punch`: performance effects on the whole mix, after the master
+    /// (so delay and reverb returns stop, sweep and crush with everything).
+    pub const PUNCH: u32 = 14;
 
     /// The fixed modules after the sequencers, in patch order.
-    pub const FIXED: [(u32, &'static str); 7] = [
+    pub const FIXED: [(u32, &'static str); 8] = [
         (Self::DRUMS, "confu.drums"),
         (Self::BASS, "confu.synth"),
         (Self::LEAD, "confu.synth"),
@@ -36,6 +39,7 @@ impl Slot {
         (Self::DELAY, "confu.delay"),
         (Self::REVERB, "confu.reverb"),
         (Self::MASTER, "confu.master"),
+        (Self::PUNCH, "confu.punch"),
     ];
 
     /// Module type in `slot`, if the layout has one there. Sequencer slots

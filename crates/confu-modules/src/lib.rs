@@ -11,6 +11,7 @@ pub mod drums;
 pub mod master;
 pub mod mixer;
 pub mod osc;
+pub mod punch;
 pub mod reverb;
 pub mod seq;
 pub mod synth;
@@ -25,6 +26,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &master::DESCRIPTOR,
     &delay::DESCRIPTOR,
     &reverb::DESCRIPTOR,
+    &punch::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -39,6 +41,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.master" => Some(Box::new(master::Master::new())),
         "confu.delay" => Some(Box::new(delay::Delay::new())),
         "confu.reverb" => Some(Box::new(reverb::Reverb::new())),
+        "confu.punch" => Some(Box::new(punch::Punch::new())),
         _ => None,
     }
 }

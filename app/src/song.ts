@@ -23,6 +23,7 @@ export const Slot = {
   delay: 11,
   reverb: 12,
   master: 13,
+  punch: 14,
 } as const;
 
 /** Trig conditions, with the engine's codes. */
@@ -202,6 +203,7 @@ export function compile(song: Song): object {
       module(Slot.delay, 'confu.delay'),
       module(Slot.reverb, 'confu.reverb'),
       module(Slot.master, 'confu.master'),
+      module(Slot.punch, 'confu.punch'),
     ],
     cables: [
       ...song.tracks.map((t) => cable([t.seqSlot, 'events'], [t.target, 'events'])),
@@ -216,8 +218,10 @@ export function compile(song: Song): object {
       cable([Slot.delay, 'r'], [Slot.master, 'return_a_r']),
       cable([Slot.reverb, 'l'], [Slot.master, 'return_b_l']),
       cable([Slot.reverb, 'r'], [Slot.master, 'return_b_r']),
+      cable([Slot.master, 'l'], [Slot.punch, 'l']),
+      cable([Slot.master, 'r'], [Slot.punch, 'r']),
     ],
-    output: [Slot.master, 'l', 'r'],
+    output: [Slot.punch, 'l', 'r'],
   };
 }
 

@@ -487,6 +487,17 @@ Playing it live, as a gesture.
 **Accept:** every gesture is sample-accurate and click-free (quality tests),
 and a demo performance is recorded as a render.
 
+**Delivered so far:** `confu.punch` (slot 14, after the master, so returns
+are included): hold-to-repeat (grid-aligned slice, first pass is the live
+signal, crossfaded wraps), tape stop (speed and level fall together to
+silence), crush, and a one-knob LP/HP filter that glides. At rest it is a
+bit-exact passthrough; tests prove every effect returns bit-exactly after
+release, presses and releases don't click, and a tape stop on the factory
+song silences the whole mix. App: a Perform strip (hold G repeat, H tape
+stop); punch values are gestures, never saved in the song. **Next:** track
+mutes and solos (quantized), scenes and morph, the input layer (actions,
+keyboard, MIDI with learn), then a recorded demo performance.
+
 ### R4 — Sampler and resampling
 
 - `confu.sampler`: 4-point cubic interpolation (windowed sinc option),
@@ -573,7 +584,7 @@ Read with `git show prototype-final:<path>`.
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
 | R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns, song mode, songs, undo shipped; `confu-doc` crate done, app switch-over next |
-| R3 Performance             | not started | |
+| R3 Performance             | in progress | punch FX shipped; mutes, scenes, input layer next |
 | R4 Sampler and resampling  | not started | |
 | R5 Sound and character     | not started | |
 | Design track               | owner, in Claude Design | |

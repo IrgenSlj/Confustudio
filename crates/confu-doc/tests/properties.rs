@@ -285,3 +285,37 @@ fn diff_moves_a_real_engine_to_the_same_sound() {
         );
     }
 }
+
+#[test]
+fn a_tape_stop_silences_the_whole_mix_and_release_brings_it_back() {
+    const RATE: f32 = 48_000.0;
+    let patch = Patch::from_json(&compile(&Song::factory()).to_json()).unwrap();
+    let mut engine = Engine::with_patch(RATE, 128, &patch);
+    let punch = Slot::PUNCH as usize;
+    let tape = engine
+        .descriptor(punch)
+        .unwrap()
+        .param_index("tape")
+        .unwrap();
+    engine.reset();
+    engine.play();
+    let block = |engine: &mut Engine, seconds: f32| {
+        let n = (seconds * RATE) as usize;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        for (bl, br) in l.chunks_mut(128).zip(r.chunks_mut(128)) {
+            engine.process(bl, br);
+        }
+        l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs()))
+    };
+    assert!(block(&mut engine, 1.0) > 0.1, "the song plays");
+    assert!(engine.set_param(punch, tape, 1.0));
+    // One beat at 122 BPM is under half a second.
+    block(&mut engine, 0.6);
+    assert_eq!(
+        block(&mut engine, 1.0),
+        0.0,
+        "silent while held, returns included"
+    );
+    assert!(engine.set_param(punch, tape, 0.0));
+    assert!(block(&mut engine, 1.0) > 0.1, "back on release");
+}

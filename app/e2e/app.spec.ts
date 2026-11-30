@@ -184,3 +184,20 @@ test('song mode plays the arrangement', async ({ page }) => {
   await expect(page.locator('.arrangement li.now')).toHaveCount(1);
   await expect(page.locator('.arrangement li').first()).toHaveClass(/now/);
 });
+
+test('holding tape stop silences the whole mix; releasing brings it back', async ({ page }) => {
+  await fresh(page);
+  await play(page);
+  await expect.poll(() => meter(page, 'master'), { timeout: 5_000 }).toBeGreaterThan(0.5);
+  const tape = page.getByRole('button', { name: 'Tape', exact: true });
+  await tape.dispatchEvent('pointerdown');
+  // A one-beat stop at 122 BPM: silent (delay and reverb included) well within 3 s.
+  await expect.poll(() => meter(page, 'master'), { timeout: 3_000 }).toBe(0);
+  await tape.dispatchEvent('pointerup');
+  await expect.poll(() => meter(page, 'master'), { timeout: 3_000 }).toBeGreaterThan(0.5);
+  // The same gesture from the keyboard.
+  await page.keyboard.down('h');
+  await expect.poll(() => meter(page, 'master'), { timeout: 3_000 }).toBe(0);
+  await page.keyboard.up('h');
+  await expect.poll(() => meter(page, 'master'), { timeout: 3_000 }).toBeGreaterThan(0.5);
+});

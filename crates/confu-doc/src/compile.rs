@@ -129,13 +129,15 @@ pub fn compile(song: &Song) -> Compiled {
         ((Slot::DELAY, "r"), (Slot::MASTER, "return_a_r")),
         ((Slot::REVERB, "l"), (Slot::MASTER, "return_b_l")),
         ((Slot::REVERB, "r"), (Slot::MASTER, "return_b_r")),
+        ((Slot::MASTER, "l"), (Slot::PUNCH, "l")),
+        ((Slot::MASTER, "r"), (Slot::PUNCH, "r")),
     ]);
 
     Compiled {
         tempo: song.tempo,
         modules,
         cables,
-        output: (Slot::MASTER, "l", "r"),
+        output: (Slot::PUNCH, "l", "r"),
     }
 }
 
