@@ -68,7 +68,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
     let track = r.below(song.tracks().len());
     let pattern = r.below(PATTERNS);
     let step = r.below(STEPS);
-    match r.below(8) {
+    match r.below(9) {
         0 | 1 => Command::SetStep {
             track,
             pattern,
@@ -115,6 +115,27 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
                 track,
                 pattern,
                 steps,
+            }
+        }
+        7 => {
+            let mut scene = confu_doc::Scene::default();
+            for _ in 0..r.below(4) {
+                let (slot, kind) = Slot::FIXED[r.below(Slot::FIXED.len())];
+                let d = confu_modules::REGISTRY
+                    .iter()
+                    .find(|d| d.id == kind)
+                    .unwrap();
+                let p = &d.params[r.below(d.params.len())];
+                let v = f64::from(p.min) + r.unit() * f64::from(p.max - p.min);
+                scene
+                    .params
+                    .entry(slot)
+                    .or_default()
+                    .insert(p.id.to_owned(), v);
+            }
+            Command::SetScene {
+                index: r.below(confu_doc::SCENES),
+                scene: Box::new(scene),
             }
         }
         _ => Command::Batch(

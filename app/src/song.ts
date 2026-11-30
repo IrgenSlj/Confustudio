@@ -1,7 +1,7 @@
 // The song: what the user edits. Compiles to the engine's EnginePatch.
 // Runtime state (play state, playhead, meters) never lives here.
 
-import { descriptor } from './params';
+import { descriptor, fromNormalized, toNormalized } from './params';
 
 export const STEPS = 16;
 export const PATTERNS = 16;
@@ -84,8 +84,15 @@ export interface ArrangementRow {
   bars: number;
 }
 
+/** Param values for some params of the fixed modules (slot → id → value). */
+export interface Scene {
+  params: Record<number, Record<string, number>>;
+}
+
+export const SCENES = 8;
+
 export interface Song {
-  version: 3;
+  version: 4;
   tempo: number;
   swing: number;
   tracks: Track[];
@@ -93,6 +100,53 @@ export interface Song {
   arrangement: ArrangementRow[];
   /** Param overrides per slot, by param id. */
   params: Record<number, Record<string, number>>;
+  /** Exactly SCENES scenes; morph between two with one control. */
+  scenes: Scene[];
+}
+
+const emptyScenes = (): Scene[] => Array.from({ length: SCENES }, () => ({ params: {} }));
+
+/** Module type of a fixed slot (mirrors confu-doc's layout). */
+export function slotType(slot: number): string | null {
+  const fixed: Record<number, string> = {
+    [Slot.drums]: 'confu.drums',
+    [Slot.bass]: 'confu.synth',
+    [Slot.lead]: 'confu.synth',
+    [Slot.mixer]: 'confu.mixer',
+    [Slot.delay]: 'confu.delay',
+    [Slot.reverb]: 'confu.reverb',
+    [Slot.master]: 'confu.master',
+    [Slot.punch]: 'confu.punch',
+  };
+  return fixed[slot] ?? null;
+}
+
+/**
+ * Param values at morph position `x` (0 = scene `a`, 1 = scene `b`), along
+ * each param's curve. Mirrors confu-doc's `morph` (checked by doc.test.ts).
+ */
+export function morph(song: Song, a: number, b: number, x: number): { slot: number; index: number; value: number }[] {
+  const t = Math.min(1, Math.max(0, x));
+  const pa = song.scenes[a]?.params ?? {};
+  const pb = song.scenes[b]?.params ?? {};
+  const keys = new Set<string>();
+  for (const m of [pa, pb]) for (const [slot, ids] of Object.entries(m)) for (const id of Object.keys(ids)) keys.add(`${slot}:${id}`);
+  const out: { slot: number; index: number; value: number }[] = [];
+  for (const key of keys) {
+    const [s, id] = key.split(':') as [string, string];
+    const slot = Number(s);
+    const type = slotType(slot);
+    if (!type) continue;
+    const params = descriptor(type).params;
+    const index = params.findIndex((p) => p.id === id);
+    const p = params[index];
+    if (!p) continue;
+    const base = song.params[slot]?.[id] ?? p.default;
+    const na = toNormalized(p, pa[slot]?.[id] ?? base);
+    const nb = toNormalized(p, pb[slot]?.[id] ?? base);
+    out.push({ slot, index, value: fromNormalized(p, na + (nb - na) * t) });
+  }
+  return out.sort((u, v) => u.slot - v.slot || u.index - v.index);
 }
 
 const MINOR = [0, 2, 3, 5, 7, 8, 10, 12];
@@ -131,7 +185,7 @@ export function defaultSong(): Song {
   const hat = drum('Hat', 2, 3, (i) => (i === 10 ? 0 : i % 2 === 0 ? 0.8 : 0.45));
   for (const i of [1, 5, 9, 13]) hat.patterns[0]![i]!.chance = 0.75;
   return {
-    version: 3,
+    version: 4,
     tempo: 122,
     swing: 0.2,
     arrangement: [],
@@ -152,6 +206,7 @@ export function defaultSong(): Song {
       [Slot.reverb]: { size: 0.7, decay: 2.5 },
       [Slot.master]: { gain: 3 },
     },
+    scenes: emptyScenes(),
   };
 }
 
@@ -240,7 +295,8 @@ interface SongV1 {
   params: Song['params'];
 }
 
-type SongV2 = Omit<Song, 'version' | 'arrangement'> & { version: 2 };
+type SongV3 = Omit<Song, 'version' | 'scenes'> & { version: 3 };
+type SongV2 = Omit<SongV3, 'version' | 'arrangement'> & { version: 2 };
 
 /** v1 had one pattern per track; it becomes pattern 1. */
 export function migrateV1(old: SongV1): Song {
@@ -267,15 +323,21 @@ export function migrateV1(old: SongV1): Song {
   return song;
 }
 
+/** v3 had no scenes. */
+export function migrateV3(old: SongV3): Song {
+  return { ...old, version: 4, scenes: emptyScenes() };
+}
+
 /** v2 had no arrangement. */
 export function migrateV2(old: SongV2): Song {
-  return { ...old, version: 3, arrangement: [] };
+  return migrateV3({ ...old, version: 3, arrangement: [] });
 }
 
 /** Any saved version to the current one; null if unrecognised. */
 export function migrate(doc: unknown): Song | null {
   const v = (doc as { version?: number } | null)?.version;
-  if (v === 3) return doc as Song;
+  if (v === 4) return doc as Song;
+  if (v === 3) return migrateV3(doc as SongV3);
   if (v === 2) return migrateV2(doc as SongV2);
   if (v === 1) return migrateV1(doc as SongV1);
   return null;

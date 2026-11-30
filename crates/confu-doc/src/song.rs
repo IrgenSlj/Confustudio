@@ -20,7 +20,9 @@ use crate::error::DocError;
 use crate::layout::Slot;
 
 /// Current document version.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
+/// Scenes per song.
+pub const SCENES: usize = 8;
 /// Steps per pattern the app edits (the engine reserves [`seq::STEPS`]).
 pub const STEPS: usize = 16;
 /// Patterns per track.
@@ -161,6 +163,15 @@ pub struct ArrangementRow {
     pub bars: u32,
 }
 
+/// A scene: param values for some params of the fixed modules (slot → id →
+/// value). Morphing between two scenes moves exactly the params either one
+/// holds; the rest keep their song value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scene {
+    /// Slot → param id → value. Never holds an empty map.
+    pub params: BTreeMap<u32, BTreeMap<String, f64>>,
+}
+
 /// The document. Read it through the accessors; change it only with
 /// [`crate::Command`]s, which keep every invariant checked here.
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +182,8 @@ pub struct Song {
     pub(crate) arrangement: Vec<ArrangementRow>,
     /// Param overrides: slot → param id → value. Never holds an empty map.
     pub(crate) params: BTreeMap<u32, BTreeMap<String, f64>>,
+    /// Exactly [`SCENES`] scenes.
+    pub(crate) scenes: Vec<Scene>,
 }
 
 impl Song {
@@ -197,6 +210,11 @@ impl Song {
     /// All param overrides.
     pub fn params(&self) -> &BTreeMap<u32, BTreeMap<String, f64>> {
         &self.params
+    }
+
+    /// The scenes ([`SCENES`] of them; unused ones are empty).
+    pub fn scenes(&self) -> &[Scene] {
+        &self.scenes
     }
 
     /// A param's override, if the song sets one.
@@ -298,6 +316,7 @@ impl Song {
             tracks,
             arrangement: Vec::new(),
             params,
+            scenes: vec![Scene::default(); SCENES],
         }
     }
 
@@ -374,6 +393,16 @@ impl Song {
             f.push(("patterns", patterns));
             obj(f)
         };
+        let param_map = |m: &BTreeMap<u32, BTreeMap<String, f64>>| {
+            Value::Object(
+                m.iter()
+                    .map(|(slot, inner)| {
+                        let inner = inner.iter().map(|(k, v)| (k.clone(), num(*v))).collect();
+                        (slot.to_string(), Value::Object(inner))
+                    })
+                    .collect(),
+            )
+        };
         obj(vec![
             ("version", int(VERSION)),
             ("tempo", num(self.tempo)),
@@ -391,23 +420,21 @@ impl Song {
                 "tracks",
                 Value::Array(self.tracks.iter().map(track).collect()),
             ),
+            ("params", param_map(&self.params)),
             (
-                "params",
-                Value::Object(
-                    self.params
+                "scenes",
+                Value::Array(
+                    self.scenes
                         .iter()
-                        .map(|(slot, m)| {
-                            let inner = m.iter().map(|(k, v)| (k.clone(), num(*v))).collect();
-                            (slot.to_string(), Value::Object(inner))
-                        })
+                        .map(|s| obj(vec![("params", param_map(&s.params))]))
                         .collect(),
                 ),
             ),
         ])
     }
 
-    /// Reads a version-3 song value (no migration).
-    pub(crate) fn from_value_v3(v: &Value) -> Result<Self, DocError> {
+    /// Reads a song value of the current version (no migration).
+    pub(crate) fn from_value_current(v: &Value) -> Result<Self, DocError> {
         let r = Reader::root(v);
         let song = Self {
             tempo: r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?,
@@ -430,7 +457,22 @@ impl Song {
                 })
                 .collect::<Result<_, DocError>>()?,
             params: r.field("params")?.params()?,
+            scenes: r
+                .field("scenes")?
+                .items()?
+                .iter()
+                .map(|s| {
+                    Ok(Scene {
+                        params: s.field("params")?.params()?,
+                    })
+                })
+                .collect::<Result<_, DocError>>()?,
         };
+        if song.scenes.len() != SCENES {
+            return Err(r
+                .field("scenes")?
+                .error(&format!("expected {SCENES} scenes")));
+        }
         if song.arrangement.len() > SONG_ROWS {
             return Err(r
                 .field("arrangement")?

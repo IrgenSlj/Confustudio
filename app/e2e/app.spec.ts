@@ -220,3 +220,28 @@ test('a mute lands on the next bar; solo silences the others', async ({ page }) 
   await expect.poll(() => meter(page, 'Drums'), { timeout: 3_000 }).toBe(0);
   await expect.poll(() => meter(page, 'Bass'), { timeout: 3_000 }).toBeGreaterThan(0.1);
 });
+
+test('scenes: save two sounds and morph between them', async ({ page }) => {
+  await fresh(page);
+  await play(page);
+  await expect.poll(() => meter(page, 'Drums'), { timeout: 5_000 }).toBeGreaterThan(0.3);
+  const scenes = page.locator('.scenes');
+  await scenes.getByRole('button', { name: 'Save A' }).click();
+  await setSlider(page, 'Drums', 'Level', 0);
+  await scenes.getByRole('button', { name: 'Save B' }).click();
+  await setSlider(page, 'Drums', 'Level', 0.8);
+  const fade = async (x: number) =>
+    scenes.locator('input.crossfade').evaluate((el, v) => {
+      const input = el as HTMLInputElement;
+      input.value = String(v);
+      input.dispatchEvent(new Event('input'));
+    }, x);
+  await fade(1); // scene B: drums silent
+  await expect.poll(() => meter(page, 'Drums'), { timeout: 3_000 }).toBe(0);
+  await fade(0); // scene A: drums back
+  await expect.poll(() => meter(page, 'Drums'), { timeout: 3_000 }).toBeGreaterThan(0.3);
+  // Scenes are part of the song: they survive a reload.
+  await saved(page);
+  const stored = (await storedSong(page)) as unknown as { scenes: { params: Record<string, unknown> }[] };
+  expect(Object.keys(stored.scenes[1]!.params).length).toBeGreaterThan(0);
+});

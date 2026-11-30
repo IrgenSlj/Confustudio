@@ -13,6 +13,8 @@ import {
   CONDITIONS,
   compile,
   defaultSong,
+  morph,
+  slotType,
   encodeStep,
   MAX_LOCKS,
   type MelodicTrack,
@@ -507,6 +509,68 @@ function mutesStrip(): HTMLElement {
   return el('div', { class: 'strip mutes' }, solo, ...buttons);
 }
 
+// Scenes: saved sounds (in the song); which two are loaded and the
+// crossfader position are gestures (runtime only).
+let sceneA = 0;
+let sceneB = 1;
+let crossfade = 0;
+/** Slots a scene captures: the instruments, the mixer and the effects. */
+const SCENE_SLOTS = [Slot.drums, Slot.bass, Slot.lead, Slot.mixer, Slot.delay, Slot.reverb];
+
+function applyMorph(): void {
+  for (const o of morph(song, sceneA, sceneB, crossfade)) engine?.setParam(o.slot, o.index, o.value);
+}
+
+function captureScene(index: number): void {
+  const params: Record<number, Record<string, number>> = {};
+  for (const slot of SCENE_SLOTS) {
+    const type = slotType(slot)!;
+    for (const p of descriptor(type).params) {
+      if (/_(mute|solo)$/.test(p.id)) continue; // mutes are gestures of their own
+      (params[slot] ??= {})[p.id] = song.params[slot]?.[p.id] ?? p.default;
+    }
+  }
+  song.scenes[index] = { params };
+  changed();
+  render();
+}
+
+function scenesStrip(): HTMLElement {
+  const pick = (value: number, set: (v: number) => void) => {
+    const select = el('select', {}, ...song.scenes.map((s, i) => el('option', { value: String(i), textContent: `Scene ${i + 1}${Object.keys(s.params).length ? '' : ' (empty)'}` })));
+    select.value = String(value);
+    select.onchange = () => {
+      set(Number(select.value));
+      applyMorph();
+    };
+    return select;
+  };
+  const save = (label: string, index: () => number) => {
+    const b = el('button', { textContent: label, title: 'Save the current sound into this scene' });
+    b.onclick = () => captureScene(index());
+    return b;
+  };
+  const fader = el('input', { type: 'range', min: '0', max: '1', step: '0.001', value: String(crossfade), class: 'crossfade' });
+  fader.oninput = () => {
+    crossfade = Number(fader.value);
+    applyMorph();
+  };
+  fader.ondblclick = () => {
+    fader.value = '0';
+    fader.dispatchEvent(new Event('input'));
+  };
+  return el(
+    'div',
+    { class: 'strip scenes' },
+    el('span', { class: 'row-name', textContent: 'Scenes' }),
+    pick(sceneA, (v) => (sceneA = v)),
+    save('Save A', () => sceneA),
+    fader,
+    save('Save B', () => sceneB),
+    pick(sceneB, (v) => (sceneB = v)),
+  );
+}
+
 function performSection(): HTMLElement {
   const d = descriptor('confu.punch');
   const param = (id: string) => d.params.find((p) => p.id === id)!;
@@ -545,6 +609,7 @@ function performSection(): HTMLElement {
       knob('crush', 'Crush'),
     ),
     mutesStrip(),
+    scenesStrip(),
   );
 }
 

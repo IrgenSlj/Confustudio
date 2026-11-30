@@ -499,9 +499,14 @@ Quantized gestures: `Engine::schedule` / protocol `SetParamAt` set a param
 on the exact sample the playhead reaches a tick (tested at any block
 size); `confu.seq` v4 has `mute` (trigs silent, sounding notes end on
 time). App: track mutes and solos land on the next bar (Shift: now), shown
-pulsing while queued; runtime only. **Next:** scenes and morph, the input
-layer (actions, keyboard, MIDI with learn), then a recorded demo
-performance.
+pulsing while queued; runtime only.
+Scenes: song v4 holds 8 scenes (sparse param values for the fixed
+modules, `SetScene` command, v3 → v4 migration); `confu_doc::morph`
+interpolates two scenes along each param's curve (a cutoff sweeps in
+pitch), pinned to the app's TS mirror by `tests/doc/rich-morph.json`. App:
+Save A/B capture the current sound, a crossfader morphs; which scenes are
+loaded and the fader position are runtime only. **Next:** the input layer
+(actions, keyboard, MIDI with learn), then a recorded demo performance.
 
 ### R4 — Sampler and resampling
 
@@ -589,7 +594,7 @@ Read with `git show prototype-final:<path>`.
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
 | R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns, song mode, songs, undo shipped; `confu-doc` crate done, app switch-over next |
-| R3 Performance             | in progress | punch FX, quantized mutes/solos shipped; scenes, input layer next |
+| R3 Performance             | in progress | punch FX, quantized mutes/solos, scenes + morph shipped; input layer next |
 | R4 Sampler and resampling  | not started | |
 | R5 Sound and character     | not started | |
 | Design track               | owner, in Claude Design | |
