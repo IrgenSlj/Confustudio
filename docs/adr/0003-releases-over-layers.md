@@ -28,3 +28,10 @@ UI-framework rewrite without a measured need, and no stated audience.
 
 Risk is retired earlier (mobile audio and CPU in R1). The architecture in
 PLAN §2 is unchanged. Product manifests and the second product move to R6+.
+
+## Revision (same day, owner)
+
+The owner set the product identity (PLAN §1) and chose the "feel-first"
+order: R2 a sequencer you can feel, R3 performance, R4 sampler with
+resampling, R5 sound and character. The interface shell became an owner-led
+design track (Claude Design), replacing R5 "interface shell".

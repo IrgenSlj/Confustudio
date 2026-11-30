@@ -8,6 +8,8 @@ CONFUstudio is a modular audio platform: a Rust realtime engine compiled to WASM
 
 The repo was reset on 2026-11-29. The old JavaScript prototype lives only at the git tag `prototype-final`; read pieces with `git show prototype-final:<path>` (the porting map is PLAN.md §7). Don't resurrect prototype patterns: no session-handoff files, gate reviews, or feature-flagged dormant rewrites.
 
+**Every session runs the loop:** a short research pass on how reference instruments solve the problem (principles go in the PR description), an original take with one or two options when the choice is taste, a result playable in the browser, and one idea that would make it feel more like a boutique instrument. Ask the owner before committing to identity-setting visuals (palette, type, layout model, device shape). Identity: PLAN §1.
+
 ## Commands
 
 ```bash

@@ -21,6 +21,26 @@ groovebox its owner makes real tracks on, on phone and desktop:
 - **Features: designed by use.** What the owner would reach for when making a
   track, nothing speculative.
 
+**Identity.** CONFUstudio is an original, boutique music instrument:
+designed, self-contained, opinionated, a little edgy. It is not a DAW in a
+browser tab. The M3 prototype's look and sound is the seed.
+
+- **Everything included.** One small world for a whole track: sequencer,
+  sounds, sampling, effects, performance. No setup to make music.
+- **A workflow you can feel.** Step entry, per-step sound changes,
+  conditional trigs, chance, ratchets, chaining, performance gestures
+  (punch-in effects, mutes, scenes, morphing), resampling. Constraints that
+  make you creative.
+- **Design as identity.** A strict visual system (type scale, grid, small
+  palette, icons, motion, UI sound) that looks like an object worth owning.
+  Edgy but legible. Identity-setting choices are art-directed by the owner.
+- **Character in the sound.** Factory sounds and a demo song that say who we
+  are in seconds; saturation and colour are deliberate features.
+- **Learnable in minutes.** One mental model, visible state, forgiving
+  defaults.
+- **Original, never a clone.** Principles from the instruments we admire,
+  never their names, layouts, graphics, legends or sounds.
+
 Work ships as **releases** (section 4): each one is deployed, has a demo song,
 and changes something you can hear or use. Infrastructure is built only for a
 feature in the same release.
@@ -366,60 +386,81 @@ try the app outside one Mac.
 and WebKit · the demo plays on the owner's iPhone · CPU table in the golden
 file, ratcheted · click and denormal tests green.
 
-### R2 — Patterns into songs
+### R2 — A sequencer you can feel
 
-A loop is not a track. This release makes songs, and pulls in the document
-core (former M4) because songs need it.
+The sequencer is the instrument. Rust engine work first, then the minimal UI
+to play it (in the current look until the owner's design arrives).
 
-- Patterns: 16 per track, select, copy, clear; pattern length per track.
-- Song mode: a chain of pattern rows played in order, with loop.
-- Document core slice: song document with a version and migrations;
-  commands with exact inverses; undo/redo; several songs in IndexedDB with
-  debounced, visible autosave. Runtime state never persisted.
-- `compile(song) → EnginePatch` plus `diff → records`, property-tested.
-- The app's fixed slot layout becomes data the song owns.
+- Per-step sound changes (locks): any param of the receiving module, set for
+  a trig and held until the next one. Engine-level and sample-accurate: the
+  engine splits a module's block at lock offsets, so every module gets them
+  without code of its own.
+- Trig conditions (every A of B loops, first, not first, fill, not fill),
+  chance, ratchets (2–8 hits per step), micro-timing.
+- 16 patterns per sequencer; switching is queued to the end of the loop.
+  Chaining and song mode: rows of patterns with repeats.
+- Document core slice: song document with version and migrations; commands
+  with exact inverses; undo/redo; several songs in IndexedDB; visible
+  autosave. Runtime state never persisted.
 
-**Accept:** a 2-minute track can be built and played · undo/redo restores
-exactly (property tests) · reload restores the song and does not auto-play ·
-undo p95 < 5 ms.
+**Accept:** a lock lands on its exact sample at any block size · conditions
+and ratchets are deterministic per seed · a 2-minute track can be built ·
+undo/redo exact (property tests) · reload restores the song without playing.
 
-### R3 — Sampler
+**Delivered so far:** engine locks (`EventKind::Lock/Unlock`, applied by the
+engine with block splitting, sample-exact at any block size); `confu.seq` v2
+(16 patterns, conditions, chance, ratchets, micro-timing, locks, fill,
+patterns queued to the loop end, block-size invariant); app: pattern bar,
+copy/paste/clear, hold-to-fill (F), step editor (long-press / right-click),
+song v2 with migration from v1. Next: chaining and song mode, undo/redo,
+several songs in IndexedDB. Note: `app/src/main.ts` is at ~590 lines, close
+to the framework trigger; the decision waits for the owner's design.
 
-The biggest audible gap. (Former M6 sampler and asset pipeline.)
+### R3 — Performance
 
-- `confu.sampler`: in-memory playback, 4-point cubic interpolation (windowed
-  sinc option), start/end/loop, pitch, ADSR, filter, velocity, choke groups.
-- Assets: drop or pick a file, decode, hash, store in IndexedDB/OPFS, send to
-  the engine in chunks (`WriteData`). A small starter kit.
+Playing it live, as a gesture.
 
-**Accept:** a dropped sample plays sample-accurately · interpolation aliasing
-metric in the golden file · golden render · allocation-free playback.
+- Mutes and solos per track, quantized or immediate.
+- Hold-to-punch effects on the master: repeat/stutter, filter sweep,
+  tape-stop, crush. Released, the sound returns exactly.
+- Scenes: snapshots of params; morph between two with one control.
+- Fill as a held performance key (drives fill conditions).
 
-### R4 — Sound pass
+**Accept:** every gesture is sample-accurate and click-free (quality tests),
+and a demo performance is recorded as a render.
 
-Producer-level polish of what exists. (Former M6 remainder.)
+### R4 — Sampler and resampling
 
-- Synth v2: sub oscillator, noise, LFO, second envelope, voice declick on
-  steal.
-- Effects: compressor (bus glue), EQ, saturator module.
-- Listening sessions: A/B renders for every change, approved by ear.
+- `confu.sampler`: 4-point cubic interpolation (windowed sinc option),
+  start/end/loop, pitch, envelope, filter, velocity, choke groups.
+- Resampling from day one: record the master or any track into a pad.
+- Assets by content hash in IndexedDB/OPFS, streamed to the engine in chunks.
+- Factory kit: our own sounds, designed in the engine and resampled, plus
+  CC0 recordings (each source confirmed with the owner). No recordings of
+  other manufacturers' instruments.
 
-**Accept:** quality suite and CPU budgets green for every module · a demo song
-rendered identically by `confu-cli` and the browser · approved by ear.
+**Accept:** a recorded pad plays back bit-exact · interpolation aliasing
+metric in the golden file · allocation-free playback.
 
-### R5 — Interface shell
+### R5 — Sound and character
 
-Beginner-friendly at full size. (Former M5.)
+- A colour stage (tape and saturation) as a deliberate feature; synth v2
+  (sub, noise, LFO, second envelope, declick); our own acid mono voice;
+  glue compressor, EQ.
+- Demo song and factory sounds that say who we are in seconds.
 
-- Design tokens, light and dark. Descriptor-generated controls: knob,
-  slider, toggle, select, step button, meter; keyboard control, accessible
-  names, fine adjustment, double-click to default.
-- Screens: Sequencer, Sound, Mixer, Song. Keyboard map.
-- A UI framework only when a trigger fires: a second screen with shared
-  state, or `main.ts` beyond ~600 lines. Then a one-day spike decides.
+**Accept:** quality suite and CPU budgets green · browser and CLI renders
+identical · approved by ear.
 
-**Accept:** a beat made with the keyboard only · axe finds nothing serious ·
-three browser engines pass.
+### Design track (owner-led)
+
+The visual identity (palette, type, grid, iconography, motion, UI sound,
+device shape) is being designed by the owner in Claude Design. Until it is
+handed over, the M3 look stays and UI work is functional only. After
+handover: tokens, descriptor-generated controls in the new language, the
+layout model, accessibility (keyboard, axe), and a framework only if a
+trigger fires (a second screen with shared state, or `main.ts` beyond ~600
+lines).
 
 ### R6+ — By demand
 
@@ -459,7 +500,7 @@ Read with `git show prototype-final:<path>`.
 | `src/project/v4/`                                | R2 schema and migrations reference |
 | `src/kernel/loudness.js`, `spectrum.js`          | M1 measurement (port to Rust) |
 | `src/kernel/event-compiler.js`                   | M2 sequencer semantics reference |
-| `src/security/runtime-validation.js`, `dom.js`   | R2 import validation, R5 rendering rules |
+| `src/security/runtime-validation.js`, `dom.js`   | R2 import validation, design-track rendering rules |
 | `server.mjs` header/CSP policy                   | M3 production headers    |
 | `docs/security/*.md`                             | R6+ hosted AI service    |
 | `src/worklets/*`                                 | Not ported. Superseded by M1 and the engine modules |
@@ -472,8 +513,9 @@ Read with `git show prototype-final:<path>`.
 | M1 DSP foundations         | done | PR #50; see "Delivered" under M1 |
 | M2 Engine core             | done | PR #51; see "Delivered" under M2 |
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
-| R1 Live and on phones      | in progress | |
-| R2 Patterns into songs     | not started | |
-| R3 Sampler                 | not started | |
-| R4 Sound pass              | not started | |
-| R5 Interface shell         | not started | |
+| R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
+| R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns shipped; songs and undo next |
+| R3 Performance             | not started | |
+| R4 Sampler and resampling  | not started | |
+| R5 Sound and character     | not started | |
+| Design track               | owner, in Claude Design | |

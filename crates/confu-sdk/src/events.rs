@@ -29,17 +29,39 @@ pub enum EventKind {
     },
     /// Release every sounding note (transport stop).
     AllNotesOff,
+    /// Override a param of the receiving module from this sample on, until
+    /// an [`EventKind::Unlock`]. Handled by the host: modules never see it,
+    /// they just get different `params` from that sample on.
+    Lock {
+        /// Param index in the receiving module's descriptor.
+        param: u16,
+        /// Value (clamped by the host).
+        value: f32,
+    },
+    /// Ends a [`EventKind::Lock`]: the param returns to its base value.
+    Unlock {
+        /// Param index.
+        param: u16,
+    },
 }
 
 impl EventKind {
-    /// Order among events at the same offset: releases before starts, so a
-    /// note that ends and restarts on one sample retriggers.
+    /// Order among events at the same offset: releases before starts (a
+    /// note that ends and restarts on one sample retriggers), and param
+    /// changes before notes (a note starts with its locked sound).
     pub const fn order(&self) -> u8 {
         match self {
             Self::AllNotesOff => 0,
             Self::NoteOff { .. } => 1,
-            Self::NoteOn { .. } => 2,
+            Self::Unlock { .. } => 2,
+            Self::Lock { .. } => 3,
+            Self::NoteOn { .. } => 4,
         }
+    }
+
+    /// `true` for events the host applies to params instead of passing on.
+    pub const fn is_param(&self) -> bool {
+        matches!(self, Self::Lock { .. } | Self::Unlock { .. })
     }
 }
 
@@ -114,6 +136,15 @@ impl EventQueue {
                 self.events.swap(j - 1, j);
                 j -= 1;
             }
+        }
+    }
+
+    /// Adds `by` to the offset of every event from index `from` on (hosts
+    /// use it to rebase events a module emitted while processing part of a
+    /// block).
+    pub fn shift(&mut self, from: usize, by: u32) {
+        for e in &mut self.events[from.min(self.len)..self.len] {
+            e.offset += by;
         }
     }
 
@@ -226,7 +257,7 @@ mod tests {
             .iter()
             .map(|e| (e.offset, e.kind.order()))
             .collect();
-        assert_eq!(kinds, [(1, 2), (5, 1), (5, 2)]);
+        assert_eq!(kinds, [(1, 4), (5, 1), (5, 4)]);
     }
 
     #[test]

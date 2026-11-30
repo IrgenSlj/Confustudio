@@ -326,8 +326,8 @@ impl Drums {
             EventKind::NoteOn { pitch, velocity } if velocity > 0.0 => {
                 self.trigger(libm::roundf(pitch * 12.0) as i32, velocity);
             }
-            // One-shots ignore releases.
-            EventKind::NoteOn { .. } | EventKind::NoteOff { .. } | EventKind::AllNotesOff => {}
+            // One-shots ignore releases; locks are applied by the host.
+            _ => {}
         }
     }
 
