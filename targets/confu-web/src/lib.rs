@@ -8,50 +8,148 @@
 //!
 //! ```text
 //! const e = confu_create(sampleRate, 128);
-//! const out = new Float32Array(memory.buffer, confu_output_ptr(e), 128);
+//! const p = confu_buffer(e, bytes.length);       // write patch JSON at p
+//! confu_load_patch(e, bytes.length);              // 0 = ok
 //! // each render quantum:
-//! confu_process(e, 128);   // `out` now holds the block
+//! //   write pending control records at confu_buffer(e, n), then
+//! confu_apply(e, n);
+//! confu_process(e, 128);
+//! //   read 128 floats at confu_output_ptr(e, 0) and (e, 1)
 //! ```
 //!
-//! Memory never grows after `confu_create`, so the view stays valid. (M2
-//! replaces the default allocator with a fixed arena to guarantee this.)
+//! Views on `memory.buffer` must be re-created whenever its byte length
+//! changes: loading a patch allocates and may grow memory.
 
-use confu_engine::Engine;
+use confu_engine::{Engine, Patch, protocol};
 
 /// Largest block a host may request.
 pub const MAX_BLOCK_LIMIT: usize = 4096;
 
-/// An engine plus the output buffer the worklet reads from.
+/// An engine plus the buffers the worklet reads and writes.
 pub struct WebEngine {
     engine: Engine,
-    output: Vec<f32>,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    /// Host → engine bytes: patch JSON or control records.
+    input: Vec<u8>,
+    /// The last load error, UTF-8.
+    error: Vec<u8>,
 }
 
-/// Creates an engine. `max_block` is clamped to `1..=4096`.
+/// Creates an engine with no patch. `max_block` is clamped to `1..=4096`.
 #[unsafe(no_mangle)]
 pub extern "C" fn confu_create(sample_rate: f32, max_block: u32) -> *mut WebEngine {
     let max_block = (max_block as usize).clamp(1, MAX_BLOCK_LIMIT);
     Box::into_raw(Box::new(WebEngine {
         engine: Engine::new(sample_rate, max_block),
-        output: vec![0.0; max_block],
+        left: vec![0.0; max_block],
+        right: vec![0.0; max_block],
+        input: Vec::with_capacity(64 * 1024),
+        error: Vec::new(),
     }))
 }
 
-/// Address of the output buffer inside WASM memory.
+/// Resizes the input buffer to `len` bytes and returns its address. Grows
+/// (allocates) only if `len` exceeds every earlier request.
 ///
 /// # Safety
 /// `engine` must come from [`confu_create`] and not have been destroyed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_output_ptr(engine: *mut WebEngine) -> *mut f32 {
+pub unsafe extern "C" fn confu_buffer(engine: *mut WebEngine, len: u32) -> *mut u8 {
     // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
     match unsafe { engine.as_mut() } {
-        Some(e) => e.output.as_mut_ptr(),
+        Some(e) => {
+            e.input.resize(len as usize, 0);
+            e.input.as_mut_ptr()
+        }
         None => std::ptr::null_mut(),
     }
 }
 
-/// Renders `frames` (clamped to the output buffer) and returns how many were
-/// written.
+/// Loads the patch JSON in the first `len` bytes of the input buffer and
+/// stops the transport. Returns 0 on success; otherwise the error message is
+/// at [`confu_error_ptr`] for [`confu_error_len`] bytes. Allocates.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_load_patch(engine: *mut WebEngine, len: u32) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return 1;
+    };
+    let bytes = &e.input[..(len as usize).min(e.input.len())];
+    let result = std::str::from_utf8(bytes)
+        .map_err(|_| "patch is not UTF-8".to_owned())
+        .and_then(Patch::from_json);
+    match result {
+        Ok(patch) => {
+            e.engine.load(&patch);
+            e.error.clear();
+            0
+        }
+        Err(message) => {
+            e.error = message.into_bytes();
+            1
+        }
+    }
+}
+
+/// Address of the last error message.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_error_ptr(engine: *mut WebEngine) -> *const u8 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(std::ptr::null(), |e| e.error.as_ptr())
+}
+
+/// Length of the last error message in bytes.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_error_len(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| e.error.len() as u32)
+}
+
+/// Applies the control records in the first `len` bytes of the input buffer
+/// (see `confu_engine::protocol`). Returns how many were applied, or
+/// `u32::MAX` if one was malformed (those before it are applied).
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_apply(engine: *mut WebEngine, len: u32) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return u32::MAX;
+    };
+    let n = (len as usize).min(e.input.len());
+    match protocol::apply(&mut e.engine, &e.input[..n]) {
+        Ok(applied) => applied as u32,
+        Err(_) => u32::MAX,
+    }
+}
+
+/// Address of an output channel (0 left, 1 right) inside WASM memory.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_output_ptr(engine: *mut WebEngine, channel: u32) -> *mut f32 {
+    // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
+    match unsafe { engine.as_mut() } {
+        Some(e) if channel == 0 => e.left.as_mut_ptr(),
+        Some(e) => e.right.as_mut_ptr(),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// Renders `frames` (clamped to the output buffers) and returns how many
+/// were written.
 ///
 /// # Safety
 /// `engine` must come from [`confu_create`] and not have been destroyed.
@@ -61,33 +159,47 @@ pub unsafe extern "C" fn confu_process(engine: *mut WebEngine, frames: u32) -> u
     let Some(e) = (unsafe { engine.as_mut() }) else {
         return 0;
     };
-    let n = (frames as usize).min(e.output.len());
-    e.engine.process(&mut e.output[..n]);
+    let n = (frames as usize).min(e.left.len());
+    e.engine.process(&mut e.left[..n], &mut e.right[..n]);
     n as u32
 }
 
-/// Sets a param by index. Returns 1 on success, 0 for an unknown index.
+/// The playhead in ticks (960 per quarter note).
 ///
 /// # Safety
 /// `engine` must come from [`confu_create`] and not have been destroyed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_set_param(engine: *mut WebEngine, index: u32, value: f32) -> u32 {
-    // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
-    match unsafe { engine.as_mut() } {
-        Some(e) => u32::from(e.engine.set_param(index as usize, value)),
-        None => 0,
-    }
+pub unsafe extern "C" fn confu_position(engine: *mut WebEngine) -> f64 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0.0, |e| e.engine.position())
 }
 
-/// Clears engine state and jumps to the current params without smoothing.
+/// 1 while the transport plays.
 ///
 /// # Safety
 /// `engine` must come from [`confu_create`] and not have been destroyed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_reset(engine: *mut WebEngine) {
+pub unsafe extern "C" fn confu_playing(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.engine.playing()))
+}
+
+/// Peak of a slot's output `channel` (0 or 1) since the last read of that
+/// slot. Reading channel 1 resets both.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_peak(engine: *mut WebEngine, slot: u32, channel: u32) -> f32 {
     // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
-    if let Some(e) = unsafe { engine.as_mut() } {
-        e.engine.reset();
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return 0.0;
+    };
+    let slot = slot as usize;
+    if channel == 0 {
+        e.engine.peek_peak(slot)[0]
+    } else {
+        e.engine.take_peak(slot)[1]
     }
 }
 
@@ -108,17 +220,41 @@ pub unsafe extern "C" fn confu_destroy(engine: *mut WebEngine) {
 mod tests {
     use super::*;
 
+    const PATCH: &str = r#"{"modules":[{"slot":0,"type":"confu.osc"}],"output":[0,"out"]}"#;
+
+    /// Copies bytes into the engine's input buffer.
+    unsafe fn put(e: *mut WebEngine, bytes: &[u8]) -> u32 {
+        // SAFETY: `confu_buffer` returns a buffer of at least `bytes.len()`.
+        unsafe {
+            let p = confu_buffer(e, bytes.len() as u32);
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+        }
+        bytes.len() as u32
+    }
+
     #[test]
-    fn exports_render_through_the_c_interface() {
+    fn exports_load_a_patch_and_render() {
         let e = confu_create(48_000.0, 128);
         // SAFETY: `e` is live until `confu_destroy` below.
         unsafe {
+            let n = put(e, PATCH.as_bytes());
+            assert_eq!(confu_load_patch(e, n), 0);
             assert_eq!(confu_process(e, 128), 128);
-            let out = std::slice::from_raw_parts(confu_output_ptr(e), 128);
-            assert!(out.iter().any(|s| *s != 0.0));
-            assert_eq!(confu_set_param(e, 0, 440.0), 1);
-            assert_eq!(confu_set_param(e, 99, 1.0), 0);
+            let left = std::slice::from_raw_parts(confu_output_ptr(e, 0), 128);
+            assert!(left.iter().any(|s| *s != 0.0));
+            assert!(confu_peak(e, 0, 0) > 0.0);
+
+            let mut ops = protocol::Encoder::default();
+            ops.set_param(0, 0, 440.0).play();
+            let n = put(e, &ops.bytes);
+            assert_eq!(confu_apply(e, n), 2);
+            assert_eq!(confu_playing(e), 1);
             assert_eq!(confu_process(e, 10_000), 128, "clamped to the buffer");
+
+            let n = put(e, b"{\"modules\": 3}");
+            assert_eq!(confu_load_patch(e, n), 1);
+            let msg = std::slice::from_raw_parts(confu_error_ptr(e), confu_error_len(e) as usize);
+            assert!(std::str::from_utf8(msg).unwrap().contains("modules"));
             confu_destroy(e);
         }
     }
@@ -129,9 +265,11 @@ mod tests {
         // SAFETY: every export checks for null before dereferencing.
         unsafe {
             assert_eq!(confu_process(null, 128), 0);
-            assert!(confu_output_ptr(null).is_null());
-            assert_eq!(confu_set_param(null, 0, 1.0), 0);
-            confu_reset(null);
+            assert!(confu_output_ptr(null, 0).is_null());
+            assert!(confu_buffer(null, 4).is_null());
+            assert_eq!(confu_load_patch(null, 0), 1);
+            assert_eq!(confu_apply(null, 0), u32::MAX);
+            assert_eq!(confu_peak(null, 0, 0), 0.0);
             confu_destroy(null);
         }
     }

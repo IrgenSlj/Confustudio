@@ -6,16 +6,39 @@
 
 use confu_sdk::{Module, ModuleDescriptor};
 
+pub mod delay;
+pub mod drums;
+pub mod master;
+pub mod mixer;
 pub mod osc;
+pub mod reverb;
+pub mod seq;
+pub mod synth;
 
 /// Every module type this build knows, by descriptor.
-pub static REGISTRY: &[&ModuleDescriptor] = &[&osc::DESCRIPTOR];
+pub static REGISTRY: &[&ModuleDescriptor] = &[
+    &osc::DESCRIPTOR,
+    &seq::DESCRIPTOR,
+    &synth::DESCRIPTOR,
+    &drums::DESCRIPTOR,
+    &mixer::DESCRIPTOR,
+    &master::DESCRIPTOR,
+    &delay::DESCRIPTOR,
+    &reverb::DESCRIPTOR,
+];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
 /// audio thread's hot path.
 pub fn create(id: &str) -> Option<Box<dyn Module>> {
     match id {
         "confu.osc" => Some(Box::new(osc::Osc::new())),
+        "confu.seq" => Some(Box::new(seq::Seq::new())),
+        "confu.synth" => Some(Box::new(synth::Synth::new())),
+        "confu.drums" => Some(Box::new(drums::Drums::new())),
+        "confu.mixer" => Some(Box::new(mixer::Mixer::new())),
+        "confu.master" => Some(Box::new(master::Master::new())),
+        "confu.delay" => Some(Box::new(delay::Delay::new())),
+        "confu.reverb" => Some(Box::new(reverb::Reverb::new())),
         _ => None,
     }
 }

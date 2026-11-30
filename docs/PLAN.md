@@ -110,6 +110,8 @@ pub trait Module: Send {
     fn reset(&mut self, params: &[f32]);
     /// Realtime. Must not allocate, lock, or block.
     fn process(&mut self, ctx: &mut ProcessContext);
+    /// Module data (sequencer steps; later, sample frames). Between blocks.
+    fn write_data(&mut self, offset: usize, data: &[f32]) -> bool { false }
 }
 
 pub struct ModuleDescriptor {
@@ -275,6 +277,23 @@ determinism test across seeds · golden render of `examples/beat.json` is
 bit-identical native and WASM (WASM run under Node) · allocation counter is zero
 across a full song render.
 
+**Delivered:** graph with Kahn ordering and one-block cycles; host notes,
+event cables and sample-accurate splitting (`confu_sdk::segments`); anchored
+transport (`Transport::tick_at` / `frame_of`), so a song renders
+bit-identically at any engine or host block size; `confu.seq` (64 steps,
+probability as a pure hash of seed × loop × step, swing, micro-timing);
+`confu.mixer` (8 ch, constant-power pan, smoothed mute/solo, 2 sends);
+`confu.master` (returns, 4× true-peak lookahead limiter: −1.00 dBTP under +12
+dB drive); binary control protocol (`confu_engine::protocol`); `confu render
+examples/beat.json`. Pulled forward from M6 as first versions so there is
+something to play: `confu.synth` (8 voices, 2 osc → ladder, filter env),
+`confu.drums` (kick/snare/hats/clap), `confu.delay`, `confu.reverb` (8-line
+FDN). Zero allocations across a 16 s song with control traffic; 8 s of the
+song bit-identical native vs WASM in CI. **Moved:** the fixed-arena allocator
+goes to M3 with the worklet (until then the host re-creates memory views
+after a patch load); §3 smoothing-click, denormal and CPU-budget checks go to
+M6 with the instrument polish.
+
 ### M3 — Web host: first sound in the browser
 
 - `app/` scaffold: Vite, TypeScript strict, Vitest, Playwright, ESLint, Prettier.
@@ -413,8 +432,8 @@ Read with `git show prototype-final:<path>`.
 | Milestone | State       | Notes |
 | --------- | ----------- | ----- |
 | M0 Workspace and toolchain | done | CI green on PR #49; native == WASM bit-identical, zero imports, 54 KB WASM; branch `reset/rust-platform` |
-| M1 DSP foundations         | done | PR from `m1/dsp-foundations`; see "Delivered" under M1 |
-| M2 Engine core             | not started | |
+| M1 DSP foundations         | done | PR #50; see "Delivered" under M1 |
+| M2 Engine core             | done | see "Delivered" under M2 |
 | M3 Web host                | not started | |
 | M4 Document core           | not started | |
 | M5 UI shell                | not started | |

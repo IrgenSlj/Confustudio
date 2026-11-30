@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 confu-dsp.workspace = true
 confu-sdk.workspace = true
+libm.workspace = true
 
 [lints]
 workspace = true

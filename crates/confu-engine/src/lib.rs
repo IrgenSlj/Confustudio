@@ -1,138 +1,490 @@
-//! The realtime engine.
+//! The realtime engine: owns time, the module graph and DSP.
 //!
-//! M0 scope: a fixed chain of one `confu.osc` module, mono out. This is enough
-//! to prove the native/WASM/allocation constraints end to end. The slot graph,
-//! transport, event routing and arena allocator arrive in M2 (`docs/PLAN.md`).
+//! - **Graph.** Modules live in numbered slots and connect by `(slot, port)`.
+//!   Execution follows a topological order computed when the patch loads; a
+//!   cable that closes a cycle reads the previous block (one block of delay).
+//! - **Events.** Sequencers write events into their output queue; event
+//!   cables deliver them to instruments in the same block (sequencers run
+//!   first). Host notes arrive at the start of the next block. Every queue is
+//!   sorted by offset, and instruments split their rendering at offsets, so
+//!   timing is sample-accurate.
+//! - **Transport.** Tempo, play state and an anchored tick clock
+//!   ([`Transport`]), so musical timing never depends on block slicing.
+//! - **Realtime.** [`Engine::process`] and every setter never allocate;
+//!   [`Engine::load`] does, and is called off the hot path.
 
-use confu_sdk::{Module, ModuleDescriptor, PrepareContext, ProcessContext};
+pub mod json;
+pub mod patch;
+pub mod protocol;
+
+use confu_sdk::{
+    Event, EventKind, EventQueue, Module, ModuleDescriptor, PrepareContext, ProcessContext,
+    Transport,
+};
+
+pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput};
 
 /// Default largest block, matching the Web Audio render quantum.
 pub const DEFAULT_MAX_BLOCK: usize = 128;
 
-/// The engine.
-pub struct Engine {
+/// Most ports a module may declare in each direction.
+pub const MAX_PORTS: usize = 16;
+
+struct Slot {
     module: Box<dyn Module>,
     params: Vec<f32>,
+    /// One buffer per output port.
+    outputs: Vec<Vec<f32>>,
+    /// One buffer per input port: the sum of its sources.
+    inputs: Vec<Vec<f32>>,
+    /// Sources of each input port.
+    sources: Vec<Vec<(usize, usize)>>,
+    /// Slots whose events this slot receives.
+    event_sources: Vec<usize>,
+    events_in: Box<EventQueue>,
+    events_out: Box<EventQueue>,
+    /// Notes from the host for the next block.
+    host_events: Box<EventQueue>,
+    /// Peak of the first two outputs since the meters were last read.
+    peak: [f32; 2],
+}
+
+/// The engine.
+pub struct Engine {
+    sample_rate: f32,
     max_block: usize,
+    slots: Vec<Option<Slot>>,
+    order: Vec<usize>,
+    output: Option<PatchOutput>,
+    transport: Transport,
+    frame: u64,
+    pending_restart: bool,
 }
 
 impl Engine {
-    /// Builds an engine. Allocates; call off the realtime path.
+    /// An engine with no modules (it renders silence). Allocates.
     ///
     /// `max_block` is clamped to at least 1.
     pub fn new(sample_rate: f32, max_block: usize) -> Self {
-        let max_block = max_block.max(1);
-        let mut module = confu_modules::create("confu.osc").expect("confu.osc is registered");
-        module.prepare(&PrepareContext {
-            sample_rate,
-            max_block,
-        });
-        let params: Vec<f32> = module
-            .descriptor()
-            .params
-            .iter()
-            .map(|p| p.default)
-            .collect();
-        module.reset(&params);
         Self {
-            module,
-            params,
-            max_block,
+            sample_rate,
+            max_block: max_block.max(1),
+            slots: Vec::new(),
+            order: Vec::new(),
+            output: None,
+            transport: Transport {
+                sample_rate: f64::from(sample_rate),
+                ..Transport::default()
+            },
+            frame: 0,
+            pending_restart: false,
         }
     }
 
-    /// Descriptor of the module this engine is running.
-    pub fn descriptor(&self) -> &'static ModuleDescriptor {
-        self.module.descriptor()
+    /// Builds an engine running `patch`. Allocates.
+    pub fn with_patch(sample_rate: f32, max_block: usize, patch: &Patch) -> Self {
+        let mut engine = Self::new(sample_rate, max_block);
+        engine.load(patch);
+        engine
     }
 
-    /// Current param values, in descriptor order.
-    pub fn params(&self) -> &[f32] {
-        &self.params
+    /// Replaces everything with `patch` and stops the transport. Allocates:
+    /// call between blocks, never inside `process`.
+    pub fn load(&mut self, patch: &Patch) {
+        let prepare = PrepareContext {
+            sample_rate: self.sample_rate,
+            max_block: self.max_block,
+        };
+        let len = patch.modules.iter().map(|m| m.slot + 1).max().unwrap_or(0);
+        self.slots = (0..len).map(|_| None).collect();
+        for m in &patch.modules {
+            let d = m.descriptor;
+            assert!(
+                d.inputs.len() <= MAX_PORTS && d.outputs.len() <= MAX_PORTS,
+                "{} declares more than {MAX_PORTS} ports",
+                d.id
+            );
+            let mut module = confu_modules::create(d.id).expect("patch types are registered");
+            module.prepare(&prepare);
+            module.reset(&m.params);
+            for (offset, values) in &m.data {
+                module.write_data(*offset, values);
+            }
+            self.slots[m.slot] = Some(Slot {
+                module,
+                params: m.params.clone(),
+                outputs: vec![vec![0.0; self.max_block]; d.outputs.len()],
+                inputs: vec![vec![0.0; self.max_block]; d.inputs.len()],
+                sources: vec![Vec::new(); d.inputs.len()],
+                event_sources: Vec::new(),
+                events_in: Box::default(),
+                events_out: Box::default(),
+                host_events: Box::default(),
+                peak: [0.0; 2],
+            });
+        }
+        for cable in &patch.cables {
+            match *cable {
+                Cable::Audio { from, to } => {
+                    if let Some(s) = self.slots[to.0].as_mut() {
+                        s.sources[to.1].push(from);
+                    }
+                }
+                Cable::Events { from, to } => {
+                    if let Some(s) = self.slots[to].as_mut() {
+                        s.event_sources.push(from);
+                    }
+                }
+            }
+        }
+        self.order = execution_order(len, &patch.cables, |i| self.slots[i].is_some());
+        self.output = patch.output;
+        self.transport.playing = false;
+        self.transport.tempo = patch.tempo;
+        self.transport.anchor_frame = self.frame;
+        self.transport.anchor_tick = 0.0;
+    }
+
+    /// Sample rate.
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    /// Largest block `process` renders at once internally.
+    pub fn max_block(&self) -> usize {
+        self.max_block
+    }
+
+    /// Execution order of the occupied slots.
+    pub fn order(&self) -> &[usize] {
+        &self.order
+    }
+
+    /// Descriptor of the module in `slot`.
+    pub fn descriptor(&self, slot: usize) -> Option<&'static ModuleDescriptor> {
+        self.slot(slot).map(|s| s.module.descriptor())
+    }
+
+    /// Current param values of `slot`.
+    pub fn params(&self, slot: usize) -> Option<&[f32]> {
+        self.slot(slot).map(|s| &s.params[..])
+    }
+
+    fn slot(&self, slot: usize) -> Option<&Slot> {
+        self.slots.get(slot).and_then(Option::as_ref)
+    }
+
+    fn slot_mut(&mut self, slot: usize) -> Option<&mut Slot> {
+        self.slots.get_mut(slot).and_then(Option::as_mut)
     }
 
     /// Sets a param by index; the value is clamped to its range. Returns
-    /// `false` if the index does not exist.
-    pub fn set_param(&mut self, index: usize, value: f32) -> bool {
-        match self.module.descriptor().params.get(index) {
+    /// `false` for an unknown slot or index.
+    pub fn set_param(&mut self, slot: usize, index: usize, value: f32) -> bool {
+        let Some(s) = self.slot_mut(slot) else {
+            return false;
+        };
+        match s.module.descriptor().params.get(index) {
             Some(p) => {
-                self.params[index] = p.clamp(value);
+                s.params[index] = p.clamp(value);
                 true
             }
             None => false,
         }
     }
 
-    /// Sets a param by id. Returns `false` if the id does not exist.
-    pub fn set_param_by_id(&mut self, id: &str, value: f32) -> bool {
-        match self.module.descriptor().param_index(id) {
-            Some(index) => self.set_param(index, value),
+    /// Sets a param by id. Returns `false` if the slot or id does not exist.
+    pub fn set_param_by_id(&mut self, slot: usize, id: &str, value: f32) -> bool {
+        match self.descriptor(slot).and_then(|d| d.param_index(id)) {
+            Some(index) => self.set_param(slot, index, value),
             None => false,
         }
     }
 
-    /// Clears module state and jumps to the current params without smoothing.
-    pub fn reset(&mut self) {
-        self.module.reset(&self.params);
-    }
-
-    /// Fills `out` with mono audio. Realtime-safe: never allocates.
-    pub fn process(&mut self, out: &mut [f32]) {
-        for block in out.chunks_mut(self.max_block) {
-            let frames = block.len();
-            let mut outputs = [block];
-            let mut ctx = ProcessContext {
-                frames,
-                params: &self.params,
-                events: &[],
-                inputs: &[],
-                outputs: &mut outputs,
-            };
-            self.module.process(&mut ctx);
+    /// Plays or releases a note on `slot` at the start of the next block.
+    pub fn note(&mut self, slot: usize, on: bool, pitch: f32, velocity: f32) -> bool {
+        let kind = if on {
+            EventKind::NoteOn {
+                pitch,
+                velocity: velocity.clamp(0.0, 1.0),
+            }
+        } else {
+            EventKind::NoteOff { pitch }
+        };
+        match self.slot_mut(slot) {
+            Some(s) => s.host_events.push(Event { offset: 0, kind }),
+            None => false,
         }
     }
+
+    /// Writes module data (see [`Module::write_data`]).
+    pub fn write_data(&mut self, slot: usize, offset: usize, data: &[f32]) -> bool {
+        self.slot_mut(slot)
+            .is_some_and(|s| s.module.write_data(offset, data))
+    }
+
+    /// Starts playback from the current position.
+    pub fn play(&mut self) {
+        if !self.transport.playing {
+            let tick = self.position();
+            self.transport.playing = true;
+            self.anchor(tick);
+        }
+    }
+
+    /// Stops playback, keeping the position, and releases every note.
+    pub fn stop(&mut self) {
+        if self.transport.playing {
+            let tick = self.position();
+            self.transport.playing = false;
+            self.anchor(tick);
+            for s in self.slots.iter_mut().flatten() {
+                s.host_events.push(Event {
+                    offset: 0,
+                    kind: EventKind::AllNotesOff,
+                });
+            }
+        }
+    }
+
+    /// Moves the playhead to `tick` (960 per quarter note).
+    pub fn seek(&mut self, tick: f64) {
+        self.anchor(tick.max(0.0));
+    }
+
+    /// Sets the tempo, clamped to [`patch::TEMPO_RANGE`]. The musical position
+    /// is continuous across the change.
+    pub fn set_tempo(&mut self, bpm: f64) {
+        let tick = self.position();
+        self.transport.tempo = bpm.clamp(patch::TEMPO_RANGE.0, patch::TEMPO_RANGE.1);
+        self.transport.anchor_frame = self.frame;
+        self.transport.anchor_tick = tick;
+    }
+
+    fn anchor(&mut self, tick: f64) {
+        self.transport.anchor_frame = self.frame;
+        self.transport.anchor_tick = tick;
+        self.pending_restart = true;
+    }
+
+    /// `true` while playing.
+    pub fn playing(&self) -> bool {
+        self.transport.playing
+    }
+
+    /// Tempo in BPM.
+    pub fn tempo(&self) -> f64 {
+        self.transport.tempo
+    }
+
+    /// The playhead in ticks. Holds still while stopped.
+    pub fn position(&self) -> f64 {
+        if self.transport.playing {
+            self.transport.tick_at(self.frame)
+        } else {
+            self.transport.anchor_tick
+        }
+    }
+
+    /// Frames rendered since the engine was created.
+    pub fn frame(&self) -> u64 {
+        self.frame
+    }
+
+    /// Peak level of `slot`'s first two outputs since the last call, then
+    /// resets it.
+    pub fn take_peak(&mut self, slot: usize) -> [f32; 2] {
+        self.slot_mut(slot)
+            .map(|s| core::mem::take(&mut s.peak))
+            .unwrap_or_default()
+    }
+
+    /// Peak level of `slot`'s first two outputs since the last
+    /// [`Engine::take_peak`], without resetting it.
+    pub fn peek_peak(&self, slot: usize) -> [f32; 2] {
+        self.slot(slot).map(|s| s.peak).unwrap_or_default()
+    }
+
+    /// Clears every module's state and jumps to current params unsmoothed.
+    pub fn reset(&mut self) {
+        for s in self.slots.iter_mut().flatten() {
+            s.module.reset(&s.params);
+            s.host_events.clear();
+            s.events_out.clear();
+        }
+    }
+
+    /// Renders stereo audio. `left` and `right` must have equal lengths.
+    /// Realtime-safe: never allocates.
+    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        assert_eq!(left.len(), right.len(), "channel lengths differ");
+        let mut done = 0;
+        while done < left.len() {
+            let n = (left.len() - done).min(self.max_block);
+            self.process_block(n);
+            let (l, r) = (&mut left[done..done + n], &mut right[done..done + n]);
+            match self.output.and_then(|o| self.slot(o.slot).map(|s| (o, s))) {
+                Some((o, s)) => {
+                    l.copy_from_slice(&s.outputs[o.left][..n]);
+                    r.copy_from_slice(&s.outputs[o.right][..n]);
+                }
+                None => {
+                    l.fill(0.0);
+                    r.fill(0.0);
+                }
+            }
+            done += n;
+        }
+    }
+
+    fn process_block(&mut self, n: usize) {
+        self.transport.frame = self.frame;
+        self.transport.restarted = core::mem::take(&mut self.pending_restart);
+        let transport = self.transport;
+
+        for k in 0..self.order.len() {
+            let i = self.order[k];
+            // Move the slot out so the others stay readable. Moving a `Slot`
+            // copies a few pointers; nothing is allocated.
+            let Some(mut slot) = self.slots[i].take() else {
+                continue;
+            };
+
+            // Inputs: sum each port's sources. A source that has not run yet
+            // this block (a cycle) still holds the previous block.
+            for (port, sources) in slot.sources.iter().enumerate() {
+                let sum = &mut slot.inputs[port][..n];
+                sum.fill(0.0);
+                for &(src, src_port) in sources {
+                    let buf = if src == i {
+                        &slot.outputs[src_port]
+                    } else if let Some(s) = self.slots[src].as_ref() {
+                        &s.outputs[src_port]
+                    } else {
+                        continue;
+                    };
+                    for (a, b) in sum.iter_mut().zip(&buf[..n]) {
+                        *a += b;
+                    }
+                }
+            }
+
+            // Events: host notes, then every event source, sorted.
+            slot.events_in.clear();
+            for e in slot.host_events.as_slice() {
+                slot.events_in.push(*e);
+            }
+            slot.host_events.clear();
+            for &src in &slot.event_sources {
+                let queue = if src == i {
+                    &slot.events_out
+                } else if let Some(s) = self.slots[src].as_ref() {
+                    &s.events_out
+                } else {
+                    continue;
+                };
+                for e in queue.as_slice() {
+                    slot.events_in.push(Event {
+                        offset: e.offset.min(n as u32 - 1),
+                        ..*e
+                    });
+                }
+            }
+            slot.events_in.sort();
+            slot.events_out.clear();
+
+            let Slot {
+                module,
+                params,
+                outputs,
+                inputs,
+                events_in,
+                events_out,
+                peak,
+                ..
+            } = &mut slot;
+            {
+                let (n_in, n_out) = (inputs.len(), outputs.len());
+                let mut in_refs: [&[f32]; MAX_PORTS] = Default::default();
+                for (r, b) in in_refs.iter_mut().zip(inputs.iter()) {
+                    *r = &b[..n];
+                }
+                let mut out_refs: [&mut [f32]; MAX_PORTS] = Default::default();
+                for (r, b) in out_refs.iter_mut().zip(outputs.iter_mut()) {
+                    *r = &mut b[..n];
+                }
+                let mut ctx = ProcessContext {
+                    frames: n,
+                    params,
+                    events: events_in.as_slice(),
+                    events_out,
+                    transport: &transport,
+                    inputs: &in_refs[..n_in],
+                    outputs: &mut out_refs[..n_out],
+                };
+                module.process(&mut ctx);
+            }
+            events_out.sort();
+            for (p, out) in peak.iter_mut().zip(outputs.iter()) {
+                for s in &out[..n] {
+                    *p = p.max(s.abs());
+                }
+            }
+            self.slots[i] = Some(slot);
+        }
+        self.frame += n as u64;
+    }
+}
+
+/// Topological order of occupied slots (Kahn's algorithm, lowest slot first
+/// among ready ones, so the order is deterministic). Slots on cycles are
+/// appended in slot order; their back edges read the previous block.
+fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> bool) -> Vec<usize> {
+    let edges: Vec<(usize, usize)> = cables
+        .iter()
+        .map(|c| match *c {
+            Cable::Audio { from, to } => (from.0, to.0),
+            Cable::Events { from, to } => (from, to),
+        })
+        .filter(|&(a, b)| a != b && occupied(a) && occupied(b))
+        .collect();
+    let mut indegree = vec![0_usize; len];
+    for &(_, b) in &edges {
+        indegree[b] += 1;
+    }
+    let mut done = vec![false; len];
+    let mut order = Vec::new();
+    while let Some(next) = (0..len).find(|&i| occupied(i) && !done[i] && indegree[i] == 0) {
+        done[next] = true;
+        order.push(next);
+        for &(a, b) in &edges {
+            if a == next {
+                indegree[b] -= 1;
+            }
+        }
+    }
+    order.extend((0..len).filter(|&i| occupied(i) && !done[i]));
+    order
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const SR: f32 = 48_000.0;
-
     #[test]
-    fn output_does_not_depend_on_how_the_host_slices_blocks() {
-        let mut whole = Engine::new(SR, DEFAULT_MAX_BLOCK);
-        let mut sliced = Engine::new(SR, DEFAULT_MAX_BLOCK);
-        whole.set_param_by_id("freq", 1_000.0);
-        sliced.set_param_by_id("freq", 1_000.0);
-
-        let mut a = vec![0.0; 4_000];
-        whole.process(&mut a);
-
-        let mut b = vec![0.0; 4_000];
-        for chunk in b.chunks_mut(37) {
-            sliced.process(chunk);
-        }
-        assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
-    }
-
-    #[test]
-    fn params_are_clamped_and_unknown_ones_rejected() {
-        let mut engine = Engine::new(SR, DEFAULT_MAX_BLOCK);
-        assert!(engine.set_param_by_id("freq", 1.0e9));
-        assert_eq!(engine.params()[0], 20_000.0);
-        assert!(!engine.set_param(99, 1.0));
-        assert!(!engine.set_param_by_id("nope", 1.0));
-    }
-
-    #[test]
-    fn reset_restarts_the_waveform() {
-        let mut engine = Engine::new(SR, DEFAULT_MAX_BLOCK);
-        let mut first = vec![0.0; 512];
-        engine.process(&mut first);
-        engine.reset();
-        let mut again = vec![0.0; 512];
-        engine.process(&mut again);
-        assert_eq!(first, again);
+    fn order_is_topological_and_survives_cycles() {
+        let audio = |a: usize, b: usize| Cable::Audio {
+            from: (a, 0),
+            to: (b, 0),
+        };
+        // 2 → 0 → 1, and 3 alone.
+        let order = execution_order(4, &[audio(2, 0), audio(0, 1)], |_| true);
+        assert_eq!(order, [2, 0, 1, 3]);
+        // 0 ⇄ 1 is a cycle; 2 feeds it and runs first.
+        let order = execution_order(3, &[audio(0, 1), audio(1, 0), audio(2, 0)], |_| true);
+        assert_eq!(order, [2, 0, 1]);
+        // Empty slots are skipped.
+        let order = execution_order(3, &[], |i| i != 1);
+        assert_eq!(order, [0, 2]);
     }
 }

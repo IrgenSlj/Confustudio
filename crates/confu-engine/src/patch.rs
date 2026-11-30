@@ -1,0 +1,275 @@
+//! `EnginePatch`: the complete description of what the engine runs.
+//!
+//! The document core (M4) compiles a document into this; `confu render`
+//! reads it from JSON. Format:
+//!
+//! ```json
+//! {
+//!   "tempo": 120,
+//!   "modules": [
+//!     { "slot": 0, "type": "confu.seq", "params": { "length": 16 },
+//!       "data": [[0, 0.0, 1.0, 1.0, 0.0, 0.5]] },
+//!     { "slot": 1, "type": "confu.drums" }
+//!   ],
+//!   "cables": [
+//!     { "from": [0, "events"], "to": [1, "events"] },
+//!     { "from": [1, "out"], "to": [2, "ch1"] }
+//!   ],
+//!   "output": [3, "l", "r"]
+//! }
+//! ```
+//!
+//! - Missing params take their descriptor defaults; values are clamped.
+//! - `data` is a list of writes, each `[offset, values...]`, passed to the
+//!   module's `write_data` (for `confu.seq`, offset is a step index).
+//! - The port name `events` connects event streams (sequencer → instrument);
+//!   every other port name must exist on the module's descriptor.
+//! - `output` names a slot and one or two output ports (one is copied to both
+//!   channels).
+
+use confu_sdk::ModuleDescriptor;
+
+use crate::json::{self, Value};
+
+/// Highest slot count a patch may use.
+pub const MAX_SLOTS: usize = 256;
+
+/// Port name that carries events instead of audio.
+pub const EVENTS_PORT: &str = "events";
+
+/// One module instance.
+#[derive(Clone, Debug)]
+pub struct PatchModule {
+    /// Slot index; cables refer to it.
+    pub slot: usize,
+    /// Module type.
+    pub descriptor: &'static ModuleDescriptor,
+    /// Every param value, in descriptor order.
+    pub params: Vec<f32>,
+    /// Data writes: `(offset, values)`.
+    pub data: Vec<(usize, Vec<f32>)>,
+}
+
+/// A connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cable {
+    /// Output port `from.1` of slot `from.0` feeds input port `to.1` of slot
+    /// `to.0`. Several cables into one input are summed.
+    Audio {
+        /// `(slot, output port)`.
+        from: (usize, usize),
+        /// `(slot, input port)`.
+        to: (usize, usize),
+    },
+    /// Events emitted by `from` are delivered to `to`.
+    Events {
+        /// Emitting slot.
+        from: usize,
+        /// Receiving slot.
+        to: usize,
+    },
+}
+
+/// Which outputs become the engine's stereo output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PatchOutput {
+    /// Slot.
+    pub slot: usize,
+    /// Output port for the left channel.
+    pub left: usize,
+    /// Output port for the right channel.
+    pub right: usize,
+}
+
+/// A complete patch.
+#[derive(Clone, Debug)]
+pub struct Patch {
+    /// Beats per minute.
+    pub tempo: f64,
+    /// Modules, in any order.
+    pub modules: Vec<PatchModule>,
+    /// Connections.
+    pub cables: Vec<Cable>,
+    /// Engine output; silence if absent.
+    pub output: Option<PatchOutput>,
+}
+
+/// Tempo range the transport accepts.
+pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
+
+impl Patch {
+    /// Parses and validates a patch against the module registry.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let root = json::parse(text)?;
+        let tempo = match root.get("tempo") {
+            None => 120.0,
+            Some(v) => v.as_f64().ok_or("tempo must be a number")?,
+        };
+        if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {
+            return Err(format!("tempo {tempo} outside {TEMPO_RANGE:?}"));
+        }
+
+        let mut modules: Vec<PatchModule> = Vec::new();
+        for m in root
+            .get("modules")
+            .and_then(Value::as_array)
+            .ok_or("`modules` must be an array")?
+        {
+            modules.push(parse_module(m, &modules)?);
+        }
+        let find = |slot: usize| {
+            modules
+                .iter()
+                .find(|m| m.slot == slot)
+                .ok_or_else(|| format!("no module in slot {slot}"))
+        };
+
+        let mut cables = Vec::new();
+        for c in root
+            .get("cables")
+            .map(|v| v.as_array().ok_or("`cables` must be an array"))
+            .transpose()?
+            .unwrap_or(&[])
+        {
+            let (from_slot, from_port) = endpoint(c.get("from"))?;
+            let (to_slot, to_port) = endpoint(c.get("to"))?;
+            let (src, dst) = (find(from_slot)?, find(to_slot)?);
+            let cable = if from_port == EVENTS_PORT || to_port == EVENTS_PORT {
+                if from_port != to_port {
+                    return Err(format!(
+                        "cable {from_slot}.{from_port} → {to_slot}.{to_port} mixes events and audio"
+                    ));
+                }
+                Cable::Events {
+                    from: from_slot,
+                    to: to_slot,
+                }
+            } else {
+                Cable::Audio {
+                    from: (from_slot, output_port(src.descriptor, from_port)?),
+                    to: (to_slot, input_port(dst.descriptor, to_port)?),
+                }
+            };
+            cables.push(cable);
+        }
+
+        let output = match root.get("output") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let parts = v.as_array().ok_or("`output` must be [slot, port, port?]")?;
+                let slot = slot_number(parts.first())?;
+                let m = find(slot)?;
+                let port = |i: usize| -> Result<usize, String> {
+                    let name = parts
+                        .get(i)
+                        .and_then(Value::as_str)
+                        .ok_or("`output` ports must be strings")?;
+                    output_port(m.descriptor, name)
+                };
+                let left = port(1)?;
+                let right = if parts.len() > 2 { port(2)? } else { left };
+                Some(PatchOutput { slot, left, right })
+            }
+        };
+
+        Ok(Self {
+            tempo,
+            modules,
+            cables,
+            output,
+        })
+    }
+}
+
+fn slot_number(v: Option<&Value>) -> Result<usize, String> {
+    let n = v.and_then(Value::as_f64).ok_or("slot must be a number")?;
+    if n.fract() != 0.0 || n < 0.0 || n >= MAX_SLOTS as f64 {
+        return Err(format!("slot {n} must be an integer in 0..{MAX_SLOTS}"));
+    }
+    Ok(n as usize)
+}
+
+fn endpoint(v: Option<&Value>) -> Result<(usize, &str), String> {
+    let parts = v
+        .and_then(Value::as_array)
+        .filter(|p| p.len() == 2)
+        .ok_or("cable ends must be [slot, port]")?;
+    let port = parts[1].as_str().ok_or("cable port must be a string")?;
+    Ok((slot_number(parts.first())?, port))
+}
+
+fn output_port(d: &ModuleDescriptor, name: &str) -> Result<usize, String> {
+    d.outputs
+        .iter()
+        .position(|p| p.id == name)
+        .ok_or_else(|| format!("{} has no output `{name}`", d.id))
+}
+
+fn input_port(d: &ModuleDescriptor, name: &str) -> Result<usize, String> {
+    d.inputs
+        .iter()
+        .position(|p| p.id == name)
+        .ok_or_else(|| format!("{} has no input `{name}`", d.id))
+}
+
+fn parse_module(m: &Value, existing: &[PatchModule]) -> Result<PatchModule, String> {
+    let slot = slot_number(m.get("slot"))?;
+    if existing.iter().any(|e| e.slot == slot) {
+        return Err(format!("slot {slot} used twice"));
+    }
+    let kind = m
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("slot {slot}: `type` must be a string"))?;
+    let descriptor = confu_modules::REGISTRY
+        .iter()
+        .copied()
+        .find(|d| d.id == kind)
+        .ok_or_else(|| format!("slot {slot}: unknown module type `{kind}`"))?;
+
+    let mut params: Vec<f32> = descriptor.params.iter().map(|p| p.default).collect();
+    if let Some(given) = m.get("params") {
+        for (id, value) in given
+            .as_object()
+            .ok_or_else(|| format!("slot {slot}: `params` must be an object"))?
+        {
+            let index = descriptor
+                .param_index(id)
+                .ok_or_else(|| format!("slot {slot}: {kind} has no param `{id}`"))?;
+            let value = value
+                .as_f64()
+                .ok_or_else(|| format!("slot {slot}: param `{id}` must be a number"))?;
+            params[index] = descriptor.params[index].clamp(value as f32);
+        }
+    }
+
+    let mut data = Vec::new();
+    if let Some(writes) = m.get("data") {
+        for w in writes
+            .as_array()
+            .ok_or_else(|| format!("slot {slot}: `data` must be an array of writes"))?
+        {
+            let numbers: Option<Vec<f64>> = w
+                .as_array()
+                .map(|a| a.iter().map(Value::as_f64).collect())
+                .and_then(|v: Option<Vec<f64>>| v);
+            match numbers.as_deref() {
+                Some([offset, values @ ..]) if *offset >= 0.0 && offset.fract() == 0.0 => {
+                    data.push((*offset as usize, values.iter().map(|&v| v as f32).collect()));
+                }
+                _ => {
+                    return Err(format!(
+                        "slot {slot}: each data write must be [offset, values...]"
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(PatchModule {
+        slot,
+        descriptor,
+        params,
+        data,
+    })
+}
