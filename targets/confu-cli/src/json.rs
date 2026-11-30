@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use confu_sdk::{Curve, ModuleDescriptor, ParamDescriptor, PortDescriptor, Smoothing};
+use confu_sdk::{Block, Curve, ModuleDescriptor, ParamDescriptor, PortDescriptor, Smoothing};
 
 /// Serializes the registry as `{"modules":[...]}`.
 pub fn descriptors(registry: &[&ModuleDescriptor]) -> String {
@@ -16,7 +16,7 @@ fn module(m: &ModuleDescriptor) -> String {
     let inputs: Vec<String> = m.inputs.iter().map(port).collect();
     let outputs: Vec<String> = m.outputs.iter().map(port).collect();
     format!(
-        "{{\"id\":{},\"name\":{},\"version\":{},\"kind\":{},\"params\":[{}],\"inputs\":[{}],\"outputs\":[{}]}}",
+        "{{\"id\":{},\"name\":{},\"version\":{},\"kind\":{},\"params\":[{}],\"inputs\":[{}],\"outputs\":[{}],\"block\":{}}}",
         string(m.id),
         string(m.name),
         m.version,
@@ -24,7 +24,36 @@ fn module(m: &ModuleDescriptor) -> String {
         params.join(","),
         inputs.join(","),
         outputs.join(","),
+        block(&m.block),
     )
+}
+
+fn block(b: &Block) -> String {
+    let notch = |n: Option<confu_sdk::Notch>| n.map_or("null".to_owned(), |n| string(n.as_str()));
+    let pages: Vec<String> = b
+        .pages
+        .iter()
+        .map(|p| {
+            format!(
+                "{{\"name\":{},\"params\":{}}}",
+                string(p.name),
+                strings(p.params)
+            )
+        })
+        .collect();
+    format!(
+        "{{\"family\":{},\"input\":{},\"output\":{},\"controls\":{},\"pages\":[{}]}}",
+        string(b.family.as_str()),
+        notch(b.input),
+        notch(b.output),
+        strings(b.controls),
+        pages.join(","),
+    )
+}
+
+fn strings(items: &[&str]) -> String {
+    let items: Vec<String> = items.iter().map(|s| string(s)).collect();
+    format!("[{}]", items.join(","))
 }
 
 fn param(p: &ParamDescriptor) -> String {
@@ -41,7 +70,7 @@ fn param(p: &ParamDescriptor) -> String {
         Smoothing::Linear { ms } => format!("{{\"type\":\"linear\",\"ms\":{}}}", number(ms)),
     };
     format!(
-        "{{\"id\":{},\"name\":{},\"unit\":{},\"min\":{},\"max\":{},\"default\":{},\"curve\":{},\"smoothing\":{}}}",
+        "{{\"id\":{},\"name\":{},\"unit\":{},\"min\":{},\"max\":{},\"default\":{},\"curve\":{},\"smoothing\":{},\"labels\":{}}}",
         string(p.id),
         string(p.name),
         string(p.unit.as_str()),
@@ -50,6 +79,7 @@ fn param(p: &ParamDescriptor) -> String {
         number(p.default),
         curve,
         smoothing,
+        strings(p.labels),
     )
 }
 
@@ -104,5 +134,9 @@ mod tests {
         let out = descriptors(confu_modules::REGISTRY);
         assert!(out.starts_with("{\"modules\":[{\"id\":\"confu.osc\""));
         assert!(out.contains("\"curve\":{\"type\":\"exponential\"}"));
+        assert!(out.contains("\"labels\":[\"saw\",\"pulse\",\"tri\",\"sine\"]"));
+        assert!(
+            out.contains("\"block\":{\"family\":\"time\",\"input\":null,\"output\":\"events\"")
+        );
     }
 }

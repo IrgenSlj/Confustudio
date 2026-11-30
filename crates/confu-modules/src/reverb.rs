@@ -7,8 +7,8 @@
 
 use confu_dsp::{math, smooth::OnePole};
 use confu_sdk::{
-    Curve, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor, PortKind,
-    PrepareContext, ProcessContext, Smoothing, Unit,
+    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
 const SIZE: usize = 0;
@@ -27,6 +27,7 @@ const PARAMS: [ParamDescriptor; 5] = [
         default: 0.6,
         curve: Curve::Linear,
         smoothing: Smoothing::None,
+        labels: &[],
     },
     ParamDescriptor {
         id: "decay",
@@ -37,6 +38,7 @@ const PARAMS: [ParamDescriptor; 5] = [
         default: 2.2,
         curve: Curve::Exponential,
         smoothing: Smoothing::None,
+        labels: &[],
     },
     ParamDescriptor {
         id: "damping",
@@ -47,6 +49,7 @@ const PARAMS: [ParamDescriptor; 5] = [
         default: 6_000.0,
         curve: Curve::Exponential,
         smoothing: Smoothing::None,
+        labels: &[],
     },
     ParamDescriptor {
         id: "predelay",
@@ -57,6 +60,7 @@ const PARAMS: [ParamDescriptor; 5] = [
         default: 15.0,
         curve: Curve::Linear,
         smoothing: Smoothing::None,
+        labels: &[],
     },
     ParamDescriptor {
         id: "mix",
@@ -67,6 +71,7 @@ const PARAMS: [ParamDescriptor; 5] = [
         default: 1.0,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
     },
 ];
 
@@ -96,11 +101,21 @@ const OUTPUTS: [PortDescriptor; 2] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.reverb",
     name: "Reverb",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &INPUTS,
     outputs: &OUTPUTS,
+    block: Block {
+        family: Family::Effect,
+        input: Some(Notch::Sound),
+        output: Some(Notch::Sound),
+        controls: &["size", "decay", "damping", "mix"],
+        pages: &[Page {
+            name: "Reverb",
+            params: &["size", "decay", "damping", "predelay", "mix"],
+        }],
+    },
 };
 
 const LINES: usize = 8;

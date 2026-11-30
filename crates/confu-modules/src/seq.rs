@@ -34,8 +34,8 @@
 //! in the right place. Changes still land at the end of a loop.
 
 use confu_sdk::{
-    Curve, Event, EventKind, Module, ModuleDescriptor, ModuleKind, PPQ, ParamDescriptor,
-    PrepareContext, ProcessContext, Smoothing, Transport, Unit,
+    Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page,
+    ParamDescriptor, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 /// Steps in a pattern.
@@ -81,6 +81,7 @@ const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -
         default,
         curve: Curve::Stepped(max as u16 + 1),
         smoothing: Smoothing::None,
+        labels: &[],
     }
 }
 
@@ -90,7 +91,10 @@ const PARAMS: [ParamDescriptor; 9] = [
         curve: Curve::Stepped(64),
         ..stepped("length", "Length", 64.0, 16.0)
     },
-    stepped("rate", "Rate", 2.0, 1.0),
+    ParamDescriptor {
+        labels: &["1/8", "1/16", "1/32"],
+        ..stepped("rate", "Rate", 2.0, 1.0)
+    },
     ParamDescriptor {
         unit: Unit::Percent,
         curve: Curve::Linear,
@@ -113,11 +117,27 @@ const PARAMS: [ParamDescriptor; 9] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
     outputs: &[],
+    block: Block {
+        family: Family::Time,
+        input: None,
+        output: Some(Notch::Events),
+        controls: &["length", "rate", "swing", "transpose"],
+        pages: &[
+            Page {
+                name: "Pattern",
+                params: &["pattern", "length", "rate", "swing"],
+            },
+            Page {
+                name: "Play",
+                params: &["transpose", "seed", "fill", "song", "mute"],
+            },
+        ],
+    },
 };
 
 /// When a step plays.

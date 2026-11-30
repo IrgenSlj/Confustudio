@@ -13,8 +13,9 @@ use confu_dsp::{
     smooth::Smoother,
 };
 use confu_sdk::{
-    Curve, Event, EventKind, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor,
-    PortKind, PrepareContext, ProcessContext, Segment, Smoothing, Unit, segments,
+    Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
+    ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Segment, Smoothing,
+    Unit, segments,
 };
 
 /// Semitone above C4 that triggers each voice.
@@ -59,6 +60,7 @@ const fn p(
         default,
         curve,
         smoothing: Smoothing::None,
+        labels: &[],
     }
 }
 
@@ -158,11 +160,44 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.drums",
     name: "Drums",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
     outputs: &OUTPUTS,
+    block: Block {
+        family: Family::Sound,
+        input: Some(Notch::Events),
+        output: Some(Notch::Sound),
+        controls: &[
+            "kick_tune",
+            "kick_decay",
+            "snare_tune",
+            "snare_snap",
+            "hat_tone",
+            "hat_decay",
+            "drive",
+            "level",
+        ],
+        pages: &[
+            Page {
+                name: "Kick",
+                params: &["kick_tune", "kick_decay", "kick_punch"],
+            },
+            Page {
+                name: "Snare and clap",
+                params: &["snare_tune", "snare_decay", "snare_snap", "clap_decay"],
+            },
+            Page {
+                name: "Hats",
+                params: &["hat_tone", "hat_decay", "open_decay"],
+            },
+            Page {
+                name: "Output",
+                params: &["drive", "level"],
+            },
+        ],
+    },
 };
 
 /// Exponential decay: multiplier per sample to fall 60 dB in `ms`.

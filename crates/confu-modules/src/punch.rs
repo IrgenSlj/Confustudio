@@ -32,8 +32,8 @@ use confu_dsp::{
     smooth::{LinearRamp, OnePole},
 };
 use confu_sdk::{
-    Curve, Module, ModuleDescriptor, ModuleKind, PPQ, ParamDescriptor, PortDescriptor, PortKind,
-    PrepareContext, ProcessContext, Smoothing, Unit,
+    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page, ParamDescriptor,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
 const REPEAT: usize = 0;
@@ -73,6 +73,7 @@ const fn switch(id: &'static str, name: &'static str) -> ParamDescriptor {
         default: 0.0,
         curve: Curve::Stepped(2),
         smoothing: Smoothing::None,
+        labels: &[],
     }
 }
 
@@ -86,14 +87,21 @@ const fn choice(id: &'static str, name: &'static str, default: f32) -> ParamDesc
         default,
         curve: Curve::Stepped(4),
         smoothing: Smoothing::None,
+        labels: &[],
     }
 }
 
 const PARAMS: [ParamDescriptor; 6] = [
     switch("repeat", "Repeat"),
-    choice("repeat_div", "Repeat Length", 1.0),
+    ParamDescriptor {
+        labels: &["1/32", "1/16", "1/8", "1/4"],
+        ..choice("repeat_div", "Repeat Length", 1.0)
+    },
     switch("tape", "Tape Stop"),
-    choice("tape_time", "Tape Time", 1.0),
+    ParamDescriptor {
+        labels: &["1/8", "1/4", "1/2", "1 bar"],
+        ..choice("tape_time", "Tape Time", 1.0)
+    },
     ParamDescriptor {
         id: "filter",
         name: "Filter",
@@ -105,6 +113,7 @@ const PARAMS: [ParamDescriptor; 6] = [
         smoothing: Smoothing::Exponential {
             ms: FILTER_GLIDE_MS,
         },
+        labels: &[],
     },
     ParamDescriptor {
         id: "crush",
@@ -115,6 +124,7 @@ const PARAMS: [ParamDescriptor; 6] = [
         default: 0.0,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
     },
 ];
 
@@ -133,11 +143,27 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.punch",
     name: "Punch FX",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &PORTS,
     outputs: &PORTS,
+    block: Block {
+        family: Family::Effect,
+        input: Some(Notch::Sound),
+        output: Some(Notch::Sound),
+        controls: &["repeat", "tape", "filter", "crush"],
+        pages: &[
+            Page {
+                name: "Hold",
+                params: &["repeat", "repeat_div", "tape", "tape_time"],
+            },
+            Page {
+                name: "Sweep",
+                params: &["filter", "crush"],
+            },
+        ],
+    },
 };
 
 /// A circular buffer that always holds the latest input.

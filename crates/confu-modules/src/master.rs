@@ -7,8 +7,8 @@
 
 use confu_dsp::{math, oversample::Oversampler4x, smooth::Smoother};
 use confu_sdk::{
-    Curve, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor, PortKind,
-    PrepareContext, ProcessContext, Smoothing, Unit,
+    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
 const GAIN: usize = 0;
@@ -26,6 +26,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 0.0,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
     },
     ParamDescriptor {
         id: "return_a",
@@ -36,6 +37,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 1.0,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
     },
     ParamDescriptor {
         id: "return_b",
@@ -46,6 +48,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 1.0,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
     },
     ParamDescriptor {
         id: "ceiling",
@@ -56,6 +59,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: -1.0,
         curve: Curve::Linear,
         smoothing: Smoothing::None,
+        labels: &[],
     },
 ];
 
@@ -83,11 +87,21 @@ const OUTPUTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.master",
     name: "Master",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
     outputs: &OUTPUTS,
+    block: Block {
+        family: Family::Utility,
+        input: Some(Notch::Sound),
+        output: Some(Notch::Sound),
+        controls: &["gain", "return_a", "return_b", "ceiling"],
+        pages: &[Page {
+            name: "Master",
+            params: &["gain", "return_a", "return_b", "ceiling"],
+        }],
+    },
 };
 
 /// Gain ramp length; the limiter reaches full reduction over this many

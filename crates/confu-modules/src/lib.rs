@@ -101,7 +101,100 @@ mod tests {
                     descriptor.params[i + 1..].iter().all(|q| q.id != p.id),
                     "{at}: duplicate param id"
                 );
+                match p.curve {
+                    confu_sdk::Curve::Stepped(n) => assert!(
+                        p.labels.is_empty() || p.labels.len() == usize::from(n),
+                        "{at}: a stepped param labels every position or none"
+                    ),
+                    _ => assert!(p.labels.is_empty(), "{at}: only stepped params have labels"),
+                }
             }
         }
+    }
+
+    #[test]
+    fn blocks_are_well_formed() {
+        use confu_sdk::{ModuleKind, Notch, PortKind};
+        for d in REGISTRY {
+            let b = &d.block;
+            let id = d.id;
+            assert!(
+                (1..=8).contains(&b.controls.len()),
+                "{id}: a block puts 1..=8 big controls forward"
+            );
+            assert!(
+                b.controls.len() >= d.params.len().min(4),
+                "{id}: at least four big controls when there are four params"
+            );
+            for (i, c) in b.controls.iter().enumerate() {
+                assert!(d.param_index(c).is_some(), "{id}: unknown control {c}");
+                assert!(
+                    !b.controls[i + 1..].contains(c),
+                    "{id}: duplicate control {c}"
+                );
+            }
+            let paged: Vec<&str> = b
+                .pages
+                .iter()
+                .flat_map(|p| p.params.iter().copied())
+                .collect();
+            for p in d.params {
+                let n = paged.iter().filter(|&&q| q == p.id).count();
+                assert_eq!(n, 1, "{id}.{}: on {n} pages, must be on exactly one", p.id);
+            }
+            assert_eq!(
+                paged.len(),
+                d.params.len(),
+                "{id}: pages name unknown params"
+            );
+            assert!(
+                b.pages.iter().all(|p| !p.params.is_empty()),
+                "{id}: empty page"
+            );
+
+            // Notches agree with what the module actually connects.
+            let has =
+                |ports: &[confu_sdk::PortDescriptor], kind| ports.iter().any(|p| p.kind == kind);
+            let notch = |ports: &[confu_sdk::PortDescriptor], events: bool| {
+                if has(ports, PortKind::Audio) {
+                    Some(Notch::Sound)
+                } else if events {
+                    Some(Notch::Events)
+                } else if has(ports, PortKind::Control) {
+                    Some(Notch::Modulation)
+                } else {
+                    None
+                }
+            };
+            let events_in = d.kind == ModuleKind::Instrument && b.input.is_some();
+            assert_eq!(b.input, notch(d.inputs, events_in), "{id}: top notch");
+            let events_out = d.kind == ModuleKind::Sequencer;
+            assert_eq!(b.output, notch(d.outputs, events_out), "{id}: bottom notch");
+        }
+    }
+
+    #[test]
+    fn towers_fit_and_misfits_are_refused() {
+        use confu_sdk::fits;
+        // A track: pattern, sound, effects, the floor.
+        let tower = [
+            &seq::DESCRIPTOR,
+            &synth::DESCRIPTOR,
+            &delay::DESCRIPTOR,
+            &reverb::DESCRIPTOR,
+            &mixer::DESCRIPTOR,
+            &master::DESCRIPTOR,
+            &punch::DESCRIPTOR,
+        ];
+        for pair in tower.windows(2) {
+            assert!(fits(pair[0], pair[1]), "{} over {}", pair[0].id, pair[1].id);
+        }
+        assert!(fits(&seq::DESCRIPTOR, &drums::DESCRIPTOR));
+        // Events into an effect, sound into an instrument, anything under a
+        // sequencer: won't fit.
+        assert!(!fits(&seq::DESCRIPTOR, &delay::DESCRIPTOR));
+        assert!(!fits(&delay::DESCRIPTOR, &synth::DESCRIPTOR));
+        assert!(!fits(&synth::DESCRIPTOR, &seq::DESCRIPTOR));
+        assert!(!fits(&seq::DESCRIPTOR, &osc::DESCRIPTOR));
     }
 }

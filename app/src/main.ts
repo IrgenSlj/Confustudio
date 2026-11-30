@@ -293,9 +293,9 @@ function melodicGrid(k: number): HTMLElement {
 // ---------------------------------------------------------------- step editor
 
 const STEP_PARAMS: Record<string, Param> = {
-  velocity: { id: 'velocity', name: 'Velocity', unit: 'percent', min: 0.05, max: 1, default: 0.85, curve: { type: 'linear' } },
-  chance: { id: 'chance', name: 'Chance', unit: 'percent', min: 0, max: 1, default: 1, curve: { type: 'linear' } },
-  micro: { id: 'micro', name: 'Timing', unit: 'none', min: -0.5, max: 0.5, default: 0, curve: { type: 'linear' } },
+  velocity: { id: 'velocity', name: 'Velocity', unit: 'percent', min: 0.05, max: 1, default: 0.85, curve: { type: 'linear' }, labels: [] },
+  chance: { id: 'chance', name: 'Chance', unit: 'percent', min: 0, max: 1, default: 1, curve: { type: 'linear' }, labels: [] },
+  micro: { id: 'micro', name: 'Timing', unit: 'none', min: -0.5, max: 0.5, default: 0, curve: { type: 'linear' }, labels: [] },
 };
 
 function stepEditor(k: number, i: number): HTMLElement {
