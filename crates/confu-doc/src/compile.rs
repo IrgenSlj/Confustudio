@@ -57,7 +57,11 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
     let d = track.target_descriptor();
     let mut out = vec![
         track.pitch(step),
-        step.velocity,
+        if step.accent {
+            (step.velocity * 1.25).min(1.0)
+        } else {
+            step.velocity
+        },
         step.chance,
         step.micro,
         track.gate(),
@@ -319,6 +323,29 @@ mod tests {
             -2.25 + 12.0 / 12.0
         );
         assert_eq!(step_offset(2, 5), 133);
+    }
+
+    #[test]
+    fn accent_round_trips_and_boosts_only_the_compiled_trigger() {
+        let mut song = Song::factory();
+        let step = Step {
+            accent: true,
+            ..Step::new(0.6)
+        };
+        crate::Command::SetStep {
+            track: 0,
+            pattern: 0,
+            step: 0,
+            value: Some(step),
+        }
+        .apply(&mut song)
+        .unwrap();
+        let reloaded = Song::from_json(&song.to_json()).unwrap();
+        let track = &reloaded.tracks()[0];
+        let step = track.patterns[0][0].as_ref().unwrap();
+        assert_eq!(step.velocity, 0.6);
+        assert!(step.accent);
+        assert_eq!(encode_step(track, step)[1], 0.75);
     }
 
     #[test]

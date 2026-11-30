@@ -618,24 +618,26 @@ identical · approved by ear.
 
 ### Design track (owner-led)
 
-The visual identity (palette, type, grid, iconography, motion, UI sound,
-device shape) is being designed by the owner in Claude Design, in the
-Blocks direction (§1). Until it is handed over, the M3 look stays and UI
-work is functional only. At handover the port is R4 step 6. Fetch design
-files with DesignSync from the main context (subagents cannot).
+The GB-1 handoff is implemented in `app/src/gb1/` using the supplied Studio
+and Stage tokens, original fonts, part styles and SVG segment geometry. Its
+Seq, Sound and Mix pages use the existing Rust document, AudioWorklet,
+module descriptors and v5 song library through `BlocksWorkspace`. The
+original v4 editor is accessible at `classic.html`.
 
-The handoff can use `app/src/blocks/workspace.ts` to connect document edits,
-save state and the worklet. `app/src/blocks/view.ts` exposes the actual voice,
-sequencer and floor blocks with their registry descriptors. The design slots
-below record which source material to use when the archive is available.
+The export covers the device, transport and mixer. The existing arrangement,
+scene, step-lock and chain commands are reachable in the Advanced editing
+panel. Its appearance and the empty references below are follow-up material
+for the next Claude Design pass.
 
-| Design slot | Source to match | Export reference |
+| Design slot | Source to match or request | Export reference |
 | --- | --- | --- |
-| Tokens and assets | CSS variables, typefaces, icons, block silhouettes | |
-| Desktop and phone layout | Initial screen, breakpoints, scroll and selection | |
-| Block interactions | Valid and rejected placement, focus, expanded controls | |
-| Sequencer and transport | Empty, active, selected, queued and playing states | |
-| Library and performance | Empty songs, save errors, scenes, MIDI learn | |
+| Tokens and assets | Studio and Stage, original type and segment geometry | `tokens.css`, `fonts/`, `components/bundle.css`, `assets/Icons/` |
+| Desktop and phone layout | Seq, Sound and Mix at 1440 and 390 px | `components/App*Desktop/`, `components/App*Phone/` |
+| Sequencer and transport | Empty, active, selected, queued and playing states | `components/Step/`, `components/MotionSpec/`, `app/groovebox.js` |
+| Block interactions | Editable chain surface, valid and rejected placement, pending graph update | |
+| Library and performance | Library, arrangement, scenes, punch effects and MIDI learn | |
+| Encoder capability gaps | Synth glide and tuning, plus per-voice drum controls without DSP equivalents | |
+| Audio-synced motion | Repeat echoes, audio-device latency alignment and the signature capture workflow | |
 
 ### R7+ — By demand
 
@@ -692,7 +694,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
 | R2 Sequencer you can feel  | done but one item | everything shipped; the app's switch to `confu-doc` is R4 step 3 |
 | R3 Performance             | done but one item | punch FX (#57), quantized mutes/solos (#58, #59), scenes + morph (#60); demo performance render remaining |
-| R4 Blocks                  | backend ready | v5 chains and migration, Rust document WASM, per-block signals, action routing and MIDI adapter implemented; **start here:** wire the Claude Design to the backend and verify the phone and keyboard workflows |
+| R4 Blocks                  | GB-1 integrated | GB-1 Seq, Sound and Mix screens run on the v5 document and AudioWorklet. Advanced editing exposes existing commands. Follow-up design references and physical iPhone checks are pending. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | owner, in Claude Design | Blocks direction; handover = R4 step 6 |

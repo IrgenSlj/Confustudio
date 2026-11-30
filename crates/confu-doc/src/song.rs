@@ -41,6 +41,8 @@ pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
 pub struct Step {
     /// `0..=1`.
     pub velocity: f64,
+    /// Whether this trigger receives the GB-1 accent boost.
+    pub accent: bool,
     /// Melodic tracks: index into the track's `rows`. Absent plays row 0.
     pub row: Option<u32>,
     /// Chance the step plays when its condition is met, `0..=1`.
@@ -61,6 +63,7 @@ impl Step {
     pub fn new(velocity: f64) -> Self {
         Self {
             velocity,
+            accent: false,
             row: None,
             chance: 1.0,
             condition: 0,
@@ -413,6 +416,9 @@ impl Song {
                     Value::Object(s.locks.iter().map(|(k, v)| (k.clone(), num(*v))).collect()),
                 ),
             ];
+            if s.accent {
+                f.push(("accent", Value::Bool(true)));
+            }
             if let Some(r) = s.row {
                 f.push(("row", int(r)));
             }
@@ -904,6 +910,13 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| locks.error("expected an object"))?;
         Ok(Step {
             velocity: self.field("velocity")?.number()?,
+            accent: match self.optional("accent") {
+                None => false,
+                Some(reader) => match reader.value {
+                    Value::Bool(value) => *value,
+                    _ => return Err(reader.error("expected a boolean")),
+                },
+            },
             row: self
                 .optional("row")
                 .map(|r| r.integer_in(0, u32::MAX))

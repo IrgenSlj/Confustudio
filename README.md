@@ -19,8 +19,8 @@ prototype (kept at the git tag `prototype-final`) to the architecture in
 foundations), M2 (engine: graph, sample-accurate sequencing, mixer, true-peak
 limiter). The browser groovebox adds step locks, conditions, patterns, arrangement and
 live performance controls. The Blocks backend supports editable chains,
-versioned songs and a main-thread document WASM module. The current browser
-editor uses the fixed layout until design handover.
+versioned songs and a main-thread document WASM module. GB-1 is the default browser instrument, using the Studio and Stage themes
+from the design handoff. The v4 editor is available at `classic.html`.
 
 ## Quick start
 

@@ -3,6 +3,7 @@
 
 import type { ArrangementRow, Step } from './document';
 export type { ArrangementRow, Step } from './document';
+export { CONDITIONS } from './document';
 
 import { descriptor, fromNormalized, toNormalized } from './params';
 
@@ -28,18 +29,6 @@ export const Slot = {
   master: 13,
   punch: 14,
 } as const;
-
-/** Trig conditions, with the engine's codes. */
-export const CONDITIONS: { code: number; label: string }[] = [
-  { code: 0, label: 'always' },
-  { code: 3, label: 'first' },
-  { code: 4, label: 'not first' },
-  { code: 1, label: 'fill' },
-  { code: 2, label: 'not fill' },
-  ...[2, 3, 4, 8].flatMap((b) =>
-    Array.from({ length: b }, (_, a) => ({ code: 10 * b + a + 1, label: `${a + 1} of ${b}` })),
-  ),
-];
 
 interface TrackBase {
   name: string;

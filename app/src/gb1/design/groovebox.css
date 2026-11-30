@@ -1,0 +1,132 @@
+/* CONFUstudio GB-1 — layout and the functional-surreal layer (v4). Loads after components/bundle.css. */
+
+.gb { outline: none; color: var(--ink); font-family: var(--font-ui); }
+.gb:focus-visible .gb-device { outline: var(--stroke-bold) solid var(--focus); outline-offset: 6px; }
+.gb--phone { width: 390px; }
+.gb--desktop { width: 1440px; padding: 0 20px; box-sizing: border-box; }
+
+/* The device. The kick pulse scales this element; one stable layer keeps the corners crisp mid-pulse. */
+.gb-device { display: grid; transform-origin: 50% 70%; will-change: transform; }
+.gb--phone .gb-device { width: 390px; padding: 14px 14px 24px; gap: 14px; }
+.gb--desktop .gb-device { width: 1400px; padding: 24px 32px 34px; gap: 22px; }
+
+.gb-head { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 18px; min-height: 22px; }
+.gb-head-right { display: inline-flex; align-items: center; gap: 12px; }
+
+/* ---------- Screen ---------- */
+.gb-screen .cf-screen-inner { display: grid; gap: 6px; }
+.gb--phone .gb-screen .cf-screen-inner { padding: 10px 12px 12px; }
+.gb--desktop .gb-screen { height: 330px; }
+.gb--desktop .gb-screen .cf-screen-inner { padding: 14px 18px 16px; gap: 10px; }
+.gb-scr-status { display: flex; justify-content: space-between; gap: 12px; }
+.gb-scr-state.is-rec { --cf-led: var(--led); animation: none; }
+.gb-scr-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; min-height: 56px; }
+.gb--desktop .gb-scr-top { min-height: 78px; }
+.gb-scr-bpm { display: inline-flex; align-items: flex-end; gap: 8px; }
+.gb-scr-active { display: grid; gap: 4px; }
+.gb-scr-side { display: grid; gap: 6px; justify-items: end; }
+.gb-scr-pair { display: inline-flex; align-items: center; gap: 8px; }
+/* Seq: the whole pattern as LEDs, one row per track */
+.gb-scr-seq { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 6px; }
+.gb-scr-lanes { display: grid; grid-template-rows: repeat(7, 1fr); align-items: center; }
+.gb-scr-lane { line-height: 1; }
+.gb-scr-grid { height: 91px; }
+.gb--desktop .gb-scr-grid { height: 168px; }
+.gb-scr-stepinfo { grid-column: 1 / -1; display: flex; gap: 14px; }
+/* Sound and Mix: the eight encoders as cells, in the same 2 x 4 order as the knobs */
+.gb-scr-params { display: grid; gap: 6px; }
+.gb-scr-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 -6px; }
+.gb--phone .gb-scr-cells .cf-param { padding: 4px 5px 5px; }
+.gb--phone .gb-scr-cells .cf-doto--13 { font-size: 11px; }
+.gb-scr-wave { height: 40px; }
+.gb--desktop .gb-scr-wave { height: 60px; }
+.gb-scr-voice { display: flex; gap: 12px; flex-wrap: wrap; min-height: 18px; }
+.gb-scr-mix { display: grid; gap: 4px; }
+.gb-scr-bar { display: flex; align-items: center; gap: 8px; min-height: 12px; }
+.gb-scr-bar > .cf-doto:first-child { min-width: 14px; }
+.gb--desktop .gb-scr-bar > .cf-doto:first-child { min-width: 56px; }
+.gb-scr-dots { display: flex; gap: 3px; }
+.gb-scr-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--cf-led); opacity: 0.12; }
+.gb-scr-dots i.is-set { opacity: 0.38; }
+.gb-scr-dots i.is-on { opacity: 1; box-shadow: 0 0 5px var(--cf-led); }
+.gb-scr-bar.is-muted .gb-scr-dots i { opacity: 0.08; box-shadow: none; }
+
+/* ---------- Encoders ---------- */
+.gb-encoders { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; row-gap: 8px; }
+.gb--desktop .gb-encoders { grid-template-columns: repeat(4, 94px); row-gap: 22px; align-content: start; padding-top: 8px; }
+
+/* ---------- Track keys ---------- */
+.gb-lanes { display: flex; justify-content: space-between; gap: 4px; }
+.gb--desktop .gb-lanes { gap: 12px; margin-left: auto; }
+
+/* ---------- Trig keys in their well ---------- */
+.gb-well {
+  position: relative; padding: 14px; border-radius: var(--radius-edge) var(--radius-edge) 30px var(--radius-edge);
+  background: color-mix(in srgb, var(--body) 70%, #000 8%); box-shadow: var(--shadow-well); touch-action: none;
+}
+[data-theme="stage"] .gb-well { background: #0d0d0e; }
+.gb-keys { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4, var(--step)); gap: 10px; justify-content: center;
+  transform: scale(calc(1 - var(--room) * 0.09)); transition: transform var(--dur-fog) var(--ease-decay); }
+.gb-keycell { display: grid; justify-items: center; gap: 6px; transition: transform var(--dur-snap) var(--ease-snap); }
+.gb--desktop .gb-well { --step: 70px; padding: 14px 16px 10px; }
+.gb-well--row .gb-keys { grid-template-columns: repeat(16, var(--step)); gap: 9px; justify-content: space-between; transform: scale(calc(1 - var(--room) * 0.03)); }
+.gb-well--row .gb-keycell:nth-child(4n):not(:last-child) { margin-right: 12px; }
+.gb-keynum { color: var(--ink-muted); }
+/* Reverb: the room behind the keys. More room, more walls, further apart; less decay, they fade sooner. */
+.gb-room { position: absolute; inset: 4px; pointer-events: none; }
+.gb-frame {
+  position: absolute; border: 2px dotted var(--edge); opacity: 0.8;
+  border-radius: var(--radius-edge) var(--radius-edge) 26px var(--radius-edge);
+  transition: inset var(--dur-fog) var(--ease-decay), opacity var(--dur-fog) linear;
+}
+/* Canvas overlay: ripples and delay echoes */
+.gb-fx { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); z-index: 2; pointer-events: none; }
+/* Mute: milky fog with a dotted texture; the keys stay readable underneath */
+.gb-fog {
+  position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; opacity: 0;
+  background-color: var(--fog); color: var(--edge); background-image: radial-gradient(circle, currentColor 0 1px, transparent 1.4px); background-size: 10px 10px;
+  transition: opacity var(--dur-fog) var(--ease-decay);
+}
+.is-muted > .gb-fog { opacity: 1; }
+
+/* ---------- Faders ---------- */
+.gb-faders { display: flex; gap: 10px; align-items: flex-end; justify-content: space-between; }
+.gb--phone .gb-faders { padding: 12px 14px 10px; border-radius: var(--radius-edge) var(--radius-edge) 30px var(--radius-edge); background: color-mix(in srgb, var(--body) 70%, #000 8%); box-shadow: var(--shadow-well); }
+[data-theme="stage"] .gb--phone .gb-faders { background: #0d0d0e; }
+.gb-strip { position: relative; display: grid; justify-items: center; gap: 8px; padding: 4px 2px; border-radius: var(--radius-sm); }
+.gb-strip--master { grid-auto-flow: column; align-items: start; gap: 4px; }
+.gb-strip--master .cf-meter { padding-top: 0; }
+
+/* ---------- Rows ---------- */
+.gb-row { display: flex; align-items: flex-end; gap: 10px; }
+.gb-row--transport { gap: 10px; justify-content: space-between; }
+.gb--phone .gb-row--transport .cf-tabs { gap: 10px; }
+.gb--phone .gb-row--transport .cf-button-wrap { grid-template-columns: max-content; }
+.gb--phone .gb-row--transport .cf-tabs .cf-button-wrap, .gb--phone .gb-row--transport > .cf-button-wrap:last-child { grid-template-columns: 48px; }
+.gb--phone .cf-button--round.cf-button--lg { width: 64px; height: 64px; }
+.gb--phone .gb-row--transport .cf-button--round:not(.cf-button--lg) { width: 50px; height: 50px; }
+.gb-row--util { justify-content: space-between; gap: 6px; }
+.gb-spacer { flex: 1; }
+.gb-top { display: grid; grid-template-columns: 88px 500px 376px minmax(0, 1fr); gap: 24px; align-items: start; }
+.gb-transport { display: grid; justify-items: center; gap: 16px; padding-top: 4px; }
+.gb--desktop .gb-faders { justify-content: flex-end; gap: 4px; padding-top: 4px; }
+.gb--phone .gb-well { --step: 68px; padding: 12px; }
+.gb--phone .gb-keys { gap: 8px; }
+.gb--phone .gb-scr-lanes .cf-doto { font-size: 11px; }
+.gb--phone .gb-scr-top { min-height: 48px; }
+.gb-mid { display: flex; align-items: flex-end; gap: 36px; padding: 0 2px; }
+.gb-util { display: flex; gap: 10px; }
+
+/* ---------- Shift / Func: the second layer ---------- */
+.gb.is-shift .cf-keyhint { display: inline-flex; background: var(--accent); color: var(--accent-ink); }
+.gb.is-shift .gb-well { box-shadow: var(--shadow-well), 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* The signature frame (9:16): screen, keys, transport */
+.gb--minimal .gb-device { gap: 10px; padding-bottom: 16px; }
+.gb--minimal .gb-well { --step: 62px; }
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .gb-keys, .gb-frame, .gb-fog, .gb-keycell { transition: none !important; }
+}
+.gb--phone .cf-screw.is-br { display: none; }

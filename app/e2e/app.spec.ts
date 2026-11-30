@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 /** A fresh start: no saved songs, page loaded and its library ready. */
 async function fresh(page: Page): Promise<void> {
-  await page.goto('/');
+  await page.goto('/classic.html');
   await page.evaluate(async () => {
     localStorage.clear();
     await new Promise((r) => {
