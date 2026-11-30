@@ -12,6 +12,19 @@ top of it sit a document core, a minimal UI, and _products_. A product is a
 curated set of modules plus a layout and presets: a groovebox, a single synth, a
 drum machine.
 
+**Direction (decided 2026-11-30, ADR 0003).** The first product is a
+groovebox its owner makes real tracks on, on phone and desktop:
+
+- **Engineering and sound: producer level.** Measured, not claimed.
+- **Interface: beginner friendly.** Every screen readable at a glance; no
+  feature needs a manual to find.
+- **Features: designed by use.** What the owner would reach for when making a
+  track, nothing speculative.
+
+Work ships as **releases** (section 4): each one is deployed, has a demo song,
+and changes something you can hear or use. Infrastructure is built only for a
+feature in the same release.
+
 The engine is the product's foundation, so it is held to engineering standards
 that are measured, not described:
 
@@ -70,7 +83,7 @@ Rules that follow from the diagram:
    UI controls, MIDI learn, and automation targets are generated from that file.
 4. **Runtime state is never persisted.** Transport state, playhead, meters and
    selection live outside the document. (The prototype saved `isPlaying` and
-   booted into a phantom transport; there is an e2e test for this in M5.)
+   booted into a phantom transport; an e2e test checks this; see M3.)
 
 ### 2.1 Engine internals
 
@@ -92,7 +105,7 @@ Rules that follow from the diagram:
   the master limiter. Control is 0..1 (unipolar) or −1..1 (bipolar). Pitch is
   octaves relative to C4 (1.0 per octave). Gates are 0/1. Notes travel as events,
   not cables; instrument modules own voice allocation. Polyphonic cables are
-  deferred to M8.
+  deferred to R6+.
 - **Transport and sequencing.** 960 PPQ. The transport is engine-level (tempo,
   play state, sample position). Sequencers are modules: they read the transport
   and emit events on event ports wired to instruments. Swing, microtiming and
@@ -176,7 +189,7 @@ targets/
   confu-cli/            render · measure · descriptors (native)
   confu-web/            cdylib → WASM for the AudioWorklet
 app/                    Vite + Svelte 5 + TS: host, document core, UI   (M3+)
-products/               product manifests                               (M7)
+products/               product manifests                               (R6+)
 tests/golden/           reference renders shared by native and WASM
 docs/                   PLAN.md (this file), adr/
 ```
@@ -270,7 +283,7 @@ engine gives them a realistic harness.
 - Mixer module: per-channel gain/pan/mute/solo, sends to two returns, master
   with a true-peak-safe limiter.
 - `confu-cli render <patch.json>`: renders a patch file. Patch JSON is the
-  `EnginePatch` format the document core will emit in M4.
+  `EnginePatch` format the document core will emit (R2).
 
 **Accept:** event timing test (note at offset N starts at sample N, every N) ·
 determinism test across seeds · golden render of `examples/beat.json` is
@@ -285,14 +298,14 @@ probability as a pure hash of seed × loop × step, swing, micro-timing);
 `confu.mixer` (8 ch, constant-power pan, smoothed mute/solo, 2 sends);
 `confu.master` (returns, 4× true-peak lookahead limiter: −1.00 dBTP under +12
 dB drive); binary control protocol (`confu_engine::protocol`); `confu render
-examples/beat.json`. Pulled forward from M6 as first versions so there is
+examples/beat.json`. Pulled forward as first versions so there is
 something to play: `confu.synth` (8 voices, 2 osc → ladder, filter env),
 `confu.drums` (kick/snare/hats/clap), `confu.delay`, `confu.reverb` (8-line
 FDN). Zero allocations across a 16 s song with control traffic; 8 s of the
 song bit-identical native vs WASM in CI. **Moved:** the fixed-arena allocator
 goes to M3 with the worklet (until then the host re-creates memory views
 after a patch load); §3 smoothing-click, denormal and CPU-budget checks go to
-M6 with the instrument polish.
+R1.
 
 ### M3 — Web host: first sound in the browser
 
@@ -328,90 +341,98 @@ console errors, and that edits persist while play state does not. Not yet:
 ESLint/Prettier, production COOP/COEP headers (not needed until the SAB ring),
 the fixed-arena allocator (memory views are re-created per block instead).
 
-### M4 — Document core
+### Releases (from 2026-11-30)
 
-- Document schema (Valibot) generated from descriptors where possible: modules,
-  connections, patterns, mixer, assets by content hash. Sparse: defaults are not
-  stored. Versioned with forward migrations.
-- Commands: envelope with stable target IDs, pure reducer returning
-  `{next, inverse, touched}`. Port and adapt `src/commands/{envelope,reducer,
-  history,random}.js` from `prototype-final`.
-- History: explicit baseline, exact inverses, bounded, coalescing for knob drags.
-- Persistence: IndexedDB for documents, history and assets (OPFS for large audio
-  when available); localStorage only for small preferences. Autosave is
-  debounced, transactional and visible.
-- `compile(document) → EnginePatch` and `diff(prev, next) → ops`, with a test
-  that `apply(diff(a, b), a) == b` for random documents.
-- Default document: empty pattern, one instrument, one mixer channel. Small.
+M0–M3 built the platform bottom-up. From here every step is a release of the
+groovebox: a live URL, a demo song, and a one-line statement of what you can
+now hear or do. The former M4–M8 content is kept, reordered by need (ADR 0003).
 
-**Accept:** Vitest property tests for reducer/inverse/diff · serialized default
-document < 50 KB · undo/redo p95 < 5 ms · a reload test restores the document
-exactly.
+### R1 — Live and on phones
 
-### M5 — UI shell and design system
+The riskiest unknowns for a groovebox are mobile audio and CPU, and nobody can
+try the app outside one Mac.
 
-- Svelte 5 confirmed by a one-day spike (60 fps meter + 64-step grid with no
-  dropped frames); fall back to Solid if it fails.
-- Design tokens (color, type, spacing, motion) with light/dark themes; minimalist
-  by default.
-- Six controls generated from `ParamDescriptor`: knob, slider, toggle, select,
-  step button, meter. Each has keyboard control, an accessible name, visible
-  focus, fine adjustment, double-click to default, and MIDI-learn hooks.
-- Screens: Sequencer (pattern grid, track list), Sound (descriptor-rendered
-  module panel), Mixer.
-- Keyboard map and transport shortcuts.
+- Deploy `app/` to GitHub Pages on every merge to `main`.
+- Safari (macOS, iOS) and Firefox: boot, unlock audio on first tap, survive
+  the iOS mute switch and backgrounding, resume after interruption.
+- Responsive layout down to a 375 px phone; touch targets ≥ 32 px.
+- CPU budget per module (moved from M2): render cost in a benchmark, recorded
+  in `tests/golden/metrics.json` and ratcheted. Measured on this machine; the
+  phone is checked by ear and by the page's DSP readout where available.
+- The quality checks moved from M1/M2: smoothing clicks on param jumps, and
+  no denormal slowdown on silence.
 
-**Accept:** Playwright e2e — make a beat with keyboard only; undo/redo restores
-steps; reload restores the document and does not auto-play; axe has no serious
-violations; Chromium, Firefox and WebKit pass.
+**Accept:** CI deploys the Pages site · Playwright passes in Chromium, Firefox
+and WebKit · the demo plays on the owner's iPhone · CPU table in the golden
+file, ratcheted · click and denormal tests green.
 
-### M6 — Instruments and effects
+### R2 — Patterns into songs
 
-- **Sampler:** streaming-free in-memory playback with high-quality interpolation
-  (4-point cubic baseline, windowed sinc option), start/end/loop, pitch, ADSR,
-  filter, velocity layers, choke groups. Asset pipeline: decode on main thread,
-  hash, store, transfer to the engine's sample pool in chunks.
-- **Subtractive synth:** 2 osc + sub + noise, SVF/ladder, 2 envelopes, LFO,
-  8-voice allocation with stealing and declick.
-- **Drum voices:** kick, snare, hat, clap synthesis.
-- **Effects:** delay (tempo-synced, filtered feedback), algorithmic reverb
-  (FDN), compressor, EQ, saturator.
-- Each module ships with a golden render and passes the quality suite.
+A loop is not a track. This release makes songs, and pulls in the document
+core (former M4) because songs need it.
 
-**Accept:** quality suite green for every module · CPU budget table in
-`tests/golden/metrics.json` · a demo song rendered by `confu-cli` and the browser
-identically.
+- Patterns: 16 per track, select, copy, clear; pattern length per track.
+- Song mode: a chain of pattern rows played in order, with loop.
+- Document core slice: song document with a version and migrations;
+  commands with exact inverses; undo/redo; several songs in IndexedDB with
+  debounced, visible autosave. Runtime state never persisted.
+- `compile(song) → EnginePatch` plus `diff → records`, property-tested.
+- The app's fixed slot layout becomes data the song owns.
 
-### M7 — Products
+**Accept:** a 2-minute track can be built and played · undo/redo restores
+exactly (property tests) · reload restores the song and does not auto-play ·
+undo p95 < 5 ms.
 
-- Product manifest: `products/<id>/product.json` — allowed modules, default
-  document, screen layout, theme tokens, name/icon.
-- Vite builds one PWA per product from the same app code.
-- Product 1: **CONFUstudio Groovebox** (sequencer, sampler, drums, synth, mixer,
-  FX). Product 2: **CONFUsynth**, a single-instrument app, to prove the manifest
-  system with a second consumer.
-- PWA: build-revisioned service worker with tested update and rollback.
+### R3 — Sampler
 
-**Accept:** both products build from one codebase with no product-specific code
-outside `products/` · offline boot e2e · update e2e.
+The biggest audible gap. (Former M6 sampler and asset pipeline.)
 
-### M8 — Extensibility (ordered by demand, not committed)
+- `confu.sampler`: in-memory playback, 4-point cubic interpolation (windowed
+  sinc option), start/end/loop, pitch, ADSR, filter, velocity, choke groups.
+- Assets: drop or pick a file, decode, hash, store in IndexedDB/OPFS, send to
+  the engine in chunks (`WriteData`). A small starter kit.
 
-- Modular patch view (cables between module ports) and polyphonic cables.
-- MIDI in/out and clock, with the engine owning MIDI timing.
-- Native plugin target via nih-plug (CLAP/VST3) sharing `confu-engine`.
-- Faust-generated modules behind the same SDK.
-- AI co-producer: tools generated from descriptors, edits as document proposals
-  that are auditioned and merged by the user. Hosted provider access lives in a
-  separate service; the prototype's egress, CSRF and quota policies are the
-  reference (`prototype-final:docs/security/`).
-- Third-party modules: only once there is demand; candidates are WASM components
-  or WebAudioModules 2.
+**Accept:** a dropped sample plays sample-accurately · interpolation aliasing
+metric in the golden file · golden render · allocation-free playback.
+
+### R4 — Sound pass
+
+Producer-level polish of what exists. (Former M6 remainder.)
+
+- Synth v2: sub oscillator, noise, LFO, second envelope, voice declick on
+  steal.
+- Effects: compressor (bus glue), EQ, saturator module.
+- Listening sessions: A/B renders for every change, approved by ear.
+
+**Accept:** quality suite and CPU budgets green for every module · a demo song
+rendered identically by `confu-cli` and the browser · approved by ear.
+
+### R5 — Interface shell
+
+Beginner-friendly at full size. (Former M5.)
+
+- Design tokens, light and dark. Descriptor-generated controls: knob,
+  slider, toggle, select, step button, meter; keyboard control, accessible
+  names, fine adjustment, double-click to default.
+- Screens: Sequencer, Sound, Mixer, Song. Keyboard map.
+- A UI framework only when a trigger fires: a second screen with shared
+  state, or `main.ts` beyond ~600 lines. Then a one-day spike decides.
+
+**Accept:** a beat made with the keyboard only · axe finds nothing serious ·
+three browser engines pass.
+
+### R6+ — By demand
+
+Share links (songs render identically anywhere), MIDI in/out and clock, the
+native plugin target (nih-plug), a second product via manifests (former M7),
+modular patch view, Faust modules, the AI co-producer (former M8: edits as
+undoable document proposals; provider access in a separate service).
 
 ## 5. Working agreement
 
-- One milestone at a time, one branch per step: `m<N>/<short-name>`. Each PR
-  states which acceptance commands it moves forward.
+- One release at a time, one branch per step: `r<N>/<short-name>`. Each PR
+  states what you can now hear or do, and which acceptance items it moves.
+- CI green means mergeable; the author merges.
 - Tests come with the change, not after it. A bug fix starts with a failing test.
 - Dependencies are justified in the PR that adds them. The engine crates aim for
   `libm` plus nothing; tooling crates may use more.
@@ -422,10 +443,11 @@ outside `products/` · offline boot e2e · update e2e.
 ## 6. Not doing
 
 - Migrating the prototype. It is replaced, and pieces are ported deliberately.
-- A plugin ABI before eight first-party modules exist.
+- A third-party plugin ABI before there is demand.
 - Electron or another desktop shell. Native means the CLI and, later, plugins.
 - An AI provider proxy in the app server.
-- Supporting browsers without `crossOriginIsolated` and AudioWorklet.
+- Supporting browsers without AudioWorklet and WebAssembly.
+- Features nobody making a track would reach for.
 
 ## 7. Porting map from `prototype-final`
 
@@ -433,14 +455,14 @@ Read with `git show prototype-final:<path>`.
 
 | Prototype path                                   | Use in                   |
 | ------------------------------------------------ | ------------------------ |
-| `src/commands/{envelope,reducer,history,random}.js` | M4 document core (adapt to TS) |
-| `src/project/v4/`                                | M4 schema and migrations reference |
+| `src/commands/{envelope,reducer,history,random}.js` | R2 document core (adapt to TS) |
+| `src/project/v4/`                                | R2 schema and migrations reference |
 | `src/kernel/loudness.js`, `spectrum.js`          | M1 measurement (port to Rust) |
 | `src/kernel/event-compiler.js`                   | M2 sequencer semantics reference |
-| `src/security/runtime-validation.js`, `dom.js`   | M4 import validation, M5 rendering rules |
+| `src/security/runtime-validation.js`, `dom.js`   | R2 import validation, R5 rendering rules |
 | `server.mjs` header/CSP policy                   | M3 production headers    |
-| `docs/security/*.md`                             | M8 hosted AI service     |
-| `src/worklets/*`                                 | Not ported. Original approximations, superseded by M1/M6 |
+| `docs/security/*.md`                             | R6+ hosted AI service    |
+| `src/worklets/*`                                 | Not ported. Superseded by M1 and the engine modules |
 
 ## 8. Status
 
@@ -449,9 +471,9 @@ Read with `git show prototype-final:<path>`.
 | M0 Workspace and toolchain | done | CI green on PR #49; native == WASM bit-identical, zero imports, 54 KB WASM; branch `reset/rust-platform` |
 | M1 DSP foundations         | done | PR #50; see "Delivered" under M1 |
 | M2 Engine core             | done | PR #51; see "Delivered" under M2 |
-| M3 Web host                | prototype | playable at `cd app && npm run dev`; see "Delivered" under M3 |
-| M4 Document core           | not started | |
-| M5 UI shell                | not started | |
-| M6 Instruments and effects | not started | |
-| M7 Products                | not started | |
-| M8 Extensibility           | not started | |
+| M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
+| R1 Live and on phones      | in progress | |
+| R2 Patterns into songs     | not started | |
+| R3 Sampler                 | not started | |
+| R4 Sound pass              | not started | |
+| R5 Interface shell         | not started | |

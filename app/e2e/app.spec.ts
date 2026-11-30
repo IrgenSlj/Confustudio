@@ -62,3 +62,13 @@ test('edits persist across reloads, playing state does not', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(page.locator('.status')).toHaveText('click Play to start audio');
 });
+
+test('the grid fits the screen with comfortable touch targets', async ({ page }) => {
+  await page.goto('/');
+  const width = page.viewportSize()?.width ?? 0;
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  const cell = await page.locator('.cell').first().boundingBox();
+  expect(cell?.height).toBeGreaterThanOrEqual(width < 640 ? 32 : 24);
+  expect(cell?.width).toBeGreaterThanOrEqual(width < 640 ? 30 : 24);
+});

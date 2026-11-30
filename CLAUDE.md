@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Orientation
 
-CONFUstudio is a modular audio platform: a Rust realtime engine compiled to WASM (for an AudioWorklet) and to native (CLI, later plugins), with a document core, UI and "products" to be layered on top. **`docs/PLAN.md` is the single source of truth** for architecture, the module contract, the quality bar, milestones (M0–M8) with acceptance commands, and the status table. Read the status table before picking up work, and update it in the same change that moves a milestone.
+CONFUstudio is a modular audio platform: a Rust realtime engine compiled to WASM (for an AudioWorklet) and to native (CLI, later plugins), with a document core, UI and "products" to be layered on top. **`docs/PLAN.md` is the single source of truth** for architecture, the module contract, the quality bar, milestones M0–M3 (done) and releases R1–R6 with acceptance criteria, and the status table. Read the status table before picking up work, and update it in the same change that moves a release. Direction: producer-level engineering and sound, a beginner-friendly interface, features designed by use (PLAN §1).
 
 The repo was reset on 2026-11-29. The old JavaScript prototype lives only at the git tag `prototype-final`; read pieces with `git show prototype-final:<path>` (the porting map is PLAN.md §7). Don't resurrect prototype patterns: no session-handoff files, gate reviews, or feature-flagged dormant rewrites.
 

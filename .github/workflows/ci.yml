@@ -30,6 +30,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: CPU budgets (release build)
+        run: cargo test --release -p confu-render --test cpu -- --nocapture
+
       - name: Build the engine for WASM
         run: cargo build -p confu-web --target wasm32-unknown-unknown --release
 
@@ -73,5 +76,8 @@ jobs:
       - name: Unit tests (protocol encoder vs the Rust fixture)
         run: npm test
 
-      - name: Browser acceptance (installed Chrome, production build)
+      - name: Install Firefox and WebKit for Playwright
+        run: npx playwright install --with-deps firefox webkit
+
+      - name: Browser acceptance (Chrome, Firefox, WebKit, phone; production build)
         run: npm run e2e

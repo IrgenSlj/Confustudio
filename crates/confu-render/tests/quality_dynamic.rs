@@ -1,0 +1,154 @@
+//! Dynamic quality bar for every registered module: param jumps never click,
+//! tails never go subnormal, and every module settles to exact silence.
+
+use confu_sdk::{
+    Event, EventKind, EventQueue, Module, ModuleDescriptor, PrepareContext, ProcessContext,
+    Smoothing, Transport,
+};
+
+const SR: f32 = 48_000.0;
+const BLOCK: usize = 128;
+
+/// Renders a module block by block. `params_at(block)` gives the params;
+/// `drive` says whether inputs get a tone and the note is held.
+fn render(
+    d: &'static ModuleDescriptor,
+    blocks: usize,
+    mut params_at: impl FnMut(usize) -> Vec<f32>,
+    drive_until: usize,
+) -> Vec<f32> {
+    let mut m: Box<dyn Module> = confu_modules::create(d.id).unwrap();
+    m.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: BLOCK,
+    });
+    m.reset(&params_at(0));
+    let mut outs = vec![vec![0.0_f32; BLOCK]; d.outputs.len()];
+    let mut tone = vec![0.0_f32; BLOCK];
+    let mut events_out = EventQueue::new();
+    let mut out = Vec::with_capacity(blocks * BLOCK);
+    for b in 0..blocks {
+        let driving = b < drive_until;
+        for (i, t) in tone.iter_mut().enumerate() {
+            let n = (b * BLOCK + i) as f64;
+            *t = if driving {
+                (0.25 * (std::f64::consts::TAU * 220.0 * n / f64::from(SR)).sin()) as f32
+            } else {
+                0.0
+            };
+        }
+        // Retrigger the note every half second while driving, so
+        // percussive instruments are sounding at any param jump.
+        let mut events = Vec::new();
+        if driving && b % 188 == 0 {
+            for pitch in [0.0, 1.0 / 12.0, 2.0 / 12.0] {
+                events.push(Event {
+                    offset: 0,
+                    kind: EventKind::NoteOn {
+                        pitch,
+                        velocity: 1.0,
+                    },
+                });
+            }
+        }
+        if b == drive_until {
+            events.push(Event {
+                offset: 0,
+                kind: EventKind::AllNotesOff,
+            });
+        }
+        let params = params_at(b);
+        let transport = Transport {
+            playing: false,
+            frame: (b * BLOCK) as u64,
+            ..Transport::default()
+        };
+        let inputs: Vec<&[f32]> = d.inputs.iter().map(|_| &tone[..]).collect();
+        let mut refs: Vec<&mut [f32]> = outs.iter_mut().map(|o| &mut o[..]).collect();
+        events_out.clear();
+        m.process(&mut ProcessContext {
+            frames: BLOCK,
+            params: &params,
+            events: &events,
+            events_out: &mut events_out,
+            transport: &transport,
+            inputs: &inputs,
+            outputs: &mut refs,
+        });
+        for i in 0..BLOCK {
+            // All outputs, summed: a click on any port counts.
+            out.push(outs.iter().map(|o| o[i]).sum());
+        }
+    }
+    out
+}
+
+fn defaults(d: &ModuleDescriptor) -> Vec<f32> {
+    d.params.iter().map(|p| p.default).collect()
+}
+
+/// Largest sample-to-sample step in a window.
+fn max_step(x: &[f32]) -> f32 {
+    x.windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn smoothed_params_never_click_when_they_jump() {
+    let mut failures = Vec::new();
+    for d in confu_modules::REGISTRY {
+        for (index, p) in d.params.iter().enumerate() {
+            if p.smoothing == Smoothing::None {
+                continue;
+            }
+            for (from, to) in [(p.min, p.max), (p.max, p.min)] {
+                // Jump at block 200 (~0.53 s), while sound is running.
+                let jump = 200;
+                let x = render(
+                    d,
+                    400,
+                    |b| {
+                        let mut v = defaults(d);
+                        v[index] = if b < jump { from } else { to };
+                        v
+                    },
+                    400,
+                );
+                let at = jump * BLOCK;
+                let around = max_step(&x[at - 64..at + 2_400]);
+                // The signal's own largest step at either setting.
+                let steady = max_step(&x[at - 9_600..at - 64]).max(max_step(&x[at + 4_800..]));
+                let allowed = 1.5 * steady + 1.0e-3;
+                if around > allowed {
+                    failures.push(format!(
+                        "{}.{} {from}→{to}: step {around:.4} vs steady {steady:.4}",
+                        d.id, p.id
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[test]
+fn tails_never_go_subnormal_and_settle_to_exact_silence() {
+    let mut failures = Vec::new();
+    for d in confu_modules::REGISTRY {
+        if d.id == "confu.osc" {
+            continue; // a free-running tone has no tail
+        }
+        // One second of sound, then a minute of silence.
+        let blocks = 61 * 48_000 / BLOCK;
+        let x = render(d, blocks, |_| defaults(d), 48_000 / BLOCK);
+        if let Some(i) = x.iter().position(|s| s.is_subnormal()) {
+            failures.push(format!("{}: subnormal output at sample {i}", d.id));
+        }
+        let last = &x[x.len() - 4_800..];
+        if let Some(s) = last.iter().find(|s| **s != 0.0) {
+            failures.push(format!("{}: still {s:e} after a minute of silence", d.id));
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}

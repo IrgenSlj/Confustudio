@@ -1,0 +1,128 @@
+//! CPU budgets: worst realistic load per module, as a percentage of one core
+//! in real time at 48 kHz. Run in release only; debug timings mean nothing.
+//!
+//!     cargo test --release -p confu-render --test cpu -- --nocapture
+//!
+//! Budgets have headroom over this machine's measurements so CI runners pass;
+//! they exist to catch order-of-magnitude regressions (a lost early-out, an
+//! accidental per-sample `pow`). A phone is roughly 3–5× slower.
+
+use std::time::Instant;
+
+use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, ProcessContext, Transport};
+
+const SR: f32 = 48_000.0;
+const BLOCK: usize = 128;
+const SECONDS: usize = 4;
+
+/// Percent of one core per module, worst case.
+/// Measured on an Apple M-series laptop on 2026-11-30, then about 5×.
+const BUDGETS: &[(&str, f64)] = &[
+    ("confu.osc", 0.5),    // 0.10
+    ("confu.seq", 0.25),   // 0.00
+    ("confu.synth", 5.0),  // 1.02, eight voices
+    ("confu.drums", 3.0),  // 0.55
+    ("confu.mixer", 1.0),  // 0.16
+    ("confu.master", 4.0), // 0.77
+    ("confu.delay", 0.5),  // 0.02
+    ("confu.reverb", 0.5), // 0.08
+];
+
+/// The reference song, whole engine.
+const SONG_BUDGET: f64 = 15.0;
+
+/// Renders a module at defaults under worst-case load: all eight synth voices
+/// (a note every block, eight pitches), every drum voice retriggered, a tone
+/// on every input, a playing transport. Returns percent of real time.
+fn cost(id: &str) -> f64 {
+    let d = confu_modules::REGISTRY.iter().find(|d| d.id == id).unwrap();
+    let mut m = confu_modules::create(id).unwrap();
+    m.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: BLOCK,
+    });
+    let params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    m.reset(&params);
+    let tone: Vec<f32> = (0..BLOCK).map(|i| (i as f32 * 0.07).sin() * 0.3).collect();
+    let inputs: Vec<&[f32]> = d.inputs.iter().map(|_| &tone[..]).collect();
+    let mut outs = vec![vec![0.0_f32; BLOCK]; d.outputs.len()];
+    let mut events_out = EventQueue::new();
+    // Sequencer: a full pattern so it emits notes.
+    let step: Vec<f32> = (0..64)
+        .flat_map(|i| [i as f32 / 64.0, 1.0, 1.0, 0.0, 0.5])
+        .collect();
+    m.write_data(0, &step);
+
+    let blocks = SECONDS * SR as usize / BLOCK;
+    let start = Instant::now();
+    for b in 0..blocks {
+        let k = (b % 8) as f32;
+        let events = [Event {
+            offset: (b % BLOCK) as u32,
+            kind: EventKind::NoteOn {
+                pitch: k / 12.0 - 1.0,
+                velocity: 1.0,
+            },
+        }];
+        let transport = Transport {
+            playing: true,
+            tempo: 174.0,
+            frame: (b * BLOCK) as u64,
+            ..Transport::default()
+        };
+        let mut refs: Vec<&mut [f32]> = outs.iter_mut().map(|o| &mut o[..]).collect();
+        events_out.clear();
+        m.process(&mut ProcessContext {
+            frames: BLOCK,
+            params: &params,
+            events: &events,
+            events_out: &mut events_out,
+            transport: &transport,
+            inputs: &inputs,
+            outputs: &mut refs,
+        });
+        std::hint::black_box(&outs);
+    }
+    100.0 * start.elapsed().as_secs_f64() / SECONDS as f64
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timing is meaningless in debug builds")]
+fn every_module_stays_within_its_cpu_budget() {
+    let mut failures = Vec::new();
+    for d in confu_modules::REGISTRY {
+        let budget = BUDGETS
+            .iter()
+            .find(|(id, _)| *id == d.id)
+            .unwrap_or_else(|| panic!("{} has no CPU budget; add one", d.id))
+            .1;
+        // Best of three: scheduling noise only ever adds time.
+        let pct = (0..3).map(|_| cost(d.id)).fold(f64::INFINITY, f64::min);
+        println!("{:<14} {pct:>6.2}% of a core (budget {budget}%)", d.id);
+        if pct > budget {
+            failures.push(format!("{}: {pct:.2}% > {budget}%", d.id));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timing is meaningless in debug builds")]
+fn the_reference_song_stays_within_budget() {
+    let patch =
+        confu_engine::Patch::from_json(include_str!("../../../examples/beat.json")).unwrap();
+    let mut best = f64::INFINITY;
+    for _ in 0..3 {
+        let mut e = confu_engine::Engine::with_patch(SR, BLOCK, &patch);
+        e.play();
+        let mut l = vec![0.0; BLOCK];
+        let mut r = vec![0.0; BLOCK];
+        let start = Instant::now();
+        for _ in 0..SECONDS * SR as usize / BLOCK {
+            e.process(&mut l, &mut r);
+        }
+        best = best.min(100.0 * start.elapsed().as_secs_f64() / SECONDS as f64);
+    }
+    println!("examples/beat.json {best:.2}% of a core (budget {SONG_BUDGET}%)");
+    assert!(best < SONG_BUDGET, "{best:.2}%");
+}

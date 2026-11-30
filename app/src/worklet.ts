@@ -33,8 +33,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
 
   constructor(options: AudioWorkletNodeOptions) {
     super(options);
-    const module = (options.processorOptions as { module: WebAssembly.Module }).module;
-    this.x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+    const bytes = (options.processorOptions as { bytes: ArrayBuffer }).bytes;
+    this.x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports as unknown as Exports;
     this.engine = this.x.confu_create(sampleRate, BLOCK);
     this.port.onmessage = (e: MessageEvent<ToWorklet>) => this.receive(e.data);
     this.post({ type: 'ready' });
