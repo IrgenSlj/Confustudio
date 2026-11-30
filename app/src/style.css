@@ -247,8 +247,44 @@ footer {
   padding: 8px;
 }
 
+/* Phones: steps wrap into two rows of eight so every cell stays a
+   comfortable touch target (≥ 32 px at 375 px wide). */
 @media (max-width: 640px) {
+  main {
+    padding: 8px;
+  }
+  section {
+    padding: 10px 8px;
+  }
+  .grid {
+    min-width: 0;
+    gap: 6px;
+  }
+  .row {
+    grid-template-columns: 44px repeat(8, 1fr);
+    row-gap: 3px;
+  }
+  .row-name {
+    grid-row: span 2;
+    padding: 0;
+  }
+  .cell,
+  .melodic .cell {
+    height: 32px;
+  }
+  .status {
+    order: 10;
+    width: 100%;
+    margin-left: 0;
+  }
   .strip {
     grid-template-columns: 1fr 1fr;
+  }
+  .strip > .row-name {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .play {
+    min-height: 40px;
   }
 }

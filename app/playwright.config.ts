@@ -1,16 +1,24 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
-// Runs against the production build served by `vite preview`, in the
-// installed Chrome (no browser download). Autoplay is allowed so audio can
-// start without a real user gesture.
+// Runs against the production build served by `vite preview`. Audio starts
+// from a real click, as it must for users.
+// Locally: the installed Chrome only (no browser downloads). In CI also
+// Firefox and WebKit (Safari's engine), installed by the workflow.
+const chrome = { name: 'chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome' } };
+const projects = process.env.CI
+  ? [
+      chrome,
+      { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+      { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+      { name: 'phone', use: { ...devices['iPhone 13'], defaultBrowserType: 'webkit' as const } },
+    ]
+  : [chrome, { name: 'phone-chrome', use: { ...devices['Pixel 7'], channel: 'chrome' } }];
+
 export default defineConfig({
   testDir: 'e2e',
   timeout: 30_000,
-  use: {
-    baseURL: 'http://localhost:5291',
-    channel: 'chrome',
-    launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
-  },
+  use: { baseURL: 'http://localhost:5291' },
+  projects,
   webServer: {
     command: 'npx vite preview',
     url: 'http://localhost:5291',

@@ -1,5 +1,17 @@
 import { expect, type Page, test } from '@playwright/test';
 
+/** Presses Play and waits for the engine; on failure, reports the page's own status. */
+async function play(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Play' }).click();
+  try {
+    await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 8_000 });
+  } catch {
+    const status = await page.locator('.status').textContent();
+    const state = await page.evaluate(() => (window as unknown as { __audioState?: string }).__audioState);
+    throw new Error(`engine did not start; status: ${status}; audio: ${state}`);
+  }
+}
+
 /** Meter level (0..1) of a section, read from the CSS the page renders. */
 async function meter(page: Page, section: string): Promise<number> {
   const selector = section === 'master' ? 'header .meter i' : `section:has(h2:text-is("${section}")) h2 .meter i`;
@@ -25,8 +37,7 @@ test('boots the engine, plays, meters move, and params are heard', async ({ page
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.getByRole('button', { name: 'Play' }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await play(page);
   await expect(page.locator('.status')).toContainText('kHz');
 
   // Sound reaches the master bus, and the playhead walks the grid.
@@ -55,10 +66,19 @@ test('edits persist across reloads, playing state does not', async ({ page }) =>
   const kick = page.locator('section').first().locator('.row').first().locator('.cell');
   await expect(kick.nth(2)).not.toHaveClass(/on/);
   await kick.nth(2).click();
-  await page.getByRole('button', { name: 'Play' }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await play(page);
   await page.reload();
   await expect(kick.nth(2)).toHaveClass(/on/);
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(page.locator('.status')).toHaveText('click Play to start audio');
+});
+
+test('the grid fits the screen with comfortable touch targets', async ({ page }) => {
+  await page.goto('/');
+  const width = page.viewportSize()?.width ?? 0;
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  const cell = await page.locator('.cell').first().boundingBox();
+  expect(cell?.height).toBeGreaterThanOrEqual(width < 640 ? 32 : 24);
+  expect(cell?.width).toBeGreaterThanOrEqual(width < 640 ? 30 : 24);
 });

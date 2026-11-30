@@ -30,6 +30,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: CPU budgets (release build)
+        run: cargo test --release -p confu-render --test cpu -- --nocapture
+
       - name: Build the engine for WASM
         run: cargo build -p confu-web --target wasm32-unknown-unknown --release
 
@@ -73,5 +76,17 @@ jobs:
       - name: Unit tests (protocol encoder vs the Rust fixture)
         run: npm test
 
-      - name: Browser acceptance (installed Chrome, production build)
+      - name: Install Firefox and WebKit for Playwright
+        run: npx playwright install --with-deps firefox webkit
+
+      # Runners have no sound card. Chrome and WebKit fake an output device;
+      # Firefox needs a sound server, or its AudioContext never starts.
+      - name: Virtual sound server
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=ci
+          pactl set-default-sink ci
+
+      - name: Browser acceptance (Chrome, Firefox, WebKit, phone; production build)
         run: npm run e2e

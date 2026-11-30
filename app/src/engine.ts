@@ -27,30 +27,60 @@ export class EngineHost {
   }
 
   /** Boots audio. Call from a user gesture (browsers require one). */
-  static async start(): Promise<EngineHost> {
+  static async start(progress: (step: string) => void = () => {}): Promise<EngineHost> {
+    // iOS: play as media, so the ring/silent switch does not mute us
+    // (Safari 16.4+; ignored elsewhere). Must precede the context.
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = 'playback';
     const context = new AudioContext({ latencyHint: 'interactive' });
-    const [module] = await Promise.all([
-      WebAssembly.compileStreaming(fetch(new URL('confu_web.wasm', document.baseURI))),
+    // iOS only honours a resume made inside the gesture, before any await.
+    const resumed = context.resume();
+    progress('loading engine…');
+    const [bytes] = await Promise.all([
+      fetch(new URL('confu_web.wasm', document.baseURI)).then((r) => {
+        if (!r.ok) throw new Error(`engine: HTTP ${r.status}`);
+        return r.arrayBuffer();
+      }),
       context.audioWorklet.addModule(workletUrl),
     ]);
+    // Bytes, not a compiled module: every engine can clone an ArrayBuffer
+    // into the worklet, and compiling off the main thread is allowed.
     const node = new AudioWorkletNode(context, 'confu', {
       numberOfInputs: 0,
       outputChannelCount: [2],
-      processorOptions: { module },
+      processorOptions: { bytes },
     });
+    progress('starting audio thread…');
     const host = new EngineHost(context, node);
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
+      node.onprocessorerror = () => reject(new Error('the engine failed to start on the audio thread'));
       const first = (e: MessageEvent<FromWorklet>) => {
-        if (e.data.type === 'ready') {
-          node.port.removeEventListener('message', first);
-          resolve();
-        }
+        if (e.data.type === 'ready') resolve();
+        if (e.data.type === 'error') reject(new Error(e.data.message));
+        node.port.removeEventListener('message', first);
       };
       node.port.addEventListener('message', first);
     });
     node.connect(context.destination);
-    await context.resume();
+    progress(`waiting for audio output (${context.state})…`);
+    // Without an output device resume() can stay pending forever. Carry on
+    // after a moment: keepAlive retries on the next tap.
+    await Promise.race([resumed, new Promise((r) => setTimeout(r, 2_000))]);
+    host.keepAlive();
     return host;
+  }
+
+  /**
+   * Safari suspends or "interrupts" audio on calls, backgrounding and
+   * device changes. Resume when the page is visible again, and on the next
+   * touch (iOS needs a gesture).
+   */
+  private keepAlive(): void {
+    const resume = () => {
+      if (this.context.state !== 'running') void this.context.resume();
+    };
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resume());
+    document.addEventListener('pointerdown', resume, { capture: true });
   }
 
   private post(m: ToWorklet, transfer: Transferable[] = []): void {
