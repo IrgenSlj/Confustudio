@@ -12,7 +12,8 @@ use alloc::vec::Vec;
 
 use crate::error::DocError;
 use crate::song::{
-    ArrangementRow, MAX_BARS, PATTERNS, Pattern, SONG_ROWS, STEPS, Song, Step, TEMPO_RANGE,
+    ArrangementRow, MAX_BARS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step,
+    TEMPO_RANGE,
 };
 
 /// A change to a song.
@@ -54,6 +55,13 @@ pub enum Command {
     },
     /// The whole arrangement (it is a short list; edits replace it).
     SetArrangement(Vec<ArrangementRow>),
+    /// One scene, whole (capture, clear).
+    SetScene {
+        /// Scene index, `< SCENES`.
+        index: usize,
+        /// The scene.
+        scene: Box<Scene>,
+    },
     /// Several commands applied as one: all or nothing, undone as one.
     Batch(Vec<Command>),
 }
@@ -74,6 +82,8 @@ pub enum Target {
     Pattern(usize, usize),
     /// The arrangement.
     Arrangement,
+    /// One scene.
+    Scene(usize),
 }
 
 impl Command {
@@ -91,6 +101,7 @@ impl Command {
             } => Target::Step(*track, *pattern, *step),
             Self::SetPattern { track, pattern, .. } => Target::Pattern(*track, *pattern),
             Self::SetArrangement(_) => Target::Arrangement,
+            Self::SetScene { index, .. } => Target::Scene(*index),
             Self::Batch(_) => return None,
         })
     }
@@ -190,6 +201,21 @@ impl Command {
                     &mut song.arrangement,
                     rows,
                 )))
+            }
+            Self::SetScene { index, mut scene } => {
+                if index >= SCENES {
+                    return Err(invalid(format!("no scene {index}")));
+                }
+                for (slot, m) in &scene.params {
+                    if m.is_empty() {
+                        return Err(invalid(format!("scene {index}: empty slot {slot}")));
+                    }
+                    for (id, v) in m {
+                        Song::check_param(*slot, id, *v).map_err(invalid)?;
+                    }
+                }
+                core::mem::swap(&mut song.scenes[index], &mut *scene);
+                Ok(Self::SetScene { index, scene })
             }
             Self::Batch(commands) => {
                 let mut inverses = Vec::with_capacity(commands.len());

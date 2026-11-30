@@ -4,6 +4,7 @@
 
 use alloc::borrow::ToOwned;
 use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
@@ -15,11 +16,37 @@ use crate::song::{Reader, STEPS, Song, Step, TEMPO_RANGE, TrackKind};
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        3.0 => Song::from_value_v3(value),
-        2.0 => Song::from_value_v3(&v2_to_v3(value)),
+        4.0 => Song::from_value_current(value),
+        3.0 => Song::from_value_current(&v3_to_v4(value)),
+        2.0 => Song::from_value_current(&v3_to_v4(&v2_to_v3(value))),
         1.0 => v1(value),
         other => Err(DocError::UnknownVersion(other.to_string())),
     }
+}
+
+/// v3 had no scenes.
+fn v3_to_v4(value: &Value) -> Value {
+    let Value::Object(fields) = value else {
+        return value.clone();
+    };
+    let empty = Value::Object(vec![("params".to_owned(), Value::Object(Vec::new()))]);
+    let mut out: Vec<(String, Value)> = fields
+        .iter()
+        .filter(|(k, _)| k != "scenes")
+        .map(|(k, v)| {
+            let v = if k == "version" {
+                Value::Number(4.0)
+            } else {
+                v.clone()
+            };
+            (k.clone(), v)
+        })
+        .collect();
+    out.push((
+        "scenes".to_owned(),
+        Value::Array(vec![empty; crate::SCENES]),
+    ));
+    Value::Object(out)
 }
 
 /// v2 had no arrangement.
@@ -125,6 +152,7 @@ mod tests {
             unreachable!()
         };
         fields.retain(|(k, _)| k != "arrangement");
+        fields.retain(|(k, _)| k != "scenes");
         fields[0].1 = Value::Number(2.0);
         assert_eq!(migrate(&v), Ok(Song::factory()));
     }

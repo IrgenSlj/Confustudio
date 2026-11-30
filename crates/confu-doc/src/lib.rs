@@ -26,6 +26,7 @@ mod error;
 mod history;
 mod layout;
 mod migrate;
+mod morph;
 mod song;
 mod sync;
 
@@ -37,8 +38,9 @@ pub use error::DocError;
 pub use history::{COALESCE_MS, History, LIMIT};
 pub use layout::Slot;
 pub use migrate::migrate;
+pub use morph::morph;
 pub use song::{
-    ArrangementRow, MAX_BARS, MAX_LOCKS, MAX_RATCHET, PATTERNS, Pattern, SONG_ROWS, STEPS, Song,
-    Step, TEMPO_RANGE, Track, TrackKind, VERSION, condition_is_valid,
+    ArrangementRow, MAX_BARS, MAX_LOCKS, MAX_RATCHET, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS,
+    Scene, Song, Step, TEMPO_RANGE, Track, TrackKind, VERSION, condition_is_valid,
 };
 pub use sync::{EngineOp, EngineState, diff};

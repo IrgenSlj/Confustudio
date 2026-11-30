@@ -7,7 +7,8 @@
 
 use std::path::PathBuf;
 
-use confu_doc::{ArrangementRow, Command, Slot, Song, Step, compile};
+use confu_doc::{ArrangementRow, Command, EngineOp, Scene, Slot, Song, Step, compile, morph};
+use confu_engine::json::Value;
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/doc")
@@ -73,7 +74,29 @@ fn rich_song() -> Song {
             },
         ]),
     ];
+    let scene = |pairs: &[(u32, &str, f64)]| {
+        let mut s = Scene::default();
+        for &(slot, id, v) in pairs {
+            s.params.entry(slot).or_default().insert(id.into(), v);
+        }
+        Box::new(s)
+    };
+    let scenes = vec![
+        Command::SetScene {
+            index: 0,
+            scene: scene(&[(Slot::BASS, "cutoff", 120.0), (Slot::DELAY, "time", 0.0)]),
+        },
+        Command::SetScene {
+            index: 1,
+            scene: scene(&[
+                (Slot::BASS, "cutoff", 2_400.0),
+                (Slot::MIXER, "ch3_gain", -12.0),
+                (Slot::REVERB, "size", 1.0),
+            ]),
+        },
+    ];
     Command::Batch(commands).apply(&mut song).unwrap();
+    Command::Batch(scenes).apply(&mut song).unwrap();
     song
 }
 
@@ -89,6 +112,29 @@ fn rich_song_and_patch() {
     let song = rich_song();
     check("rich-song.json", &song.to_json());
     check("rich-patch.json", &compile(&song).to_json());
+}
+
+#[test]
+fn rich_song_morph() {
+    let song = rich_song();
+    let rows: Vec<Value> = [0.0, 0.25, 0.5, 1.0]
+        .iter()
+        .map(|&x| {
+            let ops = morph(&song, 0, 1, x)
+                .into_iter()
+                .map(|op| match op {
+                    EngineOp::Param { slot, index, value } => Value::Array(vec![
+                        f64::from(slot).into(),
+                        f64::from(index).into(),
+                        value.into(),
+                    ]),
+                    other => panic!("morph only sets params: {other:?}"),
+                })
+                .collect();
+            Value::Array(vec![x.into(), Value::Array(ops)])
+        })
+        .collect();
+    check("rich-morph.json", &Value::Array(rows).to_string());
 }
 
 #[test]
