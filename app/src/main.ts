@@ -449,6 +449,64 @@ function setPerform(id: string, value: number): void {
   engine?.setParam(Slot.punch, index, value);
 }
 
+// Mutes and solos: gestures too (runtime only). While playing they land on
+// the next bar, on its exact sample; Shift (or stopped) applies at once.
+const muted = new Set<number>();
+const soloed = new Set<number>();
+let soloMode = false;
+/** Track → bar tick its pending mute change lands on. */
+const pendingMute = new Map<number, number>();
+const BAR_TICKS = 4 * 960;
+
+const silenced = (k: number): boolean => muted.has(k) || (soloed.size > 0 && !soloed.has(k));
+
+function toggleTrack(k: number, immediate: boolean): void {
+  const before = song.tracks.map((_, i) => silenced(i));
+  const set = soloMode ? soloed : muted;
+  if (set.has(k)) set.delete(k);
+  else set.add(k);
+  const tick = Math.ceil((position + 1) / BAR_TICKS) * BAR_TICKS;
+  song.tracks.forEach((t, i) => {
+    const now = silenced(i);
+    if (now === before[i]) return;
+    const value = now ? 1 : 0;
+    if (playing && !immediate) {
+      engine?.setParamAt(t.seqSlot, SeqParam.mute, value, tick);
+      pendingMute.set(i, tick);
+    } else {
+      engine?.setParam(t.seqSlot, SeqParam.mute, value);
+      pendingMute.delete(i);
+    }
+  });
+  updateMutes();
+}
+
+function updateMutes(): void {
+  document.querySelector('.mutes')?.replaceWith(mutesStrip());
+}
+
+function mutesStrip(): HTMLElement {
+  const solo = el('button', { class: 'toggle', textContent: 'Solo', title: 'Solo mode: tracks toggle solo instead of mute' });
+  solo.classList.toggle('on', soloMode);
+  solo.onclick = () => {
+    soloMode = !soloMode;
+    updateMutes();
+  };
+  const buttons = song.tracks.map((t, k) => {
+    const b = el('button', {
+      class: 'mute',
+      textContent: t.name,
+      title: 'Mute on the next bar (Shift: now). In Solo mode: solo.',
+    });
+    b.classList.toggle('silenced', silenced(k));
+    b.classList.toggle('soloed', soloed.has(k));
+    b.classList.toggle('queued', pendingMute.has(k));
+    b.onclick = (e) => toggleTrack(k, e.shiftKey);
+    return b;
+  });
+  return el('div', { class: 'strip mutes' }, solo, ...buttons);
+}
+
 function performSection(): HTMLElement {
   const d = descriptor('confu.punch');
   const param = (id: string) => d.params.find((p) => p.id === id)!;
@@ -486,6 +544,7 @@ function performSection(): HTMLElement {
       knob('filter', 'Filter'),
       knob('crush', 'Crush'),
     ),
+    mutesStrip(),
   );
 }
 
@@ -657,6 +716,7 @@ async function boot(): Promise<EngineHost> {
     host.setParam(slot, SeqParam.song, songMode ? 1 : 0);
   }
   descriptor('confu.punch').params.forEach((p, i) => host.setParam(Slot.punch, i, perform.get(p.id) ?? p.default));
+  song.tracks.forEach((t, k) => host.setParam(t.seqSlot, SeqParam.mute, silenced(k) ? 1 : 0));
   playingPattern = pattern;
   host.meter([Slot.drums, Slot.bass, Slot.lead, Slot.punch]);
   if (host.context.state !== 'running') status.textContent = 'audio is blocked: tap anywhere to enable it';
@@ -666,6 +726,14 @@ async function boot(): Promise<EngineHost> {
     playButton.textContent = t.playing ? 'Stop' : 'Play';
     playButton.classList.toggle('on', t.playing);
     position = t.position;
+    let landed = false;
+    for (const [k, tick] of pendingMute) {
+      if (!t.playing || t.position >= tick) {
+        pendingMute.delete(k);
+        landed = true;
+      }
+    }
+    if (landed) updateMutes();
     if (songMode && t.playing) showSongRow();
     const loop = Math.floor(t.position / LOOP_TICKS);
     if (t.playing && (loop !== lastLoop || !wasPlaying)) {

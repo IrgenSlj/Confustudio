@@ -478,3 +478,31 @@ button:disabled {
   align-items: center;
   gap: 12px;
 }
+
+/* Mutes: a silenced track reads as dimmed; a change waiting for the bar pulses. */
+.mutes .mute.silenced {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+.mutes .mute.soloed {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  opacity: 1;
+  text-decoration: none;
+}
+.mutes .mute.queued {
+  animation: queued 0.5s ease-in-out infinite alternate;
+}
+@keyframes queued {
+  to {
+    opacity: 0.7;
+    border-color: var(--accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mutes .mute.queued {
+    animation: none;
+    border-style: dashed;
+  }
+}
