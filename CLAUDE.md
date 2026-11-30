@@ -21,7 +21,10 @@ cargo clippy --workspace --all-targets -- -D warnings    # CI fails on any warni
 cargo fmt --all
 cargo run -p confu-cli --release -- render examples/beat.json --seconds 16 --out /tmp/beat.wav   # a song; prints per-slot peaks
 cargo run -p confu-cli -- render --out /tmp/t.wav --freq 220     # no patch: one oscillator
+cargo run -p confu-cli --release -- render song.json --seconds 30 --out /tmp/song.wav   # a song saved by the app (any version)
+cargo run -p confu-cli -- song                           # the factory song document as JSON
 cargo run -p confu-cli -- descriptors                    # registry as JSON (the UI/schema contract)
+CONFU_WRITE_FIXTURES=1 cargo test -p confu-doc --test fixtures   # regenerate tests/doc/ after an intended format change
 cargo run -p confu-cli --release -- measure              # module report + every DSP metric
 cargo run -p confu-cli --release -- measure --write-golden   # re-baseline tests/golden/metrics.json (only after a real improvement)
 cargo run -p confu-render --release --example m1_demo    # listening A/B renders into target/demo/
@@ -43,7 +46,7 @@ The last Rust step asserts the WASM module has **zero imports** and renders the 
 
 ## Architecture
 
-Crate dependencies flow one way: `confu-dsp` / `confu-sdk` → `confu-modules` → `confu-engine` → `confu-render` and the targets.
+Crate dependencies flow one way: `confu-dsp` / `confu-sdk` → `confu-modules` → `confu-engine` → `confu-render` and the targets. `confu-json` (no deps) is shared; `confu-doc` depends on `confu-modules` (for descriptors), never on the engine.
 
 - **`confu-dsp`** and **`confu-sdk`** are `no_std`, so code there physically can't allocate or do I/O. DSP primitives advance with `tick()`. Blocks: `osc` (table BLEP/BLAMP, 16-sample latency), `filter` (TPT `Svf`, `Ladder`), `env` (`Adsr`), `smooth` (`OnePole`, `LinearRamp`, `Smoother`), `oversample` (2×/4× half-band), `saturate`, `noise` (seeded `Rng`, white, pink). `build.rs` generates the BLEP/BLAMP and half-band tables with `libm` so they're identical on every machine.
 - **`confu-sdk`** is the contract. A module = a `'static ModuleDescriptor` (id, version, kind, params with unit/range/curve/smoothing, ports) plus `prepare` (the only place to allocate), `reset(params)` (clear state, jump unsmoothed to params) and `process(&mut ProcessContext<'_, '_>)` (realtime). `ProcessContext` deliberately has two lifetimes, `'a` for the port arrays and `'io` for buffers, so hosts can reuse port arrays across blocks. Don't collapse them.
@@ -53,6 +56,8 @@ Crate dependencies flow one way: `confu-dsp` / `confu-sdk` → `confu-modules` �
 - **Musical time** is anchored (`Transport::anchor_frame/anchor_tick`): never accumulate ticks per block, always convert through `tick_at`/`frame_of`. That is what makes renders bit-identical at any block size (`tests/engine.rs` checks it).
 - **`confu-web`** exposes plain `extern "C"` functions (`confu_create/buffer/load_patch/apply/process/output_ptr/position/peak/destroy`); the host writes patch JSON or control records into `confu_buffer` and calls `load_patch`/`apply`. Loading allocates and may grow memory, so JS re-creates typed-array views after it. **No `wasm-bindgen`**: its glue needs `TextDecoder`, which AudioWorklet scope lacks. Adding any WASM import breaks CI.
 
+- **`confu-json`**: the strict JSON reader/writer every crate uses (`no_std`, zero deps; objects keep key order, numbers print like JS so documents round-trip). `confu_engine::json` re-exports it.
+- **`confu-doc`** (`no_std` + `alloc`): the song document. `Song` (format v3, the app's IndexedDB JSON; fields private, read via accessors), `migrate` (v1/v2 → v3 on the JSON value, one validating reader), `Command` (every edit is an assignment, so `apply` returns the exact inverse; `Batch` is atomic), `History` (undo/redo of command/inverse pairs, coalesces same-target edits within 800 ms, host passes the clock), `compile` (→ `EnginePatch`, fixed slot layout in `layout.rs`), `EngineState`/`diff` (only the records that changed). `tests/properties.rs` runs seeded random edit sequences: exact undo/redo, failed commands change nothing, JSON round-trip, every song loads in the engine, and a diffed engine renders bit-identically to a freshly loaded one. `tests/fixtures.rs` pins Rust and the app's TS (`app/src/doc.test.ts`) to the same files in `tests/doc/`.
 - **Front-end stack (PLAN §2.5, owner decision): Rust is the brain, the web is the skin.** Song logic (schema, migrations, commands, undo, compile) moves to a Rust crate `confu-doc` exposed as a second plain-`extern "C"` WASM module. The UI becomes Svelte 5 + TS + Vite at design handoff: **runes only, never Svelte 4 syntax** (`$state`, `$derived`, `$effect`, `$props`; no `export let`, `$:`, stores for local state, or `on:` directives). Plain CSS with token custom properties, no Tailwind or UI kit; DOM controls, Canvas 2D for meters/playhead in one rAF loop; one input map drives keyboard and pointer (act on `pointerdown`). Don't rewrite `main.ts` before the design arrives.
 - **`app/`** (today): plain TypeScript. `engine.ts` (host: boots the worklet, batches control records per task), `worklet.ts` (audio thread), `protocol.ts` (encoder mirroring `protocol.rs`), `params.ts` (descriptor curves, mirrors `descriptor.rs`), `song.ts` (the editable model, migrations and `compile()` to an `EnginePatch`, fixed slot layout), `sync.ts` (song → engine-state diff, so undo/song switches work while playing), `history.ts` (snapshot undo), `store.ts` (songs in IndexedDB), `ui.ts`, `main.ts` (the page). `song/sync/history` are interim TS until `confu-doc` replaces them. `src/descriptors.json` and `public/confu_web.wasm` are generated by `npm run engine`, never edited. Port 5291, because 5173 collides with other local projects' service workers.
 
@@ -64,4 +69,5 @@ Crate dependencies flow one way: `confu-dsp` / `confu-sdk` → `confu-modules` �
 - Engine crates aim for `libm` as their only dependency. Justify any new dependency in the PR.
 - Changing a module's params or ports means bumping its descriptor `version` (document migrations will key on it).
 - Changing the control record format means updating `protocol.rs`, `app/src/protocol.ts` and `tests/protocol/fixture.hex` together; tests on both sides compare against the fixture.
+- Changing the song format or `compile` means: bump `VERSION` with a migration if stored songs change shape, regenerate `tests/doc/`, and keep `app/src/song.ts` passing `doc.test.ts` until the app uses `confu-doc`.
 - Runtime state (play state, playhead, meters, selection) must never become part of the persisted document. The prototype booted into a phantom transport because `isPlaying` was saved.

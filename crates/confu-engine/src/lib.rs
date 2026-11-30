@@ -13,7 +13,6 @@
 //! - **Realtime.** [`Engine::process`] and every setter never allocate;
 //!   [`Engine::load`] does, and is called off the hot path.
 
-pub mod json;
 pub mod patch;
 pub mod protocol;
 
@@ -22,6 +21,8 @@ use confu_sdk::{
     Transport,
 };
 
+/// The JSON reader patches are parsed with.
+pub use confu_json as json;
 pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput};
 
 /// Default largest block, matching the Web Audio render quantum.

@@ -1,0 +1,44 @@
+//! The document core: what the user edits, and how edits reach the engine.
+//!
+//! - [`Song`] is the document. It is plain data, read from and written to
+//!   JSON in the format the web app stores (`version` 3); older versions are
+//!   migrated on read ([`Song::from_json`]). Runtime state (play state,
+//!   playhead, meters, selection) is never part of it.
+//! - [`Command`] is the only way to change a song. Every command is an
+//!   assignment, so applying one returns its exact inverse (the assignment
+//!   of the old value), captured at apply time and never written by hand.
+//! - [`History`] is undo/redo over those pairs, with drag coalescing.
+//! - [`compile`] turns a song into the engine's `EnginePatch`, and
+//!   [`EngineState`] / [`diff`] move a running engine from one song to
+//!   another by sending only what changed.
+//!
+//! `no_std` (with `alloc`): this crate cannot do I/O or read a clock, so
+//! everything is a pure function of its inputs and runs the same natively,
+//! in WASM, and in tests.
+
+#![no_std]
+
+extern crate alloc;
+
+mod command;
+mod compile;
+mod error;
+mod history;
+mod layout;
+mod migrate;
+mod song;
+mod sync;
+
+pub use command::{Command, Target};
+pub use compile::{
+    Compiled, CompiledModule, Endpoint, compile, encode_step, row_offset, step_offset,
+};
+pub use error::DocError;
+pub use history::{COALESCE_MS, History, LIMIT};
+pub use layout::Slot;
+pub use migrate::migrate;
+pub use song::{
+    ArrangementRow, MAX_BARS, MAX_LOCKS, MAX_RATCHET, PATTERNS, Pattern, SONG_ROWS, STEPS, Song,
+    Step, TEMPO_RANGE, Track, TrackKind, VERSION, condition_is_valid,
+};
+pub use sync::{EngineOp, EngineState, diff};

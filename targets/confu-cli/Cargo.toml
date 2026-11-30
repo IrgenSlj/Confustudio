@@ -12,6 +12,7 @@ name = "confu"
 path = "src/main.rs"
 
 [dependencies]
+confu-doc.workspace = true
 confu-sdk.workspace = true
 confu-engine.workspace = true
 confu-modules.workspace = true

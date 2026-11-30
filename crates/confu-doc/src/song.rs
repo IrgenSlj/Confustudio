@@ -1,0 +1,821 @@
+//! The song document (format version 3) and its JSON form.
+//!
+//! The JSON is the web app's storage format, so field names and shapes
+//! follow it exactly (`seqSlot`, `targetType`, `params` keyed by slot).
+//! Reading validates everything the engine and the commands rely on, and
+//! names the offending path on failure.
+
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use confu_json::Value;
+use confu_modules::seq;
+use confu_sdk::ModuleDescriptor;
+
+use crate::error::DocError;
+use crate::layout::Slot;
+
+/// Current document version.
+pub const VERSION: u32 = 3;
+/// Steps per pattern the app edits (the engine reserves [`seq::STEPS`]).
+pub const STEPS: usize = 16;
+/// Patterns per track.
+pub const PATTERNS: usize = seq::PATTERNS;
+/// Locks per step.
+pub const MAX_LOCKS: usize = seq::LOCKS;
+/// Most hits in a ratcheted step.
+pub const MAX_RATCHET: u32 = seq::MAX_RATCHET;
+/// Arrangement rows.
+pub const SONG_ROWS: usize = seq::SONG_ROWS;
+/// Longest arrangement row, in bars.
+pub const MAX_BARS: u32 = 64;
+/// Tempo range a song may have (the transport's).
+pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
+
+/// One step that plays. An empty step is `None` in its pattern.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    /// `0..=1`.
+    pub velocity: f64,
+    /// Melodic tracks: index into the track's `rows`. Absent plays row 0.
+    pub row: Option<u32>,
+    /// Chance the step plays when its condition is met, `0..=1`.
+    pub chance: f64,
+    /// Trig condition code (see [`condition_is_valid`]).
+    pub condition: u32,
+    /// Hits in the step, `1..=MAX_RATCHET`.
+    pub ratchet: u32,
+    /// Timing offset as a fraction of a step, `-0.5..=0.5`.
+    pub micro: f64,
+    /// Param id of the track's instrument → value, held for this trig.
+    /// Ordered; at most [`MAX_LOCKS`] reach the engine.
+    pub locks: Vec<(String, f64)>,
+}
+
+impl Step {
+    /// A plain step.
+    pub fn new(velocity: f64) -> Self {
+        Self {
+            velocity,
+            row: None,
+            chance: 1.0,
+            condition: 0,
+            ratchet: 1,
+            micro: 0.0,
+            locks: Vec::new(),
+        }
+    }
+
+    /// A plain step on a melodic row.
+    pub fn on_row(velocity: f64, row: u32) -> Self {
+        Self {
+            row: Some(row),
+            ..Self::new(velocity)
+        }
+    }
+}
+
+/// Whether `code` is a trig condition the sequencer knows: 0 always,
+/// 1 fill, 2 not fill, 3 first, 4 not first, or `10·b + a` for "the a-th of
+/// every b loops" with `2 ≤ b ≤ 8` and `1 ≤ a ≤ b`.
+pub fn condition_is_valid(code: u32) -> bool {
+    let (b, a) = (code / 10, code % 10);
+    code <= 4 || ((2..=8).contains(&b) && (1..=b).contains(&a))
+}
+
+/// What a track plays.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackKind {
+    /// One drum voice.
+    Drum {
+        /// Semitone above C4 that selects the voice (0 kick … 4 clap).
+        note: u32,
+    },
+    /// Pitched notes from a scale.
+    Melodic {
+        /// Pitch of the lowest row, in octaves relative to C4.
+        root: f64,
+        /// Semitones above the root for each row, low to high.
+        rows: Vec<f64>,
+        /// Gate length in steps.
+        gate: f64,
+    },
+}
+
+/// One pattern: [`STEPS`] steps.
+pub type Pattern = [Option<Step>; STEPS];
+
+/// A sequencer track.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    /// Display name.
+    pub name: String,
+    /// Slot of the track's `confu.seq`.
+    pub seq_slot: u32,
+    /// Slot of the instrument the track plays (and its locks address).
+    pub target: u32,
+    /// Module type of `target`.
+    pub target_type: String,
+    /// Drum or melodic.
+    pub kind: TrackKind,
+    /// Exactly [`PATTERNS`] patterns.
+    pub patterns: Vec<Pattern>,
+}
+
+impl Track {
+    /// Engine pitch of a step, in octaves relative to C4.
+    pub fn pitch(&self, step: &Step) -> f64 {
+        match &self.kind {
+            TrackKind::Drum { note } => f64::from(*note) / 12.0,
+            TrackKind::Melodic { root, rows, .. } => {
+                let row = step.row.unwrap_or(0) as usize;
+                root + rows.get(row).copied().unwrap_or(0.0) / 12.0
+            }
+        }
+    }
+
+    /// Gate length in steps.
+    pub fn gate(&self) -> f64 {
+        match &self.kind {
+            TrackKind::Drum { .. } => 0.5,
+            TrackKind::Melodic { gate, .. } => *gate,
+        }
+    }
+
+    /// The descriptor of the instrument this track plays.
+    pub fn target_descriptor(&self) -> &'static ModuleDescriptor {
+        descriptor(&self.target_type).expect("validated when the song was built")
+    }
+}
+
+/// Song mode: a pattern played for some bars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrangementRow {
+    /// Pattern index, `< PATTERNS`.
+    pub pattern: u32,
+    /// Length in 4/4 bars, `1..=MAX_BARS`.
+    pub bars: u32,
+}
+
+/// The document. Read it through the accessors; change it only with
+/// [`crate::Command`]s, which keep every invariant checked here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Song {
+    pub(crate) tempo: f64,
+    pub(crate) swing: f64,
+    pub(crate) tracks: Vec<Track>,
+    pub(crate) arrangement: Vec<ArrangementRow>,
+    /// Param overrides: slot → param id → value. Never holds an empty map.
+    pub(crate) params: BTreeMap<u32, BTreeMap<String, f64>>,
+}
+
+impl Song {
+    /// Beats per minute.
+    pub fn tempo(&self) -> f64 {
+        self.tempo
+    }
+
+    /// Swing, `0..=1`, shared by every sequencer.
+    pub fn swing(&self) -> f64 {
+        self.swing
+    }
+
+    /// The tracks, in display order.
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
+    /// Song mode rows, in order. Empty: no arrangement.
+    pub fn arrangement(&self) -> &[ArrangementRow] {
+        &self.arrangement
+    }
+
+    /// All param overrides.
+    pub fn params(&self) -> &BTreeMap<u32, BTreeMap<String, f64>> {
+        &self.params
+    }
+
+    /// A param's override, if the song sets one.
+    pub fn param(&self, slot: u32, id: &str) -> Option<f64> {
+        self.params.get(&slot)?.get(id).copied()
+    }
+
+    /// The factory song: a groove that shows off the sequencer.
+    pub fn factory() -> Self {
+        const MINOR: [f64; 8] = [0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0, 12.0];
+        let empty = || vec![Pattern::default(); PATTERNS];
+        let drum = |name: &str, note: u32, k: usize, hits: &dyn Fn(usize) -> f64| {
+            let mut patterns = empty();
+            for (i, step) in patterns[0].iter_mut().enumerate() {
+                let v = hits(i);
+                if v > 0.0 {
+                    *step = Some(Step::new(v));
+                }
+            }
+            Track {
+                name: name.to_owned(),
+                seq_slot: Slot::DRUM_SEQS[k],
+                target: Slot::DRUMS,
+                target_type: "confu.drums".to_owned(),
+                kind: TrackKind::Drum { note },
+                patterns,
+            }
+        };
+        let at = |hits: &'static [usize]| move |i| if hits.contains(&i) { 0.85 } else { 0.0 };
+        let melodic = |name: &str, seq_slot, target, root, gate, rows: [Option<u32>; STEPS]| {
+            let mut patterns = empty();
+            for (step, row) in patterns[0].iter_mut().zip(rows) {
+                *step = row.map(|r| Step::on_row(0.85, r));
+            }
+            Track {
+                name: name.to_owned(),
+                seq_slot,
+                target,
+                target_type: "confu.synth".to_owned(),
+                kind: TrackKind::Melodic {
+                    root,
+                    rows: MINOR.to_vec(),
+                    gate,
+                },
+                patterns,
+            }
+        };
+
+        let mut kick = drum("Kick", 0, 0, &at(&[0, 4, 8, 12]));
+        // A ratchet into the downbeat on the last step, every second loop.
+        kick.patterns[0][15] = Some(Step {
+            ratchet: 3,
+            condition: 22,
+            ..Step::new(0.6)
+        });
+        let mut hat = drum("Hat", 2, 3, &|i| match i {
+            10 => 0.0,
+            i if i % 2 == 0 => 0.8,
+            _ => 0.45,
+        });
+        for i in [1, 5, 9, 13] {
+            if let Some(s) = &mut hat.patterns[0][i] {
+                s.chance = 0.75;
+            }
+        }
+        let (n, x) = (None, Some);
+        #[rustfmt::skip]
+        let bass = melodic("Bass", Slot::BASS_SEQ, Slot::BASS, -2.25, 0.6,
+            [x(0), n, n, x(0), n, n, x(7), n, x(2), n, x(0), x(6), n, n, x(4), n]);
+        #[rustfmt::skip]
+        let lead = melodic("Lead", Slot::LEAD_SEQ, Slot::LEAD, 0.75, 0.4,
+            [x(0), n, n, x(4), n, n, x(2), n, x(6), n, x(0), n, n, x(2), x(4), n]);
+        let tracks = vec![
+            kick,
+            drum("Snare", 1, 1, &at(&[4, 12])),
+            drum("Clap", 4, 2, &at(&[12])),
+            hat,
+            drum("Open", 3, 4, &at(&[10])),
+            bass,
+            lead,
+        ];
+
+        let map = |pairs: &[(&str, f64)]| -> BTreeMap<String, f64> {
+            pairs.iter().map(|&(k, v)| (k.to_owned(), v)).collect()
+        };
+        #[rustfmt::skip]
+        let params = BTreeMap::from([
+            (Slot::BASS, map(&[("waveform", 0.0), ("detune", 0.05), ("cutoff", 260.0), ("resonance", 0.45), ("env_amount", 3.5), ("filter_decay", 180.0), ("attack", 1.0), ("decay", 250.0), ("sustain", 0.4), ("release", 80.0), ("level", 1.0)])),
+            (Slot::LEAD, map(&[("waveform", 1.0), ("pulse_width", 0.35), ("cutoff", 1400.0), ("resonance", 0.3), ("env_amount", 2.5), ("filter_decay", 220.0), ("attack", 2.0), ("decay", 220.0), ("sustain", 0.2), ("release", 300.0), ("level", 0.5)])),
+            (Slot::MIXER, map(&[("ch1_send_b", 0.08), ("ch3_gain", -5.0), ("ch3_pan", 0.2), ("ch3_send_a", 0.35), ("ch3_send_b", 0.3)])),
+            (Slot::DELAY, map(&[("time", 2.0), ("feedback", 0.4)])),
+            (Slot::REVERB, map(&[("size", 0.7), ("decay", 2.5)])),
+            (Slot::MASTER, map(&[("gain", 3.0)])),
+        ]);
+
+        Self {
+            tempo: 122.0,
+            swing: 0.2,
+            tracks,
+            arrangement: Vec::new(),
+            params,
+        }
+    }
+
+    /// Reads a song of any known version, migrating older ones.
+    pub fn from_json(text: &str) -> Result<Self, DocError> {
+        let value = confu_json::parse(text).map_err(DocError::Json)?;
+        crate::migrate(&value)
+    }
+
+    /// The song as JSON, in the current version's format.
+    pub fn to_json(&self) -> String {
+        self.to_value().to_string()
+    }
+
+    /// The song as a JSON value.
+    pub fn to_value(&self) -> Value {
+        let obj = |fields: Vec<(&str, Value)>| {
+            Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+        };
+        let num = |n: f64| Value::Number(n);
+        let int = |n: u32| Value::Number(f64::from(n));
+        let step = |s: &Step| {
+            let mut f = vec![
+                ("velocity", num(s.velocity)),
+                ("chance", num(s.chance)),
+                ("condition", int(s.condition)),
+                ("ratchet", int(s.ratchet)),
+                ("micro", num(s.micro)),
+                (
+                    "locks",
+                    Value::Object(s.locks.iter().map(|(k, v)| (k.clone(), num(*v))).collect()),
+                ),
+            ];
+            if let Some(r) = s.row {
+                f.push(("row", int(r)));
+            }
+            obj(f)
+        };
+        let track = |t: &Track| {
+            let patterns = Value::Array(
+                t.patterns
+                    .iter()
+                    .map(|p| {
+                        Value::Array(
+                            p.iter()
+                                .map(|s| s.as_ref().map_or(Value::Null, step))
+                                .collect(),
+                        )
+                    })
+                    .collect(),
+            );
+            let common = [
+                ("seqSlot", int(t.seq_slot)),
+                ("target", int(t.target)),
+                ("targetType", Value::from(t.target_type.as_str())),
+            ];
+            let mut f = Vec::new();
+            match &t.kind {
+                TrackKind::Drum { note } => {
+                    f.push(("kind", Value::from("drum")));
+                    f.push(("name", Value::from(t.name.as_str())));
+                    f.push(("note", int(*note)));
+                    f.extend(common);
+                }
+                TrackKind::Melodic { root, rows, gate } => {
+                    f.push(("kind", Value::from("melodic")));
+                    f.push(("name", Value::from(t.name.as_str())));
+                    f.extend(common);
+                    f.push(("root", num(*root)));
+                    f.push(("rows", Value::Array(rows.iter().map(|&r| num(r)).collect())));
+                    f.push(("gate", num(*gate)));
+                }
+            }
+            f.push(("patterns", patterns));
+            obj(f)
+        };
+        obj(vec![
+            ("version", int(VERSION)),
+            ("tempo", num(self.tempo)),
+            ("swing", num(self.swing)),
+            (
+                "arrangement",
+                Value::Array(
+                    self.arrangement
+                        .iter()
+                        .map(|r| obj(vec![("pattern", int(r.pattern)), ("bars", int(r.bars))]))
+                        .collect(),
+                ),
+            ),
+            (
+                "tracks",
+                Value::Array(self.tracks.iter().map(track).collect()),
+            ),
+            (
+                "params",
+                Value::Object(
+                    self.params
+                        .iter()
+                        .map(|(slot, m)| {
+                            let inner = m.iter().map(|(k, v)| (k.clone(), num(*v))).collect();
+                            (slot.to_string(), Value::Object(inner))
+                        })
+                        .collect(),
+                ),
+            ),
+        ])
+    }
+
+    /// Reads a version-3 song value (no migration).
+    pub(crate) fn from_value_v3(v: &Value) -> Result<Self, DocError> {
+        let r = Reader::root(v);
+        let song = Self {
+            tempo: r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?,
+            swing: r.field("swing")?.number_in(0.0, 1.0)?,
+            tracks: r
+                .field("tracks")?
+                .items()?
+                .iter()
+                .map(Reader::track)
+                .collect::<Result<_, _>>()?,
+            arrangement: r
+                .field("arrangement")?
+                .items()?
+                .iter()
+                .map(|row| {
+                    Ok(ArrangementRow {
+                        pattern: row.field("pattern")?.index(PATTERNS)?,
+                        bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
+                    })
+                })
+                .collect::<Result<_, DocError>>()?,
+            params: r.field("params")?.params()?,
+        };
+        if song.arrangement.len() > SONG_ROWS {
+            return Err(r
+                .field("arrangement")?
+                .error(&format!("more than {SONG_ROWS} rows")));
+        }
+        let mut seen = Vec::new();
+        for (k, t) in song.tracks.iter().enumerate() {
+            if seen.contains(&t.seq_slot) {
+                let path = format!("tracks.{k}.seqSlot");
+                return Err(schema(path, "sequencer used by two tracks"));
+            }
+            seen.push(t.seq_slot);
+        }
+        Ok(song)
+    }
+
+    /// Checks a step against `track` (used by reading and by commands).
+    pub(crate) fn check_step(track: &Track, s: &Step) -> Result<(), String> {
+        let unit = |x: f64| (0.0..=1.0).contains(&x);
+        if !unit(s.velocity) {
+            return Err(format!("velocity {} outside 0..=1", s.velocity));
+        }
+        if !unit(s.chance) {
+            return Err(format!("chance {} outside 0..=1", s.chance));
+        }
+        if !(-0.5..=0.5).contains(&s.micro) {
+            return Err(format!("micro {} outside -0.5..=0.5", s.micro));
+        }
+        if !(1..=MAX_RATCHET).contains(&s.ratchet) {
+            return Err(format!("ratchet {} outside 1..={MAX_RATCHET}", s.ratchet));
+        }
+        if !condition_is_valid(s.condition) {
+            return Err(format!("unknown condition {}", s.condition));
+        }
+        match (&track.kind, s.row) {
+            (TrackKind::Melodic { rows, .. }, Some(r)) if r as usize >= rows.len() => {
+                return Err(format!("row {r} outside the track's {} rows", rows.len()));
+            }
+            (TrackKind::Drum { .. }, Some(_)) => return Err("a drum step has no row".to_owned()),
+            _ => {}
+        }
+        let d = track.target_descriptor();
+        for (k, (id, v)) in s.locks.iter().enumerate() {
+            if d.param_index(id).is_none() {
+                return Err(format!("{} has no param `{id}` to lock", d.id));
+            }
+            if !v.is_finite() {
+                return Err(format!("lock `{id}` is not a number"));
+            }
+            if s.locks[..k].iter().any(|(other, _)| other == id) {
+                return Err(format!("`{id}` locked twice"));
+            }
+        }
+        if s.locks.len() > MAX_LOCKS {
+            return Err(format!("more than {MAX_LOCKS} locks"));
+        }
+        Ok(())
+    }
+
+    /// Checks a param override (used by reading and by commands).
+    pub(crate) fn check_param(slot: u32, id: &str, value: f64) -> Result<(), String> {
+        // Sequencer params are the song's (tempo, swing) or the player's
+        // (pattern, fill), never per-slot overrides.
+        let kind = Slot::FIXED
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map(|(_, k)| *k)
+            .ok_or_else(|| format!("slot {slot} takes no param overrides"))?;
+        let d = descriptor(kind).expect("the layout only names registered modules");
+        if d.param_index(id).is_none() {
+            return Err(format!("{kind} in slot {slot} has no param `{id}`"));
+        }
+        if !value.is_finite() {
+            return Err(format!("param `{id}` is not a number"));
+        }
+        Ok(())
+    }
+}
+
+/// A registered module's descriptor.
+pub(crate) fn descriptor(id: &str) -> Option<&'static ModuleDescriptor> {
+    confu_modules::REGISTRY.iter().copied().find(|d| d.id == id)
+}
+
+pub(crate) fn schema(path: String, message: &str) -> DocError {
+    DocError::Schema {
+        path,
+        message: message.to_owned(),
+    }
+}
+
+/// A JSON value with the path that led to it, for errors that say where.
+#[derive(Clone)]
+pub(crate) struct Reader<'a> {
+    value: &'a Value,
+    path: String,
+}
+
+impl<'a> Reader<'a> {
+    pub(crate) fn root(value: &'a Value) -> Self {
+        Self {
+            value,
+            path: String::new(),
+        }
+    }
+
+    fn child(&self, key: &str, value: &'a Value) -> Self {
+        let path = if self.path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{}.{key}", self.path)
+        };
+        Self { value, path }
+    }
+
+    pub(crate) fn error(&self, message: &str) -> DocError {
+        let path = if self.path.is_empty() {
+            "(root)".to_owned()
+        } else {
+            self.path.clone()
+        };
+        schema(path, message)
+    }
+
+    pub(crate) fn field(&self, key: &str) -> Result<Self, DocError> {
+        match self.value {
+            Value::Object(_) => self
+                .value
+                .get(key)
+                .map(|v| self.child(key, v))
+                .ok_or_else(|| self.error(&format!("missing `{key}`"))),
+            _ => Err(self.error("expected an object")),
+        }
+    }
+
+    pub(crate) fn optional(&self, key: &str) -> Option<Self> {
+        self.value
+            .get(key)
+            .filter(|v| !matches!(v, Value::Null))
+            .map(|v| self.child(key, v))
+    }
+
+    /// Itself, unless it is `null`.
+    pub(crate) fn non_null(&self) -> Option<Self> {
+        (!matches!(self.value, Value::Null)).then(|| self.clone())
+    }
+
+    pub(crate) fn items(&self) -> Result<Vec<Self>, DocError> {
+        let items = self
+            .value
+            .as_array()
+            .ok_or_else(|| self.error("expected an array"))?;
+        Ok(items
+            .iter()
+            .enumerate()
+            .map(|(i, v)| self.child(&i.to_string(), v))
+            .collect())
+    }
+
+    pub(crate) fn number(&self) -> Result<f64, DocError> {
+        self.value
+            .as_f64()
+            .ok_or_else(|| self.error("expected a number"))
+    }
+
+    pub(crate) fn number_in(&self, min: f64, max: f64) -> Result<f64, DocError> {
+        let n = self.number()?;
+        if (min..=max).contains(&n) {
+            Ok(n)
+        } else {
+            Err(self.error(&format!("{n} outside {min}..={max}")))
+        }
+    }
+
+    pub(crate) fn integer_in(&self, min: u32, max: u32) -> Result<u32, DocError> {
+        let n = self.number()?;
+        if n.fract() == 0.0 && n >= f64::from(min) && n <= f64::from(max) {
+            Ok(n as u32)
+        } else {
+            Err(self.error(&format!("{n} is not an integer in {min}..={max}")))
+        }
+    }
+
+    pub(crate) fn index(&self, len: usize) -> Result<u32, DocError> {
+        let max = u32::try_from(len).unwrap_or(u32::MAX).saturating_sub(1);
+        self.integer_in(0, max)
+    }
+
+    pub(crate) fn string(&self) -> Result<&'a str, DocError> {
+        self.value
+            .as_str()
+            .ok_or_else(|| self.error("expected a string"))
+    }
+
+    fn slot_of(&self, kind: &str) -> Result<u32, DocError> {
+        let slot = self.integer_in(0, u32::MAX)?;
+        if Slot::module_type(slot) == Some(kind) {
+            Ok(slot)
+        } else {
+            Err(self.error(&format!("slot {slot} is not a {kind} in the layout")))
+        }
+    }
+
+    fn track(r: &Self) -> Result<Track, DocError> {
+        let target_type = r.field("targetType")?.string()?;
+        if descriptor(target_type).is_none() {
+            return Err(r.field("targetType")?.error("unknown module type"));
+        }
+        let kind = match r.field("kind")?.string()? {
+            "drum" => TrackKind::Drum {
+                note: r.field("note")?.integer_in(0, 127)?,
+            },
+            "melodic" => TrackKind::Melodic {
+                root: r.field("root")?.number_in(-8.0, 8.0)?,
+                rows: {
+                    let rows: Vec<f64> = r
+                        .field("rows")?
+                        .items()?
+                        .iter()
+                        .map(|x| x.number_in(-128.0, 128.0))
+                        .collect::<Result<_, _>>()?;
+                    if rows.is_empty() {
+                        return Err(r.field("rows")?.error("needs at least one row"));
+                    }
+                    rows
+                },
+                gate: r.field("gate")?.number_in(0.05, 64.0)?,
+            },
+            _ => return Err(r.field("kind")?.error("expected \"drum\" or \"melodic\"")),
+        };
+        let mut track = Track {
+            name: r.field("name")?.string()?.to_owned(),
+            seq_slot: r.field("seqSlot")?.slot_of("confu.seq")?,
+            target: r.field("target")?.slot_of(target_type)?,
+            target_type: target_type.to_owned(),
+            kind,
+            patterns: Vec::new(),
+        };
+        let patterns = r.field("patterns")?;
+        let list = patterns.items()?;
+        if list.len() != PATTERNS {
+            return Err(patterns.error(&format!("expected {PATTERNS} patterns")));
+        }
+        for p in &list {
+            let steps = p.items()?;
+            if steps.len() != STEPS {
+                return Err(p.error(&format!("expected {STEPS} steps")));
+            }
+            let mut pattern = Pattern::default();
+            for (slot, s) in pattern.iter_mut().zip(&steps) {
+                if matches!(s.value, Value::Null) {
+                    continue;
+                }
+                let step = s.step()?;
+                Song::check_step(&track, &step).map_err(|m| s.error(&m))?;
+                *slot = Some(step);
+            }
+            track.patterns.push(pattern);
+        }
+        Ok(track)
+    }
+
+    fn step(&self) -> Result<Step, DocError> {
+        let locks = self.field("locks")?;
+        let fields = locks
+            .value
+            .as_object()
+            .ok_or_else(|| locks.error("expected an object"))?;
+        Ok(Step {
+            velocity: self.field("velocity")?.number()?,
+            row: self
+                .optional("row")
+                .map(|r| r.integer_in(0, u32::MAX))
+                .transpose()?,
+            chance: self.field("chance")?.number()?,
+            condition: self.field("condition")?.integer_in(0, 99)?,
+            ratchet: self.field("ratchet")?.integer_in(0, 99)?,
+            micro: self.field("micro")?.number()?,
+            locks: fields
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), locks.child(k, v).number()?)))
+                .collect::<Result<_, DocError>>()?,
+        })
+    }
+
+    pub(crate) fn params(&self) -> Result<BTreeMap<u32, BTreeMap<String, f64>>, DocError> {
+        let slots = self
+            .value
+            .as_object()
+            .ok_or_else(|| self.error("expected an object"))?;
+        let mut out = BTreeMap::new();
+        for (key, inner) in slots {
+            let r = self.child(key, inner);
+            let slot: u32 = key
+                .parse()
+                .map_err(|_| r.error("keys must be slot numbers"))?;
+            let fields = inner
+                .as_object()
+                .ok_or_else(|| r.error("expected an object"))?;
+            let mut map = BTreeMap::new();
+            for (id, v) in fields {
+                let value = r.child(id, v).number()?;
+                Song::check_param(slot, id, value).map_err(|m| r.error(&m))?;
+                map.insert(id.clone(), value);
+            }
+            if !map.is_empty() {
+                out.insert(slot, map);
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn factory_song_reads_back_identically() {
+        let song = Song::factory();
+        assert_eq!(Song::from_json(&song.to_json()), Ok(song));
+    }
+
+    #[test]
+    fn conditions_match_the_sequencer() {
+        let valid: Vec<u32> = (0..100).filter(|&c| condition_is_valid(c)).collect();
+        assert_eq!(&valid[..5], &[0, 1, 2, 3, 4]);
+        assert!(valid.contains(&21) && valid.contains(&88) && valid.contains(&22));
+        assert!(!valid.contains(&20) && !valid.contains(&23) && !valid.contains(&91));
+        for c in valid {
+            let engine = seq::Condition::from_code(c as f32);
+            assert_eq!(engine.code() as u32, c, "engine disagrees on {c}");
+        }
+    }
+
+    #[test]
+    fn errors_name_the_path() {
+        let mut v = Song::factory().to_value();
+        // tracks.0.patterns.0.0.ratchet = 12
+        let Value::Object(root) = &mut v else {
+            unreachable!()
+        };
+        let tracks = &mut root.iter_mut().find(|(k, _)| k == "tracks").unwrap().1;
+        let Value::Array(tracks) = tracks else {
+            unreachable!()
+        };
+        let Value::Object(kick) = &mut tracks[0] else {
+            unreachable!()
+        };
+        let Value::Array(patterns) = &mut kick.last_mut().unwrap().1 else {
+            unreachable!()
+        };
+        let Value::Array(p0) = &mut patterns[0] else {
+            unreachable!()
+        };
+        let Value::Object(step) = &mut p0[0] else {
+            unreachable!()
+        };
+        step.iter_mut().find(|(k, _)| k == "ratchet").unwrap().1 = Value::Number(12.0);
+        let err = Song::from_json(&v.to_string()).unwrap_err();
+        assert_eq!(
+            err,
+            schema(
+                "tracks.0.patterns.0.0".to_owned(),
+                "ratchet 12 outside 1..=8"
+            )
+        );
+    }
+
+    #[test]
+    fn rejects_what_the_engine_cannot_load() {
+        let text = Song::factory().to_json();
+        for (from, to) in [
+            (r#""tempo":122"#, r#""tempo":1000"#),
+            (r#""8":{"#, r#""8":{"nope":1,"#),
+            (
+                r#""targetType":"confu.drums""#,
+                r#""targetType":"confu.nope""#,
+            ),
+            (r#""seqSlot":1,"#, r#""seqSlot":0,"#),
+            (r#""kind":"drum""#, r#""kind":"flute""#),
+        ] {
+            assert!(text.contains(from), "{from}");
+            let bad = text.replacen(from, to, 1);
+            assert!(Song::from_json(&bad).is_err(), "{to} should fail");
+        }
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "tempo": 99,
+  "swing": 0.1,
+  "drums": [
+    { "name": "Kick", "note": 0, "steps": [1, 0, 0.4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] },
+    { "name": "Hat", "note": 2, "steps": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5] }
+  ],
+  "bass": { "steps": [3, null, null, 5, null, null, null, null, 0, null, null, null, null, null, null, null] },
+  "lead": { "steps": [null, null, null, null, 7, null, null, null, null, null, null, null, null, null, null, null] },
+  "params": { "8": { "cutoff": 500 }, "13": { "gain": 1.5 } }
+}

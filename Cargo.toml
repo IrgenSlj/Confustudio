@@ -12,6 +12,8 @@ repository = "https://github.com/IrgenSlj/Confustudio"
 [workspace.dependencies]
 libm = "0.2"
 confu-dsp = { path = "crates/confu-dsp" }
+confu-json = { path = "crates/confu-json" }
+confu-doc = { path = "crates/confu-doc" }
 confu-sdk = { path = "crates/confu-sdk" }
 confu-engine = { path = "crates/confu-engine" }
 confu-modules = { path = "crates/confu-modules" }

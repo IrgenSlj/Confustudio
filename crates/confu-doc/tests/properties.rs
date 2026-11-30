@@ -1,0 +1,287 @@
+//! Property tests over random edit sequences (seeded, so failures replay).
+//!
+//! - Undo walks back through every state exactly, and redo forward again.
+//! - A failed command leaves the song untouched.
+//! - Every reachable song survives a JSON round trip and compiles to a patch
+//!   the engine accepts.
+//! - `diff(a, b)` moves an engine holding `a` to exactly `b`: in the model,
+//!   and in a real engine, which then renders bit-identically to one loaded
+//!   with `b` from scratch.
+
+use confu_doc::{
+    ArrangementRow, Command, EngineOp, EngineState, History, MAX_LOCKS, PATTERNS, STEPS, Slot,
+    Song, Step, TrackKind, compile, condition_is_valid, diff,
+};
+use confu_engine::{Engine, Patch};
+
+/// xorshift64*: tiny, deterministic, good enough to pick edits.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn chance(&mut self, p: f64) -> bool {
+        self.unit() < p
+    }
+}
+
+fn random_step(r: &mut Rng, song: &Song, track: usize) -> Step {
+    let t = &song.tracks()[track];
+    let mut s = match &t.kind {
+        TrackKind::Drum { .. } => Step::new(0.05 + 0.95 * r.unit()),
+        TrackKind::Melodic { rows, .. } => Step::on_row(r.unit(), r.below(rows.len()) as u32),
+    };
+    if r.chance(0.5) {
+        s.chance = r.unit();
+        s.ratchet = 1 + r.below(8) as u32;
+        s.micro = r.unit() - 0.5;
+        s.condition = loop {
+            let c = r.below(89) as u32;
+            if condition_is_valid(c) {
+                break c;
+            }
+        };
+        let params = t.target_descriptor().params;
+        for _ in 0..r.below(MAX_LOCKS + 1) {
+            let p = &params[r.below(params.len())];
+            if s.locks.iter().all(|(id, _)| id != p.id) {
+                let v = f64::from(p.min) + r.unit() * f64::from(p.max - p.min);
+                s.locks.push((p.id.to_owned(), v));
+            }
+        }
+    }
+    s
+}
+
+/// A valid edit, as a user might make.
+fn random_command(r: &mut Rng, song: &Song) -> Command {
+    let track = r.below(song.tracks().len());
+    let pattern = r.below(PATTERNS);
+    let step = r.below(STEPS);
+    match r.below(8) {
+        0 | 1 => Command::SetStep {
+            track,
+            pattern,
+            step,
+            value: r.chance(0.7).then(|| random_step(r, song, track)),
+        },
+        2 => Command::SetTempo((60 + r.below(120)) as f64),
+        3 => Command::SetSwing(r.unit()),
+        4 => {
+            let (slot, kind) = Slot::FIXED[r.below(Slot::FIXED.len())];
+            let d = confu_modules::REGISTRY
+                .iter()
+                .find(|d| d.id == kind)
+                .unwrap();
+            let p = &d.params[r.below(d.params.len())];
+            let value = f64::from(p.min) + r.unit() * f64::from(p.max - p.min);
+            Command::SetParam {
+                slot,
+                id: p.id.to_owned(),
+                value: r.chance(0.8).then_some(value),
+            }
+        }
+        5 => {
+            let mut rows = song.arrangement().to_vec();
+            if rows.is_empty() || (rows.len() < 64 && r.chance(0.6)) {
+                rows.push(ArrangementRow {
+                    pattern: r.below(PATTERNS) as u32,
+                    bars: 1 + r.below(8) as u32,
+                });
+            } else {
+                rows.remove(r.below(rows.len()));
+            }
+            Command::SetArrangement(rows)
+        }
+        6 => {
+            // Paste (a copy of another pattern) or clear.
+            let source = r.below(PATTERNS);
+            let steps = if r.chance(0.5) {
+                Box::new(song.tracks()[track].patterns[source].clone())
+            } else {
+                Box::default()
+            };
+            Command::SetPattern {
+                track,
+                pattern,
+                steps,
+            }
+        }
+        _ => Command::Batch(
+            (0..2 + r.below(3))
+                .map(|_| random_command(r, song))
+                .collect(),
+        ),
+    }
+}
+
+#[test]
+fn undo_and_redo_walk_every_state_exactly() {
+    for seed in 1..=40 {
+        let mut r = Rng(seed);
+        let mut song = Song::factory();
+        let mut history = History::new();
+        let mut states = vec![song.clone()];
+        for n in 0..60 {
+            let c = random_command(&mut r, &song);
+            // Far apart in time, never coalesced: one state per edit.
+            if history
+                .apply(&mut song, c, n as f64 * 10_000.0, false)
+                .unwrap()
+            {
+                states.push(song.clone());
+            }
+        }
+        for expected in states.iter().rev().skip(1) {
+            assert!(history.undo(&mut song).unwrap());
+            assert_eq!(&song, expected, "seed {seed}");
+        }
+        assert!(!history.undo(&mut song).unwrap());
+        for expected in states.iter().skip(1) {
+            assert!(history.redo(&mut song).unwrap());
+            assert_eq!(&song, expected, "seed {seed}");
+        }
+        assert!(!history.redo(&mut song).unwrap());
+    }
+}
+
+#[test]
+fn failed_commands_change_nothing() {
+    let mut r = Rng(99);
+    let mut song = Song::factory();
+    for _ in 0..200 {
+        let good = random_command(&mut r, &song);
+        let bad = Command::SetStep {
+            track: 0,
+            pattern: 0,
+            step: 0,
+            value: Some(Step {
+                velocity: 2.0,
+                ..Step::new(1.0)
+            }),
+        };
+        let before = song.clone();
+        assert!(
+            Command::Batch(vec![good.clone(), bad])
+                .apply(&mut song)
+                .is_err()
+        );
+        assert_eq!(song, before);
+        good.apply(&mut song).unwrap();
+    }
+}
+
+#[test]
+fn every_reachable_song_round_trips_and_loads_in_the_engine() {
+    for seed in 1..=20 {
+        let mut r = Rng(seed);
+        let mut song = Song::factory();
+        for _ in 0..40 {
+            random_command(&mut r, &song).apply(&mut song).unwrap();
+            let text = song.to_json();
+            assert_eq!(Song::from_json(&text).as_ref(), Ok(&song), "seed {seed}");
+            let patch = compile(&song).to_json();
+            if let Err(e) = Patch::from_json(&patch) {
+                panic!("seed {seed}: engine refused the patch: {e}");
+            }
+        }
+    }
+}
+
+#[test]
+fn diff_moves_the_model_exactly() {
+    for seed in 1..=30 {
+        let mut r = Rng(seed);
+        let mut a = Song::factory();
+        for _ in 0..40 {
+            let mut b = a.clone();
+            for _ in 0..1 + r.below(3) {
+                random_command(&mut r, &b).apply(&mut b).unwrap();
+            }
+            let (sa, sb) = (EngineState::of(&compile(&a)), EngineState::of(&compile(&b)));
+            let ops = diff(&sa, &sb);
+            let mut moved = sa.clone();
+            moved.apply(&ops);
+            assert_eq!(moved, sb, "seed {seed}");
+            assert!(diff(&sb, &sb).is_empty());
+            a = b;
+        }
+    }
+}
+
+fn send(engine: &mut Engine, ops: &[EngineOp]) {
+    for op in ops {
+        match op {
+            EngineOp::Tempo(bpm) => engine.set_tempo(*bpm),
+            EngineOp::Param { slot, index, value } => {
+                assert!(engine.set_param(*slot as usize, *index as usize, *value as f32));
+            }
+            EngineOp::Data {
+                slot,
+                offset,
+                values,
+            } => {
+                let values: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+                assert!(engine.write_data(*slot as usize, *offset as usize, &values));
+            }
+        }
+    }
+}
+
+fn render(engine: &mut Engine, frames: usize) -> Vec<f32> {
+    let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+    engine.reset();
+    engine.play();
+    for (bl, br) in l.chunks_mut(128).zip(r.chunks_mut(128)) {
+        engine.process(bl, br);
+    }
+    l.extend(r);
+    l
+}
+
+#[test]
+fn diff_moves_a_real_engine_to_the_same_sound() {
+    const RATE: f32 = 48_000.0;
+    for seed in 1..=6 {
+        let mut r = Rng(seed);
+        let mut a = Song::factory();
+        for _ in 0..10 {
+            random_command(&mut r, &a).apply(&mut a).unwrap();
+        }
+        let mut b = a.clone();
+        for _ in 0..25 {
+            random_command(&mut r, &b).apply(&mut b).unwrap();
+        }
+        let load = |s: &Song| Patch::from_json(&compile(s).to_json()).unwrap();
+        let mut moved = Engine::with_patch(RATE, 128, &load(&a));
+        let ops = diff(
+            &EngineState::of(&compile(&a)),
+            &EngineState::of(&compile(&b)),
+        );
+        send(&mut moved, &ops);
+        let mut fresh = Engine::with_patch(RATE, 128, &load(&b));
+        // Two seconds: every changed param and the opening steps are heard.
+        let frames = 2 * RATE as usize;
+        let (x, y) = (render(&mut moved, frames), render(&mut fresh, frames));
+        let first = x
+            .iter()
+            .zip(&y)
+            .position(|(p, q)| p.to_bits() != q.to_bits());
+        assert_eq!(
+            first,
+            None,
+            "seed {seed}: renders differ ({} ops)",
+            ops.len()
+        );
+    }
+}

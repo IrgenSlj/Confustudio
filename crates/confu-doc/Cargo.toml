@@ -1,0 +1,19 @@
+[package]
+name = "confu-doc"
+description = "The CONFUstudio document core: song schema and migrations, commands with exact inverses, undo/redo, compile to an EnginePatch and diff."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-json.workspace = true
+confu-sdk.workspace = true
+confu-modules.workspace = true
+
+[dev-dependencies]
+confu-engine.workspace = true
+
+[lints]
+workspace = true
