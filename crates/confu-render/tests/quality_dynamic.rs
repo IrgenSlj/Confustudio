@@ -83,6 +83,11 @@ fn render(
     out
 }
 
+/// Params that make an effect that rests bypassed actually process (a held
+/// repeat is left out: a loop never settles, by design).
+const ACTIVE_PARAMS: &[(&str, &[(&str, f32)])] =
+    &[("confu.punch", &[("filter", -0.6), ("crush", 0.5)])];
+
 fn defaults(d: &ModuleDescriptor) -> Vec<f32> {
     d.params.iter().map(|p| p.default).collect()
 }
@@ -144,9 +149,16 @@ fn tails_never_go_subnormal_and_settle_to_exact_silence() {
         if d.id == "confu.osc" {
             continue; // a free-running tone has no tail
         }
-        // One second of sound, then a minute of silence.
+        // One second of sound, then a minute of silence. Effects that rest
+        // bypassed run with their processing on.
         let blocks = 61 * 48_000 / BLOCK;
-        let x = render(d, blocks, |_| defaults(d), 48_000 / BLOCK);
+        let mut params = defaults(d);
+        for (_, worst) in ACTIVE_PARAMS.iter().filter(|(m, _)| *m == d.id) {
+            for (id, value) in *worst {
+                params[d.param_index(id).unwrap()] = *value;
+            }
+        }
+        let x = render(d, blocks, |_| params.clone(), 48_000 / BLOCK);
         if let Some(i) = x.iter().position(|s| s.is_subnormal()) {
             failures.push(format!("{}: subnormal output at sample {i}", d.id));
         }

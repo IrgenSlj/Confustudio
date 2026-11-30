@@ -452,8 +452,8 @@ function setPerform(id: string, value: number): void {
 function performSection(): HTMLElement {
   const d = descriptor('confu.punch');
   const param = (id: string) => d.params.find((p) => p.id === id)!;
-  const holdButton = (id: string, label: string, key: string) => {
-    const b = el('button', { class: 'fill', textContent: label, title: `Hold (or hold ${key})` });
+  const holdButton = (id: string, label: string, hint: string, key: string) => {
+    const b = el('button', { class: 'fill', textContent: label, title: `${hint}: hold (or hold ${key})` });
     const hold = (on: boolean) => {
       b.classList.toggle('on', on);
       setPerform(id, on ? 1 : 0);
@@ -479,9 +479,9 @@ function performSection(): HTMLElement {
     el(
       'div',
       { class: 'strip' },
-      holdButton('repeat', 'Repeat', 'G'),
+      holdButton('repeat', 'Repeat', 'Repeat the current slice', 'G'),
       choice('repeat_div', ['1/32', '1/16', '1/8', '1/4']),
-      holdButton('tape', 'Tape stop', 'H'),
+      holdButton('tape', 'Tape', 'Tape stop', 'H'),
       choice('tape_time', ['½ beat', '1 beat', '2 beats', '4 beats']),
       knob('filter', 'Filter'),
       knob('crush', 'Crush'),
