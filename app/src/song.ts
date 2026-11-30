@@ -267,8 +267,6 @@ export function compile(song: Song): object {
 
 // ---------------------------------------------------------------- versions
 
-const KEY_V1 = 'confu.song.v1';
-const KEY_V2 = 'confu.song.v2';
 
 interface SongV1 {
   version: 1;
@@ -325,18 +323,5 @@ export function migrate(doc: unknown): Song | null {
   if (v === 3) return migrateV3(doc as SongV3);
   if (v === 2) return migrateV2(doc as SongV2);
   if (v === 1) return migrateV1(doc as SongV1);
-  return null;
-}
-
-/** A song saved by earlier versions in localStorage, if any. */
-export function loadLegacySong(): Song | null {
-  try {
-    for (const key of [KEY_V2, KEY_V1]) {
-      const text = localStorage.getItem(key);
-      if (text) return migrate(JSON.parse(text));
-    }
-  } catch {
-    // Unreadable storage: nothing to import.
-  }
   return null;
 }

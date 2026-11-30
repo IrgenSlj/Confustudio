@@ -278,7 +278,9 @@ docs/                   PLAN.md (this file), adr/
   `DocumentCore.open()` migrates a saved song and returns its engine update.
   `preview()` and `apply()` use the same Rust command validation. Read the
   canonical v5 document with `snapshot()` and routing-specific control values
-  with `parameters()`. Send updates in order to
+  with `parameters()`. The IndexedDB library in `app/src/store.ts` passes
+  stored payloads to the document reader for validation and can save v5
+  snapshots directly. Send updates in order to
   `EngineHost.applyDocumentUpdate()`. Binary records keep the playhead
   running. A graph replacement loads a new patch and stops transport, so
   the first Blocks UI should apply structural edits while stopped. Await

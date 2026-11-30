@@ -16,6 +16,7 @@ import {
   compile,
   defaultSong,
   morph,
+  migrate,
   slotType,
   encodeStep,
   MAX_LOCKS,
@@ -39,8 +40,8 @@ const LOOP_TICKS = STEPS * TICKS_PER_STEP;
 const LONG_PRESS_MS = 380;
 
 let song: Song = defaultSong();
-let entry: SongEntry = { id: '', name: '', updated: 0, song };
-let library: SongEntry[] = [];
+let entry: SongEntry<Song> = { id: '', name: '', updated: 0, song };
+let library: SongEntry<Song>[] = [];
 const history = new History<Song>(structuredClone(song));
 let songMode = false;
 let engine: EngineHost | null = null;
@@ -64,7 +65,7 @@ const app = document.querySelector<HTMLElement>('#app')!;
 
 const saveState = el('span', { class: 'saved' });
 const deleting = new Set<string>();
-const autosave = new Autosave(putSong, deleteSong, (id, status) => {
+const autosave = new Autosave<SongEntry<Song>>(putSong, deleteSong, (id, status) => {
   if (entry.id === id) saveState.textContent = status;
 });
 
@@ -639,7 +640,7 @@ function showSongRow(): void {
   document.querySelectorAll('.arrangement li').forEach((li, i) => li.classList.toggle('now', i === now));
 }
 
-function openSong(e: SongEntry): void {
+function openSong(e: SongEntry<Song>): void {
   void autosave.flush();
   entry = e;
   rememberSong(e.id);
@@ -909,7 +910,15 @@ function transport(): HTMLElement {
 
 async function init(): Promise<void> {
   try {
-    library = await loadLibrary();
+    const entries = await loadLibrary();
+    library = entries.flatMap((item) => {
+      try {
+        const migrated = migrate(item.song);
+        return migrated ? [{ ...item, song: migrated }] : [];
+      } catch {
+        return [];
+      }
+    });
   } catch {
     library = [];
   }

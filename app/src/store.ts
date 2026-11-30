@@ -1,18 +1,18 @@
 // Songs in IndexedDB, plus the id of the last open song (a preference, in
 // localStorage). Older single-song saves in localStorage are imported once.
 
-import { loadLegacySong, type Song } from './song';
-
-export interface SongEntry {
+/** A stored song is untrusted until the document reader validates it. */
+export interface SongEntry<T = unknown> {
   id: string;
   name: string;
   updated: number;
-  song: Song;
+  song: T;
 }
 
 const DB = 'confustudio';
 const STORE = 'songs';
 const LAST = 'confu.lastSong';
+const LEGACY_KEYS = ['confu.song.v2', 'confu.song.v1'];
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -28,12 +28,22 @@ function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T
     (db) =>
       new Promise<T>((resolve, reject) => {
         const tx = db.transaction(STORE, mode);
-        const req = f(tx.objectStore(STORE));
+        let req: IDBRequest<T>;
+        try {
+          req = f(tx.objectStore(STORE));
+        } catch (error) {
+          db.close();
+          reject(error);
+          return;
+        }
         tx.oncomplete = () => {
           db.close();
           resolve(req.result);
         };
-        tx.onerror = () => reject(tx.error ?? new Error('transaction failed'));
+        tx.onabort = () => {
+          db.close();
+          reject(tx.error ?? new Error('transaction aborted'));
+        };
       }),
   );
 }
@@ -69,9 +79,25 @@ export function rememberSong(id: string): void {
 export async function loadLibrary(): Promise<SongEntry[]> {
   const songs = await listSongs();
   if (songs.length > 0) return songs;
-  const legacy = loadLegacySong();
+  const legacy = readLegacySong();
   if (!legacy) return [];
   const entry = { id: newId(), name: 'My first song', updated: Date.now(), song: legacy };
   await putSong(entry);
   return [entry];
+}
+
+function readLegacySong(): unknown {
+  for (const key of LEGACY_KEYS) {
+    try {
+      const text = localStorage.getItem(key);
+      if (!text) continue;
+      const value = JSON.parse(text) as { version?: unknown } | null;
+      if (value && typeof value.version === 'number' && [1, 2, 3, 4].includes(value.version)) {
+        return value;
+      }
+    } catch {
+      // A damaged entry does not prevent trying an older key.
+    }
+  }
+  return null;
 }
