@@ -29,34 +29,11 @@ pub struct PrepareContext {
     pub max_block: usize,
 }
 
-/// A timed event inside one block.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Event {
-    /// Frame offset from the start of the block.
-    pub offset: u32,
-    /// What happens.
-    pub kind: EventKind,
-}
+mod events;
+mod transport;
 
-/// Event payloads.
-///
-/// Pitch is in octaves relative to C4 (1.0 per octave), so `0.0` is C4 and
-/// `0.75` is A4 (with equal temperament, 440 Hz).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum EventKind {
-    /// Start a note.
-    NoteOn {
-        /// Octaves relative to C4.
-        pitch: f32,
-        /// `0.0..=1.0`.
-        velocity: f32,
-    },
-    /// Release a note.
-    NoteOff {
-        /// Octaves relative to C4.
-        pitch: f32,
-    },
-}
+pub use events::{Event, EventKind, EventQueue, Segment, segments};
+pub use transport::{PPQ, Transport};
 
 /// Everything a module sees during one `process` call.
 ///
@@ -70,8 +47,13 @@ pub struct ProcessContext<'a, 'io> {
     /// Current param values, in descriptor order, already clamped to range.
     /// Modules smooth them as their descriptor's [`Smoothing`] says.
     pub params: &'a [f32],
-    /// Events for this block, sorted by offset.
+    /// Events for this block, sorted by offset, every offset `< frames`.
     pub events: &'a [Event],
+    /// Where a module that emits events (a sequencer) writes them, sorted by
+    /// offset. The host clears it before each call.
+    pub events_out: &'a mut EventQueue,
+    /// Musical time for this block.
+    pub transport: &'a Transport,
     /// One buffer per input port, in descriptor order.
     pub inputs: &'a [&'io [f32]],
     /// One buffer per output port, in descriptor order.
@@ -93,4 +75,12 @@ pub trait Module: Send {
 
     /// Realtime. Must not allocate, lock, block, or do I/O.
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>);
+
+    /// Writes module data (a sequencer's steps; later, sample frames)
+    /// starting at `offset`. Called between blocks; must not allocate.
+    /// Returns `false` if the module has no data or the range does not fit.
+    fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
+        let _ = (offset, data);
+        false
+    }
 }

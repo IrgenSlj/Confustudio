@@ -1,0 +1,349 @@
+//! The host → engine control protocol.
+//!
+//! A byte stream of records, each a little-endian header
+//! `u16 type, u16 payload length` followed by the payload. Hosts batch the
+//! records gathered since the last block; the engine applies them between
+//! blocks. Unknown record types are skipped by length, so older engines
+//! tolerate newer hosts.
+//!
+//! | type | record      | payload                                          |
+//! | ---- | ----------- | ------------------------------------------------ |
+//! | 1    | `SetParam`  | `u16 slot, u16 param, f32 value`                 |
+//! | 2    | `Note`      | `u16 slot, u8 on, u8 0, f32 pitch, f32 velocity` |
+//! | 3    | `Play`      | —                                                |
+//! | 4    | `Stop`      | —                                                |
+//! | 5    | `Seek`      | `f64 tick`                                       |
+//! | 6    | `Tempo`     | `f64 bpm`                                        |
+//! | 7    | `WriteData` | `u16 slot, u16 0, u32 offset, f32 values…`       |
+//!
+//! [`Encoder`] is the reference encoder; the web host's TypeScript encoder
+//! mirrors it.
+
+use crate::Engine;
+
+/// A decoded record.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op<'a> {
+    /// Set a param by index.
+    SetParam {
+        /// Slot.
+        slot: u16,
+        /// Param index.
+        param: u16,
+        /// New value (clamped by the engine).
+        value: f32,
+    },
+    /// Start or release a note.
+    Note {
+        /// Slot.
+        slot: u16,
+        /// `true` for note on.
+        on: bool,
+        /// Octaves relative to C4.
+        pitch: f32,
+        /// `0..=1`.
+        velocity: f32,
+    },
+    /// Start the transport.
+    Play,
+    /// Stop the transport.
+    Stop,
+    /// Move the playhead.
+    Seek {
+        /// Ticks (960 per quarter note).
+        tick: f64,
+    },
+    /// Change tempo.
+    Tempo {
+        /// Beats per minute.
+        bpm: f64,
+    },
+    /// Write module data.
+    WriteData {
+        /// Slot.
+        slot: u16,
+        /// Module-defined offset.
+        offset: u32,
+        /// Little-endian `f32` values.
+        values: &'a [u8],
+    },
+}
+
+/// Record type codes.
+pub mod code {
+    /// `SetParam`.
+    pub const SET_PARAM: u16 = 1;
+    /// `Note`.
+    pub const NOTE: u16 = 2;
+    /// `Play`.
+    pub const PLAY: u16 = 3;
+    /// `Stop`.
+    pub const STOP: u16 = 4;
+    /// `Seek`.
+    pub const SEEK: u16 = 5;
+    /// `Tempo`.
+    pub const TEMPO: u16 = 6;
+    /// `WriteData`.
+    pub const WRITE_DATA: u16 = 7;
+}
+
+fn u16_at(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+fn f32_at(b: &[u8], at: usize) -> f32 {
+    f32::from_bits(u32_at(b, at))
+}
+
+fn f64_at(b: &[u8], at: usize) -> f64 {
+    let mut a = [0; 8];
+    a.copy_from_slice(&b[at..at + 8]);
+    f64::from_le_bytes(a)
+}
+
+/// Iterates the records in `bytes`. Stops at the first truncated or
+/// malformed record, which is reported as `Err` with its byte position.
+pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
+    let mut pos = 0;
+    let mut failed = false;
+    core::iter::from_fn(move || {
+        loop {
+            if failed || pos == bytes.len() {
+                return None;
+            }
+            let start = pos;
+            if bytes.len() - pos < 4 {
+                failed = true;
+                return Some(Err(start));
+            }
+            let kind = u16_at(bytes, pos);
+            let len = usize::from(u16_at(bytes, pos + 2));
+            let Some(p) = bytes.get(pos + 4..pos + 4 + len) else {
+                failed = true;
+                return Some(Err(start));
+            };
+            pos += 4 + len;
+            let op = match (kind, len) {
+                (code::SET_PARAM, 8) => Op::SetParam {
+                    slot: u16_at(p, 0),
+                    param: u16_at(p, 2),
+                    value: f32_at(p, 4),
+                },
+                (code::NOTE, 12) => Op::Note {
+                    slot: u16_at(p, 0),
+                    on: p[2] != 0,
+                    pitch: f32_at(p, 4),
+                    velocity: f32_at(p, 8),
+                },
+                (code::PLAY, 0) => Op::Play,
+                (code::STOP, 0) => Op::Stop,
+                (code::SEEK, 8) => Op::Seek { tick: f64_at(p, 0) },
+                (code::TEMPO, 8) => Op::Tempo { bpm: f64_at(p, 0) },
+                (code::WRITE_DATA, l)
+                    if l >= 8 && (l - 8) % 4 == 0 && (l - 8) / 4 <= MAX_WRITE_VALUES =>
+                {
+                    Op::WriteData {
+                        slot: u16_at(p, 0),
+                        offset: u32_at(p, 4),
+                        values: &p[8..],
+                    }
+                }
+                (code::SET_PARAM..=code::WRITE_DATA, _) => {
+                    failed = true;
+                    return Some(Err(start));
+                }
+                _ => continue, // unknown type: skip
+            };
+            return Some(Ok(op));
+        }
+    })
+}
+
+/// Most values one `WriteData` record may carry (a full 64-step pattern is
+/// 320). Hosts split longer data, such as samples, into several records.
+pub const MAX_WRITE_VALUES: usize = 512;
+
+/// Applies every record to the engine. Returns the number applied, or the
+/// byte position of the first malformed record (records before it are
+/// applied). Never allocates.
+pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
+    let mut applied = 0;
+    for op in decode(bytes) {
+        match op? {
+            Op::SetParam { slot, param, value } => {
+                engine.set_param(slot.into(), param.into(), value);
+            }
+            Op::Note {
+                slot,
+                on,
+                pitch,
+                velocity,
+            } => {
+                engine.note(slot.into(), on, pitch, velocity);
+            }
+            Op::Play => engine.play(),
+            Op::Stop => engine.stop(),
+            Op::Seek { tick } => engine.seek(tick),
+            Op::Tempo { bpm } => engine.set_tempo(bpm),
+            Op::WriteData {
+                slot,
+                offset,
+                values,
+            } => {
+                let mut buf = [0.0_f32; MAX_WRITE_VALUES];
+                let n = values.len() / 4;
+                for (k, v) in buf[..n].iter_mut().enumerate() {
+                    *v = f32_at(values, 4 * k);
+                }
+                engine.write_data(slot.into(), offset as usize, &buf[..n]);
+            }
+        }
+        applied += 1;
+    }
+    Ok(applied)
+}
+
+/// Encodes records (for tests, the CLI, and as the reference for other
+/// hosts' encoders).
+#[derive(Clone, Debug, Default)]
+pub struct Encoder {
+    /// The encoded bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl Encoder {
+    fn header(&mut self, kind: u16, len: usize) {
+        self.bytes.extend_from_slice(&kind.to_le_bytes());
+        self.bytes
+            .extend_from_slice(&u16::try_from(len).expect("record too long").to_le_bytes());
+    }
+
+    /// Appends a `SetParam`.
+    pub fn set_param(&mut self, slot: u16, param: u16, value: f32) -> &mut Self {
+        self.header(code::SET_PARAM, 8);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&param.to_le_bytes());
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Note`.
+    pub fn note(&mut self, slot: u16, on: bool, pitch: f32, velocity: f32) -> &mut Self {
+        self.header(code::NOTE, 12);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&[u8::from(on), 0]);
+        self.bytes.extend_from_slice(&pitch.to_le_bytes());
+        self.bytes.extend_from_slice(&velocity.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Play`.
+    pub fn play(&mut self) -> &mut Self {
+        self.header(code::PLAY, 0);
+        self
+    }
+
+    /// Appends a `Stop`.
+    pub fn stop(&mut self) -> &mut Self {
+        self.header(code::STOP, 0);
+        self
+    }
+
+    /// Appends a `Seek`.
+    pub fn seek(&mut self, tick: f64) -> &mut Self {
+        self.header(code::SEEK, 8);
+        self.bytes.extend_from_slice(&tick.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Tempo`.
+    pub fn tempo(&mut self, bpm: f64) -> &mut Self {
+        self.header(code::TEMPO, 8);
+        self.bytes.extend_from_slice(&bpm.to_le_bytes());
+        self
+    }
+
+    /// Appends a `WriteData`.
+    pub fn write_data(&mut self, slot: u16, offset: u32, values: &[f32]) -> &mut Self {
+        self.header(code::WRITE_DATA, 8 + 4 * values.len());
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
+        self.bytes.extend_from_slice(&offset.to_le_bytes());
+        for v in values {
+            self.bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_round_trip() {
+        let mut e = Encoder::default();
+        e.set_param(3, 1, 0.25)
+            .note(2, true, 0.75, 0.5)
+            .play()
+            .stop()
+            .seek(1920.0)
+            .tempo(133.0)
+            .write_data(0, 4, &[1.0, 2.0]);
+        let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
+        assert_eq!(ops.len(), 7);
+        assert_eq!(
+            ops[0],
+            Op::SetParam {
+                slot: 3,
+                param: 1,
+                value: 0.25
+            }
+        );
+        assert_eq!(
+            ops[1],
+            Op::Note {
+                slot: 2,
+                on: true,
+                pitch: 0.75,
+                velocity: 0.5
+            }
+        );
+        assert_eq!(ops[4], Op::Seek { tick: 1920.0 });
+        assert_eq!(ops[5], Op::Tempo { bpm: 133.0 });
+        match &ops[6] {
+            Op::WriteData {
+                slot,
+                offset,
+                values,
+            } => {
+                assert_eq!((*slot, *offset, values.len()), (0, 4, 8));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_records_are_skipped_and_truncation_is_reported() {
+        let mut e = Encoder::default();
+        e.bytes.extend_from_slice(&[99, 0, 2, 0, 0xaa, 0xbb]); // unknown type 99
+        e.play();
+        let ops: Vec<_> = decode(&e.bytes).collect();
+        assert_eq!(ops, [Ok(Op::Play)]);
+
+        let mut t = Encoder::default();
+        t.play().tempo(120.0);
+        t.bytes.pop();
+        let ops: Vec<_> = decode(&t.bytes).collect();
+        assert_eq!(ops, [Ok(Op::Play), Err(4)]);
+
+        let mut wrong = Encoder::default();
+        wrong.header(code::NOTE, 4);
+        wrong.bytes.extend_from_slice(&[0; 4]);
+        assert_eq!(decode(&wrong.bytes).collect::<Vec<_>>(), [Err(0)]);
+    }
+}

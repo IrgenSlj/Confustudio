@@ -1,0 +1,379 @@
+//! `confu.synth`: an eight-voice subtractive synthesizer.
+//!
+//! Per voice: two detuned band-limited oscillators → ladder low-pass with its
+//! own decay envelope → ADSR amplifier. Notes start on their exact sample.
+//! Filter modulation runs at control rate (every [`CONTROL_RATE`] samples).
+
+use confu_dsp::{
+    env::Adsr,
+    filter::Ladder,
+    math,
+    osc::{Oscillator, Waveform},
+    saturate::DcBlocker,
+    smooth::Smoother,
+};
+use confu_sdk::{
+    Curve, Event, EventKind, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor,
+    PortKind, PrepareContext, ProcessContext, Segment, Smoothing, Unit, segments,
+};
+
+/// Voices.
+pub const VOICES: usize = 8;
+/// Samples between filter updates.
+pub const CONTROL_RATE: u32 = 16;
+
+const WAVEFORM: usize = 0;
+const PULSE_WIDTH: usize = 1;
+const DETUNE: usize = 2;
+const CUTOFF: usize = 3;
+const RESONANCE: usize = 4;
+const ENV_AMOUNT: usize = 5;
+const FILTER_DECAY: usize = 6;
+const ATTACK: usize = 7;
+const DECAY: usize = 8;
+const SUSTAIN: usize = 9;
+const RELEASE: usize = 10;
+const LEVEL: usize = 11;
+
+const fn param(
+    id: &'static str,
+    name: &'static str,
+    unit: Unit,
+    range: (f32, f32, f32),
+    curve: Curve,
+    smoothing: Smoothing,
+) -> ParamDescriptor {
+    ParamDescriptor {
+        id,
+        name,
+        unit,
+        min: range.0,
+        max: range.1,
+        default: range.2,
+        curve,
+        smoothing,
+    }
+}
+
+const fn time(id: &'static str, name: &'static str, min: f32, default: f32) -> ParamDescriptor {
+    param(
+        id,
+        name,
+        Unit::Ms,
+        (min, 5_000.0, default),
+        Curve::Exponential,
+        Smoothing::None,
+    )
+}
+
+const PARAMS: [ParamDescriptor; 12] = [
+    param(
+        "waveform",
+        "Waveform",
+        Unit::None,
+        (0.0, 3.0, 0.0),
+        Curve::Stepped(4),
+        Smoothing::None,
+    ),
+    param(
+        "pulse_width",
+        "Pulse Width",
+        Unit::Percent,
+        (0.05, 0.95, 0.5),
+        Curve::Linear,
+        Smoothing::Exponential { ms: 5.0 },
+    ),
+    param(
+        "detune",
+        "Detune",
+        Unit::Semitones,
+        (0.0, 1.0, 0.12),
+        Curve::Linear,
+        Smoothing::None,
+    ),
+    param(
+        "cutoff",
+        "Cutoff",
+        Unit::Hz,
+        (20.0, 20_000.0, 900.0),
+        Curve::Exponential,
+        Smoothing::Exponential { ms: 10.0 },
+    ),
+    param(
+        "resonance",
+        "Resonance",
+        Unit::Percent,
+        (0.0, 1.0, 0.25),
+        Curve::Linear,
+        Smoothing::Exponential { ms: 10.0 },
+    ),
+    param(
+        "env_amount",
+        "Filter Env",
+        Unit::None,
+        (0.0, 8.0, 3.0),
+        Curve::Linear,
+        Smoothing::None,
+    ),
+    time("filter_decay", "Filter Decay", 5.0, 250.0),
+    time("attack", "Attack", 0.5, 2.0),
+    time("decay", "Decay", 5.0, 300.0),
+    param(
+        "sustain",
+        "Sustain",
+        Unit::Percent,
+        (0.0, 1.0, 0.6),
+        Curve::Linear,
+        Smoothing::None,
+    ),
+    time("release", "Release", 5.0, 200.0),
+    param(
+        "level",
+        "Level",
+        Unit::Percent,
+        (0.0, 1.0, 0.7),
+        Curve::Linear,
+        Smoothing::Linear { ms: 10.0 },
+    ),
+];
+
+const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
+    id: "out",
+    name: "Out",
+    kind: PortKind::Audio,
+    channels: 1,
+}];
+
+/// Descriptor for `confu.synth`.
+pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
+    id: "confu.synth",
+    name: "Synth",
+    version: 1,
+    kind: ModuleKind::Instrument,
+    params: &PARAMS,
+    inputs: &[],
+    outputs: &OUTPUTS,
+};
+
+#[derive(Clone, Copy, Debug)]
+struct Voice {
+    osc: [Oscillator; 2],
+    ladder: Ladder,
+    amp: Adsr,
+    filter_env: Adsr,
+    pitch: f32,
+    velocity: f32,
+    held: bool,
+    age: u32,
+}
+
+impl Voice {
+    fn new() -> Self {
+        Self {
+            osc: [Oscillator::new(Waveform::Saw); 2],
+            ladder: Ladder::default(),
+            amp: Adsr::default(),
+            filter_env: Adsr::default(),
+            pitch: 0.0,
+            velocity: 0.0,
+            held: false,
+            age: 0,
+        }
+    }
+
+    fn active(&self) -> bool {
+        !self.amp.is_idle()
+    }
+}
+
+/// The synth.
+#[derive(Debug)]
+pub struct Synth {
+    voices: [Voice; VOICES],
+    smoothers: [Smoother; 4], // pulse width, cutoff, resonance, level
+    params: [f32; PARAMS.len()],
+    sample_rate: f32,
+    control: u32,
+    clock: u32,
+    /// AC coupling: pulse waves away from 50% carry DC.
+    dc: DcBlocker,
+}
+
+impl Default for Synth {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+const SMOOTHED: [usize; 4] = [PULSE_WIDTH, CUTOFF, RESONANCE, LEVEL];
+
+impl Synth {
+    /// A silent synth at default params.
+    pub fn new() -> Self {
+        let mut s = Self {
+            voices: [Voice::new(); VOICES],
+            smoothers: SMOOTHED
+                .map(|i| Smoother::new(PARAMS[i].smoothing, PARAMS[i].default, 48_000.0)),
+            params: PARAMS.map(|p| p.default),
+            sample_rate: 48_000.0,
+            control: 0,
+            clock: 0,
+            dc: DcBlocker::default(),
+        };
+        s.apply_params();
+        s
+    }
+
+    fn apply_params(&mut self) {
+        let p = self.params;
+        let sr = self.sample_rate;
+        let waveform = Waveform::from_index(p[WAVEFORM]);
+        for v in &mut self.voices {
+            v.amp.set(p[ATTACK], p[DECAY], p[SUSTAIN], p[RELEASE], sr);
+            v.filter_env
+                .set(p[ATTACK], p[FILTER_DECAY], 0.0, p[FILTER_DECAY], sr);
+            for o in &mut v.osc {
+                o.set_waveform(waveform);
+            }
+        }
+    }
+
+    fn note_on(&mut self, pitch: f32, velocity: f32) {
+        self.clock = self.clock.wrapping_add(1);
+        let pick = self
+            .voices
+            .iter()
+            .position(|v| v.active() && v.pitch == pitch)
+            .or_else(|| self.voices.iter().position(|v| !v.active()))
+            .or_else(|| {
+                // Quietest releasing voice, else the oldest.
+                let releasing = self.voices.iter().enumerate().filter(|(_, v)| !v.held);
+                releasing
+                    .min_by(|a, b| a.1.amp.value().total_cmp(&b.1.amp.value()))
+                    .map(|(i, _)| i)
+            })
+            .unwrap_or_else(|| {
+                let clock = self.clock;
+                (0..VOICES)
+                    .max_by_key(|&i| clock.wrapping_sub(self.voices[i].age))
+                    .unwrap_or(0)
+            });
+        let v = &mut self.voices[pick];
+        if !v.active() {
+            for (o, phase) in v.osc.iter_mut().zip([0.0, 0.5]) {
+                o.reset(phase);
+            }
+            v.ladder.reset();
+        }
+        v.pitch = pitch;
+        v.velocity = velocity;
+        v.held = true;
+        v.age = self.clock;
+        v.amp.gate_on();
+        v.filter_env.gate_on();
+        self.control = 0; // update the filter on the note's first sample
+    }
+
+    fn note_off(&mut self, pitch: f32) {
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.held && v.pitch == pitch)
+        {
+            v.held = false;
+            v.amp.gate_off();
+            v.filter_env.gate_off();
+        }
+    }
+
+    fn event(&mut self, e: &Event) {
+        match e.kind {
+            EventKind::NoteOn { pitch, velocity } if velocity > 0.0 => {
+                self.note_on(pitch, velocity);
+            }
+            EventKind::NoteOn { pitch, .. } | EventKind::NoteOff { pitch } => self.note_off(pitch),
+            EventKind::AllNotesOff => {
+                for v in &mut self.voices {
+                    v.held = false;
+                    v.amp.gate_off();
+                    v.filter_env.gate_off();
+                }
+            }
+        }
+    }
+
+    fn render(&mut self, out: &mut [f32]) {
+        let sr = self.sample_rate;
+        let detune = self.params[DETUNE] * 0.5;
+        let env_amount = self.params[ENV_AMOUNT];
+        for sample in out {
+            let [pw, cutoff, resonance, level] = self.smoothers.each_mut().map(Smoother::tick);
+            let update = self.control == 0;
+            self.control = (self.control + 1) % CONTROL_RATE;
+            // The ladder's passband drops by 1/(1+k); restore about half.
+            let makeup = 1.0 + 0.5 * resonance * Ladder::MAX_FEEDBACK;
+            let mut sum = 0.0;
+            for v in self.voices.iter_mut().filter(|v| v.active()) {
+                if update {
+                    let f = v.filter_env.value() * env_amount * v.velocity;
+                    v.ladder
+                        .set((cutoff * math::exp2(f)).min(20_000.0), resonance, sr);
+                    let hz = math::pitch_to_hz(v.pitch);
+                    v.osc[0].set_frequency(hz * math::exp2(-detune / 12.0), sr);
+                    v.osc[1].set_frequency(hz * math::exp2(detune / 12.0), sr);
+                    for o in &mut v.osc {
+                        o.set_pulse_width(pw);
+                    }
+                }
+                v.filter_env.tick();
+                let x = 0.5 * (v.osc[0].tick() + v.osc[1].tick());
+                let gain = v.amp.tick() * (0.3 + 0.7 * v.velocity);
+                sum += v.ladder.tick(x) * makeup * gain;
+            }
+            *sample = self.dc.tick(0.6 * level * sum);
+        }
+    }
+}
+
+impl Module for Synth {
+    fn descriptor(&self) -> &'static ModuleDescriptor {
+        &DESCRIPTOR
+    }
+
+    fn prepare(&mut self, ctx: &PrepareContext) {
+        self.sample_rate = ctx.sample_rate;
+        self.dc.set(10.0, ctx.sample_rate);
+        self.smoothers =
+            SMOOTHED.map(|i| Smoother::new(PARAMS[i].smoothing, self.params[i], ctx.sample_rate));
+        self.apply_params();
+    }
+
+    fn reset(&mut self, params: &[f32]) {
+        self.params.copy_from_slice(params);
+        for (s, &i) in self.smoothers.iter_mut().zip(&SMOOTHED) {
+            s.reset(params[i]);
+        }
+        for v in &mut self.voices {
+            *v = Voice::new();
+        }
+        self.control = 0;
+        self.dc.reset();
+        self.apply_params();
+    }
+
+    fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
+        if self.params[..] != ctx.params[..] {
+            self.params.copy_from_slice(ctx.params);
+            self.apply_params();
+        }
+        for (s, &i) in self.smoothers.iter_mut().zip(&SMOOTHED) {
+            s.set_target(ctx.params[i]);
+        }
+        let events = ctx.events;
+        let out = &mut *ctx.outputs[0];
+        segments(ctx.frames, events, |seg| match seg {
+            Segment::Render { start, end } => self.render(&mut out[start..end]),
+            Segment::Event(e) => self.event(e),
+        });
+    }
+}

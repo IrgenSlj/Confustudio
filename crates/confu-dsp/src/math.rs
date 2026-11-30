@@ -19,6 +19,39 @@ pub fn sin(x: f32) -> f32 {
     libm::sinf(x)
 }
 
+/// Cosine of `x` radians.
+#[inline]
+pub fn cos(x: f32) -> f32 {
+    libm::cosf(x)
+}
+
+/// `2^x`.
+#[inline]
+pub fn exp2(x: f32) -> f32 {
+    libm::exp2f(x)
+}
+
+/// Square root.
+#[inline]
+pub fn sqrt(x: f32) -> f32 {
+    libm::sqrtf(x)
+}
+
+/// Decibels to linear gain.
+#[inline]
+pub fn db_to_gain(db: f32) -> f32 {
+    libm::powf(10.0, db * 0.05)
+}
+
+/// Frequency of C4 in Hz (equal temperament, A4 = 440 Hz).
+pub const C4_HZ: f32 = 261.625_58;
+
+/// Pitch in octaves relative to C4 to Hz.
+#[inline]
+pub fn pitch_to_hz(pitch: f32) -> f32 {
+    C4_HZ * exp2(pitch)
+}
+
 /// Hyperbolic tangent.
 #[inline]
 pub fn tanh(x: f32) -> f32 {

@@ -8,7 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine};
-use confu_sdk::PrepareContext;
+use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, Transport};
 
 struct Counting;
 
@@ -73,16 +73,33 @@ fn the_counter_catches_allocations() {
 }
 
 #[test]
-fn engine_process_never_allocates() {
-    let mut engine = Engine::new(48_000.0, DEFAULT_MAX_BLOCK);
-    let mut out = vec![0.0; 48_000];
+fn a_full_song_renders_without_allocating() {
+    let patch = confu_engine::Patch::from_json(BEAT).unwrap();
+    let mut engine = Engine::with_patch(48_000.0, DEFAULT_MAX_BLOCK, &patch);
+    engine.play();
+    let mut left = vec![0.0; 48_000];
+    let mut right = vec![0.0; 48_000];
+    let mut ops = confu_engine::protocol::Encoder::default();
+    ops.set_param(6, 3, 2_000.0)
+        .note(7, true, 0.5, 1.0)
+        .tempo(140.0)
+        .write_data(0, 3, &[0.0, 1.0, 1.0, 0.0, 0.5])
+        .seek(0.0);
     let count = allocations_in(|| {
-        engine.process(&mut out);
-        engine.set_param_by_id("freq", 880.0);
-        engine.process(&mut out);
+        // 16 s at 120 BPM: eight bars, with host control traffic.
+        for second in 0..16 {
+            if second == 8 {
+                confu_engine::protocol::apply(&mut engine, &ops.bytes).unwrap();
+            }
+            engine.process(&mut left, &mut right);
+        }
+        engine.stop();
+        engine.process(&mut left, &mut right);
     });
-    assert_eq!(count, 0, "Engine::process allocated {count} times");
+    assert_eq!(count, 0, "the engine allocated {count} times");
 }
+
+const BEAT: &str = include_str!("../../../examples/beat.json");
 
 #[test]
 fn every_module_processes_without_allocating() {
@@ -100,16 +117,40 @@ fn every_module_processes_without_allocating() {
             .iter()
             .map(|_| vec![0.0; DEFAULT_MAX_BLOCK])
             .collect();
-        let silence = vec![0.0; DEFAULT_MAX_BLOCK];
-        let inputs: Vec<&[f32]> = descriptor.inputs.iter().map(|_| &silence[..]).collect();
+        let tone: Vec<f32> = (0..DEFAULT_MAX_BLOCK)
+            .map(|i| (i as f32 * 0.05).sin())
+            .collect();
+        let inputs: Vec<&[f32]> = descriptor.inputs.iter().map(|_| &tone[..]).collect();
         let mut outputs: Vec<&mut [f32]> = outputs_storage.iter_mut().map(|b| &mut b[..]).collect();
+        let mut events_out = EventQueue::new();
+        let notes = [
+            Event {
+                offset: 3,
+                kind: EventKind::NoteOn {
+                    pitch: 0.0,
+                    velocity: 1.0,
+                },
+            },
+            Event {
+                offset: 90,
+                kind: EventKind::NoteOff { pitch: 0.0 },
+            },
+        ];
 
         let count = allocations_in(|| {
-            for _ in 0..375 {
+            for block in 0..375_u64 {
+                let transport = Transport {
+                    playing: true,
+                    frame: block * DEFAULT_MAX_BLOCK as u64,
+                    ..Transport::default()
+                };
+                events_out.clear();
                 let mut ctx = confu_sdk::ProcessContext {
                     frames: DEFAULT_MAX_BLOCK,
                     params: &params,
-                    events: &[],
+                    events: if block % 10 == 0 { &notes } else { &[] },
+                    events_out: &mut events_out,
+                    transport: &transport,
                     inputs: &inputs,
                     outputs: &mut outputs,
                 };

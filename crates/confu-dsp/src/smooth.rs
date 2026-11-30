@@ -18,6 +18,13 @@ pub struct OnePole {
     k: f32,
 }
 
+impl Default for OnePole {
+    /// At rest at zero, jumping immediately until `set_time` is called.
+    fn default() -> Self {
+        Self::new(0.0)
+    }
+}
+
 impl OnePole {
     /// A smoother resting at `initial`, with smoothing disabled until
     /// [`set_time`](Self::set_time) is called.

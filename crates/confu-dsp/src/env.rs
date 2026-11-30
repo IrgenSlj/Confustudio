@@ -112,6 +112,11 @@ impl Adsr {
         self.stage
     }
 
+    /// Current level without advancing.
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+
     /// `true` once the release has finished.
     pub fn is_idle(&self) -> bool {
         self.stage == Stage::Idle

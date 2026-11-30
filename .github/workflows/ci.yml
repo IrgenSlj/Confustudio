@@ -33,8 +33,8 @@ jobs:
       - name: Build the engine for WASM
         run: cargo build -p confu-web --target wasm32-unknown-unknown --release
 
-      - name: Render natively
-        run: cargo run -p confu-cli --release -- render --seconds 1 --out target/tone.wav
+      - name: Render the demo song natively
+        run: cargo run -p confu-cli --release -- render examples/beat.json --seconds 8 --out target/beat.wav
 
       - name: Zero imports, and native == WASM bit for bit
-        run: node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/tone.wav
+        run: node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/beat.wav examples/beat.json

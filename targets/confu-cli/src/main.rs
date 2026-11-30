@@ -6,18 +6,22 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::process::ExitCode;
 
-use confu_engine::{DEFAULT_MAX_BLOCK, Engine};
-use confu_render::{loudness, measure, quality, render_engine, render_module, report, wav};
+use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
+use confu_render::{
+    interleave, loudness, measure, quality, render_engine, render_module, report, wav,
+};
 use confu_sdk::PrepareContext;
 
 const USAGE: &str = "\
 confu — CONFUstudio command line
 
 USAGE:
-    confu render [--out PATH] [--seconds S] [--sample-rate HZ] [--freq HZ] [--level 0..1]
-                 [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
-        Render the engine to a 32-bit float WAV and check it against the
-        quality bar. Exits non-zero if a check fails.
+    confu render [PATCH.json] [--out PATH] [--seconds S] [--sample-rate HZ]
+                 [--freq HZ] [--level 0..1] [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
+        Render a patch (playing from the start) to a stereo 32-bit float WAV
+        and check it against the quality bar. Without a patch, renders one
+        oscillator, which the oscillator flags configure. Exits non-zero if a
+        check fails.
 
     confu measure [--write-golden [PATH]]
         Print the module report (level, loudness, quality bar per module) and
@@ -54,10 +58,14 @@ fn main() -> ExitCode {
     }
 }
 
+/// The patch `confu render` uses without a patch file: one oscillator.
+const TONE_PATCH: &str = r#"{"modules":[{"slot":0,"type":"confu.osc"}],"output":[0,"out"]}"#;
+
 fn render(args: &[String]) -> Result<(), String> {
     let mut out = String::from("confu.wav");
     let mut seconds = 2.0_f32;
     let mut sample_rate = 48_000_u32;
+    let mut patch_path: Option<String> = None;
     let mut params: Vec<(&str, f32)> = Vec::new();
 
     let mut it = args.iter();
@@ -84,33 +92,67 @@ fn render(args: &[String]) -> Result<(), String> {
                 };
                 params.push(("waveform", index));
             }
+            path if !path.starts_with('-') && patch_path.is_none() => {
+                patch_path = Some(path.to_owned());
+            }
             other => return Err(format!("unknown flag `{other}`")),
         }
     }
     if !(seconds > 0.0 && seconds <= 600.0) {
         return Err("--seconds must be in (0, 600]".to_owned());
     }
+    if patch_path.is_some() && !params.is_empty() {
+        return Err("oscillator flags only apply without a patch file".to_owned());
+    }
 
-    let mut engine = Engine::new(sample_rate as f32, DEFAULT_MAX_BLOCK);
+    let text = match &patch_path {
+        Some(path) => {
+            std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?
+        }
+        None => TONE_PATCH.to_owned(),
+    };
+    let patch = Patch::from_json(&text)?;
+    let mut engine = Engine::with_patch(sample_rate as f32, DEFAULT_MAX_BLOCK, &patch);
     for (id, value) in params {
-        engine.set_param_by_id(id, value);
+        engine.set_param_by_id(0, id, value);
     }
     engine.reset();
+    engine.play();
 
     let frames = (seconds * sample_rate as f32).round() as usize;
-    let samples = render_engine(&mut engine, frames);
+    let (left, right) = render_engine(&mut engine, frames);
 
     let file = File::create(&out).map_err(|e| format!("cannot create {out}: {e}"))?;
-    wav::write_f32(&mut BufWriter::new(file), sample_rate, 1, &samples)
-        .map_err(|e| format!("cannot write {out}: {e}"))?;
+    wav::write_f32(
+        &mut BufWriter::new(file),
+        sample_rate,
+        2,
+        &interleave(&left, &right),
+    )
+    .map_err(|e| format!("cannot write {out}: {e}"))?;
 
-    let stats = measure::analyze(&samples);
+    let both: Vec<f32> = left.iter().chain(&right).copied().collect();
+    let stats = measure::analyze(&both);
+    let lufs = loudness::measure(&[&left, &right], f64::from(sample_rate)).integrated;
     println!(
-        "{out}: {seconds} s at {sample_rate} Hz, peak {:.1} dBFS, rms {:.1} dBFS, dc {:.1e}",
+        "{out}: {seconds} s stereo at {sample_rate} Hz, peak {:.1} dBFS, rms {:.1} dBFS, {lufs:.1} LUFS, dc {:.1e}",
         stats.peak_db(),
         stats.rms_db(),
         stats.dc
     );
+    let order = engine.order().to_vec();
+    for slot in order {
+        let d = engine.descriptor(slot).expect("ordered slots exist");
+        if d.outputs.is_empty() {
+            continue;
+        }
+        let [l, r] = engine.take_peak(slot);
+        println!(
+            "  slot {slot:>3} {:<14} peak {:>6.1} dBFS",
+            d.id,
+            20.0 * l.max(r).max(1e-10).log10()
+        );
+    }
     let failures = quality::basic(&stats);
     if failures.is_empty() {
         Ok(())
