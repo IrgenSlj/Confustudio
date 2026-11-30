@@ -9,14 +9,17 @@ use confu_dsp::{
     smooth::Smoother,
 };
 use confu_sdk::{
-    Curve, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor, PortKind,
-    PrepareContext, ProcessContext, Smoothing, Unit,
+    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
 /// Index of the frequency param.
 pub const FREQ: usize = 0;
 /// Index of the level param.
 pub const LEVEL: usize = 1;
+/// Display labels of the `waveform` positions, shared with `confu.synth`.
+pub const WAVEFORMS: [&str; 4] = ["saw", "pulse", "tri", "sine"];
+
 /// Index of the waveform param.
 pub const WAVEFORM: usize = 2;
 /// Index of the pulse-width param.
@@ -32,6 +35,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 110.0,
         curve: Curve::Exponential,
         smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
     },
     ParamDescriptor {
         id: "level",
@@ -42,6 +46,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 0.5,
         curve: Curve::Linear,
         smoothing: Smoothing::Linear { ms: 10.0 },
+        labels: &[],
     },
     ParamDescriptor {
         id: "waveform",
@@ -52,6 +57,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 0.0,
         curve: Curve::Stepped(4),
         smoothing: Smoothing::None,
+        labels: &WAVEFORMS,
     },
     ParamDescriptor {
         id: "pulse_width",
@@ -62,6 +68,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 0.5,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 5.0 },
+        labels: &[],
     },
 ];
 
@@ -76,11 +83,21 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.osc",
     name: "Oscillator",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
     outputs: &OUTPUTS,
+    block: Block {
+        family: Family::Sound,
+        input: None,
+        output: Some(Notch::Sound),
+        controls: &["freq", "waveform", "pulse_width", "level"],
+        pages: &[Page {
+            name: "Oscillator",
+            params: &["waveform", "pulse_width", "freq", "level"],
+        }],
+    },
 };
 
 fn smoother(index: usize, sample_rate: f32) -> Smoother {

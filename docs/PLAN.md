@@ -559,6 +559,16 @@ the current app playable.
 6. **At design handover:** the Svelte 5 port in the Blocks language,
    tokens from the token sheet, accessibility (keyboard, axe).
 
+**Delivered so far:** step 1. Every `ModuleDescriptor` carries a `Block`
+(family, top and bottom notch, up to 8 big controls in order, pages that
+list each param exactly once) and every stepped param its display
+`labels`; `confu_sdk::fits(upper, lower)` is the one notch rule, mirrored
+by `fits` in `params.ts`. Registry tests prove notches agree with the
+ports, controls and pages name real params, and a seq → synth → delay →
+reverb → mixer → master → punch tower fits while misfits are refused.
+All module versions bumped; `confu descriptors` exports it; the app's
+`CHOICES` table is gone.
+
 **Accept:** a beat can be built and rearranged by stacking blocks on a
 phone and with the keyboard; an invalid drop is refused by Rust and shown
 as "won't fit"; v4 songs render bit-identically after migration; undo is
@@ -650,7 +660,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
 | R2 Sequencer you can feel  | done but one item | everything shipped; the app's switch to `confu-doc` is R4 step 3 |
 | R3 Performance             | done but one item | punch FX (#57), quantized mutes/solos (#58, #59), scenes + morph (#60); demo performance render remaining |
-| R4 Blocks                  | next | **start here:** step 1, descriptor metadata (ADR 0004) |
+| R4 Blocks                  | in progress | step 1 descriptor metadata done; **start here:** step 2, song v5 chains (ADR 0004) |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | owner, in Claude Design | Blocks direction; handover = R4 step 6 |

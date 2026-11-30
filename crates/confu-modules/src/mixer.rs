@@ -7,8 +7,8 @@
 
 use confu_dsp::{math, smooth::OnePole};
 use confu_sdk::{
-    Curve, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor, PortKind,
-    PrepareContext, ProcessContext, Smoothing, Unit,
+    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
 /// Channels.
@@ -38,6 +38,7 @@ macro_rules! channel {
                 default: 0.0,
                 curve: Curve::Linear,
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
             },
             ParamDescriptor {
                 id: concat!("ch", $n, "_pan"),
@@ -48,6 +49,7 @@ macro_rules! channel {
                 default: 0.0,
                 curve: Curve::Linear,
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
             },
             ParamDescriptor {
                 id: concat!("ch", $n, "_mute"),
@@ -58,6 +60,7 @@ macro_rules! channel {
                 default: 0.0,
                 curve: Curve::Stepped(2),
                 smoothing: Smoothing::None,
+                labels: &[],
             },
             ParamDescriptor {
                 id: concat!("ch", $n, "_solo"),
@@ -68,6 +71,7 @@ macro_rules! channel {
                 default: 0.0,
                 curve: Curve::Stepped(2),
                 smoothing: Smoothing::None,
+                labels: &[],
             },
             ParamDescriptor {
                 id: concat!("ch", $n, "_send_a"),
@@ -78,6 +82,7 @@ macro_rules! channel {
                 default: 0.0,
                 curve: Curve::Linear,
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
             },
             ParamDescriptor {
                 id: concat!("ch", $n, "_send_b"),
@@ -88,6 +93,7 @@ macro_rules! channel {
                 default: 0.0,
                 curve: Curve::Linear,
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
             },
         ]
     };
@@ -145,11 +151,110 @@ const OUTPUTS: [PortDescriptor; 4] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
     outputs: &OUTPUTS,
+    block: Block {
+        family: Family::Utility,
+        input: Some(Notch::Sound),
+        output: Some(Notch::Sound),
+        controls: &[
+            "ch1_gain", "ch2_gain", "ch3_gain", "ch4_gain", "ch5_gain", "ch6_gain", "ch7_gain",
+            "ch8_gain",
+        ],
+        pages: &[
+            Page {
+                name: "Ch 1",
+                params: &[
+                    "ch1_gain",
+                    "ch1_pan",
+                    "ch1_mute",
+                    "ch1_solo",
+                    "ch1_send_a",
+                    "ch1_send_b",
+                ],
+            },
+            Page {
+                name: "Ch 2",
+                params: &[
+                    "ch2_gain",
+                    "ch2_pan",
+                    "ch2_mute",
+                    "ch2_solo",
+                    "ch2_send_a",
+                    "ch2_send_b",
+                ],
+            },
+            Page {
+                name: "Ch 3",
+                params: &[
+                    "ch3_gain",
+                    "ch3_pan",
+                    "ch3_mute",
+                    "ch3_solo",
+                    "ch3_send_a",
+                    "ch3_send_b",
+                ],
+            },
+            Page {
+                name: "Ch 4",
+                params: &[
+                    "ch4_gain",
+                    "ch4_pan",
+                    "ch4_mute",
+                    "ch4_solo",
+                    "ch4_send_a",
+                    "ch4_send_b",
+                ],
+            },
+            Page {
+                name: "Ch 5",
+                params: &[
+                    "ch5_gain",
+                    "ch5_pan",
+                    "ch5_mute",
+                    "ch5_solo",
+                    "ch5_send_a",
+                    "ch5_send_b",
+                ],
+            },
+            Page {
+                name: "Ch 6",
+                params: &[
+                    "ch6_gain",
+                    "ch6_pan",
+                    "ch6_mute",
+                    "ch6_solo",
+                    "ch6_send_a",
+                    "ch6_send_b",
+                ],
+            },
+            Page {
+                name: "Ch 7",
+                params: &[
+                    "ch7_gain",
+                    "ch7_pan",
+                    "ch7_mute",
+                    "ch7_solo",
+                    "ch7_send_a",
+                    "ch7_send_b",
+                ],
+            },
+            Page {
+                name: "Ch 8",
+                params: &[
+                    "ch8_gain",
+                    "ch8_pan",
+                    "ch8_mute",
+                    "ch8_solo",
+                    "ch8_send_a",
+                    "ch8_send_b",
+                ],
+            },
+        ],
+    },
 };
 
 /// Smoothed linear gains of one channel: left, right, send A, send B.

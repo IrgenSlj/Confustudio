@@ -123,6 +123,9 @@ pub struct ParamDescriptor {
     pub curve: Curve,
     /// How the module approaches a new value.
     pub smoothing: crate::Smoothing,
+    /// Display labels for the positions of a stepped param, lowest first
+    /// (one per step), e.g. waveform names. Empty: show the number.
+    pub labels: &'static [&'static str],
 }
 
 impl ParamDescriptor {
@@ -160,6 +163,91 @@ impl ParamDescriptor {
     }
 }
 
+/// The family a block belongs to. On the product surface it is the block's
+/// colour (PLAN §1, ADR 0004).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    /// Makes sound: instruments.
+    Sound,
+    /// Time and patterns: sequencers.
+    Time,
+    /// Processes sound: effects.
+    Effect,
+    /// Everything else: mixing, the floor, utilities.
+    Utility,
+}
+
+impl Family {
+    /// Stable lowercase name for serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sound => "sound",
+            Self::Time => "time",
+            Self::Effect => "effect",
+            Self::Utility => "utility",
+        }
+    }
+}
+
+/// The shape of a block's notch, which is the kind of signal crossing it.
+/// Two blocks interlock when the upper block's bottom notch is the lower
+/// block's top notch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notch {
+    /// Square: rhythm and events (notes, locks).
+    Events,
+    /// Round: audio.
+    Sound,
+    /// Triangle: modulation (control signals).
+    Modulation,
+}
+
+impl Notch {
+    /// Stable lowercase name for serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Events => "events",
+            Self::Sound => "sound",
+            Self::Modulation => "modulation",
+        }
+    }
+}
+
+/// A named group of params, shown together when a block is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Page {
+    /// Display name.
+    pub name: &'static str,
+    /// Param ids, in display order.
+    pub params: &'static [&'static str],
+}
+
+/// How a module appears as a block: what it looks like, what it fits, and
+/// which controls it puts forward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Block {
+    /// Colour family.
+    pub family: Family,
+    /// Top notch: what the block takes from the block above. `None` for a
+    /// block that starts a tower (a sequencer).
+    pub input: Option<Notch>,
+    /// Bottom notch: what the block hands to the block below. `None` for a
+    /// block that ends a chain.
+    pub output: Option<Notch>,
+    /// The big controls shown on a tap, in order (param ids, at most 8).
+    pub controls: &'static [&'static str],
+    /// Every param, grouped into pages, shown when the block is opened.
+    /// Together the pages list each param exactly once.
+    pub pages: &'static [Page],
+}
+
+/// Whether `lower` can stand directly under `upper`: the upper block's
+/// bottom notch is the lower block's top notch. The one rule the drawing,
+/// the snapping and the document commands share.
+pub fn fits(upper: &ModuleDescriptor, lower: &ModuleDescriptor) -> bool {
+    upper.block.output.is_some() && upper.block.output == lower.block.input
+}
+
 /// A module type.
 #[derive(Debug)]
 pub struct ModuleDescriptor {
@@ -177,6 +265,8 @@ pub struct ModuleDescriptor {
     pub inputs: &'static [PortDescriptor],
     /// Output ports, in order.
     pub outputs: &'static [PortDescriptor],
+    /// How the module appears as a block.
+    pub block: Block,
 }
 
 impl ModuleDescriptor {
@@ -199,6 +289,7 @@ mod tests {
         default: 440.0,
         curve: Curve::Exponential,
         smoothing: crate::Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
     };
 
     #[test]

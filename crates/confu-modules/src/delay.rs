@@ -6,8 +6,8 @@
 
 use confu_dsp::{math, smooth::OnePole};
 use confu_sdk::{
-    Curve, Module, ModuleDescriptor, ModuleKind, PPQ, ParamDescriptor, PortDescriptor, PortKind,
-    PrepareContext, ProcessContext, Smoothing, Unit,
+    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page, ParamDescriptor,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
 const TIME: usize = 0;
@@ -32,6 +32,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 2.0,
         curve: Curve::Stepped(6),
         smoothing: Smoothing::None,
+        labels: &["1/16", "1/8", "3/16", "1/4", "3/8", "1/2"],
     },
     ParamDescriptor {
         id: "feedback",
@@ -42,6 +43,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 0.45,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
     },
     ParamDescriptor {
         id: "tone",
@@ -52,6 +54,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 4_000.0,
         curve: Curve::Exponential,
         smoothing: Smoothing::None,
+        labels: &[],
     },
     ParamDescriptor {
         id: "mix",
@@ -62,6 +65,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         default: 1.0,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
     },
 ];
 
@@ -91,11 +95,21 @@ const OUTPUTS: [PortDescriptor; 2] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.delay",
     name: "Delay",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &INPUTS,
     outputs: &OUTPUTS,
+    block: Block {
+        family: Family::Effect,
+        input: Some(Notch::Sound),
+        output: Some(Notch::Sound),
+        controls: &["time", "feedback", "tone", "mix"],
+        pages: &[Page {
+            name: "Delay",
+            params: &["time", "feedback", "tone", "mix"],
+        }],
+    },
 };
 
 /// The delay.

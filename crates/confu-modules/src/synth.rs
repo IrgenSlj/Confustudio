@@ -13,8 +13,9 @@ use confu_dsp::{
     smooth::Smoother,
 };
 use confu_sdk::{
-    Curve, Event, EventKind, Module, ModuleDescriptor, ModuleKind, ParamDescriptor, PortDescriptor,
-    PortKind, PrepareContext, ProcessContext, Segment, Smoothing, Unit, segments,
+    Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
+    ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Segment, Smoothing,
+    Unit, segments,
 };
 
 /// Voices.
@@ -52,6 +53,7 @@ const fn param(
         default: range.2,
         curve,
         smoothing,
+        labels: &[],
     }
 }
 
@@ -67,14 +69,17 @@ const fn time(id: &'static str, name: &'static str, min: f32, default: f32) -> P
 }
 
 const PARAMS: [ParamDescriptor; 12] = [
-    param(
-        "waveform",
-        "Waveform",
-        Unit::None,
-        (0.0, 3.0, 0.0),
-        Curve::Stepped(4),
-        Smoothing::None,
-    ),
+    ParamDescriptor {
+        labels: &crate::osc::WAVEFORMS,
+        ..param(
+            "waveform",
+            "Waveform",
+            Unit::None,
+            (0.0, 3.0, 0.0),
+            Curve::Stepped(4),
+            Smoothing::None,
+        )
+    },
     param(
         "pulse_width",
         "Pulse Width",
@@ -148,11 +153,40 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.synth",
     name: "Synth",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
     outputs: &OUTPUTS,
+    block: Block {
+        family: Family::Sound,
+        input: Some(Notch::Events),
+        output: Some(Notch::Sound),
+        controls: &[
+            "waveform",
+            "cutoff",
+            "resonance",
+            "env_amount",
+            "filter_decay",
+            "decay",
+            "release",
+            "level",
+        ],
+        pages: &[
+            Page {
+                name: "Oscillator",
+                params: &["waveform", "pulse_width", "detune", "level"],
+            },
+            Page {
+                name: "Filter",
+                params: &["cutoff", "resonance", "env_amount", "filter_decay"],
+            },
+            Page {
+                name: "Envelope",
+                params: &["attack", "decay", "sustain", "release"],
+            },
+        ],
+    },
 };
 
 #[derive(Clone, Copy, Debug)]
