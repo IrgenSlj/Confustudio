@@ -82,3 +82,46 @@ test('the grid fits the screen with comfortable touch targets', async ({ page })
   expect(cell?.height).toBeGreaterThanOrEqual(width < 640 ? 32 : 24);
   expect(cell?.width).toBeGreaterThanOrEqual(width < 640 ? 30 : 24);
 });
+
+test('the step editor sets chance, condition, ratchet and a sound lock', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const kick = page.locator('section').first().locator('.row').first().locator('.cell');
+  await kick.nth(6).click({ button: 'right' });
+  const editor = page.locator('.step-editor');
+  await expect(editor).toContainText('Kick · step 7');
+  await editor.locator('label:has(span:text-is("Ratchet")) select').selectOption('3');
+  await editor.locator('label:has(span:text-is("Condition")) select').selectOption({ label: '1 of 2' });
+  await editor.locator('.locks select').selectOption({ label: 'Kick Tune' });
+  await expect(editor.locator('.lock')).toHaveCount(1);
+  await editor.getByRole('button', { name: 'Done' }).click();
+  await expect(kick.nth(6)).toHaveClass(/extra/);
+
+  // The edit is in the saved song, in the engine's terms.
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('confu.song.v2')!).tracks[0].patterns[0][6]);
+  expect(saved).toMatchObject({ ratchet: 3, condition: 21, locks: { kick_tune: 48 } });
+
+  // And it plays.
+  await play(page);
+  await expect.poll(() => meter(page, 'master')).toBeGreaterThan(0.5);
+});
+
+test('patterns switch on the next loop and keep their own steps', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const kick = page.locator('section').first().locator('.row').first().locator('.cell');
+  await page.getByRole('button', { name: '2', exact: true }).click();
+  await expect(kick.nth(0)).not.toHaveClass(/on/); // pattern 2 starts empty
+  await kick.nth(3).click();
+  await page.getByRole('button', { name: '1', exact: true }).click();
+  await expect(kick.nth(0)).toHaveClass(/on/);
+  await expect(kick.nth(3)).not.toHaveClass(/on/);
+
+  await play(page);
+  await page.getByRole('button', { name: '2', exact: true }).click();
+  await expect(page.locator('.pattern.queued')).toHaveText('2');
+  // One loop at 122 BPM is under 8 s; then 2 is playing.
+  await expect(page.locator('.pattern.playing')).toHaveText('2', { timeout: 10_000 });
+});

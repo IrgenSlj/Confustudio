@@ -188,3 +188,34 @@ fn the_master_limiter_holds_the_true_peak_ceiling() {
         );
     }
 }
+
+#[test]
+fn a_step_lock_changes_the_sound_on_its_exact_sample_for_any_block_size() {
+    // A silent oscillator; step 4's trig locks its level (param 1) up.
+    let patch = Patch::from_json(&format!(
+        r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+            {{"slot": 0, "type": "confu.seq", "data": [[4, 0, 1, 1, 0, 0.5, 0, 1, 1, 0.8]]}},
+            {{"slot": 1, "type": "confu.osc", "params": {{"level": 0}}}}
+        ],
+        "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
+        "output": [1, "out"]}}"#
+    ))
+    .unwrap();
+    let start = |n: usize, max_block: usize, host_block: usize| {
+        let mut e = Engine::with_patch(SR, max_block, &patch);
+        e.seek(960.0 - n as f64 / 16.0);
+        e.play();
+        onset(&render_sliced(&mut e, n + 2_000, host_block))
+    };
+    // From n = 16 on the oscillator is already running (its first 16
+    // samples are its band-limiting latency), so the onset is the lock.
+    for n in [16, 17, 37, 127, 128, 129, 1_000] {
+        for (max_block, host_block) in [(128, 128), (128, 1), (64, 7), (128, 300)] {
+            assert_eq!(
+                start(n, max_block, host_block),
+                n,
+                "n {n}, blocks {max_block}/{host_block}"
+            );
+        }
+    }
+}

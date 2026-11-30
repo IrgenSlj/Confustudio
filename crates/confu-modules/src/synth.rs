@@ -299,6 +299,8 @@ impl Synth {
                     v.filter_env.gate_off();
                 }
             }
+            // Locks are applied by the host.
+            EventKind::Lock { .. } | EventKind::Unlock { .. } => {}
         }
     }
 

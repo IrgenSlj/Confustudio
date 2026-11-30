@@ -288,3 +288,106 @@ footer {
     min-height: 40px;
   }
 }
+
+/* ---------------------------------------------------------------- R2 */
+
+.patterns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.patterns .gap {
+  flex: 1;
+}
+
+.pattern {
+  width: 34px;
+  padding: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pattern.empty {
+  color: var(--dim);
+}
+
+.pattern.on {
+  border-color: var(--text);
+}
+
+.pattern.playing {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.pattern.queued {
+  animation: blink 0.5s steps(2) infinite;
+}
+
+@keyframes blink {
+  50% {
+    background: color-mix(in srgb, var(--accent) 40%, var(--cell));
+  }
+}
+
+.fill.on {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* Steps with chance, conditions, ratchets, timing or locks carry a mark. */
+.cell.extra {
+  background-image: radial-gradient(circle at 78% 24%, var(--bg) 0 2.5px, transparent 3px);
+}
+
+.cell.selected {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.step-editor {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.step-editor h3 {
+  margin: 0;
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.step-editor .controls {
+  margin-top: 8px;
+}
+
+.step-editor select,
+.locks select {
+  font: inherit;
+  color: inherit;
+  background: var(--cell);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 6px;
+  grid-column: 1 / -1;
+}
+
+.locks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 16px;
+  margin-top: 10px;
+  align-items: end;
+}
+
+.lock {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: end;
+}

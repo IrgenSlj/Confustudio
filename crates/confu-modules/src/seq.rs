@@ -1,20 +1,30 @@
-//! `confu.seq`: a 64-step note sequencer.
+//! `confu.seq`: a step sequencer with 16 patterns of 64 steps.
 //!
-//! Reads the transport and emits note events on its event output. Each step
-//! holds five values, written with `write_data(step, [..])`:
+//! Reads the transport and emits events on its event output: notes, and
+//! per-step locks (param overrides for the receiving module, applied by the
+//! engine on the exact sample).
 //!
-//! | field         | meaning                                             |
-//! | ------------- | --------------------------------------------------- |
-//! | `pitch`       | octaves relative to C4                              |
-//! | `velocity`    | `0..=1`; `0` means the step is off                  |
-//! | `probability` | `0..=1`, chance the step plays on a given loop      |
-//! | `micro`       | `-0.5..=0.5` of a step, early or late               |
-//! | `length`      | gate length in steps, `0.05..=64`                   |
+//! **Data.** `write_data(pattern * 64 + step, fields)`; each step has
+//! [`FIELDS`] values. Writing a single step may give only the first few
+//! fields (the rest take defaults); multi-step writes give all of them.
 //!
-//! Timing is computed from the transport's anchored clock, never accumulated,
-//! so a pattern renders identically at any block size. Probability rolls are
-//! a pure hash of (seed, loop, step): every loop is repeatable and differs
-//! from the previous one in a fixed way.
+//! | # | field         | meaning                                               |
+//! | - | ------------- | ----------------------------------------------------- |
+//! | 0 | `pitch`       | octaves relative to C4                                |
+//! | 1 | `velocity`    | `0..=1`; `0` means the step is off                    |
+//! | 2 | `probability` | `0..=1`, chance the step plays when its condition is met |
+//! | 3 | `micro`       | `-0.5..=0.5` of a step, early or late                 |
+//! | 4 | `length`      | gate length in steps, `0.05..=64`                     |
+//! | 5 | `condition`   | see [`Condition::from_code`]                          |
+//! | 6 | `ratchet`     | hits in the step, `1..=8`                             |
+//! | 7.. | locks       | four `(param, value)` pairs; `param < 0` is unused    |
+//!
+//! **Timing** is computed from the transport's anchored clock, never
+//! accumulated, so a pattern renders identically at any block size.
+//! Probability rolls are a pure hash of (seed, loop, step).
+//!
+//! **Patterns** switch when the current one completes a loop, so a change
+//! always lands on the downbeat.
 
 use confu_sdk::{
     Curve, Event, EventKind, Module, ModuleDescriptor, ModuleKind, PPQ, ParamDescriptor,
@@ -23,78 +33,141 @@ use confu_sdk::{
 
 /// Steps in a pattern.
 pub const STEPS: usize = 64;
+/// Patterns per sequencer.
+pub const PATTERNS: usize = 16;
+/// Locks per step.
+pub const LOCKS: usize = 4;
 /// Values per step.
-pub const FIELDS: usize = 5;
+pub const FIELDS: usize = 7 + 2 * LOCKS;
+/// Most hits a ratcheted step plays.
+pub const MAX_RATCHET: u32 = 8;
 
 const LENGTH: usize = 0;
 const RATE: usize = 1;
 const SWING: usize = 2;
 const TRANSPOSE: usize = 3;
 const SEED: usize = 4;
+/// Index of the `pattern` param (the pattern to play, queued to loop end).
+pub const PATTERN: usize = 5;
+/// Index of the `fill` param (held for fills).
+pub const FILL: usize = 6;
 
-const PARAMS: [ParamDescriptor; 5] = [
+const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -> ParamDescriptor {
     ParamDescriptor {
-        id: "length",
-        name: "Length",
+        id,
+        name,
         unit: Unit::None,
+        min: 0.0,
+        max,
+        default,
+        curve: Curve::Stepped(max as u16 + 1),
+        smoothing: Smoothing::None,
+    }
+}
+
+const PARAMS: [ParamDescriptor; 7] = [
+    ParamDescriptor {
         min: 1.0,
-        max: 64.0,
-        default: 16.0,
         curve: Curve::Stepped(64),
-        smoothing: Smoothing::None,
+        ..stepped("length", "Length", 64.0, 16.0)
     },
+    stepped("rate", "Rate", 2.0, 1.0),
     ParamDescriptor {
-        id: "rate",
-        name: "Rate",
-        unit: Unit::None,
-        min: 0.0,
-        max: 2.0,
-        default: 1.0,
-        curve: Curve::Stepped(3),
-        smoothing: Smoothing::None,
-    },
-    ParamDescriptor {
-        id: "swing",
-        name: "Swing",
         unit: Unit::Percent,
-        min: 0.0,
-        max: 1.0,
-        default: 0.0,
         curve: Curve::Linear,
-        smoothing: Smoothing::None,
+        ..stepped("swing", "Swing", 1.0, 0.0)
     },
     ParamDescriptor {
-        id: "transpose",
-        name: "Transpose",
         unit: Unit::Semitones,
         min: -24.0,
-        max: 24.0,
-        default: 0.0,
         curve: Curve::Stepped(49),
-        smoothing: Smoothing::None,
+        ..stepped("transpose", "Transpose", 24.0, 0.0)
     },
-    ParamDescriptor {
-        id: "seed",
-        name: "Seed",
-        unit: Unit::None,
-        min: 0.0,
-        max: 255.0,
-        default: 0.0,
-        curve: Curve::Stepped(256),
-        smoothing: Smoothing::None,
-    },
+    stepped("seed", "Seed", 255.0, 0.0),
+    stepped("pattern", "Pattern", 15.0, 0.0),
+    stepped("fill", "Fill", 1.0, 0.0),
 ];
 
 /// Descriptor for `confu.seq`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
     outputs: &[],
 };
+
+/// When a step plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Condition {
+    /// Every loop.
+    Always,
+    /// Only while fill is held.
+    Fill,
+    /// Only while fill is not held.
+    NotFill,
+    /// Only on the first loop after play or a pattern change.
+    First,
+    /// On every loop but the first.
+    NotFirst,
+    /// On loop `a` of every `b` (1-based): `Every { a: 2, b: 4 }` plays on
+    /// the 2nd, 6th, 10th… loop.
+    Every {
+        /// Which loop of the cycle.
+        a: u8,
+        /// Cycle length, `2..=8`.
+        b: u8,
+    },
+}
+
+impl Condition {
+    /// Decodes a condition field: `0` always, `1` fill, `2` not fill,
+    /// `3` first, `4` not first, `10·b + a` for loop `a` of every `b`
+    /// (`b` in `2..=8`, `a` in `1..=b`). Anything else plays always.
+    pub fn from_code(code: f32) -> Self {
+        let c = libm::roundf(code) as i32;
+        match c {
+            1 => Self::Fill,
+            2 => Self::NotFill,
+            3 => Self::First,
+            4 => Self::NotFirst,
+            21..=88 => {
+                let (b, a) = ((c / 10) as u8, (c % 10) as u8);
+                if (2..=8).contains(&b) && (1..=b).contains(&a) {
+                    Self::Every { a, b }
+                } else {
+                    Self::Always
+                }
+            }
+            _ => Self::Always,
+        }
+    }
+
+    /// The field value for this condition.
+    pub fn code(self) -> f32 {
+        match self {
+            Self::Always => 0.0,
+            Self::Fill => 1.0,
+            Self::NotFill => 2.0,
+            Self::First => 3.0,
+            Self::NotFirst => 4.0,
+            Self::Every { a, b } => f32::from(10 * b + a),
+        }
+    }
+
+    fn passes(self, lap: u64, fill: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Fill => fill,
+            Self::NotFill => !fill,
+            Self::First => lap == 0,
+            Self::NotFirst => lap > 0,
+            Self::Every { a, b } => lap % u64::from(b) == u64::from(a - 1),
+        }
+    }
+}
 
 /// One step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +182,12 @@ pub struct Step {
     pub micro: f32,
     /// Gate length in steps.
     pub length: f32,
+    /// When it plays.
+    pub condition: Condition,
+    /// Hits in the step.
+    pub ratchet: u32,
+    /// `(param, value)` overrides for the receiving module.
+    pub locks: [Option<(u16, f32)>; LOCKS],
 }
 
 const OFF: Step = Step {
@@ -117,7 +196,36 @@ const OFF: Step = Step {
     probability: 1.0,
     micro: 0.0,
     length: 0.5,
+    condition: Condition::Always,
+    ratchet: 1,
+    locks: [None; LOCKS],
 };
+
+impl Step {
+    fn decode(f: &[f32]) -> Self {
+        let get = |i: usize, default: f32| match f.get(i) {
+            Some(v) if v.is_finite() => *v,
+            _ => default,
+        };
+        let mut locks = [None; LOCKS];
+        for (k, lock) in locks.iter_mut().enumerate() {
+            let param = get(7 + 2 * k, -1.0);
+            if (0.0..65_536.0).contains(&param) {
+                *lock = Some((param as u16, get(8 + 2 * k, 0.0)));
+            }
+        }
+        Self {
+            pitch: get(0, 0.0).clamp(-5.0, 5.0),
+            velocity: get(1, 0.0).clamp(0.0, 1.0),
+            probability: get(2, 1.0).clamp(0.0, 1.0),
+            micro: get(3, 0.0).clamp(-0.5, 0.5),
+            length: get(4, 0.5).clamp(0.05, 64.0),
+            condition: Condition::from_code(get(5, 0.0)),
+            ratchet: (get(6, 1.0) as u32).clamp(1, MAX_RATCHET),
+            locks,
+        }
+    }
+}
 
 /// Ticks per step for the `rate` param: 1/8, 1/16, 1/32.
 fn step_ticks(rate: f32) -> f64 {
@@ -145,6 +253,13 @@ fn roll(seed: u32, lap: u64, step: usize) -> f32 {
 /// Notes held at once; a note beyond this releases the oldest early.
 const MAX_HELD: usize = 32;
 
+/// How many steps back a block looks for steps that swing, micro-timing or
+/// ratchets push into it.
+const LOOKBACK: u64 = 3;
+
+/// Decided steps remembered, so a step seen by two blocks is decided once.
+const MEMORY: usize = 64;
+
 #[derive(Clone, Copy, Debug, Default)]
 struct Held {
     pitch: f32,
@@ -152,12 +267,31 @@ struct Held {
     off_frame: u64,
 }
 
+/// What was decided for one global step index.
+#[derive(Clone, Copy, Debug, Default)]
+struct Decision {
+    k: u64,
+    pattern: u8,
+    /// Step within the pattern.
+    index: u8,
+    /// Loops of this pattern completed since it started.
+    lap: u64,
+}
+
 /// The sequencer.
 #[derive(Debug)]
 pub struct Seq {
-    steps: [Step; STEPS],
+    steps: Box<[Step; PATTERNS * STEPS]>,
     held: [Held; MAX_HELD],
     held_len: usize,
+    /// Params locked by the last trig, to unlock at the next.
+    locked: [Option<u16>; LOCKS],
+    /// Pattern playing and the global step it started on.
+    current: u8,
+    started_at: u64,
+    /// Steps decided so far: every `k < decided_until` is in `memory`.
+    decided_until: u64,
+    memory: [Decision; MEMORY],
 }
 
 impl Default for Seq {
@@ -167,18 +301,23 @@ impl Default for Seq {
 }
 
 impl Seq {
-    /// An empty pattern.
+    /// Empty patterns.
     pub fn new() -> Self {
         Self {
-            steps: [OFF; STEPS],
+            steps: Box::new([OFF; PATTERNS * STEPS]),
             held: [Held::default(); MAX_HELD],
             held_len: 0,
+            locked: [None; LOCKS],
+            current: 0,
+            started_at: 0,
+            decided_until: 0,
+            memory: [Decision::default(); MEMORY],
         }
     }
 
-    /// The step at `index`.
-    pub fn step(&self, index: usize) -> Option<&Step> {
-        self.steps.get(index)
+    /// Step `index` of `pattern`.
+    pub fn step(&self, pattern: usize, index: usize) -> Option<&Step> {
+        self.steps.get(pattern * STEPS + index)
     }
 
     fn emit(ctx: &mut ProcessContext<'_, '_>, offset: u64, kind: EventKind) {
@@ -193,16 +332,21 @@ impl Seq {
             Self::emit(ctx, 0, EventKind::NoteOff { pitch: h.pitch });
         }
         self.held_len = 0;
+        for param in self.locked.iter_mut().filter_map(Option::take) {
+            Self::emit(ctx, 0, EventKind::Unlock { param });
+        }
     }
 
     fn hold(&mut self, ctx: &mut ProcessContext<'_, '_>, at: u64, pitch: f32, off_frame: u64) {
         let start = ctx.transport.frame;
-        // Same pitch already held: release it first, so the new note retriggers.
+        // Same pitch already held: release it at its own end or at this
+        // trig, whichever comes first, so the new note retriggers.
         if let Some(i) = self.held[..self.held_len]
             .iter()
             .position(|h| h.pitch == pitch)
         {
-            Self::emit(ctx, at - start, EventKind::NoteOff { pitch });
+            let off = self.held[i].off_frame.min(at);
+            Self::emit(ctx, off - start, EventKind::NoteOff { pitch });
             self.remove(i);
         }
         if self.held_len == MAX_HELD {
@@ -223,6 +367,58 @@ impl Seq {
         self.held.copy_within(i + 1..self.held_len, i);
         self.held_len -= 1;
     }
+
+    /// Applies a trig's locks at `offset`: unlock what the previous trig
+    /// locked and this one does not, then lock this one's.
+    fn lock(&mut self, ctx: &mut ProcessContext<'_, '_>, offset: u64, step: &Step) {
+        for slot in &mut self.locked {
+            if let Some(param) = *slot
+                && !step.locks.iter().flatten().any(|(p, _)| *p == param)
+            {
+                Self::emit(ctx, offset, EventKind::Unlock { param });
+                *slot = None;
+            }
+        }
+        for (param, value) in step.locks.iter().flatten() {
+            Self::emit(
+                ctx,
+                offset,
+                EventKind::Lock {
+                    param: *param,
+                    value: *value,
+                },
+            );
+            if !self.locked.contains(&Some(*param))
+                && let Some(free) = self.locked.iter_mut().find(|l| l.is_none())
+            {
+                *free = Some(*param);
+            }
+        }
+    }
+
+    /// Pattern, step index and lap for global step `k`, deciding steps in
+    /// order so pattern switches happen exactly at loop boundaries.
+    fn decide(&mut self, k: u64, len: u64, requested: u8) -> Decision {
+        while self.decided_until <= k {
+            let j = self.decided_until;
+            let since = j.saturating_sub(self.started_at);
+            if j > self.started_at && since.is_multiple_of(len) && requested != self.current {
+                self.current = requested;
+                self.started_at = j;
+            }
+            let since = j - self.started_at.min(j);
+            self.memory[(j % MEMORY as u64) as usize] = Decision {
+                k: j,
+                pattern: self.current,
+                index: (since % len) as u8,
+                lap: since / len,
+            };
+            self.decided_until += 1;
+        }
+        let d = self.memory[(k % MEMORY as u64) as usize];
+        debug_assert_eq!(d.k, k, "step {k} fell out of the decision memory");
+        d
+    }
 }
 
 impl Module for Seq {
@@ -232,73 +428,104 @@ impl Module for Seq {
 
     fn prepare(&mut self, _ctx: &PrepareContext) {}
 
-    fn reset(&mut self, _params: &[f32]) {
+    fn reset(&mut self, params: &[f32]) {
         self.held_len = 0;
+        self.locked = [None; LOCKS];
+        self.current = params[PATTERN] as u8;
+        self.started_at = 0;
+        self.decided_until = 0;
     }
 
     fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
-        if !data.len().is_multiple_of(FIELDS) || offset + data.len() / FIELDS > STEPS {
+        if data.len() <= FIELDS {
+            // One step; missing fields take defaults.
+            return match self.steps.get_mut(offset) {
+                Some(s) => {
+                    *s = Step::decode(data);
+                    true
+                }
+                None => false,
+            };
+        }
+        if !data.len().is_multiple_of(FIELDS) || offset + data.len() / FIELDS > PATTERNS * STEPS {
             return false;
         }
         for (i, f) in data.chunks_exact(FIELDS).enumerate() {
-            let finite = |v: f32, default: f32| if v.is_finite() { v } else { default };
-            self.steps[offset + i] = Step {
-                pitch: finite(f[0], 0.0).clamp(-5.0, 5.0),
-                velocity: finite(f[1], 0.0).clamp(0.0, 1.0),
-                probability: finite(f[2], 1.0).clamp(0.0, 1.0),
-                micro: finite(f[3], 0.0).clamp(-0.5, 0.5),
-                length: finite(f[4], 0.5).clamp(0.05, 64.0),
-            };
+            self.steps[offset + i] = Step::decode(f);
         }
         true
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let t: Transport = *ctx.transport;
+        let requested = (ctx.params[PATTERN] as usize).min(PATTERNS - 1) as u8;
+        let len = libm::roundf(ctx.params[LENGTH]).clamp(1.0, STEPS as f32) as u64;
+        let st = step_ticks(ctx.params[RATE]);
         if !t.playing || t.restarted {
             self.release_all(ctx);
+            // Start (or restart) on the requested pattern, aligned to the
+            // loop grid from tick 0, so a seek lands mid-pattern correctly.
+            let now = libm::floor(t.tick_at(t.frame) / st).max(0.0) as u64;
+            self.current = requested;
+            self.started_at = now - now % len;
+            self.decided_until = self.started_at;
             if !t.playing {
                 return;
             }
         }
         let (first, end) = (t.frame, t.frame + ctx.frames as u64);
-
-        // Steps starting in this block. Swing and micro-timing shift a step
-        // by at most one step, so look one step either side.
-        let len = libm::roundf(ctx.params[LENGTH]) as u64;
-        let st = step_ticks(ctx.params[RATE]);
         let swing = f64::from(ctx.params[SWING]) * 0.5 * st;
         let transpose = ctx.params[TRANSPOSE] / 12.0;
         let seed = ctx.params[SEED] as u32;
+        let fill = ctx.params[FILL] >= 0.5;
         let (t0, t1) = (t.tick_at(first), t.tick_at(end));
-        let k0 = (libm::floor(t0 / st) as i64 - 1).max(0) as u64;
-        let k1 = libm::floor(t1 / st) as u64 + 1;
+        let k0 = (libm::floor(t0 / st) as i64 - LOOKBACK as i64)
+            .max(self.decided_until.saturating_sub(MEMORY as u64 - 1) as i64)
+            .max(0) as u64;
+        let k1 = libm::floor(t1 / st).max(0.0) as u64 + 1;
         for k in k0..=k1 {
-            let index = (k % len) as usize;
-            let step = self.steps[index];
+            if k < self.started_at {
+                continue;
+            }
+            let d = self.decide(k, len, requested);
+            let index = usize::from(d.index);
+            let step = self.steps[usize::from(d.pattern) * STEPS + index];
             if step.velocity <= 0.0 {
                 continue;
             }
             let shift = if index % 2 == 1 { swing } else { 0.0 };
-            let tick = (k as f64 * st + shift + f64::from(step.micro) * st).max(0.0);
-            let at = t.frame_of(tick);
-            if at < first || at >= end {
-                continue;
+            let base = (k as f64 * st + shift + f64::from(step.micro) * st).max(0.0);
+            let spacing = st / f64::from(step.ratchet);
+            let gate = if step.ratchet > 1 {
+                (0.5 * spacing).min(f64::from(step.length) * st)
+            } else {
+                f64::from(step.length) * st
+            };
+            let mut decided = None;
+            for hit in 0..step.ratchet {
+                let tick = base + f64::from(hit) * spacing;
+                let at = t.frame_of(tick);
+                if at < first || at >= end {
+                    continue;
+                }
+                // Condition and chance are decided once per step.
+                let plays = *decided.get_or_insert_with(|| {
+                    step.condition.passes(d.lap, fill)
+                        && roll(seed, d.lap, index) < step.probability
+                });
+                if !plays {
+                    break;
+                }
+                if hit == 0 {
+                    self.lock(ctx, at - first, &step);
+                }
+                let pitch = step.pitch + transpose;
+                let off = t.frame_of(tick + gate).max(at + 1);
+                self.hold(ctx, at, pitch, off);
+                // Ratchet hits fade slightly, so repeats read as a roll.
+                let velocity = step.velocity * (1.0 - 0.12 * hit as f32).max(0.3);
+                Self::emit(ctx, at - first, EventKind::NoteOn { pitch, velocity });
             }
-            if roll(seed, k / len, index) >= step.probability {
-                continue;
-            }
-            let pitch = step.pitch + transpose;
-            let off = t.frame_of(tick + f64::from(step.length) * st).max(at + 1);
-            self.hold(ctx, at, pitch, off);
-            Self::emit(
-                ctx,
-                at - first,
-                EventKind::NoteOn {
-                    pitch,
-                    velocity: step.velocity,
-                },
-            );
         }
 
         // Releases due in this block (after the steps, which release a held
@@ -316,6 +543,218 @@ impl Module for Seq {
             } else {
                 i += 1;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use confu_sdk::EventQueue;
+
+    const SR: f64 = 48_000.0;
+    /// At 187.5 BPM a frame is exactly 1/16 tick and a 1/16 step is 3840
+    /// frames.
+    const TEMPO: f64 = 187.5;
+    const STEP_FRAMES: u64 = 3_840;
+
+    fn params() -> Vec<f32> {
+        PARAMS.iter().map(|p| p.default).collect()
+    }
+
+    /// Plays `frames` in blocks of `block`; returns (absolute frame, event).
+    fn run(
+        seq: &mut Seq,
+        frames: u64,
+        block: u64,
+        mut params_at: impl FnMut(u64) -> Vec<f32>,
+    ) -> Vec<(u64, EventKind)> {
+        let mut out = Vec::new();
+        let mut q = EventQueue::new();
+        let mut frame = 0;
+        while frame < frames {
+            let n = block.min(frames - frame);
+            let transport = Transport {
+                playing: true,
+                tempo: TEMPO,
+                sample_rate: SR,
+                frame,
+                restarted: frame == 0,
+                ..Transport::default()
+            };
+            q.clear();
+            let p = params_at(frame);
+            seq.process(&mut ProcessContext {
+                frames: n as usize,
+                params: &p,
+                events: &[],
+                events_out: &mut q,
+                transport: &transport,
+                inputs: &[],
+                outputs: &mut [],
+            });
+            q.sort();
+            out.extend(
+                q.as_slice()
+                    .iter()
+                    .map(|e| (frame + u64::from(e.offset), e.kind)),
+            );
+            frame += n;
+        }
+        out
+    }
+
+    fn ons(events: &[(u64, EventKind)]) -> Vec<u64> {
+        events
+            .iter()
+            .filter(|(_, k)| matches!(k, EventKind::NoteOn { .. }))
+            .map(|(f, _)| *f)
+            .collect()
+    }
+
+    fn step(fields: &[f32]) -> Seq {
+        let mut s = Seq::new();
+        assert!(s.write_data(0, fields));
+        s
+    }
+
+    #[test]
+    fn ratchets_split_the_step_evenly() {
+        let mut s = step(&[0.0, 1.0, 1.0, 0.0, 0.5, 0.0, 4.0]);
+        let on = ons(&run(&mut s, STEP_FRAMES, 128, |_| params()));
+        assert_eq!(on, [0, 960, 1_920, 2_880]);
+    }
+
+    #[test]
+    fn conditions_choose_loops() {
+        let loop_frames = 16 * STEP_FRAMES;
+        let loops_played = |code: f32, fill: bool| {
+            let mut s = step(&[0.0, 1.0, 1.0, 0.0, 0.5, code]);
+            let on = ons(&run(&mut s, 8 * loop_frames, 512, |_| {
+                let mut p = params();
+                p[FILL] = f32::from(u8::from(fill));
+                p
+            }));
+            on.iter().map(|f| f / loop_frames).collect::<Vec<_>>()
+        };
+        assert_eq!(loops_played(0.0, false), [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(
+            loops_played(Condition::Every { a: 2, b: 4 }.code(), false),
+            [1, 5]
+        );
+        assert_eq!(
+            loops_played(Condition::Every { a: 1, b: 3 }.code(), false),
+            [0, 3, 6]
+        );
+        assert_eq!(loops_played(Condition::First.code(), false), [0]);
+        assert_eq!(
+            loops_played(Condition::NotFirst.code(), false),
+            [1, 2, 3, 4, 5, 6, 7]
+        );
+        assert_eq!(
+            loops_played(Condition::Fill.code(), false),
+            Vec::<u64>::new()
+        );
+        assert_eq!(loops_played(Condition::Fill.code(), true).len(), 8);
+        assert_eq!(
+            loops_played(Condition::NotFill.code(), true),
+            Vec::<u64>::new()
+        );
+        for c in [
+            Condition::Always,
+            Condition::Fill,
+            Condition::NotFill,
+            Condition::First,
+            Condition::NotFirst,
+            Condition::Every { a: 3, b: 8 },
+        ] {
+            assert_eq!(Condition::from_code(c.code()), c);
+        }
+    }
+
+    #[test]
+    fn a_requested_pattern_starts_on_the_next_downbeat() {
+        let mut s = Seq::new();
+        s.write_data(0, &[0.0, 1.0]); // pattern 0, step 0
+        s.write_data(STEPS + 2, &[0.5, 1.0]); // pattern 1, step 2
+        let loop_frames = 16 * STEP_FRAMES;
+        // Request pattern 1 a quarter of the way into the first loop.
+        let events = run(&mut s, 3 * loop_frames, 128, |frame| {
+            let mut p = params();
+            p[PATTERN] = if frame >= loop_frames / 4 { 1.0 } else { 0.0 };
+            p
+        });
+        let on = ons(&events);
+        assert_eq!(
+            on,
+            [
+                0,
+                loop_frames + 2 * STEP_FRAMES,
+                2 * loop_frames + 2 * STEP_FRAMES
+            ]
+        );
+    }
+
+    #[test]
+    fn locks_land_with_their_trig_and_release_at_the_next() {
+        let mut s = Seq::new();
+        // Step 0 locks param 3 to 2000; step 4 has no lock.
+        s.write_data(0, &[0.0, 1.0, 1.0, 0.0, 0.5, 0.0, 1.0, 3.0, 2_000.0]);
+        s.write_data(4, &[0.0, 1.0]);
+        let events = run(&mut s, 5 * STEP_FRAMES, 128, |_| params());
+        let at0: Vec<u8> = events
+            .iter()
+            .filter(|(f, _)| *f == 0)
+            .map(|(_, k)| k.order())
+            .collect();
+        assert!(events.contains(&(
+            0,
+            EventKind::Lock {
+                param: 3,
+                value: 2_000.0
+            }
+        )));
+        assert_eq!(at0, [3, 4], "lock before note on the same sample");
+        assert!(events.contains(&(4 * STEP_FRAMES, EventKind::Unlock { param: 3 })));
+    }
+
+    #[test]
+    fn output_does_not_depend_on_block_size() {
+        let mut fields = Vec::new();
+        for i in 0..16 {
+            let f = i as f32;
+            fields.extend([
+                f / 12.0,                           // pitch
+                if i % 3 == 0 { 0.0 } else { 0.9 }, // velocity
+                0.7,                                // probability
+                (f / 16.0) - 0.4,                   // micro
+                0.3,                                // length
+                [0.0, 21.0, 3.0, 4.0][i % 4],       // condition
+                1.0 + (i % 4) as f32,               // ratchet
+                2.0,
+                f, // a lock
+                -1.0,
+                0.0,
+                -1.0,
+                0.0,
+                -1.0,
+                0.0,
+            ]);
+        }
+        let render = |block: u64| {
+            let mut s = Seq::new();
+            assert!(s.write_data(0, &fields));
+            run(&mut s, 3 * 16 * STEP_FRAMES, block, |_| {
+                let mut p = params();
+                p[SWING] = 0.4;
+                p[SEED] = 9.0;
+                p
+            })
+        };
+        let reference = render(128);
+        assert!(ons(&reference).len() > 40);
+        for block in [1, 37, 1_000, 4_096] {
+            assert_eq!(render(block), reference, "block {block}");
         }
     }
 }

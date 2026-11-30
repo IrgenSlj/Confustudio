@@ -32,7 +32,12 @@ pub const MAX_PORTS: usize = 16;
 
 struct Slot {
     module: Box<dyn Module>,
+    /// Base param values, as the host set them.
     params: Vec<f32>,
+    /// Per-param overrides from `Lock` events, until `Unlock`.
+    locks: Vec<Option<f32>>,
+    /// `params` with `locks` applied: what the module sees.
+    effective: Vec<f32>,
     /// One buffer per output port.
     outputs: Vec<Vec<f32>>,
     /// One buffer per input port: the sum of its sources.
@@ -42,6 +47,8 @@ struct Slot {
     /// Slots whose events this slot receives.
     event_sources: Vec<usize>,
     events_in: Box<EventQueue>,
+    /// This piece's non-param events, rebased (see `process_block`).
+    module_events: Box<EventQueue>,
     events_out: Box<EventQueue>,
     /// Notes from the host for the next block.
     host_events: Box<EventQueue>,
@@ -113,11 +120,14 @@ impl Engine {
             self.slots[m.slot] = Some(Slot {
                 module,
                 params: m.params.clone(),
+                locks: vec![None; m.params.len()],
+                effective: m.params.clone(),
                 outputs: vec![vec![0.0; self.max_block]; d.outputs.len()],
                 inputs: vec![vec![0.0; self.max_block]; d.inputs.len()],
                 sources: vec![Vec::new(); d.inputs.len()],
                 event_sources: Vec::new(),
                 events_in: Box::default(),
+                module_events: Box::default(),
                 events_out: Box::default(),
                 host_events: Box::default(),
                 peak: [0.0; 2],
@@ -308,6 +318,7 @@ impl Engine {
     /// Clears every module's state and jumps to current params unsmoothed.
     pub fn reset(&mut self) {
         for s in self.slots.iter_mut().flatten() {
+            s.locks.fill(None);
             s.module.reset(&s.params);
             s.host_events.clear();
             s.events_out.clear();
@@ -396,33 +407,89 @@ impl Engine {
             let Slot {
                 module,
                 params,
+                locks,
+                effective,
                 outputs,
                 inputs,
                 events_in,
+                module_events,
                 events_out,
                 peak,
                 ..
             } = &mut slot;
-            {
+            let descriptor = module.descriptor();
+            let events = events_in.as_slice();
+            // Split the block at lock offsets: each piece runs with the
+            // params in force from its first sample.
+            let mut start = 0;
+            loop {
+                for e in events.iter().filter(|e| e.offset as usize == start) {
+                    match e.kind {
+                        EventKind::Lock { param, value } => {
+                            if let Some(l) = locks.get_mut(usize::from(param)) {
+                                *l = Some(value);
+                            }
+                        }
+                        EventKind::Unlock { param } => {
+                            if let Some(l) = locks.get_mut(usize::from(param)) {
+                                *l = None;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let end = events
+                    .iter()
+                    .filter(|e| e.kind.is_param() && e.offset as usize > start)
+                    .map(|e| e.offset as usize)
+                    .min()
+                    .unwrap_or(n)
+                    .min(n);
+                for (k, e) in effective.iter_mut().enumerate() {
+                    *e = match locks[k] {
+                        Some(v) => descriptor.params[k].clamp(v),
+                        None => params[k],
+                    };
+                }
+                module_events.clear();
+                for e in events {
+                    let at = e.offset as usize;
+                    if !e.kind.is_param() && (start..end).contains(&at) {
+                        module_events.push(Event {
+                            offset: (at - start) as u32,
+                            ..*e
+                        });
+                    }
+                }
+                let emitted = events_out.len();
                 let (n_in, n_out) = (inputs.len(), outputs.len());
                 let mut in_refs: [&[f32]; MAX_PORTS] = Default::default();
                 for (r, b) in in_refs.iter_mut().zip(inputs.iter()) {
-                    *r = &b[..n];
+                    *r = &b[start..end];
                 }
                 let mut out_refs: [&mut [f32]; MAX_PORTS] = Default::default();
                 for (r, b) in out_refs.iter_mut().zip(outputs.iter_mut()) {
-                    *r = &mut b[..n];
+                    *r = &mut b[start..end];
                 }
-                let mut ctx = ProcessContext {
-                    frames: n,
-                    params,
-                    events: events_in.as_slice(),
+                let piece = Transport {
+                    frame: transport.frame + start as u64,
+                    restarted: transport.restarted && start == 0,
+                    ..transport
+                };
+                module.process(&mut ProcessContext {
+                    frames: end - start,
+                    params: effective,
+                    events: module_events.as_slice(),
                     events_out,
-                    transport: &transport,
+                    transport: &piece,
                     inputs: &in_refs[..n_in],
                     outputs: &mut out_refs[..n_out],
-                };
-                module.process(&mut ctx);
+                });
+                events_out.shift(emitted, start as u32);
+                if end >= n {
+                    break;
+                }
+                start = end;
             }
             events_out.sort();
             for (p, out) in peak.iter_mut().zip(outputs.iter()) {

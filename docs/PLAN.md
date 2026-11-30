@@ -407,6 +407,15 @@ to play it (in the current look until the owner's design arrives).
 and ratchets are deterministic per seed · a 2-minute track can be built ·
 undo/redo exact (property tests) · reload restores the song without playing.
 
+**Delivered so far:** engine locks (`EventKind::Lock/Unlock`, applied by the
+engine with block splitting, sample-exact at any block size); `confu.seq` v2
+(16 patterns, conditions, chance, ratchets, micro-timing, locks, fill,
+patterns queued to the loop end, block-size invariant); app: pattern bar,
+copy/paste/clear, hold-to-fill (F), step editor (long-press / right-click),
+song v2 with migration from v1. Next: chaining and song mode, undo/redo,
+several songs in IndexedDB. Note: `app/src/main.ts` is at ~590 lines, close
+to the framework trigger; the decision waits for the owner's design.
+
 ### R3 — Performance
 
 Playing it live, as a gesture.
@@ -505,7 +514,7 @@ Read with `git show prototype-final:<path>`.
 | M2 Engine core             | done | PR #51; see "Delivered" under M2 |
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
-| R2 Sequencer you can feel  | in progress | |
+| R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns shipped; songs and undo next |
 | R3 Performance             | not started | |
 | R4 Sampler and resampling  | not started | |
 | R5 Sound and character     | not started | |
