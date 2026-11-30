@@ -624,6 +624,19 @@ Blocks direction (§1). Until it is handed over, the M3 look stays and UI
 work is functional only. At handover the port is R4 step 6. Fetch design
 files with DesignSync from the main context (subagents cannot).
 
+The handoff can use `app/src/blocks/workspace.ts` to connect document edits,
+save state and the worklet. `app/src/blocks/view.ts` exposes the actual voice,
+sequencer and floor blocks with their registry descriptors. The design slots
+below record which source material to use when the archive is available.
+
+| Design slot | Source to match | Export reference |
+| --- | --- | --- |
+| Tokens and assets | CSS variables, typefaces, icons, block silhouettes | |
+| Desktop and phone layout | Initial screen, breakpoints, scroll and selection | |
+| Block interactions | Valid and rejected placement, focus, expanded controls | |
+| Sequencer and transport | Empty, active, selected, queued and playing states | |
+| Library and performance | Empty songs, save errors, scenes, MIDI learn | |
+
 ### R7+ — By demand
 
 Share links (songs render identically anywhere), MIDI out and clock, the
