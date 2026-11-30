@@ -1,4 +1,4 @@
-//! `confu.mixer`: eight mono channels to a stereo bus plus two mono sends.
+//! `confu.mixer`: eight mono or stereo channels to a stereo bus plus two mono sends.
 //!
 //! Per channel: gain (dB), pan (constant power), mute, solo, send A, send B.
 //! Sends are post-fader. If any channel is soloed, unsoloed channels are
@@ -129,7 +129,7 @@ const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     }
 }
 
-const INPUTS: [PortDescriptor; CHANNELS] = [
+const INPUTS: [PortDescriptor; 3 * CHANNELS] = [
     port("ch1", "Ch 1"),
     port("ch2", "Ch 2"),
     port("ch3", "Ch 3"),
@@ -138,6 +138,22 @@ const INPUTS: [PortDescriptor; CHANNELS] = [
     port("ch6", "Ch 6"),
     port("ch7", "Ch 7"),
     port("ch8", "Ch 8"),
+    port("ch1_l", "Ch 1 Left"),
+    port("ch1_r", "Ch 1 Right"),
+    port("ch2_l", "Ch 2 Left"),
+    port("ch2_r", "Ch 2 Right"),
+    port("ch3_l", "Ch 3 Left"),
+    port("ch3_r", "Ch 3 Right"),
+    port("ch4_l", "Ch 4 Left"),
+    port("ch4_r", "Ch 4 Right"),
+    port("ch5_l", "Ch 5 Left"),
+    port("ch5_r", "Ch 5 Right"),
+    port("ch6_l", "Ch 6 Left"),
+    port("ch6_r", "Ch 6 Right"),
+    port("ch7_l", "Ch 7 Left"),
+    port("ch7_r", "Ch 7 Right"),
+    port("ch8_l", "Ch 8 Left"),
+    port("ch8_r", "Ch 8 Right"),
 ];
 
 const OUTPUTS: [PortDescriptor; 4] = [
@@ -151,7 +167,7 @@ const OUTPUTS: [PortDescriptor; 4] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -339,6 +355,7 @@ impl Module for Mixer {
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let n = ctx.frames;
         let solo = any_solo(ctx.params);
+        let connected = ctx.connected_inputs;
         let [l, r, a, b] = ctx.outputs else {
             return;
         };
@@ -349,15 +366,38 @@ impl Module for Mixer {
             for (g, t) in strip.gains.iter_mut().zip(targets(ctx.params, ch, solo)) {
                 g.set_target(t);
             }
-            let input = &ctx.inputs[ch][..n];
-            for i in 0..n {
-                let x = input[i];
-                let [gl, gr, ga, gb] = strip.gains.each_mut().map(OnePole::tick);
-                l[i] += x * gl;
-                r[i] += x * gr;
-                a[i] += x * ga;
-                b[i] += x * gb;
+            let stereo = CHANNELS + 2 * ch;
+            if connected & (3 << stereo) == 0 {
+                let input = &ctx.inputs[ch][..n];
+                for i in 0..n {
+                    let x = input[i];
+                    let [gl, gr, ga, gb] = strip.gains.each_mut().map(OnePole::tick);
+                    l[i] += x * gl;
+                    r[i] += x * gr;
+                    a[i] += x * ga;
+                    b[i] += x * gb;
+                }
+            } else {
+                let left = &ctx.inputs[stereo][..n];
+                let right = &ctx.inputs[stereo + 1][..n];
+                for i in 0..n {
+                    let [gl, gr, ga, gb] = strip.gains.each_mut().map(OnePole::tick);
+                    l[i] += left[i] * (gl * core::f32::consts::SQRT_2);
+                    r[i] += right[i] * (gr * core::f32::consts::SQRT_2);
+                    let send = (left[i] + right[i]) * 0.5;
+                    a[i] += send * ga;
+                    b[i] += send * gb;
+                }
             }
         }
     }
+}
+
+/// The mono and stereo input port IDs for a zero-based channel.
+pub fn channel_ports(channel: usize) -> Option<(&'static str, &'static str, &'static str)> {
+    if channel >= CHANNELS {
+        return None;
+    }
+    let stereo = CHANNELS + channel * 2;
+    Some((INPUTS[channel].id, INPUTS[stereo].id, INPUTS[stereo + 1].id))
 }

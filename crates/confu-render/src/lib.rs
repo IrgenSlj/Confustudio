@@ -84,6 +84,7 @@ pub fn render_module(
             let mut outputs: Vec<&mut [f32]> = scratch.iter_mut().map(|b| &mut b[..n]).collect();
             events_out.clear();
             let mut ctx = ProcessContext {
+                connected_inputs: 0,
                 frames: n,
                 params,
                 events: &events,

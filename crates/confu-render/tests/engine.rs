@@ -253,3 +253,24 @@ fn a_scheduled_param_change_lands_on_its_exact_sample_for_any_block_size() {
     assert!(!e.schedule(5, 0, 1.0, 0.0));
     assert!(!e.schedule(0, 1, 1.0, f64::NAN));
 }
+
+#[test]
+fn immediate_params_supersede_pending_changes_and_latest_request_wins_at_a_tick() {
+    let patch = Patch::from_json(include_str!("../../../examples/beat.json")).unwrap();
+    let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+    let mute = engine.descriptor(0).unwrap().param_index("mute").unwrap();
+    engine.play();
+    assert!(engine.schedule(0, mute, 1.0, 96.0));
+    assert!(engine.set_param(0, mute, 0.0));
+    let mut left = vec![0.0; 4096];
+    let mut right = left.clone();
+    engine.process(&mut left, &mut right);
+    assert_eq!(engine.params(0).unwrap()[mute], 0.0);
+    let tick = engine.position() + 96.0;
+    for _ in 0..(confu_engine::MAX_SCHEDULED + 3) {
+        assert!(engine.schedule(0, mute, 0.0, tick));
+    }
+    assert!(engine.schedule(0, mute, 1.0, tick));
+    engine.process(&mut left, &mut right);
+    assert_eq!(engine.params(0).unwrap()[mute], 1.0);
+}

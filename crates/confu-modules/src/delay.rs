@@ -14,6 +14,7 @@ const TIME: usize = 0;
 const FEEDBACK: usize = 1;
 const TONE: usize = 2;
 const MIX: usize = 3;
+const DRY: usize = 4;
 
 /// Delay times in beats for the `time` param: 1/16, 1/8, dotted 1/8, 1/4,
 /// dotted 1/4, 1/2.
@@ -22,7 +23,7 @@ pub const DIVISIONS: [f64; 6] = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0];
 /// Longest delay, in seconds; longer synced times are clamped.
 pub const MAX_SECONDS: f32 = 3.0;
 
-const PARAMS: [ParamDescriptor; 4] = [
+const PARAMS: [ParamDescriptor; 5] = [
     ParamDescriptor {
         id: "time",
         name: "Time",
@@ -67,14 +68,33 @@ const PARAMS: [ParamDescriptor; 4] = [
         smoothing: Smoothing::Exponential { ms: 20.0 },
         labels: &[],
     },
+    ParamDescriptor {
+        id: "dry",
+        name: "Dry",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Linear,
+        smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
+    },
 ];
 
-const INPUTS: [PortDescriptor; 1] = [PortDescriptor {
-    id: "in",
-    name: "In",
-    kind: PortKind::Audio,
-    channels: 1,
-}];
+const fn input(id: &'static str, name: &'static str) -> PortDescriptor {
+    PortDescriptor {
+        id,
+        name,
+        kind: PortKind::Audio,
+        channels: 1,
+    }
+}
+
+const INPUTS: [PortDescriptor; 3] = [
+    input("in", "Mono Send"),
+    input("l", "Left"),
+    input("r", "Right"),
+];
 
 const OUTPUTS: [PortDescriptor; 2] = [
     PortDescriptor {
@@ -95,7 +115,7 @@ const OUTPUTS: [PortDescriptor; 2] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.delay",
     name: "Delay",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -104,10 +124,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         family: Family::Effect,
         input: Some(Notch::Sound),
         output: Some(Notch::Sound),
-        controls: &["time", "feedback", "tone", "mix"],
+        controls: &["time", "feedback", "tone", "mix", "dry"],
         pages: &[Page {
             name: "Delay",
-            params: &["time", "feedback", "tone", "mix"],
+            params: &["time", "feedback", "tone", "mix", "dry"],
         }],
     },
 };
@@ -120,6 +140,7 @@ pub struct Delay {
     time: OnePole,
     feedback: OnePole,
     mix: OnePole,
+    dry: OnePole,
     damp: f32,
     damp_state: f32,
     sample_rate: f32,
@@ -164,6 +185,7 @@ impl Module for Delay {
         self.lines = [vec![0.0; len], vec![0.0; len]];
         self.time.set_time(120.0, ctx.sample_rate);
         self.feedback.set_time(20.0, ctx.sample_rate);
+        self.dry.set_time(20.0, ctx.sample_rate);
         self.mix.set_time(20.0, ctx.sample_rate);
     }
 
@@ -177,6 +199,7 @@ impl Module for Delay {
         self.time.reset(t);
         self.feedback.reset(params[FEEDBACK]);
         self.mix.reset(params[MIX]);
+        self.dry.reset(params[DRY]);
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
@@ -188,7 +211,11 @@ impl Module for Delay {
         self.feedback.set_target(ctx.params[FEEDBACK]);
         self.mix.set_target(ctx.params[MIX]);
         self.damp = 1.0 - math::exp(-math::TAU * ctx.params[TONE] / self.sample_rate);
-        let input = ctx.inputs[0];
+        self.dry.set_target(ctx.params[DRY]);
+        let stereo = ctx.input_connected(1) || ctx.input_connected(2);
+        let [send, left, right, ..] = ctx.inputs else {
+            return;
+        };
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
@@ -205,11 +232,22 @@ impl Module for Delay {
             } else {
                 self.damp_state
             };
-            self.lines[0][self.write] = input[i] + fb * back;
+            let input = if stereo {
+                (left[i] + right[i]) * 0.5
+            } else {
+                send[i]
+            };
+            self.lines[0][self.write] = input + fb * back;
             self.lines[1][self.write] = l;
             self.write = (self.write + 1) % len;
-            out_l[i] = wet * l;
-            out_r[i] = wet * r;
+            let dry = self.dry.tick();
+            if stereo {
+                out_l[i] = wet * l + dry * left[i];
+                out_r[i] = wet * r + dry * right[i];
+            } else {
+                out_l[i] = wet * l;
+                out_r[i] = wet * r;
+            }
         }
     }
 }

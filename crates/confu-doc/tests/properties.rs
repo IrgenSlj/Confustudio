@@ -70,7 +70,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
     let step = r.below(STEPS);
     match r.below(9) {
         0 | 1 => Command::SetStep {
-            track,
+            track: song.tracks()[track].seq,
             pattern,
             step,
             value: r.chance(0.7).then(|| random_step(r, song, track)),
@@ -86,7 +86,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
             let p = &d.params[r.below(d.params.len())];
             let value = f64::from(p.min) + r.unit() * f64::from(p.max - p.min);
             Command::SetParam {
-                slot,
+                block: slot,
                 id: p.id.to_owned(),
                 value: r.chance(0.8).then_some(value),
             }
@@ -112,7 +112,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
                 Box::default()
             };
             Command::SetPattern {
-                track,
+                track: song.tracks()[track].seq,
                 pattern,
                 steps,
             }

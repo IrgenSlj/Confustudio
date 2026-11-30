@@ -91,6 +91,7 @@ fn cost(id: &str) -> f64 {
         let mut refs: Vec<&mut [f32]> = outs.iter_mut().map(|o| &mut o[..]).collect();
         events_out.clear();
         m.process(&mut ProcessContext {
+            connected_inputs: (1 << d.inputs.len()) - 1,
             frames: BLOCK,
             params: &params,
             events: &events,

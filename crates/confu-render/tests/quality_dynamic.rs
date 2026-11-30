@@ -67,6 +67,7 @@ fn render(
         let mut refs: Vec<&mut [f32]> = outs.iter_mut().map(|o| &mut o[..]).collect();
         events_out.clear();
         m.process(&mut ProcessContext {
+            connected_inputs: 0,
             frames: BLOCK,
             params: &params,
             events: &events,

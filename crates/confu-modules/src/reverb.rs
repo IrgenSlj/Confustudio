@@ -16,8 +16,9 @@ const DECAY: usize = 1;
 const DAMPING: usize = 2;
 const PREDELAY: usize = 3;
 const MIX: usize = 4;
+const DRY: usize = 5;
 
-const PARAMS: [ParamDescriptor; 5] = [
+const PARAMS: [ParamDescriptor; 6] = [
     ParamDescriptor {
         id: "size",
         name: "Size",
@@ -73,14 +74,33 @@ const PARAMS: [ParamDescriptor; 5] = [
         smoothing: Smoothing::Exponential { ms: 20.0 },
         labels: &[],
     },
+    ParamDescriptor {
+        id: "dry",
+        name: "Dry",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Linear,
+        smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
+    },
 ];
 
-const INPUTS: [PortDescriptor; 1] = [PortDescriptor {
-    id: "in",
-    name: "In",
-    kind: PortKind::Audio,
-    channels: 1,
-}];
+const fn input(id: &'static str, name: &'static str) -> PortDescriptor {
+    PortDescriptor {
+        id,
+        name,
+        kind: PortKind::Audio,
+        channels: 1,
+    }
+}
+
+const INPUTS: [PortDescriptor; 3] = [
+    input("in", "Mono Send"),
+    input("l", "Left"),
+    input("r", "Right"),
+];
 
 const OUTPUTS: [PortDescriptor; 2] = [
     PortDescriptor {
@@ -101,7 +121,7 @@ const OUTPUTS: [PortDescriptor; 2] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.reverb",
     name: "Reverb",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -110,10 +130,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         family: Family::Effect,
         input: Some(Notch::Sound),
         output: Some(Notch::Sound),
-        controls: &["size", "decay", "damping", "mix"],
+        controls: &["size", "decay", "damping", "mix", "dry"],
         pages: &[Page {
             name: "Reverb",
-            params: &["size", "decay", "damping", "predelay", "mix"],
+            params: &["size", "decay", "damping", "predelay", "mix", "dry"],
         }],
     },
 };
@@ -169,6 +189,7 @@ pub struct Reverb {
     damp_state: [f32; LINES],
     damp: f32,
     mix: OnePole,
+    dry: OnePole,
     sample_rate: f32,
     applied: [f32; 4],
 }
@@ -209,6 +230,7 @@ impl Module for Reverb {
         self.predelay = Line::with_capacity(samples(MAX_PREDELAY_MS));
         self.diffusers = DIFFUSER_MS.map(|ms| Line::with_capacity(samples(ms)));
         self.lines = LINE_MS.map(|ms| Line::with_capacity(samples(ms)));
+        self.dry.set_time(20.0, ctx.sample_rate);
         self.mix.set_time(20.0, sr);
         self.configure(&PARAMS.map(|p| p.default));
     }
@@ -220,6 +242,7 @@ impl Module for Reverb {
         }
         self.damp_state = [0.0; LINES];
         self.mix.reset(params[MIX]);
+        self.dry.reset(params[DRY]);
         if self.sample_rate > 0.0 {
             self.configure(params);
         }
@@ -234,13 +257,22 @@ impl Module for Reverb {
             self.configure(p);
         }
         self.mix.set_target(p[MIX]);
-        let input = ctx.inputs[0];
+        self.dry.set_target(ctx.params[DRY]);
+        let stereo = ctx.input_connected(1) || ctx.input_connected(2);
+        let [send, left, right, ..] = ctx.inputs else {
+            return;
+        };
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
         for i in 0..ctx.frames {
             let mut x = self.predelay.read();
-            self.predelay.write_advance(input[i]);
+            let input = if stereo {
+                (left[i] + right[i]) * 0.5
+            } else {
+                send[i]
+            };
+            self.predelay.write_advance(input);
             for d in &mut self.diffusers {
                 // Schroeder all-pass.
                 let delayed = d.read();
@@ -279,8 +311,14 @@ impl Module for Reverb {
                 line.write_advance(*s + sign * 0.35 * x);
             }
             let wet = self.mix.tick() * 0.5;
-            out_l[i] = wet * l;
-            out_r[i] = wet * r;
+            let dry = self.dry.tick();
+            if stereo {
+                out_l[i] = wet * l + dry * left[i];
+                out_r[i] = wet * r + dry * right[i];
+            } else {
+                out_l[i] = wet * l;
+                out_r[i] = wet * r;
+            }
         }
     }
 }

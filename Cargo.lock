@@ -24,6 +24,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-doc-web"
+version = "0.1.0"
+dependencies = [
+ "confu-doc",
+ "confu-engine",
+ "confu-json",
+]
+
+[[package]]
 name = "confu-dsp"
 version = "0.1.0"
 dependencies = [

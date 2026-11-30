@@ -2,7 +2,8 @@
 //! app's TypeScript (`app/src/doc.test.ts`) to the same songs, patches and
 //! migrations, until the app uses this crate directly.
 //!
-//! Regenerate after an intended change with
+//! The browser still uses v4 until the design handoff. The v4 inputs are
+//! frozen; regenerate compiled patch and morph fixtures after an intended change with
 //! `CONFU_WRITE_FIXTURES=1 cargo test -p confu-doc --test fixtures`.
 
 use std::path::PathBuf;
@@ -23,6 +24,10 @@ fn check(name: &str, actual: &str) {
     let expected = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{}: {e} (set CONFU_WRITE_FIXTURES=1)", path.display()));
     assert_eq!(expected.trim_end(), actual, "{name} changed");
+}
+
+fn legacy(name: &str) -> Song {
+    Song::from_json(&std::fs::read_to_string(dir().join(name)).unwrap()).unwrap()
 }
 
 /// The factory song with one of everything: locks, conditions, ratchets,
@@ -54,12 +59,12 @@ fn rich_song() -> Song {
             }),
         },
         Command::SetParam {
-            slot: Slot::REVERB,
+            block: Slot::REVERB,
             id: "size".into(),
             value: None,
         },
         Command::SetParam {
-            slot: Slot::DRUMS,
+            block: Slot::DRUMS,
             id: "snare_snap".into(),
             value: Some(0.3),
         },
@@ -103,14 +108,14 @@ fn rich_song() -> Song {
 #[test]
 fn factory_song_and_patch() {
     let song = Song::factory();
-    check("factory-song.json", &song.to_json());
+    assert_eq!(legacy("factory-song.json"), song);
     check("factory-patch.json", &compile(&song).to_json());
 }
 
 #[test]
 fn rich_song_and_patch() {
     let song = rich_song();
-    check("rich-song.json", &song.to_json());
+    assert_eq!(legacy("rich-song.json"), song);
     check("rich-patch.json", &compile(&song).to_json());
 }
 
@@ -141,5 +146,5 @@ fn rich_song_morph() {
 fn v1_migration() {
     let v1 = std::fs::read_to_string(dir().join("v1-song.json")).unwrap();
     let song = Song::from_json(&v1).unwrap();
-    check("v1-migrated.json", &song.to_json());
+    assert_eq!(legacy("v1-migrated.json"), song);
 }

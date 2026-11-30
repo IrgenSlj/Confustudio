@@ -1,8 +1,7 @@
-//! The fixed patch layout songs compile to. A song names slots by number
-//! (tracks' sequencers and instruments, and `params` keys), so this layout
-//! is part of the document format: changing it needs a song version bump.
+//! Legacy v1–v4 engine slots. Migration keeps the numbers as block IDs in
+//! the default song. V5 patches assign engine slots during compilation.
 
-/// Slot numbers of the compiled patch.
+/// Legacy slots and default-song block IDs.
 pub struct Slot;
 
 impl Slot {

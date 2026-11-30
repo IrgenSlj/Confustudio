@@ -104,9 +104,8 @@ pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
     if prev.tempo != next.tempo {
         ops.push(EngineOp::Tempo(next.tempo));
     }
-    // Both sides list every param of every module in the fixed layout, so a
-    // param is never missing from `next`; a module would only disappear with
-    // a layout change, which reloads the patch instead.
+    // For the same graph both sides list every param of every module.
+    // The host reloads the patch if the graph changes.
     for (&(slot, index), &value) in &next.params {
         if prev.params.get(&(slot, index)) != Some(&value) {
             ops.push(EngineOp::Param { slot, index, value });

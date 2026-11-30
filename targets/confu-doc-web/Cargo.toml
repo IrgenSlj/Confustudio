@@ -1,0 +1,18 @@
+[package]
+name = "confu-doc-web"
+description = "Main-thread WebAssembly bridge for the CONFUstudio document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+confu-doc.workspace = true
+confu-engine.workspace = true
+confu-json.workspace = true
+
+[lints]
+workspace = true

@@ -10,18 +10,84 @@ use alloc::vec::Vec;
 use confu_json::Value;
 
 use crate::error::DocError;
-use crate::song::{Reader, STEPS, Song, Step, TEMPO_RANGE, TrackKind};
+use crate::layout::Slot;
+use crate::song::{
+    Reader, STEPS, Song, Step, TEMPO_RANGE, TrackKind, check_param_value, descriptor,
+    topology_value,
+};
+use crate::topology::Topology;
 
 /// Reads a song value of any known version into the current one.
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        4.0 => Song::from_value_current(value),
-        3.0 => Song::from_value_current(&v3_to_v4(value)),
-        2.0 => Song::from_value_current(&v3_to_v4(&v2_to_v3(value))),
+        5.0 => Song::from_value_current(value),
+        4.0 => v4(value),
+        3.0 => v4(&v3_to_v4(value)),
+        2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
         1.0 => v1(value),
         other => Err(DocError::UnknownVersion(other.to_string())),
     }
+}
+
+/// v4 stored engine slots. The migrated document keeps those numbers as
+/// stable block identities; compilation is free to remap them to slots.
+fn v4(value: &Value) -> Result<Song, DocError> {
+    let root = Reader::root(value);
+    let convert = |track: &Value| {
+        let r = Reader::root(track);
+        let seq = r.field("seqSlot")?;
+        let seq_id = seq.block_id()?;
+        if Slot::module_type(seq_id) != Some("confu.seq") {
+            return Err(seq.error("expected a legacy sequencer slot"));
+        }
+        let target = r.field("target")?;
+        let target_id = target.block_id()?;
+        if Slot::module_type(target_id) != Some(r.field("targetType")?.string()?) {
+            return Err(target.error("legacy target type does not match its slot"));
+        }
+        let fields = track.as_object().expect("verified by field access");
+        Ok(Value::Object(
+            fields
+                .iter()
+                .filter_map(|(key, value)| {
+                    let name = match key.as_str() {
+                        "seqSlot" => "id",
+                        "target" => "instrument",
+                        "targetType" => return None,
+                        other => other,
+                    };
+                    Some((name.to_owned(), value.clone()))
+                })
+                .collect(),
+        ))
+    };
+    let tracks = value
+        .get("tracks")
+        .and_then(Value::as_array)
+        .ok_or_else(|| root.error("expected legacy tracks"))?;
+    let tracks = Value::Array(
+        tracks
+            .iter()
+            .map(convert)
+            .collect::<Result<_, DocError>>()?,
+    );
+    let mut fields = value
+        .as_object()
+        .expect("verified by version access")
+        .iter()
+        .filter_map(|(key, value)| {
+            let value = match key.as_str() {
+                "version" => Value::Number(5.0),
+                "tracks" => tracks.clone(),
+                "routing" => return None,
+                _ => value.clone(),
+            };
+            Some((key.clone(), value))
+        })
+        .collect::<Vec<_>>();
+    fields.push(("routing".to_owned(), topology_value(&Topology::legacy())));
+    Song::from_value_current(&Value::Object(fields))
 }
 
 /// v3 had no scenes.
@@ -77,7 +143,16 @@ fn v1(value: &Value) -> Result<Song, DocError> {
     let mut song = Song::factory();
     song.tempo = r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?;
     song.swing = r.field("swing")?.number_in(0.0, 1.0)?;
-    song.params = r.field("params")?.params()?;
+    song.params = r.field("params")?.params(|slot, id, value| {
+        let kind = Slot::FIXED
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map(|(_, kind)| *kind);
+        let d = kind
+            .and_then(descriptor)
+            .ok_or_else(|| alloc::format!("unknown legacy slot {slot}"))?;
+        check_param_value(d, id, value)
+    })?;
 
     let drums = r.field("drums")?.items()?;
     let mut drum_rows = Vec::new();
@@ -147,7 +222,8 @@ mod tests {
 
     #[test]
     fn a_v2_song_gains_an_empty_arrangement() {
-        let mut v = Song::factory().to_value();
+        let mut v =
+            confu_json::parse(include_str!("../../../tests/doc/factory-song.json")).unwrap();
         let Value::Object(fields) = &mut v else {
             unreachable!()
         };

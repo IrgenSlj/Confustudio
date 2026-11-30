@@ -146,6 +146,7 @@ fn every_module_processes_without_allocating() {
                 };
                 events_out.clear();
                 let mut ctx = confu_sdk::ProcessContext {
+                    connected_inputs: 0,
                     frames: DEFAULT_MAX_BLOCK,
                     params: &params,
                     events: if block % 10 == 0 { &notes } else { &[] },

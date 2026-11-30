@@ -1,7 +1,4 @@
-//! The song document (format version 3) and its JSON form.
-//!
-//! The JSON is the web app's storage format, so field names and shapes
-//! follow it exactly (`seqSlot`, `targetType`, `params` keyed by slot).
+//! The song document (format version 5) and its JSON form.
 //! Reading validates everything the engine and the commands rely on, and
 //! names the offending path on failure.
 
@@ -14,13 +11,14 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_modules::seq;
-use confu_sdk::ModuleDescriptor;
+use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
 use crate::error::DocError;
 use crate::layout::Slot;
+use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps per pattern the app edits (the engine reserves [`seq::STEPS`]).
@@ -116,12 +114,12 @@ pub type Pattern = [Option<Step>; STEPS];
 pub struct Track {
     /// Display name.
     pub name: String,
-    /// Slot of the track's `confu.seq`.
-    pub seq_slot: u32,
-    /// Slot of the instrument the track plays (and its locks address).
-    pub target: u32,
-    /// Module type of `target`.
-    pub target_type: String,
+    /// Stable ID of the sequencer block, also the track's identity.
+    pub seq: BlockId,
+    /// ID of the instrument the track plays (and its locks address).
+    pub target: BlockId,
+    /// Registry module of the instrument, derived from the topology.
+    pub(crate) target_type: &'static str,
     /// Drum or melodic.
     pub kind: TrackKind,
     /// Exactly [`PATTERNS`] patterns.
@@ -129,6 +127,38 @@ pub struct Track {
 }
 
 impl Track {
+    /// Create an empty sequencer lane for an existing or newly added instrument.
+    /// The document validates the sequencer settings on insertion.
+    pub fn empty(seq: BlockId, name: String, target: BlockId, kind: TrackKind) -> Self {
+        Self {
+            seq,
+            name,
+            target,
+            kind,
+            target_type: "confu.synth",
+            patterns: vec![Pattern::default(); PATTERNS],
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let valid_kind = match &self.kind {
+            TrackKind::Drum { note } => *note <= 127,
+            TrackKind::Melodic { root, rows, gate } => {
+                (-8.0..=8.0).contains(root)
+                    && !rows.is_empty()
+                    && rows.iter().all(|row| (-128.0..=128.0).contains(row))
+                    && (0.05..=64.0).contains(gate)
+            }
+        };
+        if !valid_kind || self.patterns.len() != PATTERNS {
+            return Err(format!("invalid sequencer settings for track {}", self.seq));
+        }
+        for step in self.patterns.iter().flatten().flatten() {
+            Song::check_step(self, step)?;
+        }
+        Ok(())
+    }
+
     /// Engine pitch of a step, in octaves relative to C4.
     pub fn pitch(&self, step: &Step) -> f64 {
         match &self.kind {
@@ -150,7 +180,7 @@ impl Track {
 
     /// The descriptor of the instrument this track plays.
     pub fn target_descriptor(&self) -> &'static ModuleDescriptor {
-        descriptor(&self.target_type).expect("validated when the song was built")
+        descriptor(self.target_type).expect("validated when the song was built")
     }
 }
 
@@ -163,12 +193,12 @@ pub struct ArrangementRow {
     pub bars: u32,
 }
 
-/// A scene: param values for some params of the fixed modules (slot → id →
+/// A scene: param values for some blocks (block ID → param ID →
 /// value). Morphing between two scenes moves exactly the params either one
 /// holds; the rest keep their song value.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
-    /// Slot → param id → value. Never holds an empty map.
+    /// Block ID → param ID → value. Never holds an empty map.
     pub params: BTreeMap<u32, BTreeMap<String, f64>>,
 }
 
@@ -180,7 +210,8 @@ pub struct Song {
     pub(crate) swing: f64,
     pub(crate) tracks: Vec<Track>,
     pub(crate) arrangement: Vec<ArrangementRow>,
-    /// Param overrides: slot → param id → value. Never holds an empty map.
+    pub(crate) topology: Topology,
+    /// Param overrides: block ID → param ID → value. Never holds an empty map.
     pub(crate) params: BTreeMap<u32, BTreeMap<String, f64>>,
     /// Exactly [`SCENES`] scenes.
     pub(crate) scenes: Vec<Scene>,
@@ -207,6 +238,19 @@ impl Song {
         &self.arrangement
     }
 
+    /// The editable audio routing.
+    pub fn topology(&self) -> &Topology {
+        &self.topology
+    }
+
+    /// The descriptor for a block present in this song.
+    pub fn block_descriptor(&self, id: BlockId) -> Option<&'static ModuleDescriptor> {
+        if self.tracks.iter().any(|track| track.seq == id) {
+            return Some(&seq::DESCRIPTOR);
+        }
+        descriptor(self.topology.blocks().find(|block| block.id == id)?.module)
+    }
+
     /// All param overrides.
     pub fn params(&self) -> &BTreeMap<u32, BTreeMap<String, f64>> {
         &self.params
@@ -218,8 +262,26 @@ impl Song {
     }
 
     /// A param's override, if the song sets one.
-    pub fn param(&self, slot: u32, id: &str) -> Option<f64> {
-        self.params.get(&slot)?.get(id).copied()
+    pub fn param(&self, block: BlockId, id: &str) -> Option<f64> {
+        self.params.get(&block)?.get(id).copied()
+    }
+
+    /// The default in this routing context. Inserts keep a dry path; shared
+    /// send returns use the module's wet-only defaults.
+    pub fn parameter_default(&self, block: BlockId, param: &ParamDescriptor) -> f64 {
+        let is_return = self.topology.returns.contains(&block);
+        match param.id {
+            "dry" if !is_return => 1.0,
+            "mix"
+                if !is_return
+                    && self
+                        .block_descriptor(block)
+                        .is_some_and(|d| d.param_index("dry").is_some()) =>
+            {
+                0.35
+            }
+            _ => f64::from(param.default),
+        }
     }
 
     /// The factory song: a groove that shows off the sequencer.
@@ -236,9 +298,9 @@ impl Song {
             }
             Track {
                 name: name.to_owned(),
-                seq_slot: Slot::DRUM_SEQS[k],
+                seq: Slot::DRUM_SEQS[k],
                 target: Slot::DRUMS,
-                target_type: "confu.drums".to_owned(),
+                target_type: "confu.drums",
                 kind: TrackKind::Drum { note },
                 patterns,
             }
@@ -251,9 +313,9 @@ impl Song {
             }
             Track {
                 name: name.to_owned(),
-                seq_slot,
+                seq: seq_slot,
                 target,
-                target_type: "confu.synth".to_owned(),
+                target_type: "confu.synth",
                 kind: TrackKind::Melodic {
                     root,
                     rows: MINOR.to_vec(),
@@ -314,6 +376,7 @@ impl Song {
             tempo: 122.0,
             swing: 0.2,
             tracks,
+            topology: Topology::legacy(),
             arrangement: Vec::new(),
             params,
             scenes: vec![Scene::default(); SCENES],
@@ -368,11 +431,7 @@ impl Song {
                     })
                     .collect(),
             );
-            let common = [
-                ("seqSlot", int(t.seq_slot)),
-                ("target", int(t.target)),
-                ("targetType", Value::from(t.target_type.as_str())),
-            ];
+            let common = [("id", int(t.seq)), ("instrument", int(t.target))];
             let mut f = Vec::new();
             match &t.kind {
                 TrackKind::Drum { note } => {
@@ -420,6 +479,7 @@ impl Song {
                 "tracks",
                 Value::Array(self.tracks.iter().map(track).collect()),
             ),
+            ("routing", topology_value(&self.topology)),
             ("params", param_map(&self.params)),
             (
                 "scenes",
@@ -436,38 +496,34 @@ impl Song {
     /// Reads a song value of the current version (no migration).
     pub(crate) fn from_value_current(v: &Value) -> Result<Self, DocError> {
         let r = Reader::root(v);
-        let song = Self {
+        let topology = r.field("routing")?.topology()?;
+        let tracks = r
+            .field("tracks")?
+            .items()?
+            .iter()
+            .map(|track| track.track(&topology))
+            .collect::<Result<Vec<_>, _>>()?;
+        topology
+            .check(&tracks)
+            .map_err(|m| r.field("routing").unwrap().error(&m))?;
+        let mut song = Self {
             tempo: r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?,
             swing: r.field("swing")?.number_in(0.0, 1.0)?,
-            tracks: r
-                .field("tracks")?
-                .items()?
-                .iter()
-                .map(Reader::track)
-                .collect::<Result<_, _>>()?,
-            arrangement: r
-                .field("arrangement")?
-                .items()?
-                .iter()
-                .map(|row| {
-                    Ok(ArrangementRow {
-                        pattern: row.field("pattern")?.index(PATTERNS)?,
-                        bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
-                    })
-                })
-                .collect::<Result<_, DocError>>()?,
-            params: r.field("params")?.params()?,
-            scenes: r
-                .field("scenes")?
-                .items()?
-                .iter()
-                .map(|s| {
-                    Ok(Scene {
-                        params: s.field("params")?.params()?,
-                    })
-                })
-                .collect::<Result<_, DocError>>()?,
+            tracks,
+            topology,
+            arrangement: r.field("arrangement")?.arrangement()?,
+            params: BTreeMap::new(),
+            scenes: Vec::new(),
         };
+        song.params = r
+            .field("params")?
+            .params(|block, id, value| song.check_param(block, id, value))?;
+        song.scenes = r
+            .field("scenes")?
+            .items()?
+            .iter()
+            .map(|s| s.scene(&song))
+            .collect::<Result<_, _>>()?;
         if song.scenes.len() != SCENES {
             return Err(r
                 .field("scenes")?
@@ -477,14 +533,6 @@ impl Song {
             return Err(r
                 .field("arrangement")?
                 .error(&format!("more than {SONG_ROWS} rows")));
-        }
-        let mut seen = Vec::new();
-        for (k, t) in song.tracks.iter().enumerate() {
-            if seen.contains(&t.seq_slot) {
-                let path = format!("tracks.{k}.seqSlot");
-                return Err(schema(path, "sequencer used by two tracks"));
-            }
-            seen.push(t.seq_slot);
         }
         Ok(song)
     }
@@ -519,7 +567,7 @@ impl Song {
             if d.param_index(id).is_none() {
                 return Err(format!("{} has no param `{id}` to lock", d.id));
             }
-            if !v.is_finite() {
+            if !(*v as f32).is_finite() {
                 return Err(format!("lock `{id}` is not a number"));
             }
             if s.locks[..k].iter().any(|(other, _)| other == id) {
@@ -533,23 +581,67 @@ impl Song {
     }
 
     /// Checks a param override (used by reading and by commands).
-    pub(crate) fn check_param(slot: u32, id: &str, value: f64) -> Result<(), String> {
-        // Sequencer params are the song's (tempo, swing) or the player's
-        // (pattern, fill), never per-slot overrides.
-        let kind = Slot::FIXED
-            .iter()
-            .find(|(s, _)| *s == slot)
-            .map(|(_, k)| *k)
-            .ok_or_else(|| format!("slot {slot} takes no param overrides"))?;
-        let d = descriptor(kind).expect("the layout only names registered modules");
-        if d.param_index(id).is_none() {
-            return Err(format!("{kind} in slot {slot} has no param `{id}`"));
-        }
-        if !value.is_finite() {
-            return Err(format!("param `{id}` is not a number"));
-        }
-        Ok(())
+    pub(crate) fn check_param(&self, block: BlockId, id: &str, value: f64) -> Result<(), String> {
+        let d = self
+            .block_descriptor(block)
+            .filter(|d| d.id != seq::DESCRIPTOR.id)
+            .ok_or_else(|| format!("block {block} takes no param overrides"))?;
+        check_param_value(d, id, value)
     }
+}
+
+pub(crate) fn check_param_value(d: &ModuleDescriptor, id: &str, value: f64) -> Result<(), String> {
+    if d.param_index(id).is_none() {
+        return Err(format!("{} has no param `{id}`", d.id));
+    }
+    if !(value as f32).is_finite() {
+        return Err(format!("param `{id}` is not a finite audio value"));
+    }
+    Ok(())
+}
+
+pub(crate) fn topology_value(topology: &Topology) -> Value {
+    let object = |fields: Vec<(&str, Value)>| {
+        Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+        )
+    };
+    let id = |id: BlockId| Value::Number(f64::from(id));
+    let block = |block: &Block| {
+        object(vec![
+            ("id", id(block.id)),
+            ("module", Value::from(block.module)),
+        ])
+    };
+    let chain = |effects: &[Block]| Value::Array(effects.iter().map(block).collect());
+    object(vec![
+        (
+            "voices",
+            Value::Array(
+                topology
+                    .voices
+                    .iter()
+                    .map(|voice| {
+                        object(vec![
+                            ("channel", id(voice.channel as u32)),
+                            ("instrument", block(&voice.instrument)),
+                            ("effects", chain(&voice.effects)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("mixer", id(topology.mixer)),
+        (
+            "returns",
+            Value::Array(topology.returns.into_iter().map(id).collect()),
+        ),
+        ("limiter", id(topology.limiter)),
+        ("master", chain(&topology.master)),
+    ])
 }
 
 /// A registered module's descriptor.
@@ -667,75 +759,144 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| self.error("expected a string"))
     }
 
-    fn slot_of(&self, kind: &str) -> Result<u32, DocError> {
-        let slot = self.integer_in(0, u32::MAX)?;
-        if Slot::module_type(slot) == Some(kind) {
-            Ok(slot)
-        } else {
-            Err(self.error(&format!("slot {slot} is not a {kind} in the layout")))
-        }
+    pub(crate) fn block_id(&self) -> Result<BlockId, DocError> {
+        self.integer_in(0, u32::MAX)
     }
 
-    fn track(r: &Self) -> Result<Track, DocError> {
-        let target_type = r.field("targetType")?.string()?;
-        if descriptor(target_type).is_none() {
-            return Err(r.field("targetType")?.error("unknown module type"));
+    pub(crate) fn block(&self) -> Result<Block, DocError> {
+        let module = self.field("module")?;
+        let desc =
+            descriptor(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
+        Ok(Block::new(self.field("id")?.block_id()?, desc.id))
+    }
+
+    fn topology(&self) -> Result<Topology, DocError> {
+        let effects = |r: Self| {
+            r.items()?
+                .iter()
+                .map(Self::block)
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let returns = self.field("returns")?;
+        let items = returns.items()?;
+        let [delay, reverb] = items.as_slice() else {
+            return Err(returns.error("expected two shared return IDs"));
+        };
+        let voices = self
+            .field("voices")?
+            .items()?
+            .iter()
+            .map(Self::voice)
+            .collect::<Result<_, _>>()?;
+        Ok(Topology {
+            voices,
+            mixer: self.field("mixer")?.block_id()?,
+            returns: [delay.block_id()?, reverb.block_id()?],
+            limiter: self.field("limiter")?.block_id()?,
+            master: effects(self.field("master")?)?,
+        })
+    }
+
+    fn track(&self, topology: &Topology) -> Result<Track, DocError> {
+        let r = self;
+        let instrument = r.field("instrument")?;
+        let target = instrument.block_id()?;
+        let target_type = topology
+            .voice(target)
+            .ok_or_else(|| instrument.error("unknown instrument block"))?
+            .instrument
+            .module;
+        let mut track = r.empty_track()?;
+        track.target_type = target_type;
+        let patterns = r.field("patterns")?;
+        let list = patterns.items()?;
+        if list.len() != PATTERNS {
+            return Err(patterns.error(&format!("expected {PATTERNS} patterns")));
         }
-        let kind = match r.field("kind")?.string()? {
+        track.patterns = list
+            .iter()
+            .map(|p| p.pattern(Some(&track)))
+            .collect::<Result<_, _>>()?;
+        Ok(track)
+    }
+
+    pub(crate) fn empty_track(&self) -> Result<Track, DocError> {
+        let kind = match self.field("kind")?.string()? {
             "drum" => TrackKind::Drum {
-                note: r.field("note")?.integer_in(0, 127)?,
+                note: self.field("note")?.integer_in(0, 127)?,
             },
             "melodic" => TrackKind::Melodic {
-                root: r.field("root")?.number_in(-8.0, 8.0)?,
+                root: self.field("root")?.number_in(-8.0, 8.0)?,
                 rows: {
-                    let rows: Vec<f64> = r
+                    let rows: Vec<f64> = self
                         .field("rows")?
                         .items()?
                         .iter()
                         .map(|x| x.number_in(-128.0, 128.0))
                         .collect::<Result<_, _>>()?;
                     if rows.is_empty() {
-                        return Err(r.field("rows")?.error("needs at least one row"));
+                        return Err(self.field("rows")?.error("needs at least one row"));
                     }
                     rows
                 },
-                gate: r.field("gate")?.number_in(0.05, 64.0)?,
+                gate: self.field("gate")?.number_in(0.05, 64.0)?,
             },
-            _ => return Err(r.field("kind")?.error("expected \"drum\" or \"melodic\"")),
+            _ => return Err(self.field("kind")?.error("expected drum or melodic")),
         };
-        let mut track = Track {
-            name: r.field("name")?.string()?.to_owned(),
-            seq_slot: r.field("seqSlot")?.slot_of("confu.seq")?,
-            target: r.field("target")?.slot_of(target_type)?,
-            target_type: target_type.to_owned(),
+        Ok(Track::empty(
+            self.field("id")?.block_id()?,
+            self.field("name")?.string()?.to_owned(),
+            self.field("instrument")?.block_id()?,
             kind,
-            patterns: Vec::new(),
-        };
-        let patterns = r.field("patterns")?;
-        let list = patterns.items()?;
-        if list.len() != PATTERNS {
-            return Err(patterns.error(&format!("expected {PATTERNS} patterns")));
-        }
-        for p in &list {
-            let steps = p.items()?;
-            if steps.len() != STEPS {
-                return Err(p.error(&format!("expected {STEPS} steps")));
-            }
-            let mut pattern = Pattern::default();
-            for (slot, s) in pattern.iter_mut().zip(&steps) {
-                if matches!(s.value, Value::Null) {
-                    continue;
-                }
-                let step = s.step()?;
-                Song::check_step(&track, &step).map_err(|m| s.error(&m))?;
-                *slot = Some(step);
-            }
-            track.patterns.push(pattern);
-        }
-        Ok(track)
+        ))
     }
 
-    fn step(&self) -> Result<Step, DocError> {
+    pub(crate) fn pattern(&self, track: Option<&Track>) -> Result<Pattern, DocError> {
+        let steps = self.items()?;
+        if steps.len() != STEPS {
+            return Err(self.error(&format!("expected {STEPS} steps")));
+        }
+        let mut pattern = Pattern::default();
+        for (slot, reader) in pattern.iter_mut().zip(&steps) {
+            if let Some(reader) = reader.non_null() {
+                let step = reader.step()?;
+                if let Some(track) = track {
+                    Song::check_step(track, &step).map_err(|m| reader.error(&m))?;
+                }
+                *slot = Some(step);
+            }
+        }
+        Ok(pattern)
+    }
+
+    pub(crate) fn arrangement(&self) -> Result<Vec<ArrangementRow>, DocError> {
+        self.items()?
+            .iter()
+            .map(|row| {
+                Ok(ArrangementRow {
+                    pattern: row.field("pattern")?.index(PATTERNS)?,
+                    bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn voice(&self) -> Result<Voice, DocError> {
+        Ok(Voice {
+            channel: self
+                .field("channel")?
+                .index(confu_modules::mixer::CHANNELS)? as usize,
+            instrument: self.field("instrument")?.block()?,
+            effects: self
+                .field("effects")?
+                .items()?
+                .iter()
+                .map(Self::block)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    pub(crate) fn step(&self) -> Result<Step, DocError> {
         let locks = self.field("locks")?;
         let fields = locks
             .value
@@ -758,7 +919,18 @@ impl<'a> Reader<'a> {
         })
     }
 
-    pub(crate) fn params(&self) -> Result<BTreeMap<u32, BTreeMap<String, f64>>, DocError> {
+    pub(crate) fn scene(&self, song: &Song) -> Result<Scene, DocError> {
+        Ok(Scene {
+            params: self
+                .field("params")?
+                .params(|block, id, value| song.check_param(block, id, value))?,
+        })
+    }
+
+    pub(crate) fn params(
+        &self,
+        check: impl Fn(BlockId, &str, f64) -> Result<(), String>,
+    ) -> Result<BTreeMap<BlockId, BTreeMap<String, f64>>, DocError> {
         let slots = self
             .value
             .as_object()
@@ -766,20 +938,18 @@ impl<'a> Reader<'a> {
         let mut out = BTreeMap::new();
         for (key, inner) in slots {
             let r = self.child(key, inner);
-            let slot: u32 = key
-                .parse()
-                .map_err(|_| r.error("keys must be slot numbers"))?;
+            let block: BlockId = key.parse().map_err(|_| r.error("keys must be block IDs"))?;
             let fields = inner
                 .as_object()
                 .ok_or_else(|| r.error("expected an object"))?;
             let mut map = BTreeMap::new();
             for (id, v) in fields {
                 let value = r.child(id, v).number()?;
-                Song::check_param(slot, id, value).map_err(|m| r.error(&m))?;
+                check(block, id, value).map_err(|m| r.error(&m))?;
                 map.insert(id.clone(), value);
             }
-            if !map.is_empty() {
-                out.insert(slot, map);
+            if !map.is_empty() && (key != &block.to_string() || out.insert(block, map).is_some()) {
+                return Err(r.error("expected a unique, canonical block ID"));
             }
         }
         Ok(out)
@@ -848,11 +1018,8 @@ mod tests {
         for (from, to) in [
             (r#""tempo":122"#, r#""tempo":1000"#),
             (r#""8":{"#, r#""8":{"nope":1,"#),
-            (
-                r#""targetType":"confu.drums""#,
-                r#""targetType":"confu.nope""#,
-            ),
-            (r#""seqSlot":1,"#, r#""seqSlot":0,"#),
+            (r#""module":"confu.drums""#, r#""module":"confu.nope""#),
+            (r#""id":1,"#, r#""id":0,"#),
             (r#""kind":"drum""#, r#""kind":"flute""#),
         ] {
             assert!(text.contains(from), "{from}");

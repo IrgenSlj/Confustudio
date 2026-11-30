@@ -15,6 +15,7 @@ use crate::song::{
     ArrangementRow, MAX_BARS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step,
     TEMPO_RANGE,
 };
+use crate::{BlockId, TopologyEdit};
 
 /// A change to a song.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,11 +24,11 @@ pub enum Command {
     SetTempo(f64),
     /// Swing, `0..=1`.
     SetSwing(f64),
-    /// A param override of a fixed module; `None` removes it (the
+    /// A param override for a block; `None` removes it (the
     /// descriptor default applies).
     SetParam {
-        /// Slot of the module.
-        slot: u32,
+        /// Stable document block ID.
+        block: u32,
         /// Param id.
         id: String,
         /// New value, or none.
@@ -35,8 +36,8 @@ pub enum Command {
     },
     /// One step; `None` clears it.
     SetStep {
-        /// Track index.
-        track: usize,
+        /// Stable track ID.
+        track: BlockId,
         /// Pattern index.
         pattern: usize,
         /// Step index.
@@ -46,8 +47,8 @@ pub enum Command {
     },
     /// A whole pattern of one track (paste, clear).
     SetPattern {
-        /// Track index.
-        track: usize,
+        /// Stable track ID.
+        track: BlockId,
         /// Pattern index.
         pattern: usize,
         /// The steps.
@@ -62,6 +63,11 @@ pub enum Command {
         /// The scene.
         scene: Box<Scene>,
     },
+    /// An edit to the signal chains or sequencer lanes.
+    Topology(TopologyEdit),
+    /// The exact inverse of a successful structural edit, used by history.
+    #[doc(hidden)]
+    RestoreSong(Box<Song>),
     /// Several commands applied as one: all or nothing, undone as one.
     Batch(Vec<Command>),
 }
@@ -77,9 +83,9 @@ pub enum Target {
     /// One param override.
     Param(u32, String),
     /// One step.
-    Step(usize, usize, usize),
+    Step(BlockId, usize, usize),
     /// One pattern of one track.
-    Pattern(usize, usize),
+    Pattern(BlockId, usize),
     /// The arrangement.
     Arrangement,
     /// One scene.
@@ -92,7 +98,7 @@ impl Command {
         Some(match self {
             Self::SetTempo(_) => Target::Tempo,
             Self::SetSwing(_) => Target::Swing,
-            Self::SetParam { slot, id, .. } => Target::Param(*slot, id.clone()),
+            Self::SetParam { block, id, .. } => Target::Param(*block, id.clone()),
             Self::SetStep {
                 track,
                 pattern,
@@ -102,7 +108,7 @@ impl Command {
             Self::SetPattern { track, pattern, .. } => Target::Pattern(*track, *pattern),
             Self::SetArrangement(_) => Target::Arrangement,
             Self::SetScene { index, .. } => Target::Scene(*index),
-            Self::Batch(_) => return None,
+            Self::Batch(_) | Self::Topology(_) | Self::RestoreSong(_) => return None,
         })
     }
 
@@ -122,21 +128,22 @@ impl Command {
                 }
                 Ok(Self::SetSwing(core::mem::replace(&mut song.swing, swing)))
             }
-            Self::SetParam { slot, id, value } => {
-                Song::check_param(slot, &id, value.unwrap_or(0.0)).map_err(invalid)?;
+            Self::SetParam { block, id, value } => {
+                song.check_param(block, &id, value.unwrap_or(0.0))
+                    .map_err(invalid)?;
                 let old = match value {
-                    Some(v) => song.params.entry(slot).or_default().insert(id.clone(), v),
+                    Some(v) => song.params.entry(block).or_default().insert(id.clone(), v),
                     None => {
-                        let map = song.params.get_mut(&slot);
+                        let map = song.params.get_mut(&block);
                         let old = map.and_then(|m| m.remove(&id));
-                        if song.params.get(&slot).is_some_and(|m| m.is_empty()) {
-                            song.params.remove(&slot);
+                        if song.params.get(&block).is_some_and(|m| m.is_empty()) {
+                            song.params.remove(&block);
                         }
                         old
                     }
                 };
                 Ok(Self::SetParam {
-                    slot,
+                    block,
                     id,
                     value: old,
                 })
@@ -149,7 +156,8 @@ impl Command {
             } => {
                 let t = song
                     .tracks
-                    .get(track)
+                    .iter_mut()
+                    .find(|t| t.seq == track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?;
                 if pattern >= PATTERNS || step >= STEPS {
                     return Err(invalid(format!("no step {pattern}.{step}")));
@@ -157,7 +165,7 @@ impl Command {
                 if let Some(s) = &value {
                     Song::check_step(t, s).map_err(invalid)?;
                 }
-                let slot = &mut song.tracks[track].patterns[pattern][step];
+                let slot = &mut t.patterns[pattern][step];
                 let old = core::mem::replace(slot, value);
                 Ok(Self::SetStep {
                     track,
@@ -173,7 +181,8 @@ impl Command {
             } => {
                 let t = song
                     .tracks
-                    .get(track)
+                    .iter_mut()
+                    .find(|t| t.seq == track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?;
                 if pattern >= PATTERNS {
                     return Err(invalid(format!("no pattern {pattern}")));
@@ -181,7 +190,7 @@ impl Command {
                 for s in steps.iter().flatten() {
                     Song::check_step(t, s).map_err(invalid)?;
                 }
-                core::mem::swap(&mut song.tracks[track].patterns[pattern], &mut *steps);
+                core::mem::swap(&mut t.patterns[pattern], &mut *steps);
                 Ok(Self::SetPattern {
                     track,
                     pattern,
@@ -211,11 +220,22 @@ impl Command {
                         return Err(invalid(format!("scene {index}: empty slot {slot}")));
                     }
                     for (id, v) in m {
-                        Song::check_param(*slot, id, *v).map_err(invalid)?;
+                        song.check_param(*slot, id, *v).map_err(invalid)?;
                     }
                 }
                 core::mem::swap(&mut song.scenes[index], &mut *scene);
                 Ok(Self::SetScene { index, scene })
+            }
+            Self::Topology(edit) => {
+                let mut next = song.clone();
+                edit.apply(&mut next)?;
+                if next == *song {
+                    return Ok(Self::Topology(edit));
+                }
+                Ok(Self::RestoreSong(Box::new(core::mem::replace(song, next))))
+            }
+            Self::RestoreSong(next) => {
+                Ok(Self::RestoreSong(Box::new(core::mem::replace(song, *next))))
             }
             Self::Batch(commands) => {
                 let mut inverses = Vec::with_capacity(commands.len());
@@ -259,12 +279,12 @@ mod tests {
             Command::SetTempo(90.0),
             Command::SetSwing(0.0),
             Command::SetParam {
-                slot: Slot::DELAY,
+                block: Slot::DELAY,
                 id: "time".to_owned(),
                 value: None,
             },
             Command::SetParam {
-                slot: Slot::DRUMS,
+                block: Slot::DRUMS,
                 id: "kick_tune".to_owned(),
                 value: Some(60.0),
             },
@@ -331,12 +351,12 @@ mod tests {
             Command::SetTempo(1000.0),
             Command::SetSwing(-0.1),
             Command::SetParam {
-                slot: Slot::DRUMS,
+                block: Slot::DRUMS,
                 id: "nope".to_owned(),
                 value: Some(1.0),
             },
             Command::SetParam {
-                slot: 0,
+                block: 0,
                 id: "swing".to_owned(),
                 value: Some(1.0),
             },

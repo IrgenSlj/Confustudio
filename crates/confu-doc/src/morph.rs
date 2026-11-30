@@ -4,8 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::layout::Slot;
-use crate::song::{Song, descriptor};
+use crate::song::Song;
 use crate::sync::EngineOp;
 
 /// The param values at morph position `x` (`0` = scene `a`, `1` = scene
@@ -15,7 +14,12 @@ use crate::sync::EngineOp;
 /// and a stepped param steps through its positions. Out-of-range scene indices count as
 /// empty scenes.
 pub fn morph(song: &Song, a: usize, b: usize, x: f64) -> Vec<EngineOp> {
-    let x = x.clamp(0.0, 1.0) as f32;
+    let x = if x.is_finite() {
+        x.clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let slots = crate::compile::slots(song);
     let empty = BTreeMap::new();
     let scene = |i: usize| song.scenes.get(i).map_or(&empty, |s| &s.params);
     let (pa, pb) = (scene(a), scene(b));
@@ -28,24 +32,26 @@ pub fn morph(song: &Song, a: usize, b: usize, x: f64) -> Vec<EngineOp> {
         }
     }
     let mut ops = Vec::with_capacity(targets.len());
-    for (slot, id) in targets.into_keys() {
-        let Some(d) = Slot::module_type(slot).and_then(descriptor) else {
+    for (block, id) in targets.into_keys() {
+        let Some(d) = song.block_descriptor(block) else {
             continue;
         };
         let Some(index) = d.param_index(id) else {
             continue;
         };
         let p = &d.params[index];
-        let base = song.param(slot, id).unwrap_or(f64::from(p.default)) as f32;
+        let base = song
+            .param(block, id)
+            .unwrap_or_else(|| song.parameter_default(block, p)) as f32;
         let at = |m: &BTreeMap<u32, BTreeMap<String, f64>>| {
-            m.get(&slot)
+            m.get(&block)
                 .and_then(|ids| ids.get(id))
                 .map_or(base, |&v| v as f32)
         };
         let (na, nb) = (p.to_normalized(at(pa)), p.to_normalized(at(pb)));
         let value = p.from_normalized(na + (nb - na) * x);
         ops.push(EngineOp::Param {
-            slot,
+            slot: slots[&block],
             index: index as u32,
             value: f64::from(value),
         });
@@ -56,7 +62,8 @@ pub fn morph(song: &Song, a: usize, b: usize, x: f64) -> Vec<EngineOp> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Command, Scene};
+    use crate::song::descriptor;
+    use crate::{Command, Scene, Slot};
     use alloc::borrow::ToOwned;
     use alloc::boxed::Box;
 

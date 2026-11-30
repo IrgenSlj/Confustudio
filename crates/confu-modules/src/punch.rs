@@ -610,6 +610,7 @@ mod tests {
             let p = params_at(frame);
             let [ol, or] = &mut out;
             punch.process(&mut ProcessContext {
+                connected_inputs: 0,
                 frames: n,
                 params: &p,
                 events: &[],

@@ -1,7 +1,7 @@
 //! The document core: what the user edits, and how edits reach the engine.
 //!
 //! - [`Song`] is the document. It is plain data, read from and written to
-//!   JSON in the format the web app stores (`version` 3); older versions are
+//!   JSON in the format the web app stores (`version` 5); older versions are
 //!   migrated on read ([`Song::from_json`]). Runtime state (play state,
 //!   playhead, meters, selection) is never part of it.
 //! - [`Command`] is the only way to change a song. Every command is an
@@ -22,18 +22,22 @@ extern crate alloc;
 
 mod command;
 mod compile;
+mod edit;
 mod error;
 mod history;
 mod layout;
 mod migrate;
 mod morph;
+mod request;
 mod song;
 mod sync;
+mod topology;
 
 pub use command::{Command, Target};
 pub use compile::{
     Compiled, CompiledModule, Endpoint, compile, encode_step, row_offset, step_offset,
 };
+pub use edit::TopologyEdit;
 pub use error::DocError;
 pub use history::{COALESCE_MS, History, LIMIT};
 pub use layout::Slot;
@@ -44,3 +48,5 @@ pub use song::{
     Scene, Song, Step, TEMPO_RANGE, Track, TrackKind, VERSION, condition_is_valid,
 };
 pub use sync::{EngineOp, EngineState, diff};
+
+pub use topology::{Block, BlockId, Chain, MAX_BLOCKS, Topology, Voice};

@@ -25,6 +25,9 @@ use confu_engine::{Engine, Patch, protocol};
 /// Largest block a host may request.
 pub const MAX_BLOCK_LIMIT: usize = 4096;
 
+/// Maximum oscilloscope points returned for one output tap.
+pub const SCOPE_POINTS: usize = 32;
+
 /// An engine plus the buffers the worklet reads and writes.
 pub struct WebEngine {
     engine: Engine,
@@ -34,6 +37,8 @@ pub struct WebEngine {
     input: Vec<u8>,
     /// The last load error, UTF-8.
     error: Vec<u8>,
+    signal: [f32; 1 + SCOPE_POINTS],
+    last_frames: usize,
 }
 
 /// Creates an engine with no patch. `max_block` is clamped to `1..=4096`.
@@ -46,6 +51,8 @@ pub extern "C" fn confu_create(sample_rate: f32, max_block: u32) -> *mut WebEngi
         right: vec![0.0; max_block],
         input: Vec::with_capacity(64 * 1024),
         error: Vec::new(),
+        signal: [0.0; 1 + SCOPE_POINTS],
+        last_frames: 0,
     }))
 }
 
@@ -85,6 +92,7 @@ pub unsafe extern "C" fn confu_load_patch(engine: *mut WebEngine, len: u32) -> u
     match result {
         Ok(patch) => {
             e.engine.load(&patch);
+            e.last_frames = 0;
             e.error.clear();
             0
         }
@@ -161,6 +169,7 @@ pub unsafe extern "C" fn confu_process(engine: *mut WebEngine, frames: u32) -> u
     };
     let n = (frames as usize).min(e.left.len());
     e.engine.process(&mut e.left[..n], &mut e.right[..n]);
+    e.last_frames = n;
     n as u32
 }
 
@@ -201,6 +210,46 @@ pub unsafe extern "C" fn confu_peak(engine: *mut WebEngine, slot: u32, channel: 
     } else {
         e.engine.take_peak(slot)[1]
     }
+}
+
+/// Writes RMS and up to [`SCOPE_POINTS`] evenly spaced waveform points
+/// from the last quantum into a reusable buffer. The buffer may be read
+/// until the next call. The scope reads the first output channel so
+/// opposite-polarity stereo material remains visible.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_signal(
+    engine: *mut WebEngine,
+    slot: u32,
+    points: u32,
+) -> *const f32 {
+    // SAFETY: the caller guarantees the engine is live and uniquely accessed.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return std::ptr::null();
+    };
+    let slot = slot as usize;
+    let points = (points as usize).min(SCOPE_POINTS);
+    e.signal[..=points].fill(0.0);
+    if let Some(left) = e
+        .engine
+        .output_buffer(slot, 0)
+        .filter(|_| e.last_frames > 0)
+    {
+        let n = e.last_frames;
+        let energy = |buffer: &[f32]| buffer[..n].iter().map(|x| x * x).sum::<f32>();
+        let mean = if let Some(right) = e.engine.output_buffer(slot, 1) {
+            (energy(left) + energy(right)) / (2 * n) as f32
+        } else {
+            energy(left) / n as f32
+        };
+        e.signal[0] = mean.sqrt();
+        for index in 0..points {
+            e.signal[index + 1] = left[index * n / points];
+        }
+    }
+    e.signal.as_ptr()
 }
 
 /// Destroys an engine. Null is ignored.

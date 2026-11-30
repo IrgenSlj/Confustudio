@@ -1,0 +1,210 @@
+use alloc::format;
+use alloc::string::String;
+
+use crate::song::{Song, Track, descriptor};
+use crate::{Block, BlockId, Chain, DocError, Voice};
+
+/// Structural edits. Each is validated against the resulting routing before
+/// the document changes. Move destinations are indices after removal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TopologyEdit {
+    /// Add an insert at a position in a voice or master chain.
+    InsertBlock {
+        /// Destination chain.
+        chain: Chain,
+        /// Index, including the end of the chain.
+        index: usize,
+        /// New block.
+        block: Block,
+    },
+    /// Remove an insert and its parameters and scene values.
+    RemoveBlock(BlockId),
+    /// Reorder an insert or move it to another chain.
+    MoveBlock {
+        /// Existing effect block.
+        block: BlockId,
+        /// Destination chain.
+        chain: Chain,
+        /// Index after removing the block from its source chain.
+        index: usize,
+    },
+    /// Change the instrument on a voice. Its lanes and notes are retained.
+    /// Overrides, scene values and locks belonging to the old type are cleared.
+    ReplaceInstrument {
+        /// The instrument block to replace.
+        block: BlockId,
+        /// Registry module identifier.
+        module: &'static str,
+    },
+    /// Add a sequencer lane, optionally creating a voice on a free mix channel.
+    InsertTrack {
+        /// Display position.
+        index: usize,
+        /// Sequencer settings and patterns.
+        track: Track,
+        /// New voice, or none to use a shared instrument.
+        voice: Option<Voice>,
+    },
+    /// Remove a sequencer lane. Its shared voice is retained.
+    RemoveTrack(BlockId),
+    /// Reorder a sequencer lane.
+    MoveTrack {
+        /// Stable track ID.
+        track: BlockId,
+        /// Display position after removal.
+        index: usize,
+    },
+    /// Remove an instrument and its inserts. Its sequencer lanes must first be removed.
+    RemoveVoice(BlockId),
+}
+
+impl TopologyEdit {
+    pub(crate) fn apply(&self, song: &mut Song) -> Result<(), DocError> {
+        match self {
+            Self::InsertBlock {
+                chain,
+                index,
+                block,
+            } => insert(song, *chain, *index, *block)?,
+            Self::RemoveBlock(id) => {
+                take(song, *id)?;
+                forget_params(song, *id);
+            }
+            Self::MoveBlock {
+                block,
+                chain,
+                index,
+            } => {
+                let effect = take(song, *block)?;
+                insert(song, *chain, *index, effect)?;
+            }
+            Self::ReplaceInstrument { block, module } => {
+                let voice = song
+                    .topology
+                    .voices
+                    .iter_mut()
+                    .find(|v| v.instrument.id == *block)
+                    .ok_or_else(|| invalid(format!("no instrument block {block}")))?;
+                if voice.instrument.module != *module {
+                    if descriptor(module).is_none() {
+                        return Err(invalid(format!("unknown module {module}")));
+                    }
+                    voice.instrument.module = module;
+                    forget_params(song, *block);
+                    for track in song
+                        .tracks
+                        .iter_mut()
+                        .filter(|track| track.target == *block)
+                    {
+                        track.target_type = module;
+                        for step in track.patterns.iter_mut().flatten().flatten() {
+                            step.locks.clear();
+                        }
+                    }
+                }
+            }
+            Self::InsertTrack {
+                index,
+                track,
+                voice,
+            } => {
+                if let Some(voice) = voice {
+                    song.topology.voices.push(voice.clone());
+                }
+                let mut track = track.clone();
+                track.target_type = song
+                    .topology
+                    .voice(track.target)
+                    .ok_or_else(|| invalid(format!("no instrument block {}", track.target)))?
+                    .instrument
+                    .module;
+                if descriptor(track.target_type).is_none() {
+                    return Err(invalid(format!("unknown module {}", track.target_type)));
+                }
+                track.validate().map_err(invalid)?;
+                insert_track(song, *index, track)?;
+            }
+            Self::RemoveTrack(id) => {
+                take_track(song, *id)?;
+            }
+            Self::MoveTrack { track, index } => {
+                let track = take_track(song, *track)?;
+                insert_track(song, *index, track)?;
+            }
+            Self::RemoveVoice(id) => {
+                if song.tracks.iter().any(|track| track.target == *id) {
+                    return Err(invalid(format!(
+                        "instrument {id} still has sequencer lanes"
+                    )));
+                }
+                let index = song
+                    .topology
+                    .voices
+                    .iter()
+                    .position(|v| v.instrument.id == *id)
+                    .ok_or_else(|| invalid(format!("no instrument block {id}")))?;
+                let voice = song.topology.voices.remove(index);
+                forget_params(song, *id);
+                for effect in voice.effects {
+                    forget_params(song, effect.id);
+                }
+            }
+        }
+        song.topology.check(&song.tracks).map_err(invalid)
+    }
+}
+
+fn invalid(message: String) -> DocError {
+    DocError::Invalid(message)
+}
+
+fn insert(song: &mut Song, chain: Chain, index: usize, effect: Block) -> Result<(), DocError> {
+    let list = song
+        .topology
+        .chain_mut(chain)
+        .ok_or_else(|| invalid(format!("no chain {chain:?}")))?;
+    if index > list.len() {
+        return Err(invalid(format!("no position {index} in {chain:?}")));
+    }
+    list.insert(index, effect);
+    Ok(())
+}
+
+fn take(song: &mut Song, id: BlockId) -> Result<Block, DocError> {
+    let lists = song
+        .topology
+        .voices
+        .iter_mut()
+        .map(|voice| &mut voice.effects)
+        .chain(core::iter::once(&mut song.topology.master));
+    for list in lists {
+        if let Some(index) = list.iter().position(|effect| effect.id == id) {
+            return Ok(list.remove(index));
+        }
+    }
+    Err(invalid(format!("block {id} is not an insert")))
+}
+
+fn forget_params(song: &mut Song, id: BlockId) {
+    song.params.remove(&id);
+    for scene in &mut song.scenes {
+        scene.params.remove(&id);
+    }
+}
+
+fn insert_track(song: &mut Song, index: usize, track: Track) -> Result<(), DocError> {
+    if index > song.tracks.len() {
+        return Err(invalid(format!("no track position {index}")));
+    }
+    song.tracks.insert(index, track);
+    Ok(())
+}
+
+fn take_track(song: &mut Song, id: BlockId) -> Result<Track, DocError> {
+    let index = song
+        .tracks
+        .iter()
+        .position(|track| track.seq == id)
+        .ok_or_else(|| invalid(format!("no track {id}")))?;
+    Ok(song.tracks.remove(index))
+}

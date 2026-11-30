@@ -55,10 +55,20 @@ pub struct ProcessContext<'a, 'io> {
     pub events_out: &'a mut EventQueue,
     /// Musical time for this block.
     pub transport: &'a Transport,
+    /// Bit mask of input ports with a source. Disconnected ports still have a
+    /// zero-filled buffer. Modules can distinguish a mono route from stereo.
+    pub connected_inputs: u32,
     /// One buffer per input port, in descriptor order.
     pub inputs: &'a [&'io [f32]],
     /// One buffer per output port, in descriptor order.
     pub outputs: &'a mut [&'io mut [f32]],
+}
+
+impl ProcessContext<'_, '_> {
+    /// Whether an input port has a source connected.
+    pub fn input_connected(&self, port: usize) -> bool {
+        port < u32::BITS as usize && self.connected_inputs & (1 << port) != 0
+    }
 }
 
 /// A unit of DSP.

@@ -42,7 +42,7 @@ struct Scheduled {
 }
 
 /// Most ports a module may declare in each direction.
-pub const MAX_PORTS: usize = 16;
+pub const MAX_PORTS: usize = 24;
 
 struct Slot {
     module: Box<dyn Module>,
@@ -58,6 +58,7 @@ struct Slot {
     inputs: Vec<Vec<f32>>,
     /// Sources of each input port.
     sources: Vec<Vec<(usize, usize)>>,
+    connected_inputs: u32,
     /// Slots whose events this slot receives.
     event_sources: Vec<usize>,
     events_in: Box<EventQueue>,
@@ -143,6 +144,7 @@ impl Engine {
                 outputs: vec![vec![0.0; self.max_block]; d.outputs.len()],
                 inputs: vec![vec![0.0; self.max_block]; d.inputs.len()],
                 sources: vec![Vec::new(); d.inputs.len()],
+                connected_inputs: 0,
                 event_sources: Vec::new(),
                 events_in: Box::default(),
                 module_events: Box::default(),
@@ -156,6 +158,7 @@ impl Engine {
                 Cable::Audio { from, to } => {
                     if let Some(s) = self.slots[to.0].as_mut() {
                         s.sources[to.1].push(from);
+                        s.connected_inputs |= 1 << to.1;
                     }
                 }
                 Cable::Events { from, to } => {
@@ -206,8 +209,8 @@ impl Engine {
         self.slots.get_mut(slot).and_then(Option::as_mut)
     }
 
-    /// Sets a param by index; the value is clamped to its range. Returns
-    /// `false` for an unknown slot or index.
+    /// Sets a param immediately, clamping the value to its range and replacing
+    /// pending changes for that param. Returns false for an unknown target.
     pub fn set_param(&mut self, slot: usize, index: usize, value: f32) -> bool {
         let Some(s) = self.slot_mut(slot) else {
             return false;
@@ -215,6 +218,8 @@ impl Engine {
         match s.module.descriptor().params.get(index) {
             Some(p) => {
                 s.params[index] = p.clamp(value);
+                self.scheduled
+                    .retain(|pending| pending.slot != slot || usize::from(pending.param) != index);
                 true
             }
             None => false,
@@ -232,6 +237,7 @@ impl Engine {
     /// Sets a param when the playhead reaches `tick`, on that exact sample
     /// (immediately if the transport is stopped or `tick` has passed). This
     /// is how quantized gestures (a mute on the next bar) land in time.
+    /// A new request for the same param and tick replaces the pending value.
     /// Returns `false` for an unknown slot or param, or when
     /// [`MAX_SCHEDULED`] changes are already waiting. Never allocates.
     pub fn schedule(&mut self, slot: usize, index: usize, value: f32, tick: f64) -> bool {
@@ -241,7 +247,18 @@ impl Engine {
         let Ok(param) = u16::try_from(index) else {
             return false;
         };
-        if !known || self.scheduled.len() == MAX_SCHEDULED || !tick.is_finite() {
+        if !known || !tick.is_finite() {
+            return false;
+        }
+        if let Some(pending) = self
+            .scheduled
+            .iter_mut()
+            .find(|p| p.slot == slot && p.param == param && p.tick == tick)
+        {
+            pending.value = value;
+            return true;
+        }
+        if self.scheduled.len() == MAX_SCHEDULED {
             return false;
         }
         self.scheduled.push(Scheduled {
@@ -341,6 +358,12 @@ impl Engine {
     /// Frames rendered since the engine was created.
     pub fn frame(&self) -> u64 {
         self.frame
+    }
+
+    /// The output port buffer of a slot. The most recent render's frames
+    /// start at index zero. Callers must only read that many frames.
+    pub fn output_buffer(&self, slot: usize, port: usize) -> Option<&[f32]> {
+        self.slot(slot)?.outputs.get(port).map(Vec::as_slice)
     }
 
     /// Peak level of `slot`'s first two outputs since the last call, then
@@ -483,6 +506,7 @@ impl Engine {
                 effective,
                 outputs,
                 inputs,
+                connected_inputs,
                 events_in,
                 module_events,
                 events_out,
@@ -562,6 +586,7 @@ impl Engine {
                     events: module_events.as_slice(),
                     events_out,
                     transport: &piece,
+                    connected_inputs: *connected_inputs,
                     inputs: &in_refs[..n_in],
                     outputs: &mut out_refs[..n_out],
                 });

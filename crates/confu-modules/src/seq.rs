@@ -675,6 +675,7 @@ mod tests {
             q.clear();
             let p = params_at(frame);
             seq.process(&mut ProcessContext {
+                connected_inputs: 0,
                 frames: n as usize,
                 params: &p,
                 events: &[],

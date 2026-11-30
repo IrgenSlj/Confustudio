@@ -1,0 +1,105 @@
+//! JSON commands shared by browser and native document hosts.
+
+use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
+
+use confu_json::Value;
+
+use crate::song::{Reader, descriptor};
+use crate::{Chain, Command, DocError, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, TopologyEdit};
+
+impl Command {
+    /// Decode a JSON command. Document-specific validation happens on apply.
+    /// The schema uses stable numeric block and track IDs throughout.
+    pub fn from_value(value: &Value) -> Result<Self, DocError> {
+        read(&Reader::root(value), 0)
+    }
+}
+
+fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
+    let kind = r.field("type")?;
+    let id = |field| r.field(field)?.block_id();
+    let track = || id("track");
+    let pattern = || Ok(r.field("pattern")?.index(PATTERNS)? as usize);
+    let index = || Ok(r.field("index")?.integer_in(0, MAX_BLOCKS as u32)? as usize);
+    let chain = || {
+        let r = r.field("chain")?;
+        match r.field("kind")?.string()? {
+            "voice" => Ok(Chain::Voice(r.field("instrument")?.block_id()?)),
+            "master" => Ok(Chain::Master),
+            _ => Err(r.error("expected a voice or master chain")),
+        }
+    };
+    let topology = |edit| Ok(Command::Topology(edit));
+    match kind.string()? {
+        "setTempo" => Ok(Command::SetTempo(r.field("value")?.number()?)),
+        "setSwing" => Ok(Command::SetSwing(r.field("value")?.number()?)),
+        "setParam" => Ok(Command::SetParam {
+            block: id("block")?,
+            id: r.field("param")?.string()?.to_owned(),
+            value: r
+                .field("value")?
+                .non_null()
+                .map(|v| v.number())
+                .transpose()?,
+        }),
+        "setStep" => Ok(Command::SetStep {
+            track: track()?,
+            pattern: pattern()?,
+            step: r.field("step")?.index(STEPS)? as usize,
+            value: r.field("value")?.non_null().map(|s| s.step()).transpose()?,
+        }),
+        "setPattern" => Ok(Command::SetPattern {
+            track: track()?,
+            pattern: pattern()?,
+            steps: Box::new(r.field("steps")?.pattern(None)?),
+        }),
+        "setArrangement" => Ok(Command::SetArrangement(r.field("rows")?.arrangement()?)),
+        "setScene" => Ok(Command::SetScene {
+            index: r.field("index")?.index(SCENES)? as usize,
+            scene: Box::new(Scene {
+                params: r.field("params")?.params(|_, _, _| Ok(()))?,
+            }),
+        }),
+        "insertBlock" => topology(TopologyEdit::InsertBlock {
+            chain: chain()?,
+            index: index()?,
+            block: r.field("block")?.block()?,
+        }),
+        "removeBlock" => topology(TopologyEdit::RemoveBlock(id("block")?)),
+        "moveBlock" => topology(TopologyEdit::MoveBlock {
+            block: id("block")?,
+            chain: chain()?,
+            index: index()?,
+        }),
+        "replaceInstrument" => {
+            let module = r.field("module")?;
+            let d =
+                descriptor(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
+            topology(TopologyEdit::ReplaceInstrument {
+                block: id("block")?,
+                module: d.id,
+            })
+        }
+        "insertTrack" => topology(TopologyEdit::InsertTrack {
+            index: index()?,
+            track: r.field("track")?.empty_track()?,
+            voice: r.optional("voice").map(|v| v.voice()).transpose()?,
+        }),
+        "moveTrack" => topology(TopologyEdit::MoveTrack {
+            track: track()?,
+            index: index()?,
+        }),
+        "removeTrack" => topology(TopologyEdit::RemoveTrack(track()?)),
+        "removeVoice" => topology(TopologyEdit::RemoveVoice(id("instrument")?)),
+        "batch" if depth < 8 => Ok(Command::Batch(
+            r.field("commands")?
+                .items()?
+                .iter()
+                .map(|r| read(r, depth + 1))
+                .collect::<Result<_, _>>()?,
+        )),
+        "batch" => Err(r.error("batch commands nested too deeply")),
+        _ => Err(kind.error("unknown command type")),
+    }
+}

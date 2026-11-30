@@ -7,10 +7,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
-use confu_modules::seq;
+use confu_modules::{mixer, seq};
 
-use crate::layout::Slot;
-use crate::song::{MAX_LOCKS, SONG_ROWS, Song, Step, Track};
+use crate::song::{MAX_LOCKS, SONG_ROWS, Song, Step, Track, descriptor};
+use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
 
 /// One end of a cable: slot and port name.
 pub type Endpoint = (u32, &'static str);
@@ -20,7 +20,9 @@ pub type Endpoint = (u32, &'static str);
 pub struct Compiled {
     /// Beats per minute.
     pub tempo: f64,
-    /// Modules in patch order: the tracks' sequencers, then the fixed ones.
+    /// Stable document identities mapped to engine slots.
+    pub slots: BTreeMap<BlockId, u32>,
+    /// Sequencers followed by audio blocks.
     pub modules: Vec<CompiledModule>,
     /// `(from slot, port) → (to slot, port)`.
     pub cables: Vec<(Endpoint, Endpoint)>,
@@ -79,6 +81,7 @@ pub fn row_offset(r: usize) -> u32 {
 
 /// Compiles a song into the patch the engine runs.
 pub fn compile(song: &Song) -> Compiled {
+    let slots = slots(song);
     let mut modules: Vec<CompiledModule> = song
         .tracks
         .iter()
@@ -98,50 +101,130 @@ pub fn compile(song: &Song) -> Compiled {
                     (row_offset(r), values)
                 });
             CompiledModule {
-                slot: t.seq_slot,
+                slot: slots[&t.seq],
                 kind: "confu.seq",
                 params: BTreeMap::from([("swing".to_owned(), song.swing)]),
                 data: steps.chain(rows).collect(),
             }
         })
         .collect();
-    modules.extend(Slot::FIXED.iter().map(|&(slot, kind)| CompiledModule {
-        slot,
-        kind,
-        params: song.params.get(&slot).cloned().unwrap_or_default(),
-        data: Vec::new(),
+    let routing = song.topology();
+    modules.extend(routing.blocks().map(|block| {
+        let mut params = song.params.get(&block.id).cloned().unwrap_or_default();
+        let d = descriptor(block.module).expect("validated module");
+        for p in d.params {
+            let default = song.parameter_default(block.id, p);
+            if default != f64::from(p.default) {
+                params.entry(p.id.to_owned()).or_insert(default);
+            }
+        }
+        CompiledModule {
+            slot: slots[&block.id],
+            kind: block.module,
+            params,
+            data: Vec::new(),
+        }
     }));
+    modules[song.tracks.len()..].sort_by_key(|module| module.slot);
 
     let mut cables: Vec<_> = song
         .tracks
         .iter()
-        .map(|t| ((t.seq_slot, "events"), (t.target, "events")))
+        .map(|t| ((slots[&t.seq], "events"), (slots[&t.target], "events")))
         .collect();
+    let mix = slots[&routing.mixer];
+    let limiter = slots[&routing.limiter];
+    let delay = slots[&routing.returns[0]];
+    let reverb = slots[&routing.returns[1]];
+    let mut voices: Vec<_> = routing.voices.iter().collect();
+    voices.sort_by_key(|voice| voice.channel);
+    for voice in voices {
+        let mut outputs = outputs(voice.instrument, &slots);
+        wire_chain(&mut cables, &mut outputs, &voice.effects, &slots);
+        let (mono, left, right) = mixer::channel_ports(voice.channel).expect("channel validated");
+        if let Some(r) = outputs.1 {
+            cables.extend([(outputs.0, (mix, left)), (r, (mix, right))]);
+        } else {
+            cables.push((outputs.0, (mix, mono)));
+        }
+    }
     cables.extend([
-        ((Slot::DRUMS, "out"), (Slot::MIXER, "ch1")),
-        ((Slot::BASS, "out"), (Slot::MIXER, "ch2")),
-        ((Slot::LEAD, "out"), (Slot::MIXER, "ch3")),
-        ((Slot::MIXER, "l"), (Slot::MASTER, "l")),
-        ((Slot::MIXER, "r"), (Slot::MASTER, "r")),
-        ((Slot::MIXER, "send_a"), (Slot::DELAY, "in")),
-        ((Slot::MIXER, "send_b"), (Slot::REVERB, "in")),
-        ((Slot::DELAY, "l"), (Slot::MASTER, "return_a_l")),
-        ((Slot::DELAY, "r"), (Slot::MASTER, "return_a_r")),
-        ((Slot::REVERB, "l"), (Slot::MASTER, "return_b_l")),
-        ((Slot::REVERB, "r"), (Slot::MASTER, "return_b_r")),
-        ((Slot::MASTER, "l"), (Slot::PUNCH, "l")),
-        ((Slot::MASTER, "r"), (Slot::PUNCH, "r")),
+        ((mix, "l"), (limiter, "l")),
+        ((mix, "r"), (limiter, "r")),
+        ((mix, "send_a"), (delay, "in")),
+        ((mix, "send_b"), (reverb, "in")),
+        ((delay, "l"), (limiter, "return_a_l")),
+        ((delay, "r"), (limiter, "return_a_r")),
+        ((reverb, "l"), (limiter, "return_b_l")),
+        ((reverb, "r"), (limiter, "return_b_r")),
     ]);
 
+    let mut output = ((limiter, "l"), Some((limiter, "r")));
+    wire_chain(&mut cables, &mut output, &routing.master, &slots);
+    let right = output.1.expect("master chain is always stereo");
     Compiled {
         tempo: song.tempo,
+        slots,
         modules,
         cables,
-        output: (Slot::PUNCH, "l", "r"),
+        output: (output.0.0, output.0.1, right.1),
+    }
+}
+
+pub(crate) fn slots(song: &Song) -> BTreeMap<BlockId, u32> {
+    let mut ids: Vec<_> = song
+        .topology()
+        .blocks()
+        .map(|block| block.id)
+        .chain(song.tracks().iter().map(|track| track.seq))
+        .collect();
+    ids.sort_unstable();
+    ids.into_iter()
+        .enumerate()
+        .map(|(slot, id)| (id, slot as u32))
+        .collect()
+}
+
+fn outputs(block: Block, slots: &BTreeMap<BlockId, u32>) -> (Endpoint, Option<Endpoint>) {
+    let mut ports = audio_outputs(descriptor(block.module).expect("validated module"));
+    let slot = slots[&block.id];
+    (
+        (slot, ports.next().expect("block has an audio output")),
+        ports.next().map(|r| (slot, r)),
+    )
+}
+
+fn wire_chain(
+    cables: &mut Vec<(Endpoint, Endpoint)>,
+    source: &mut (Endpoint, Option<Endpoint>),
+    chain: &[Block],
+    slots: &BTreeMap<BlockId, u32>,
+) {
+    for &effect in chain {
+        let d = descriptor(effect.module).expect("validated module");
+        let (left, right) = stereo_input(d).expect("validated stereo insert");
+        let slot = slots[&effect.id];
+        cables.extend([
+            (source.0, (slot, left)),
+            (source.1.unwrap_or(source.0), (slot, right)),
+        ]);
+        *source = outputs(effect, slots);
     }
 }
 
 impl Compiled {
+    /// Whether a running engine can accept a differential update from this patch.
+    pub fn same_graph(&self, other: &Self) -> bool {
+        self.slots == other.slots
+            && self.cables == other.cables
+            && self.output == other.output
+            && self
+                .modules
+                .iter()
+                .map(|m| (m.slot, m.kind))
+                .eq(other.modules.iter().map(|m| (m.slot, m.kind)))
+    }
+
     /// The patch as a JSON value.
     pub fn to_value(&self) -> Value {
         let n = |x: u32| Value::Number(f64::from(x));
