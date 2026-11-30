@@ -8,7 +8,7 @@ export const PATTERNS = 16;
 /** Steps reserved per pattern in the engine sequencer. */
 const SEQ_STEPS = 64;
 /** Sequencer param indices (see crates/confu-modules/src/seq.rs). */
-export const SeqParam = { swing: 2, pattern: 5, fill: 6, song: 7 } as const;
+export const SeqParam = { swing: 2, pattern: 5, fill: 6, song: 7, mute: 8 } as const;
 export const MAX_LOCKS = 4;
 
 /** Fixed slot layout of the prototype's patch. */

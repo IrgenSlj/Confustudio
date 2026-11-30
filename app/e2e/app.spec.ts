@@ -201,3 +201,22 @@ test('holding tape stop silences the whole mix; releasing brings it back', async
   await page.keyboard.up('h');
   await expect.poll(() => meter(page, 'master'), { timeout: 3_000 }).toBeGreaterThan(0.5);
 });
+
+test('a mute lands on the next bar; solo silences the others', async ({ page }) => {
+  await fresh(page);
+  await play(page);
+  await expect.poll(() => meter(page, 'Drums'), { timeout: 5_000 }).toBeGreaterThan(0.3);
+  const mute = (name: string) => page.locator('.mutes button', { hasText: new RegExp(`^${name}$`) });
+  for (const name of ['Kick', 'Snare', 'Clap', 'Hat', 'Open']) await mute(name).click();
+  // Waiting for the bar, then silent (a bar at 122 BPM is under 2 s).
+  await expect(mute('Kick')).toHaveClass(/queued/);
+  await expect(mute('Kick')).not.toHaveClass(/queued/, { timeout: 3_000 });
+  await expect.poll(() => meter(page, 'Drums'), { timeout: 3_000 }).toBe(0);
+  // Shift unmutes at once; solo on Bass silences the drums again.
+  for (const name of ['Kick', 'Snare', 'Clap', 'Hat', 'Open']) await mute(name).click({ modifiers: ['Shift'] });
+  await expect.poll(() => meter(page, 'Drums'), { timeout: 3_000 }).toBeGreaterThan(0.3);
+  await page.locator('.mutes button', { hasText: /^Solo$/ }).click();
+  await mute('Bass').click({ modifiers: ['Shift'] });
+  await expect.poll(() => meter(page, 'Drums'), { timeout: 3_000 }).toBe(0);
+  await expect.poll(() => meter(page, 'Bass'), { timeout: 3_000 }).toBeGreaterThan(0.1);
+});

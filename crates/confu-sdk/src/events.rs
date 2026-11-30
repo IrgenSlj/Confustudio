@@ -270,7 +270,12 @@ mod tests {
             .iter()
             .map(|e| (e.offset, e.kind.order()))
             .collect();
-        assert_eq!(kinds, [(1, 4), (5, 1), (5, 4)]);
+        let (note_on, note_off) = (
+            on(0).kind.order(),
+            EventKind::NoteOff { pitch: 0.0 }.order(),
+        );
+        assert!(note_off < note_on);
+        assert_eq!(kinds, [(1, note_on), (5, note_off), (5, note_on)]);
     }
 
     #[test]

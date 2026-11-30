@@ -494,9 +494,14 @@ silence), crush, and a one-knob LP/HP filter that glides. At rest it is a
 bit-exact passthrough; tests prove every effect returns bit-exactly after
 release, presses and releases don't click, and a tape stop on the factory
 song silences the whole mix. App: a Perform strip (hold G repeat, H tape
-stop); punch values are gestures, never saved in the song. **Next:** track
-mutes and solos (quantized), scenes and morph, the input layer (actions,
-keyboard, MIDI with learn), then a recorded demo performance.
+stop); punch values are gestures, never saved in the song.
+Quantized gestures: `Engine::schedule` / protocol `SetParamAt` set a param
+on the exact sample the playhead reaches a tick (tested at any block
+size); `confu.seq` v4 has `mute` (trigs silent, sounding notes end on
+time). App: track mutes and solos land on the next bar (Shift: now), shown
+pulsing while queued; runtime only. **Next:** scenes and morph, the input
+layer (actions, keyboard, MIDI with learn), then a recorded demo
+performance.
 
 ### R4 — Sampler and resampling
 
@@ -584,7 +589,7 @@ Read with `git show prototype-final:<path>`.
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
 | R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns, song mode, songs, undo shipped; `confu-doc` crate done, app switch-over next |
-| R3 Performance             | in progress | punch FX shipped; mutes, scenes, input layer next |
+| R3 Performance             | in progress | punch FX, quantized mutes/solos shipped; scenes, input layer next |
 | R4 Sampler and resampling  | not started | |
 | R5 Sound and character     | not started | |
 | Design track               | owner, in Claude Design | |

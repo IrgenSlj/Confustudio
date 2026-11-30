@@ -143,6 +143,11 @@ export class EngineHost {
   note(slot: number, on: boolean, pitch: number, velocity = 0.8): void {
     this.queue((e) => e.note(slot, on, pitch, velocity));
   }
+  /** Sets a param on the sample the playhead reaches `tick`. */
+  setParamAt(slot: number, param: number, value: number, tick: number): void {
+    this.queue((e) => e.setParamAt(slot, param, value, tick));
+  }
+
   writeData(slot: number, offset: number, values: ArrayLike<number>): void {
     this.queue((e) => e.writeData(slot, offset, values));
   }
