@@ -10,5 +10,8 @@ repository.workspace = true
 [dependencies]
 libm.workspace = true
 
+[build-dependencies]
+libm.workspace = true
+
 [lints]
 workspace = true

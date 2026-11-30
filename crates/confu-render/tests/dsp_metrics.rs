@@ -1,0 +1,166 @@
+//! Spec-level properties of the DSP building blocks: exact filter responses,
+//! band-limited beats naive, and fixed requirements on the half-band and the
+//! saturator. The ratcheting baselines live in `tests/golden/metrics.json`
+//! (see `golden.rs`).
+
+use confu_dsp::filter::{Ladder, Svf, SvfMode};
+use confu_dsp::osc::Waveform;
+use confu_render::report::{
+    N, OSC_BINS, SR, bin, decimation_gain_db, hz, naive_oscillator, oscillator_aliasing,
+    pink_slope, saturation_aliasing,
+};
+use confu_render::spectrum::{bin_amplitude, harmonic_analysis};
+
+#[test]
+fn band_limited_oscillators_beat_naive_by_a_wide_margin() {
+    for waveform in [Waveform::Saw, Waveform::Pulse, Waveform::Triangle] {
+        for b in OSC_BINS {
+            let (full, audible) = oscillator_aliasing(waveform, b);
+            let naive = harmonic_analysis(&naive_oscillator(waveform, b), b).aliasing_db();
+            println!(
+                "{waveform:?} {:.0} Hz: full band {full:.1} dB, below 16 kHz {audible:.1} dB, naive {naive:.1} dB",
+                hz(b)
+            );
+            assert!(
+                full < naive - 10.0,
+                "{waveform:?} {b}: {full:.1} vs naive {naive:.1}"
+            );
+            // Requirement: aliasing in the audible band is below 24-bit noise.
+            assert!(
+                audible < -100.0,
+                "{waveform:?} {b}: {audible:.1} dB below 16 kHz"
+            );
+        }
+    }
+}
+
+#[test]
+fn pink_noise_falls_three_db_per_octave() {
+    let slope = pink_slope();
+    assert!((slope + 3.0).abs() < 0.5, "slope {slope:.2} dB/octave");
+}
+
+#[test]
+fn half_band_is_flat_in_the_passband_and_rejects_the_stopband() {
+    for f in [1_000.0, 5_000.0, 10_000.0, 15_000.0, 19_200.0] {
+        let g = decimation_gain_db(bin(f));
+        assert!(g.abs() < 0.01, "{f} Hz: {g} dB");
+    }
+    for f in [28_800.0, 32_000.0, 40_000.0, 47_000.0] {
+        let g = decimation_gain_db(bin(f));
+        assert!(g < -70.0, "{f} Hz rejected only {g} dB");
+    }
+}
+
+#[test]
+fn oversampled_saturation_aliases_far_less_than_naive() {
+    let (naive, oversampled) = saturation_aliasing(10.0);
+    println!("tanh x10 at 5 kHz below 16 kHz: naive {naive:.1} dB, 4x {oversampled:.1} dB");
+    assert!(
+        oversampled < naive - 40.0,
+        "4x {oversampled:.1} vs naive {naive:.1}"
+    );
+}
+
+// ---------------------------------------------------------------- filters
+
+/// Steady-state gain of `process` at an exact bin, in dB.
+fn measured_gain_db(bin: usize, amplitude: f64, mut process: impl FnMut(f32) -> f32) -> f64 {
+    let settle = 24_000;
+    let w = std::f64::consts::TAU * bin as f64 / N as f64;
+    let out: Vec<f32> = (0..settle + N)
+        .map(|i| process((amplitude * (w * i as f64).sin()) as f32))
+        .skip(settle)
+        .collect();
+    20.0 * (bin_amplitude(&out, bin) / amplitude).log10()
+}
+
+/// Warped normalized frequency of the TPT prototypes.
+fn warped(bin: usize, cutoff: f64) -> f64 {
+    let pi = std::f64::consts::PI;
+    (pi * f64::from(hz(bin)) / f64::from(SR)).tan() / (pi * cutoff / f64::from(SR)).tan()
+}
+
+/// Bins from ~50 Hz to ~18 kHz.
+const RESPONSE_BINS: [usize; 9] = [69, 273, 683, 1_365, 2_731, 5_461, 10_923, 16_384, 24_576];
+
+#[test]
+fn svf_matches_the_analog_response_exactly() {
+    let cutoff = 1_000.0_f64;
+    for q in [0.5_f64, std::f64::consts::FRAC_1_SQRT_2, 4.0] {
+        let k = 1.0 / q;
+        for mode in [
+            SvfMode::Lowpass,
+            SvfMode::Bandpass,
+            SvfMode::Highpass,
+            SvfMode::Notch,
+        ] {
+            for b in RESPONSE_BINS {
+                let w = warped(b, cutoff);
+                let den = ((1.0 - w * w).powi(2) + (k * w).powi(2)).sqrt();
+                let num = match mode {
+                    SvfMode::Lowpass => 1.0,
+                    SvfMode::Bandpass => w,
+                    SvfMode::Highpass => w * w,
+                    SvfMode::Notch => (1.0 - w * w).abs(),
+                };
+                let expected = 20.0 * (num / den).log10();
+                let mut f = Svf::default();
+                f.set(cutoff as f32, q as f32, SR);
+                let got = measured_gain_db(b, 0.5, |x| f.tick(x, mode));
+                // Below -90 dB the f32 noise floor dominates.
+                if expected > -90.0 {
+                    assert!(
+                        (got - expected).abs() < 0.01,
+                        "{mode:?} q={q} bin {b}: {got:.4} dB vs {expected:.4} dB"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Complex arithmetic for the ladder's linear response.
+#[derive(Clone, Copy)]
+struct C(f64, f64);
+impl C {
+    fn mul(self, o: C) -> C {
+        C(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
+    }
+    fn div(self, o: C) -> C {
+        let d = o.0 * o.0 + o.1 * o.1;
+        C(
+            (self.0 * o.0 + self.1 * o.1) / d,
+            (self.1 * o.0 - self.0 * o.1) / d,
+        )
+    }
+    fn abs(self) -> f64 {
+        self.0.hypot(self.1)
+    }
+}
+
+#[test]
+fn ladder_matches_the_linear_analog_response() {
+    let cutoff = 1_000.0_f64;
+    for resonance in [0.0_f32, 0.5, 0.85] {
+        let k = f64::from(resonance * Ladder::MAX_FEEDBACK);
+        for b in RESPONSE_BINS {
+            // H1 = 1 / (1 + jw); H = H1^4 / (1 + k·H1^4).
+            let w = warped(b, cutoff);
+            let h1 = C(1.0, 0.0).div(C(1.0, w));
+            let h4 = h1.mul(h1).mul(h1).mul(h1);
+            let h = h4.div(C(1.0 + k * h4.0, k * h4.1));
+            let expected = 20.0 * h.abs().log10();
+            let mut f = Ladder::default();
+            f.set(cutoff as f32, resonance, SR);
+            // Small amplitude keeps the tanh linear.
+            let got = measured_gain_db(b, 1e-3, |x| f.tick(x));
+            if expected > -80.0 {
+                assert!(
+                    (got - expected).abs() < 0.02,
+                    "res {resonance} bin {b}: {got:.4} dB vs {expected:.4} dB"
+                );
+            }
+        }
+    }
+}

@@ -53,7 +53,21 @@ mod tests {
                     (p.min..=p.max).contains(&p.default),
                     "{at}: default out of range"
                 );
-                assert!(p.smoothing_ms >= 0.0, "{at}: negative smoothing");
+                match p.smoothing {
+                    confu_sdk::Smoothing::None => {}
+                    confu_sdk::Smoothing::Exponential { ms }
+                    | confu_sdk::Smoothing::Linear { ms } => {
+                        assert!(ms > 0.0, "{at}: smoothing time must be positive");
+                    }
+                }
+                if let confu_sdk::Curve::Stepped(n) = p.curve {
+                    assert!(n >= 2, "{at}: stepped needs at least two positions");
+                    assert_eq!(
+                        p.smoothing,
+                        confu_sdk::Smoothing::None,
+                        "{at}: stepped params must not be smoothed"
+                    );
+                }
                 if p.curve == confu_sdk::Curve::Exponential {
                     assert!(p.min > 0.0, "{at}: exponential curve needs min > 0");
                 }

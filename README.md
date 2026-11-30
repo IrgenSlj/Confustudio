@@ -15,9 +15,10 @@ allocate, and the native and WASM builds produce bit-identical audio.
 
 Early. The repository was reset on 2026-11-29 from a JavaScript prototype (kept
 at the git tag `prototype-final`) to the architecture in
-[`docs/PLAN.md`](./docs/PLAN.md). Milestone M0 is complete: the workspace builds
-natively and to WASM, and one oscillator runs through every layer. There is no
-browser app yet; that arrives in M3.
+[`docs/PLAN.md`](./docs/PLAN.md). M0 (workspace, native + WASM) and M1 (DSP
+foundations: band-limited oscillators, ZDF filters, envelopes, oversampled
+saturation, LUFS, all measured) are complete. There is no browser app yet; that
+arrives in M3.
 
 ## Quick start
 
@@ -29,6 +30,8 @@ WASM check script.
 cargo test --workspace                       # all tests
 cargo run -p confu-cli -- render --out tone.wav --freq 220
 cargo run -p confu-cli -- descriptors        # module descriptors as JSON
+cargo run -p confu-cli --release -- measure  # quality report and DSP metrics
+cargo run -p confu-render --release --example m1_demo   # A/B listening renders in target/demo/
 cargo build -p confu-web --target wasm32-unknown-unknown --release
 node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm tone.wav
 ```
