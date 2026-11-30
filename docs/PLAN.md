@@ -72,11 +72,13 @@ The JavaScript prototype that preceded this plan is preserved at the git tag
 
 ```
 ┌──────────────────────── main thread ────────────────────────┐
-│ UI (Svelte 5, TS)       renders document + telemetry        │
-│   │ dispatch(command)                                       │
-│ Document core (TS)      schema · reducer · exact undo ·     │
-│   │                     IndexedDB persistence               │
-│   │ compile(document) → EnginePatch; diff(prev,next) → ops  │
+│ UI (Svelte 5 runes, TS) thin view: renders document +       │
+│   │ dispatch(command)   telemetry; runtime state only       │
+│ Document core (Rust → WASM, second module)                  │
+│   │                     schema · migrations · commands with │
+│   │                     exact inverses · undo/redo ·        │
+│   │                     compile → EnginePatch · diff → ops  │
+│ Persistence (TS)        IndexedDB, bytes from the core      │
 │ Engine host (TS)        writes ops to the control ring,     │
 │                         reads telemetry ring                │
 └───────────│──────────────────────────────▲──────────────────┘
@@ -92,6 +94,9 @@ Native builds of the same engine:  confu-cli (render, measure, descriptors)
 ```
 
 Rules that follow from the diagram:
+
+0. **Rust is the brain, the web is the skin** (owner decision, 2026-11-30).
+   Everything that must be correct is Rust. See §2.5.
 
 1. **One engine owns time and DSP.** No other code schedules audio. The UI shows
    transport position; it never determines it.
@@ -208,11 +213,42 @@ crates/
 targets/
   confu-cli/            render · measure · descriptors (native)
   confu-web/            cdylib → WASM for the AudioWorklet
-app/                    Vite + Svelte 5 + TS: host, document core, UI   (M3+)
+app/                    Vite + TS (Svelte 5 at design handoff): host, UI
+crates/confu-doc/       document core: schema, commands, undo, compile   (R2)
 products/               product manifests                               (R6+)
 tests/golden/           reference renders shared by native and WASM
 docs/                   PLAN.md (this file), adr/
 ```
+
+### 2.5 Front-end stack (owner decision)
+
+- **Rust owns correctness.** The engine, and from R2 the document core: song
+  schema and migrations, commands with exact inverses, undo/redo, compile to
+  `EnginePatch`. A no_std-friendly crate (`confu-doc`), tested with cargo,
+  exposed to the main thread as a second WASM module in the same style as
+  `confu-web`: plain `extern "C"`, shared buffers, no wasm-bindgen. Commands
+  cross as small binary ops, like `protocol.rs`. Reused later by Tauri and
+  nih-plug.
+- **The UI is Svelte 5 + TypeScript + Vite, a thin view.** It renders
+  document state, sends commands, and never holds song logic. Runes only;
+  no Svelte 4 syntax.
+- **Styling:** plain CSS with design tokens as custom properties (names from
+  the owner's Claude Design token sheet) plus Svelte scoped styles. No
+  Tailwind, no UI kit. Fonts self-hosted via Fontsource (OFL).
+- **Rendering:** controls are DOM elements (focus, keyboard, screen
+  readers); meters, waveforms and the playhead are drawn on Canvas 2D in one
+  `requestAnimationFrame` loop.
+- **Input:** one input map (data) turns keyboard and pointer events into
+  commands. Pointer events only, acting on `pointerdown`. The keyboard
+  overlay is rendered from the same map.
+- **Runtime state** (playing, playhead, meters, selection) lives in Svelte
+  state, never in the document.
+- **Later:** a Tauri 2 desktop shell around the same UI; the nih-plug plugin.
+- **Rejected:** Rust UI frameworks (Leptos, Dioxus): slow iteration, weaker
+  AI output, no rendering gain. React: heavy. Canvas-only UI: inaccessible.
+- **Now:** no rewrite. `app/src/main.ts` is ported to Svelte 5 when the
+  Claude Design files arrive; the Rust document core starts in R2. Every
+  step stays playable.
 
 ## 3. Quality bar
 
@@ -399,9 +435,10 @@ to play it (in the current look until the owner's design arrives).
   chance, ratchets (2–8 hits per step), micro-timing.
 - 16 patterns per sequencer; switching is queued to the end of the loop.
   Chaining and song mode: rows of patterns with repeats.
-- Document core slice: song document with version and migrations; commands
-  with exact inverses; undo/redo; several songs in IndexedDB; visible
-  autosave. Runtime state never persisted.
+- Document core in Rust (`confu-doc`, §2.5): song document with version and
+  migrations; commands with exact inverses; undo/redo; compile and diff.
+  Several songs in IndexedDB; visible autosave. Runtime state never
+  persisted.
 
 **Accept:** a lock lands on its exact sample at any block size · conditions
 and ratchets are deterministic per seed · a 2-minute track can be built ·
@@ -412,9 +449,12 @@ engine with block splitting, sample-exact at any block size); `confu.seq` v2
 (16 patterns, conditions, chance, ratchets, micro-timing, locks, fill,
 patterns queued to the loop end, block-size invariant); app: pattern bar,
 copy/paste/clear, hold-to-fill (F), step editor (long-press / right-click),
-song v2 with migration from v1. Next: chaining and song mode, undo/redo,
-several songs in IndexedDB. Note: `app/src/main.ts` is at ~590 lines, close
-to the framework trigger; the decision waits for the owner's design.
+song v2 with migration from v1. Then: song mode in the engine (an
+arrangement in bars, a pure function of the playhead, so tracks stay in
+sync and seeking lands right); songs in IndexedDB with visible autosave;
+undo/redo. **Interim:** history, diff and migrations are TypeScript
+(`app/src/{history,sync,song}.ts`, property-tested) until `confu-doc`
+replaces them. Next: `confu-doc` in Rust, porting those tests to cargo.
 
 ### R3 — Performance
 
@@ -456,11 +496,11 @@ identical · approved by ear.
 
 The visual identity (palette, type, grid, iconography, motion, UI sound,
 device shape) is being designed by the owner in Claude Design. Until it is
-handed over, the M3 look stays and UI work is functional only. After
-handover: tokens, descriptor-generated controls in the new language, the
-layout model, accessibility (keyboard, axe), and a framework only if a
-trigger fires (a second screen with shared state, or `main.ts` beyond ~600
-lines).
+handed over, the M3 look stays and UI work is functional only. At
+handover: port `main.ts` to Svelte 5 (runes) per §2.5, tokens from the
+design's token sheet, descriptor-generated controls in the new language, the
+layout model, the input map and keyboard overlay, accessibility (keyboard,
+axe).
 
 ### R6+ — By demand
 
@@ -496,7 +536,7 @@ Read with `git show prototype-final:<path>`.
 
 | Prototype path                                   | Use in                   |
 | ------------------------------------------------ | ------------------------ |
-| `src/commands/{envelope,reducer,history,random}.js` | R2 document core (adapt to TS) |
+| `src/commands/{envelope,reducer,history,random}.js` | R2 `confu-doc` (port to Rust) |
 | `src/project/v4/`                                | R2 schema and migrations reference |
 | `src/kernel/loudness.js`, `spectrum.js`          | M1 measurement (port to Rust) |
 | `src/kernel/event-compiler.js`                   | M2 sequencer semantics reference |
@@ -514,7 +554,7 @@ Read with `git show prototype-final:<path>`.
 | M2 Engine core             | done | PR #51; see "Delivered" under M2 |
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
-| R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns shipped; songs and undo next |
+| R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns, song mode, songs, undo shipped; `confu-doc` (Rust) next |
 | R3 Performance             | not started | |
 | R4 Sampler and resampling  | not started | |
 | R5 Sound and character     | not started | |

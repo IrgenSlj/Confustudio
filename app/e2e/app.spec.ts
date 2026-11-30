@@ -1,5 +1,38 @@
 import { expect, type Page, test } from '@playwright/test';
 
+/** A fresh start: no saved songs, page loaded and its library ready. */
+async function fresh(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    localStorage.clear();
+    await new Promise((r) => {
+      const req = indexedDB.deleteDatabase('confustudio');
+      req.onsuccess = req.onerror = req.onblocked = r;
+    });
+  });
+  await page.reload();
+  await expect(page.locator('body[data-ready]')).toBeAttached();
+}
+
+/** Waits until the autosave has landed. */
+async function saved(page: Page): Promise<void> {
+  await expect(page.locator('.saved')).toHaveText('saved');
+}
+
+/** The open song as stored in IndexedDB. */
+async function storedSong(page: Page): Promise<{ tracks: { patterns: unknown[][] }[] }> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const open = indexedDB.open('confustudio');
+        open.onsuccess = () => {
+          const req = open.result.transaction('songs').objectStore('songs').getAll();
+          req.onsuccess = () => resolve(req.result[0].song);
+        };
+      }),
+  );
+}
+
 /** Presses Play and waits for the engine; on failure, reports the page's own status. */
 async function play(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Play' }).click();
@@ -34,9 +67,7 @@ test('boots the engine, plays, meters move, and params are heard', async ({ page
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await fresh(page);
   await play(page);
   await expect(page.locator('.status')).toContainText('kHz');
 
@@ -44,7 +75,7 @@ test('boots the engine, plays, meters move, and params are heard', async ({ page
   await expect.poll(() => meter(page, 'master'), { timeout: 5_000 }).toBeGreaterThan(0.5);
   const steps = new Set<number>();
   for (let i = 0; i < 10; i++) {
-    steps.add(await page.locator('section').first().locator('.row').first().locator('.cell').evaluateAll((cells) => cells.findIndex((c) => c.classList.contains('now'))));
+    steps.add(await page.locator('section:has(h2:text-is("Drums"))').locator('.row').first().locator('.cell').evaluateAll((cells) => cells.findIndex((c) => c.classList.contains('now'))));
     await page.waitForTimeout(60);
   }
   expect(steps.size).toBeGreaterThan(2);
@@ -60,21 +91,21 @@ test('boots the engine, plays, meters move, and params are heard', async ({ page
 });
 
 test('edits persist across reloads, playing state does not', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  const kick = page.locator('section').first().locator('.row').first().locator('.cell');
+  await fresh(page);
+  const kick = page.locator('section:has(h2:text-is("Drums"))').locator('.row').first().locator('.cell');
   await expect(kick.nth(2)).not.toHaveClass(/on/);
   await kick.nth(2).click();
+  await saved(page);
   await play(page);
   await page.reload();
+  await expect(page.locator('body[data-ready]')).toBeAttached();
   await expect(kick.nth(2)).toHaveClass(/on/);
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(page.locator('.status')).toHaveText('click Play to start audio');
 });
 
 test('the grid fits the screen with comfortable touch targets', async ({ page }) => {
-  await page.goto('/');
+  await fresh(page);
   const width = page.viewportSize()?.width ?? 0;
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -84,10 +115,8 @@ test('the grid fits the screen with comfortable touch targets', async ({ page })
 });
 
 test('the step editor sets chance, condition, ratchet and a sound lock', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  const kick = page.locator('section').first().locator('.row').first().locator('.cell');
+  await fresh(page);
+  const kick = page.locator('section:has(h2:text-is("Drums"))').locator('.row').first().locator('.cell');
   await kick.nth(6).click({ button: 'right' });
   const editor = page.locator('.step-editor');
   await expect(editor).toContainText('Kick · step 7');
@@ -99,8 +128,8 @@ test('the step editor sets chance, condition, ratchet and a sound lock', async (
   await expect(kick.nth(6)).toHaveClass(/extra/);
 
   // The edit is in the saved song, in the engine's terms.
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('confu.song.v2')!).tracks[0].patterns[0][6]);
-  expect(saved).toMatchObject({ ratchet: 3, condition: 21, locks: { kick_tune: 48 } });
+  await saved(page);
+  expect((await storedSong(page)).tracks[0]!.patterns[0]![6]).toMatchObject({ ratchet: 3, condition: 21, locks: { kick_tune: 48 } });
 
   // And it plays.
   await play(page);
@@ -108,10 +137,8 @@ test('the step editor sets chance, condition, ratchet and a sound lock', async (
 });
 
 test('patterns switch on the next loop and keep their own steps', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
-  const kick = page.locator('section').first().locator('.row').first().locator('.cell');
+  await fresh(page);
+  const kick = page.locator('section:has(h2:text-is("Drums"))').locator('.row').first().locator('.cell');
   await page.getByRole('button', { name: '2', exact: true }).click();
   await expect(kick.nth(0)).not.toHaveClass(/on/); // pattern 2 starts empty
   await kick.nth(3).click();
@@ -124,4 +151,36 @@ test('patterns switch on the next loop and keep their own steps', async ({ page 
   await expect(page.locator('.pattern.queued')).toHaveText('2');
   // One loop at 122 BPM is under 8 s; then 2 is playing.
   await expect(page.locator('.pattern.playing')).toHaveText('2', { timeout: 10_000 });
+});
+
+test('undo and redo restore steps exactly, and the song survives a reload', async ({ page }) => {
+  await fresh(page);
+  const kick = page.locator('section:has(h2:text-is("Drums"))').locator('.row').first().locator('.cell');
+  await kick.nth(1).click();
+  await kick.nth(2).click();
+  await expect(kick.nth(2)).toHaveClass(/on/);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(kick.nth(2)).not.toHaveClass(/on/);
+  await expect(kick.nth(1)).toHaveClass(/on/);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(kick.nth(1)).not.toHaveClass(/on/);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(kick.nth(1)).toHaveClass(/on/);
+  await saved(page);
+  await page.reload();
+  await expect(page.locator('body[data-ready]')).toBeAttached();
+  await expect(kick.nth(1)).toHaveClass(/on/);
+  await expect(kick.nth(2)).not.toHaveClass(/on/);
+});
+
+test('song mode plays the arrangement', async ({ page }) => {
+  await fresh(page);
+  await page.getByRole('button', { name: 'Song', exact: true }).click();
+  await page.getByRole('button', { name: '+ Add row' }).click();
+  await page.getByRole('button', { name: '+ Add row' }).click();
+  await page.locator('.arrangement li').nth(1).locator('select').selectOption('1');
+  await expect(page.locator('.arrangement')).toContainText('8 bars');
+  await play(page);
+  await expect(page.locator('.arrangement li.now')).toHaveCount(1);
+  await expect(page.locator('.arrangement li').first()).toHaveClass(/now/);
 });

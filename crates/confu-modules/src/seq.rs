@@ -25,6 +25,13 @@
 //!
 //! **Patterns** switch when the current one completes a loop, so a change
 //! always lands on the downbeat.
+//!
+//! **Song mode** (`song` = 1): the pattern comes from an arrangement of up
+//! to [`SONG_ROWS`] rows, each `[pattern, bars]`, written at
+//! `write_data(SONG_BASE + row, [pattern, bars])`; a row with 0 bars ends
+//! the arrangement, which then loops. The row is a pure function of the
+//! playhead (4/4 bars), so every sequencer agrees on it and seeking lands
+//! in the right place. Changes still land at the end of a loop.
 
 use confu_sdk::{
     Curve, Event, EventKind, Module, ModuleDescriptor, ModuleKind, PPQ, ParamDescriptor,
@@ -39,6 +46,13 @@ pub const PATTERNS: usize = 16;
 pub const LOCKS: usize = 4;
 /// Values per step.
 pub const FIELDS: usize = 7 + 2 * LOCKS;
+/// Arrangement rows.
+pub const SONG_ROWS: usize = 64;
+/// Data offset of arrangement row 0.
+pub const SONG_BASE: usize = PATTERNS * STEPS;
+/// Ticks in a 4/4 bar.
+const BAR_TICKS: f64 = 4.0 * PPQ;
+
 /// Most hits a ratcheted step plays.
 pub const MAX_RATCHET: u32 = 8;
 
@@ -51,6 +65,8 @@ const SEED: usize = 4;
 pub const PATTERN: usize = 5;
 /// Index of the `fill` param (held for fills).
 pub const FILL: usize = 6;
+/// Index of the `song` param (1 = follow the arrangement).
+pub const SONG: usize = 7;
 
 const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -> ParamDescriptor {
     ParamDescriptor {
@@ -65,7 +81,7 @@ const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -
     }
 }
 
-const PARAMS: [ParamDescriptor; 7] = [
+const PARAMS: [ParamDescriptor; 8] = [
     ParamDescriptor {
         min: 1.0,
         curve: Curve::Stepped(64),
@@ -86,13 +102,14 @@ const PARAMS: [ParamDescriptor; 7] = [
     stepped("seed", "Seed", 255.0, 0.0),
     stepped("pattern", "Pattern", 15.0, 0.0),
     stepped("fill", "Fill", 1.0, 0.0),
+    stepped("song", "Song Mode", 1.0, 0.0),
 ];
 
 /// Descriptor for `confu.seq`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
@@ -292,6 +309,8 @@ pub struct Seq {
     /// Steps decided so far: every `k < decided_until` is in `memory`.
     decided_until: u64,
     memory: [Decision; MEMORY],
+    /// Arrangement: `(pattern, bars)`; ends at the first 0-bar row.
+    song: [(u8, u32); SONG_ROWS],
 }
 
 impl Default for Seq {
@@ -312,7 +331,35 @@ impl Seq {
             started_at: 0,
             decided_until: 0,
             memory: [Decision::default(); MEMORY],
+            song: [(0, 0); SONG_ROWS],
         }
+    }
+
+    /// The arrangement row playing at `tick`, as `(row, pattern)`, or
+    /// `None` without an arrangement. Loops after the last row.
+    pub fn song_row_at(&self, tick: f64) -> Option<(usize, u8)> {
+        let rows = self.song.iter().take_while(|(_, bars)| *bars > 0);
+        let total: u64 = rows.clone().map(|(_, b)| u64::from(*b)).sum();
+        if total == 0 {
+            return None;
+        }
+        let mut bar = (libm::floor(tick.max(0.0) / BAR_TICKS) as u64) % total;
+        for (i, (pattern, bars)) in rows.enumerate() {
+            if bar < u64::from(*bars) {
+                return Some((i, *pattern));
+            }
+            bar -= u64::from(*bars);
+        }
+        None
+    }
+
+    /// The pattern wanted at global step `k`: the arrangement's in song
+    /// mode, otherwise the `pattern` param.
+    fn wanted(&self, k: u64, st: f64, song_mode: bool, param: u8) -> u8 {
+        if song_mode && let Some((_, p)) = self.song_row_at(k as f64 * st) {
+            return p;
+        }
+        param
     }
 
     /// Step `index` of `pattern`.
@@ -398,9 +445,10 @@ impl Seq {
 
     /// Pattern, step index and lap for global step `k`, deciding steps in
     /// order so pattern switches happen exactly at loop boundaries.
-    fn decide(&mut self, k: u64, len: u64, requested: u8) -> Decision {
+    fn decide(&mut self, k: u64, len: u64, st: f64, song_mode: bool, param: u8) -> Decision {
         while self.decided_until <= k {
             let j = self.decided_until;
+            let requested = self.wanted(j, st, song_mode, param);
             let since = j.saturating_sub(self.started_at);
             if j > self.started_at && since.is_multiple_of(len) && requested != self.current {
                 self.current = requested;
@@ -437,6 +485,21 @@ impl Module for Seq {
     }
 
     fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
+        if (SONG_BASE..SONG_BASE + SONG_ROWS).contains(&offset) {
+            // One arrangement row: [pattern, bars].
+            let row = &mut self.song[offset - SONG_BASE];
+            let pattern = data.first().copied().unwrap_or(0.0);
+            let bars = data.get(1).copied().unwrap_or(0.0);
+            *row = (
+                pattern.clamp(0.0, (PATTERNS - 1) as f32) as u8,
+                if bars.is_finite() {
+                    bars.clamp(0.0, 999.0) as u32
+                } else {
+                    0
+                },
+            );
+            return true;
+        }
         if data.len() <= FIELDS {
             // One step; missing fields take defaults.
             return match self.steps.get_mut(offset) {
@@ -458,7 +521,8 @@ impl Module for Seq {
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let t: Transport = *ctx.transport;
-        let requested = (ctx.params[PATTERN] as usize).min(PATTERNS - 1) as u8;
+        let param = (ctx.params[PATTERN] as usize).min(PATTERNS - 1) as u8;
+        let song_mode = ctx.params[SONG] >= 0.5;
         let len = libm::roundf(ctx.params[LENGTH]).clamp(1.0, STEPS as f32) as u64;
         let st = step_ticks(ctx.params[RATE]);
         if !t.playing || t.restarted {
@@ -466,8 +530,8 @@ impl Module for Seq {
             // Start (or restart) on the requested pattern, aligned to the
             // loop grid from tick 0, so a seek lands mid-pattern correctly.
             let now = libm::floor(t.tick_at(t.frame) / st).max(0.0) as u64;
-            self.current = requested;
             self.started_at = now - now % len;
+            self.current = self.wanted(self.started_at, st, song_mode, param);
             self.decided_until = self.started_at;
             if !t.playing {
                 return;
@@ -487,7 +551,7 @@ impl Module for Seq {
             if k < self.started_at {
                 continue;
             }
-            let d = self.decide(k, len, requested);
+            let d = self.decide(k, len, st, song_mode, param);
             let index = usize::from(d.index);
             let step = self.steps[usize::from(d.pattern) * STEPS + index];
             if step.velocity <= 0.0 {
@@ -693,6 +757,34 @@ mod tests {
                 2 * loop_frames + 2 * STEP_FRAMES
             ]
         );
+    }
+
+    #[test]
+    fn song_mode_follows_the_arrangement_and_loops() {
+        let mut s = Seq::new();
+        s.write_data(0, &[0.0, 1.0]); // pattern 0: step 0
+        s.write_data(STEPS + 8, &[0.5, 1.0]); // pattern 1: step 8
+        s.write_data(SONG_BASE, &[0.0, 1.0]); // 1 bar of pattern 0
+        s.write_data(SONG_BASE + 1, &[1.0, 2.0]); // 2 bars of pattern 1
+        let bar = 16 * STEP_FRAMES;
+        let on = ons(&run(&mut s, 5 * bar, 333, |_| {
+            let mut p = params();
+            p[SONG] = 1.0;
+            p
+        }));
+        // Bar 0: pattern 0; bars 1, 2: pattern 1 (step 8); bar 3: loops to 0.
+        assert_eq!(
+            on,
+            [
+                0,
+                bar + 8 * STEP_FRAMES,
+                2 * bar + 8 * STEP_FRAMES,
+                3 * bar,
+                4 * bar + 8 * STEP_FRAMES
+            ]
+        );
+        assert_eq!(s.song_row_at(2.5 * BAR_TICKS), Some((1, 1)));
+        assert_eq!(Seq::new().song_row_at(0.0), None);
     }
 
     #[test]

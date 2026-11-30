@@ -8,7 +8,7 @@ export const PATTERNS = 16;
 /** Steps reserved per pattern in the engine sequencer. */
 const SEQ_STEPS = 64;
 /** Sequencer param indices (see crates/confu-modules/src/seq.rs). */
-export const SeqParam = { swing: 2, pattern: 5, fill: 6 } as const;
+export const SeqParam = { swing: 2, pattern: 5, fill: 6, song: 7 } as const;
 export const MAX_LOCKS = 4;
 
 /** Fixed slot layout of the prototype's patch. */
@@ -78,11 +78,18 @@ export interface MelodicTrack extends TrackBase {
 
 export type Track = DrumTrack | MelodicTrack;
 
+export interface ArrangementRow {
+  pattern: number;
+  bars: number;
+}
+
 export interface Song {
-  version: 2;
+  version: 3;
   tempo: number;
   swing: number;
   tracks: Track[];
+  /** Song mode: patterns in order, each for some bars; loops. */
+  arrangement: ArrangementRow[];
   /** Param overrides per slot, by param id. */
   params: Record<number, Record<string, number>>;
 }
@@ -123,9 +130,10 @@ export function defaultSong(): Song {
   const hat = drum('Hat', 2, 3, (i) => (i === 10 ? 0 : i % 2 === 0 ? 0.8 : 0.45));
   for (const i of [1, 5, 9, 13]) hat.patterns[0]![i]!.chance = 0.75;
   return {
-    version: 2,
+    version: 3,
     tempo: 122,
     swing: 0.2,
+    arrangement: [],
     tracks: [
       kick,
       drum('Snare', 1, 1, [4, 12]),
@@ -164,6 +172,10 @@ export function encodeStep(track: Track, step: Step | null): number[] {
   return [pitch, step.velocity, step.chance, step.micro, length, step.condition, step.ratchet, ...lockFields];
 }
 
+/** Sequencer data offset of arrangement row `r` (see seq.rs SONG_BASE). */
+export const songRowOffset = (r: number): number => PATTERNS * SEQ_STEPS + r;
+export const SONG_ROWS = 64;
+
 /** Sequencer data offset of a step. */
 export const stepOffset = (pattern: number, i: number): number => pattern * SEQ_STEPS + i;
 
@@ -174,9 +186,10 @@ export function compile(song: Song): object {
     slot: t.seqSlot,
     type: 'confu.seq',
     params: { swing: song.swing },
-    data: t.patterns.flatMap((steps, p) =>
-      steps.flatMap((s, i) => (s ? [[stepOffset(p, i), ...encodeStep(t, s)]] : [])),
-    ),
+    data: [
+      ...t.patterns.flatMap((steps, p) => steps.flatMap((s, i) => (s ? [[stepOffset(p, i), ...encodeStep(t, s)]] : []))),
+      ...song.arrangement.slice(0, SONG_ROWS).map((row, r) => [songRowOffset(r), row.pattern, row.bars]),
+    ],
   }));
   return {
     tempo: song.tempo,
@@ -208,10 +221,10 @@ export function compile(song: Song): object {
   };
 }
 
-// ---------------------------------------------------------------- storage
+// ---------------------------------------------------------------- versions
 
 const KEY_V1 = 'confu.song.v1';
-const KEY = 'confu.song.v2';
+const KEY_V2 = 'confu.song.v2';
 
 interface SongV1 {
   version: 1;
@@ -223,7 +236,9 @@ interface SongV1 {
   params: Song['params'];
 }
 
-/** v1 had one pattern per track; it becomes pattern 1 of v2. */
+type SongV2 = Omit<Song, 'version' | 'arrangement'> & { version: 2 };
+
+/** v1 had one pattern per track; it becomes pattern 1. */
 export function migrateV1(old: SongV1): Song {
   const song = defaultSong();
   song.tempo = old.tempo;
@@ -248,29 +263,29 @@ export function migrateV1(old: SongV1): Song {
   return song;
 }
 
-/** The saved song, or null. Storage can be unavailable (private mode). */
-export function loadSong(): Song | null {
-  try {
-    const v2 = localStorage.getItem(KEY);
-    if (v2) {
-      const song = JSON.parse(v2) as Song;
-      return song.version === 2 ? song : null;
-    }
-    const v1 = localStorage.getItem(KEY_V1);
-    if (v1) {
-      const old = JSON.parse(v1) as SongV1;
-      return old.version === 1 ? migrateV1(old) : null;
-    }
-  } catch {
-    // Unreadable storage: start fresh.
-  }
+/** v2 had no arrangement. */
+export function migrateV2(old: SongV2): Song {
+  return { ...old, version: 3, arrangement: [] };
+}
+
+/** Any saved version to the current one; null if unrecognised. */
+export function migrate(doc: unknown): Song | null {
+  const v = (doc as { version?: number } | null)?.version;
+  if (v === 3) return doc as Song;
+  if (v === 2) return migrateV2(doc as SongV2);
+  if (v === 1) return migrateV1(doc as SongV1);
   return null;
 }
 
-export function saveSong(song: Song): void {
+/** A song saved by earlier versions in localStorage, if any. */
+export function loadLegacySong(): Song | null {
   try {
-    localStorage.setItem(KEY, JSON.stringify(song));
+    for (const key of [KEY_V2, KEY_V1]) {
+      const text = localStorage.getItem(key);
+      if (text) return migrate(JSON.parse(text));
+    }
   } catch {
-    // Saving is a convenience; the session continues without it.
+    // Unreadable storage: nothing to import.
   }
+  return null;
 }
