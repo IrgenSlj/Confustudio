@@ -38,3 +38,40 @@ jobs:
 
       - name: Zero imports, and native == WASM bit for bit
         run: node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/beat.wav examples/beat.json
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the engine and export descriptors
+        run: npm run engine
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests (protocol encoder vs the Rust fixture)
+        run: npm test
+
+      - name: Browser acceptance (installed Chrome, production build)
+        run: npm run e2e

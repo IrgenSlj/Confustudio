@@ -327,6 +327,31 @@ mod tests {
         }
     }
 
+    /// The byte fixture shared with the web host's encoder test
+    /// (`app/src/protocol.test.ts`): both must produce exactly these bytes.
+    pub(crate) fn fixture() -> Encoder {
+        let mut e = Encoder::default();
+        e.set_param(3, 1, 0.25)
+            .note(2, true, 0.75, 0.5)
+            .play()
+            .stop()
+            .seek(1920.0)
+            .tempo(133.0)
+            .write_data(0, 4, &[1.0, 2.0]);
+        e
+    }
+
+    #[test]
+    fn encoder_matches_the_shared_fixture() {
+        let hex: String = fixture().bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/protocol/fixture.hex"
+        );
+        let stored = std::fs::read_to_string(path).expect("tests/protocol/fixture.hex");
+        assert_eq!(hex, stored.trim());
+    }
+
     #[test]
     fn unknown_records_are_skipped_and_truncation_is_reported() {
         let mut e = Encoder::default();
