@@ -219,3 +219,37 @@ fn a_step_lock_changes_the_sound_on_its_exact_sample_for_any_block_size() {
         }
     }
 }
+
+#[test]
+fn a_scheduled_param_change_lands_on_its_exact_sample_for_any_block_size() {
+    // A silent oscillator whose level is scheduled up at tick 960.
+    let patch = Patch::from_json(
+        r#"{"tempo": 187.5, "modules": [{"slot": 0, "type": "confu.osc", "params": {"level": 0}}],
+            "output": [0, "out"]}"#,
+    )
+    .unwrap();
+    let start = |n: usize, max_block: usize, host_block: usize| {
+        let mut e = Engine::with_patch(SR, max_block, &patch);
+        e.seek(960.0 - n as f64 / 16.0);
+        e.play();
+        assert!(e.schedule(0, 1, 0.8, 960.0));
+        onset(&render_sliced(&mut e, n + 2_000, host_block))
+    };
+    for n in [16, 17, 37, 127, 128, 129, 1_000] {
+        for (max_block, host_block) in [(128, 128), (128, 1), (64, 7), (128, 300)] {
+            assert_eq!(
+                start(n, max_block, host_block),
+                n,
+                "n {n}, blocks {max_block}/{host_block}"
+            );
+        }
+    }
+    // Stopped, or already past: applied at once. Unknown targets refused.
+    let mut e = Engine::with_patch(SR, 128, &patch);
+    assert!(e.schedule(0, 1, 0.8, 1.0e9));
+    render_sliced(&mut e, 128, 128);
+    assert_eq!(e.params(0).unwrap()[1], 0.8);
+    assert!(!e.schedule(0, 99, 1.0, 0.0));
+    assert!(!e.schedule(5, 0, 1.0, 0.0));
+    assert!(!e.schedule(0, 1, 1.0, f64::NAN));
+}

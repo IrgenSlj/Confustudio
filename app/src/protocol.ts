@@ -10,6 +10,7 @@ export const Code = {
   Seek: 5,
   Tempo: 6,
   WriteData: 7,
+  SetParamAt: 8,
 } as const;
 
 export class Encoder {
@@ -51,6 +52,16 @@ export class Encoder {
     this.view.setUint8(p + 3, 0);
     this.view.setFloat32(p + 4, pitch, true);
     this.view.setFloat32(p + 8, velocity, true);
+    return this;
+  }
+
+  /** Sets a param on the sample the playhead reaches `tick`. */
+  setParamAt(slot: number, param: number, value: number, tick: number): this {
+    const p = this.header(Code.SetParamAt, 16);
+    this.view.setUint16(p, slot, true);
+    this.view.setUint16(p + 2, param, true);
+    this.view.setFloat32(p + 4, value, true);
+    this.view.setFloat64(p + 8, tick, true);
     return this;
   }
 

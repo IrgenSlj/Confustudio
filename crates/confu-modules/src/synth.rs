@@ -300,7 +300,7 @@ impl Synth {
                 }
             }
             // Locks are applied by the host.
-            EventKind::Lock { .. } | EventKind::Unlock { .. } => {}
+            EventKind::Lock { .. } | EventKind::Unlock { .. } | EventKind::Set { .. } => {}
         }
     }
 
