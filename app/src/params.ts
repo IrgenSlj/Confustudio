@@ -38,10 +38,10 @@ export interface ModuleDescriptor {
   block: Block;
 }
 
-const modules = (descriptorsJson as unknown as { modules: ModuleDescriptor[] }).modules;
+export const moduleDescriptors: readonly ModuleDescriptor[] = (descriptorsJson as unknown as { modules: ModuleDescriptor[] }).modules;
 
 export function descriptor(id: string): ModuleDescriptor {
-  const d = modules.find((m) => m.id === id);
+  const d = moduleDescriptors.find((m) => m.id === id);
   if (!d) throw new Error(`unknown module ${id}`);
   return d;
 }

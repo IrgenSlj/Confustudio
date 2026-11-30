@@ -17,8 +17,10 @@ Early, and playable. The repository was reset on 2026-11-29 from a JavaScript
 prototype (kept at the git tag `prototype-final`) to the architecture in
 [`docs/PLAN.md`](./docs/PLAN.md). Done: M0 (native + WASM), M1 (measured DSP
 foundations), M2 (engine: graph, sample-accurate sequencing, mixer, true-peak
-limiter). M3 is a working browser prototype: a drum machine, two synths, a
-step sequencer, delay and reverb.
+limiter). The browser groovebox adds step locks, conditions, patterns, arrangement and
+live performance controls. The Blocks backend supports editable chains,
+versioned songs and a main-thread document WASM module. The current browser
+editor uses the fixed layout until design handover.
 
 ## Quick start
 
@@ -48,10 +50,12 @@ cargo run -p confu-render --release --example m1_demo                     # A/B 
 | `crates/confu-dsp`     | `no_std` DSP building blocks: oscillators, smoothing, math  |
 | `crates/confu-sdk`     | The module contract: `Module` trait, descriptors, contexts  |
 | `crates/confu-modules` | First-party modules, one file each, plus the registry       |
+| `crates/confu-doc`     | Versioned songs, editable chains, commands, undo and compile |
 | `crates/confu-engine`  | The engine: graph, events, transport, patches, protocol     |
 | `crates/confu-render`  | Offline rendering, WAV I/O, measurement, quality suite      |
 | `targets/confu-cli`    | `confu` command line                                        |
 | `targets/confu-web`    | The engine as a WASM module for an AudioWorklet             |
+| `targets/confu-doc-web` | Document WASM for the browser main thread                 |
 | `app/`                 | The browser app: worklet host, song model, UI               |
 | `examples/`            | Patch files (`beat.json` is the reference song)             |
 

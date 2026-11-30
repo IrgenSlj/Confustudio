@@ -1,6 +1,9 @@
 // The song: what the user edits. Compiles to the engine's EnginePatch.
 // Runtime state (play state, playhead, meters) never lives here.
 
+import type { ArrangementRow, Step } from './document';
+export type { ArrangementRow, Step } from './document';
+
 import { descriptor, fromNormalized, toNormalized } from './params';
 
 export const STEPS = 16;
@@ -38,19 +41,6 @@ export const CONDITIONS: { code: number; label: string }[] = [
   ),
 ];
 
-export interface Step {
-  velocity: number;
-  /** Melodic tracks: row index into the track's scale. */
-  row?: number;
-  chance: number;
-  condition: number;
-  ratchet: number;
-  /** Fraction of a step, -0.5..0.5. */
-  micro: number;
-  /** Param id of the track's instrument → value, held for this trig. */
-  locks: Record<string, number>;
-}
-
 interface TrackBase {
   name: string;
   seqSlot: number;
@@ -78,11 +68,6 @@ export interface MelodicTrack extends TrackBase {
 }
 
 export type Track = DrumTrack | MelodicTrack;
-
-export interface ArrangementRow {
-  pattern: number;
-  bars: number;
-}
 
 /** Param values for some params of the fixed modules (slot → id → value). */
 export interface Scene {

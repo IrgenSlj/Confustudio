@@ -245,3 +245,58 @@ test('scenes: save two sounds and morph between them', async ({ page }) => {
   const stored = (await storedSong(page)) as unknown as { scenes: { params: Record<string, unknown> }[] };
   expect(Object.keys(stored.scenes[1]!.params).length).toBeGreaterThan(0);
 });
+
+test('a step edit survives switching songs before autosave', async ({ page }) => {
+  await fresh(page);
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const picker = page.locator('.songs select');
+  await expect(picker.locator('option')).toHaveCount(2);
+  await expect(picker.locator('option:checked')).toHaveText('Song 2');
+  await page.evaluate(() => {
+    const kick = document.querySelectorAll<HTMLButtonElement>('.grid .row .cell')[2]!;
+    const select = document.querySelector<HTMLSelectElement>('.songs select')!;
+    kick.click();
+    select.selectedIndex = 1;
+    select.dispatchEvent(new Event('change'));
+  });
+  await expect(picker.locator('option:checked')).toHaveText('Demo');
+  await picker.selectOption({ label: 'Song 2' });
+  const kick = page.locator('.grid .row').first().locator('.cell').nth(2);
+  await expect(kick).toHaveClass(/on/);
+  await saved(page);
+  await page.reload();
+  await expect(kick).toHaveClass(/on/);
+});
+
+test('an immediate reversal supersedes a queued mute', async ({ page }) => {
+  await fresh(page);
+  await play(page);
+  const bass = page.locator('.mutes button', { hasText: /^Bass$/ });
+  // Queue and reverse Bass in one task, then use a Lead mute queued for the
+  // same bar to observe the boundary from the engine's playhead telemetry.
+  await bass.evaluate((button) => {
+    const track = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.mutes button'))
+      .find((button) => button.textContent === name)!;
+    (button as HTMLButtonElement).click();
+    const queued = track('Bass');
+    if (!queued.classList.contains('queued')) throw new Error('Bass mute did not queue');
+    queued.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    track('Lead').click();
+    if (!track('Lead').classList.contains('queued')) throw new Error('Lead mute did not queue');
+  });
+  await expect(bass).not.toHaveClass(/queued|silenced/);
+  const lead = page.locator('.mutes button', { hasText: /^Lead$/ });
+  await expect(lead).not.toHaveClass(/queued/, { timeout: 5_000 });
+  await expect(lead).toHaveClass(/silenced/);
+  // Sample the meter over multiple notes to allow for envelope gaps.
+  const control = page.locator('section:has(h2:text-is("Bass")) h2 .meter i');
+  const peak = await control.evaluate(async (element) => {
+    let peak = 0;
+    for (let i = 0; i < 50; i++) {
+      peak = Math.max(peak, Number((element as HTMLElement).style.getPropertyValue('--level')));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return peak;
+  });
+  expect(peak).toBeGreaterThan(0.1);
+});

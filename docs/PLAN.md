@@ -274,6 +274,19 @@ docs/                   PLAN.md (this file), adr/
   is ported to Svelte 5 when the Claude Design files arrive, directly onto
   the `confu-doc` bridge, so it is rewired once. Every step stays playable.
 
+- **Blocks backend API.** `app/src/document.ts` loads `confu_doc_web.wasm`.
+  `DocumentCore.open()` migrates a saved song and returns its engine update.
+  `preview()` and `apply()` use the same Rust command validation. Read the
+  canonical v5 document with `snapshot()` and routing-specific control values
+  with `parameters()`. Send updates in order to
+  `EngineHost.applyDocumentUpdate()`. Binary records keep the playhead
+  running. A graph replacement loads a new patch and stops transport, so
+  the first Blocks UI should apply structural edits while stopped. Await
+  the patch acknowledgement before addressing its block IDs or starting
+  playback. Feed visible block IDs to `EngineHost.monitor()` for RMS and
+  optional scopes. The action map and Web MIDI adapter live in
+  `app/src/actions.ts`.
+
 ## 3. Quality bar
 
 Every module is run through a generic quality suite (`confu-render::quality`) on
@@ -540,17 +553,17 @@ the current app playable.
    notch kinds per port, the 4–8 big controls in order, param groups
    (pages), and display labels for stepped params (move `CHOICES` out of
    `params.ts`). Exported by `confu descriptors`.
-2. **Song v5: chains.** A track owns its sequencer, one instrument and an
-   ordered effect chain; the master has its own chain. Commands
-   `InsertBlock`, `RemoveBlock`, `MoveBlock`, `ReplaceInstrument` with
-   exact inverses; `fits(a, b)` from notch kinds. `compile` builds the graph
-   from chains (slot numbers become a compile detail). v4 → v5 migration
-   maps the fixed layout to equivalent chains; a test proves renders stay
-   bit-identical.
+2. **Song v5: chains.** Each sequencer lane addresses a voice by stable ID.
+   A voice owns an instrument and ordered inserts. Multiple lanes can play
+   one voice, as the drum kit does. The master has inserts after its shared
+   sends and limiter. Rust validates `InsertBlock`, `RemoveBlock`, `MoveBlock`
+   and `ReplaceInstrument`, plus lane edits, and records exact inverses.
+   Compilation assigns slots and wires mono and stereo from the chains.
+   Migration preserves the v4 routing, patches, and sound.
 3. **The `confu-doc` WASM bridge** (R2's part 2): a second module on the
    main thread, plain `extern "C"`, JSON commands in; song state, undo
-   state and binary engine records out. The app edits through it;
-   `song/sync/history.ts` are deleted.
+   state, graph replacements, and binary engine records out. The Svelte
+   view uses it at handover, when `song/sync/history.ts` can be removed.
 4. **Live block signals:** per-slot RMS and a small scope or spectrum from
    the worklet, at display rate, for blocks that pulse with their sound.
 5. **Input layer:** actions as data; keyboard, pointer, Web MIDI with learn
@@ -559,15 +572,19 @@ the current app playable.
 6. **At design handover:** the Svelte 5 port in the Blocks language,
    tokens from the token sheet, accessibility (keyboard, axe).
 
-**Delivered so far:** step 1. Every `ModuleDescriptor` carries a `Block`
+**Delivered before handover:** every `ModuleDescriptor` carries a `Block`
 (family, top and bottom notch, up to 8 big controls in order, pages that
 list each param exactly once) and every stepped param its display
 `labels`; `confu_sdk::fits(upper, lower)` is the one notch rule, mirrored
 by `fits` in `params.ts`. Registry tests prove notches agree with the
 ports, controls and pages name real params, and a seq → synth → delay →
 reverb → mixer → master → punch tower fits while misfits are refused.
-All module versions bumped; `confu descriptors` exports it; the app's
-`CHOICES` table is gone.
+`confu descriptors` exports those definitions for the view. Song v5, its
+editable chains, the document WASM bridge, worklet telemetry, and the shared
+action and MIDI input layer are implemented. The current view uses the
+shared input layer and retains its v4 editor during the transition.
+The design handover wires the Svelte editor and MIDI-learn controls to
+these APIs and exercises the workflows on physical devices.
 
 **Accept:** a beat can be built and rearranged by stacking blocks on a
 phone and with the keyboard; an invalid drop is refused by Rust and shown
@@ -660,7 +677,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
 | R2 Sequencer you can feel  | done but one item | everything shipped; the app's switch to `confu-doc` is R4 step 3 |
 | R3 Performance             | done but one item | punch FX (#57), quantized mutes/solos (#58, #59), scenes + morph (#60); demo performance render remaining |
-| R4 Blocks                  | in progress | step 1 descriptor metadata done; **start here:** step 2, song v5 chains (ADR 0004) |
+| R4 Blocks                  | backend ready | v5 chains and migration, Rust document WASM, per-block signals, action routing and MIDI adapter implemented; **start here:** wire the Claude Design to the backend and verify the phone and keyboard workflows |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | owner, in Claude Design | Blocks direction; handover = R4 step 6 |

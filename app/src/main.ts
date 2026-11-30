@@ -3,6 +3,8 @@
 // identity comes from the owner's design track.
 
 import './style.css';
+import { ActionMap } from './actions';
+import { Autosave } from './autosave';
 import { EngineHost } from './engine';
 import { History } from './history';
 import { descriptor, type Param } from './params';
@@ -42,6 +44,7 @@ let library: SongEntry[] = [];
 const history = new History<Song>(structuredClone(song));
 let songMode = false;
 let engine: EngineHost | null = null;
+let startingAudio = false;
 let playing = false;
 /** Pattern shown and edited; also the one queued to play. */
 let pattern = 0;
@@ -60,26 +63,30 @@ const app = document.querySelector<HTMLElement>('#app')!;
 // ---------------------------------------------------------------- document
 
 const saveState = el('span', { class: 'saved' });
-let saveTimer = 0;
+const deleting = new Set<string>();
+const autosave = new Autosave(putSong, deleteSong, (id, status) => {
+  if (entry.id === id) saveState.textContent = status;
+});
 
 /** Records an edit: undo history, then a debounced, visible autosave. */
 function changed(key: string | null = null): void {
   history.push(structuredClone(song), key);
-  saveState.textContent = 'saving…';
-  window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => void save(), 400);
+  stageSave();
   updateUndo();
 }
 
-async function save(): Promise<void> {
-  entry.song = song;
+function stageSave(): void {
+  if (deleting.has(entry.id)) return;
+  // Update the library immediately so switching back sees the newest edit
+  // even when IndexedDB is still flushing the previous revision.
+  entry.song = structuredClone(song);
   entry.updated = Date.now();
-  try {
-    await putSong(entry);
-    saveState.textContent = 'saved';
-  } catch {
-    saveState.textContent = 'not saved (storage unavailable)';
-  }
+  autosave.stage(entry);
+}
+
+function save(): Promise<void> {
+  stageSave();
+  return autosave.flush();
 }
 
 function applyOps(ops: EngineOp[]): void {
@@ -179,6 +186,7 @@ function bindCell(b: HTMLButtonElement, toggle: () => void, edit: () => void): v
   };
   const cancel = () => window.clearTimeout(timer);
   b.onpointerup = cancel;
+  b.onpointercancel = cancel;
   b.onpointerleave = cancel;
   b.onclick = (e) => {
     if (long) return;
@@ -426,10 +434,8 @@ function patternBar(): HTMLElement {
     fill.classList.toggle('on', on);
     for (const slot of allSeqs()) engine?.setParam(slot, SeqParam.fill, on ? 1 : 0);
   };
-  fill.onpointerdown = () => hold(true);
-  fill.onpointerup = () => hold(false);
-  fill.onpointerleave = () => fill.classList.contains('on') && hold(false);
   fillKey = hold;
+  bindHold(fill, 'fill');
   return el('nav', { class: 'patterns' }, ...buttons, el('span', { class: 'gap' }), copy, paste, clear, fill);
 }
 
@@ -580,10 +586,8 @@ function performSection(): HTMLElement {
       b.classList.toggle('on', on);
       setPerform(id, on ? 1 : 0);
     };
-    b.onpointerdown = () => hold(true);
-    b.onpointerup = () => hold(false);
-    b.onpointerleave = () => b.classList.contains('on') && hold(false);
-    performKeys.set(`Key${key}`, hold);
+    performKeys.set(id, hold);
+    bindHold(b, id);
     return b;
   };
   const choice = (id: string, labels: string[]) => {
@@ -635,7 +639,8 @@ function showSongRow(): void {
   document.querySelectorAll('.arrangement li').forEach((li, i) => li.classList.toggle('now', i === now));
 }
 
-async function openSong(e: SongEntry): Promise<void> {
+function openSong(e: SongEntry): void {
+  void autosave.flush();
   entry = e;
   rememberSong(e.id);
   history.reset(structuredClone(e.song));
@@ -648,19 +653,15 @@ async function openSong(e: SongEntry): Promise<void> {
     selected = null;
     render();
   }
-  saveState.textContent = 'saved';
+  saveState.textContent = autosave.status(e.id);
   updateUndo();
 }
 
 async function addSong(name: string, doc: Song): Promise<void> {
   const e = { id: newId(), name, updated: Date.now(), song: doc };
-  try {
-    await putSong(e);
-  } catch {
-    // Storage unavailable: the song still opens for this session.
-  }
   library = [e, ...library];
-  await openSong(e);
+  openSong(e);
+  await save();
 }
 
 function songBar(): HTMLElement {
@@ -668,7 +669,7 @@ function songBar(): HTMLElement {
   pick.value = entry.id;
   pick.onchange = () => {
     const e = library.find((x) => x.id === pick.value);
-    if (e) void openSong(e);
+    if (e) openSong(e);
   };
   const create = el('button', { textContent: 'New', title: 'A new song from the demo' });
   create.onclick = () => void addSong(`Song ${library.length + 1}`, defaultSong());
@@ -684,10 +685,19 @@ function songBar(): HTMLElement {
   const remove = el('button', { textContent: 'Delete' });
   remove.disabled = library.length < 2;
   remove.onclick = async () => {
-    if (!window.confirm(`Delete "${entry.name}"? This cannot be undone.`)) return;
-    await deleteSong(entry.id);
-    library = library.filter((e) => e.id !== entry.id);
-    await openSong(library[0]!);
+    const target = entry;
+    if (deleting.has(target.id) || library.length - deleting.size < 2 || !window.confirm(`Delete "${target.name}"? This cannot be undone.`)) return;
+    deleting.add(target.id);
+    try {
+      await autosave.delete(target.id);
+      library = library.filter((e) => e.id !== target.id);
+      if (entry.id === target.id) openSong(library[0]!);
+      else render();
+    } catch {
+      if (entry.id === target.id) saveState.textContent = 'delete failed (storage unavailable)';
+    } finally {
+      deleting.delete(target.id);
+    }
   };
   return el('nav', { class: 'songs' }, pick, create, copy, rename, remove, saveState);
 }
@@ -775,7 +785,21 @@ const status = el('span', { class: 'status', textContent: 'click Play to start a
 async function boot(): Promise<EngineHost> {
   status.textContent = 'starting…';
   const host = await EngineHost.start((step) => (status.textContent = step));
-  await host.load(compile(song));
+  try {
+    await host.load(compile(song));
+  } catch (error) {
+    await host.close().catch(() => {});
+    throw error;
+  }
+  host.onError = (error) => {
+    if (engine !== host) return;
+    engine = null;
+    playing = false;
+    playButton.textContent = 'Play';
+    playButton.classList.remove('on');
+    status.textContent = `audio failed: ${error.message}`;
+    void host.close().catch(() => {});
+  };
   for (const slot of allSeqs()) {
     host.setParam(slot, SeqParam.pattern, pattern);
     host.setParam(slot, SeqParam.song, songMode ? 1 : 0);
@@ -833,11 +857,17 @@ function updatePatternBar(): void {
 }
 
 async function togglePlay(): Promise<void> {
-  try {
-    engine ??= await boot();
-  } catch (e) {
-    status.textContent = `audio failed: ${(e as Error).message}`;
-    throw e;
+  if (startingAudio) return;
+  if (!engine) {
+    startingAudio = true;
+    try {
+      engine = await boot();
+    } catch (e) {
+      status.textContent = `audio failed: ${(e as Error).message}`;
+      return;
+    } finally {
+      startingAudio = false;
+    }
   }
   if (playing) {
     engine.stop();
@@ -889,14 +919,47 @@ async function init(): Promise<void> {
     return;
   }
   const last = library.find((e) => e.id === lastSongId()) ?? library[0]!;
-  await openSong(last);
+  openSong(last);
   document.body.dataset.ready = 'true';
 }
 
 // Never lose the last edit to a reload or a closed tab.
+const keyActions: Record<string, string> = { Space: 'transport', KeyF: 'fill', KeyG: 'repeat', KeyH: 'tape' };
+const runtimeActions = new ActionMap([
+  { id: 'transport', label: 'Play or stop', kind: 'trigger', run: () => void togglePlay() },
+  { id: 'fill', label: 'Fill', kind: 'hold', run: (value) => fillKey(value > 0) },
+  { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => performKeys.get('repeat')?.(value > 0) },
+  { id: 'tape', label: 'Tape stop', kind: 'hold', run: (value) => performKeys.get('tape')?.(value > 0) },
+]);
+
+function bindHold(button: HTMLButtonElement, action: string): void {
+  button.classList.toggle('on', runtimeActions.isHeld(action));
+  button.onpointerdown = (event) => {
+    if (event.button === 0) runtimeActions.dispatch(action, `pointer:${event.pointerId}`, 'press');
+  };
+  const release = (event: PointerEvent) => runtimeActions.dispatch(action, `pointer:${event.pointerId}`, 'release');
+  button.onpointerup = release;
+  button.onpointercancel = release;
+  button.onpointerleave = release;
+}
+
+function releaseHeldActions(): void {
+  runtimeActions.releaseSources((source) => source.startsWith('pointer:') || source.startsWith('keyboard:'));
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && saveState.textContent === 'saving…') void save();
+  if (document.visibilityState === 'hidden') {
+    releaseHeldActions();
+    void autosave.flush();
+  }
 });
+window.addEventListener('blur', releaseHeldActions);
+// A rerender can detach the original pointer target before release.
+function releasePointer(event: PointerEvent): void {
+  runtimeActions.releaseSources((source) => source === `pointer:${event.pointerId}`);
+}
+window.addEventListener('pointerup', releasePointer);
+window.addEventListener('pointercancel', releasePointer);
 
 const SYNTH = ['waveform', 'cutoff', 'resonance', 'env_amount', 'filter_decay', 'attack', 'decay', 'sustain', 'release', 'detune', 'pulse_width', 'level'];
 const DRUMS = ['kick_tune', 'kick_decay', 'kick_punch', 'snare_tune', 'snare_decay', 'snare_snap', 'hat_tone', 'hat_decay', 'open_decay', 'clap_decay', 'drive', 'level'];
@@ -952,13 +1015,10 @@ function render(): void {
 
 document.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-  if (e.code === 'Space') {
+  const action = keyActions[e.code];
+  if (action && !e.metaKey && !e.ctrlKey && !(e.code === 'Space' && e.target instanceof HTMLButtonElement)) {
     e.preventDefault();
-    void togglePlay();
-  } else if (e.code === 'KeyF' && !e.repeat) {
-    fillKey(true);
-  } else if (performKeys.has(e.code) && !e.repeat && !e.metaKey && !e.ctrlKey) {
-    performKeys.get(e.code)!(true);
+    if (!e.repeat) runtimeActions.dispatch(action, `keyboard:${e.code}`, 'press');
   } else if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -972,8 +1032,8 @@ document.addEventListener('keydown', (e) => {
   }
 });
 document.addEventListener('keyup', (e) => {
-  if (e.code === 'KeyF') fillKey(false);
-  performKeys.get(e.code)?.(false);
+  const action = keyActions[e.code];
+  if (action) runtimeActions.dispatch(action, `keyboard:${e.code}`, 'release');
 });
 
 void init();

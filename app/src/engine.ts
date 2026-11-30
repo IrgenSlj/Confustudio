@@ -1,7 +1,8 @@
 // The engine host: boots the worklet and turns calls into control records.
 
 import workletUrl from './worklet.ts?worker&url';
-import type { FromWorklet, ToWorklet } from './messages';
+import type { BlockId, DocumentUpdate } from './document';
+import type { BlockSignal, FromWorklet, SignalTap, ToWorklet } from './messages';
 import { Encoder } from './protocol';
 
 export interface Telemetry {
@@ -9,6 +10,8 @@ export interface Telemetry {
   playing: boolean;
   /** Peak since the previous message, per metered slot. */
   peaks: number[];
+  /** Optional per-block RMS and scope, addressed by stable document ID. */
+  signals: BlockSignal[];
   /** Worst fraction of a block's time budget spent rendering; -1 if unknown. */
   load: number;
 }
@@ -16,7 +19,12 @@ export interface Telemetry {
 export class EngineHost {
   private records = new Encoder();
   private flushQueued = false;
-  private pending: { resolve: () => void; reject: (e: Error) => void } | null = null;
+  private readonly pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
+  private loadId = 0;
+  private slots: Record<BlockId, number> = {};
+  private subscriptions: { block: BlockId; scope: boolean }[] = [];
+  private readonly lifecycle = new AbortController();
+  onError: ((error: Error) => void) | null = null;
   telemetry: ((t: Telemetry) => void) | null = null;
 
   private constructor(
@@ -34,40 +42,49 @@ export class EngineHost {
     if (session) session.type = 'playback';
     const context = new AudioContext({ latencyHint: 'interactive' });
     // iOS only honours a resume made inside the gesture, before any await.
-    const resumed = context.resume();
-    progress('loading engine…');
-    const [bytes] = await Promise.all([
-      fetch(new URL('confu_web.wasm', document.baseURI)).then((r) => {
-        if (!r.ok) throw new Error(`engine: HTTP ${r.status}`);
-        return r.arrayBuffer();
-      }),
-      context.audioWorklet.addModule(workletUrl),
-    ]);
-    // Bytes, not a compiled module: every engine can clone an ArrayBuffer
-    // into the worklet, and compiling off the main thread is allowed.
-    const node = new AudioWorkletNode(context, 'confu', {
-      numberOfInputs: 0,
-      outputChannelCount: [2],
-      processorOptions: { bytes },
-    });
-    progress('starting audio thread…');
-    const host = new EngineHost(context, node);
-    await new Promise<void>((resolve, reject) => {
-      node.onprocessorerror = () => reject(new Error('the engine failed to start on the audio thread'));
-      const first = (e: MessageEvent<FromWorklet>) => {
-        if (e.data.type === 'ready') resolve();
-        if (e.data.type === 'error') reject(new Error(e.data.message));
-        node.port.removeEventListener('message', first);
-      };
-      node.port.addEventListener('message', first);
-    });
-    node.connect(context.destination);
-    progress(`waiting for audio output (${context.state})…`);
-    // Without an output device resume() can stay pending forever. Carry on
-    // after a moment: keepAlive retries on the next tap.
-    await Promise.race([resumed, new Promise((r) => setTimeout(r, 2_000))]);
-    host.keepAlive();
-    return host;
+    const resumed = context.resume().catch(() => {});
+    try {
+      progress('loading engine…');
+      const [bytes] = await Promise.all([
+        fetch(new URL('confu_web.wasm', document.baseURI)).then((r) => {
+          if (!r.ok) throw new Error(`engine: HTTP ${r.status}`);
+          return r.arrayBuffer();
+        }),
+        context.audioWorklet.addModule(workletUrl),
+      ]);
+      const node = new AudioWorkletNode(context, 'confu', {
+        numberOfInputs: 0,
+        outputChannelCount: [2],
+        processorOptions: { bytes },
+      });
+      progress('starting audio thread…');
+      const host = new EngineHost(context, node);
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => finish(new Error('the audio thread did not respond')), 5_000);
+        function finish(error?: Error): void {
+          clearTimeout(timeout);
+          node.port.removeEventListener('message', ready);
+          node.onprocessorerror = () => host.fail(new Error('the audio thread stopped responding'));
+          if (error) reject(error);
+          else resolve();
+        }
+        const ready = (event: MessageEvent<FromWorklet>) => {
+          if (event.data.type === 'ready') finish();
+          if (event.data.type === 'error') finish(new Error(event.data.message));
+        };
+        node.onprocessorerror = () => finish(new Error('the engine failed to start on the audio thread'));
+        node.port.addEventListener('message', ready);
+      });
+      node.connect(context.destination);
+      progress(`waiting for audio output (${context.state})…`);
+      // Some environments never settle resume() without an output device.
+      await Promise.race([resumed, new Promise((r) => setTimeout(r, 2_000))]);
+      host.keepAlive();
+      return host;
+    } catch (error) {
+      await context.close().catch(() => {});
+      throw error;
+    }
   }
 
   /**
@@ -77,10 +94,11 @@ export class EngineHost {
    */
   private keepAlive(): void {
     const resume = () => {
-      if (this.context.state !== 'running') void this.context.resume();
+      if (this.context.state !== 'running') void this.context.resume().catch(() => {});
     };
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resume());
-    document.addEventListener('pointerdown', resume, { capture: true });
+    const signal = this.lifecycle.signal;
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resume(), { signal });
+    document.addEventListener('pointerdown', resume, { capture: true, signal });
   }
 
   private post(m: ToWorklet, transfer: Transferable[] = []): void {
@@ -89,18 +107,94 @@ export class EngineHost {
 
   private receive(m: FromWorklet): void {
     if (m.type === 'telemetry') this.telemetry?.(m);
-    else if (m.type === 'loaded') this.pending?.resolve();
-    else if (m.type === 'error') this.pending?.reject(new Error(m.message));
-    if (m.type === 'loaded' || m.type === 'error') this.pending = null;
+    else if (m.type === 'loaded' || m.type === 'error') {
+      if (m.id === undefined) {
+        if (m.type === 'error') this.onError?.(new Error(m.message));
+        return;
+      }
+      const load = this.pending.get(m.id);
+      if (!load) return;
+      this.pending.delete(m.id);
+      if (m.type === 'loaded') load.resolve();
+      else load.reject(new Error(m.message));
+    }
   }
 
-  /** Replaces the running patch (JSON `EnginePatch`). Stops the transport. */
-  load(patch: object): Promise<void> {
+  private fail(error: Error): void {
+    this.lifecycle.abort();
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+    this.onError?.(error);
+  }
+
+  async close(): Promise<void> {
+    this.lifecycle.abort();
+    for (const pending of this.pending.values()) pending.reject(new Error('audio engine closed'));
+    this.pending.clear();
+    this.node.disconnect();
+    this.node.port.close();
+    if (this.context.state !== 'closed') await this.context.close();
+  }
+
+  /** Replaces the patch and stops transport. Any initial records belong to the new graph. */
+  load(patch: object, records?: Uint8Array<ArrayBuffer>, taps?: SignalTap[]): Promise<void> {
+    if (this.lifecycle.signal.aborted) return Promise.reject(new Error('audio engine is closed'));
     this.flush();
     const bytes = new TextEncoder().encode(JSON.stringify(patch));
+    const id = ++this.loadId;
+    const transfer: Transferable[] = [bytes.buffer];
+    if (records?.length) transfer.push(records.buffer);
     return new Promise((resolve, reject) => {
-      this.pending = { resolve, reject };
-      this.post({ type: 'load', patch: bytes }, [bytes.buffer]);
+      const timeout = setTimeout(() => {
+        this.fail(new Error('the audio thread did not acknowledge the patch'));
+        void this.close().catch(() => {});
+      }, 5_000);
+      const finish = (error?: Error) => {
+        clearTimeout(timeout);
+        if (error) reject(error);
+        else resolve();
+      };
+      this.pending.set(id, { resolve: () => finish(), reject: finish });
+      this.post({ type: 'load', id, patch: bytes, records, taps }, transfer);
+    });
+  }
+
+  /** Consumes the update from the Rust document in call order. */
+  async applyDocumentUpdate(update: DocumentUpdate): Promise<void> {
+    if (this.lifecycle.signal.aborted) throw new Error('audio engine is closed');
+    if (update.kind === 'patch') {
+      await this.load(update.patch, update.records.slice(), this.taps(update.slots));
+      this.slots = update.slots;
+      if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
+    } else if (update.records.length) {
+      this.flush();
+      const records = update.records.slice();
+      this.post({ type: 'control', records }, [records.buffer]);
+    }
+  }
+
+  /** Current engine address of a stable block, once the patch is acknowledged. */
+  slot(block: BlockId): number | undefined {
+    return this.slots[block];
+  }
+
+  /** Select the blocks whose metering should be delivered at display rate. */
+  monitor(blocks: { block: BlockId; scope?: boolean }[]): void {
+    const seen = new Set<BlockId>();
+    this.subscriptions = [];
+    for (const { block, scope } of blocks) {
+      if (seen.has(block)) continue;
+      seen.add(block);
+      this.subscriptions.push({ block, scope: scope ?? false });
+      if (this.subscriptions.length === 64) break;
+    }
+    if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
+  }
+
+  private taps(slots: Record<BlockId, number>): SignalTap[] {
+    return this.subscriptions.flatMap(({ block, scope }) => {
+      const slot = slots[block];
+      return slot === undefined ? [] : [{ block, slot, scope }];
     });
   }
 
