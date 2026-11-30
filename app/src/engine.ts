@@ -27,7 +27,7 @@ export class EngineHost {
   }
 
   /** Boots audio. Call from a user gesture (browsers require one). */
-  static async start(): Promise<EngineHost> {
+  static async start(progress: (step: string) => void = () => {}): Promise<EngineHost> {
     // iOS: play as media, so the ring/silent switch does not mute us
     // (Safari 16.4+; ignored elsewhere). Must precede the context.
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
@@ -35,6 +35,7 @@ export class EngineHost {
     const context = new AudioContext({ latencyHint: 'interactive' });
     // iOS only honours a resume made inside the gesture, before any await.
     const resumed = context.resume();
+    progress('loading engine…');
     const [bytes] = await Promise.all([
       fetch(new URL('confu_web.wasm', document.baseURI)).then((r) => {
         if (!r.ok) throw new Error(`engine: HTTP ${r.status}`);
@@ -49,6 +50,7 @@ export class EngineHost {
       outputChannelCount: [2],
       processorOptions: { bytes },
     });
+    progress('starting audio thread…');
     const host = new EngineHost(context, node);
     await new Promise<void>((resolve, reject) => {
       node.onprocessorerror = () => reject(new Error('the engine failed to start on the audio thread'));
@@ -60,6 +62,7 @@ export class EngineHost {
       node.port.addEventListener('message', first);
     });
     node.connect(context.destination);
+    progress(`waiting for audio output (${context.state})…`);
     await resumed;
     host.keepAlive();
     return host;
