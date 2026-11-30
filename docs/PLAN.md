@@ -41,6 +41,27 @@ browser tab. The M3 prototype's look and sound is the seed.
 - **Original, never a clone.** Principles from the instruments we admire,
   never their names, layouts, graphics, legends or sounds.
 
+**Interaction model: Blocks (ADR 0004).** Playful, viral, intuitive; in the
+spirit of cubism, modernism and the Russian avant-garde, never a look-alike
+of Teenage Engineering, Minecraft or Tetris.
+
+- **Everything is a block.** A track is a tower: pattern block on top,
+  sound block below, effect blocks under it, standing on a shared floor (the
+  mix). The master is the floor's own chain, ending in one bold diagonal.
+- **Shapes mean signals.** Blocks interlock by notch: square = rhythm and
+  events, round = sound, triangle = modulation. If it fits, it works; Rust
+  decides what fits, from the descriptors.
+- **Colour is family** (emerald sound, marine time and patterns, deep orange
+  effects, dusty grey utility); **size** follows one modular grid.
+- **Depth in place.** Tap a block for its big controls; hold to open it (every
+  param). Release returns. No menus, no cables on the product surface.
+- **Alive.** Blocks pulse with their own level, squash on a tape stop,
+  stutter on repeat, reshape while scenes morph. The snap (motion, sound,
+  haptic) is the signature gesture.
+- **One action vocabulary.** Every gesture is a named action reachable by
+  touch, mouse, trackpad, keyboard and MIDI (with learn); the keyboard
+  overlay is generated from the same map.
+
 Work ships as **releases** (section 4): each one is deployed, has a demo song,
 and changes something you can hear or use. Infrastructure is built only for a
 feature in the same release.
@@ -130,7 +151,7 @@ Rules that follow from the diagram:
   the master limiter. Control is 0..1 (unipolar) or −1..1 (bipolar). Pitch is
   octaves relative to C4 (1.0 per octave). Gates are 0/1. Notes travel as events,
   not cables; instrument modules own voice allocation. Polyphonic cables are
-  deferred to R6+.
+  deferred to R7+.
 - **Transport and sequencing.** 960 PPQ. The transport is engine-level (tempo,
   play state, sample position). Sequencers are modules: they read the transport
   and emit events on event ports wired to instruments. Swing, microtiming and
@@ -216,7 +237,7 @@ targets/
   confu-cli/            render (patches and songs) · song · measure · descriptors
   confu-web/            cdylib → WASM for the AudioWorklet
 app/                    Vite + TS (Svelte 5 at design handoff): host, UI
-products/               product manifests                               (R6+)
+products/               product manifests                               (R7+)
 tests/golden/           reference renders shared by native and WASM
 tests/doc/              song/patch fixtures shared by Rust and the app
 docs/                   PLAN.md (this file), adr/
@@ -228,9 +249,10 @@ docs/                   PLAN.md (this file), adr/
   schema and migrations, commands with exact inverses, undo/redo, compile to
   `EnginePatch`. A no_std-friendly crate (`confu-doc`), tested with cargo,
   exposed to the main thread as a second WASM module in the same style as
-  `confu-web`: plain `extern "C"`, shared buffers, no wasm-bindgen. Commands
-  cross as small binary ops, like `protocol.rs`. Reused later by Tauri and
-  nih-plug.
+  `confu-web`: plain `extern "C"`, shared buffers, no wasm-bindgen.
+  Document commands happen at hand speed, so they cross as JSON (debuggable);
+  engine records stay binary (`protocol.rs`), and `confu-doc` emits them
+  directly from `diff`. Reused later by Tauri and nih-plug.
 - **The UI is Svelte 5 + TypeScript + Vite, a thin view.** It renders
   document state, sends commands, and never holds song logic. Runes only;
   no Svelte 4 syntax.
@@ -248,9 +270,9 @@ docs/                   PLAN.md (this file), adr/
 - **Later:** a Tauri 2 desktop shell around the same UI; the nih-plug plugin.
 - **Rejected:** Rust UI frameworks (Leptos, Dioxus): slow iteration, weaker
   AI output, no rendering gain. React: heavy. Canvas-only UI: inaccessible.
-- **Now:** no rewrite. `app/src/main.ts` is ported to Svelte 5 when the
-  Claude Design files arrive; the Rust document core starts in R2. Every
-  step stays playable.
+- **Now:** no rewrite. R4 builds the Rust side of Blocks first; `main.ts`
+  is ported to Svelte 5 when the Claude Design files arrive, directly onto
+  the `confu-doc` bridge, so it is rewired once. Every step stays playable.
 
 ## 3. Quality bar
 
@@ -505,10 +527,44 @@ modules, `SetScene` command, v3 → v4 migration); `confu_doc::morph`
 interpolates two scenes along each param's curve (a cutoff sweeps in
 pitch), pinned to the app's TS mirror by `tests/doc/rich-morph.json`. App:
 Save A/B capture the current sound, a crossfader morphs; which scenes are
-loaded and the fader position are runtime only. **Next:** the input layer
-(actions, keyboard, MIDI with learn), then a recorded demo performance.
+loaded and the fader position are runtime only. **Remaining:** a recorded
+demo performance (a scripted render: `confu render` with timed gestures).
+The input layer moved to R4, where the Blocks UI defines its actions.
 
-### R4 — Sampler and resampling
+### R4 — Blocks: the interface engine (ADR 0004)
+
+Rust first, so the design lands on finished engineering. Every step keeps
+the current app playable.
+
+1. **Descriptor metadata** (`confu-sdk`, bump versions): block family,
+   notch kinds per port, the 4–8 big controls in order, param groups
+   (pages), and display labels for stepped params (move `CHOICES` out of
+   `params.ts`). Exported by `confu descriptors`.
+2. **Song v5: chains.** A track owns its sequencer, one instrument and an
+   ordered effect chain; the master has its own chain. Commands
+   `InsertBlock`, `RemoveBlock`, `MoveBlock`, `ReplaceInstrument` with
+   exact inverses; `fits(a, b)` from notch kinds. `compile` builds the graph
+   from chains (slot numbers become a compile detail). v4 → v5 migration
+   maps the fixed layout to equivalent chains; a test proves renders stay
+   bit-identical.
+3. **The `confu-doc` WASM bridge** (R2's part 2): a second module on the
+   main thread, plain `extern "C"`, JSON commands in; song state, undo
+   state and binary engine records out. The app edits through it;
+   `song/sync/history.ts` are deleted.
+4. **Live block signals:** per-slot RMS and a small scope or spectrum from
+   the worklet, at display rate, for blocks that pulse with their sound.
+5. **Input layer:** actions as data; keyboard, pointer, Web MIDI with learn
+   (Chrome, Edge, Firefox; not Safari or iOS); the overlay generated from
+   the map.
+6. **At design handover:** the Svelte 5 port in the Blocks language,
+   tokens from the token sheet, accessibility (keyboard, axe).
+
+**Accept:** a beat can be built and rearranged by stacking blocks on a
+phone and with the keyboard; an invalid drop is refused by Rust and shown
+as "won't fit"; v4 songs render bit-identically after migration; undo is
+exact for every block edit (property tests); MIDI learn maps any action.
+
+### R5 — Sampler and resampling
 
 - `confu.sampler`: 4-point cubic interpolation (windowed sinc option),
   start/end/loop, pitch, envelope, filter, velocity, choke groups.
@@ -521,7 +577,7 @@ loaded and the fader position are runtime only. **Next:** the input layer
 **Accept:** a recorded pad plays back bit-exact · interpolation aliasing
 metric in the golden file · allocation-free playback.
 
-### R5 — Sound and character
+### R6 — Sound and character
 
 - A colour stage (tape and saturation) as a deliberate feature; synth v2
   (sub, noise, LFO, second envelope, declick); our own acid mono voice;
@@ -534,18 +590,16 @@ identical · approved by ear.
 ### Design track (owner-led)
 
 The visual identity (palette, type, grid, iconography, motion, UI sound,
-device shape) is being designed by the owner in Claude Design. Until it is
-handed over, the M3 look stays and UI work is functional only. At
-handover: port `main.ts` to Svelte 5 (runes) per §2.5, tokens from the
-design's token sheet, descriptor-generated controls in the new language, the
-layout model, the input map and keyboard overlay, accessibility (keyboard,
-axe).
+device shape) is being designed by the owner in Claude Design, in the
+Blocks direction (§1). Until it is handed over, the M3 look stays and UI
+work is functional only. At handover the port is R4 step 6. Fetch design
+files with DesignSync from the main context (subagents cannot).
 
-### R6+ — By demand
+### R7+ — By demand
 
-Share links (songs render identically anywhere), MIDI in/out and clock, the
-native plugin target (nih-plug), a second product via manifests (former M7),
-modular patch view, Faust modules, the AI co-producer (former M8: edits as
+Share links (songs render identically anywhere), MIDI out and clock, the
+Tauri 2 desktop shell, the native plugin target (nih-plug), a second product
+via manifests (former M7), an expert patch view, Faust modules, the AI co-producer (former M8: edits as
 undoable document proposals; provider access in a separate service).
 
 ## 5. Working agreement
@@ -564,7 +618,8 @@ undoable document proposals; provider access in a separate service).
 
 - Migrating the prototype. It is replaced, and pieces are ported deliberately.
 - A third-party plugin ABI before there is demand.
-- Electron or another desktop shell. Native means the CLI and, later, plugins.
+- Electron. The desktop app, when it comes, is Tauri 2 around the same UI
+  (§2.5); native also means the CLI and, later, plugins.
 - An AI provider proxy in the app server.
 - Supporting browsers without AudioWorklet and WebAssembly.
 - Features nobody making a track would reach for.
@@ -581,7 +636,7 @@ Read with `git show prototype-final:<path>`.
 | `src/kernel/event-compiler.js`                   | M2 sequencer semantics reference |
 | `src/security/runtime-validation.js`, `dom.js`   | R2 import validation, design-track rendering rules |
 | `server.mjs` header/CSP policy                   | M3 production headers    |
-| `docs/security/*.md`                             | R6+ hosted AI service    |
+| `docs/security/*.md`                             | R7+ hosted AI service    |
 | `src/worklets/*`                                 | Not ported. Superseded by M1 and the engine modules |
 
 ## 8. Status
@@ -593,8 +648,9 @@ Read with `git show prototype-final:<path>`.
 | M2 Engine core             | done | PR #51; see "Delivered" under M2 |
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
-| R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns, song mode, songs, undo shipped; `confu-doc` crate done, app switch-over next |
-| R3 Performance             | in progress | punch FX, quantized mutes/solos, scenes + morph shipped; input layer next |
-| R4 Sampler and resampling  | not started | |
-| R5 Sound and character     | not started | |
-| Design track               | owner, in Claude Design | |
+| R2 Sequencer you can feel  | done but one item | everything shipped; the app's switch to `confu-doc` is R4 step 3 |
+| R3 Performance             | done but one item | punch FX (#57), quantized mutes/solos (#58, #59), scenes + morph (#60); demo performance render remaining |
+| R4 Blocks                  | next | **start here:** step 1, descriptor metadata (ADR 0004) |
+| R5 Sampler and resampling  | not started | |
+| R6 Sound and character     | not started | |
+| Design track               | owner, in Claude Design | Blocks direction; handover = R4 step 6 |
