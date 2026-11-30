@@ -391,3 +391,90 @@ footer {
   gap: 6px;
   align-items: end;
 }
+
+.songs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.songs select,
+.arrangement select {
+  font: inherit;
+  color: inherit;
+  background: var(--cell);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+
+.saved {
+  color: var(--dim);
+  font-size: 12px;
+  margin-left: 8px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mode {
+  display: inline-flex;
+  gap: 0;
+}
+
+.mode button {
+  border-radius: 0;
+}
+
+.mode button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.mode button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.mode button.on {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.arrangement.compact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+
+.arrangement.compact h2 {
+  margin: 0;
+}
+
+.arrangement ol {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  display: grid;
+  gap: 4px;
+}
+
+.arrangement li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+
+.arrangement li.now {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.arrangement-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

@@ -4,20 +4,23 @@
 
 import './style.css';
 import { EngineHost } from './engine';
-import { descriptor, format, fromNormalized, type Param, toNormalized } from './params';
+import { History } from './history';
+import { descriptor, type Param } from './params';
+import { deleteSong, loadLibrary, newId, putSong, rememberSong, lastSongId, type SongEntry } from './store';
+import { diff, type EngineOp, engineState } from './sync';
+import { el, paramControl } from './ui';
 import {
   CONDITIONS,
   compile,
   defaultSong,
   encodeStep,
-  loadSong,
   MAX_LOCKS,
   type MelodicTrack,
   newStep,
   PATTERNS,
   pitchOf,
-  saveSong,
   SeqParam,
+  SONG_ROWS,
   Slot,
   type Song,
   type Step,
@@ -31,7 +34,11 @@ const TICKS_PER_STEP = 240;
 const LOOP_TICKS = STEPS * TICKS_PER_STEP;
 const LONG_PRESS_MS = 380;
 
-let song: Song = loadSong() ?? defaultSong();
+let song: Song = defaultSong();
+let entry: SongEntry = { id: '', name: '', updated: 0, song };
+let library: SongEntry[] = [];
+const history = new History<Song>(structuredClone(song));
+let songMode = false;
 let engine: EngineHost | null = null;
 let playing = false;
 /** Pattern shown and edited; also the one queued to play. */
@@ -48,22 +55,71 @@ let renderedStep = -1;
 
 const app = document.querySelector<HTMLElement>('#app')!;
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {},
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  const { class: cls, ...rest } = props;
-  Object.assign(node, rest);
-  if (cls) node.className = cls;
-  node.append(...children);
-  return node;
+// ---------------------------------------------------------------- document
+
+const saveState = el('span', { class: 'saved' });
+let saveTimer = 0;
+
+/** Records an edit: undo history, then a debounced, visible autosave. */
+function changed(key: string | null = null): void {
+  history.push(structuredClone(song), key);
+  saveState.textContent = 'saving…';
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => void save(), 400);
+  updateUndo();
 }
 
-function changed(): void {
-  saveSong(song);
+async function save(): Promise<void> {
+  entry.song = song;
+  entry.updated = Date.now();
+  try {
+    await putSong(entry);
+    saveState.textContent = 'saved';
+  } catch {
+    saveState.textContent = 'not saved (storage unavailable)';
+  }
 }
+
+function applyOps(ops: EngineOp[]): void {
+  for (const o of ops) {
+    if (o.kind === 'data') engine?.writeData(o.slot, o.offset, o.values);
+    else if (o.kind === 'param') engine?.setParam(o.slot, o.index, o.value);
+    else engine?.tempo(o.bpm);
+  }
+}
+
+/** Moves to another version of the song, sending the engine only what changed. */
+function switchTo(next: Song): void {
+  applyOps(diff(engineState(compile(song)), engineState(compile(next))));
+  song = next;
+  selected = null;
+  render();
+}
+
+const undoButton = el('button', { textContent: 'Undo', title: 'Undo (⌘Z / Ctrl+Z)' });
+const redoButton = el('button', { textContent: 'Redo', title: 'Redo (⇧⌘Z / Ctrl+Y)' });
+function updateUndo(): void {
+  undoButton.disabled = !history.canUndo;
+  redoButton.disabled = !history.canRedo;
+}
+function undo(): void {
+  const prev = history.undo();
+  if (prev) {
+    switchTo(structuredClone(prev));
+    void save();
+  }
+  updateUndo();
+}
+function redo(): void {
+  const next = history.redo();
+  if (next) {
+    switchTo(structuredClone(next));
+    void save();
+  }
+  updateUndo();
+}
+undoButton.onclick = undo;
+redoButton.onclick = redo;
 
 const allSeqs = () => song.tracks.map((t) => t.seqSlot);
 
@@ -76,39 +132,7 @@ function paramValue(slot: number, p: Param): number {
 function setParamValue(slot: number, index: number, p: Param, value: number): void {
   (song.params[slot] ??= {})[p.id] = value;
   engine?.setParam(slot, index, value);
-  changed();
-}
-
-/** A slider (or toggle) for one param, bound to `get`/`set`. */
-function paramControl(p: Param, get: () => number, set: (v: number) => void, label?: string): HTMLElement {
-  const value = el('output', { textContent: format(p, get()) });
-  if (p.curve.type === 'stepped' && p.curve.steps === 2) {
-    const button = el('button', { class: 'toggle', textContent: label ?? p.name });
-    const sync = () => button.classList.toggle('on', get() >= 0.5);
-    button.onclick = () => {
-      set(get() >= 0.5 ? 0 : 1);
-      sync();
-    };
-    sync();
-    return button;
-  }
-  const input = el('input', {
-    type: 'range',
-    min: '0',
-    max: '1',
-    step: p.curve.type === 'stepped' ? String(1 / (p.curve.steps - 1)) : '0.001',
-    value: String(toNormalized(p, get())),
-  });
-  input.oninput = () => {
-    const v = fromNormalized(p, Number(input.value));
-    value.textContent = format(p, v);
-    set(v);
-  };
-  input.ondblclick = () => {
-    input.value = String(toNormalized(p, p.default));
-    input.dispatchEvent(new Event('input'));
-  };
-  return el('label', { class: 'control', title: `${p.name}: double-click to reset` }, el('span', { textContent: label ?? p.name }), input, value);
+  changed(`param:${slot}:${p.id}`);
 }
 
 function control(slot: number, moduleId: string, id: string, label?: string): HTMLElement {
@@ -125,9 +149,9 @@ function controls(slot: number, moduleId: string, ids: string[]): HTMLElement {
 
 // ---------------------------------------------------------------- steps
 
-function writeStep(t: Track, p: number, i: number): void {
+function writeStep(t: Track, p: number, i: number, key: string | null = null): void {
   engine?.writeData(t.seqSlot, stepOffset(p, i), encodeStep(t, t.patterns[p]![i] ?? null));
-  changed();
+  changed(key);
 }
 
 function hasExtras(s: Step): boolean {
@@ -276,12 +300,12 @@ function stepEditor(k: number, i: number): HTMLElement {
   const t = song.tracks[k]!;
   const s = t.patterns[pattern]![i];
   if (!s) return el('div');
-  const commit = () => writeStep(t, pattern, i);
+  const commit = (key: string | null = null) => writeStep(t, pattern, i, key);
   const repaint = () => render();
   const field = (id: keyof typeof STEP_PARAMS & keyof Step) =>
     paramControl(STEP_PARAMS[id]!, () => s[id] as number, (v) => {
       (s[id] as number) = v;
-      commit();
+      commit(`step:${k}:${i}:${id}`);
     });
 
   const condition = el('select', {}, ...CONDITIONS.map((c) => el('option', { value: String(c.code), textContent: c.label })));
@@ -315,7 +339,7 @@ function stepEditor(k: number, i: number): HTMLElement {
         { class: 'lock' },
         paramControl(p, () => s.locks[id] ?? value, (v) => {
           s.locks[id] = v;
-          commit();
+          commit(`lock:${k}:${i}:${id}`);
         }),
         remove,
       ),
@@ -382,7 +406,7 @@ function patternBar(): HTMLElement {
     if (!clipboard) return;
     song.tracks.forEach((t, k) => {
       t.patterns[pattern] = structuredClone(clipboard![k]!);
-      for (let i = 0; i < STEPS; i++) writeStep(t, pattern, i);
+      for (let i = 0; i < STEPS; i++) writeStep(t, pattern, i, `paste:${Date.now()}`);
     });
     render();
   };
@@ -390,7 +414,7 @@ function patternBar(): HTMLElement {
   clear.onclick = () => {
     song.tracks.forEach((t) => {
       t.patterns[pattern] = Array.from({ length: STEPS }, () => null);
-      for (let i = 0; i < STEPS; i++) writeStep(t, pattern, i);
+      for (let i = 0; i < STEPS; i++) writeStep(t, pattern, i, `clear:${pattern}`);
     });
     selected = null;
     render();
@@ -408,6 +432,149 @@ function patternBar(): HTMLElement {
 }
 
 let fillKey: (on: boolean) => void = () => {};
+
+// ---------------------------------------------------------------- songs
+
+let position = 0;
+
+/** The arrangement row at a playhead position (mirrors seq.rs). */
+function songRowAt(tick: number): { row: number; pattern: number } | null {
+  const rows = song.arrangement.slice(0, SONG_ROWS).filter((r) => r.bars > 0);
+  const total = rows.reduce((n, r) => n + r.bars, 0);
+  if (total === 0) return null;
+  let bar = Math.floor(Math.max(0, tick) / (4 * 960)) % total;
+  for (const [row, r] of rows.entries()) {
+    if (bar < r.bars) return { row, pattern: r.pattern };
+    bar -= r.bars;
+  }
+  return null;
+}
+
+function showSongRow(): void {
+  const now = songRowAt(position)?.row ?? -1;
+  document.querySelectorAll('.arrangement li').forEach((li, i) => li.classList.toggle('now', i === now));
+}
+
+async function openSong(e: SongEntry): Promise<void> {
+  entry = e;
+  rememberSong(e.id);
+  history.reset(structuredClone(e.song));
+  pattern = 0;
+  if (engine) {
+    switchTo(structuredClone(e.song));
+    for (const slot of allSeqs()) engine.setParam(slot, SeqParam.pattern, 0);
+  } else {
+    song = structuredClone(e.song);
+    selected = null;
+    render();
+  }
+  saveState.textContent = 'saved';
+  updateUndo();
+}
+
+async function addSong(name: string, doc: Song): Promise<void> {
+  const e = { id: newId(), name, updated: Date.now(), song: doc };
+  try {
+    await putSong(e);
+  } catch {
+    // Storage unavailable: the song still opens for this session.
+  }
+  library = [e, ...library];
+  await openSong(e);
+}
+
+function songBar(): HTMLElement {
+  const pick = el('select', { title: 'Songs' }, ...library.map((e) => el('option', { value: e.id, textContent: e.name })));
+  pick.value = entry.id;
+  pick.onchange = () => {
+    const e = library.find((x) => x.id === pick.value);
+    if (e) void openSong(e);
+  };
+  const create = el('button', { textContent: 'New', title: 'A new song from the demo' });
+  create.onclick = () => void addSong(`Song ${library.length + 1}`, defaultSong());
+  const copy = el('button', { textContent: 'Duplicate' });
+  copy.onclick = () => void addSong(`${entry.name} copy`, structuredClone(song));
+  const rename = el('button', { textContent: 'Rename' });
+  rename.onclick = () => {
+    const name = window.prompt('Song name', entry.name)?.trim();
+    if (!name) return;
+    entry.name = name;
+    void save().then(render);
+  };
+  const remove = el('button', { textContent: 'Delete' });
+  remove.disabled = library.length < 2;
+  remove.onclick = async () => {
+    if (!window.confirm(`Delete "${entry.name}"? This cannot be undone.`)) return;
+    await deleteSong(entry.id);
+    library = library.filter((e) => e.id !== entry.id);
+    await openSong(library[0]!);
+  };
+  return el('nav', { class: 'songs' }, pick, create, copy, rename, remove, saveState);
+}
+
+function setSongMode(on: boolean): void {
+  songMode = on;
+  for (const slot of allSeqs()) engine?.setParam(slot, SeqParam.song, on ? 1 : 0);
+  render();
+}
+
+function arrangementSection(): HTMLElement {
+  const mode = el(
+    'div',
+    { class: 'mode' },
+    ...(['Pattern', 'Song'] as const).map((label) => {
+      const b = el('button', { textContent: label });
+      b.classList.toggle('on', (label === 'Song') === songMode);
+      b.onclick = () => setSongMode(label === 'Song');
+      return b;
+    }),
+  );
+  if (!songMode) return el('section', { class: 'arrangement compact' }, el('h2', { textContent: 'Play mode' }), mode);
+  const rows = song.arrangement.map((r, i) => {
+    const pat = el('select', {}, ...Array.from({ length: PATTERNS }, (_, p) => el('option', { value: String(p), textContent: `Pattern ${p + 1}` })));
+    pat.value = String(r.pattern);
+    pat.onchange = () => {
+      r.pattern = Number(pat.value);
+      syncArrangement();
+    };
+    const bars = el('input', { type: 'number', min: '1', max: '64', value: String(r.bars), class: 'tempo' });
+    bars.onchange = () => {
+      r.bars = Math.min(64, Math.max(1, Math.round(Number(bars.value) || 1)));
+      bars.value = String(r.bars);
+      syncArrangement();
+    };
+    const remove = el('button', { textContent: '×', title: 'Remove row' });
+    remove.onclick = () => {
+      song.arrangement.splice(i, 1);
+      syncArrangement(true);
+    };
+    return el('li', {}, el('span', { class: 'row-name', textContent: String(i + 1) }), pat, bars, el('span', { textContent: 'bars' }), remove);
+  });
+  const add = el('button', { textContent: '+ Add row' });
+  add.disabled = song.arrangement.length >= SONG_ROWS;
+  add.onclick = () => {
+    song.arrangement.push({ pattern, bars: 4 });
+    syncArrangement(true);
+  };
+  const total = song.arrangement.reduce((n, r) => n + r.bars, 0);
+  const seconds = (total * 4 * 60) / song.tempo;
+  return el(
+    'section',
+    { class: 'arrangement' },
+    el('h2', { textContent: 'Song' }),
+    mode,
+    el('ol', {}, ...rows),
+    el('div', { class: 'arrangement-foot' }, add, el('span', { class: 'status', textContent: total ? `${total} bars · ${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}` : 'add rows to arrange patterns into a song' })),
+  );
+}
+
+/** Sends arrangement edits to every sequencer (diffed, so only changed rows). */
+function syncArrangement(rerender = false): void {
+  // `song` already holds the edit; the history still holds the song before it.
+  applyOps(diff(engineState(compile(history.peek())), engineState(compile(song))));
+  changed('arrangement');
+  if (rerender) render();
+}
 
 // ---------------------------------------------------------------- layout
 
@@ -429,7 +596,10 @@ async function boot(): Promise<EngineHost> {
   status.textContent = 'starting…';
   const host = await EngineHost.start((step) => (status.textContent = step));
   await host.load(compile(song));
-  for (const slot of allSeqs()) host.setParam(slot, SeqParam.pattern, pattern);
+  for (const slot of allSeqs()) {
+    host.setParam(slot, SeqParam.pattern, pattern);
+    host.setParam(slot, SeqParam.song, songMode ? 1 : 0);
+  }
   playingPattern = pattern;
   host.meter([Slot.drums, Slot.bass, Slot.lead, Slot.master]);
   if (host.context.state !== 'running') status.textContent = 'audio is blocked: tap anywhere to enable it';
@@ -438,11 +608,14 @@ async function boot(): Promise<EngineHost> {
     playing = t.playing;
     playButton.textContent = t.playing ? 'Stop' : 'Play';
     playButton.classList.toggle('on', t.playing);
+    position = t.position;
+    if (songMode && t.playing) showSongRow();
     const loop = Math.floor(t.position / LOOP_TICKS);
     if (t.playing && (loop !== lastLoop || !wasPlaying)) {
       lastLoop = loop;
-      if (playingPattern !== pattern) {
-        playingPattern = pattern;
+      const want = songMode ? (songRowAt(t.position)?.pattern ?? pattern) : pattern;
+      if (playingPattern !== want) {
+        playingPattern = want;
         updatePatternBar();
       }
     }
@@ -451,6 +624,7 @@ async function boot(): Promise<EngineHost> {
       columns[renderedStep]?.forEach((c) => c.classList.remove('now'));
       // The playhead shows only on the pattern that is actually playing.
       if (playingPattern === pattern) columns[step]?.forEach((c) => c.classList.add('now'));
+      else columns.forEach((col) => col.forEach((c) => c.classList.remove('now')));
       renderedStep = step;
     }
     [Slot.drums, Slot.bass, Slot.lead, Slot.master].forEach((slot, i) => {
@@ -491,25 +665,13 @@ function transport(): HTMLElement {
     song.tempo = Math.min(240, Math.max(40, Number(tempo.value) || 120));
     tempo.value = String(song.tempo);
     engine?.tempo(song.tempo);
-    changed();
+    changed('tempo');
   };
   const swing = el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(song.swing) });
   swing.oninput = () => {
     song.swing = Number(swing.value);
     for (const slot of allSeqs()) engine?.setParam(slot, SeqParam.swing, song.swing);
-    changed();
-  };
-  const reset = el('button', { textContent: 'New', title: 'Back to the demo song' });
-  reset.onclick = async () => {
-    song = defaultSong();
-    pattern = 0;
-    selected = null;
-    changed();
-    render();
-    if (engine) {
-      await engine.load(compile(song));
-      for (const slot of allSeqs()) engine.setParam(slot, SeqParam.pattern, 0);
-    }
+    changed('swing');
   };
   return el(
     'header',
@@ -518,11 +680,33 @@ function transport(): HTMLElement {
     playButton,
     el('label', { class: 'control inline' }, el('span', { textContent: 'BPM' }), tempo),
     el('label', { class: 'control inline' }, el('span', { textContent: 'Swing' }), swing),
-    reset,
+    undoButton,
+    redoButton,
     status,
     meter(Slot.master),
   );
 }
+
+async function init(): Promise<void> {
+  try {
+    library = await loadLibrary();
+  } catch {
+    library = [];
+  }
+  if (library.length === 0) {
+    await addSong('Demo', defaultSong());
+    document.body.dataset.ready = 'true';
+    return;
+  }
+  const last = library.find((e) => e.id === lastSongId()) ?? library[0]!;
+  await openSong(last);
+  document.body.dataset.ready = 'true';
+}
+
+// Never lose the last edit to a reload or a closed tab.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && saveState.textContent === 'saving…') void save();
+});
 
 const SYNTH = ['waveform', 'cutoff', 'resonance', 'env_amount', 'filter_decay', 'attack', 'decay', 'sustain', 'release', 'detune', 'pulse_width', 'level'];
 const DRUMS = ['kick_tune', 'kick_decay', 'kick_punch', 'snare_tune', 'snare_decay', 'snare_snap', 'hat_tone', 'hat_decay', 'open_decay', 'clap_decay', 'drive', 'level'];
@@ -536,7 +720,9 @@ function render(): void {
   const lead = song.tracks.findIndex((t) => t.name === 'Lead');
   app.replaceChildren(
     transport(),
+    songBar(),
     patternBar(),
+    arrangementSection(),
     section('Drums', Slot.drums, drumTracks, drumGrid(), controls(Slot.drums, 'confu.drums', DRUMS)),
     section('Bass', Slot.bass, [bass], melodicGrid(bass), controls(Slot.bass, 'confu.synth', SYNTH)),
     section('Lead', Slot.lead, [lead], melodicGrid(lead), controls(Slot.lead, 'confu.synth', SYNTH)),
@@ -580,6 +766,13 @@ document.addEventListener('keydown', (e) => {
     void togglePlay();
   } else if (e.code === 'KeyF' && !e.repeat) {
     fillKey(true);
+  } else if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') {
+    e.preventDefault();
+    if (e.shiftKey) redo();
+    else undo();
+  } else if (e.ctrlKey && e.code === 'KeyY') {
+    e.preventDefault();
+    redo();
   } else if (e.code === 'Escape' && selected) {
     selected = null;
     render();
@@ -589,4 +782,4 @@ document.addEventListener('keyup', (e) => {
   if (e.code === 'KeyF') fillKey(false);
 });
 
-render();
+void init();

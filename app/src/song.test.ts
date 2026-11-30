@@ -32,7 +32,7 @@ test('a v1 song becomes pattern 1 of v2', () => {
     params: {},
   };
   const song = migrateV1(v1);
-  expect(song.version).toBe(2);
+  expect(song.version).toBe(3);
   expect(song.tempo).toBe(99);
   const kick = song.tracks[0]!.patterns[0]!;
   expect(kick[0]?.velocity).toBe(1);
