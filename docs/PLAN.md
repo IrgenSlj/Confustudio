@@ -313,6 +313,21 @@ M6 with the instrument polish.
 param change audible in the analyser, no console errors · measured control →
 audio latency recorded.
 
+**Delivered (prototype):** `app/` (Vite, strict TypeScript, Vitest,
+Playwright on the installed Chrome). The worklet instantiates the engine from
+a `WebAssembly.Module` compiled on the main thread; control records travel
+by `postMessage` and are applied between blocks (the record format is
+final; moving the transport to a `SharedArrayBuffer` ring is a drop-in
+change, done when latency demands it). The page compiles a song model
+(drum grid, two melodic grids, descriptor-generated controls, mixer and FX)
+to an `EnginePatch`; edits stream as `WriteData`/`SetParam` records; the song
+persists in `localStorage`, play state never does. Measured: 48 kHz, 5.3 ms
+output latency plus at most one 2.7 ms block for control. Playwright checks
+boot, sound at the master, playhead movement, an audible param change, no
+console errors, and that edits persist while play state does not. Not yet:
+ESLint/Prettier, production COOP/COEP headers (not needed until the SAB ring),
+the fixed-arena allocator (memory views are re-created per block instead).
+
 ### M4 — Document core
 
 - Document schema (Valibot) generated from descriptors where possible: modules,
@@ -433,8 +448,8 @@ Read with `git show prototype-final:<path>`.
 | --------- | ----------- | ----- |
 | M0 Workspace and toolchain | done | CI green on PR #49; native == WASM bit-identical, zero imports, 54 KB WASM; branch `reset/rust-platform` |
 | M1 DSP foundations         | done | PR #50; see "Delivered" under M1 |
-| M2 Engine core             | done | see "Delivered" under M2 |
-| M3 Web host                | not started | |
+| M2 Engine core             | done | PR #51; see "Delivered" under M2 |
+| M3 Web host                | prototype | playable at `cd app && npm run dev`; see "Delivered" under M3 |
 | M4 Document core           | not started | |
 | M5 UI shell                | not started | |
 | M6 Instruments and effects | not started | |
