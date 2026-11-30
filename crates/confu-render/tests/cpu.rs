@@ -26,12 +26,25 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.master", 4.0), // 0.77
     ("confu.delay", 0.5),  // 0.02
     ("confu.reverb", 0.5), // 0.08
+    ("confu.punch", 0.5),  // 0.11, every effect on
 ];
+
+/// Params that put a module under its worst load where the defaults do not
+/// (effects that rest bypassed).
+const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[(
+    "confu.punch",
+    &[
+        ("repeat", 1.0),
+        ("tape", 1.0),
+        ("filter", -0.6),
+        ("crush", 0.5),
+    ],
+)];
 
 /// The reference song, whole engine.
 const SONG_BUDGET: f64 = 15.0;
 
-/// Renders a module at defaults under worst-case load: all eight synth voices
+/// Renders a module at defaults (or [`WORST_PARAMS`]) under worst-case load: all eight synth voices
 /// (a note every block, eight pitches), every drum voice retriggered, a tone
 /// on every input, a playing transport. Returns percent of real time.
 fn cost(id: &str) -> f64 {
@@ -41,7 +54,12 @@ fn cost(id: &str) -> f64 {
         sample_rate: SR,
         max_block: BLOCK,
     });
-    let params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    let mut params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    for (_, worst) in WORST_PARAMS.iter().filter(|(m, _)| *m == id) {
+        for (param, value) in *worst {
+            params[d.param_index(param).unwrap()] = *value;
+        }
+    }
     m.reset(&params);
     let tone: Vec<f32> = (0..BLOCK).map(|i| (i as f32 * 0.07).sin() * 0.3).collect();
     let inputs: Vec<&[f32]> = d.inputs.iter().map(|_| &tone[..]).collect();

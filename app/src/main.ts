@@ -433,6 +433,62 @@ function patternBar(): HTMLElement {
 
 let fillKey: (on: boolean) => void = () => {};
 
+// ---------------------------------------------------------------- perform
+
+/**
+ * Performance effects (confu.punch). Gestures, not song settings: they live
+ * here and in the engine only, never in the document.
+ */
+const perform = new Map<string, number>(descriptor('confu.punch').params.map((p) => [p.id, p.default]));
+const performKeys = new Map<string, (on: boolean) => void>();
+
+function setPerform(id: string, value: number): void {
+  const d = descriptor('confu.punch');
+  const index = d.params.findIndex((p) => p.id === id);
+  perform.set(id, value);
+  engine?.setParam(Slot.punch, index, value);
+}
+
+function performSection(): HTMLElement {
+  const d = descriptor('confu.punch');
+  const param = (id: string) => d.params.find((p) => p.id === id)!;
+  const holdButton = (id: string, label: string, key: string) => {
+    const b = el('button', { class: 'fill', textContent: label, title: `Hold (or hold ${key})` });
+    const hold = (on: boolean) => {
+      b.classList.toggle('on', on);
+      setPerform(id, on ? 1 : 0);
+    };
+    b.onpointerdown = () => hold(true);
+    b.onpointerup = () => hold(false);
+    b.onpointerleave = () => b.classList.contains('on') && hold(false);
+    performKeys.set(`Key${key}`, hold);
+    return b;
+  };
+  const choice = (id: string, labels: string[]) => {
+    const select = el('select', {}, ...labels.map((l, i) => el('option', { value: String(i), textContent: l })));
+    select.value = String(perform.get(id));
+    select.onchange = () => setPerform(id, Number(select.value));
+    return select;
+  };
+  const knob = (id: string, label: string) =>
+    paramControl(param(id), () => perform.get(id) ?? 0, (v) => setPerform(id, v), label);
+  return el(
+    'section',
+    { class: 'perform' },
+    el('h2', { textContent: 'Perform' }),
+    el(
+      'div',
+      { class: 'strip' },
+      holdButton('repeat', 'Repeat', 'G'),
+      choice('repeat_div', ['1/32', '1/16', '1/8', '1/4']),
+      holdButton('tape', 'Tape stop', 'H'),
+      choice('tape_time', ['½ beat', '1 beat', '2 beats', '4 beats']),
+      knob('filter', 'Filter'),
+      knob('crush', 'Crush'),
+    ),
+  );
+}
+
 // ---------------------------------------------------------------- songs
 
 let position = 0;
@@ -600,8 +656,9 @@ async function boot(): Promise<EngineHost> {
     host.setParam(slot, SeqParam.pattern, pattern);
     host.setParam(slot, SeqParam.song, songMode ? 1 : 0);
   }
+  descriptor('confu.punch').params.forEach((p, i) => host.setParam(Slot.punch, i, perform.get(p.id) ?? p.default));
   playingPattern = pattern;
-  host.meter([Slot.drums, Slot.bass, Slot.lead, Slot.master]);
+  host.meter([Slot.drums, Slot.bass, Slot.lead, Slot.punch]);
   if (host.context.state !== 'running') status.textContent = 'audio is blocked: tap anywhere to enable it';
   host.telemetry = (t) => {
     const wasPlaying = playing;
@@ -627,7 +684,7 @@ async function boot(): Promise<EngineHost> {
       else columns.forEach((col) => col.forEach((c) => c.classList.remove('now')));
       renderedStep = step;
     }
-    [Slot.drums, Slot.bass, Slot.lead, Slot.master].forEach((slot, i) => {
+    [Slot.drums, Slot.bass, Slot.lead, Slot.punch].forEach((slot, i) => {
       const db = 20 * Math.log10(Math.max(t.peaks[i] ?? 0, 1e-6));
       meters.get(slot)?.style.setProperty('--level', String(Math.max(0, (db + 48) / 48)));
     });
@@ -683,7 +740,7 @@ function transport(): HTMLElement {
     undoButton,
     redoButton,
     status,
-    meter(Slot.master),
+    meter(Slot.punch),
   );
 }
 
@@ -722,6 +779,7 @@ function render(): void {
     transport(),
     songBar(),
     patternBar(),
+    performSection(),
     arrangementSection(),
     section('Drums', Slot.drums, drumTracks, drumGrid(), controls(Slot.drums, 'confu.drums', DRUMS)),
     section('Bass', Slot.bass, [bass], melodicGrid(bass), controls(Slot.bass, 'confu.synth', SYNTH)),
@@ -755,7 +813,7 @@ function render(): void {
         control(Slot.master, 'confu.master', 'gain', 'Master'),
       ),
     ),
-    el('footer', { textContent: 'Space: play/stop · F: hold for fills · click a step to toggle · long-press or right-click a step to edit it (chance, condition, ratchet, timing, sound locks) · double-click a control to reset' }),
+    el('footer', { textContent: 'Space: play/stop · F: hold for fills · G: hold to repeat · H: hold for tape stop · click a step to toggle · long-press or right-click a step to edit it (chance, condition, ratchet, timing, sound locks) · double-click a control to reset' }),
   );
 }
 
@@ -766,6 +824,8 @@ document.addEventListener('keydown', (e) => {
     void togglePlay();
   } else if (e.code === 'KeyF' && !e.repeat) {
     fillKey(true);
+  } else if (performKeys.has(e.code) && !e.repeat && !e.metaKey && !e.ctrlKey) {
+    performKeys.get(e.code)!(true);
   } else if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -780,6 +840,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => {
   if (e.code === 'KeyF') fillKey(false);
+  performKeys.get(e.code)?.(false);
 });
 
 void init();
