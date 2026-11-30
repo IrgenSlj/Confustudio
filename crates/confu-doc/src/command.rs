@@ -1,0 +1,340 @@
+//! Commands: the only way to change a [`Song`].
+//!
+//! Every command is an assignment ("this place now holds this value"), so
+//! applying one returns its exact inverse, the assignment of the old value,
+//! taken from the song at apply time. No inverse is ever written by hand,
+//! which is what makes undo exact by construction.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::error::DocError;
+use crate::song::{
+    ArrangementRow, MAX_BARS, PATTERNS, Pattern, SONG_ROWS, STEPS, Song, Step, TEMPO_RANGE,
+};
+
+/// A change to a song.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    /// Tempo in BPM, within [`TEMPO_RANGE`].
+    SetTempo(f64),
+    /// Swing, `0..=1`.
+    SetSwing(f64),
+    /// A param override of a fixed module; `None` removes it (the
+    /// descriptor default applies).
+    SetParam {
+        /// Slot of the module.
+        slot: u32,
+        /// Param id.
+        id: String,
+        /// New value, or none.
+        value: Option<f64>,
+    },
+    /// One step; `None` clears it.
+    SetStep {
+        /// Track index.
+        track: usize,
+        /// Pattern index.
+        pattern: usize,
+        /// Step index.
+        step: usize,
+        /// New step, or none.
+        value: Option<Step>,
+    },
+    /// A whole pattern of one track (paste, clear).
+    SetPattern {
+        /// Track index.
+        track: usize,
+        /// Pattern index.
+        pattern: usize,
+        /// The steps.
+        steps: Box<Pattern>,
+    },
+    /// The whole arrangement (it is a short list; edits replace it).
+    SetArrangement(Vec<ArrangementRow>),
+    /// Several commands applied as one: all or nothing, undone as one.
+    Batch(Vec<Command>),
+}
+
+/// What a command assigns to. Two commands with the same target overwrite
+/// each other, which is what lets [`crate::History`] coalesce a drag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The tempo.
+    Tempo,
+    /// The swing.
+    Swing,
+    /// One param override.
+    Param(u32, String),
+    /// One step.
+    Step(usize, usize, usize),
+    /// One pattern of one track.
+    Pattern(usize, usize),
+    /// The arrangement.
+    Arrangement,
+}
+
+impl Command {
+    /// What this command assigns to; `None` for a batch.
+    pub fn target(&self) -> Option<Target> {
+        Some(match self {
+            Self::SetTempo(_) => Target::Tempo,
+            Self::SetSwing(_) => Target::Swing,
+            Self::SetParam { slot, id, .. } => Target::Param(*slot, id.clone()),
+            Self::SetStep {
+                track,
+                pattern,
+                step,
+                ..
+            } => Target::Step(*track, *pattern, *step),
+            Self::SetPattern { track, pattern, .. } => Target::Pattern(*track, *pattern),
+            Self::SetArrangement(_) => Target::Arrangement,
+            Self::Batch(_) => return None,
+        })
+    }
+
+    /// Applies the command and returns its inverse. On error the song is
+    /// unchanged (a batch rolls back the commands it already applied).
+    pub fn apply(self, song: &mut Song) -> Result<Command, DocError> {
+        match self {
+            Self::SetTempo(bpm) => {
+                if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&bpm) {
+                    return Err(invalid(format!("tempo {bpm} outside {TEMPO_RANGE:?}")));
+                }
+                Ok(Self::SetTempo(core::mem::replace(&mut song.tempo, bpm)))
+            }
+            Self::SetSwing(swing) => {
+                if !(0.0..=1.0).contains(&swing) {
+                    return Err(invalid(format!("swing {swing} outside 0..=1")));
+                }
+                Ok(Self::SetSwing(core::mem::replace(&mut song.swing, swing)))
+            }
+            Self::SetParam { slot, id, value } => {
+                Song::check_param(slot, &id, value.unwrap_or(0.0)).map_err(invalid)?;
+                let old = match value {
+                    Some(v) => song.params.entry(slot).or_default().insert(id.clone(), v),
+                    None => {
+                        let map = song.params.get_mut(&slot);
+                        let old = map.and_then(|m| m.remove(&id));
+                        if song.params.get(&slot).is_some_and(|m| m.is_empty()) {
+                            song.params.remove(&slot);
+                        }
+                        old
+                    }
+                };
+                Ok(Self::SetParam {
+                    slot,
+                    id,
+                    value: old,
+                })
+            }
+            Self::SetStep {
+                track,
+                pattern,
+                step,
+                value,
+            } => {
+                let t = song
+                    .tracks
+                    .get(track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                if pattern >= PATTERNS || step >= STEPS {
+                    return Err(invalid(format!("no step {pattern}.{step}")));
+                }
+                if let Some(s) = &value {
+                    Song::check_step(t, s).map_err(invalid)?;
+                }
+                let slot = &mut song.tracks[track].patterns[pattern][step];
+                let old = core::mem::replace(slot, value);
+                Ok(Self::SetStep {
+                    track,
+                    pattern,
+                    step,
+                    value: old,
+                })
+            }
+            Self::SetPattern {
+                track,
+                pattern,
+                mut steps,
+            } => {
+                let t = song
+                    .tracks
+                    .get(track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                if pattern >= PATTERNS {
+                    return Err(invalid(format!("no pattern {pattern}")));
+                }
+                for s in steps.iter().flatten() {
+                    Song::check_step(t, s).map_err(invalid)?;
+                }
+                core::mem::swap(&mut song.tracks[track].patterns[pattern], &mut *steps);
+                Ok(Self::SetPattern {
+                    track,
+                    pattern,
+                    steps,
+                })
+            }
+            Self::SetArrangement(rows) => {
+                if rows.len() > SONG_ROWS {
+                    return Err(invalid(format!("more than {SONG_ROWS} arrangement rows")));
+                }
+                for r in &rows {
+                    if r.pattern as usize >= PATTERNS || !(1..=MAX_BARS).contains(&r.bars) {
+                        return Err(invalid(format!("bad arrangement row {r:?}")));
+                    }
+                }
+                Ok(Self::SetArrangement(core::mem::replace(
+                    &mut song.arrangement,
+                    rows,
+                )))
+            }
+            Self::Batch(commands) => {
+                let mut inverses = Vec::with_capacity(commands.len());
+                for c in commands {
+                    match c.apply(song) {
+                        Ok(inverse) => inverses.push(inverse),
+                        Err(e) => {
+                            for inverse in inverses.into_iter().rev() {
+                                inverse
+                                    .apply(song)
+                                    .expect("an inverse of an applied command applies");
+                            }
+                            return Err(e);
+                        }
+                    }
+                }
+                inverses.reverse();
+                Ok(Self::Batch(inverses))
+            }
+        }
+    }
+}
+
+fn invalid(message: String) -> DocError {
+    DocError::Invalid(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::borrow::ToOwned;
+    use alloc::vec;
+
+    use crate::Slot;
+
+    #[test]
+    fn inverse_restores_the_song() {
+        let original = Song::factory();
+        let mut song = original.clone();
+        let commands = [
+            Command::SetTempo(90.0),
+            Command::SetSwing(0.0),
+            Command::SetParam {
+                slot: Slot::DELAY,
+                id: "time".to_owned(),
+                value: None,
+            },
+            Command::SetParam {
+                slot: Slot::DRUMS,
+                id: "kick_tune".to_owned(),
+                value: Some(60.0),
+            },
+            Command::SetStep {
+                track: 0,
+                pattern: 3,
+                step: 2,
+                value: Some(Step::new(0.5)),
+            },
+            Command::SetPattern {
+                track: 1,
+                pattern: 0,
+                steps: Box::default(),
+            },
+            Command::SetArrangement(vec![ArrangementRow {
+                pattern: 1,
+                bars: 8,
+            }]),
+        ];
+        for c in commands {
+            let inverse = c.clone().apply(&mut song).unwrap();
+            assert_ne!(song, original, "{c:?} changed nothing");
+            inverse.apply(&mut song).unwrap();
+            assert_eq!(song, original, "{c:?} was not undone exactly");
+        }
+    }
+
+    #[test]
+    fn a_failing_batch_changes_nothing() {
+        let original = Song::factory();
+        let mut song = original.clone();
+        let batch = Command::Batch(vec![
+            Command::SetTempo(100.0),
+            Command::SetStep {
+                track: 0,
+                pattern: 0,
+                step: 1,
+                value: Some(Step::new(0.3)),
+            },
+            Command::SetStep {
+                track: 0,
+                pattern: 0,
+                step: 2,
+                value: Some(Step {
+                    ratchet: 99,
+                    ..Step::new(0.3)
+                }),
+            },
+        ]);
+        assert!(batch.apply(&mut song).is_err());
+        assert_eq!(song, original);
+    }
+
+    #[test]
+    fn invalid_commands_are_refused() {
+        let mut song = Song::factory();
+        let drum_with_row = Command::SetStep {
+            track: 0,
+            pattern: 0,
+            step: 0,
+            value: Some(Step::on_row(1.0, 2)),
+        };
+        let bad = [
+            Command::SetTempo(1000.0),
+            Command::SetSwing(-0.1),
+            Command::SetParam {
+                slot: Slot::DRUMS,
+                id: "nope".to_owned(),
+                value: Some(1.0),
+            },
+            Command::SetParam {
+                slot: 0,
+                id: "swing".to_owned(),
+                value: Some(1.0),
+            },
+            Command::SetStep {
+                track: 99,
+                pattern: 0,
+                step: 0,
+                value: None,
+            },
+            Command::SetStep {
+                track: 0,
+                pattern: 0,
+                step: STEPS,
+                value: None,
+            },
+            drum_with_row,
+            Command::SetArrangement(vec![ArrangementRow {
+                pattern: 0,
+                bars: 0,
+            }]),
+        ];
+        for c in bad {
+            assert!(c.clone().apply(&mut song).is_err(), "{c:?} should fail");
+        }
+        assert_eq!(song, Song::factory());
+    }
+}

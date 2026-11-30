@@ -1,0 +1,11 @@
+[package]
+name = "confu-json"
+description = "A small, strict JSON reader and writer for CONFUstudio patches and songs. No dependencies, no_std."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,18 @@
-//! A small JSON reader for patch files. Strict (RFC 8259), no dependencies.
+//! A small JSON reader and writer for patch and song files. Strict
+//! (RFC 8259), no dependencies, `no_std` (needs `alloc`).
+//!
+//! Objects keep their key order, so a document read and written back keeps
+//! its shape, and writing is deterministic.
 
-use std::fmt::Write;
+#![no_std]
+
+extern crate alloc;
+
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::{self, Write};
 
 /// A parsed JSON value. Objects keep key order.
 #[derive(Clone, Debug, PartialEq)]
@@ -208,7 +220,7 @@ impl Parser<'_> {
                             let hex = self
                                 .bytes
                                 .get(self.pos..self.pos + 4)
-                                .and_then(|h| std::str::from_utf8(h).ok())
+                                .and_then(|h| core::str::from_utf8(h).ok())
                                 .and_then(|h| u32::from_str_radix(h, 16).ok())
                                 .ok_or_else(|| self.error("bad \\u escape"))?;
                             self.pos += 4;
@@ -231,7 +243,7 @@ impl Parser<'_> {
                     let chunk = self
                         .bytes
                         .get(start..start + len)
-                        .and_then(|c| std::str::from_utf8(c).ok())
+                        .and_then(|c| core::str::from_utf8(c).ok())
                         .ok_or_else(|| self.error("invalid UTF-8"))?;
                     out.push_str(chunk);
                     self.pos = start + len;
@@ -245,7 +257,7 @@ impl Parser<'_> {
         while let Some(b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') = self.bytes.get(self.pos) {
             self.pos += 1;
         }
-        let text = std::str::from_utf8(&self.bytes[start..self.pos]).unwrap_or("");
+        let text = core::str::from_utf8(&self.bytes[start..self.pos]).unwrap_or("");
         text.parse::<f64>()
             .ok()
             .filter(|n| n.is_finite())
@@ -257,25 +269,109 @@ impl Parser<'_> {
 /// Escapes a string for JSON output.
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
+    // Writing to a String cannot fail.
+    let _ = write_string(&mut out, s);
+    out
+}
+
+fn write_string(out: &mut impl Write, s: &str) -> fmt::Result {
+    out.write_char('"')?;
     for c in s.chars() {
         match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
+            '"' => out.write_str("\\\"")?,
+            '\\' => out.write_str("\\\\")?,
+            '\n' => out.write_str("\\n")?,
+            c if (c as u32) < 0x20 => write!(out, "\\u{:04x}", c as u32)?,
+            c => out.write_char(c)?,
         }
     }
-    out.push('"');
-    out
+    out.write_char('"')
+}
+
+/// Writes a number the way JavaScript's `JSON.stringify` does for the values
+/// documents hold: integers without a fraction, everything else in the
+/// shortest form that reads back to the same `f64`. Non-finite numbers have
+/// no JSON form and are written as `null`, as JavaScript does.
+fn write_number(out: &mut impl Write, n: f64) -> fmt::Result {
+    if !n.is_finite() {
+        out.write_str("null")
+    } else if n == 0.0 {
+        // -0 is written as 0, as JavaScript does.
+        out.write_char('0')
+    } else {
+        write!(out, "{n}")
+    }
+}
+
+/// Compact output (no whitespace), deterministic: objects keep key order.
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Null => f.write_str("null"),
+            Self::Bool(b) => f.write_str(if *b { "true" } else { "false" }),
+            Self::Number(n) => write_number(f, *n),
+            Self::String(s) => write_string(f, s),
+            Self::Array(items) => {
+                f.write_char('[')?;
+                for (i, v) in items.iter().enumerate() {
+                    if i > 0 {
+                        f.write_char(',')?;
+                    }
+                    v.fmt(f)?;
+                }
+                f.write_char(']')
+            }
+            Self::Object(fields) => {
+                f.write_char('{')?;
+                for (i, (k, v)) in fields.iter().enumerate() {
+                    if i > 0 {
+                        f.write_char(',')?;
+                    }
+                    write_string(f, k)?;
+                    f.write_char(':')?;
+                    v.fmt(f)?;
+                }
+                f.write_char('}')
+            }
+        }
+    }
+}
+
+impl From<f64> for Value {
+    fn from(n: f64) -> Self {
+        Self::Number(n)
+    }
+}
+
+impl From<&str> for Value {
+    fn from(s: &str) -> Self {
+        Self::String(s.to_owned())
+    }
+}
+
+impl From<String> for Value {
+    fn from(s: String) -> Self {
+        Self::String(s)
+    }
+}
+
+impl From<bool> for Value {
+    fn from(b: bool) -> Self {
+        Self::Bool(b)
+    }
+}
+
+impl From<Vec<Value>> for Value {
+    fn from(items: Vec<Value>) -> Self {
+        Self::Array(items)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::string::ToString;
+    use alloc::vec;
 
     #[test]
     fn parses_nested_documents() {
@@ -306,5 +402,33 @@ mod tests {
         }
         let deep = "[".repeat(100) + &"]".repeat(100);
         assert!(parse(&deep).is_err());
+    }
+
+    #[test]
+    fn writes_what_it_reads() {
+        let text = r#"{"b":[1,-2.5,0.1,1e-7,true,null],"a":{"c":"x\"y\n\u0001é"},"d":[]}"#;
+        let v = parse(text).unwrap();
+        let out = v.to_string();
+        assert_eq!(parse(&out).unwrap(), v);
+        // Key order and integer formatting are kept.
+        assert!(out.starts_with(r#"{"b":[1,-2.5,0.1,"#), "{out}");
+    }
+
+    #[test]
+    fn numbers_read_back_exactly() {
+        for n in [
+            0.1,
+            1.0 / 3.0,
+            -2.25 + 7.0 / 12.0,
+            1e300,
+            5e-324,
+            122.0,
+            -0.0,
+        ] {
+            let text = Value::Number(n).to_string();
+            assert_eq!(parse(&text).unwrap().as_f64(), Some(n), "{text}");
+        }
+        assert_eq!(Value::Number(f64::NAN).to_string(), "null");
+        assert_eq!(Value::from(vec![Value::from(2.0)]).to_string(), "[2]");
     }
 }

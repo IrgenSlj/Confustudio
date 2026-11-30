@@ -6,9 +6,20 @@ version = 4
 name = "confu-cli"
 version = "0.1.0"
 dependencies = [
+ "confu-doc",
  "confu-engine",
  "confu-modules",
  "confu-render",
+ "confu-sdk",
+]
+
+[[package]]
+name = "confu-doc"
+version = "0.1.0"
+dependencies = [
+ "confu-engine",
+ "confu-json",
+ "confu-modules",
  "confu-sdk",
 ]
 
@@ -23,9 +34,14 @@ dependencies = [
 name = "confu-engine"
 version = "0.1.0"
 dependencies = [
+ "confu-json",
  "confu-modules",
  "confu-sdk",
 ]
+
+[[package]]
+name = "confu-json"
+version = "0.1.0"
 
 [[package]]
 name = "confu-modules"

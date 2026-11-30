@@ -210,13 +210,15 @@ crates/
   confu-engine/         graph, transport, event routing, arena, protocol decode
   confu-modules/        one file per module
   confu-render/         offline render, WAV I/O, measurements, quality suite
+  confu-json/           strict JSON reader/writer, no_std, shared
+  confu-doc/            document core: schema, migrations, commands, undo, compile, diff
 targets/
-  confu-cli/            render · measure · descriptors (native)
+  confu-cli/            render (patches and songs) · song · measure · descriptors
   confu-web/            cdylib → WASM for the AudioWorklet
 app/                    Vite + TS (Svelte 5 at design handoff): host, UI
-crates/confu-doc/       document core: schema, commands, undo, compile   (R2)
 products/               product manifests                               (R6+)
 tests/golden/           reference renders shared by native and WASM
+tests/doc/              song/patch fixtures shared by Rust and the app
 docs/                   PLAN.md (this file), adr/
 ```
 
@@ -454,7 +456,23 @@ arrangement in bars, a pure function of the playhead, so tracks stay in
 sync and seeking lands right); songs in IndexedDB with visible autosave;
 undo/redo. **Interim:** history, diff and migrations are TypeScript
 (`app/src/{history,sync,song}.ts`, property-tested) until `confu-doc`
-replaces them. Next: `confu-doc` in Rust, porting those tests to cargo.
+replaces them in the app.
+
+**`confu-doc` (Rust), part 1:** the crate, `no_std` + `alloc`: song v3
+schema with path-naming validation, v1/v2 migrations, the factory song,
+commands as assignments (inverse captured at apply time; atomic batches),
+command-pair undo with same-target coalescing, `compile`, and
+`EngineState`/`diff`. Seeded property tests: exact undo/redo over random
+edit sequences, JSON round-trip, every reachable song loads in the engine,
+and a diffed engine renders bit-identically to a fresh one. Shared fixtures
+(`tests/doc/`) hold the TS and Rust compilers and migrations to the same
+output. `confu render` plays songs saved by the app; `confu song` prints the
+factory song. The JSON reader moved to its own crate (`confu-json`) so the
+document core does not depend on the engine. **Next (part 2):** a
+`confu-doc` WASM module on the main thread (plain `extern "C"`, JSON
+commands in, state and engine records out), then the app edits through it
+and `song/sync/history.ts` are deleted; done with the Svelte port so
+`main.ts` is rewired once.
 
 ### R3 — Performance
 
@@ -554,7 +572,7 @@ Read with `git show prototype-final:<path>`.
 | M2 Engine core             | done | PR #51; see "Delivered" under M2 |
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
-| R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns, song mode, songs, undo shipped; `confu-doc` (Rust) next |
+| R2 Sequencer you can feel  | in progress | locks, conditions, ratchets, patterns, song mode, songs, undo shipped; `confu-doc` crate done, app switch-over next |
 | R3 Performance             | not started | |
 | R4 Sampler and resampling  | not started | |
 | R5 Sound and character     | not started | |

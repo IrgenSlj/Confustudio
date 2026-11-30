@@ -1,0 +1,142 @@
+//! Keeping a running engine in step with the song.
+//!
+//! The engine state a song implies is derived from its compiled patch;
+//! moving from one song to another sends only the records that differ. Undo,
+//! redo and song switches use this, so they work while playing.
+
+use alloc::collections::BTreeMap;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use crate::compile::Compiled;
+use crate::song::descriptor;
+
+/// One change to a running engine (a control record of the engine
+/// protocol: `SetParam`, `Tempo` or `WriteData`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum EngineOp {
+    /// Set the transport tempo.
+    Tempo(f64),
+    /// Set a module param by index.
+    Param {
+        /// Slot.
+        slot: u32,
+        /// Param index in the module's descriptor.
+        index: u32,
+        /// New value.
+        value: f64,
+    },
+    /// Write module data at an offset.
+    Data {
+        /// Slot.
+        slot: u32,
+        /// Data offset.
+        offset: u32,
+        /// Values written there.
+        values: Vec<f64>,
+    },
+}
+
+/// A record written over a removed one: an off step, or an arrangement row
+/// of 0 bars (the end marker). Never a real record (steps have
+/// `seq::FIELDS` values; rows have at least one bar).
+const EMPTY: [f64; 2] = [0.0, 0.0];
+
+/// Everything the engine holds for a patch, keyed for comparison.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EngineState {
+    tempo: f64,
+    params: BTreeMap<(u32, u32), f64>,
+    data: BTreeMap<(u32, u32), Vec<f64>>,
+}
+
+impl EngineState {
+    /// The state the engine is in after loading `patch`.
+    pub fn of(patch: &Compiled) -> Self {
+        let mut state = Self {
+            tempo: patch.tempo,
+            ..Self::default()
+        };
+        for m in &patch.modules {
+            let d = descriptor(m.kind).expect("compiled patches only use registered modules");
+            for (i, p) in d.params.iter().enumerate() {
+                let value = m.params.get(p.id).copied().unwrap_or(f64::from(p.default));
+                state.params.insert((m.slot, i as u32), value);
+            }
+            for (offset, values) in &m.data {
+                state.data.insert((m.slot, *offset), values.clone());
+            }
+        }
+        state
+    }
+
+    /// Applies `ops` as the engine would.
+    pub fn apply(&mut self, ops: &[EngineOp]) {
+        for op in ops {
+            match op {
+                EngineOp::Tempo(bpm) => self.tempo = *bpm,
+                EngineOp::Param { slot, index, value } => {
+                    self.params.insert((*slot, *index), *value);
+                }
+                EngineOp::Data {
+                    slot,
+                    offset,
+                    values,
+                } if values[..] == EMPTY => {
+                    self.data.remove(&(*slot, *offset));
+                }
+                EngineOp::Data {
+                    slot,
+                    offset,
+                    values,
+                } => {
+                    self.data.insert((*slot, *offset), values.clone());
+                }
+            }
+        }
+    }
+}
+
+/// The ops that turn the engine state `prev` into `next`, in a deterministic
+/// order (tempo, then params, then data, each by slot).
+pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
+    let mut ops = Vec::new();
+    if prev.tempo != next.tempo {
+        ops.push(EngineOp::Tempo(next.tempo));
+    }
+    // Both sides list every param of every module in the fixed layout, so a
+    // param is never missing from `next`; a module would only disappear with
+    // a layout change, which reloads the patch instead.
+    for (&(slot, index), &value) in &next.params {
+        if prev.params.get(&(slot, index)) != Some(&value) {
+            ops.push(EngineOp::Param { slot, index, value });
+        }
+    }
+    let mut keys: Vec<(u32, u32)> = next
+        .data
+        .keys()
+        .chain(prev.data.keys().filter(|k| !next.data.contains_key(k)))
+        .copied()
+        .collect();
+    keys.sort_unstable();
+    for (slot, offset) in keys {
+        match (
+            prev.data.get(&(slot, offset)),
+            next.data.get(&(slot, offset)),
+        ) {
+            (Some(a), Some(b)) if a == b => {}
+            (_, Some(values)) => ops.push(EngineOp::Data {
+                slot,
+                offset,
+                values: values.clone(),
+            }),
+            (Some(_), None) => ops.push(EngineOp::Data {
+                slot,
+                offset,
+                values: vec![EMPTY[0], EMPTY[1]],
+            }),
+            (None, None) => unreachable!("keys come from one side or the other"),
+        }
+    }
+    ops
+}

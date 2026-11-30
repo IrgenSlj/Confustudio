@@ -16,12 +16,16 @@ const USAGE: &str = "\
 confu — CONFUstudio command line
 
 USAGE:
-    confu render [PATCH.json] [--out PATH] [--seconds S] [--sample-rate HZ]
+    confu render [PATCH.json | SONG.json] [--out PATH] [--seconds S] [--sample-rate HZ]
                  [--freq HZ] [--level 0..1] [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
-        Render a patch (playing from the start) to a stereo 32-bit float WAV
-        and check it against the quality bar. Without a patch, renders one
-        oscillator, which the oscillator flags configure. Exits non-zero if a
-        check fails.
+        Render a patch, or a song saved by the web app (any version), playing
+        from the start, to a stereo 32-bit float WAV and check it against the
+        quality bar. Without a file, renders one oscillator, which the
+        oscillator flags configure. Exits non-zero if a check fails.
+
+    confu song
+        Print the factory song (the document the web app starts with) as
+        JSON, e.g. to edit by hand and render.
 
     confu measure [--write-golden [PATH]]
         Print the module report (level, loudness, quality bar per module) and
@@ -39,6 +43,10 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("render") => render(&args[1..]),
         Some("measure") => measure_command(&args[1..]),
+        Some("song") => {
+            println!("{}", confu_doc::Song::factory().to_json());
+            Ok(())
+        }
         Some("descriptors") => {
             println!("{}", json::descriptors(confu_modules::REGISTRY));
             Ok(())
@@ -56,6 +64,17 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The patch to render from a file's text: a song document (it has
+/// `version`) is migrated and compiled; anything else is a patch.
+fn patch_text(text: &str) -> Result<String, String> {
+    let value = confu_engine::json::parse(text)?;
+    if value.get("version").is_none() {
+        return Ok(text.to_owned());
+    }
+    let song = confu_doc::migrate(&value).map_err(|e| e.to_string())?;
+    Ok(confu_doc::compile(&song).to_json())
 }
 
 /// The patch `confu render` uses without a patch file: one oscillator.
@@ -111,7 +130,7 @@ fn render(args: &[String]) -> Result<(), String> {
         }
         None => TONE_PATCH.to_owned(),
     };
-    let patch = Patch::from_json(&text)?;
+    let patch = Patch::from_json(&patch_text(&text)?)?;
     let mut engine = Engine::with_patch(sample_rate as f32, DEFAULT_MAX_BLOCK, &patch);
     for (id, value) in params {
         engine.set_param_by_id(0, id, value);
