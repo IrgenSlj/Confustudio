@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { DocumentCore, type DocumentUpdate } from './document';
+import { descriptor } from './params';
 
 const artifact = (name: string) => readFile(new URL(`../public/${name}.wasm`, import.meta.url));
 const fixture = async (name: string): Promise<unknown> =>
@@ -128,6 +129,40 @@ test('morph is runtime-only and clears previously applied values', async () => {
     expect(doc.undo().canRedo).toBe(true);
     expect(doc.snapshot().song).toEqual(snapshot.song);
     expect(() => doc.apply({ type: 'setParam', block: 8, param: 'cutoff', value: NaN })).toThrow('finite');
+
+    // Both scenes lock cutoff while the fader is active. Editing the base
+    // value still updates the saved song and a new patch, and clearing the
+    // overlay sends the new base to a running engine.
+    doc.morph({ a: 0, b: 1, position: 0.75 });
+    const updated = doc.apply({ type: 'setParam', block: 8, param: 'cutoff', value: 630 });
+    expect(updated).toMatchObject({ kind: 'none', changed: true });
+    const synth = descriptor('confu.synth');
+    const index = synth.params.findIndex((p) => p.id === 'cutoff');
+    expect(doc.parameters(8)).toContainEqual({
+      id: 'cutoff',
+      default: synth.params[index]!.default,
+      value: 630,
+    });
+    expect(doc.snapshot().song.params[8]?.cutoff).toBe(630);
+    expect(doc.engine()).toMatchObject({
+      kind: 'patch',
+      patch: {
+        modules: expect.arrayContaining([
+          expect.objectContaining({ slot: 8, params: expect.objectContaining({ cutoff: 630 }) }),
+        ]),
+      },
+    });
+    const clear = doc.morph(null);
+    const data = new DataView(clear.records.buffer);
+    let cutoff: number | undefined;
+    for (let cursor = 0; cursor < data.byteLength; cursor += 12) {
+      expect(data.getUint16(cursor, true)).toBe(1);
+      expect(data.getUint16(cursor + 2, true)).toBe(8);
+      if (data.getUint16(cursor + 4, true) === 8 && data.getUint16(cursor + 6, true) === index) {
+        cutoff = data.getFloat32(cursor + 8, true);
+      }
+    }
+    expect(cutoff).toBe(630);
   } finally {
     doc.close();
   }

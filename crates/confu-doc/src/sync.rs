@@ -9,7 +9,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::compile::Compiled;
-use crate::song::descriptor;
 
 /// One change to a running engine (a control record of the engine
 /// protocol: `SetParam`, `Tempo` or `WriteData`).
@@ -58,7 +57,7 @@ impl EngineState {
             ..Self::default()
         };
         for m in &patch.modules {
-            let d = descriptor(m.kind).expect("compiled patches only use registered modules");
+            let d = m.descriptor();
             for (i, p) in d.params.iter().enumerate() {
                 let value = m.params.get(p.id).copied().unwrap_or(f64::from(p.default));
                 state.params.insert((m.slot, i as u32), value);
@@ -68,6 +67,11 @@ impl EngineState {
             }
         }
         state
+    }
+
+    /// Last effective value at an engine address.
+    pub fn parameter(&self, slot: u32, index: u32) -> Option<f64> {
+        self.params.get(&(slot, index)).copied()
     }
 
     /// Applies `ops` as the engine would.

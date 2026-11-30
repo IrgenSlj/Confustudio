@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use confu_doc::{
     Command, Compiled, EngineOp, EngineState, History, SCENES, Scene, Song, compile, diff, morph,
@@ -13,6 +13,7 @@ pub(crate) struct Session {
     engine: EngineState,
     revision: u32,
     morph: Option<(usize, usize, f64)>,
+    morph_targets: BTreeMap<(u32, u32), f64>,
 }
 
 pub(crate) struct Response {
@@ -32,6 +33,7 @@ impl Session {
             engine,
             revision: 0,
             morph: None,
+            morph_targets: BTreeMap::new(),
         }
     }
 
@@ -63,14 +65,14 @@ impl Session {
                     .history
                     .undo(&mut self.song)
                     .map_err(|e| e.to_string())?;
-                Ok(self.update_document(changed, false))
+                Ok(self.update_document(changed))
             }
             "redo" => {
                 let changed = self
                     .history
                     .redo(&mut self.song)
                     .map_err(|e| e.to_string())?;
-                Ok(self.update_document(changed, false))
+                Ok(self.update_document(changed))
             }
             "morph" => {
                 self.morph = match r.field("position")? {
@@ -81,7 +83,7 @@ impl Session {
                         r.number("position")?.clamp(0.0, 1.0),
                     )),
                 };
-                Ok(self.update_document(false, true))
+                Ok(self.update_live_params(false, None))
             }
             "captureScene" => {
                 let index = r.scene("index")?;
@@ -103,6 +105,7 @@ impl Session {
         self.song = song;
         self.history = History::new();
         self.morph = None;
+        self.morph_targets.clear();
         self.revision = self.revision.wrapping_add(1);
         self.patch = compile(&self.song);
         self.engine = EngineState::of(&self.patch);
@@ -110,37 +113,122 @@ impl Session {
     }
 
     fn apply(&mut self, command: Command, time: f64, coalesce: bool) -> Result<Response, String> {
+        // Knob drags and scene edits never change topology or sequencer data.
+        let param = match &command {
+            Command::SetParam { block, id, .. } => Some((*block, id.clone())),
+            _ => None,
+        };
+        let scene = matches!(command, Command::SetScene { .. });
         let changed = self
             .history
             .apply(&mut self.song, command, time, coalesce)
             .map_err(|e| e.to_string())?;
-        Ok(self.update_document(changed, false))
+        if changed && (param.is_some() || scene) {
+            self.revision = self.revision.wrapping_add(1);
+            let address = param.map(|(block, id)| self.refresh_parameter(block, &id));
+            Ok(self.update_live_params(true, address))
+        } else {
+            Ok(self.update_document(changed))
+        }
     }
 
-    fn update_document(&mut self, changed: bool, runtime_changed: bool) -> Response {
-        if !changed && !runtime_changed {
+    fn refresh_parameter(&mut self, block: u32, id: &str) -> (u32, u32) {
+        let d = self
+            .song
+            .block_descriptor(block)
+            .expect("validated parameter block");
+        let index = d.param_index(id).expect("validated parameter");
+        let parameter = &d.params[index];
+        let value = self.song.param(block, id).or_else(|| {
+            let default = self.song.parameter_default(block, parameter);
+            (default != f64::from(parameter.default)).then_some(default)
+        });
+        let slot = self.patch.slots[&block];
+        let module = self
+            .patch
+            .modules
+            .iter_mut()
+            .find(|module| module.slot == slot)
+            .expect("compiled block");
+        if let Some(value) = value {
+            module.params.insert(id.to_owned(), value);
+        } else {
+            module.params.remove(id);
+        }
+        (slot, index as u32)
+    }
+
+    fn update_document(&mut self, changed: bool) -> Response {
+        if !changed {
             return self.update(false, "none", Vec::new());
         }
-        let next = if changed {
-            self.revision = self.revision.wrapping_add(1);
-            let patch = compile(&self.song);
-            let replace = !self.patch.same_graph(&patch);
-            self.patch = patch;
-            replace
-        } else {
-            false
-        };
+        self.revision = self.revision.wrapping_add(1);
+        let patch = compile(&self.song);
+        let replace = !self.patch.same_graph(&patch);
+        self.patch = patch;
         let mut engine = EngineState::of(&self.patch);
-        engine.apply(&self.morph_ops());
+        let morph = self.morph_ops();
+        engine.apply(&morph);
+        self.morph_targets = param_map(&morph);
+        if replace {
+            self.engine = engine;
+            return self.full_patch(true);
+        }
         let delta = diff(&self.engine, &engine);
         self.engine = engine;
-        if next {
-            return self.full_patch(changed);
+        self.records(true, &delta)
+    }
+
+    fn update_live_params(&mut self, changed: bool, address: Option<(u32, u32)>) -> Response {
+        let next = param_map(&self.morph_ops());
+        let targets: BTreeSet<_> = self
+            .morph_targets
+            .keys()
+            .chain(next.keys())
+            .copied()
+            .chain(address)
+            .collect();
+        let delta: Vec<_> = targets
+            .into_iter()
+            .filter_map(|(slot, index)| {
+                let value = next
+                    .get(&(slot, index))
+                    .copied()
+                    .unwrap_or_else(|| self.patch_parameter(slot, index));
+                (self.engine.parameter(slot, index) != Some(value)).then_some(EngineOp::Param {
+                    slot,
+                    index,
+                    value,
+                })
+            })
+            .collect();
+        self.morph_targets = next;
+        self.engine.apply(&delta);
+        self.records(changed, &delta)
+    }
+
+    fn patch_parameter(&self, slot: u32, index: u32) -> f64 {
+        let module = self
+            .patch
+            .modules
+            .iter()
+            .find(|module| module.slot == slot)
+            .expect("compiled slot");
+        let descriptor = module.descriptor();
+        let param = &descriptor.params[index as usize];
+        module
+            .params
+            .get(param.id)
+            .copied()
+            .unwrap_or(f64::from(param.default))
+    }
+
+    fn records(&self, changed: bool, ops: &[EngineOp]) -> Response {
+        if ops.is_empty() {
+            self.update(changed, "none", Vec::new())
+        } else {
+            self.update(changed, "records", encode(ops))
         }
-        if delta.is_empty() {
-            return self.update(changed, "none", Vec::new());
-        }
-        self.update(changed, "records", encode(&delta))
     }
 
     fn morph_ops(&self) -> Vec<EngineOp> {
@@ -178,18 +266,6 @@ impl Session {
 
     fn capture_scene(&self) -> Scene {
         let mut scene = Scene::default();
-        let by_slot: BTreeMap<_, _> = self
-            .patch
-            .slots
-            .iter()
-            .map(|(&id, &slot)| (slot, id))
-            .collect();
-        let mut morph_values = BTreeMap::new();
-        for op in self.morph_ops() {
-            if let EngineOp::Param { slot, index, value } = op {
-                morph_values.insert((by_slot[&slot], index), value);
-            }
-        }
         for block in self.song.topology().blocks() {
             let descriptor = self
                 .song
@@ -202,14 +278,11 @@ impl Session {
                 {
                     continue;
                 }
-                let base = self
-                    .song
-                    .param(block.id, param.id)
-                    .unwrap_or_else(|| self.song.parameter_default(block.id, param));
-                let value = morph_values
-                    .get(&(block.id, index as u32))
-                    .copied()
-                    .unwrap_or(base);
+                let slot = self.patch.slots[&block.id];
+                let value = self
+                    .engine
+                    .parameter(slot, index as u32)
+                    .expect("compiled parameter");
                 scene
                     .params
                     .entry(block.id)
@@ -276,6 +349,15 @@ fn number(n: u32) -> Value {
 
 fn read_command(r: &Request<'_>) -> Result<Command, String> {
     Command::from_value(r.field("command")?).map_err(|e| e.to_string())
+}
+
+fn param_map(ops: &[EngineOp]) -> BTreeMap<(u32, u32), f64> {
+    ops.iter()
+        .filter_map(|op| match *op {
+            EngineOp::Param { slot, index, value } => Some(((slot, index), value)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn encode(ops: &[EngineOp]) -> Vec<u8> {

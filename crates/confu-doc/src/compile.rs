@@ -43,6 +43,13 @@ pub struct CompiledModule {
     pub data: Vec<(u32, Vec<f64>)>,
 }
 
+impl CompiledModule {
+    /// Registry descriptor used to compile this module.
+    pub fn descriptor(&self) -> &'static confu_sdk::ModuleDescriptor {
+        descriptor(self.kind).expect("compiled patches only use registered modules")
+    }
+}
+
 /// The engine's step record for `step` on `track` ([`seq::FIELDS`] values;
 /// see `confu_modules::seq`). Locks address the track's instrument by param
 /// index.
