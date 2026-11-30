@@ -79,5 +79,14 @@ jobs:
       - name: Install Firefox and WebKit for Playwright
         run: npx playwright install --with-deps firefox webkit
 
+      # Runners have no sound card. Chrome and WebKit fake an output device;
+      # Firefox needs a sound server, or its AudioContext never starts.
+      - name: Virtual sound server
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=ci
+          pactl set-default-sink ci
+
       - name: Browser acceptance (Chrome, Firefox, WebKit, phone; production build)
         run: npm run e2e

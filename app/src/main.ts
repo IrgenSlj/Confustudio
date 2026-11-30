@@ -196,6 +196,7 @@ async function boot(): Promise<EngineHost> {
   const host = await EngineHost.start((step) => (status.textContent = step));
   await host.load(compile(song));
   host.meter([Slot.drums, Slot.bass, Slot.lead, Slot.master]);
+  if (host.context.state !== 'running') status.textContent = 'audio is blocked: tap anywhere to enable it';
   host.telemetry = (t) => {
     playing = t.playing;
     playButton.textContent = t.playing ? 'Stop' : 'Play';

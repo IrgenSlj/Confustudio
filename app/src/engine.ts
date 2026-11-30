@@ -63,7 +63,9 @@ export class EngineHost {
     });
     node.connect(context.destination);
     progress(`waiting for audio output (${context.state})…`);
-    await resumed;
+    // Without an output device resume() can stay pending forever. Carry on
+    // after a moment: keepAlive retries on the next tap.
+    await Promise.race([resumed, new Promise((r) => setTimeout(r, 2_000))]);
     host.keepAlive();
     return host;
   }
