@@ -43,6 +43,15 @@ pub enum EventKind {
         /// Param index.
         param: u16,
     },
+    /// Sets a param's base value from this sample on (a scheduled host
+    /// change, e.g. a mute quantized to the bar). Handled by the host like
+    /// [`EventKind::Lock`], but permanent.
+    Set {
+        /// Param index.
+        param: u16,
+        /// Value (clamped by the host).
+        value: f32,
+    },
 }
 
 impl EventKind {
@@ -54,14 +63,18 @@ impl EventKind {
             Self::AllNotesOff => 0,
             Self::NoteOff { .. } => 1,
             Self::Unlock { .. } => 2,
-            Self::Lock { .. } => 3,
-            Self::NoteOn { .. } => 4,
+            Self::Set { .. } => 3,
+            Self::Lock { .. } => 4,
+            Self::NoteOn { .. } => 5,
         }
     }
 
     /// `true` for events the host applies to params instead of passing on.
     pub const fn is_param(&self) -> bool {
-        matches!(self, Self::Lock { .. } | Self::Unlock { .. })
+        matches!(
+            self,
+            Self::Lock { .. } | Self::Unlock { .. } | Self::Set { .. }
+        )
     }
 }
 

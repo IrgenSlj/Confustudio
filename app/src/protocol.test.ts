@@ -12,6 +12,7 @@ test('encodes exactly the bytes of the shared Rust fixture', () => {
     .seek(1920)
     .tempo(133)
     .writeData(0, 4, [1, 2])
+    .setParamAt(5, 8, 1, 3840)
     .take();
   expect(Buffer.from(bytes).toString('hex')).toBe(fixture);
 });

@@ -28,6 +28,19 @@ pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput};
 /// Default largest block, matching the Web Audio render quantum.
 pub const DEFAULT_MAX_BLOCK: usize = 128;
 
+/// Most param changes that can wait for their tick at once
+/// ([`Engine::schedule`]).
+pub const MAX_SCHEDULED: usize = 256;
+
+/// A param change waiting for its musical position.
+#[derive(Clone, Copy, Debug)]
+struct Scheduled {
+    slot: usize,
+    param: u16,
+    value: f32,
+    tick: f64,
+}
+
 /// Most ports a module may declare in each direction.
 pub const MAX_PORTS: usize = 16;
 
@@ -67,6 +80,8 @@ pub struct Engine {
     transport: Transport,
     frame: u64,
     pending_restart: bool,
+    /// Capacity [`MAX_SCHEDULED`], reserved up front: never grows.
+    scheduled: Vec<Scheduled>,
 }
 
 impl Engine {
@@ -86,6 +101,7 @@ impl Engine {
             },
             frame: 0,
             pending_restart: false,
+            scheduled: Vec::with_capacity(MAX_SCHEDULED),
         }
     }
 
@@ -105,6 +121,7 @@ impl Engine {
         };
         let len = patch.modules.iter().map(|m| m.slot + 1).max().unwrap_or(0);
         self.slots = (0..len).map(|_| None).collect();
+        self.scheduled.clear();
         for m in &patch.modules {
             let d = m.descriptor;
             assert!(
@@ -210,6 +227,30 @@ impl Engine {
             Some(index) => self.set_param(slot, index, value),
             None => false,
         }
+    }
+
+    /// Sets a param when the playhead reaches `tick`, on that exact sample
+    /// (immediately if the transport is stopped or `tick` has passed). This
+    /// is how quantized gestures (a mute on the next bar) land in time.
+    /// Returns `false` for an unknown slot or param, or when
+    /// [`MAX_SCHEDULED`] changes are already waiting. Never allocates.
+    pub fn schedule(&mut self, slot: usize, index: usize, value: f32, tick: f64) -> bool {
+        let known = self
+            .descriptor(slot)
+            .is_some_and(|d| index < d.params.len());
+        let Ok(param) = u16::try_from(index) else {
+            return false;
+        };
+        if !known || self.scheduled.len() == MAX_SCHEDULED || !tick.is_finite() {
+            return false;
+        }
+        self.scheduled.push(Scheduled {
+            slot,
+            param,
+            value,
+            tick,
+        });
+        true
     }
 
     /// Plays or releases a note on `slot` at the start of the next block.
@@ -318,6 +359,7 @@ impl Engine {
 
     /// Clears every module's state and jumps to current params unsmoothed.
     pub fn reset(&mut self) {
+        self.scheduled.clear();
         for s in self.slots.iter_mut().flatten() {
             s.locks.fill(None);
             s.module.reset(&s.params);
@@ -353,6 +395,35 @@ impl Engine {
         self.transport.frame = self.frame;
         self.transport.restarted = core::mem::take(&mut self.pending_restart);
         let transport = self.transport;
+
+        // Scheduled changes due in this block become `Set` events on their
+        // sample (a full event queue keeps one waiting for the next block).
+        let mut k = 0;
+        while k < self.scheduled.len() {
+            let s = self.scheduled[k];
+            let at = if transport.playing {
+                transport.frame_of(s.tick)
+            } else {
+                self.frame
+            };
+            let due = at < self.frame + n as u64;
+            let event = Event {
+                offset: at.saturating_sub(self.frame) as u32,
+                kind: EventKind::Set {
+                    param: s.param,
+                    value: s.value,
+                },
+            };
+            let delivered = due
+                && self.slots[s.slot]
+                    .as_mut()
+                    .is_none_or(|slot| slot.host_events.push(event));
+            if delivered {
+                self.scheduled.swap_remove(k);
+            } else {
+                k += 1;
+            }
+        }
 
         for k in 0..self.order.len() {
             let i = self.order[k];
@@ -434,6 +505,13 @@ impl Engine {
                         EventKind::Unlock { param } => {
                             if let Some(l) = locks.get_mut(usize::from(param)) {
                                 *l = None;
+                            }
+                        }
+                        EventKind::Set { param, value } => {
+                            let i = usize::from(param);
+                            if let (Some(p), Some(d)) = (params.get_mut(i), descriptor.params.get(i))
+                            {
+                                *p = d.clamp(value);
                             }
                         }
                         _ => {}

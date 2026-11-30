@@ -15,6 +15,7 @@
 //! | 5    | `Seek`      | `f64 tick`                                       |
 //! | 6    | `Tempo`     | `f64 bpm`                                        |
 //! | 7    | `WriteData` | `u16 slot, u16 0, u32 offset, f32 values…`       |
+//! | 8    | `SetParamAt`| `u16 slot, u16 param, f32 value, f64 tick`       |
 //!
 //! [`Encoder`] is the reference encoder; the web host's TypeScript encoder
 //! mirrors it.
@@ -58,6 +59,18 @@ pub enum Op<'a> {
         /// Beats per minute.
         bpm: f64,
     },
+    /// Set a param on the sample the playhead reaches `tick`
+    /// ([`Engine::schedule`]).
+    SetParamAt {
+        /// Slot.
+        slot: u16,
+        /// Param index.
+        param: u16,
+        /// New value.
+        value: f32,
+        /// Musical position, in ticks.
+        tick: f64,
+    },
     /// Write module data.
     WriteData {
         /// Slot.
@@ -85,6 +98,8 @@ pub mod code {
     pub const TEMPO: u16 = 6;
     /// `WriteData`.
     pub const WRITE_DATA: u16 = 7;
+    /// `SetParamAt`.
+    pub const SET_PARAM_AT: u16 = 8;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -152,7 +167,13 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                         values: &p[8..],
                     }
                 }
-                (code::SET_PARAM..=code::WRITE_DATA, _) => {
+                (code::SET_PARAM_AT, 16) => Op::SetParamAt {
+                    slot: u16_at(p, 0),
+                    param: u16_at(p, 2),
+                    value: f32_at(p, 4),
+                    tick: f64_at(p, 8),
+                },
+                (code::SET_PARAM..=code::SET_PARAM_AT, _) => {
                     failed = true;
                     return Some(Err(start));
                 }
@@ -184,6 +205,14 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 velocity,
             } => {
                 engine.note(slot.into(), on, pitch, velocity);
+            }
+            Op::SetParamAt {
+                slot,
+                param,
+                value,
+                tick,
+            } => {
+                engine.schedule(slot.into(), param.into(), value, tick);
             }
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
@@ -241,6 +270,16 @@ impl Encoder {
         self
     }
 
+    /// Appends a `SetParamAt`.
+    pub fn set_param_at(&mut self, slot: u16, param: u16, value: f32, tick: f64) -> &mut Self {
+        self.header(code::SET_PARAM_AT, 16);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&param.to_le_bytes());
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self.bytes.extend_from_slice(&tick.to_le_bytes());
+        self
+    }
+
     /// Appends a `Play`.
     pub fn play(&mut self) -> &mut Self {
         self.header(code::PLAY, 0);
@@ -293,9 +332,19 @@ mod tests {
             .stop()
             .seek(1920.0)
             .tempo(133.0)
-            .write_data(0, 4, &[1.0, 2.0]);
+            .write_data(0, 4, &[1.0, 2.0])
+            .set_param_at(5, 8, 1.0, 3840.0);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 7);
+        assert_eq!(ops.len(), 8);
+        assert_eq!(
+            ops[7],
+            Op::SetParamAt {
+                slot: 5,
+                param: 8,
+                value: 1.0,
+                tick: 3840.0
+            }
+        );
         assert_eq!(
             ops[0],
             Op::SetParam {
@@ -337,7 +386,8 @@ mod tests {
             .stop()
             .seek(1920.0)
             .tempo(133.0)
-            .write_data(0, 4, &[1.0, 2.0]);
+            .write_data(0, 4, &[1.0, 2.0])
+            .set_param_at(5, 8, 1.0, 3840.0);
         e
     }
 
