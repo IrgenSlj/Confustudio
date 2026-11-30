@@ -67,6 +67,9 @@ pub const PATTERN: usize = 5;
 pub const FILL: usize = 6;
 /// Index of the `song` param (1 = follow the arrangement).
 pub const SONG: usize = 7;
+/// Index of the `mute` param (1 = trigs are silent; sounding notes still
+/// end on time). Hosts schedule it to land on a bar.
+pub const MUTE: usize = 8;
 
 const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -> ParamDescriptor {
     ParamDescriptor {
@@ -81,7 +84,7 @@ const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -
     }
 }
 
-const PARAMS: [ParamDescriptor; 8] = [
+const PARAMS: [ParamDescriptor; 9] = [
     ParamDescriptor {
         min: 1.0,
         curve: Curve::Stepped(64),
@@ -103,13 +106,14 @@ const PARAMS: [ParamDescriptor; 8] = [
     stepped("pattern", "Pattern", 15.0, 0.0),
     stepped("fill", "Fill", 1.0, 0.0),
     stepped("song", "Song Mode", 1.0, 0.0),
+    stepped("mute", "Mute", 1.0, 0.0),
 ];
 
 /// Descriptor for `confu.seq`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
@@ -542,6 +546,7 @@ impl Module for Seq {
         let transpose = ctx.params[TRANSPOSE] / 12.0;
         let seed = ctx.params[SEED] as u32;
         let fill = ctx.params[FILL] >= 0.5;
+        let muted = ctx.params[MUTE] >= 0.5;
         let (t0, t1) = (t.tick_at(first), t.tick_at(end));
         let k0 = (libm::floor(t0 / st) as i64 - LOOKBACK as i64)
             .max(self.decided_until.saturating_sub(MEMORY as u64 - 1) as i64)
@@ -574,7 +579,8 @@ impl Module for Seq {
                 }
                 // Condition and chance are decided once per step.
                 let plays = *decided.get_or_insert_with(|| {
-                    step.condition.passes(d.lap, fill)
+                    !muted
+                        && step.condition.passes(d.lap, fill)
                         && roll(seed, d.lap, index) < step.probability
                 });
                 if !plays {
@@ -687,6 +693,25 @@ mod tests {
         let mut s = step(&[0.0, 1.0, 1.0, 0.0, 0.5, 0.0, 4.0]);
         let on = ons(&run(&mut s, STEP_FRAMES, 128, |_| params()));
         assert_eq!(on, [0, 960, 1_920, 2_880]);
+    }
+
+    #[test]
+    fn mute_silences_trigs_but_lets_sounding_notes_end() {
+        // A long note on step 0 of every loop; muted from loop 2 on.
+        let loop_frames = 16 * STEP_FRAMES;
+        let mut s = step(&[0.0, 1.0, 1.0, 0.0, 8.0]);
+        let events = run(&mut s, 4 * loop_frames, 128, |f| {
+            let mut p = params();
+            p[MUTE] = f32::from(u8::from(f >= loop_frames + 128));
+            p
+        });
+        assert_eq!(ons(&events), [0, loop_frames]);
+        let offs: Vec<u64> = events
+            .iter()
+            .filter(|(_, k)| matches!(k, EventKind::NoteOff { .. }))
+            .map(|(f, _)| *f)
+            .collect();
+        assert_eq!(offs, [8 * STEP_FRAMES, loop_frames + 8 * STEP_FRAMES]);
     }
 
     #[test]
@@ -806,7 +831,17 @@ mod tests {
                 value: 2_000.0
             }
         )));
-        assert_eq!(at0, [3, 4], "lock before note on the same sample");
+        let lock = EventKind::Lock {
+            param: 0,
+            value: 0.0,
+        }
+        .order();
+        let note = EventKind::NoteOn {
+            pitch: 0.0,
+            velocity: 1.0,
+        }
+        .order();
+        assert_eq!(at0, [lock, note], "lock before note on the same sample");
         assert!(events.contains(&(4 * STEP_FRAMES, EventKind::Unlock { param: 3 })));
     }
 

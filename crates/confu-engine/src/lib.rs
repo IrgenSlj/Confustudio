@@ -509,7 +509,8 @@ impl Engine {
                         }
                         EventKind::Set { param, value } => {
                             let i = usize::from(param);
-                            if let (Some(p), Some(d)) = (params.get_mut(i), descriptor.params.get(i))
+                            if let (Some(p), Some(d)) =
+                                (params.get_mut(i), descriptor.params.get(i))
                             {
                                 *p = d.clamp(value);
                             }
