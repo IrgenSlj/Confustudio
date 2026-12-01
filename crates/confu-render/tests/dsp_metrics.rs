@@ -164,3 +164,53 @@ fn ladder_matches_the_linear_analog_response() {
         }
     }
 }
+
+/// Upward zero crossings per second in the held part of a synth note.
+fn synth_pitch_hz(bend: f32, vibrato: f32) -> (f32, Vec<f32>) {
+    let d = confu_modules::synth::DESCRIPTOR.params;
+    let mut params: Vec<f32> = d.iter().map(|p| p.default).collect();
+    let set = |params: &mut Vec<f32>, id: &str, v: f32| {
+        params[d.iter().position(|p| p.id == id).unwrap()] = v;
+    };
+    set(&mut params, "detune", 0.0);
+    set(&mut params, "cutoff", 20_000.0);
+    set(&mut params, "resonance", 0.0);
+    set(&mut params, "env_amount", 0.0);
+    set(&mut params, "sustain", 1.0);
+    set(&mut params, "bend", bend);
+    set(&mut params, "vibrato", vibrato);
+    let mut synth = confu_modules::create("confu.synth").unwrap();
+    synth.prepare(&confu_sdk::PrepareContext {
+        sample_rate: 48_000.0,
+        max_block: 128,
+    });
+    synth.reset(&params);
+    let out = confu_render::render_module(synth.as_mut(), &params, 96_000, 128);
+    let held = &out[24_000..48_000];
+    let ups = held
+        .windows(2)
+        .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+        .count();
+    (ups as f32 * 2.0, held.to_vec())
+}
+
+#[test]
+fn synth_bend_moves_pitch_by_its_semitones_and_vibrato_wobbles_around_it() {
+    let (rest, still) = synth_pitch_hz(0.0, 0.0);
+    assert!(rest > 200.0, "a held note measured at {rest} Hz");
+    for semitones in [-2.0, 1.0, 2.0] {
+        let (bent, _) = synth_pitch_hz(semitones, 0.0);
+        let expected = rest * 2f32.powf(semitones / 12.0);
+        assert!(
+            (bent / expected - 1.0).abs() < 0.01,
+            "bend {semitones}: {bent} Hz"
+        );
+    }
+    // Vibrato changes the waveform but keeps the average pitch.
+    let (wobbling, moving) = synth_pitch_hz(0.0, 1.0);
+    assert!(
+        (wobbling / rest - 1.0).abs() < 0.01,
+        "vibrato drifts to {wobbling} Hz"
+    );
+    assert_ne!(still, moving);
+}
