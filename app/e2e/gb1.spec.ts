@@ -436,7 +436,7 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
   const display = screen(page);
-  await expect(display.getByRole('img', { name: /Pattern score/ })).toBeVisible();
+  await expect(display.getByRole('img', { name: /Pattern map/ })).toBeVisible();
   await expect(display.getByText('122 BPM')).toBeVisible();
   const patternKey = (await display.getByRole('button', { name: 'Next pattern' }).boundingBox())!;
   expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
@@ -731,5 +731,5 @@ test('shows output-clock waveform, meters and spectrum from the Rust engine', as
   )).toBe(true);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await screen(page).getByRole('button', { name: 'Back to playback' }).click();
-  await expect(screen(page).getByRole('img', { name: /Pattern score/ })).toBeVisible();
+  await expect(screen(page).getByRole('img', { name: /Pattern map/ })).toBeVisible();
 });

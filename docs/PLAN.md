@@ -714,7 +714,7 @@ and which controls stay on the groovebox during live use.
      bring forward a filter or envelope preview while keeping the drag target
      steady. Up to four segmented touchpads sit to the left of the graphic.
      Sound controls and named actions expose the detailed parameters.
-     After 45 seconds without input, a screensaver fills the glass with
+     After 60 seconds without input while playing (30 stopped), a screensaver fills the glass with
      track characters and short tips. It uses note hits and beats during
      playback and slow ambient motion while stopped. Settings can preview
      it. Waking restores the current context without changing transport.

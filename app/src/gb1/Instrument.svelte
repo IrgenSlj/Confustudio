@@ -347,8 +347,8 @@
       if (document.hidden) return;
       const now = performance.now();
       if (screensaver) {
-        if (now >= nextTip) { tip = (tip + 1) % idleTips.length; nextTip = now + 8000; }
-      } else if (song && now - lastInteraction >= 45000 && !recording && !drawer && !heldControl
+        if (now >= nextTip) { tip = (tip + 1) % (playing ? playbackTips : idleTips).length; nextTip = now + 8000; }
+      } else if (song && now - lastInteraction >= (playing ? 60000 : 30000) && !recording && !drawer && !heldControl
         && !pendingGraph && !document.querySelector('dialog[open]')) showScreensaver();
     }, 1000);
     reduce();
@@ -1345,7 +1345,7 @@
           <span>RMS {toDb(channelDisplay?.rms ?? 0)} dBFS</span>
           <span>Peak {toDb(channelDisplay?.peak ?? 0)} dBFS</span>
           <span>Master {toDb(masterDisplay?.truePeak ?? 0)} dBTP</span>
-          <span>{(masterDisplay?.lufs ?? -70).toFixed(1)} LUFS</span>
+          <span>{(masterDisplay?.lufs ?? -70) > -70 ? masterDisplay!.lufs.toFixed(1) : '−∞'} LUFS</span>
           <span>Limit {limiterReduction.toFixed(1)} dB GR</span>
           <span>Punch {punchReduction.toFixed(1)} dB GR</span>
         </div>
@@ -1443,7 +1443,7 @@
     </div>
     {#if screensaver && song}
       <AttractDisplay tracks={song.tracks} {hits} {silenced} {playing} beat={position.beat}
-        tip={(playing ? playbackTips : idleTips)[tip]!} onWake={() => wakeScreen(true)} />
+        tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={() => wakeScreen(true)} />
     {/if}
   </div>
 {/snippet}
