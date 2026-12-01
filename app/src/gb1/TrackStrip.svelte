@@ -150,7 +150,7 @@
         oncontextmenu={(event) => event.preventDefault()} onkeydown={(event) => keyboard(event, lane, index)}>
         <span class="cx-tkey-led" aria-hidden="true"></span>
         <span class="cx-tkey-num value-11">{String(index + 1).padStart(2, '0')}
-          <img src={lane.kind === 'drum' ? drumIcon : synthIcon} alt="" width="12" height="12" /></span>
+          <img src={lane.kind === 'drum' ? drumIcon : synthIcon} alt="" width="12" height="12" draggable="false" /></span>
         <span class="cx-tkey-name label-11">{lane.name}</span>
       </button>
     {/each}

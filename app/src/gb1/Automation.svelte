@@ -15,7 +15,7 @@
   } = $props();
 
   let target = $state('');
-  let grid: HTMLDivElement;
+  let grid = $state<HTMLDivElement>();
   const parameter = $derived(parameters.find((param) => param.id === target) ?? parameters[0]);
   const index = $derived(Math.min(selected, length - 1));
   const step = $derived(lane[index]);
@@ -33,7 +33,7 @@
 
   function removeLock() {
     if (!step || !parameter) return;
-    grid.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    grid?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
     onLock(index, parameter.id, null);
   }
 </script>

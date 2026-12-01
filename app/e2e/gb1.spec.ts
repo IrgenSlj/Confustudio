@@ -291,12 +291,13 @@ test('the track strip selects, mutes on double tap and reorders by hold-and-drag
   await expect(snare).toHaveClass(/is-off/);
   await snare.dblclick();
   await expect(snare).not.toHaveClass(/is-off/);
-  const hat = await strip.getByRole('button', { name: 'Hat', exact: true }).boundingBox();
-  const from = (await snare.boundingBox())!;
-  await page.mouse.move(from.x + 20, from.y + 20);
+  const hat = (await trackKey(page, 'Hat').boundingBox())!;
+  const from = (await snare.locator('img').boundingBox())!;
+  const y = from.y + from.height / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
   await page.mouse.down();
-  await page.waitForTimeout(500);
-  await page.mouse.move(hat!.x + hat!.width / 2 + 10, from.y + 20, { steps: 8 });
+  await expect(snare).toHaveClass(/is-dragging/);
+  await page.mouse.move(hat.x + hat.width * 0.75, y, { steps: 8 });
   await page.mouse.up();
   await expect.poll(names).toEqual(['Kick', 'Clap', 'Hat', 'Snare', 'Open', 'Bass', 'Lead']);
   // Keyboard: arrows select, Alt+arrows move.
