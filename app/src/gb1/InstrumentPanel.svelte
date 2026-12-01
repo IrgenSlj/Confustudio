@@ -24,8 +24,8 @@
     onRename: (name: string) => void;
     onDelete: () => void;
     onCommand: (command: DocumentCommand) => void;
-    onChange: (control: ControlModel, value: number | null) => void;
-    onActive: (control: ControlModel, held: boolean) => void;
+    onChange: (control: ControlModel, value: number | null, group: 'sound' | 'filter' | 'amp') => void;
+    onActive: (control: ControlModel, held: boolean, group: 'sound' | 'filter' | 'amp') => void;
     sourceCaps?: (KnobCap | undefined)[];
     scope?: HTMLCanvasElement | undefined;
   } = $props();
@@ -46,10 +46,10 @@
   }
 </script>
 
-{#snippet knobs(list: ControlModel[], skins: (KnobCap | undefined)[] = [])}
+{#snippet knobs(list: ControlModel[], group: 'sound' | 'filter' | 'amp', skins: (KnobCap | undefined)[] = [])}
   <div class="st-knobs">
     {#each list as control, index (control.id)}
-      <Control {control} {phone} compact skin={skins[index]} onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
+      <Control {control} {phone} compact skin={skins[index]} onChange={(value) => onChange(control, value, group)} onActive={(held) => onActive(control, held, group)} />
     {/each}
   </div>
 {/snippet}
@@ -92,13 +92,13 @@
     <div class="gb-source-wave cf-screen" style:color={light(toneOf(track))}>
       <canvas bind:this={scope} aria-label="Selected instrument waveform"></canvas>
     </div>
-    {@render knobs(source, sourceCaps)}
+    {@render knobs(source, 'sound', sourceCaps)}
   </section>
   {#if filter.length || amp.length}
     <section class="st-block" aria-label="Filter and amp">
       {@render heading('Filter and amp')}
-      {@render knobs(filter.filter((control) => !control.disabled))}
-      {@render knobs(amp.filter((control) => !control.disabled))}
+      {@render knobs(filter.filter((control) => !control.disabled), 'filter')}
+      {@render knobs(amp.filter((control) => !control.disabled), 'amp')}
     </section>
   {/if}
   {#key track.id}

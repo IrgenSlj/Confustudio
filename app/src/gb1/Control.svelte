@@ -33,17 +33,29 @@
     return control.bipolar ? i >= Math.min(center, position) && i <= Math.max(center, position) : i <= position;
   }
 
-  let drag: { pointer: number; x: number; y: number; value: number; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
+  let drag: { pointer: number; x: number; y: number; value: number; rect?: DOMRect; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
+  let slideFrame = 0;
   let keyEdit: { id: string; at: number; value: number } | null = null;
   let lastTap = 0;
-  function slide(event: PointerEvent) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const normal = (rect.bottom - event.clientY) / rect.height;
-    onChange(Math.max(0, Math.min(1, normal)));
+  function flushSlide() {
+    if (slideFrame) cancelAnimationFrame(slideFrame);
+    slideFrame = 0;
+    if (drag) onChange(drag.value);
   }
 
+  function slide(y: number, immediate = false) {
+    if (!drag?.rect) return;
+    const value = Math.max(0, Math.min(1, (drag.rect.bottom - y) / drag.rect.height));
+    if (value === drag.value) return;
+    drag.value = value;
+    if (immediate) flushSlide();
+    else if (!slideFrame) slideFrame = requestAnimationFrame(flushSlide);
+  }
+
+  $effect(() => () => { if (slideFrame) cancelAnimationFrame(slideFrame); });
+
   function down(event: PointerEvent) {
-    if (event.button !== 0 || control.disabled) return;
+    if (event.button !== 0 || control.disabled || drag) return;
     keyEdit = null;
     const target = event.currentTarget as HTMLElement;
     if (!cell) event.preventDefault();
@@ -55,14 +67,15 @@
     }
     lastTap = event.timeStamp;
     target.setPointerCapture(event.pointerId);
-    drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal };
+    drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal,
+      ...(touchscreen ? { rect: target.getBoundingClientRect() } : {}) };
     onActive(true);
-    if (touchscreen) slide(event);
+    if (touchscreen) slide(event.clientY, true);
   }
 
   function move(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
-    if (touchscreen) { slide(event); return; }
+    if (touchscreen) { slide(event.clientY); return; }
     if (cell && !drag.axis) {
       const x = Math.abs(event.clientX - drag.x);
       const y = Math.abs(event.clientY - drag.y);
@@ -85,6 +98,8 @@
 
   function finish(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
+    if (touchscreen && event.type === 'pointerup') slide(event.clientY, true);
+    if (slideFrame) flushSlide();
     const pressed = event.type === 'pointerup' && !drag.moved;
     drag = null;
     onActive(false);
@@ -163,7 +178,6 @@
       {:else}<span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>{/if}
     {:else if touchscreen}
       <span class="cx-touch-track" aria-hidden="true"><i></i></span>
-      <span class="cx-touch-thumb" aria-hidden="true"></span>
     {:else if fader}
       <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       <span class="cf-fader-slot" aria-hidden="true"></span>
@@ -193,8 +207,9 @@
     {@render surface('gb-cell-body')}
   </div>
 {:else if touchscreen}
-  <div class="cx-touch-slider" class:is-active={active} style:--slide-colour={control.light}
-    style:--slide-value={`${control.normal * 100}%`}>
+  <div class="cx-touch-slider" class:is-active={active} class:is-bipolar={control.bipolar} style:--slide-colour={control.light}
+    style:--slide-start={`${control.bipolar ? Math.min(control.normal, 0.5) * 100 : 0}%`}
+    style:--slide-length={`${(control.bipolar ? Math.abs(control.normal - 0.5) : control.normal) * 100}%`}>
     <span class="cx-touch-label">{control.label}</span>
     {@render surface('cx-touch-surface')}
     <span class="cx-touch-value">{control.disabled ? '—' : control.segment}</span>

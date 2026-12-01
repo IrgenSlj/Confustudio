@@ -18,7 +18,7 @@ function pad(page: Page, number: number) {
 }
 
 function screen(page: Page) {
-  return page.getByRole('tabpanel', { name: 'Screen' });
+  return page.getByRole('region', { name: 'Screen', exact: true });
 }
 
 async function openArea(page: Page, name: string) {
@@ -86,8 +86,8 @@ test('edits and saves a real song through the designed controls', async ({ page 
   await expect(step).toHaveClass(/is-accent/);
   await expect(tempo).toHaveAttribute('aria-valuetext', '123');
   await trackKey(page, 'Bass').click();
-  await page.getByRole('tab', { name: 'Src', exact: true }).click();
-  await page.getByRole('tab', { name: 'Fltr', exact: true }).click();
+  await screen(page).getByRole('button', { name: 'Sound controls' }).click();
+  await screen(page).getByRole('combobox', { name: 'Sound section' }).selectOption('filter');
   await expect(screen(page).getByRole('slider', { name: 'Cutoff', exact: true })).toBeVisible();
   await openArea(page, 'Song');
   await page.getByRole('button', { name: 'Stage', exact: true }).click();
@@ -186,20 +186,21 @@ test('grille pulses for the actual hits of a conditional ratcheted kick', async 
     };
   });
   await page.goto('/');
-  // Hold step 1 and open the bank with its condition and ratchet.
+  // Hold step 1 and edit the condition and ratchet.
   const first = page.getByRole('button', { name: /^Step 1,/ });
   const box = (await first.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(500);
   await page.mouse.up();
-  await screen(page).getByRole('button', { name: '5–6' }).click();
+  await screen(page).getByRole('button', { name: 'Note & condition' }).click();
   const condition = screen(page).getByRole('slider', { name: 'Step Condition', exact: true });
   await condition.focus();
   for (const label of ['FIRST', 'NOT FIRST', 'FILL', 'NOT FILL']) {
     await page.keyboard.press('ArrowRight');
     await expect(condition).toHaveAttribute('aria-valuetext', label);
   }
+  await screen(page).getByRole('button', { name: 'Step timing' }).click();
   const ratchet = screen(page).getByRole('slider', { name: 'Step Ratchet', exact: true });
   await ratchet.focus();
   for (const label of ['2X', '3X']) {
@@ -441,7 +442,7 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
   expect(patternKey.height).toBeGreaterThanOrEqual(31.5);
   const sliders = display.getByRole('group', { name: 'Screen sliders' });
-  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['①', '②', '③', '④']);
+  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['●', '■', '▲', '◆']);
   await expect(sliders.getByRole('slider').first()).toHaveAttribute('aria-orientation', 'vertical');
   const tune = sliders.getByRole('slider').first();
   const tuneBox = (await tune.boundingBox())!;
@@ -455,9 +456,6 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
     await page.mouse.wheel(0, -16);
     await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(76);
   }
-  await display.getByRole('button', { name: '5–6' }).click();
-  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['⑤', '⑥']);
-  await display.getByRole('button', { name: '1–4' }).click();
   await expect(display.locator('.cx-touch-value').first()).toContainText('Hz');
   await expect(pad(page, 5).locator('.cx-pad-beat')).toHaveText('1.2');
   const strip = page.getByRole('group', { name: 'Performance' });
@@ -466,11 +464,18 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await trackKey(page, 'Bass').click();
   await expect(page.getByRole('slider', { name: /Expression: Pitch and Vibrato/ })).toBeVisible();
 
-  const tabs = page.getByRole('tablist', { name: 'Screen page' });
-  await expect(tabs).toBeVisible();
-  await tabs.getByRole('tab', { name: 'Main' }).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(tabs.getByRole('tab', { name: 'Src' })).toHaveAttribute('aria-selected', 'true');
+  await expect(display.getByRole('tablist')).toHaveCount(0);
+  const cutoff = sliders.getByRole('slider', { name: 'Cutoff', exact: true });
+  await cutoff.press('ArrowRight');
+  await expect(display.getByRole('figure', { name: 'Filter preview' })).toBeVisible();
+  await expect(display.getByRole('button', { name: 'Next pattern' })).toBeVisible();
+  await display.getByRole('button', { name: 'Sound controls' }).click();
+  await display.getByRole('combobox', { name: 'Sound section' }).selectOption('amp');
+  await expect(display.getByRole('figure', { name: 'Envelope preview' })).toBeVisible();
+  const envelope = display.locator('.cx-preview-trace');
+  const before = await envelope.getAttribute('points');
+  await sliders.getByRole('slider', { name: 'Attack', exact: true }).press('End');
+  await expect(envelope).not.toHaveAttribute('points', before!);
 
   for (const name of ['Fill', 'Repeat', 'Tape', 'Keep']) {
     await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();
@@ -487,6 +492,27 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await tempo.press('Enter');
   await expect(display.locator('.cx-focus-value')).toContainText('BPM');
   expect(errors).toEqual([]);
+});
+
+test('screensaver teaches both stopped and playing states and wakes without stopping playback', async ({ page }) => {
+  await page.goto('/');
+  const settings = gear(page).getByRole('button', { name: 'Settings', exact: true });
+  const preview = page.getByRole('button', { name: 'Preview screensaver' });
+  const saver = page.getByRole('button', { name: 'Wake screen' });
+  await settings.click();
+  await preview.click();
+  await expect(saver).toContainText('Tap a pad to start a beat.');
+  await saver.press('Escape');
+  await expect(screen(page).getByRole('button', { name: 'Sound controls' })).toBeFocused();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await settings.click();
+  await preview.click();
+  await expect(saver).toContainText('Keep saves the last two bars to WAV.');
+  await expect(saver.locator('.cx-attract-clock .is-beat')).toHaveCount(1);
+  await expect(saver.locator('.cx-band-member.is-hit').first()).toBeVisible();
+  await saver.click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
 test('Keep downloads recent stereo output after stopping', async ({ page }) => {
@@ -561,7 +587,7 @@ test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ 
   await expect(page.getByRole('group', { name: 'Kick channel' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(gear(page).getByRole('button', { name: 'Seq', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('tab', { name: 'Main', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page).getByRole('button', { name: 'Sound controls' })).toBeVisible();
 });
 
 test('records into the pattern the track plays in Song mode', async ({ page }) => {
@@ -680,9 +706,20 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
 
 test('shows output-clock waveform, meters and spectrum from the Rust engine', async ({ page }) => {
   await page.goto('/');
+  await trackKey(page, 'Bass').click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
-  await expect(screen(page).getByLabel('Instrument output waveform')).toBeVisible();
+  const waveform = screen(page).getByLabel('Instrument output waveform');
+  await expect(waveform).toBeVisible();
+  await waveform.evaluate((canvas) => { canvas.setAttribute('data-test-original', ''); });
+  const cutoff = screen(page).getByRole('slider', { name: 'Cutoff', exact: true });
+  const box = (await cutoff.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.6);
+  await page.mouse.down();
+  await expect(screen(page).getByRole('figure', { name: 'Filter preview' })).toBeVisible();
+  expect(await cutoff.boundingBox()).toEqual(box);
+  await expect(waveform).toHaveAttribute('data-test-original', '');
+  await page.mouse.up();
   await openArea(page, 'Mixer');
   const meters = screen(page).getByRole('group', { name: 'Mix meters' });
   await expect(meters.getByText(/Master -[\d.]+ dBTP/)).toBeVisible();
@@ -693,6 +730,6 @@ test('shows output-clock waveform, meters and spectrum from the Rust engine', as
     (bins) => bins.some((bin) => Number(bin.getAttribute('height')) > 5),
   )).toBe(true);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
-  await page.getByRole('tab', { name: 'Main', exact: true }).click();
+  await screen(page).getByRole('button', { name: 'Back to playback' }).click();
   await expect(screen(page).getByRole('img', { name: /Pattern score/ })).toBeVisible();
 });

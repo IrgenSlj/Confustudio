@@ -705,17 +705,22 @@ and which controls stay on the groovebox during live use.
      tab. Make `‹ A01 ›` a 32 px touch target. Warn against duplicate
      delay/reverb inserts on a track that already sends to the returns.
    - **Performance strip.** Joystick · BPM (press = tap tempo) · Swing · Fill · Repeat ·
-     Tape · Keep (save the last two bars of output at the current tempo as a stereo WAV) · A↔B scene fader. The screen pages
-     move to tabs on the screen's status line.
-   - **Pages.** Main now shows bar and beat, song section, the selected
-     track's playing pattern, queued changes, track hit indicators, and its
-     triggered scope. When stopped it shows the pattern as a dot score.
-     The playing-pattern readout and editor playheads follow each Rust
-     sequencer's loop boundary. The Main layout uses the existing screen
-     palette pending the Claude Design export. Sound (pages come from
-     the descriptor's `pages`, not hardcoded Src/Fltr/Amp; tapping the tab
-     again cycles sub-pages; graphics: morphing single cycle, filter curve
-     with resonance, ADSR with a running dot, kick pitch sweep). Mod (LFO
+     Tape · Keep (save the last two bars of output at the current tempo as a stereo WAV) · A↔B scene fader.
+   - **Screen contexts.** Track, transport, bar and beat, and editable pattern
+     stay in place as the main graphic changes. Playback shows the selected
+     track's scope and note hits. When stopped it shows the pattern as a dot
+     score. Holding a pad opens step controls with a small scope. Mixer opens
+     the selected channel's EQ and spectrum. Touching a sound control can
+     bring forward a filter or envelope preview while keeping the drag target
+     steady. Up to four segmented touchpads sit to the left of the graphic.
+     Sound controls and named actions expose the detailed parameters.
+     After 45 seconds without input, a screensaver fills the glass with
+     track characters and short tips. It uses note hits and beats during
+     playback and slow ambient motion while stopped. Settings can preview
+     it. Waking restores the current context without changing transport.
+     Scope and playheads use output-clock telemetry. Filter and envelope previews use
+     parameter values. Add descriptor-driven controls and live sound graphics
+     as module telemetry becomes available. Mod (LFO
      shape with a beat-locked phase dot, drawable segments). FX (the chain as
      blocks, the selected pedal's graphic, gain reduction). Mix (EQ curve over
      a live spectrum, meter, pan, sends). Step (hold a pad: condition blink

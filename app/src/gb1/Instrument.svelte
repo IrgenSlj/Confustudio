@@ -9,6 +9,7 @@
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
   import Automation from './Automation.svelte';
+  import AttractDisplay from './AttractDisplay.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
@@ -18,6 +19,7 @@
   import EqCurve from './EqCurve.svelte';
   import MixerArea from './MixerArea.svelte';
   import MainDisplay from './MainDisplay.svelte';
+  import SoundPreview from './SoundPreview.svelte';
   import PadGrid from './PadGrid.svelte';
   import Stage from './Stage.svelte';
   import TrackStrip from './TrackStrip.svelte';
@@ -28,7 +30,7 @@
   import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
-  import { blankStep, controls, light, mixerControl, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, controls, light, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
@@ -36,18 +38,18 @@
   import instrumentIcon from './design/icons/sliders.svg';
   import closeIcon from './design/icons/close.svg';
 
-  /** Step opens on a pad hold; Channel opens from a mixer strip's EQ. */
-  const pages: { id: Page; label: string }[] = [
-    { id: 'main', label: 'Main' }, { id: 'sound', label: 'Src' },
-    { id: 'filter', label: 'Fltr' }, { id: 'amp', label: 'Amp' },
-  ];
-  const pageNames: Partial<Record<Page, string>> = { seq: 'Step', mix: 'Channel' };
+  const soundGroups = [
+    { id: 'sound', label: 'Source' }, { id: 'filter', label: 'Filter' }, { id: 'amp', label: 'Envelope' },
+  ] as const;
+  const patternLabel = (index: number) => `A${String(index + 1).padStart(2, '0')}`;
+  const idleTips = ['Tap a pad to start a beat.', 'Hold a pad to shape its hit.', 'Tap BPM to set the tempo.', 'Hold A or B to store a scene.'];
+  const playbackTips = ['Keep saves the last two bars to WAV.', 'Hold Fill to play fill trigs.', 'Try the crossfader after storing scenes A and B.', 'Double-tap a track key to mute it.'];
   /** Fixed design size of the box, in CSS pixels before the stage scales it. */
   const DEVICE = { width: 980, height: 1200 };
   const SIDE_WIDTH = 360;
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
-  const controlMarks = '①②③④⑤⑥';
+  const controlMarks = '●■▲◆';
   const seqParam = descriptor('confu.seq').params;
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
@@ -65,8 +67,14 @@
   let scope = $state<HTMLCanvasElement>();
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(SCOPE_VALUES);
+  let latestWave: { block: number; values: Float32Array } | undefined;
+  const scopeSurfaces = new WeakMap<HTMLCanvasElement, { context: CanvasRenderingContext2D; width: number; height: number; dpr: number; colour: string }>();
   let capLibrary: { show: () => void };
   let settings: HTMLDialogElement;
+  let screensaver = $state(false);
+  let tip = $state(0);
+  let lastInteraction = 0;
+  let nextTip = 0;
   let stick: { release: () => void };
   let knobPreferences = $state.raw(loadKnobs());
   const physicalCaps = $derived.by(() => {
@@ -183,29 +191,39 @@
   const track = $derived(song?.tracks.find((lane) => lane.id === selectedTrack) ?? song?.tracks[0]);
   const lane = $derived(track?.patterns[pattern] ?? []);
   const secondLayer = $derived(shifted);
-  const edits = $derived(workspace && song && track ? controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending) : []);
   const punchBlock = $derived(song?.routing.master.find((effect) => effect.module === 'confu.punch')?.id);
   /** Main opens on the track sound and master filter, with the sends in the next bank. */
   const mainControls = $derived.by(() => {
     if (!workspace || !song || !track) return [];
     const usable = (list: ControlModel[]) => list.filter((control) => !control.pending && !control.disabled);
     const sound = usable(controls(workspace, song, track.kind === 'drum' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
-    const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
-    const tone = toneOf(track);
-    const mix = [mixerControl(workspace, song, channel, 'send_a', 'Delay', tone), mixerControl(workspace, song, channel, 'send_b', 'Reverb', tone)];
     // The master filter gesture; a song without Punch FX gets the
     // track's volume there instead of an empty knob.
     const volume = usable(controls(workspace, song, 'amp', track, pattern, selectedStep)).filter((control) => control.label.endsWith('Vol') || control.label === 'Volume');
     const filter = punchBlock === undefined ? volume.slice(-1) : [performanceControl('master-filter', 'M.Filt', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
-    return [...sound, ...filter, ...usable(mix)];
+    return [...sound, ...filter];
   });
   const screenControls = $derived.by(() => {
     if (page === 'main') return mainControls;
     if (!workspace || !song || !track) return [];
     return controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending);
   });
+  const soundOpen = $derived(soundGroups.some((group) => group.id === page));
+  const previewKind = $derived.by(() => {
+    if (track?.kind !== 'melodic') return null;
+    if (page === 'filter' || page === 'amp') return page;
+    if (page !== 'main' || !readout) return null;
+    if (/:(cutoff|resonance|env_amount|filter_decay)$/.test(readout.id)) return 'filter';
+    if (/:(attack|decay|sustain|release)$/.test(readout.id)) return 'amp';
+    return null;
+  });
+  const previewControls = $derived(previewKind && workspace && song && track
+    ? (previewKind === page ? screenControls : controls(workspace, song, previewKind, track, pattern, selectedStep))
+    : []);
   const sliderBanks = $derived(Math.ceil(screenControls.length / SLIDERS));
   const visibleSliders = $derived(screenControls.slice(sliderBank * SLIDERS, (sliderBank + 1) * SLIDERS));
+  const controlBankAction = $derived(sliderBank ? (page === 'mix' ? 'Channel EQ' : page === 'seq' ? 'Step timing' : 'Sound parameters')
+    : (page === 'mix' ? 'Track sends' : page === 'seq' ? 'Note & condition' : 'Track level'));
   $effect(() => { if (sliderBank >= sliderBanks) sliderBank = 0; });
   /** Track keys and mixer strips share one column width: as wide as the box
    * allows for every track, the add key and the three pinned keys, so nothing
@@ -241,7 +259,7 @@
   });
   const tempoControl = $derived(song ? songTempo(song) : undefined);
   const swing = $derived(song ? swingControl(song) : undefined);
-  const liveEdits = $derived([...mainControls, ...screenControls, ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
+  const liveEdits = $derived([...screenControls, ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
   const masterId = $derived(song?.routing.master.at(-1)?.id ?? song?.routing.limiter);
   const kickLanes = $derived(song?.tracks.filter((lane) => lane.kind === 'drum' && lane.note === 0).map((lane) => lane.id) ?? []);
   // Graph edits apply live; only an unacknowledged one blocks the next.
@@ -264,13 +282,26 @@
     if (!snapshotFrame) snapshotFrame = requestAnimationFrame(() => {
       snapshotFrame = 0;
       refresh();
-      const current = [...liveEdits, ...edits].find((item) => item.id === readout?.id);
+      const current = liveEdits.find((item) => item.id === readout?.id);
       if (current && readout?.value !== current.segment) readout = { id: current.id, caption: current.label, value: current.segment };
     });
   }
 
   function report(error: unknown) {
     status = error instanceof Error ? error.message : String(error);
+  }
+
+  function showScreensaver() {
+    tip = 0;
+    nextTip = performance.now() + 8000;
+    screensaver = true;
+  }
+
+  function wakeScreen(restoreFocus = false) {
+    lastInteraction = performance.now();
+    if (!screensaver) return;
+    screensaver = false;
+    if (restoreFocus) void tick().then(() => document.querySelector<HTMLElement>('.cx-context-toggle')?.focus({ preventScroll: true }));
   }
 
   onMount(() => {
@@ -287,14 +318,36 @@
       if (action) performanceActions.dispatch(action, event.code, 'release');
     };
     const visibility = () => {
+      wakeScreen();
       if (document.visibilityState !== 'hidden') return;
       release();
       void workspace?.flush();
     };
+    const activity = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.cx-attract')) {
+        if (!(event instanceof KeyboardEvent) || event.key === 'Enter' || event.key === ' ') return;
+        if (event.key === 'Escape') event.preventDefault();
+        wakeScreen(true);
+      } else wakeScreen();
+    };
+    const motionActivity = (event: PointerEvent) => { if (event.buttons) activity(event); };
+    lastInteraction = performance.now();
+    const idleTimer = window.setInterval(() => {
+      if (document.hidden) return;
+      const now = performance.now();
+      if (screensaver) {
+        if (now >= nextTip) { tip = (tip + 1) % idleTips.length; nextTip = now + 8000; }
+      } else if (song && now - lastInteraction >= 45000 && !recording && !drawer && !heldControl
+        && !pendingGraph && !document.querySelector('dialog[open]')) showScreensaver();
+    }, 1000);
     reduce();
     motion.addEventListener('change', reduce);
     window.addEventListener('blur', release);
     window.addEventListener('keyup', releaseKey);
+    window.addEventListener('pointerdown', activity, true);
+    window.addEventListener('pointermove', motionActivity, true);
+    window.addEventListener('keydown', activity, true);
+    window.addEventListener('wheel', activity, { capture: true, passive: true });
     document.addEventListener('visibilitychange', visibility);
     try { setTheme(localStorage.getItem('confu.gb1.theme') === 'stage' ? 'stage' : 'studio'); } catch { setTheme('studio'); }
     void initialize().catch(report);
@@ -305,9 +358,14 @@
       cancelAnimationFrame(snapshotFrame);
       clearTimeout(readoutTimer);
       clearTimeout(deleteTimer);
+      clearInterval(idleTimer);
       motion.removeEventListener('change', reduce);
       window.removeEventListener('blur', release);
       window.removeEventListener('keyup', releaseKey);
+      window.removeEventListener('pointerdown', activity, true);
+      window.removeEventListener('pointermove', motionActivity, true);
+      window.removeEventListener('keydown', activity, true);
+      window.removeEventListener('wheel', activity, true);
       document.removeEventListener('visibilitychange', visibility);
       void workspace?.close().catch(report);
       void host?.close().catch(report);
@@ -340,9 +398,9 @@
     const blocks = new Map<number, Tap>();
     for (const voice of song.routing.voices) {
       const block = voice.effects.at(-1)?.id ?? voice.instrument.id;
-      blocks.set(block, { block, scope: block === channelTap && page === 'mix' });
+      blocks.set(block, { block, scope: block === channelTap && page === 'mix' && !screensaver });
     }
-    if (track && (page !== 'mix' || instrumentScope)) {
+    if (track && ((scope && !screensaver) || instrumentScope)) {
       const block = track.instrument;
       blocks.set(block, { block, scope: true });
     }
@@ -404,6 +462,7 @@
     position = positionAt(0);
     levels = {};
     displaySignals = [];
+    latestWave = undefined;
     void failed?.close().catch(report);
     report(error);
   }
@@ -434,11 +493,24 @@
     }
   }
 
-  // A stopped scope has a zero line even before the audio device opens.
+  // Paint newly mounted scopes from the last frame for this instrument.
   $effect(() => {
-    track?.id;
-    if (scope) drawScope(scope, idleWave);
-    if (instrumentScope) drawScope(instrumentScope, idleWave);
+    const block = track?.instrument;
+    void theme;
+    const canvases = [scope, instrumentScope].filter((canvas) => canvas != null);
+    if (!canvases.length) return;
+    const repaint = (canvas: HTMLCanvasElement) => {
+      measureScope(canvas);
+      drawScope(canvas, latestWave?.block === block ? latestWave?.values ?? idleWave : idleWave);
+    };
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) repaint(entry.target as HTMLCanvasElement);
+    });
+    for (const canvas of canvases) {
+      repaint(canvas);
+      observer.observe(canvas);
+    }
+    return () => observer.disconnect();
   });
 
   function draw(time: number) {
@@ -466,20 +538,23 @@
         for (const signal of sample.signals) next[signal.block] = Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(0.00001, signal.rms)) + 48) / 48)) * 20) / 20;
         if (Object.keys(next).length !== Object.keys(levels).length || Object.entries(next).some(([id, value]) => levels[Number(id)] !== value)) levels = next;
         const wave = sample.signals.find((signal) => signal.block === track?.instrument)?.scope;
-        if (wave) {
-          if (scope) drawScope(scope, wave);
+        if (wave && track) {
+          latestWave = { block: track.instrument, values: wave };
+          if (scope && !screensaver) drawScope(scope, wave);
           if (instrumentScope) drawScope(instrumentScope, wave);
         }
       }
       if (sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
-      const nextHeads: typeof heads = {};
-      for (const head of sample.heads ?? []) nextHeads[head.block] = { pattern: head.pattern, step: head.step, lap: head.lap };
-      if (JSON.stringify(nextHeads) !== JSON.stringify(heads)) heads = nextHeads;
+      const nextHeads = sample.heads ?? [];
+      if (nextHeads.length !== Object.keys(heads).length || nextHeads.some((head) => {
+        const previous = heads[head.block];
+        return head.pattern !== previous?.pattern || head.step !== previous.step || head.lap !== previous.lap;
+      })) heads = Object.fromEntries(nextHeads.map((head) => [head.block, head]));
     }
     raf = requestAnimationFrame(draw);
   }
 
-  function drawScope(canvas: HTMLCanvasElement, wave: Float32Array) {
+  function measureScope(canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d');
     if (!context) return;
     const width = canvas.clientWidth, height = canvas.clientHeight, dpr = devicePixelRatio;
@@ -487,9 +562,19 @@
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
     }
+    const surface = { context, width, height, dpr, colour: getComputedStyle(canvas).color };
+    scopeSurfaces.set(canvas, surface);
+    return surface;
+  }
+
+  function drawScope(canvas: HTMLCanvasElement, wave: Float32Array) {
+    const cached = scopeSurfaces.get(canvas);
+    const surface = cached?.dpr === devicePixelRatio ? cached : measureScope(canvas);
+    if (!surface) return;
+    const { context, width, height, dpr, colour } = surface;
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.clearRect(0, 0, width, height);
-    context.strokeStyle = getComputedStyle(canvas).color;
+    context.strokeStyle = colour;
     context.lineWidth = Math.max(1, width / (wave.length / 2) * 0.45);
     context.lineCap = 'round';
     const y = (value: number) => height * (0.5 - Math.max(-1, Math.min(1, value)) * 0.45);
@@ -511,6 +596,7 @@
   }
 
   function toggleStep(index: number) {
+    if (soundOpen) changePage('main');
     selectedStep = index;
     if (!track) return;
     if (secondLayer) {
@@ -564,8 +650,7 @@
       stick?.release();
       selectedTrack = id;
       selectedStep = Math.min(selectedStep, lane.length - 1);
-      sliderBank = 0;
-      linkedControl = null;
+      changePage(area === 'mixer' ? 'mix' : 'main');
       releasePunches();
       speakerMessage = `${String(index + 1).padStart(2, '0')} ${lane.name}`;
       if (area === 'roll' && lane.kind !== 'melodic') showArea('seq');
@@ -703,18 +788,18 @@
     page = next;
     sliderBank = 0;
     linkedControl = null;
+    heldControl = null;
     readout = null;
   }
 
-  function stepPage(direction: number, focus = false) {
-    const index = pages.findIndex((mode) => mode.id === page);
-    const next = pages[index < 0 ? (direction > 0 ? 0 : pages.length - 1) : (index + direction + pages.length) % pages.length]!.id;
-    changePage(next);
-    if (focus) document.querySelector<HTMLElement>(`.cx-modes [data-mode="${next}"]`)?.focus({ preventScroll: true });
+  function inspectSound(control: ControlModel, group: 'sound' | 'filter' | 'amp') {
+    if (page !== group) changePage(group);
+    const index = screenControls.findIndex((entry) => entry.id === control.id);
+    if (index >= 0) sliderBank = Math.floor(index / SLIDERS);
   }
 
   function holdControl(control: ControlModel, held: boolean) {
-    if (![...liveEdits, ...edits].some((item) => item.id === control.id)) return;
+    if (!liveEdits.some((item) => item.id === control.id)) return;
     linkedControl = control.id;
     heldControl = held ? control.id : null;
     activity(control, held);
@@ -736,7 +821,7 @@
     if (!command || !workspace) return;
     try {
       void workspace.apply(command, { coalesce: true }).catch(report);
-      if ([...liveEdits, ...edits].some((item) => item.id === control.id)) {
+      if (liveEdits.some((item) => item.id === control.id)) {
         linkedControl = control.id;
         activity(control, heldControl === control.id);
       }
@@ -850,11 +935,11 @@
       if (!target) return;
       selectTrack(target.id);
     }
-    if (area === next) return;
+    if (area === next && page === (next === 'mixer' ? 'mix' : 'main')) return;
     area = next;
     // The mixer hands the six screen knobs to the current channel.
     if (area === 'mixer') changePage('mix');
-    else if (page === 'mix') changePage('main');
+    else changePage('main');
   }
 
   async function splitKit(instrument: number) {
@@ -1058,11 +1143,11 @@
   function keyboard(event: KeyboardEvent) {
     if (!workspace || event.defaultPrevented) return;
     const key = event.key.toLowerCase();
-    if (key === 'escape' && (confirming || drawer || area !== 'seq' || heldStep !== null)) {
+    if (key === 'escape' && (confirming || drawer || area !== 'seq' || heldStep !== null || soundOpen)) {
       event.preventDefault();
       if (confirming) confirming = null;
       else if (drawer) closeSide();
-      else if (heldStep !== null) changePage('main');
+      else if (heldStep !== null || soundOpen) changePage(area === 'mixer' ? 'mix' : 'main');
       else showArea('seq');
       return;
     }
@@ -1177,6 +1262,7 @@
     deleteNotice = false;
     levels = {};
     displaySignals = [];
+    latestWave = undefined;
     lastPosition = 0;
     status = '';
     refresh();
@@ -1184,7 +1270,7 @@
 </script>
 
 {#snippet transport()}
-  <div class="cx-transport" role="group" aria-label="Transport">
+  <div class="cx-transport" role="group" aria-label="Transport" inert={screensaver}>
     <button type="button" class="cx-transport-key is-play" aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}
       onclick={() => void playPause().catch(report)}>
       <img src={playing ? pauseIcon : playIcon} width="34" height="34" alt="" />
@@ -1207,18 +1293,13 @@
 {/snippet}
 
 {#snippet screenPage()}
-  {#if song}
-    {#if readout}
-      {@const index = screenControls.findIndex((control) => control.id === readout?.id)}
-      <div class="gb-scr-active" style:color={screenControls[index]?.light ?? (readout.id === 'bpm' || readout.id === 'swing' ? 'var(--led)' : track ? light(toneOf(track)) : undefined)}>
-        <span class="cf-doto cf-doto--13">{index >= 0 ? controlMarks[index] + ' ' : ''}{readout.caption.toUpperCase()}</span>
-        <strong class="cf-doto cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
+  {#if track && song}
+    {#if page === 'main'}
+      <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
+        {#if previewKind}<SoundPreview kind={previewKind} controls={previewControls} />{/if}
+        <MainDisplay {track} tracks={song.tracks} {lane} {selectedStep} {playing} {hits} bind:scope />
       </div>
-    {:else if page === 'main' && track}
-      <MainDisplay {track} tracks={song.tracks} {lane} {selectedStep} {pattern} {playing}
-        songMode={arrangementMode && song.arrangement.length > 0} heardPattern={trackHead?.pattern}
-        {position} section={songAt?.index} {hits} onPattern={choosePattern} bind:scope />
-    {:else if page === 'seq' && track}
+    {:else if page === 'seq'}
       {@const trig = lane[selectedStep]}
       <div class="cx-step-screen">
         <span class="cf-doto cf-doto--13">STEP {String(selectedStep + 1).padStart(2, '0')} / {String(track.length).padStart(2, '0')}</span>
@@ -1232,8 +1313,9 @@
         <div class="cx-step-dots" aria-hidden="true">
           {#each Array(track.length) as _, i (i)}<i class:is-on={!!lane[i]} class:is-cursor={i === selectedStep} class:is-now={i === playhead}></i>{/each}
         </div>
+        <div class="gb-scr-wave cx-main-wave"><canvas bind:this={scope} aria-label="Instrument output waveform"></canvas></div>
       </div>
-    {:else if page === 'mix' && track && channelEq && workspace}
+    {:else if page === 'mix' && channelEq && workspace}
       <div class="cx-eq-screen">
         <div class="cx-spectrum-graph">
           {#if channelDisplay?.spectrum && channelDisplay.spectrumPeak}
@@ -1256,9 +1338,12 @@
           <span>Punch {punchReduction.toFixed(1)} dB GR</span>
         </div>
       </div>
-    {:else if track}
-      <div class="gb-scr-wave" style:color={light(toneOf(track))}>
-        <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
+    {:else}
+      <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
+        {#if previewKind}<SoundPreview kind={previewKind} controls={previewControls} />{/if}
+        <div class="gb-scr-wave cx-main-wave">
+          <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
+        </div>
       </div>
     {/if}
   {/if}
@@ -1267,67 +1352,85 @@
 {#snippet screen()}
   <div class="cx-screen cf-screen">
     {@render transport()}
-    <div class="cx-screen-content">
+    <div class="cx-screen-content" role="region" aria-label="Screen" inert={screensaver}>
       <div class="cx-screen-nav">
-        {@render screenTabs()}
-      </div>
-      <div class="cx-screen-panel" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
-        <div class="cx-screen-left">
-          <div class="gb-scr-status">
-            <span class="cf-doto cf-doto--13" style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
-            <span class="cf-doto cf-doto--13">{Math.round(song?.tempo ?? 0)} BPM</span>
-            <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
-          </div>
-          <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
+        <div class="gb-scr-status">
+          <span style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
+          <span>{Math.round(song?.tempo ?? 0)} BPM</span>
+          <span class="gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
         </div>
+        <button type="button" class="cx-screen-key cx-context-toggle" onclick={() => changePage(page === 'main' ? 'sound' : 'main')}>
+          {page === 'main' ? 'Sound controls' : 'Back to playback'}
+        </button>
+      </div>
+      <div class="cx-screen-panel">
         <div class="cx-screen-controls">
           <div class="cx-screen-sliders" role="group" aria-label="Screen sliders">
             {#each visibleSliders as control, index (control.id)}
               <div class="cx-slide">
-                <span class="cx-slide-mark" aria-hidden="true">{controlMarks[sliderBank * SLIDERS + index]}</span>
+                <span class="cx-slide-mark" aria-hidden="true">{controlMarks[index]}</span>
                 <Control {control} phone={false} touchscreen active={linkedControl === control.id}
                   onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
               </div>
             {/each}
           </div>
-          {#if sliderBanks > 1}
-            <div class="cx-slider-banks" role="group" aria-label="Slider bank">
-              {#each Array(sliderBanks) as _, bank (bank)}
-                <button type="button" class="cx-screen-tab" aria-pressed={sliderBank === bank}
-                  onclick={() => { sliderBank = bank; readout = null; linkedControl = null; }}
-                  >{bank * SLIDERS + 1}–{Math.min(screenControls.length, (bank + 1) * SLIDERS)}</button>
-              {/each}
+          {#if (soundOpen && track?.kind === 'melodic') || sliderBanks > 1}
+            <div class="cx-control-actions">
+              {#if soundOpen && track?.kind === 'melodic'}
+                <select class="cx-screen-key" aria-label="Sound section" value={page} onchange={(event) => {
+                  const group = soundGroups.find((item) => item.id === event.currentTarget.value);
+                  if (group) changePage(group.id);
+                }}>
+                  {#each soundGroups as group (group.id)}
+                    <option value={group.id}>{group.label}</option>
+                  {/each}
+                </select>
+              {/if}
+              {#if sliderBanks > 1}
+                <button type="button" class="cx-screen-key" onclick={() => {
+                  sliderBank = (sliderBank + 1) % sliderBanks;
+                  readout = null;
+                  linkedControl = null;
+                }}>{controlBankAction}</button>
+              {/if}
             </div>
           {/if}
         </div>
+        <div class="cx-screen-detail">
+          <div class="cx-main-head">
+            <span class="cx-position" role="group" aria-label="Transport position">
+              <span class="cx-position-label">Bar · Beat</span>
+              <strong>{position.bar}.{position.beat}</strong>
+            </span>
+            <div class="gb-live-pattern" role="group" aria-label="Pattern being edited">
+              <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
+              <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>{patternLabel(pattern)}</span>
+              <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
+            </div>
+          </div>
+          <div class="cx-main-playback" role="group" aria-label="Playback">
+            {#if playing}
+              {#if songAt}<span>Section {songAt.index + 1}</span>{/if}
+              {#if trackHead}
+                <span>Playing {patternLabel(trackHead.pattern)}</span>
+                {#if !songAt && trackHead.pattern !== pattern}<span>Queued {patternLabel(pattern)}</span>{/if}
+              {/if}
+            {/if}
+          </div>
+          <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
+          <div class="cx-context-readout">
+            {#if readout}
+              {@const index = visibleSliders.findIndex((control) => control.id === readout?.id)}
+              <span>{index >= 0 ? controlMarks[index] + ' ' : ''}{readout.caption}</span>
+              <strong class="cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
+            {/if}
+          </div>
+        </div>
       </div>
     </div>
-  </div>
-{/snippet}
-
-{#snippet screenTabs()}
-  <div class="cx-modes" role="tablist" aria-label="Screen page">
-    {#each pages as mode (mode.id)}
-      <button type="button" class="cx-screen-tab" data-mode={mode.id} role="tab" aria-selected={page === mode.id}
-        aria-controls="gb-screen-panel" tabindex={page === mode.id ? 0 : -1}
-        onclick={() => changePage(mode.id)}
-        onkeydown={(event) => {
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            event.preventDefault();
-            event.stopPropagation();
-            stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
-          }
-        }}>{mode.label}</button>
-    {/each}
-    {#if pageNames[page]}
-      <button type="button" class="cx-screen-tab" role="tab" aria-selected="true" aria-controls="gb-screen-panel"
-        onkeydown={(event) => {
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            event.preventDefault();
-            event.stopPropagation();
-            stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
-          }
-        }}>{pageNames[page]}</button>
+    {#if screensaver && song}
+      <AttractDisplay tracks={song.tracks} {hits} {silenced} {playing} beat={position.beat}
+        tip={(playing ? playbackTips : idleTips)[tip]!} onWake={() => wakeScreen(true)} />
     {/if}
   </div>
 {/snippet}
@@ -1463,7 +1566,8 @@
         onMachine={(machine, name) => void chooseMachine(machine, name)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
-        onChange={applyControl} onActive={holdControl} />
+        onChange={(control, value, group) => { inspectSound(control, group); applyControl(control, value); }}
+        onActive={(control, held, group) => { if (held) inspectSound(control, group); holdControl(control, held); }} />
     </section>
   {/if}
 {/snippet}
@@ -1501,5 +1605,10 @@
     <form method="dialog"><button class="gb-text-key" aria-label="Close settings">Close</button></form>
   </header>
   <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
+  <button type="button" class="gb-text-key" disabled={recording} onclick={() => {
+    settings.close();
+    showScreensaver();
+    void tick().then(() => document.querySelector<HTMLElement>('.cx-attract')?.focus({ preventScroll: true }));
+  }}>Preview screensaver</button>
 </dialog>
 <KnobLibrary bind:this={capLibrary} preferences={knobPreferences} labels={knobLabels} onChange={changeCaps} />
