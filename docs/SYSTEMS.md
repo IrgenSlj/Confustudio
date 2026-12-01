@@ -1,0 +1,203 @@
+# CONFUstudio systems
+
+Signal and data flow of every subsystem, first as a whole and then one by
+one. Each section names the files and the tests that hold it to its
+contract. `PLAN.md` says what is next; this file says how what exists works.
+Update a schematic in the same change that alters the circuit it draws.
+
+## 1. The whole
+
+```
+                 MAIN THREAD                                  AUDIO THREAD (AudioWorklet)
+ ┌──────────────────────────────────────────┐          ┌──────────────────────────────────────┐
+ │ Svelte view (app/src/gb1)                │          │ worklet.ts                           │
+ │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
+ │                  │                       │ records  │     Engine::process(128 frames)      │
+ │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
+ │   Song v7 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   history (exact undo), previews         │ ───────► │       ▼                              │
+ │                                          │          │   display taps ─► telemetry frame    │
+ │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
+ │   output-telemetry.ts → screen, meters   │ telemetry│                                      │
+ │ store.ts → IndexedDB (document only)     │          └──────────────────────────────────────┘
+ └──────────────────────────────────────────┘
+```
+
+- **One brain, one source of truth.** The song lives in Rust (`confu-doc`).
+  The view sends commands and draws what Rust answers. Runtime state (play
+  state, playhead, meters, performance gestures) never enters the document.
+- **Two paths into the engine.** A param edit becomes a few binary records
+  (`protocol.rs` ⇄ `protocol.ts`, pinned by `tests/protocol/fixture.hex`). A
+  graph edit becomes a patch with `carry`, which swaps the graph while the
+  carried modules keep their state and the transport keeps running
+  (`Engine::replace`, proven bit-identical to a fresh load in
+  `confu-doc/tests/blocks.rs`).
+- **Determinism.** Musical time is anchored (`Transport::tick_at` /
+  `frame_of`), all transcendental math goes through `libm`, and nothing in
+  `process` allocates. Native and WASM renders are bit-identical
+  (`scripts/check-wasm.mjs`).
+
+## 2. Engine graph (`confu-engine`)
+
+```
+ patch.json ─► Patch::from_json (validates ports, slots < 256, tempo range)
+                 │
+                 ▼
+ Engine::build ─► slots: Vec<Option<Slot>>  + Kahn order (cycles read last block)
+                 │
+ per block:      ▼
+   scheduled param changes due ─► Set events at their sample
+   for slot in order:
+     take() slot out of the vec  (others stay readable)
+     inputs  = Σ sources' outputs           (cycle edge = previous block)
+     events  = host notes + event sources (same block), sorted by offset
+     split block at Lock/Unlock/Set offsets ─► module.process(piece)
+     effective params = params ⊕ locks (clamped)
+     peaks of outputs 0/1 for meters
+     put slot back
+   output slot (l, r) ─► host buffers
+```
+
+Tests: `confu-render/tests/engine.rs` (block-size invariance),
+`realtime.rs` (zero allocations), `quality*.rs` (finite, DC, headroom at
+44.1/48/96 kHz for every registered module).
+
+## 3. Song graph as compiled (`confu-doc/src/compile.rs`)
+
+```
+ track N:  [seq N] ─events─► [instrument] ─► [insert 1] ─► … ─► mixer ch k (mono or stereo)
+                                                                     │
+ mixer (16 ch) ── main L/R ──────────────────────────────────────────┼─► [master] ─► [master inserts, e.g. punch] ─► out
+               ── send A ─► [delay] ── L/R ─► master return A        │
+               ── send B ─► [reverb] ─ L/R ─► master return B        │
+```
+
+- Drum lanes may share one `confu.drums` voice (older saves) or own one
+  each (`SplitTrack`, factory song). Notes pick the drum voice by semitone.
+- Slots are assigned by `compile::slots`, so the same song always compiles
+  to the same patch; `EngineState::carried` computes the live-edit carry.
+
+## 4. Sequencer (`confu-modules/src/seq.rs`)
+
+```
+ transport tick ─► global step k = ⌊tick / step_ticks(rate)⌋
+                      │
+ decide(k):  pattern switch only on a loop boundary (or song row) ─► (pattern, index, lap)
+                      │      memory of 64 decided steps, so a step seen by two blocks is decided once
+                      ▼
+ step = steps[pattern][index]  (pitch, velocity, chance, micro, length, condition, ratchet, 4 locks)
+   time   = k·st + swing(odd steps) + micro·st,  ratchet hits spaced st / n
+   plays  = condition.passes(lap, fill) ∧ roll(seed, lap, k) < chance ∧ ¬mute   (once per step)
+   emit   Lock/Unlock at the trig, NoteOn at the hit, NoteOff at time + gate
+ held notes (≤ 32) release on time, on retrigger, or on stop/restart
+```
+
+- Song mode reads the arrangement row from the playhead (4/4 bars), so every
+  track agrees and seeking lands correctly.
+- Telemetry: pattern, step index and lap of the step under the playhead.
+- Tests: `confu-modules` seq tests, `confu-render/tests/engine.rs`
+  (identical at any block size), `confu-doc` fixtures.
+
+## 5. Synth voice (`confu-modules/src/synth.rs`)
+
+```
+           ┌────────── per voice (8, steal quietest releasing, then oldest) ──────────┐
+ note ─►   │ osc A (BLEP saw/pulse/tri/sine, −detune/2) ─┐                              │
+ pitch     │ osc B (same, +detune/2)  both start at 0 ───┴─ ×0.5 ─► ladder LP 24 dB ─► ×amp ADSR ×vel ─┐
+ bend/vib  │ filter env (attack, filter_decay, sus 0) ─► cutoff·2^(env·amount·vel)  (every 16 samples)   │
+           └──────────────────────────────────────────────────────────────────────────────────────────┘
+ Σ voices ─► ×(1 + ½·k) resonance makeup ─► ×0.6·level ─► DC blocker (10 Hz) ─► out
+```
+
+- Displays: `filter_response_db` (exact ladder response, rest and envelope
+  peak) and `amp_curve` (the real `Adsr`), served to the screen as
+  `soundPreview`. Tests: `synth::tests`, `dsp_metrics.rs` (bend, vibrato,
+  unison pitch and level for every waveform).
+
+## 6. Drums (`confu-modules/src/drums.rs`)
+
+```
+ note (semitone above C4) ─► voice
+   kick : sine, pitch = tune·(1 + (2+6·punch)·bend²), bend decays 40 ms; + noise click (punch)
+   snare: two sines (f, 1.63 f) + noise ─► SVF HP (9·tune); snap balances them
+   hats : noise ─► SVF BP (tone) ─► SVF HP (0.7·tone); closed chokes open over 8 ms
+   clap : noise ─► SVF BP 1.1 kHz, three 11 ms bursts then a tail
+   kick/snare retrigger: last value handed to a 2 ms declick (continuous waveform)
+ Σ ─► oversampled saturator (drive) ×√drive makeup ─► level ─► out
+```
+
+Display: `voice_curve` renders the voice at full velocity over
+`voice_seconds` (its 60 dB ring time). Tests: `drums::tests`.
+
+## 7. Mixer and EQ (`confu-modules/src/mixer.rs`, `confu-dsp/src/eq.rs`)
+
+```
+ ch input (mono port, or stereo pair) ─► EQ: low shelf 120 Hz ─► bell (freq, Q 0.8) ─► high shelf 8 kHz
+                                              (bands at 0 dB are skipped: bit-exact when flat)
+   ─► fader (dB) × pan ─► main L/R
+        mono  : constant power (−3 dB per side at centre)
+        stereo: balance (unity at centre, the far side only falls)
+   ─► post-fader sends A, B (stereo summed to mono)
+ mute/solo/gain/pan/sends: one-pole 8 ms; EQ settings smoothed, coefficients every 16 samples
+```
+
+The drawn curve is `eq_response_db`, the exact biquad response. EQ depth
+is ±15 dB per band; the shelf corners and mid Q are fixed (EQ v2 in PLAN §4
+item 3 makes them sweepable). Tests: `mixer::tests`.
+
+## 8. Master and Punch (`master.rs`, `punch.rs`)
+
+```
+ main + return A·gainA + return B·gainB ─► gain (dB)
+   ─► lookahead limiter: 4× oversampled peak detector ─► sliding min (128) ─► 64-sample ramp
+      audio delayed 88 samples; ceiling holds for inter-sample peaks
+   ─► punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
+      bit-exact passthrough at rest; clipped at 0 dBFS while any effect is active
+```
+
+## 9. Effects (`delay.rs`, `reverb.rs`)
+
+```
+ delay : mono in ─► L line ─► R line ─► damping LP ─► feedback into L; tempo-synced, time glides
+ reverb: mono in ─► pre-delay ─► 4 series all-pass ─► 8-line FDN (Householder), LP per line ─► L/R
+```
+
+## 10. Screen and telemetry (`confu-dsp/src/display.rs`, `targets/confu-web/src/display.rs`)
+
+```
+ engine output of a tapped slot ─► Scope ring (4096) ─► 160 min/max columns,
+                                    rising zero-crossing trigger at the note's period
+                                 ─► Spectrum: 2048 Hann FFT ─► 64 log bands, 4.5 dB/oct tilt
+ master ─► peaks, limiter reduction
+ frame (METRICS + scope + spectrum) per tap at ~30 Hz, stamped with the output clock
+   ─► worklet postMessage ─► output-telemetry.ts (aligns to currentTime − outputLatency)
+   ─► MainDisplay (scope, hits, pattern score), Mix meters, Speaker kick pulse
+ sound graphics on touch: Rust `soundPreview` (filter, envelope, drum voice) and `eqCurve`
+```
+
+The screen follows the workflow: playback shows the scope and track hits,
+stopped shows the pattern score, touching a sound control brings its
+graphic, the mixer shows the EQ, idle shows the attract screen.
+
+## 11. Piano roll and step editing (`app/src/gb1/PianoRoll.svelte`, `PadGrid.svelte`)
+
+```
+ pad / roll gesture ─► setStep, editStep (StepEdit), moveNote ─► DocumentCore.apply
+   ─► Rust validates, records the inverse for undo ─► encode_step ─► seq write_data record
+ rows are the track's scale rows; pitch = root + rows[row] semitones
+```
+
+## 12. Automation and LFOs (planned, PLAN §4 item 2)
+
+```
+ today : step locks (≤ 4 per step) ─► Lock/Unlock events at the trig sample
+ planned: lanes (breakpoints with tension) + 2 LFOs per track
+          evaluated from transport ticks every 32 samples ─► param smoothers
+          stored in song v8, compiled to the engine, block-size invariant
+```
+
+## 13. Sampler (planned, R5)
+
+Sample playback, resampling of tracks and master, asset storage and a
+factory kit. Nothing exists yet; samples will reach the engine as module
+data written off the audio thread, like sequencer steps.
