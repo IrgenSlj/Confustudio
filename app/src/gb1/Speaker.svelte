@@ -98,6 +98,25 @@
       led: theme === 'stage' ? '#ff321f' : '#ff2117',
       core: '#fff2df',
     };
+    const grille = document.createElement('canvas');
+    grille.width = canvas.width;
+    grille.height = canvas.height;
+    const background = grille.getContext('2d');
+    if (!background) return;
+    background.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const px = x * pitch + pitch / 2;
+        const py = y * pitch + pitch / 2;
+        for (const [color, offset, size] of [[colors.rim, 1, 2.7], [colors.lip, 0.5, 2.5], [colors.hole, -0.3, 1.9]] as const) {
+          background.fillStyle = color;
+          background.beginPath();
+          background.arc(px, py + offset, size, 0, 2 * Math.PI);
+          background.fill();
+        }
+      }
+    }
+
     const now = performance.now();
     if (displayMessage !== lastMessage) {
       messageStart = now;
@@ -117,6 +136,7 @@
       const radius = Math.hypot(width / 2, height / 2) * age;
       const diameter = Math.floor((rows - 7) / 2);
       context!.clearRect(0, 0, width, height);
+      context!.drawImage(grille, 0, 0, width, height);
       for (let y = 0; y < rows; y++) {
         const glyphRow = y - diameter;
         for (let x = 0; x < cols; x++) {
@@ -126,14 +146,9 @@
           const bit = column % 6;
           const mask = column >= 0 && bit < 5 ? data[Math.floor(column / 6)]?.[glyphRow] ?? 0 : 0;
           const on = (mask & (1 << (4 - bit))) !== 0;
-          const distance = Math.hypot(px - width / 2, py - height / 2);
-          const glow = !reduced && age < 1 ? (1 - age) * Math.exp(-(((distance - radius) / 16) ** 2)) : 0;
-          for (const [color, offset, size] of [[colors.rim, 1, 2.7], [colors.lip, 0.5, 2.5], [colors.hole, -0.3, 1.9]] as const) {
-            context!.fillStyle = color;
-            context!.beginPath();
-            context!.arc(px, py + offset, size, 0, 2 * Math.PI);
-            context!.fill();
-          }
+          const glow = !reduced && age < 1
+            ? (1 - age) * Math.exp(-(((Math.hypot(px - width / 2, py - height / 2) - radius) / 16) ** 2))
+            : 0;
           if (on || glow > 0.08) {
             // A vivid LED: a bloom, the lens, then a hot core.
             context!.globalAlpha = on ? 1 : glow;

@@ -185,13 +185,14 @@ test('grille pulses for the actual hits of a conditional ratcheted kick', async 
     };
   });
   await page.goto('/');
-  // Hold step 1: the screen knobs become its options.
+  // Hold step 1 and open the bank with its condition and ratchet.
   const first = page.getByRole('button', { name: /^Step 1,/ });
   const box = (await first.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(500);
   await page.mouse.up();
+  await screen(page).getByRole('button', { name: '5–6' }).click();
   const condition = screen(page).getByRole('slider', { name: 'Step Condition', exact: true });
   await condition.focus();
   for (const label of ['FIRST', 'NOT FIRST', 'FILL', 'NOT FILL']) {
@@ -428,7 +429,7 @@ test('releases tape stop back to the running mix', async ({ page }) => {
   await expect.poll(level).toBeGreaterThan(0.1);
 });
 
-test('keeps the stopped screen useful and scrolls hovered knobs', async ({ page, isMobile }) => {
+test('adjusts stopped-screen sliders and tempo with a pointing device', async ({ page, isMobile }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
