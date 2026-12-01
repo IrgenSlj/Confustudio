@@ -5,24 +5,28 @@
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, muted, solo, levels, busy, onSelect, onMute, onMove, onAdd, onReturns, onMaster }: {
+  let { song, track, muted, solo, levels, busy, columns, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
     solo: Set<number>;
     levels: Record<number, number>;
     busy: boolean;
+    /** Key width, shared with the mixer strips above so they line up. */
+    columns: { width: number; gap: number };
+    onScroll: (left: number) => void;
+    /** The scrolling key rail, so the mixer can keep it in step. */
+    rail?: HTMLDivElement | undefined;
     onSelect: (id: number) => void;
     onMute: (lane: Track, immediate: boolean) => void;
     onMove: (id: number, index: number) => void;
-    onAdd: () => void;
+    onAdd: (trigger: HTMLButtonElement) => void;
     onReturns: () => void;
-    onMaster: () => void;
+    onMaster: (trigger: HTMLButtonElement) => void;
   } = $props();
 
   const HOLD_MS = 380;
   const DOUBLE_MS = 320;
-  let rail = $state<HTMLDivElement>();
   let press: { id: number; pointer: number; x: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let drag = $state<{ id: number; pointer: number; x: number; dx: number; target: number; centres: number[] } | null>(null);
   let lastTap = { id: -1, at: 0 };
@@ -128,8 +132,8 @@
   });
 </script>
 
-<section class="cx-strip" aria-label="Tracks">
-  <div class="cx-strip-rail" bind:this={rail}>
+<section class="cx-strip" aria-label="Tracks" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
+  <div class="cx-strip-rail" bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
     {#each song.tracks as lane, index (lane.id)}
       {@const tone = toneOf(lane)}
       {@const off = muted.has(lane.id) || (solo.size > 0 && !solo.has(lane.id))}
@@ -146,17 +150,17 @@
         oncontextmenu={(event) => event.preventDefault()} onkeydown={(event) => keyboard(event, lane, index)}>
         <span class="cx-tkey-led" aria-hidden="true"></span>
         <span class="cx-tkey-num value-11">{String(index + 1).padStart(2, '0')}
-          <img src={lane.kind === 'drum' ? drumIcon : synthIcon} alt="" width="12" height="12" /></span>
+          <img src={lane.kind === 'drum' ? drumIcon : synthIcon} alt="" width="12" height="12" draggable="false" /></span>
         <span class="cx-tkey-name label-11">{lane.name}</span>
       </button>
     {/each}
-    <button type="button" class="cx-tkey is-add" aria-label="Add track" disabled={busy} onclick={onAdd}>
+    <button type="button" class="cx-tkey is-add" aria-label="Add track" disabled={busy} onclick={(event) => onAdd(event.currentTarget)}>
       <img src={plusIcon} alt="" width="18" height="18" />
     </button>
   </div>
   <div class="cx-strip-pinned" role="group" aria-label="Sends and master">
     <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Delay send"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
     <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Reverb send"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Reverb</span></button>
-    <button type="button" class="cx-tkey is-master" onclick={onMaster} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Master</span></button>
+    <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Master</span></button>
   </div>
 </section>

@@ -1,8 +1,13 @@
 <script lang="ts">
   import type { ControlModel } from './controls';
   import Segments from './Segments.svelte';
-  let { control, phone, fader = false, cell = false, compact = false, hint = '', active = false, onChange, onActive }: {
-    control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean; hint?: string; active?: boolean;
+  let { control, phone, fader = false, cell = false, compact = false, large = false, bare = false, hint = '', active = false, onChange, onActive }: {
+    control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean;
+    /** The big knobs beside the screen. */
+    large?: boolean;
+    /** No legend under the knob (the screen labels it). */
+    bare?: boolean;
+    hint?: string; active?: boolean;
     onChange: (value: number | null) => void; onActive: (held: boolean) => void;
   } = $props();
 
@@ -46,8 +51,10 @@
       lastTap = 0;
     }
     if (drag.axis === 'vertical') return;
-    const delta = cell ? (event.clientX - drag.x) / 220 : fader ? (drag.y - event.clientY) / (compact ? 100 : 170)
-      : ((event.clientX - drag.x) * 0.35 + drag.y - event.clientY) / 200;
+    // One value, two axes: up or right raises it, down or left lowers it,
+    // so a thumb can drag whichever way the hand already moves.
+    const travel = (event.clientX - drag.x) + (drag.y - event.clientY);
+    const delta = cell ? (event.clientX - drag.x) / 220 : fader ? travel / (compact ? 120 : 170) : travel / 180;
     if (Math.abs(delta) > 0) lastTap = 0;
     drag.value = Math.max(0, Math.min(1, drag.value + delta * (event.shiftKey ? 0.1 : 1)));
     onChange(drag.value);
@@ -74,7 +81,7 @@
 
 {#snippet surface(className: string)}
   <div class={className} role="slider" tabindex={control.disabled ? -1 : 0}
-    aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader ? 'vertical' : 'horizontal'}
+    aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader ? 'vertical' : 'horizontal'} data-gesture
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(control.normal * 100)}
     aria-valuetext={control.text} aria-disabled={control.disabled}
     onfocus={() => { if (!control.disabled) onActive(false); }}
@@ -115,10 +122,10 @@
     <div class="cf-legend-block"><span class="value-11">{control.text}</span>{#if !compact}<span class="label-11 cf-label cf-legend">{control.label}</span>{/if}</div>
   </div>
 {:else}
-  <div class={`cf-knob cf-knob--${phone || compact ? 'sm' : 'md'} cf-cap--${control.tone} cf-show--never`}
+  <div class={`cf-knob cf-knob--${large ? 'lg' : phone || compact ? 'sm' : 'md'} cf-cap--${control.tone} cf-show--never`}
     class:is-active={active} class:is-disabled={control.disabled} class:cf-knob--stepped={control.stepped}
     style:--cf-angle={`${-135 + 270 * control.normal}deg`} style:--cf-led={control.light} style:--cf-cap={control.cap}>
     {@render surface('cf-knob-body')}
-    <div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !control.disabled}<span class="gb-knob-value value-11">{control.text}</span>{/if}</div>
+    {#if !bare}<div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !control.disabled}<span class="gb-knob-value value-11">{control.text}</span>{/if}</div>{/if}
   </div>
 {/if}

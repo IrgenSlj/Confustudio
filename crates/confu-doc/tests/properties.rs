@@ -10,7 +10,7 @@
 
 use confu_doc::{
     ArrangementRow, Command, EngineState, History, MAX_LOCKS, PATTERNS, STEPS, Slot, Song, Step,
-    TrackKind, compile, condition_is_valid, diff,
+    StepEdit, TrackKind, compile, condition_is_valid, diff,
 };
 use confu_engine::{Engine, Patch};
 
@@ -71,7 +71,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
     let track = r.below(song.tracks().len());
     let pattern = r.below(PATTERNS);
     let step = r.below(STEPS);
-    match r.below(9) {
+    match r.below(11) {
         0 | 1 => Command::SetStep {
             track: song.tracks()[track].seq,
             pattern,
@@ -141,6 +141,29 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
                 scene: Box::new(scene),
             }
         }
+        9 => {
+            let lane = &song.tracks()[track];
+            let edit = match r.below(8) {
+                0 => StepEdit::Reset,
+                1 => StepEdit::Velocity(r.unit()),
+                2 => StepEdit::Micro(r.unit() - 0.5),
+                3 => StepEdit::Chance(r.unit()),
+                4 => StepEdit::Condition([0, 1, 2, 3, 4, 22, 41, 44][r.below(8)]),
+                5 => StepEdit::Ratchet(1 + r.below(8) as u32),
+                6 if lane.pitch_param().is_some() => StepEdit::Pitch(r.unit() * 24.0 - 12.0),
+                _ => StepEdit::Accent(r.chance(0.5)),
+            };
+            Command::EditStep {
+                track: lane.seq,
+                pattern,
+                step,
+                edit,
+            }
+        }
+        8 => Command::SetLength {
+            track: song.tracks()[track].seq,
+            length: 1 + r.below(STEPS) as u32,
+        },
         _ => Command::Batch(
             (0..2 + r.below(3))
                 .map(|_| random_command(r, song))
@@ -323,4 +346,59 @@ fn a_tape_stop_silences_the_whole_mix_and_release_brings_it_back() {
     );
     assert!(engine.set_param(punch, tape, 0.0));
     assert!(block(&mut engine, 1.0) > 0.1, "back on release");
+}
+
+#[test]
+fn a_short_track_loops_on_its_own_length() {
+    const RATE: f32 = 48_000.0;
+    // Kick alone. A 3-step track with one hit sounds exactly like a 16-step
+    // track with hits every third step, until the 16-step one wraps.
+    let mut base = Song::factory();
+    let tracks: Vec<_> = base.tracks().iter().map(|t| t.seq).collect();
+    for &t in &tracks {
+        Command::SetPattern {
+            track: t,
+            pattern: 0,
+            steps: Box::default(),
+        }
+        .apply(&mut base)
+        .unwrap();
+    }
+    Command::SetSwing(0.0).apply(&mut base).unwrap();
+    let kick = tracks[0];
+    let hit = |step| Command::SetStep {
+        track: kick,
+        pattern: 0,
+        step,
+        value: Some(Step::new(0.9)),
+    };
+    let mut short = base.clone();
+    hit(0).apply(&mut short).unwrap();
+    Command::SetLength {
+        track: kick,
+        length: 3,
+    }
+    .apply(&mut short)
+    .unwrap();
+    let mut long = base.clone();
+    for step in (0..16).step_by(3) {
+        hit(step).apply(&mut long).unwrap();
+    }
+    let load =
+        |s: &Song| Engine::with_patch(RATE, 128, &Patch::from_json(&compile(s).to_json()).unwrap());
+    let step = 60.0 / base.tempo() / 4.0;
+    let wrap = (16.0 * step * f64::from(RATE)) as usize;
+    let frames = wrap + (3.0 * step * f64::from(RATE)) as usize;
+    let (a, b) = (
+        render(&mut load(&short), frames),
+        render(&mut load(&long), frames),
+    );
+    let left = |x: &[f32]| x[..frames].to_vec();
+    let (a, b) = (left(&a), left(&b));
+    assert_eq!(
+        a[..wrap],
+        b[..wrap],
+        "identical before the 16-step track wraps"
+    );
+    assert_ne!(a[wrap..], b[wrap..], "the 3-step track keeps its own loop");
 }

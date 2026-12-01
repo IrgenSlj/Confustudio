@@ -97,6 +97,62 @@ impl Session {
                     false,
                 )
             }
+            "stepLights" => {
+                let id = r.block_id("track")?;
+                let track = self
+                    .song
+                    .tracks()
+                    .iter()
+                    .find(|t| t.seq == id)
+                    .ok_or_else(|| format!("no track {id}"))?;
+                let pattern = r.number("pattern")? as usize;
+                let lap = r.number("lap")?.max(0.0) as u64;
+                let lights = confu_doc::step_lights(track, pattern, lap, r.boolean("fill")?);
+                Ok(Response::json(Value::Array(
+                    lights
+                        .iter()
+                        .map(|l| {
+                            Value::Array(vec![Value::from(l.kind.as_str()), Value::Bool(l.plays)])
+                        })
+                        .collect(),
+                )))
+            }
+            "trackInfo" => {
+                let id = r.block_id("track")?;
+                let track = self
+                    .song
+                    .tracks()
+                    .iter()
+                    .find(|t| t.seq == id)
+                    .ok_or_else(|| format!("no track {id}"))?;
+                let step = track.default_step();
+                Ok(Response::json(object([
+                    (
+                        "pitchParam",
+                        track.pitch_param().map_or(Value::Null, Value::from),
+                    ),
+                    ("defaultVelocity", Value::Number(step.velocity)),
+                    (
+                        "defaultRow",
+                        step.row
+                            .map_or(Value::Null, |r| Value::Number(f64::from(r))),
+                    ),
+                ])))
+            }
+            "eqCurve" => {
+                let points = (r.number("points")? as usize).clamp(2, 512);
+                let gain = |key| r.number(key).map(|v| v as f32);
+                let (low, mid, freq, high) =
+                    (gain("low")?, gain("mid")?, gain("freq")?, gain("high")?);
+                const RATE: f32 = 48_000.0;
+                let curve = (0..points).map(|i| {
+                    // 20 Hz to 20 kHz, evenly in octaves.
+                    let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
+                    let db = confu_modules::mixer::eq_response_db(low, mid, freq, high, f, RATE);
+                    Value::Number(f64::from((db * 100.0).round() / 100.0))
+                });
+                Ok(Response::json(Value::Array(curve.collect())))
+            }
             other => Err(format!("unknown document request {other}")),
         }
     }

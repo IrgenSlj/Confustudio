@@ -65,6 +65,19 @@ pub enum Command {
         /// Destination pitch row in the track's scale.
         row: u32,
     },
+    /// Change one property of a step, as a gesture on its pad does. An empty
+    /// step starts from the track's default step. The inverse restores the
+    /// whole old step, so undo is exact.
+    EditStep {
+        /// Stable track ID.
+        track: BlockId,
+        /// Pattern index.
+        pattern: usize,
+        /// Step index.
+        step: usize,
+        /// The change.
+        edit: StepEdit,
+    },
     /// A whole pattern of one track (paste, clear).
     SetPattern {
         /// Stable track ID.
@@ -73,6 +86,14 @@ pub enum Command {
         pattern: usize,
         /// The steps.
         steps: Box<Pattern>,
+    },
+    /// How many steps a track plays, `1..=STEPS`. Steps past the length
+    /// are kept.
+    SetLength {
+        /// Stable track ID.
+        track: BlockId,
+        /// Steps.
+        length: u32,
     },
     /// The whole arrangement (it is a short list; edits replace it).
     SetArrangement(Vec<ArrangementRow>),
@@ -92,6 +113,32 @@ pub enum Command {
     Batch(Vec<Command>),
 }
 
+/// One property of a step.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StepEdit {
+    /// Back to the track's default step (root note, normal velocity).
+    Reset,
+    /// `0..=1`.
+    Velocity(f64),
+    /// Melodic row in the track's scale.
+    Row(u32),
+    /// Timing offset, `-0.5..=0.5` of a step.
+    Micro(f64),
+    /// Chance the step plays, `0..=1`.
+    Chance(f64),
+    /// Trig condition code.
+    Condition(u32),
+    /// Hits in the step.
+    Ratchet(u32),
+    /// Accent.
+    Accent(bool),
+    /// Pitch in semitones from the voice's current tuning, as a lock on the
+    /// track's [`crate::Track::pitch_param`]; 0 removes the lock.
+    Pitch(f64),
+    /// Lock a param of the track's instrument; `None` unlocks it.
+    Lock(String, Option<f64>),
+}
+
 /// What a command assigns to. Two commands with the same target overwrite
 /// each other, which is what lets [`crate::History`] coalesce a drag.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +155,8 @@ pub enum Target {
     Step(BlockId, usize, usize),
     /// One pattern of one track.
     Pattern(BlockId, usize),
+    /// A track's length.
+    Length(BlockId),
     /// The arrangement.
     Arrangement,
     /// One scene.
@@ -128,7 +177,14 @@ impl Command {
                 step,
                 ..
             } => Target::Step(*track, *pattern, *step),
+            Self::EditStep {
+                track,
+                pattern,
+                step,
+                ..
+            } => Target::Step(*track, *pattern, *step),
             Self::SetPattern { track, pattern, .. } => Target::Pattern(*track, *pattern),
+            Self::SetLength { track, .. } => Target::Length(*track),
             Self::SetArrangement(_) => Target::Arrangement,
             Self::SetScene { index, .. } => Target::Scene(*index),
             Self::Batch(_) | Self::MoveNote { .. } | Self::Topology(_) | Self::RestoreSong(_) => {
@@ -286,6 +342,71 @@ impl Command {
                     ])
                 })
             }
+            Self::EditStep {
+                track,
+                pattern,
+                step,
+                edit,
+            } => {
+                let lane = song
+                    .tracks
+                    .iter()
+                    .find(|t| t.seq == track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                if pattern >= PATTERNS || step >= STEPS {
+                    return Err(invalid(format!("no step {pattern}.{step}")));
+                }
+                let mut next = lane.patterns[pattern][step]
+                    .clone()
+                    .unwrap_or_else(|| lane.default_step());
+                match edit {
+                    StepEdit::Reset => next = lane.default_step(),
+                    StepEdit::Velocity(v) => next.velocity = v,
+                    StepEdit::Row(r) => next.row = Some(r),
+                    StepEdit::Micro(m) => next.micro = m,
+                    StepEdit::Chance(c) => next.chance = c,
+                    StepEdit::Condition(c) => next.condition = c,
+                    StepEdit::Ratchet(r) => next.ratchet = r,
+                    StepEdit::Accent(a) => next.accent = a,
+                    StepEdit::Pitch(semitones) => {
+                        let id = lane
+                            .pitch_param()
+                            .ok_or_else(|| invalid("this voice has no pitch to lock".into()))?;
+                        let d = lane.target_descriptor();
+                        let p = &d.params[d.param_index(id).expect("drum tune param")];
+                        let base = song
+                            .param(lane.target, id)
+                            .unwrap_or_else(|| song.parameter_default(lane.target, p));
+                        let value = (semitones != 0.0).then(|| {
+                            (base * libm::exp2(semitones / 12.0))
+                                .clamp(f64::from(p.min), f64::from(p.max))
+                        });
+                        set_lock(&mut next, id, value);
+                    }
+                    StepEdit::Lock(id, value) => set_lock(&mut next, &id, value),
+                }
+                Self::SetStep {
+                    track,
+                    pattern,
+                    step,
+                    value: Some(next),
+                }
+                .apply(song)
+            }
+            Self::SetLength { track, length } => {
+                if !(1..=STEPS as u32).contains(&length) {
+                    return Err(invalid(format!("length {length} outside 1..={STEPS}")));
+                }
+                let lane = song
+                    .tracks
+                    .iter_mut()
+                    .find(|lane| lane.seq == track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                Ok(Self::SetLength {
+                    track,
+                    length: core::mem::replace(&mut lane.length, length),
+                })
+            }
             Self::SetArrangement(rows) => {
                 if rows.len() > SONG_ROWS {
                     return Err(invalid(format!("more than {SONG_ROWS} arrangement rows")));
@@ -345,6 +466,15 @@ impl Command {
                 Ok(Self::Batch(inverses))
             }
         }
+    }
+}
+
+/// Sets or removes one lock, keeping the others in order.
+fn set_lock(step: &mut Step, id: &str, value: Option<f64>) {
+    match (step.locks.iter_mut().find(|(k, _)| k == id), value) {
+        (Some(slot), Some(v)) => slot.1 = v,
+        (None, Some(v)) => step.locks.push((id.into(), v)),
+        (_, None) => step.locks.retain(|(k, _)| k != id),
     }
 }
 
@@ -425,6 +555,91 @@ mod tests {
         ]);
         assert!(batch.apply(&mut song).is_err());
         assert_eq!(song, original);
+    }
+
+    #[test]
+    fn step_gestures_edit_one_property_and_undo_exactly() {
+        let mut song = Song::factory();
+        let (kick, bass) = (song.tracks[0].seq, song.tracks[5].seq);
+        let before = song.clone();
+        // An empty step starts from the default and takes the edit.
+        let undo = Command::EditStep {
+            track: kick,
+            pattern: 0,
+            step: 1,
+            edit: StepEdit::Velocity(0.3),
+        }
+        .apply(&mut song)
+        .unwrap();
+        assert_eq!(
+            song.tracks[0].patterns[0][1].as_ref().unwrap().velocity,
+            0.3
+        );
+        undo.apply(&mut song).unwrap();
+        assert_eq!(song, before);
+        // A drum pitch drag locks the voice's tune an octave up.
+        Command::EditStep {
+            track: kick,
+            pattern: 0,
+            step: 0,
+            edit: StepEdit::Pitch(12.0),
+        }
+        .apply(&mut song)
+        .unwrap();
+        let step = song.tracks[0].patterns[0][0].clone().unwrap();
+        assert_eq!(step.locks, alloc::vec![("kick_tune".into(), 96.0)]);
+        Command::EditStep {
+            track: kick,
+            pattern: 0,
+            step: 0,
+            edit: StepEdit::Pitch(0.0),
+        }
+        .apply(&mut song)
+        .unwrap();
+        assert!(
+            song.tracks[0].patterns[0][0]
+                .as_ref()
+                .unwrap()
+                .locks
+                .is_empty()
+        );
+        // Reset goes back to the root note at normal velocity.
+        Command::EditStep {
+            track: bass,
+            pattern: 0,
+            step: 6,
+            edit: StepEdit::Reset,
+        }
+        .apply(&mut song)
+        .unwrap();
+        let reset = song.tracks[5].patterns[0][6].clone().unwrap();
+        assert_eq!(
+            (reset.row, reset.velocity),
+            (Some(0), crate::song::DEFAULT_VELOCITY)
+        );
+        // Out-of-range values are refused like any step.
+        assert!(
+            Command::EditStep {
+                track: kick,
+                pattern: 0,
+                step: 0,
+                edit: StepEdit::Micro(0.7)
+            }
+            .apply(&mut song)
+            .is_err()
+        );
+        // The clap has no pitch to lock.
+        let clap = song.tracks[2].seq;
+        assert!(
+            Command::EditStep {
+                track: clap,
+                pattern: 0,
+                step: 0,
+                edit: StepEdit::Pitch(3.0)
+            }
+            .apply(&mut song)
+            .is_err()
+        );
     }
 
     #[test]

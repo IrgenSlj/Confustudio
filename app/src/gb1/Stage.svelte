@@ -1,0 +1,173 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+
+  /**
+   * The bench the instrument sits on. The device has a fixed design size and
+   * is only ever scaled, never reflowed: at rest it fits the window, and a
+   * pinch, ctrl-wheel or the zoom keys move in; a drag on the bench (not on
+   * a control) pans; a double tap on the bench fits it again.
+   *
+   * Wide windows put the side gear beside the device, inside the same scaled
+   * stage. Narrow (portrait) windows keep the device alone and show the side
+   * gear as drawers at native size, so its controls stay finger-sized.
+   */
+  let { width, height, sideWidth, left, right, device, onCloseDrawer, drawer = $bindable(null), sidesInline = $bindable(true) }: {
+    width: number;
+    height: number;
+    sideWidth: number;
+    left?: Snippet;
+    right?: Snippet;
+    device: Snippet;
+    onCloseDrawer: () => void;
+    drawer?: 'left' | 'right' | null;
+    sidesInline?: boolean;
+  } = $props();
+
+  const GAP = 60;
+  const MARGIN = 16;
+  const MAX_ZOOM = 4;
+  let viewport = $state({ w: 1280, h: 800 });
+  let zoom = $state(1);
+  let pan = $state({ x: 0, y: 0 });
+  let element = $state<HTMLDivElement>();
+
+  $effect(() => {
+    const ratio = viewport.w / Math.max(1, viewport.h);
+    sidesInline = ratio > 1.15 && viewport.w >= 900;
+    if (sidesInline) drawer = null;
+  });
+  /** The gear tabs hang this far off the box's right edge. */
+  const TABS = 50;
+  const contentWidth = $derived(sidesInline ? width + 2 * (sideWidth + GAP) : width + TABS);
+  const fit = $derived(Math.min((viewport.w - 2 * MARGIN) / contentWidth, (viewport.h - 2 * MARGIN) / height));
+  const scale = $derived(fit * zoom);
+  /** Centred, then panned; panning is clamped so the device never leaves. */
+  const offset = $derived.by(() => {
+    const w = contentWidth * scale;
+    const h = height * scale;
+    const cx = (viewport.w - w) / 2;
+    const cy = (viewport.h - h) / 2;
+    const limitX = Math.max(0, (w - viewport.w) / 2 + MARGIN);
+    const limitY = Math.max(0, (h - viewport.h) / 2 + MARGIN);
+    return { x: cx + Math.max(-limitX, Math.min(limitX, pan.x)), y: cy + Math.max(-limitY, Math.min(limitY, pan.y)) };
+  });
+
+  $effect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) viewport = { w: entry.contentRect.width, h: entry.contentRect.height };
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  });
+
+  /** Zoom to `next`, keeping the point under (x, y) still. */
+  function zoomAt(next: number, x: number, y: number) {
+    const clamped = Math.max(1, Math.min(MAX_ZOOM, next));
+    if (clamped === 1) { zoom = 1; pan = { x: 0, y: 0 }; return; }
+    const before = scale;
+    const after = fit * clamped;
+    // Content point under the cursor stays put.
+    const px = (x - offset.x) / before;
+    const py = (y - offset.y) / before;
+    const w = contentWidth * after;
+    const h = height * after;
+    pan = { x: x - px * after - (viewport.w - w) / 2, y: y - py * after - (viewport.h - h) / 2 };
+    zoom = clamped;
+  }
+
+  function onWheel(event: WheelEvent) {
+    if (drawer) return;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const box = element!.getBoundingClientRect();
+      zoomAt(zoom * Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
+    } else if (zoom > 1) {
+      event.preventDefault();
+      pan = { x: pan.x - event.deltaX, y: pan.y - event.deltaY };
+    }
+  }
+
+  /** Pointers on the bench (not on a control): one pans, two pinch. */
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinch: { distance: number; zoom: number } | null = null;
+  let lastTap = 0;
+  const interactive = 'button, input, select, textarea, label, summary, a, [role="slider"], [role="button"], [data-gesture]';
+
+  function down(event: PointerEvent) {
+    if (drawer) return;
+    const target = event.target as HTMLElement;
+    if (target.closest(interactive) && pointers.size === 0) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    element?.setPointerCapture(event.pointerId);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { distance: Math.hypot(a!.x - b!.x, a!.y - b!.y), zoom };
+    } else if (event.timeStamp - lastTap < 300) {
+      zoom = 1;
+      pan = { x: 0, y: 0 };
+      lastTap = 0;
+    } else {
+      lastTap = event.timeStamp;
+    }
+  }
+
+  function move(event: PointerEvent) {
+    const last = pointers.get(event.pointerId);
+    if (!last) return;
+    const next = { x: event.clientX, y: event.clientY };
+    pointers.set(event.pointerId, next);
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const box = element!.getBoundingClientRect();
+      zoomAt(pinch.zoom * Math.hypot(a!.x - b!.x, a!.y - b!.y) / pinch.distance, (a!.x + b!.x) / 2 - box.left, (a!.y + b!.y) / 2 - box.top);
+    } else if (zoom > 1) {
+      pan = { x: pan.x + next.x - last.x, y: pan.y + next.y - last.y };
+    }
+  }
+
+  function up(event: PointerEvent) {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+  }
+
+  function keys(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
+    if (drawer) {
+      // A drawer action can remove the focused element, leaving focus on the document.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseDrawer();
+      }
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const centre = [viewport.w / 2, viewport.h / 2] as const;
+    if (event.key === '=' || event.key === '+') { event.preventDefault(); zoomAt(zoom * 1.25, ...centre); }
+    else if (event.key === '-') { event.preventDefault(); zoomAt(zoom / 1.25, ...centre); }
+    else if (event.key === '0') { event.preventDefault(); zoomAt(1, ...centre); }
+  }
+</script>
+
+<svelte:window onkeydown={keys} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions (The bench only pans and zooms; every control inside is reachable by keyboard.) -->
+<div class="cx-bench" bind:this={element} onwheel={onWheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+  <div class="cx-bench-content" inert={drawer !== null} style:width={`${contentWidth}px`} style:height={`${height}px`}
+    style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${scale})`}
+    style:--cx-side={`${sideWidth}px`} style:--cx-gap={`${GAP}px`} style:--cx-device-w={`${width}px`}>
+    {#if sidesInline && left}<div class="cx-bench-side is-left">{@render left()}</div>{/if}
+    <div class="cx-bench-device">{@render device()}</div>
+    {#if sidesInline && right}<div class="cx-bench-side is-right">{@render right()}</div>{/if}
+  </div>
+  {#if !sidesInline && drawer}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Escape and the close button also close the drawer.) -->
+    <div class="cx-drawer-scrim" onclick={onCloseDrawer}></div>
+    <div class={`cx-drawer is-${drawer}`} role="dialog" aria-modal="true" aria-label={drawer === 'left' ? 'Instrument drawer' : 'Effects drawer'}>
+      {@render (drawer === 'left' ? left : right)?.()}
+    </div>
+  {/if}
+  {#if zoom > 1}
+    <button type="button" class="cx-fit label-11" inert={drawer !== null} onclick={() => { zoom = 1; pan = { x: 0, y: 0 }; }}>Fit</button>
+  {/if}
+</div>

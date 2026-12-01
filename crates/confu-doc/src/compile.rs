@@ -114,7 +114,10 @@ pub fn compile(song: &Song) -> Compiled {
             CompiledModule {
                 slot: slots[&t.seq],
                 kind: "confu.seq",
-                params: BTreeMap::from([("swing".to_owned(), song.swing)]),
+                params: BTreeMap::from([
+                    ("swing".to_owned(), song.swing),
+                    ("length".to_owned(), f64::from(t.length)),
+                ]),
                 data: steps.chain(rows).collect(),
             }
         })

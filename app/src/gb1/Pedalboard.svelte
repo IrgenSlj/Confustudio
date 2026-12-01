@@ -100,7 +100,7 @@
       {@const definition = descriptor(item.module)}
       {@const punch = item.module === 'confu.punch'}
       <article class="cf-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-pedal>
-        <div class="cf-pedal" class:is-lifted={dragged?.from === index}>
+        <div class="cf-pedal" data-effect={item.module} class:is-lifted={dragged?.from === index}>
           <div class="cf-pedal-jack" aria-hidden="true"></div>
           <header class="cf-pedal-head">
             <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}

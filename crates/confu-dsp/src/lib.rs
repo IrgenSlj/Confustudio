@@ -9,6 +9,7 @@
 extern crate std;
 
 pub mod env;
+pub mod eq;
 pub mod filter;
 pub mod math;
 pub mod noise;

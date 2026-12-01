@@ -47,13 +47,34 @@ export type TrackMachine =
   | { kind: 'melodic'; root: number; rows: number[]; gate: number };
 type TrackSettings = { id: BlockId; name: string; instrument: BlockId } & TrackMachine;
 type Pattern = (Step | null)[];
+/** Steps a pattern holds; a track plays the first `length`. */
+export const MAX_STEPS = 64;
+
+/** One property of a step, as a pad gesture changes it (Rust `StepEdit`). */
+export type StepEdit =
+  | { reset: true }
+  | { velocity: number }
+  | { row: number }
+  | { micro: number }
+  | { chance: number }
+  | { condition: number }
+  | { ratchet: number }
+  | { accent: boolean }
+  /** Semitones from the voice's tuning, as a lock; 0 removes it. */
+  | { pitch: number }
+  | { lock: string; value: number | null };
+
+/** How a pad lights: its kind of condition and whether it plays this loop. */
+export type TrigKind = 'empty' | 'plain' | 'fill' | 'loop' | 'chance';
+export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 5;
+  version: 6;
   tempo: number;
   swing: number;
-  tracks: (TrackSettings & { patterns: Pattern[] })[];
+  /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
+  tracks: (TrackSettings & { length: number; patterns: Pattern[] })[];
   routing: {
     voices: Voice[];
     mixer: BlockId;
@@ -72,6 +93,8 @@ export type DocumentCommand =
   | { type: 'setParam'; block: BlockId; param: string; value: number | null }
   | { type: 'setStep'; track: BlockId; pattern: number; step: number; value: Step | null }
   | { type: 'moveNote'; track: BlockId; pattern: number; from: number; to: number; row: number }
+  | { type: 'editStep'; track: BlockId; pattern: number; step: number; edit: StepEdit }
+  | { type: 'setLength'; track: BlockId; length: number }
   | { type: 'setPattern'; track: BlockId; pattern: number; steps: Pattern }
   | { type: 'setArrangement'; rows: ArrangementRow[] }
   | { type: 'setScene'; index: number; params: BlockParams }
@@ -140,7 +163,29 @@ export class DocumentCore {
   }
 
   snapshot(): { revision: number; song: SongDocument } {
-    return this.request({ type: 'snapshot' }).body as { revision: number; song: SongDocument };
+    const read = this.request({ type: 'snapshot' }).body as { revision: number; song: SongDocument };
+    // Rust stores patterns trimmed; the view indexes every step.
+    for (const track of read.song.tracks) {
+      track.patterns = track.patterns.map((pattern) =>
+        pattern.length === MAX_STEPS ? pattern : [...pattern, ...Array<null>(MAX_STEPS - pattern.length).fill(null)]);
+    }
+    return read;
+  }
+
+  /** Pad lights for a track's pattern on loop `lap` (Rust decides conditions). */
+  stepLights(track: BlockId, pattern: number, lap: number, fill: boolean): StepLight[] {
+    return this.request({ type: 'stepLights', track, pattern, lap, fill }).body as StepLight[];
+  }
+
+  /** What a reset step holds, and the param a drum pitch drag locks. */
+  trackInfo(track: BlockId): { pitchParam: string | null; defaultVelocity: number; defaultRow: number | null } {
+    return this.request({ type: 'trackInfo', track }).body as { pitchParam: string | null; defaultVelocity: number; defaultRow: number | null };
+  }
+
+  /** The exact response of a mixer channel EQ, in dB, at `points` frequencies
+   * spaced evenly in octaves from 20 Hz to 20 kHz. */
+  eqCurve(settings: { low: number; mid: number; freq: number; high: number }, points: number): number[] {
+    return this.request({ type: 'eqCurve', points, ...settings }).body as number[];
   }
 
   parameters(block: BlockId): { id: string; default: number; value: number }[] {

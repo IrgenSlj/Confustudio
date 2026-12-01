@@ -1,4 +1,4 @@
-//! The song document (format version 5) and its JSON form.
+//! The song document (format version 6) and its JSON form.
 //! Reading validates everything the engine and the commands rely on, and
 //! names the offending path on failure.
 
@@ -18,11 +18,15 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// Scenes per song.
 pub const SCENES: usize = 8;
-/// Steps per pattern the app edits (the engine reserves [`seq::STEPS`]).
-pub const STEPS: usize = 16;
+/// Steps a pattern holds; a track plays the first [`Track::length`].
+pub const STEPS: usize = seq::STEPS;
+/// Velocity of a fresh or reset step.
+pub const DEFAULT_VELOCITY: f64 = 0.8;
+/// Track length of a new track and of songs saved before v6, in steps.
+pub const DEFAULT_LENGTH: u32 = 16;
 /// Patterns per track.
 pub const PATTERNS: usize = seq::PATTERNS;
 /// Locks per step.
@@ -109,8 +113,57 @@ pub enum TrackKind {
     },
 }
 
-/// One pattern: [`STEPS`] steps.
-pub type Pattern = [Option<Step>; STEPS];
+/// One pattern: [`STEPS`] steps. Steps past the track's length are kept
+/// (shortening a track hides them, lengthening brings them back).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pattern(pub [Option<Step>; STEPS]);
+
+impl Default for Pattern {
+    fn default() -> Self {
+        Self([const { None }; STEPS])
+    }
+}
+
+impl core::ops::Deref for Pattern {
+    type Target = [Option<Step>; STEPS];
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl core::ops::DerefMut for Pattern {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a Pattern {
+    type Item = &'a Option<Step>;
+    type IntoIter = core::slice::Iter<'a, Option<Step>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Pattern {
+    type Item = &'a mut Option<Step>;
+    type IntoIter = core::slice::IterMut<'a, Option<Step>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter_mut()
+    }
+}
+
+impl Pattern {
+    /// Steps worth saving: up to the last set step, and at least `length`.
+    pub fn stored_len(&self, length: u32) -> usize {
+        let last = self
+            .0
+            .iter()
+            .rposition(Option::is_some)
+            .map_or(0, |i| i + 1);
+        last.max(length as usize).min(STEPS)
+    }
+}
 
 /// A sequencer track.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,6 +178,9 @@ pub struct Track {
     pub(crate) target_type: &'static str,
     /// Drum or melodic.
     pub kind: TrackKind,
+    /// Steps the track plays before it loops, `1..=STEPS`. Tracks of
+    /// different lengths run as polymeters.
+    pub length: u32,
     /// Exactly [`PATTERNS`] patterns.
     pub patterns: Vec<Pattern>,
 }
@@ -139,6 +195,7 @@ impl Track {
             target,
             kind,
             target_type: "confu.synth",
+            length: DEFAULT_LENGTH,
             patterns: vec![Pattern::default(); PATTERNS],
         }
     }
@@ -153,13 +210,42 @@ impl Track {
                     && (0.05..=64.0).contains(gate)
             }
         };
-        if !valid_kind || self.patterns.len() != PATTERNS {
+        if !valid_kind
+            || self.patterns.len() != PATTERNS
+            || !(1..=STEPS as u32).contains(&self.length)
+        {
             return Err(format!("invalid sequencer settings for track {}", self.seq));
         }
         for step in self.patterns.iter().flatten().flatten() {
             Song::check_step(self, step)?;
         }
         Ok(())
+    }
+
+    /// What a fresh or reset step holds: normal velocity, and on a melodic
+    /// track the scale's root (the row at 0 semitones, else the lowest).
+    pub fn default_step(&self) -> Step {
+        match &self.kind {
+            TrackKind::Drum { .. } => Step::new(DEFAULT_VELOCITY),
+            TrackKind::Melodic { rows, .. } => {
+                let root = rows.iter().position(|r| *r == 0.0).unwrap_or(0);
+                Step::on_row(DEFAULT_VELOCITY, root as u32)
+            }
+        }
+    }
+
+    /// The instrument param a per-step pitch lock moves, if the track's
+    /// voice has one (drum voices; a melodic track changes its row instead).
+    pub fn pitch_param(&self) -> Option<&'static str> {
+        match (&self.kind, self.target_type) {
+            (TrackKind::Drum { note }, "confu.drums") => match note {
+                0 => Some("kick_tune"),
+                1 => Some("snare_tune"),
+                2 | 3 => Some("hat_tone"),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// Engine pitch of a step, in octaves relative to C4.
@@ -293,7 +379,11 @@ impl Song {
         let empty = || vec![Pattern::default(); PATTERNS];
         let drum = |name: &str, note: u32, k: usize, hits: &dyn Fn(usize) -> f64| {
             let mut patterns = empty();
-            for (i, step) in patterns[0].iter_mut().enumerate() {
+            for (i, step) in patterns[0]
+                .iter_mut()
+                .take(DEFAULT_LENGTH as usize)
+                .enumerate()
+            {
                 let v = hits(i);
                 if v > 0.0 {
                     *step = Some(Step::new(v));
@@ -305,11 +395,17 @@ impl Song {
                 target: Slot::DRUMS,
                 target_type: "confu.drums",
                 kind: TrackKind::Drum { note },
+                length: DEFAULT_LENGTH,
                 patterns,
             }
         };
         let at = |hits: &'static [usize]| move |i| if hits.contains(&i) { 0.85 } else { 0.0 };
-        let melodic = |name: &str, seq_slot, target, root, gate, rows: [Option<u32>; STEPS]| {
+        let melodic = |name: &str,
+                       seq_slot,
+                       target,
+                       root,
+                       gate,
+                       rows: [Option<u32>; DEFAULT_LENGTH as usize]| {
             let mut patterns = empty();
             for (step, row) in patterns[0].iter_mut().zip(rows) {
                 *step = row.map(|r| Step::on_row(0.85, r));
@@ -324,6 +420,7 @@ impl Song {
                     rows: MINOR.to_vec(),
                     gate,
                 },
+                length: DEFAULT_LENGTH,
                 patterns,
             }
         };
@@ -431,6 +528,7 @@ impl Song {
                     .map(|p| {
                         Value::Array(
                             p.iter()
+                                .take(p.stored_len(t.length))
                                 .map(|s| s.as_ref().map_or(Value::Null, step))
                                 .collect(),
                         )
@@ -455,6 +553,7 @@ impl Song {
                     f.push(("gate", num(*gate)));
                 }
             }
+            f.push(("length", int(t.length)));
             f.push(("patterns", patterns));
             obj(f)
         };
@@ -670,6 +769,13 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    pub(crate) fn boolean(&self) -> Result<bool, DocError> {
+        match self.value {
+            Value::Bool(b) => Ok(*b),
+            _ => Err(self.error("expected a boolean")),
+        }
+    }
+
     pub(crate) fn root(value: &'a Value) -> Self {
         Self {
             value,
@@ -814,6 +920,9 @@ impl<'a> Reader<'a> {
             .module;
         let mut track = r.empty_track()?;
         track.target_type = target_type;
+        if let Some(length) = r.optional("length") {
+            track.length = length.integer_in(1, STEPS as u32)?;
+        }
         let patterns = r.field("patterns")?;
         let list = patterns.items()?;
         if list.len() != PATTERNS {
@@ -862,8 +971,8 @@ impl<'a> Reader<'a> {
 
     pub(crate) fn pattern(&self, track: Option<&Track>) -> Result<Pattern, DocError> {
         let steps = self.items()?;
-        if steps.len() != STEPS {
-            return Err(self.error(&format!("expected {STEPS} steps")));
+        if steps.is_empty() || steps.len() > STEPS {
+            return Err(self.error(&format!("expected 1 to {STEPS} steps")));
         }
         let mut pattern = Pattern::default();
         for (slot, reader) in pattern.iter_mut().zip(&steps) {

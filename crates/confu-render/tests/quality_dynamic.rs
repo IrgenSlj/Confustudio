@@ -86,8 +86,41 @@ fn render(
 
 /// Params that make an effect that rests bypassed actually process (a held
 /// repeat is left out: a loop never settles, by design).
-const ACTIVE_PARAMS: &[(&str, &[(&str, f32)])] =
-    &[("confu.punch", &[("filter", -0.6), ("crush", 0.5)])];
+const ACTIVE_PARAMS: &[(&str, &[(&str, f32)])] = &[
+    ("confu.punch", &[("filter", -0.6), ("crush", 0.5)]),
+    MIXER_EQ_ON,
+];
+
+/// Every channel's EQ working (a flat EQ is skipped).
+const MIXER_EQ_ON: (&str, &[(&str, f32)]) = (
+    "confu.mixer",
+    &[
+        ("ch1_eq_low", 6.0),
+        ("ch1_eq_mid", -6.0),
+        ("ch1_eq_high", 4.0),
+        ("ch2_eq_low", 6.0),
+        ("ch2_eq_mid", -6.0),
+        ("ch2_eq_high", 4.0),
+        ("ch3_eq_low", 6.0),
+        ("ch3_eq_mid", -6.0),
+        ("ch3_eq_high", 4.0),
+        ("ch4_eq_low", 6.0),
+        ("ch4_eq_mid", -6.0),
+        ("ch4_eq_high", 4.0),
+        ("ch5_eq_low", 6.0),
+        ("ch5_eq_mid", -6.0),
+        ("ch5_eq_high", 4.0),
+        ("ch6_eq_low", 6.0),
+        ("ch6_eq_mid", -6.0),
+        ("ch6_eq_high", 4.0),
+        ("ch7_eq_low", 6.0),
+        ("ch7_eq_mid", -6.0),
+        ("ch7_eq_high", 4.0),
+        ("ch8_eq_low", 6.0),
+        ("ch8_eq_mid", -6.0),
+        ("ch8_eq_high", 4.0),
+    ],
+);
 
 fn defaults(d: &ModuleDescriptor) -> Vec<f32> {
     d.params.iter().map(|p| p.default).collect()

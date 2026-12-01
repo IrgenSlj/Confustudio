@@ -22,7 +22,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.seq", 0.25),   // 0.00
     ("confu.synth", 5.0),  // 1.02, eight voices
     ("confu.drums", 3.0),  // 0.55
-    ("confu.mixer", 1.0),  // 0.16
+    ("confu.mixer", 3.5),  // 0.70, every EQ band on
     ("confu.master", 4.0), // 0.77
     ("confu.delay", 0.5),  // 0.02
     ("confu.reverb", 0.5), // 0.08
@@ -31,15 +31,49 @@ const BUDGETS: &[(&str, f64)] = &[
 
 /// Params that put a module under its worst load where the defaults do not
 /// (effects that rest bypassed).
-const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[(
-    "confu.punch",
+const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
+    (
+        "confu.punch",
+        &[
+            ("repeat", 1.0),
+            ("tape", 1.0),
+            ("filter", -0.6),
+            ("crush", 0.5),
+        ],
+    ),
+    MIXER_EQ_ON,
+];
+
+/// Every channel's EQ working (a flat EQ is skipped).
+const MIXER_EQ_ON: (&str, &[(&str, f32)]) = (
+    "confu.mixer",
     &[
-        ("repeat", 1.0),
-        ("tape", 1.0),
-        ("filter", -0.6),
-        ("crush", 0.5),
+        ("ch1_eq_low", 6.0),
+        ("ch1_eq_mid", -6.0),
+        ("ch1_eq_high", 4.0),
+        ("ch2_eq_low", 6.0),
+        ("ch2_eq_mid", -6.0),
+        ("ch2_eq_high", 4.0),
+        ("ch3_eq_low", 6.0),
+        ("ch3_eq_mid", -6.0),
+        ("ch3_eq_high", 4.0),
+        ("ch4_eq_low", 6.0),
+        ("ch4_eq_mid", -6.0),
+        ("ch4_eq_high", 4.0),
+        ("ch5_eq_low", 6.0),
+        ("ch5_eq_mid", -6.0),
+        ("ch5_eq_high", 4.0),
+        ("ch6_eq_low", 6.0),
+        ("ch6_eq_mid", -6.0),
+        ("ch6_eq_high", 4.0),
+        ("ch7_eq_low", 6.0),
+        ("ch7_eq_mid", -6.0),
+        ("ch7_eq_high", 4.0),
+        ("ch8_eq_low", 6.0),
+        ("ch8_eq_mid", -6.0),
+        ("ch8_eq_high", 4.0),
     ],
-)];
+);
 
 /// The reference song, whole engine.
 const SONG_BUDGET: f64 = 15.0;

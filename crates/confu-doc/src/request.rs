@@ -6,7 +6,9 @@ use alloc::boxed::Box;
 use confu_json::Value;
 
 use crate::song::{Reader, descriptor};
-use crate::{Chain, Command, DocError, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, TopologyEdit};
+use crate::{
+    Chain, Command, DocError, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, StepEdit, TopologyEdit,
+};
 
 impl Command {
     /// Decode a JSON command. Document-specific validation happens on apply.
@@ -64,6 +66,49 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             track: track()?,
             pattern: pattern()?,
             steps: Box::new(r.field("steps")?.pattern(None)?),
+        }),
+        "editStep" => {
+            let e = r.field("edit")?;
+            let num = |key| e.field(key).and_then(|v| v.number());
+            let edit = if e.optional("reset").is_some() {
+                StepEdit::Reset
+            } else if e.optional("velocity").is_some() {
+                StepEdit::Velocity(num("velocity")?)
+            } else if let Some(row) = e.optional("row") {
+                StepEdit::Row(row.integer_in(0, u32::MAX)?)
+            } else if e.optional("micro").is_some() {
+                StepEdit::Micro(num("micro")?)
+            } else if e.optional("chance").is_some() {
+                StepEdit::Chance(num("chance")?)
+            } else if let Some(c) = e.optional("condition") {
+                StepEdit::Condition(c.integer_in(0, 99)?)
+            } else if let Some(c) = e.optional("ratchet") {
+                StepEdit::Ratchet(c.integer_in(0, 99)?)
+            } else if let Some(a) = e.optional("accent") {
+                StepEdit::Accent(a.boolean()?)
+            } else if e.optional("pitch").is_some() {
+                StepEdit::Pitch(num("pitch")?)
+            } else if let Some(id) = e.optional("lock") {
+                StepEdit::Lock(
+                    id.string()?.to_owned(),
+                    e.field("value")?
+                        .non_null()
+                        .map(|v| v.number())
+                        .transpose()?,
+                )
+            } else {
+                return Err(e.error("unknown step edit"));
+            };
+            Ok(Command::EditStep {
+                track: track()?,
+                pattern: pattern()?,
+                step: r.field("step")?.index(STEPS)? as usize,
+                edit,
+            })
+        }
+        "setLength" => Ok(Command::SetLength {
+            track: track()?,
+            length: r.field("length")?.integer_in(1, STEPS as u32)?,
         }),
         "setArrangement" => Ok(Command::SetArrangement(r.field("rows")?.arrangement()?)),
         "setScene" => Ok(Command::SetScene {

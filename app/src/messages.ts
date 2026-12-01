@@ -22,6 +22,10 @@ export interface Telemetry {
   signals: BlockSignal[];
   /** Monitored lanes that emitted a note-on in this quantum. */
   noteOns: number[];
+  /** Monitored lanes' playheads: the step under the playhead and the loops
+   * the pattern has completed (what trig conditions count). Empty while
+   * stopped. Each lane loops on its own length. */
+  heads: { block: number; pattern: number; step: number; lap: number }[];
 }
 
 export type ToWorklet =
