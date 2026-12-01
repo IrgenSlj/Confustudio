@@ -435,6 +435,9 @@ test('keeps the stopped screen useful and scrolls hovered knobs', async ({ page,
   const display = screen(page);
   await expect(display.getByRole('img', { name: /Pattern score/ })).toBeVisible();
   await expect(display.getByText('122 BPM')).toBeVisible();
+  const patternKey = (await display.getByRole('button', { name: 'Next pattern' }).boundingBox())!;
+  expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
+  expect(patternKey.height).toBeGreaterThanOrEqual(31.5);
   await expect(display.locator('.gb-control-letter')).toHaveText(['①', '②', '③', '④', '⑤', '⑥']);
   await expect(display.locator('.cx-sknob-label').first()).toContainText('Hz');
   await expect(pad(page, 5).locator('.cx-pad-beat')).toHaveText('1.2');
