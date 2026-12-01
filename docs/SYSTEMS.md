@@ -161,6 +161,7 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
 ```
  delay : mono in ─► L line ─► R line ─► damping LP ─► feedback into L; tempo-synced, time glides
  reverb: mono in ─► pre-delay ─► 4 series all-pass ─► 8-line FDN (Householder), LP per line ─► L/R
+         size and pre-delay glide the line lengths (60 ms) instead of jumping
 ```
 
 ## 10. Screen and telemetry (`confu-dsp/src/display.rs`, `targets/confu-web/src/display.rs`)

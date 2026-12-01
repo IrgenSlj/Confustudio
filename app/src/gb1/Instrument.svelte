@@ -20,6 +20,7 @@
   import MixerArea from './MixerArea.svelte';
   import MainDisplay from './MainDisplay.svelte';
   import SoundPreview from './SoundPreview.svelte';
+  import PatternMap from './PatternMap.svelte';
   import PadGrid from './PadGrid.svelte';
   import Stage from './Stage.svelte';
   import TrackStrip from './TrackStrip.svelte';
@@ -1322,9 +1323,7 @@
           <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => editStep(selectedStep, { reset: true })}>Reset</button>
           <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => updateStep(selectedStep, null)}>Clear</button>
         </div>
-        <div class="cx-step-dots" aria-hidden="true">
-          {#each Array(track.length) as _, i (i)}<i class:is-on={!!lane[i]} class:is-cursor={i === selectedStep} class:is-now={i === playhead}></i>{/each}
-        </div>
+        <PatternMap steps={lane.slice(0, track.length)} {selectedStep} {playhead} compact />
         <div class="gb-scr-wave cx-main-wave"><canvas bind:this={scope} aria-label="Instrument output waveform"></canvas></div>
       </div>
     {:else if page === 'mix' && channelEq && workspace}
