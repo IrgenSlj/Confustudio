@@ -91,8 +91,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-sknob .cf-knob { --k: 80px; }
 .cx-sknob .cf-knob-body { touch-action: none; }
 .cx-sknob-label { display: grid; gap: 4px; color: var(--knob-light, var(--led)); min-width: 0; font-family: var(--font-value); }
-.cx-sknob-label b { font-weight: 800; font-size: 15px; letter-spacing: .04em; white-space: nowrap; }
-.cx-sknob-label span { font-weight: 800; font-size: 16px; white-space: nowrap; }
+.cx-sknob-label b { font-weight: 800; font-size: 14px; letter-spacing: .01em; white-space: nowrap; }
+.cx-sknob-label span { font-weight: 800; font-size: 14px; letter-spacing: 0; white-space: nowrap; }
 .cx-sknob.is-empty { opacity: .3; }
 .cx-sknob .gb-control-letter { position: absolute; top: 2px; left: 0; background: none; box-shadow: none; color: var(--milk-100); font-size: 15px; }
 
