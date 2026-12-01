@@ -680,14 +680,77 @@ and which controls stay on the groovebox during live use.
    native/WASM. Store it in the song (v8 with migration); compile it to the
    engine; prove a render with automation matches at any block size. Step
    locks stay the step tool on the pads.
-3. **Finish the GB-1 performance workflows.** Move scenes and step locks
+3. **The screen as the centerpiece (owner decisions 2026-12-01).** Keep
+   the box proportions and the screen size. The screen becomes the
+   instrument's visual and control hub: every pixel is either Rust data or a
+   handle bound to a parameter, and nothing is decoration.
+   - **Quick fixes first (one PR, UI only).** Number the six knobs ①–⑥ (A–F
+     collides with scene A/B, returns A/B and pattern A01) and put the same
+     mark on the graphic element each knob moves. Show units on screen labels
+     (`TUNE 63 Hz`, not `63`). Use designed short names instead of ellipses
+     (`SNA…`, `FEEDB…`, `DAMPI…`). Colour rule: track colour = this track's
+     sound, amber = global/transport, red = record only (Stop is neutral).
+     Check AA contrast on the screen labels. Remove the giant BPM digits
+     (they duplicate the BPM knob; BPM shows as a focus overlay and in the
+     status line). The screen and the left panel scope must never be blank
+     when stopped. Label the joystick per track kind (drums drive filter and
+     crush, not pitch/mod). Remove the drum-voice tabs on a split drum track.
+     Mark beats on the pads and make the selected step distinct from the
+     playhead. Use one selected indicator per mode button. Separate the
+     destructive actions (Replace / Delete track / Reset sound). Fix the
+     pedal header (`1 ×` reads as "one times") and hide the disabled GROUP
+     tab. Make `‹ A01 ›` a 32 px touch target. Warn against duplicate
+     delay/reverb inserts on a track that already sends to the returns.
+   - **Performance strip.** BPM (press = tap tempo) · Swing · Fill · Repeat ·
+     Tape · Keep (capture the last bars) · A↔B scene fader. The screen pages
+     move to tabs on the screen's status line.
+   - **Pages.** Main (the groove: a glyph per track flashing on its hits,
+     bar.beat, section, queued pattern, a triggered scope of the selected
+     track; the pattern as a dot score when stopped). Sound (pages come from
+     the descriptor's `pages`, not hardcoded Src/Fltr/Amp; tapping the tab
+     again cycles sub-pages; graphics: morphing single cycle, filter curve
+     with resonance, ADSR with a running dot, kick pitch sweep). Mod (LFO
+     shape with a beat-locked phase dot, drawable segments). FX (the chain as
+     blocks, the selected pedal's graphic, gain reduction). Mix (EQ curve over
+     a live spectrum, meter, pan, sends). Step (hold a pad: condition blink
+     styles, ratchet, locks). Overlays: knob focus (~1.5 s), scene morph,
+     gesture flashes, section change, record, "doesn't fit". Dragging a
+     handle on the stage equals turning its knob; the knobs stay the
+     keyboard and screen-reader path.
+   - **Rust first, in order.** (1) A display telemetry frame per tap at
+     ~30 Hz, stamped with the output clock, from preallocated buffers.
+     (2) A real scope: today `confu_signal` point-samples 32 values from the
+     last 128-frame quantum (2.7 ms, untriggered, aliasing; a kick cycle never
+     fits). Replace it with a 4096-sample ring per tap, a rising zero-crossing
+     trigger locked to the playing note's period, and min/max per pixel
+     column. (3) Meters: peak hold, 300 ms RMS, master true peak, short-term
+     LUFS, limiter and Punch gain reduction. (4) Spectrum: `no_std` 2048-point
+     FFT, Hann window, 64 log bands, 4.5 dB/oct tilt, peak hold. (5) The
+     modulation layer and LFOs (item 2); modules report the modulated value
+     so rings and graphics show what is heard. (6) Module state telemetry:
+     envelope stage and level, actual cutoff, kick sweep, delay taps.
+     (7) Optional EQ v2: mid Q plus HP/LP filters (the response is already
+     exact via `eq_response_db`).
+   - **Front end.** One `ScreenCanvas`: a dot-grid renderer (~160×112 dots
+     at 2 px on the stage), palette tokens, an animation clock driven by
+     transport ticks, reduced motion and a text mirror. Scenes are small pure
+     draw functions of (frame, controls).
+   - **Accept.** Rust tests for scope trigger stability at any block size,
+     spectrum band accuracy (±0.5 dB), meter ballistics and zero
+     allocations. Vitest snapshots of scene draw functions on fixed frames.
+     Playwright: the screen is never blank when stopped, a handle drag equals
+     the knob, no console errors. Axe contrast and a real-browser check.
+   - **Design.** A Claude Design brief for the scenes is out with the owner;
+     integrate the returned graphics and knob skins (skins are a user
+     preference, never stored in the song).
+4. **Finish the GB-1 performance workflows.** Move scenes and step locks
    into designed surfaces and finish repeat echoes and capture.
    Wire the shared action map and keyboard overlay and expose Web MIDI learn.
    Use the existing Rust history for undo and decide a separate speaker
    routing policy alongside the audio input design. Known gap: holding an
    arrow key on a knob can drop presses while the document round-trip is in
    flight (Control.svelte reads `control.normal`, which lags the edit).
-4. **Verify and release R4.** Build and rearrange a beat by touch and keyboard,
+5. **Verify and release R4.** Build and rearrange a beat by touch and keyboard,
    exercise a rejected placement and undo, build a two-minute arrangement,
    verify reload never starts playback, and test MIDI learn on a supported
    browser. Run keyboard and axe checks and verify legibility and touch
@@ -696,11 +759,11 @@ and which controls stay on the groovebox during live use.
    interruption recovery, playback load, and visual sync on a physical
    iPhone. The local WebKit runner crashed before navigation during the
    output-sync check. Ship the demo on the Pages build after merge.
-5. **R5 and R6.** Deliver the sampler, track and master resampling, asset
+6. **R5 and R6.** Deliver the sampler, track and master resampling, asset
    storage and transfer, and factory kit in R5. Deliver the colour stage,
    synth v2, acid voice, compressor, EQ, and factory sounds and demo song
    in R6. Use the acceptance measures in the release sections above.
-5. **Deferred platform work.** Move control and telemetry to SPSC shared
+7. **Deferred platform work.** Move control and telemetry to SPSC shared
    rings when latency measurements justify it. Include COOP/COEP/CORP and
    the production CSP when enabling the isolated host. Size a fixed WASM
    arena and bound structural operations when the graph or sample workload
@@ -769,7 +832,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. |
+| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. Next: automation + LFOs (§4 item 2), then the screen centerpiece (§4 item 3, quick fixes first). |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |
