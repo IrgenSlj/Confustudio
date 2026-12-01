@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
-  import { DocumentCore, type DocumentCommand, type SongDocument, type Step, type TrackMachine } from '../document';
+  import { CONDITIONS, DocumentCore, MAX_STEPS, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementPattern, nextBar, stepAt } from '../clock';
   import { EngineHost } from '../engine';
   import { descriptor } from '../params';
@@ -11,7 +11,11 @@
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import Joystick from './Joystick.svelte';
-  import MixerShelf from './MixerShelf.svelte';
+  import Crossfader from './Crossfader.svelte';
+  import EqCurve from './EqCurve.svelte';
+  import MixerArea from './MixerArea.svelte';
+  import PadGrid from './PadGrid.svelte';
+  import Stage from './Stage.svelte';
   import TrackStrip from './TrackStrip.svelte';
   import HoldButton from './HoldButton.svelte';
   import Pedalboard from './Pedalboard.svelte';
@@ -19,25 +23,28 @@
   import Segments from './Segments.svelte';
   import Speaker from './Speaker.svelte';
   import { freshIds } from './studio-document';
-  import { blankStep, cap, controls, light, noteName, performanceControl, toneOf, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, controls, light, mixerControl, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
+  import pauseIcon from './design/icons/pause.svg';
   import recordIcon from './design/icons/record.svg';
-  import shiftIcon from './design/icons/shift.svg';
   import instrumentIcon from './design/icons/sliders.svg';
-  import fxIcon from './design/icons/pedal.svg';
-  import rollIcon from './design/icons/roll.svg';
   import closeIcon from './design/icons/close.svg';
 
+  /** Screen pages under the screen; the step page opens by holding a pad and
+   * the channel page by touching a mixer strip's EQ. */
   const pages: { id: Page; label: string }[] = [
-    { id: 'main', label: 'Main' }, { id: 'seq', label: 'Seq' }, { id: 'sound', label: 'Src' },
-    { id: 'filter', label: 'Fltr' }, { id: 'amp', label: 'Amp' }, { id: 'mix', label: 'Mix' },
-    { id: 'mutes', label: 'Mutes' }, { id: 'song', label: 'Song' },
+    { id: 'main', label: 'Main' }, { id: 'sound', label: 'Src' },
+    { id: 'filter', label: 'Fltr' }, { id: 'amp', label: 'Amp' },
   ];
+  const pageNames: Partial<Record<Page, string>> = { seq: 'Step', mix: 'Channel' };
+  /** Fixed design size of the box, in CSS pixels before the stage scales it. */
+  const DEVICE = { width: 980, height: 1200 };
+  const SIDE_WIDTH = 360;
+  const COLUMNS = { width: 82, gap: 6 };
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
   const letters = 'ABCDEFGH';
-  const shortName: Record<string, string> = { Kick: 'KIK', Snare: 'SNR', Clap: 'CLP', Hat: 'HAT', Open: 'OPN', Bass: 'BAS', Lead: 'LED' };
   const seqParam = descriptor('confu.seq').params;
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
@@ -58,23 +65,36 @@
   let reduced = $state(false);
   let speakerPulse = $state(0);
   let speakerMessage = $state('CONFU');
-  /** Side panels pop out beside the box; shelves slide in between the
-   * groovebox and the track strip, like gear on a rack. */
-  const sides = [
-    { id: 'instrument', label: 'Instrument' },
-    { id: 'project', label: 'Song' },
+  /** The middle of the box shows one of these; the gear tabs choose. */
+  const areas = [
+    { id: 'seq', label: 'Seq' },
+    { id: 'mixer', label: 'Mixer' },
+    { id: 'roll', label: 'Roll' },
+    { id: 'song', label: 'Song' },
   ] as const;
-  const shelves = [
-    { id: 'mixer', label: 'Mixer', icon: instrumentIcon },
-    { id: 'roll', label: 'Piano roll', icon: rollIcon },
-    { id: 'effects', label: 'Effects', icon: fxIcon },
-  ] as const;
-  type Side = typeof sides[number]['id'];
-  type Shelf = typeof shelves[number]['id'];
-  let side = $state<Side | null>(null);
-  let shelf = $state<Shelf | null>(null);
-  let sideElement = $state<HTMLElement>();
-  let sideReturn: HTMLElement | null = null;
+  type Area = typeof areas[number]['id'];
+  type Side = 'instrument' | 'project';
+  let area = $state<Area>('seq');
+  /** Narrow windows show the side gear as drawers. */
+  let drawer = $state<'left' | 'right' | null>(null);
+  let sidesInline = $state(true);
+  let heldStep = $state<number | null>(null);
+  let mixerScroll = $state<HTMLDivElement>();
+  let stripRail = $state<HTMLDivElement>();
+  // The mixer strips and the track keys share columns: scrolling either
+  // (a swipe, or focus moving onto a hidden strip) scrolls both.
+  $effect(() => {
+    const mixer = mixerScroll;
+    const keys = stripRail;
+    if (!mixer || !keys) return;
+    mixer.scrollLeft = keys.scrollLeft;
+    const follow = () => { if (keys.scrollLeft !== mixer.scrollLeft) keys.scrollLeft = mixer.scrollLeft; };
+    mixer.addEventListener('scroll', follow, { passive: true });
+    return () => mixer.removeEventListener('scroll', follow);
+  });
+  let sceneMix = $state(0);
+  /** Each lane's playhead: the step it is on and the loops it has played. */
+  let heads = $state.raw<Record<number, { pattern: number; step: number; lap: number }>>({});
   let advancedOpen = $state(false);
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'master'>('voice');
@@ -100,7 +120,6 @@
   let wsState = $state.raw<WorkspaceState | null>(null);
   let library = $state.raw<SongEntry[]>([]);
   let page = $state<Page>('main');
-  let phone = $state(false);
   let theme = $state<'studio' | 'stage'>('studio');
   let selectedTrack = $state<number | null>(null);
   let selectedStep = $state(0);
@@ -112,7 +131,6 @@
   let starting = $state(false);
   let recording = $state(false);
   let arrangementMode = $state(false);
-  let func = $state(false);
   let shifted = $state(false);
   let hints = $state(false);
   let octave = $state(0);
@@ -127,7 +145,7 @@
 
   const track = $derived(song?.tracks.find((lane) => lane.id === selectedTrack) ?? song?.tracks[0]);
   const lane = $derived(track?.patterns[pattern] ?? []);
-  const secondLayer = $derived(func || shifted);
+  const secondLayer = $derived(shifted);
   const edits = $derived(workspace && song && track ? controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending) : []);
   const punchBlock = $derived(song?.routing.master.find((effect) => effect.module === 'confu.punch')?.id);
   /** Two columns of three: the current track's sound, then the universal
@@ -136,12 +154,35 @@
     if (!workspace || !song || !track) return [];
     const usable = (list: ControlModel[]) => list.filter((control) => !control.pending && !control.disabled);
     const sound = usable(controls(workspace, song, track.kind === 'drum' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
-    const mix = controls(workspace, song, 'mix', track, pattern, selectedStep);
+    const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
+    const tone = toneOf(track);
+    const mix = [mixerControl(workspace, song, channel, 'send_a', 'Delay', tone), mixerControl(workspace, song, channel, 'send_b', 'Reverb', tone)];
     const filter = punchBlock === undefined ? [] : [performanceControl('master-filter', 'M.Filter', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
-    return [...sound, ...usable([mix[2]!, mix[3]!]), ...filter];
+    return [...sound, ...usable(mix), ...filter];
   });
-  const tempoControl = $derived(workspace && song && track ? controls(workspace, song, 'mix', track, pattern, selectedStep).find((control) => control.id === 'bpm') : undefined);
-  const liveEdits = $derived([...rackKnobs, ...(tempoControl ? [tempoControl] : [])]);
+  /** The six knobs beside the screen: what the current page edits. */
+  const screenKnobs = $derived.by(() => {
+    if (page === 'main') return rackKnobs;
+    if (!workspace || !song || !track) return [];
+    return controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending).slice(0, 6);
+  });
+  const trackHead = $derived(track ? heads[track.id] : undefined);
+  const lights = $derived(workspace && song && track ? workspace.stepLights(track.id, pattern, trackHead?.pattern === pattern ? trackHead.lap : 0, fill) : []);
+  const trackInfo = $derived(workspace && song && track ? workspace.trackInfo(track.id) : null);
+  const pitchBase = $derived.by(() => {
+    if (!workspace || !song || !track || !trackInfo?.pitchParam) return null;
+    return workspace.parameters(track.instrument).find((p) => p.id === trackInfo.pitchParam)?.value ?? null;
+  });
+  const channelEq = $derived.by(() => {
+    if (!workspace || !song || !track) return null;
+    const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
+    const params = workspace.parameters(song.routing.mixer);
+    const value = (id: string) => params.find((p) => p.id === `ch${channel + 1}_${id}`)?.value ?? 0;
+    return { low: value('eq_low'), mid: value('eq_mid'), freq: value('eq_mid_freq') || 1000, high: value('eq_high') };
+  });
+  const tempoControl = $derived(song ? songTempo(song) : undefined);
+  const swing = $derived(song ? swingControl(song) : undefined);
+  const liveEdits = $derived([...rackKnobs, ...screenKnobs, ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
   const masterId = $derived(song?.routing.master.at(-1)?.id ?? song?.routing.limiter);
   const kickLanes = $derived(song?.tracks.filter((lane) => lane.kind === 'drum' && lane.note === 0).map((lane) => lane.id) ?? []);
   // Graph edits apply live; only an unacknowledged one blocks the next.
@@ -169,9 +210,7 @@
   }
 
   onMount(() => {
-    const mobile = matchMedia('(max-width: 989px)');
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    const size = () => { phone = mobile.matches; };
     const reduce = () => { reduced = motion.matches; };
     const release = () => {
       shifted = false;
@@ -187,9 +226,7 @@
       release();
       void workspace?.flush();
     };
-    size();
     reduce();
-    mobile.addEventListener('change', size);
     motion.addEventListener('change', reduce);
     window.addEventListener('blur', release);
     window.addEventListener('keyup', releaseKey);
@@ -203,7 +240,6 @@
       cancelAnimationFrame(snapshotFrame);
       clearTimeout(readoutTimer);
       clearTimeout(deleteTimer);
-      mobile.removeEventListener('change', size);
       motion.removeEventListener('change', reduce);
       window.removeEventListener('blur', release);
       window.removeEventListener('keyup', releaseKey);
@@ -238,7 +274,8 @@
     const blocks = new Map<number, boolean>(song.routing.voices.map((voice) => [voice.instrument.id, voice.instrument.id === track?.instrument]));
     if (masterId !== undefined) blocks.set(masterId, false);
     const taps: Parameters<BlocksWorkspace['monitor']>[0] = Array.from(blocks, ([block, scope]) => ({ block, scope }));
-    for (const kick of kickLanes) taps.push({ block: kick, noteOns: true });
+    // Every lane reports note-ons and its playhead (lanes loop on their own length).
+    for (const lane of song.tracks) taps.push({ block: lane.id, noteOns: true });
     workspace.monitor(taps);
   }
 
@@ -288,6 +325,21 @@
     report(error);
   }
 
+  /** Pause keeps the playhead where it is; Stop also returns to the start. */
+  async function playPause() {
+    if (!workspace || starting || pendingGraph) return;
+    const audio = await startAudio();
+    if (playing) audio.stop();
+    else { sendPattern(); audio.play(); }
+  }
+
+  async function stopAll() {
+    if (!host) return;
+    host.stop();
+    host.seek(0);
+    pendingPatternTick = -1;
+  }
+
   async function togglePlay() {
     if (!workspace || starting || pendingGraph) return;
     const audio = await startAudio();
@@ -305,7 +357,7 @@
     const sample = host?.readOutputTelemetry();
     if (sample) {
       const isPlaying = sample.playing;
-      const column = isPlaying ? stepAt(sample.position) : -1;
+      const column = isPlaying ? (track && sample.heads?.find((head) => head.block === track.id)?.step) ?? stepAt(sample.position) : -1;
       if (!isPlaying && playing) {
         heardPattern = pattern;
         pendingPatternTick = -1;
@@ -332,6 +384,9 @@
         }
       }
       if (sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
+      const nextHeads: typeof heads = {};
+      for (const head of sample.heads ?? []) nextHeads[head.block] = { pattern: head.pattern, step: head.step, lap: head.lap };
+      if (JSON.stringify(nextHeads) !== JSON.stringify(heads)) heads = nextHeads;
     }
     raf = requestAnimationFrame(draw);
   }
@@ -364,38 +419,45 @@
     selectedStep = index;
     if (!track) return;
     if (secondLayer) {
-      func = false;
       const current = lane[index] ?? blankStep(track.kind === 'melodic' ? 0 : undefined);
       updateStep(index, { ...current, accent: !current.accent });
       return;
     }
-    const current = lane[index];
-    updateStep(index, current ? null : blankStep(track.kind === 'melodic' ? 0 : undefined));
+    if (lane[index]) updateStep(index, null);
+    else editStep(index, { reset: true });
   }
 
-  let drag: { pointer: number; index: number; y: number; velocity: number; moved: boolean } | null = null;
-  function startStep(event: PointerEvent, index: number) {
-    if (event.button !== 0) return;
+  /** One property of a step, as Rust's `StepEdit` (reset is the track's
+   * root note at normal velocity). */
+  function editStep(index: number, edit: StepEdit, coalesce = false) {
+    if (!workspace || !track) return;
     selectedStep = index;
-    const current = lane[index];
-    if (!current) return;
-    (event.currentTarget as HTMLButtonElement).setPointerCapture(event.pointerId);
-    drag = { pointer: event.pointerId, index, y: event.clientY, velocity: current.velocity, moved: false };
+    try {
+      void workspace.apply({ type: 'editStep', track: track.id, pattern, step: index, edit }, { coalesce }).catch(report);
+      changed();
+    } catch (error) { report(error); }
   }
 
-  function moveStep(event: PointerEvent) {
-    if (drag?.pointer !== event.pointerId || !drag) return;
-    const delta = drag.y - event.clientY;
-    if (Math.abs(delta) <= 6 && !drag.moved) return;
-    drag.moved = true;
-    const current = lane[drag.index];
-    if (current) updateStep(drag.index, { ...current, velocity: Math.max(0.1, Math.min(1, Math.round((drag.velocity + delta / 120) * 20) / 20)) }, true);
+  function holdStep(index: number) {
+    selectedStep = index;
+    heldStep = index;
+    changePage('seq');
+    speakerMessage = `STEP ${index + 1}`;
   }
 
-  function clickStep(event: MouseEvent, index: number) {
-    const moved = drag?.index === index && drag.moved;
-    drag = null;
-    if (!moved || event.detail === 0) toggleStep(index);
+  function setLength(length: number, everyTrack: boolean) {
+    if (!track || !song) return;
+    const value = Math.max(1, Math.min(MAX_STEPS, length));
+    const lanes = everyTrack ? song.tracks : [track];
+    submit({ type: 'batch', commands: lanes.map((lane) => ({ type: 'setLength', track: lane.id, length: value })) });
+    if (selectedStep >= value) selectedStep = value - 1;
+    speakerMessage = `${everyTrack ? 'ALL' : track.name} ${value} STEPS`;
+    refresh();
+  }
+
+  function moveScenes(position: number) {
+    sceneMix = position;
+    void workspace?.morph({ a: 0, b: 1, position }).catch(report);
   }
 
   function selectTrack(id: number) {
@@ -407,7 +469,7 @@
       linkedControl = null;
       releasePunches();
       speakerMessage = `${String(index + 1).padStart(2, '0')} ${lane.name}`;
-      if (shelf === 'roll' && lane.kind !== 'melodic') shelf = null;
+      if (area === 'roll' && lane.kind !== 'melodic') area = 'seq';
     }
   }
 
@@ -509,6 +571,7 @@
   }
 
   function changePage(next: Page) {
+    if (next !== 'seq') heldStep = null;
     page = next;
     linkedControl = null;
     readout = null;
@@ -628,25 +691,27 @@
   }
 
   async function openSide(panel: Side) {
-    if (!side) sideReturn = document.activeElement as HTMLElement | null;
-    if (side === panel) return;
+    if (panel === 'project') { area = 'song'; return; }
     releasePunches();
-    side = panel;
+    if (!sidesInline) drawer = 'left';
     await tick();
-    sideElement?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.focus({ preventScroll: true });
   }
 
   function closeSide() {
-    side = null;
+    drawer = null;
     picker = null;
     confirming = null;
-    if (sideReturn?.isConnected) sideReturn.focus({ preventScroll: true });
-    sideReturn = null;
   }
 
-  function toggleShelf(next: Shelf, target: 'voice' | 'master' = 'voice') {
-    if (next === 'effects') chainTarget = target;
-    shelf = shelf === next && (next !== 'effects' || chainTarget === target) ? null : next;
+  function showArea(next: Area) {
+    area = area === next && next !== 'seq' ? 'seq' : next;
+  }
+
+  function showEffects(target: 'voice' | 'master' = 'voice') {
+    chainTarget = target;
+    releasePunches();
+    if (!sidesInline) drawer = drawer === 'right' && chainTarget === target ? null : 'right';
   }
 
   function moveTrack(id: number, index: number) {
@@ -828,11 +893,12 @@
   function keyboard(event: KeyboardEvent) {
     if (!workspace || event.defaultPrevented) return;
     const key = event.key.toLowerCase();
-    if (key === 'escape' && (confirming || side || shelf)) {
+    if (key === 'escape' && (confirming || drawer || area !== 'seq' || heldStep !== null)) {
       event.preventDefault();
       if (confirming) confirming = null;
-      else if (side) closeSide();
-      else shelf = null;
+      else if (drawer) closeSide();
+      else if (heldStep !== null) changePage('main');
+      else area = 'seq';
       return;
     }
     if (event.altKey || event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
@@ -851,7 +917,7 @@
     }
     if (event.repeat) return;
     if (key === '?') { hints = !hints; return; }
-    if (key === 'escape') { hints = false; func = false; return; }
+    if (key === 'escape') { hints = false; return; }
     if (key === 'insert') { event.preventDefault(); addTrack(); return; }
     if (key === 'f2') { event.preventDefault(); renameTrack(); return; }
     if (key === ' ' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); void togglePlay().catch(report); return; }
@@ -863,7 +929,8 @@
     if (key === '-' || key === '=') { octave = Math.max(-2, Math.min(2, octave + (key === '-' ? -1 : 1))); return; }
     if (key === 'arrowleft' || key === 'arrowright') {
       event.preventDefault();
-      selectedStep = (selectedStep + (key === 'arrowleft' ? 15 : 1)) % 16;
+      const length = track?.length ?? 16;
+      selectedStep = (selectedStep + (key === 'arrowleft' ? length - 1 : 1)) % length;
       return;
     }
     if ((key === 'arrowup' || key === 'arrowdown') && song) {
@@ -927,14 +994,14 @@
   }
 </script>
 
-{#snippet keyButton(label: string, action: () => void, options: { icon?: string; text?: string; round?: boolean; lit?: boolean; accent?: boolean; large?: boolean; hint?: string; accessible?: string } = {})}
-  <div class="cf-button-wrap">
+{#snippet keyButton(label: string, action: () => void, options: { icon?: string; text?: string; round?: boolean; lit?: boolean; accent?: boolean; large?: boolean; hint?: string; accessible?: string; className?: string } = {})}
+  <div class={`cf-button-wrap ${options.className ?? ''}`}>
     <button type="button" class={`cf-button cf-button--${options.round ? 'round' : 'square'} cf-button--${options.large ? 'lg' : 'md'} cf-cap--${options.round ? 'ink' : 'milk'}`}
       class:is-lit={options.lit} aria-label={options.accessible ?? label} aria-pressed={options.lit === undefined ? undefined : options.lit}
       style:--cf-cap={options.round ? 'var(--ink-900)' : 'var(--raised)'}
       style:--cf-led={options.accent ? 'var(--accent-led)' : 'var(--track-drums-led)'} onclick={action}>
       {#if !options.round}<span class="cf-button-led" aria-hidden="true"></span>{/if}
-      {#if options.icon}<img src={options.icon} class="cf-icon" width={options.large ? 30 : 22} height={options.large ? 30 : 22} alt="" />{/if}
+      {#if options.icon}<img src={options.icon} class="cf-icon" width={options.large ? 34 : 24} height={options.large ? 34 : 24} alt="" />{/if}
       {#if options.text}<span class="cf-button-text is-symbol" aria-hidden="true">{options.text}</span>{/if}
       {#if options.hint}<kbd class="cf-keyhint value-11" aria-hidden="true">{options.hint}</kbd>{/if}
     </button>
@@ -942,296 +1009,261 @@
   </div>
 {/snippet}
 
-{#snippet knob(control: ControlModel, hint = '')}
-  <Control {control} {phone} {hint} active={linkedControl === control.id}
-    onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-{/snippet}
-
-{#snippet rail()}
-  <div class="cx-rail" role="group" aria-label="Transport and expression">
-    {#if tempoControl}{@render knob(tempoControl)}{/if}
-    {@render keyButton(playing ? 'Stop' : 'Play', () => void togglePlay().catch(report), { icon: playing ? stopIcon : playIcon, round: true, large: true, lit: playing, hint: 'Space' })}
-    {@render keyButton('Rec', () => { recording = !recording; }, { icon: recordIcon, round: true, accent: true, lit: recording, hint: '⇧R', accessible: 'Record' })}
-    {@render keyButton('Browse', () => { if (side === 'instrument') closeSide(); else { picker = null; void openSide('instrument'); } }, { icon: instrumentIcon, lit: side === 'instrument', accessible: 'Browse instruments' })}
+{#snippet transport()}
+  <div class="cx-transport" role="group" aria-label="Transport">
+    {@render keyButton(playing ? 'Pause' : 'Play', () => void playPause().catch(report), { icon: playing ? pauseIcon : playIcon, round: true, large: true, lit: playing, hint: 'Space', className: 'is-play' })}
+    {@render keyButton('Stop', () => void stopAll().catch(report), { icon: stopIcon, round: true, large: true, className: 'is-stop' })}
+    {@render keyButton('Rec', () => { recording = !recording; }, { icon: recordIcon, round: true, large: true, accent: true, lit: recording, hint: '⇧R', accessible: 'Record', className: 'is-rec' })}
+    <div class="cf-button-wrap is-browse">
+      <button type="button" class="cx-browse" aria-pressed={drawer === 'left' || (sidesInline && picker !== null)} aria-label="Browse instruments and sounds"
+        onclick={() => { picker = picker ? null : 'replace'; void openSide('instrument'); }}>
+        <span class="cx-browse-led" aria-hidden="true"></span>
+        <img src={instrumentIcon} width="26" height="26" alt="" />
+        <span class="cx-browse-text">Browse</span>
+      </button>
+      <span class="label-11 cf-label cf-legend" aria-hidden="true">Browse</span>
+    </div>
     <Joystick disabled={!track} onMove={express} label={track?.kind === 'drum' ? 'Expression: master filter and crush' : 'Expression: pitch bend and vibrato'} />
   </div>
 {/snippet}
 
-{#snippet trigs()}
-  {#if song && track}
-    {@const tone = toneOf(track)}
-    <div class="gb-well st-trigwell" class:is-muted={silenced.has(track.id)}>
-      <div class="gb-keys" role="group" aria-label={track.name + ' steps'}>
-        {#each lane as trig, index (index)}
-          <div class="gb-keycell">
-            <button type="button" class="cf-step" class:is-on={!!trig} class:is-accent={!!trig?.accent} class:is-selected={index === selectedStep}
-              class:is-now={playing && pattern === heardPattern && playhead === index} class:is-beat={index % 4 === 0} class:is-end={index === 15}
-              style:--vel={trig?.velocity ?? 0.8} style:--cf-cap={cap(tone)} style:--cf-led={light(tone)} style:--cf-text={tone === 'lead' ? 'var(--ink-900)' : 'var(--milk-50)'}
-              aria-pressed={!!trig} aria-label={`Step ${index + 1}${trig ? `, on, velocity ${Math.round(trig.velocity * 100)}%${trig.accent ? ', accent' : ''}` : ', off'}`}
-              onpointerdown={(event) => startStep(event, index)} onpointermove={moveStep} onpointercancel={() => { drag = null; }} onclick={(event) => clickStep(event, index)}>
-              {#if index % 4 === 0 || index === 15}<span class="cf-step-mark" aria-hidden="true"></span>{/if}
-              <span class="cf-step-glow" aria-hidden="true"></span>
-              <span class="cf-step-vel" aria-hidden="true">
-                {#each Array(4) as _, i (i)}<i class:is-on={!!trig && trig.velocity > i / 4 + 0.01}></i>{/each}
-              </span>
-              {#if trig && track.kind === 'melodic'}<span class="cf-step-note value-13" aria-hidden="true">{noteName(track, trig.row ?? 0)}</span>{/if}
-              {#if trig && (trig.chance < 1 || trig.condition || trig.ratchet > 1 || trig.micro || Object.keys(trig.locks).length)}
-                <span class="gb-step-extra" aria-hidden="true">•</span>
-              {/if}
-              <kbd class="cf-keyhint value-11" aria-hidden="true">{stepKeys[index]?.toUpperCase()}</kbd>
-            </button>
-            <span class="gb-keynum value-11" class:is-beat={index % 4 === 0} class:is-end={index === 15} aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-          </div>
-        {/each}
+{#snippet screenPage()}
+  {#if song}
+    {#if readout}
+      <div class="gb-scr-active"><span class="cf-doto cf-doto--13">{readout.caption.toUpperCase()}</span><Segments value={readout.value} kind={14} height={58} digits={5} align="left" /></div>
+    {:else if page === 'main'}
+      <div class="cx-main">
+        <div class="gb-live-value">
+          <Segments value={String(Math.round(song.tempo))} kind={7} height={72} align="left" />
+          <span class="cf-doto cf-doto--13">BPM · SWING {Math.round(song.swing * 100)}</span>
+        </div>
+        <div class="gb-live-pattern" role="group" aria-label="Pattern">
+          <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
+          <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>A{String(pattern + 1).padStart(2, '0')}{playing && heardPattern !== pattern ? ' ·' : ''}</span>
+          <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
+        </div>
+        <div class="gb-scr-wave cx-main-wave" style:color={track ? light(toneOf(track)) : undefined}>
+          <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
+        </div>
       </div>
-      <div class="gb-fog" aria-hidden="true"></div>
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet modeKeys()}
-  <div class="cx-modes" role="tablist" aria-label="Screen mode">
-    {#each pages as mode (mode.id)}
-      <button type="button" class="cf-mode" data-mode={mode.id} role="tab" aria-selected={page === mode.id}
-        aria-controls="gb-screen-panel" tabindex={page === mode.id ? 0 : -1} class:is-lit={page === mode.id} onclick={() => changePage(mode.id)}
-        onkeydown={(event) => {
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            event.preventDefault();
-            event.stopPropagation();
-            stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
-          }
-        }}>
-        <span class="cf-button-led" aria-hidden="true"></span>
-        <span class="cf-label label-11">{mode.label}</span>
-      </button>
-    {/each}
-  </div>
-{/snippet}
-
-{#snippet cells(list: ControlModel[])}
-  {#if list.length}
-    <div class="gb-v5-cells cx-cells">
-      {#each list as control, index (index)}
-        <Control {control} {phone} cell hint={letters[index] ?? ''} active={linkedControl === control.id}
-          onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-      {/each}
-    </div>
+    {:else if page === 'seq' && track}
+      {@const trig = lane[selectedStep]}
+      <div class="cx-step-screen">
+        <span class="cf-doto cf-doto--13">STEP {String(selectedStep + 1).padStart(2, '0')} / {String(track.length).padStart(2, '0')}</span>
+        <Segments value={trig ? (track.kind === 'melodic' ? noteName(track, trig.row ?? 0) : String(Math.round(trig.velocity * 100))) : 'OFF'} kind={14} height={58} digits={4} align="left" />
+        <span class="cf-doto cf-doto--13">{trig ? `${(CONDITIONS.find((c) => c.code === trig.condition)?.label ?? 'always').toUpperCase()}${trig.chance < 1 ? ` · ${Math.round(trig.chance * 100)}%` : ''}${trig.ratchet > 1 ? ` · ${trig.ratchet}X` : ''}` : 'TAP THE PAD TO ADD'}</span>
+        <div class="cx-step-keys">
+          <button type="button" class="cx-screen-key" aria-pressed={!!trig?.accent} onclick={() => editStep(selectedStep, { accent: !trig?.accent })}>Accent</button>
+          <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => editStep(selectedStep, { reset: true })}>Reset</button>
+          <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => updateStep(selectedStep, null)}>Clear</button>
+        </div>
+        <div class="cx-step-dots" aria-hidden="true">
+          {#each Array(track.length) as _, i (i)}<i class:is-on={!!lane[i]} class:is-cursor={i === selectedStep} class:is-now={i === playhead}></i>{/each}
+        </div>
+      </div>
+    {:else if page === 'mix' && track && channelEq && workspace}
+      <div class="cx-eq-screen">
+        <span class="cf-doto cf-doto--13">EQ · {song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1 ? 'KIT' : track.name.toUpperCase()}</span>
+        <EqCurve {workspace} settings={channelEq} />
+        <span class="cx-eq-axis cf-doto" aria-hidden="true"><i>20</i><i>100</i><i>1K</i><i>10K</i><i>20K</i></span>
+      </div>
+    {:else if track}
+      <div class="gb-scr-wave" style:color={light(toneOf(track))}>
+        <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
+      </div>
+    {/if}
   {/if}
 {/snippet}
 
 {#snippet screen()}
-  {#if song}
-    <div class="cx-screen cf-screen" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
+  <div class="cx-screen cf-screen" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
+    <div class="cx-screen-left">
       <div class="gb-scr-status">
-        <span class="cf-doto cf-doto--13">{pages.find((mode) => mode.id === page)?.label.toUpperCase()} · {track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
+        <span class="cf-doto cf-doto--13">{(pages.find((mode) => mode.id === page)?.label ?? pageNames[page] ?? '').toUpperCase()} · {track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
         <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
       </div>
-      <div class="cx-screen-body">
-        {#if readout}
-          <div class="gb-scr-active"><span class="cf-doto cf-doto--13">{readout.caption.toUpperCase()}</span><Segments value={readout.value} kind={14} height={phone ? 34 : 46} digits={5} align="left" /></div>
-        {:else if page === 'main'}
-          <div class="cx-main">
-            <div class="gb-live-value">
-              <Segments value={String(Math.round(song.tempo))} kind={7} height={phone ? 40 : 56} align="left" />
-              <span class="cf-doto cf-doto--13">BPM</span>
-            </div>
-            <div class="gb-live-pattern" role="group" aria-label="Pattern">
-              <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
-              <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>A{String(pattern + 1).padStart(2, '0')}{playing && heardPattern !== pattern ? ' ·' : ''}</span>
-              <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
-            </div>
-            <div class="gb-scr-wave cx-main-wave" style:color={track ? light(toneOf(track)) : undefined}>
-              <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
-            </div>
+      <div class="cx-screen-body">{@render screenPage()}</div>
+    </div>
+    <div class="cx-screen-knobs" role="group" aria-label="Screen knobs">
+      {#each Array(6) as _, index (index)}
+        {@const control = screenKnobs[index]}
+        <div class="cx-sknob" class:is-empty={!control}>
+          {#if control}
+            <Control {control} phone={false} large bare active={linkedControl === control.id}
+              onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
+            <span class="cx-sknob-label cf-doto cf-doto--13"><b>{control.label.toUpperCase()}</b><span>{control.disabled ? '--' : control.segment}</span></span>
+          {:else}
+            <span class="cx-sknob-label cf-doto cf-doto--13"><b>—</b></span>
+          {/if}
+          <kbd class="gb-control-letter value-11" aria-hidden="true">{letters[index]}</kbd>
+        </div>
+      {/each}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet under()}
+  <div class="cx-under">
+    <div class="cx-tempo">
+      {#each [tempoControl, swing] as control (control?.id)}
+        {#if control}<Control {control} phone={false} compact active={linkedControl === control.id}
+          onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />{/if}
+      {/each}
+    </div>
+    <div class="cx-modes" role="tablist" aria-label="Screen page">
+      {#each pages as mode (mode.id)}
+        <button type="button" class="cf-mode" data-mode={mode.id} role="tab" aria-selected={page === mode.id}
+          aria-controls="gb-screen-panel" tabindex={page === mode.id ? 0 : -1} class:is-lit={page === mode.id} onclick={() => changePage(mode.id)}
+          onkeydown={(event) => {
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+              event.preventDefault();
+              event.stopPropagation();
+              stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
+            }
+          }}>
+          <span class="cf-button-led" aria-hidden="true"></span>
+          <span class="cf-label label-11">{mode.label}</span>
+        </button>
+      {/each}
+    </div>
+    <div class="cx-fill"><HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
+      onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} /></div>
+    <Crossfader position={sceneMix} storedA={Object.keys(song?.scenes[0]?.params ?? {}).length > 0} storedB={Object.keys(song?.scenes[1]?.params ?? {}).length > 0}
+      onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED`; }} />
+  </div>
+{/snippet}
+
+{#snippet middle()}
+  {#if workspace && song && track}
+    <div class="cx-middle" data-area={area}>
+      {#if area === 'seq'}
+        {#snippet padActions()}
+          <div class="cx-pattern-keys" role="group" aria-label="Pattern edit">
+            <button type="button" class="cx-len-step is-word" onclick={copyPattern}>Copy</button>
+            <button type="button" class="cx-len-step is-word" disabled={!clipboard} onclick={() => editPattern('paste')}>Paste</button>
+            <button type="button" class="cx-len-step is-word" onclick={() => editPattern('clear')}>Clear</button>
+            <button type="button" class="cx-len-step is-word" onclick={newPattern}>New</button>
           </div>
-        {:else if page === 'seq'}
-          {@const selectedIndex = song.tracks.findIndex((row) => row.id === track?.id)}
-          {@const first = Math.max(0, Math.min(selectedIndex - 2, song.tracks.length - 5))}
-          {@const visible = song.tracks.slice(first, first + 5)}
-          <div class="gb-v5-seq">
-            <div class="gb-v5-screen-lanes" style:--rows={visible.length || 1}>
-              {#each visible as row (row.id)}
-                <button type="button" class="cf-doto cf-doto--13" class:is-dim={row.id !== track?.id} aria-label={`Select ${row.name} from screen`}
-                  onclick={() => selectTrack(row.id)}>{phone ? shortName[row.name] ?? row.name.slice(0, 3) : row.name.toUpperCase()}</button>
-              {/each}
-            </div>
-            <div class="gb-dot-grid" style:--rows={visible.length || 1} role="img" aria-label={`Pattern ${pattern + 1}`}>
-              <div class="gb-screen-landmarks" aria-hidden="true">{#each [0, 4, 8, 12] as beat (beat)}<i style:left={`${beat * 6.25 + 3.125}%`}></i>{/each}</div>
-              {#each visible as row (row.id)}
-                {#each row.patterns[pattern] ?? [] as dot, index (index)}
-                  <i class:is-on={!!dot} class:is-now={playhead === index && pattern === heardPattern}
-                    class:is-cursor={row.id === track?.id && index === selectedStep} class:is-muted={silenced.has(row.id)}
-                    class:is-beat={index % 4 === 0} style:--cf-led={light(toneOf(row))} style:--vel={dot?.velocity ?? 0}></i>
-                {/each}
-              {/each}
-            </div>
+        {/snippet}
+        <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} playhead={playing && pattern === heardPattern ? playhead : -1}
+          {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
+          onToggle={toggleStep} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
+          onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
+      {:else if area === 'mixer'}
+        <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
+          onSelect={selectTrack} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
+          onEq={(laneRow) => { selectTrack(laneRow.id); changePage('mix'); }} />
+      {:else if area === 'roll'}
+        <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} phone={false} bind:scale={rollScale}
+          onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
+          onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
+      {:else}
+        <div class="cx-song-area">
+          <div class="gb-tools">
+            <label>Song <select value={wsState?.song?.id ?? ''} onchange={(e) => void switchSong(e.currentTarget.value).catch(report)}>
+              {#each library as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
+            </select></label>
+            <button type="button" onclick={() => void createSong(`Song ${library.length + 1}`).catch(report)}>New Song</button>
+            <button type="button" disabled={!wsState?.canUndo || pendingGraph} onclick={() => void history()}>Undo</button>
+            <button type="button" disabled={!wsState?.canRedo || pendingGraph} onclick={() => void history(true)}>Redo</button>
+            <button type="button" aria-pressed={arrangementMode} onclick={() => setArrangementMode(!arrangementMode)}>Play arrangement</button>
+            <button type="button" onclick={() => setTheme(theme === 'studio' ? 'stage' : 'studio')} aria-pressed={theme === 'stage'}>Stage</button>
+            <button type="button" onclick={() => { hints = !hints; }} aria-pressed={hints}>Keys</button>
+            <output aria-live="polite">{wsState?.saveStatus ?? ''}</output>
           </div>
-        {:else if page === 'mix'}
-          <div class="gb-scr-mix">
-            {#each song.routing.voices.slice(0, 7) as voice (voice.instrument.id)}
-              {@const owner = song.tracks.find((row) => row.instrument === voice.instrument.id)}
-              {#if owner}
-                <div class="gb-scr-bar" style:--cf-led={light(toneOf(owner))}>
-                  <span class="cf-doto cf-doto--13">{owner.name.toUpperCase().slice(0, 4)}</span>
-                  <span class="gb-scr-dots" aria-hidden="true">{#each Array(20) as _, i (i)}<i class:is-on={i < (levels[voice.instrument.id] ?? 0) * 20}></i>{/each}</span>
-                </div>
-              {/if}
-            {/each}
-          </div>
-        {:else if page === 'mutes'}
-          <div class="cx-mutes" role="group" aria-label="Mutes">
-            {#each song.tracks as row (row.id)}
-              <button type="button" class="cx-mute cf-doto cf-doto--13" class:is-off={silenced.has(row.id)} style:--cf-led={light(toneOf(row))}
-                aria-pressed={muted.has(row.id)} aria-label={`Mute ${row.name}`} onclick={(event) => toggleMute(row, event.shiftKey)}>
-                <i aria-hidden="true"></i>{row.name.toUpperCase().slice(0, 6)}
-              </button>
-            {/each}
-          </div>
-        {:else if page === 'song'}
-          <div class="gb-song-screen">
-            <button type="button" class="gb-text-key" aria-pressed={arrangementMode} onclick={() => setArrangementMode(!arrangementMode)}>Play arrangement</button>
-            <span class="cf-doto cf-doto--13">{song.arrangement.length ? `${song.arrangement.length} ROWS` : 'NO ARRANGEMENT'}</span>
-            <button type="button" class="gb-text-key" onclick={() => { advancedOpen = true; void openSide('project'); }}>Edit rows</button>
-          </div>
-        {:else if track}
-          <div class="gb-scr-wave" style:color={light(toneOf(track))}>
-            <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
-          </div>
-        {/if}
-      </div>
-      {#if page === 'seq'}
-        <div class="cx-screen-actions">
-          <button type="button" class="cx-screen-key" onclick={copyPattern}>Copy</button>
-          <button type="button" class="cx-screen-key" disabled={!clipboard} onclick={() => editPattern('paste')}>Paste</button>
-          <button type="button" class="cx-screen-key" onclick={() => editPattern('clear')}>Clear</button>
-          <button type="button" class="cx-screen-key" onclick={newPattern}>Empty</button>
+          <Advanced {workspace} {song} {track} {pattern} index={selectedStep} bind:open={advancedOpen}
+            {arrangementMode} onArrangementMode={setArrangementMode} onError={report} />
         </div>
       {/if}
-      {#if page !== 'main' && page !== 'mutes' && page !== 'song'}{@render cells(edits)}{/if}
     </div>
   {/if}
 {/snippet}
 
-{#snippet sidePanel(panel: typeof sides[number])}
-  <section class="cf-encl has-grain gb-enclosure cx-side" data-panel={panel.id} aria-label={panel.label} tabindex="-1" bind:this={sideElement}>
-    {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
-    <header class="cf-encl-head">
-      <strong class="cf-label label-11">{panel.label}</strong>
-      <button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>
-    </header>
-    {#if workspace && song}
-      {#if panel.id === 'instrument'}
-        {#if confirming}
-          <div class="gb-confirmation" role="group" aria-label="Confirm track edit">
-            <span>{confirming === 'delete' ? 'Delete' : 'Replace the machine on'} {song.tracks.find((row) => row.id === selectedForConfirm)?.name}?</span>
-            <button type="button" class="gb-text-key" onclick={() => void confirmTrackEdit()}>{confirming === 'delete' ? 'Confirm delete' : 'Confirm replace'}</button>
-            <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
-          </div>
-        {/if}
-        <InstrumentPanel {workspace} {song} {track} {phone} {picker} busy={graphBusy} bind:scope={instrumentScope}
-          onPicker={(value) => { picker = value; confirming = null; }}
-          onMachine={(machine, name) => void chooseMachine(machine, name)}
-          onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
-          onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
-          onChange={applyControl} onActive={holdControl} />
-      {:else}
-        <div class="gb-tools">
-          <label>Song <select value={wsState?.song?.id ?? ''} onchange={(e) => void switchSong(e.currentTarget.value).catch(report)}>
-            {#each library as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
-          </select></label>
-          <button type="button" onclick={() => void createSong(`Song ${library.length + 1}`).catch(report)}>New Song</button>
-          <button type="button" disabled={!wsState?.canUndo || pendingGraph} onclick={() => void history()}>Undo</button>
-          <button type="button" disabled={!wsState?.canRedo || pendingGraph} onclick={() => void history(true)}>Redo</button>
-          <button type="button" onclick={() => setTheme(theme === 'studio' ? 'stage' : 'studio')} aria-pressed={theme === 'stage'}>Stage</button>
-          <button type="button" onclick={() => { hints = !hints; }} aria-pressed={hints}>Keys</button>
-          <output aria-live="polite">{wsState?.saveStatus ?? ''}</output>
-        </div>
-        <Advanced {workspace} {song} {track} {pattern} index={selectedStep} bind:open={advancedOpen}
-          {arrangementMode} onArrangementMode={setArrangementMode} onError={report} />
+{#snippet tabs()}
+  <nav class="cx-tabs" aria-label="Gear">
+    {#each areas as item (item.id)}
+      {#if item.id !== 'roll' || track?.kind === 'melodic'}
+        <button type="button" class="cx-tab label-11" aria-pressed={area === item.id} onclick={() => showArea(item.id)}>{item.label}</button>
       {/if}
+    {/each}
+    {#if !sidesInline}
+      <button type="button" class="cx-tab label-11 is-fx" aria-pressed={drawer === 'right'} onclick={() => showEffects(chainTarget)}>FX</button>
     {/if}
-  </section>
+  </nav>
 {/snippet}
 
-{#snippet shelfContent(id: Shelf)}
+{#snippet device()}
+  {#if song && workspace}
+    <div class="gb-device cf-device has-grain cx-unit" style:width={`${DEVICE.width}px`} style:height={`${DEVICE.height}px`}>
+      {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 62 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
+        <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
+      {/each}
+      <header class="gb-head cx-head">
+        <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
+        <Speaker message={speakerMessage} pulse={speakerPulse} {reduced} phone={false} wide {theme} disabled={!track}
+          onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.row ?? 0).catch(report); }} />
+      </header>
+      <div class="cx-band">
+        {@render transport()}
+        {@render screen()}
+      </div>
+      {@render under()}
+      {@render middle()}
+      <TrackStrip {song} {track} {muted} {solo} {levels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
+        onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
+        onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
+        onReturns={() => showArea('mixer')} onMaster={() => showEffects('master')} />
+      {@render tabs()}
+      {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
+      {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet left()}
   {#if workspace && song}
-    {#if id === 'mixer'}
-      <MixerShelf {workspace} {song} {track} {phone} {levels} {muted} {solo}
-        onSelect={selectTrack} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl} />
-    {:else if id === 'roll'}
-      <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} {phone} bind:scale={rollScale}
-        onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
-        onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
-    {:else}
-      <Pedalboard {workspace} {song} {track} {phone} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
+    <section class="cf-encl has-grain gb-enclosure cx-side" data-panel="instrument" aria-label="Instrument" tabindex="-1">
+      {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
+      <header class="cf-encl-head">
+        <strong class="cf-label label-11">Instrument · {track?.name ?? ''}</strong>
+        {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
+      </header>
+      {#if confirming}
+        <div class="gb-confirmation" role="group" aria-label="Confirm track edit">
+          <span>{confirming === 'delete' ? 'Delete' : 'Replace the machine on'} {song.tracks.find((row) => row.id === selectedForConfirm)?.name}?</span>
+          <button type="button" class="gb-text-key" onclick={() => void confirmTrackEdit()}>{confirming === 'delete' ? 'Confirm delete' : 'Confirm replace'}</button>
+          <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
+        </div>
+      {/if}
+      <InstrumentPanel {workspace} {song} {track} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope}
+        onPicker={(value) => { picker = value; confirming = null; }}
+        onMachine={(machine, name) => void chooseMachine(machine, name)}
+        onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
+        onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
+        onChange={applyControl} onActive={holdControl} />
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet right()}
+  {#if workspace && song}
+    <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" aria-label="Effects rack">
+      {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
+      <header class="cf-encl-head">
+        <strong class="cf-label label-11">{chainTarget === 'master' ? 'Master effects' : `${track?.name ?? ''} effects`}</strong>
+        {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
+      </header>
+      <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} />
-    {/if}
+    </section>
   {/if}
 {/snippet}
 
 {#if song && workspace}
-  {@const openSidePanel = sides.find((panel) => panel.id === side)}
-  {@const openShelf = shelves.find((item) => item.id === shelf)}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Studio shortcuts run when the instrument has focus.) -->
-  <div class="gb gb-studio cx-studio" class:gb-studio-phone={phone} class:gb-studio-desktop={!phone} class:cf-show-keys={hints} class:is-shift={secondLayer}
+  <div class="gb gb-studio cx-studio" class:cf-show-keys={hints} class:is-shift={secondLayer}
     role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
-    <div class="cx-stage" data-side={side ?? undefined}>
-      {#if openSidePanel?.id === 'instrument'}{@render sidePanel(openSidePanel)}{/if}
-      <div class="cx-box">
-        <div class="gb-device cf-device has-grain cx-unit">
-          {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 62 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
-            <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
-          {/each}
-          <header class="gb-head">
-            <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
-            <Speaker message={speakerMessage} pulse={speakerPulse} {reduced} {phone} {theme} disabled={!track}
-              onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.row ?? 0).catch(report); }} />
-          </header>
-          <div class="cx-face">
-            {@render rail()}
-            <div class="cx-center">
-              {@render screen()}
-              <div class="cx-under">
-                {@render keyButton('Func', () => { func = !func; }, { icon: shiftIcon, accent: true, lit: secondLayer, hint: 'Shift' })}
-                {@render modeKeys()}
-                <HoldButton label="Fill" pressed={fill} hint="Hold F to play Fill trigs"
-                  onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
-              </div>
-            </div>
-            <div class="cx-knobs" role="group" aria-label="Performance controls">
-              {#each rackKnobs as control, index (control.id)}{@render knob(control, letters[index] ?? '')}{/each}
-            </div>
-          </div>
-          {@render trigs()}
-          <nav class="cx-tabs" aria-label="Gear">
-            {#each shelves as item (item.id)}
-              {#if item.id !== 'roll' || track?.kind === 'melodic'}
-                <button type="button" class="cx-tab label-11" aria-pressed={shelf === item.id && (item.id !== 'effects' || chainTarget === 'voice')}
-                  onclick={() => toggleShelf(item.id)}>{item.label}</button>
-              {/if}
-            {/each}
-            <button type="button" class="cx-tab label-11" aria-pressed={side === 'project'}
-              onclick={() => { if (side === 'project') closeSide(); else void openSide('project'); }}>Song</button>
-          </nav>
-          {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
-          {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}
-        </div>
-        {#if openShelf}
-          <section class="cx-shelf has-grain" data-shelf={openShelf.id} aria-label={openShelf.label}>
-            <header class="cx-shelf-head">
-              <strong class="cf-label label-11">{openShelf.id === 'effects' ? (chainTarget === 'master' ? 'Master effects' : `${track?.name ?? ''} effects`) : openShelf.label}</strong>
-              <button type="button" class="cf-chip-nav" aria-label={`Close ${openShelf.label}`} onclick={() => { shelf = null; }}><img src={closeIcon} width="16" height="16" alt="" /></button>
-            </header>
-            {@render shelfContent(openShelf.id)}
-          </section>
-        {/if}
-        <TrackStrip {song} {track} {muted} {solo} {levels} busy={graphBusy}
-          onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
-          onReturns={() => toggleShelf('mixer')} onMaster={() => toggleShelf('effects', 'master')} />
-      </div>
-      {#if openSidePanel?.id === 'project'}{@render sidePanel(openSidePanel)}{/if}
-    </div>
-
+    <Stage width={DEVICE.width} height={DEVICE.height} sideWidth={SIDE_WIDTH} {left} {right} {device} bind:drawer bind:sidesInline />
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
       <div class="gb-delete-toast" role="status">Track deleted <button type="button" class="gb-text-key" onclick={() => void history()}>Undo delete</button></div>
     {/if}

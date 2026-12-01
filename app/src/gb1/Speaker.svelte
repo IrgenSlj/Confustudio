@@ -1,10 +1,12 @@
 <script lang="ts">
   import font from './design/dot-font.json';
 
-  let { message, pulse, phone, reduced, theme, disabled = false, onAudition }: {
+  let { message, pulse, phone, wide = false, reduced, theme, disabled = false, onAudition }: {
     message: string;
     pulse: number;
     phone: boolean;
+    /** The long grille across the top of the box. */
+    wide?: boolean;
     reduced: boolean;
     theme: 'studio' | 'stage';
     disabled?: boolean;
@@ -34,8 +36,8 @@
     if (!canvas) return;
     const context = canvas.getContext('2d');
     if (!context) return;
-    const cols = phone ? 24 : 47;
-    const rows = phone ? 7 : 9;
+    const cols = wide ? 78 : phone ? 24 : 47;
+    const rows = wide ? 11 : phone ? 7 : 9;
     const pitch = 7;
     const dpr = devicePixelRatio;
     const width = cols * pitch;
@@ -54,7 +56,8 @@
       hole: style.getPropertyValue('--cf-hole').trim(),
       lip: style.getPropertyValue('--cf-lip').trim(),
       rim: style.getPropertyValue('--cf-rim').trim(),
-      led: theme === 'stage' ? '#ff694e' : '#ff4422',
+      led: theme === 'stage' ? '#ff7a52' : '#ff3a14',
+      core: theme === 'stage' ? '#ffe2c8' : '#ffd0b0',
     };
     const now = performance.now();
     if (message !== lastMessage) {
@@ -93,11 +96,21 @@
             context!.fill();
           }
           if (on || glow > 0.08) {
-            context!.fillStyle = colors.led;
+            // A vivid LED: a bloom, the lens, then a hot core.
             context!.globalAlpha = on ? 1 : glow;
+            context!.shadowColor = colors.led;
+            context!.shadowBlur = on ? 7 : 4;
+            context!.fillStyle = colors.led;
             context!.beginPath();
-            context!.arc(px, py, 1.85, 0, 2 * Math.PI);
+            context!.arc(px, py, 2.25, 0, 2 * Math.PI);
             context!.fill();
+            context!.shadowBlur = 0;
+            if (on) {
+              context!.fillStyle = colors.core;
+              context!.beginPath();
+              context!.arc(px - 0.3, py - 0.3, 0.9, 0, 2 * Math.PI);
+              context!.fill();
+            }
             context!.globalAlpha = 1;
           }
         }
@@ -113,7 +126,7 @@
 
 <button type="button" class="cf-speaker gb-v5-speaker" aria-label="Audition selected track" title="Audition selected track" {disabled} onclick={onAudition}>
   <span class="cf-speaker-insert" bind:this={insert}>
-    <canvas bind:this={canvas} aria-hidden="true" style:width={phone ? '168px' : 'min(329px, 30vw)'} style:height={phone ? '49px' : '63px'}></canvas>
+    <canvas bind:this={canvas} aria-hidden="true" style:width={wide ? '546px' : phone ? '168px' : 'min(329px, 30vw)'} style:height={wide ? '77px' : phone ? '49px' : '63px'}></canvas>
   </span>
 </button>
 <span class="gb-sr-only" role="status">{message}</span>

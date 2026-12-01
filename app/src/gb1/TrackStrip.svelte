@@ -5,13 +5,18 @@
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, muted, solo, levels, busy, onSelect, onMute, onMove, onAdd, onReturns, onMaster }: {
+  let { song, track, muted, solo, levels, busy, columns, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
     solo: Set<number>;
     levels: Record<number, number>;
     busy: boolean;
+    /** Key width, shared with the mixer strips above so they line up. */
+    columns: { width: number; gap: number };
+    onScroll: (left: number) => void;
+    /** The scrolling key rail, so the mixer can keep it in step. */
+    rail?: HTMLDivElement | undefined;
     onSelect: (id: number) => void;
     onMute: (lane: Track, immediate: boolean) => void;
     onMove: (id: number, index: number) => void;
@@ -22,7 +27,6 @@
 
   const HOLD_MS = 380;
   const DOUBLE_MS = 320;
-  let rail = $state<HTMLDivElement>();
   let press: { id: number; pointer: number; x: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let drag = $state<{ id: number; pointer: number; x: number; dx: number; target: number; centres: number[] } | null>(null);
   let lastTap = { id: -1, at: 0 };
@@ -128,8 +132,8 @@
   });
 </script>
 
-<section class="cx-strip" aria-label="Tracks">
-  <div class="cx-strip-rail" bind:this={rail}>
+<section class="cx-strip" aria-label="Tracks" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
+  <div class="cx-strip-rail" bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
     {#each song.tracks as lane, index (lane.id)}
       {@const tone = toneOf(lane)}
       {@const off = muted.has(lane.id) || (solo.size > 0 && !solo.has(lane.id))}

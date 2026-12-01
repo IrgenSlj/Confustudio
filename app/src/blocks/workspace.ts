@@ -72,6 +72,20 @@ export class BlocksWorkspace {
     return this.core.preview(command);
   }
 
+  /** Pad lights, decided by the sequencer's own trig conditions. */
+  stepLights(...args: Parameters<DocumentCore['stepLights']>) {
+    return this.core.stepLights(...args);
+  }
+
+  trackInfo(track: BlockId) {
+    return this.core.trackInfo(track);
+  }
+
+  /** Exact mixer EQ response in dB, 20 Hz to 20 kHz. */
+  eqCurve(...args: Parameters<DocumentCore['eqCurve']>) {
+    return this.core.eqCurve(...args);
+  }
+
   async attachAudio(audio: Audio): Promise<void> {
     this.connection = { audio };
     audio.monitor(this.taps);

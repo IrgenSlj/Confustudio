@@ -1,5 +1,5 @@
 import type { BlocksWorkspace } from '../blocks/workspace';
-import type { BlockId, DocumentCommand, SongDocument, Step } from '../document';
+import { CONDITIONS, type BlockId, type DocumentCommand, type SongDocument, type Step, type StepEdit } from '../document';
 import { descriptor, format, fromNormalized, toNormalized, type Param } from '../params';
 
 export type Page = 'main' | 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'mutes' | 'song';
@@ -73,7 +73,8 @@ export function paramControl(
     ...control, disabled: false, normal: toNormalized(definition, param.value),
     increment: definition.curve.type === 'stepped' ? 1 / (definition.curve.steps - 1) : 0.01,
     text: format(definition, param.value), segment: valueOnScreen(definition, param.value),
-    stepped: definition.labels.length > 0, bipolar: definition.min < 0 && definition.max > 0 && definition.unit !== 'db',
+    stepped: definition.labels.length > 0, // Symmetric dB ranges (EQ boost/cut) light from the centre; gain does not.
+    bipolar: definition.min < 0 && definition.max > 0 && (definition.unit !== 'db' || definition.min === -definition.max),
     command: (normal) => ({
       type: 'setParam', block, param: id,
       value: normal === null ? null : fromNormalized(definition, normal),
@@ -103,6 +104,13 @@ export function numberControl(
   };
 }
 
+/** Song tempo, for the knob under the transport. */
+export const tempoControl = (song: SongDocument) =>
+  numberControl('bpm', 'BPM', 'Tempo', 'ink', song.tempo, 40, 240, 122, String, (v) => ({ type: 'setTempo', value: v }));
+/** Song swing. */
+export const swingControl = (song: SongDocument) =>
+  numberControl('swing', 'Swing', 'Swing', 'ink', song.swing * 100, 0, 100, 0, (v) => `${v}%`, (v) => ({ type: 'setSwing', value: v / 100 }));
+
 export function mixerControl(ws: BlocksWorkspace, song: SongDocument, channel: number, id: string, label: string, tone: Tone, name?: string) {
   return paramControl(ws, song.routing.mixer, 'confu.mixer', `ch${channel + 1}_${id}`, label, tone, name);
 }
@@ -111,8 +119,6 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   const tone = toneOf(track);
   const voice = song.routing.voices.find((v) => v.instrument.id === track.instrument)!;
   const instrument = (id: string, label: string, name?: string) => paramControl(ws, voice.instrument.id, voice.instrument.module, id, label, tone, name);
-  const tempo = numberControl('bpm', 'BPM', 'Tempo', 'ink', song.tempo, 40, 240, 122, String, (v) => ({ type: 'setTempo', value: v }));
-  const swing = numberControl('swing', 'Swing', 'Swing', 'ink', song.swing * 100, 0, 100, 0, String, (v) => ({ type: 'setSwing', value: v / 100 }));
   const proposed = (name: string) => pendingControl(name, tone);
   const drum = track.kind === 'drum';
   const drumParams = drum ? [
@@ -124,15 +130,12 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   ][track.note] ?? [] : [];
   const [tune = '', decay = '', color = ''] = drumParams;
   if (page === 'mix') {
+    // The selected track's mixer channel: its console EQ, pan and level.
     const shared = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
+    const channel = (id: string, label: string) => mixerControl(ws, song, voice.channel, id, label, tone, `${shared ? 'Kit' : track.name} ${label}`);
     return [
-      mixerControl(ws, song, voice.channel, 'gain', shared ? 'Kit Level' : 'Level', tone),
-      mixerControl(ws, song, voice.channel, 'pan', shared ? 'Kit Pan' : 'Pan', tone),
-      mixerControl(ws, song, voice.channel, 'send_a', 'Delay', tone),
-      mixerControl(ws, song, voice.channel, 'send_b', 'Reverb', tone),
-      tempo, swing,
-      paramControl(ws, song.routing.limiter, 'confu.master', 'gain', 'Mstr', 'ink', 'Master Gain'),
-      proposed('Bar length'),
+      channel('eq_low', 'Low'), channel('eq_mid', 'Mid'), channel('eq_mid_freq', 'Freq'),
+      channel('eq_high', 'High'), channel('pan', 'Pan'), channel('gain', 'Level'),
     ];
   }
   if (page === 'sound') {
@@ -165,16 +168,27 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
     });
   }
   if (page !== 'seq') return [];
-  const current = track.patterns[pattern]?.[step] ?? blankStep(drum ? undefined : 0);
-  const edit = (value: Partial<Step>): DocumentCommand => ({ type: 'setStep', track: track.id, pattern, step, value: { ...current, ...value } });
+  // The held step: each knob sends one Rust `StepEdit`, so undo is exact.
+  const shown = track.patterns[pattern]?.[step] ?? blankStep(drum ? undefined : 0);
+  const edit = (value: StepEdit): DocumentCommand => ({ type: 'editStep', track: track.id, pattern, step, edit: value });
+  const conditions = CONDITIONS.map((c) => c.code);
+  const conditionIndex = Math.max(0, conditions.indexOf(shown.condition));
+  const pitchParam = drum ? ws.trackInfo(track.id).pitchParam : null;
+  const base = pitchParam ? ws.parameters(voice.instrument.id).find((p) => p.id === pitchParam)?.value : undefined;
+  const locked = pitchParam ? shown.locks[pitchParam] : undefined;
+  const semitones = locked && base ? Math.round(12 * Math.log2(locked / base)) : 0;
+  const pitch = drum
+    ? numberControl('pitch', 'Pitch', 'Step Pitch', tone, semitones, -24, 24, 0,
+      (v) => `${v > 0 ? '+' : ''}${v}`, (v) => edit({ pitch: v }))
+    : numberControl('note', 'Note', 'Step Note', tone, shown.row ?? 0, 0, Math.max(1, track.rows.length - 1), 0,
+      (v) => noteName(track, v), (row) => edit({ row: Math.min(row, track.rows.length - 1) }));
   return [
-    drum ? instrument(tune, 'Tune') : numberControl('note', 'Note', 'Step Note', tone, current.row ?? 0, 0,
-      Math.max(1, track.rows.length - 1), 0, (v) => noteName(track, v), (row) => edit({ row: Math.min(row, track.rows.length - 1) })),
-    numberControl('velocity', 'Velo', 'Step Velocity', tone, current.velocity * 100, 1, 100, 80, String, (v) => edit({ velocity: v / 100 })),
-    proposed('Length'),
-    { ...numberControl('accent', 'Acc', 'Step Accent', tone, current.accent ? 1 : 0, 0, 1, 0, (v) => v ? 'ON' : 'OFF', (v) => edit({ accent: !!v })), stepped: true },
-    numberControl('chance', 'Prob', 'Step Chance', tone, current.chance * 100, 0, 100, 100, String, (v) => edit({ chance: v / 100 })),
-    numberControl('micro', 'Micro', 'Step Timing', tone, current.micro * 100, -50, 50, 0, String, (v) => edit({ micro: v / 100 })),
-    tempo, swing,
+    pitchParam || !drum ? pitch : { ...pitch, disabled: true, text: 'No pitch', segment: '--' },
+    numberControl('velocity', 'Velo', 'Step Velocity', tone, shown.velocity * 100, 1, 100, 80, String, (v) => edit({ velocity: v / 100 })),
+    numberControl('micro', 'Micro', 'Step Timing', tone, shown.micro * 100, -50, 50, 0, (v) => `${v > 0 ? '+' : ''}${v}`, (v) => edit({ micro: v / 100 })),
+    numberControl('chance', 'Prob', 'Step Chance', tone, shown.chance * 100, 0, 100, 100, (v) => `${v}%`, (v) => edit({ chance: v / 100 })),
+    { ...numberControl('condition', 'Cond', 'Step Condition', tone, conditionIndex, 0, conditions.length - 1, 0,
+      (i) => (CONDITIONS[i]?.label ?? 'always').toUpperCase(), (i) => edit({ condition: conditions[i] ?? 0 })), stepped: true },
+    { ...numberControl('ratchet', 'Ratch', 'Step Ratchet', tone, shown.ratchet, 1, 8, 1, (v) => `${v}X`, (v) => edit({ ratchet: v })), stepped: true },
   ];
 }
