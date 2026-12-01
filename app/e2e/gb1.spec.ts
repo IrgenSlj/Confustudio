@@ -473,9 +473,10 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await display.getByRole('combobox', { name: 'Sound section' }).selectOption('amp');
   await expect(display.getByRole('figure', { name: 'Envelope preview' })).toBeVisible();
   const envelope = display.locator('.cx-preview-trace');
-  const before = await envelope.getAttribute('points');
+  const before = await envelope.getAttribute('d');
+  expect(before).toBeTruthy();
   await sliders.getByRole('slider', { name: 'Attack', exact: true }).press('End');
-  await expect(envelope).not.toHaveAttribute('points', before!);
+  await expect(envelope).not.toHaveAttribute('d', before!);
 
   for (const name of ['Fill', 'Repeat', 'Tape', 'Keep']) {
     await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();

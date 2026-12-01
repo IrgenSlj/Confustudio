@@ -6,7 +6,7 @@
 
 use confu_dsp::{math, smooth::OnePole};
 use confu_sdk::{
-    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page, ParamDescriptor,
+    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
@@ -162,15 +162,17 @@ impl Delay {
         self.lines[0].len()
     }
 
+    /// Reads `delay` samples behind the write head, interpolating linearly.
+    /// The whole and fractional parts are split before indexing, so the
+    /// fraction keeps full precision however long the line is.
     #[inline]
     fn read(line: &[f32], write: usize, delay: f32) -> f32 {
         let len = line.len();
-        let pos = write as f32 + len as f32 - delay;
-        let i = pos as usize;
-        let frac = pos - i as f32;
-        let a = line[i % len];
-        let b = line[(i + 1) % len];
-        a + (b - a) * frac
+        let whole = delay as usize;
+        let frac = delay - whole as f32;
+        let newer = line[(write + len - whole) % len];
+        let older = line[(write + 2 * len - whole - 1) % len];
+        newer + (older - newer) * frac
     }
 }
 
@@ -195,7 +197,8 @@ impl Module for Delay {
         }
         self.write = 0;
         self.damp_state = 0.0;
-        let t = self.target_samples(params, PPQ / 8.0);
+        // No transport yet: start at 120 BPM; the first block glides to tempo.
+        let t = self.target_samples(params, 120.0);
         self.time.reset(t);
         self.feedback.reset(params[FEEDBACK]);
         self.mix.reset(params[MIX]);
