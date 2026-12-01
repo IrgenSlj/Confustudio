@@ -241,6 +241,7 @@ pub struct Punch {
     tape_decel: f64,
     tape_lag: f64,
     tape_mix: LinearRamp,
+    tape_gain: f32,
 
     crush: OnePole,
     crush_held: [f32; 2],
@@ -271,6 +272,7 @@ impl Default for Punch {
             tape_decel: 0.0,
             tape_lag: 0.0,
             tape_mix: LinearRamp::new(0.0),
+            tape_gain: 1.0,
             crush: OnePole::new(0.0),
             crush_held: [0.0; 2],
             crush_phase: 0.0,
@@ -384,6 +386,7 @@ impl Punch {
         self.tape_lag = (self.tape_lag + 1.0 - self.tape_speed).min(max_lag);
         self.tape_speed = (self.tape_speed - self.tape_decel).max(0.0);
         let m = self.tape_mix.tick();
+        self.tape_gain = self.tape_gain.min(mix(1.0, level, m));
         [mix(x[0], y[0], m), mix(x[1], y[1], m)]
     }
 
@@ -483,10 +486,15 @@ impl Module for Punch {
         self.control = 0;
     }
 
+    fn display_gain(&self) -> f32 {
+        self.tape_gain
+    }
+
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         if self.slice[0].is_empty() {
             return;
         }
+        self.tape_gain = 1.0;
         let frame = ctx.transport.frame;
         let repeat_on = ctx.params[REPEAT] >= 0.5;
         if repeat_on && !self.repeating {

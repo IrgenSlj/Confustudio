@@ -172,6 +172,7 @@ struct Limiter {
     release: f32,
     ramp: [f32; RAMP],
     ramp_sum: f32,
+    block_gain: f32,
     delay: [[f32; DELAY]; 2],
     pos: usize,
 }
@@ -185,6 +186,7 @@ impl Limiter {
             release: 0.0,
             ramp: [1.0; RAMP],
             ramp_sum: RAMP as f32,
+            block_gain: 1.0,
             delay: [[0.0; DELAY]; 2],
             pos: 0,
         }
@@ -220,6 +222,7 @@ impl Limiter {
         }
         let gain = (self.ramp_sum / RAMP as f32).min(1.0);
 
+        self.block_gain = self.block_gain.min(gain);
         let at = self.pos % DELAY;
         let out = (self.delay[0][at] * gain, self.delay[1][at] * gain);
         self.delay[0][at] = l;
@@ -280,10 +283,15 @@ impl Module for Master {
         self.limiter.set_sample_rate(self.sample_rate);
     }
 
+    fn display_gain(&self) -> f32 {
+        self.limiter.block_gain
+    }
+
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         for (s, i) in self.smoothers.iter_mut().zip([GAIN, RETURN_A, RETURN_B]) {
             s.set_target(ctx.params[i]);
         }
+        self.limiter.block_gain = 1.0;
         let ceiling = math::db_to_gain(ctx.params[CEILING]);
         let inp = ctx.inputs;
         let [out_l, out_r] = ctx.outputs else {

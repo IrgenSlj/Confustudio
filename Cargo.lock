@@ -85,6 +85,7 @@ dependencies = [
 name = "confu-web"
 version = "0.1.0"
 dependencies = [
+ "confu-dsp",
  "confu-engine",
 ]
 

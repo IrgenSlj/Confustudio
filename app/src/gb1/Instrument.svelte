@@ -4,6 +4,7 @@
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { CONDITIONS, DocumentCore, MAX_STEPS, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, arrangementPattern, nextBar, stepAt } from '../clock';
+  import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { EngineHost } from '../engine';
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
@@ -62,7 +63,7 @@
   let raf = 0;
   let scope = $state<HTMLCanvasElement>();
   let instrumentScope = $state<HTMLCanvasElement>();
-  const idleWave = new Float32Array(32);
+  const idleWave = new Float32Array(SCOPE_VALUES);
   let capLibrary: { show: () => void };
   let knobPreferences = $state.raw(loadKnobs());
   const physicalCaps = $derived.by(() => {
@@ -170,6 +171,12 @@
   let muteTick = $state(-1);
   const silenced = $derived(new Set((song?.tracks ?? []).filter((lane) => muted.has(lane.id) || (solo.size && !solo.has(lane.id))).map((lane) => lane.id)));
   let levels = $state.raw<Record<number, number>>({});
+  let displaySignals = $state.raw<BlockSignal[]>([]);
+  const trackDisplay = $derived(displaySignals.find((frame) => frame.block === track?.instrument));
+  const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
+  const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
+  const punchReduction = $derived(displaySignals.find((frame) => frame.block === punchBlock)?.reduction ?? 0);
+  const toDb = (gain: number) => gain > 0.0001 ? (20 * Math.log10(gain)).toFixed(1) : '−∞';
   let readout = $state<{ id: string; caption: string; value: string } | null>(null);
 
   const track = $derived(song?.tracks.find((lane) => lane.id === selectedTrack) ?? song?.tracks[0]);
@@ -316,9 +323,15 @@
 
   function watchSignals() {
     if (!song || !workspace) return;
-    const blocks = new Map<number, boolean>(song.routing.voices.map((voice) => [voice.instrument.id, voice.instrument.id === track?.instrument]));
-    if (masterId !== undefined) blocks.set(masterId, false);
-    const taps: Parameters<BlocksWorkspace['monitor']>[0] = Array.from(blocks, ([block, scope]) => ({ block, scope }));
+    type Tap = Parameters<BlocksWorkspace['monitor']>[0][number];
+    const blocks = new Map<number, Tap>(song.routing.voices.map((voice) => [
+      voice.instrument.id, { block: voice.instrument.id, scope: voice.instrument.id === track?.instrument },
+    ]));
+    if (masterId !== undefined) blocks.set(masterId, { block: masterId, master: true });
+    for (const block of [song.routing.limiter, punchBlock]) {
+      if (block !== undefined) blocks.set(block, { ...blocks.get(block), block, gainReduction: true });
+    }
+    const taps = [...blocks.values()];
     // Every lane reports note-ons and its playhead (lanes loop on their own length).
     for (const lane of song.tracks) taps.push({ block: lane.id, noteOns: true });
     workspace.monitor(taps);
@@ -367,6 +380,7 @@
     playing = false;
     playhead = -1;
     levels = {};
+    displaySignals = [];
     void failed?.close().catch(report);
     report(error);
   }
@@ -430,6 +444,7 @@
       }
       if (muteTick >= 0 && (!isPlaying || sample.position >= muteTick)) muteTick = -1;
       if (sample.signals.length) {
+        displaySignals = sample.signals;
         const next: Record<number, number> = {};
         for (const signal of sample.signals) next[signal.block] = Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(0.00001, signal.rms)) + 48) / 48)) * 20) / 20;
         if (Object.entries(next).some(([id, value]) => levels[Number(id)] !== value)) levels = next;
@@ -457,12 +472,19 @@
     }
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.clearRect(0, 0, width, height);
-    context.fillStyle = getComputedStyle(canvas).color;
-    for (let x = 0; x < wave.length; x++) {
-      context.beginPath();
-      context.arc((x + 0.5) * width / wave.length, height * (0.5 - Math.max(-1, Math.min(1, wave[x]!)) * 0.45), 1.5, 0, 2 * Math.PI);
-      context.fill();
+    context.strokeStyle = getComputedStyle(canvas).color;
+    context.lineWidth = Math.max(1, width / (wave.length / 2) * 0.45);
+    context.lineCap = 'round';
+    const y = (value: number) => height * (0.5 - Math.max(-1, Math.min(1, value)) * 0.45);
+    context.beginPath();
+    for (let column = 0; column < wave.length / 2; column++) {
+      const x = (column + 0.5) * width / (wave.length / 2);
+      const top = y(wave[column * 2 + 1]!);
+      const bottom = y(wave[column * 2]!);
+      context.moveTo(x, top);
+      context.lineTo(x, Math.max(bottom, top + 0.5));
     }
+    context.stroke();
   }
 
   function updateStep(index: number, value: Step | null, coalesce = false) {
@@ -1108,6 +1130,7 @@
     selectedStep = 0;
     deleteNotice = false;
     levels = {};
+    displaySignals = [];
     refresh();
   }
 </script>
@@ -1177,8 +1200,26 @@
       </div>
     {:else if page === 'mix' && track && channelEq && workspace}
       <div class="cx-eq-screen">
-        <EqCurve {workspace} settings={channelEq} />
+        <div class="cx-spectrum-graph">
+          {#if trackDisplay?.spectrum && trackDisplay.spectrumPeak}
+            <svg class="cx-spectrum" viewBox="0 0 64 96" preserveAspectRatio="none" role="img" aria-label="Track spectrum">
+              {#each trackDisplay.spectrum as db, band (band)}
+                <rect x={band} width=".9" y={Math.max(0, -db)} height={Math.max(0, 96 + Math.min(db, 0))} />
+                <rect class="cx-spectrum-hold" x={band} width=".9" height="1" y={Math.max(0, Math.min(95, -trackDisplay.spectrumPeak[band]!))} />
+              {/each}
+            </svg>
+          {/if}
+          <EqCurve {workspace} settings={channelEq} />
+        </div>
         <span class="cx-eq-axis cf-doto" aria-hidden="true"><i>20</i><i>100</i><i>1K</i><i>10K</i><i>20K</i></span>
+        <div class="cx-display-meters" role="group" aria-label="Mix meters">
+          <span>RMS {toDb(trackDisplay?.rms ?? 0)} dBFS</span>
+          <span>Peak {toDb(trackDisplay?.peak ?? 0)} dBFS</span>
+          <span>Master {toDb(masterDisplay?.truePeak ?? 0)} dBTP</span>
+          <span>{(masterDisplay?.lufs ?? -70).toFixed(1)} LUFS</span>
+          <span>Limit {limiterReduction.toFixed(1)} dB GR</span>
+          <span>Punch {punchReduction.toFixed(1)} dB GR</span>
+        </div>
       </div>
     {:else if track}
       <div class="gb-scr-wave" style:color={light(toneOf(track))}>

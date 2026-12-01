@@ -438,6 +438,16 @@ impl Engine {
         })
     }
 
+    /// Fundamental frequency of the monitored module.
+    pub fn display_pitch(&self, slot: usize) -> f32 {
+        self.slot(slot).map_or(0.0, |s| s.module.display_pitch())
+    }
+
+    /// Display gain multiplier of the monitored module.
+    pub fn display_gain(&self, slot: usize) -> f32 {
+        self.slot(slot).map_or(1.0, |s| s.module.display_gain())
+    }
+
     /// The module's display readout (see [`Module::telemetry`]).
     pub fn telemetry(&self, slot: usize, out: &mut [f32]) -> usize {
         self.slot(slot).map_or(0, |s| s.module.telemetry(out))

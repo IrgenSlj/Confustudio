@@ -225,6 +225,7 @@ struct Voice {
     amp: Adsr,
     filter_env: Adsr,
     pitch: f32,
+    display_hz: f32,
     velocity: f32,
     held: bool,
     age: u32,
@@ -238,6 +239,7 @@ impl Voice {
             amp: Adsr::default(),
             filter_env: Adsr::default(),
             pitch: 0.0,
+            display_hz: 0.0,
             velocity: 0.0,
             held: false,
             age: 0,
@@ -403,6 +405,7 @@ impl Synth {
                     v.ladder
                         .set((cutoff * math::exp2(f)).min(20_000.0), resonance, sr);
                     let hz = math::pitch_to_hz(v.pitch + expression);
+                    v.display_hz = hz;
                     v.osc[0].set_frequency(hz * math::exp2(-detune / 12.0), sr);
                     v.osc[1].set_frequency(hz * math::exp2(detune / 12.0), sr);
                     for o in &mut v.osc {
@@ -444,6 +447,14 @@ impl Module for Synth {
         self.vibrato_phase = 0.0;
         self.dc.reset();
         self.apply_params();
+    }
+
+    fn display_pitch(&self) -> f32 {
+        self.voices
+            .iter()
+            .filter(|v| v.active())
+            .max_by(|a, b| a.amp.value().total_cmp(&b.amp.value()))
+            .map_or(0.0, |v| v.display_hz)
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {

@@ -581,3 +581,22 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   await file.setInputFiles({ name: 'bad.confu-cap.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
   await expect(dialog.getByText('Choose a PNG or a shared knob file.')).toBeVisible();
 });
+
+test('shows output-clock waveform, meters and spectrum from the Rust engine', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
+  await expect(screen(page).getByLabel('Instrument output waveform')).toBeVisible();
+  await openArea(page, 'Mixer');
+  const meters = screen(page).getByRole('group', { name: 'Mix meters' });
+  await expect(meters.getByText(/Master -[\d.]+ dBTP/)).toBeVisible();
+  await expect(meters.getByText(/-\d+\.\d LUFS/)).toBeVisible();
+  const spectrum = screen(page).getByRole('img', { name: 'Track spectrum' });
+  await expect(spectrum.locator('.cx-spectrum-hold')).toHaveCount(64);
+  await expect.poll(() => spectrum.locator('rect:not(.cx-spectrum-hold)').evaluateAll(
+    (bins) => bins.some((bin) => Number(bin.getAttribute('height')) > 5),
+  )).toBe(true);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByRole('tab', { name: 'Main', exact: true }).click();
+  await expect(screen(page).getByRole('img', { name: /Pattern score/ })).toBeVisible();
+});

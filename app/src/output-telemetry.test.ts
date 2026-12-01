@@ -61,3 +61,12 @@ test('never freezes the playhead when the device clock stalls or stops', () => {
   output.push(frame(1.5, [7]));
   expect(output.read({ ...stalled, state: 'suspended' }, 1)).toMatchObject({ renderTime: 1.5, noteOns: [7] });
 });
+
+test('retains a due display frame when a newer note-only quantum is consumed', () => {
+  const output = new OutputTelemetry();
+  const signals = [{ block: 3, rms: 0.2, peak: 0.4, truePeak: 0, lufs: -70, reduction: 0 }];
+  const clock = { state: 'running' as const, currentTime: 1.05, baseLatency: 0 };
+  output.push({ ...frame(1), signals });
+  output.push(frame(1.02, [7]));
+  expect(output.read(clock, 1000)).toMatchObject({ renderTime: 1.02, noteOns: [7], signals });
+});

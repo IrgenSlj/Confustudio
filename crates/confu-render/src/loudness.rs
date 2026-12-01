@@ -15,49 +15,7 @@
 /// Reported instead of negative infinity for silence.
 pub const SILENCE_LUFS: f64 = -70.0;
 
-/// Direct-form I biquad coefficients (`a0 = 1`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Biquad {
-    /// Feed-forward coefficients.
-    pub b: [f64; 3],
-    /// Feedback coefficients `a1`, `a2`.
-    pub a: [f64; 2],
-}
-
-/// K-weighting coefficients for a sample rate, derived from the BS.1770
-/// analog prototype. At 48 kHz they reproduce the standard's reference table.
-pub fn k_weighting(sample_rate: f64) -> [Biquad; 2] {
-    use std::f64::consts::PI;
-
-    // Stage 1: high shelf, about +4 dB above ~1.7 kHz.
-    let (f0, gain_db, q) = (
-        1_681.974_450_955_532,
-        3.999_843_853_97,
-        0.707_175_236_955_419_3,
-    );
-    let k = (PI * f0 / sample_rate).tan();
-    let vh = 10f64.powf(gain_db / 20.0);
-    let vb = vh.powf(0.499_666_774_155);
-    let a0 = 1.0 + k / q + k * k;
-    let shelf = Biquad {
-        b: [
-            (vh + vb * k / q + k * k) / a0,
-            2.0 * (k * k - vh) / a0,
-            (vh - vb * k / q + k * k) / a0,
-        ],
-        a: [2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0],
-    };
-
-    // Stage 2: high-pass at ~38 Hz (the "RLB" curve), unity numerator.
-    let (fh, qh) = (38.135_470_876_139_82, 0.500_327_037_325_395_3);
-    let k = (PI * fh / sample_rate).tan();
-    let a0 = 1.0 + k / qh + k * k;
-    let highpass = Biquad {
-        b: [1.0, -2.0, 1.0],
-        a: [2.0 * (k * k - 1.0) / a0, (1.0 - k / qh + k * k) / a0],
-    };
-    [shelf, highpass]
-}
+pub use confu_dsp::loudness::{Biquad, k_weighting};
 
 fn filter(x: &[f32], c: &Biquad) -> Vec<f64> {
     let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);

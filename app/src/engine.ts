@@ -7,7 +7,7 @@ import { OutputTelemetry } from './output-telemetry';
 import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
 
-type MonitorTap = { block: BlockId; scope?: boolean; noteOns?: boolean };
+type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
 
 export class EngineHost {
   private records = new Encoder();
@@ -221,9 +221,9 @@ export class EngineHost {
   }
 
   private taps(slots: Record<BlockId, number>): SignalTap[] {
-    return this.subscriptions.flatMap(({ block, scope = false, noteOns = false }) => {
+    return this.subscriptions.flatMap(({ block, scope = false, noteOns = false, master = false, gainReduction = false }) => {
       const slot = slots[block];
-      return slot === undefined ? [] : [{ block, slot, scope, noteOns }];
+      return slot === undefined ? [] : [{ block, slot, scope, noteOns, master, gainReduction }];
     });
   }
 

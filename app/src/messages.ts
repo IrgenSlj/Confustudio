@@ -5,12 +5,20 @@ export interface SignalTap {
   slot: number;
   scope: boolean;
   noteOns?: boolean;
+  master?: boolean;
+  gainReduction?: boolean;
 }
 
 export interface BlockSignal {
   block: number;
   rms: number;
+  peak: number;
+  truePeak: number;
+  lufs: number;
+  reduction: number;
   scope?: Float32Array<ArrayBuffer>;
+  spectrum?: Float32Array<ArrayBuffer>;
+  spectrumPeak?: Float32Array<ArrayBuffer>;
 }
 
 export interface Telemetry {
@@ -42,4 +50,6 @@ export type FromWorklet =
 
 /** Render quanta between telemetry messages (~21 ms at 48 kHz). */
 export const TELEMETRY_EVERY = 8;
-export const SCOPE_POINTS = 32;
+export const SCOPE_VALUES = 320;
+export const SPECTRUM_BANDS = 64;
+export const DISPLAY_METRICS = 5;
