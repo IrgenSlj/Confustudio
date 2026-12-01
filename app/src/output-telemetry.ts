@@ -44,11 +44,14 @@ export class OutputTelemetry {
     const time = clock.state === 'running'
       ? Math.max(outputTime(clock, now), newest - MAX_LATENCY)
       : Infinity;
+    // Pulses older than this were missed, not late; without a device clock
+    // the engine's newest quantum is "now".
+    const pulseNow = Math.min(time, newest);
     let latest: Telemetry | undefined;
     let notes: Set<number> | undefined;
     while (this.pending[0] && this.pending[0].renderTime <= time) {
       latest = this.pending.shift()!;
-      if (latest.noteOns.length && time - latest.renderTime <= MAX_PULSE_AGE) {
+      if (latest.noteOns.length && pulseNow - latest.renderTime <= MAX_PULSE_AGE) {
         notes ??= new Set<number>();
         for (const note of latest.noteOns) notes.add(note);
       }

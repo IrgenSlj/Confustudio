@@ -57,4 +57,7 @@ test('never freezes the playhead when the device clock stalls or stops', () => {
   output.push(frame(1.4, [7], false));
   // Suspended or interrupted: there is no device clock, so follow the engine.
   expect(output.read({ ...stalled, state: 'suspended' }, 1)).toMatchObject({ renderTime: 1.4, playing: false, noteOns: [] });
+  // Following the engine, fresh hits still pulse.
+  output.push(frame(1.5, [7]));
+  expect(output.read({ ...stalled, state: 'suspended' }, 1)).toMatchObject({ renderTime: 1.5, noteOns: [7] });
 });
