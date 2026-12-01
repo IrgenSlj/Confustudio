@@ -175,6 +175,8 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
    ─► worklet postMessage ─► output-telemetry.ts (aligns to currentTime − outputLatency)
    ─► MainDisplay (scope, hits, pattern score), Mix meters, Speaker kick pulse
  sound graphics on touch: Rust `soundPreview` (filter, envelope, drum voice) and `eqCurve`
+ sound taps: Module::telemetry of the selected instrument (synth: live cutoff, amp level)
+   ─► `sounds` in the telemetry message ─► the live cutoff line on the filter graphic
 ```
 
 The screen follows the workflow: playback shows the scope and track hits,

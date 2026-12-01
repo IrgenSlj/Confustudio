@@ -562,7 +562,11 @@ mod tests {
         let mut buffer = [0.0; 64];
         synth.render(&mut buffer);
         assert_eq!(synth.telemetry(&mut out), TELEMETRY);
-        assert!(out[0] > 1_000.0 && out[0] <= 2_000.0, "envelope opens it: {}", out[0]);
+        assert!(
+            out[0] > 1_000.0 && out[0] <= 2_000.0,
+            "envelope opens it: {}",
+            out[0]
+        );
         assert!(out[1] > 0.0 && out[1] <= 1.0);
     }
 

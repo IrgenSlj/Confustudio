@@ -736,8 +736,9 @@ and which controls stay on the groovebox during live use.
      LUFS, limiter and Punch gain reduction. (4) Spectrum: `no_std` 2048-point
      FFT, Hann window, 64 log bands, 4.5 dB/oct tilt, peak hold. (5) The
      modulation layer and LFOs (item 2); modules report the modulated value
-     so rings and graphics show what is heard. (6) Module state telemetry:
-     envelope stage and level, actual cutoff, kick sweep, delay taps.
+     so rings and graphics show what is heard. (6) Module state telemetry: the synth reports its loudest
+     voice's actual cutoff and amp level, drawn live on the filter graphic;
+     envelope stage, kick sweep and delay taps remain.
      (7) EQ v2: sweepable shelf corners and mid Q are done
      (`EqSettings`, mixer v6); HP/LP filters remain optional.
    - **Front end.** One `ScreenCanvas`: a dot-grid renderer (~160×112 dots
