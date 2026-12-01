@@ -7,14 +7,20 @@ export const PPQ = 960;
 export const STEPS = 16;
 export const TICKS_PER_STEP = PPQ / 4;
 export const TICKS_PER_BAR = TICKS_PER_STEP * STEPS;
+const BEATS_PER_BAR = TICKS_PER_BAR / PPQ;
 
-/** The step under the playhead. */
+/** The sixteenth step within a bar. */
 export function stepAt(tick: number): number {
   return Math.floor(tick / TICKS_PER_STEP) % STEPS;
 }
 
-/** The first tick of the bar after the one `tick` is in: where queued
- * pattern changes, mutes and solos land. */
+/** The one-based bar and beat at the transport position. */
+export function positionAt(tick: number) {
+  const beat = Math.floor(Math.max(0, tick) / PPQ);
+  return { bar: Math.floor(beat / BEATS_PER_BAR) + 1, beat: beat % BEATS_PER_BAR + 1 };
+}
+
+/** The next bar line, where quantized mutes and solos land. */
 export function nextBar(tick: number): number {
   return (Math.floor(tick / TICKS_PER_BAR) + 1) * TICKS_PER_BAR;
 }

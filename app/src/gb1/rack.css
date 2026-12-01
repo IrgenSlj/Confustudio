@@ -65,13 +65,25 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-screen .gb-scr-status { display: flex; justify-content: space-between; gap: 8px; }
 .cx-screen .gb-scr-wave { position: relative; min-height: 0; height: 100%; }
 .cx-screen .gb-scr-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.cx-main { display: grid; grid-template-rows: auto 1fr; gap: 6px 12px; align-items: start; min-height: 0; }
-.cx-main .gb-live-pattern { justify-self: end; }
+.cx-main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; align-items: start; min-height: 0; }
+.cx-main.is-playing { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.cx-main-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cx-position { display: grid; gap: 2px; color: var(--led); font-family: var(--font-value); }
+.cx-position-label { font-size: max(11px, calc(7px / var(--cx-scale, 1))); }
+.cx-position strong { font-size: max(19px, calc(11px / var(--cx-scale, 1))); line-height: 1.15; }
+.cx-main-playback { display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--led); font-family: var(--font-value); font-weight: 600; font-size: max(12px, calc(8px / var(--cx-scale, 1))); }
+.cx-track-hits { display: grid; grid-template-columns: repeat(auto-fit, minmax(18px, 1fr)); gap: 3px; padding-block: 4px; }
+.cx-track-hits span { min-height: 17px; display: grid; place-items: center; color: var(--hit-colour); border: 1px solid #ffffff27; border-radius: 2px; font: 600 10px var(--font-value); }
+.cx-track-hits .is-selected { border-color: var(--hit-colour); }
+.cx-track-hits .is-hit { color: var(--screen); background: var(--hit-colour); }
+@media (prefers-reduced-motion: reduce) {
+  .cx-track-hits .is-hit { color: var(--hit-colour); background: transparent; }
+}
 .cx-main .cx-pattern-score { align-self: center; color: var(--screen-track); gap: 7px; }
 .cx-focus-value { font-size: 46px; }
 .cx-screen .gb-scr-state { color: var(--milk-100); }
 .cx-screen .gb-scr-state.is-rec { color: var(--led-red); }
-.cx-main-wave { grid-column: 1 / -1; min-height: 0; }
+.cx-main-wave { min-height: 0; color: var(--screen-track); }
 .cx-screen-controls { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4px; min-width: 0;
   border-left: 1px solid #ffffff24; padding-left: 12px; }
 .cx-screen-sliders { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; min-height: 0; }

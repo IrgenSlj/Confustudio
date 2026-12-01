@@ -32,8 +32,9 @@ the git tag `prototype-final`) to the architecture in
   an A↔B scene fader. The sequencer and piano roll support up to 64 steps per
   track. The middle area also houses the mixer, step-lock editor, and song
   arranger. Instrument and effect panels sit at the sides (drawers on phones).
-  Live Rust telemetry drives the instrument scope, channel spectrum, and
-  master meters. New songs have separate drum channels, and older shared kits
+  Live Rust telemetry drives the Main screen's bar and beat, playing and queued
+  patterns, track activity, instrument scope, channel spectrum, and master
+  meters. New songs have separate drum channels, and older shared kits
   retain their routing until split from the mixer.
 
 **Next** (PLAN §4): the automation window with breakpoint curves and Rust

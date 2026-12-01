@@ -3,7 +3,7 @@
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { CONDITIONS, DocumentCore, MAX_STEPS, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
-  import { arrangementAt, arrangementPattern, nextBar, stepAt } from '../clock';
+  import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { EngineHost } from '../engine';
   import { descriptor } from '../params';
@@ -17,6 +17,7 @@
   import Crossfader from './Crossfader.svelte';
   import EqCurve from './EqCurve.svelte';
   import MixerArea from './MixerArea.svelte';
+  import MainDisplay from './MainDisplay.svelte';
   import PadGrid from './PadGrid.svelte';
   import Stage from './Stage.svelte';
   import TrackStrip from './TrackStrip.svelte';
@@ -153,9 +154,8 @@
   let lastMelodic: number | null = null;
   let selectedStep = $state(0);
   let pattern = $state(0);
-  let heardPattern = $state(0);
-  let pendingPatternTick = -1;
-  let playhead = $state(-1);
+  let position = $state.raw(positionAt(0));
+  let hits = $state.raw<ReadonlyMap<number, number>>(new Map());
   let playing = $state(false);
   let starting = $state(false);
   let recording = $state(false);
@@ -218,6 +218,7 @@
   });
   const mixerChannels = descriptor('confu.mixer').params.filter((param) => /^ch\d+_gain$/.test(param.id)).length;
   const trackHead = $derived(track ? heads[track.id] : undefined);
+  const playhead = $derived(playing && trackHead?.pattern === pattern ? trackHead.step : -1);
   const lights = $derived(workspace && song && track ? workspace.stepLights(track.id, pattern, trackHead?.pattern === pattern ? trackHead.lap : 0, fill) : []);
   const trackInfo = $derived(workspace && song && track ? workspace.trackInfo(track.id) : null);
   const trackVoice = $derived(song?.routing.voices.find((voice) => voice.instrument.id === track?.instrument));
@@ -396,7 +397,10 @@
     workspace?.detachAudio();
     renderPlaying = false;
     playing = false;
-    playhead = -1;
+    heads = {};
+    hits = new Map();
+    songAt = undefined;
+    position = positionAt(0);
     levels = {};
     displaySignals = [];
     void failed?.close().catch(report);
@@ -415,7 +419,6 @@
     if (!host) return;
     host.stop();
     host.seek(0);
-    pendingPatternTick = -1;
   }
 
   async function togglePlay() {
@@ -424,7 +427,6 @@
     if (playing) {
       audio.stop();
       audio.seek(0);
-      pendingPatternTick = -1;
     } else {
       sendPattern();
       audio.play();
@@ -438,24 +440,20 @@
     if (instrumentScope) drawScope(instrumentScope, idleWave);
   });
 
-  function draw() {
+  function draw(time: number) {
     const sample = host?.readOutputTelemetry();
+    if (sample?.noteOns.length || (hits.size && [...hits.values()].some((until) => until <= time))) {
+      const recent = new Map([...hits].filter(([, until]) => until > time));
+      for (const id of sample?.noteOns ?? []) recent.set(id, time + 115);
+      hits = recent;
+    }
     if (sample) {
       const isPlaying = sample.playing;
       if (isPlaying && !canKeep) canKeep = true;
-      const column = isPlaying ? (track && sample.heads?.find((head) => head.block === track.id)?.step) ?? stepAt(sample.position) : -1;
-      if (!isPlaying && playing) {
-        heardPattern = pattern;
-        pendingPatternTick = -1;
-      } else if (pendingPatternTick >= 0 && sample.position >= pendingPatternTick) {
-        heardPattern = pattern;
-        pendingPatternTick = -1;
-      }
-      const arranged = isPlaying && arrangementMode && song ? arrangementPattern(song.arrangement, sample.position, track?.id) : undefined;
+      const next = positionAt(sample.position);
+      if (next.bar !== position.bar || next.beat !== position.beat) position = next;
       const section = isPlaying && arrangementMode && song ? arrangementAt(song.arrangement, sample.position) : undefined;
       if (section?.index !== songAt?.index || Math.abs((section?.progress ?? 0) - (songAt?.progress ?? 0)) > 0.01) songAt = section;
-      if (arranged !== undefined) heardPattern = arranged;
-      if (column !== playhead) playhead = column;
       if (playing !== isPlaying) {
         playing = isPlaying;
         speakerMessage = `${playing ? 'PLAY' : 'STOP'} ${Math.round(song?.tempo ?? 0)}`;
@@ -630,8 +628,6 @@
         host?.setParam(slot, songModeParam, arrangementMode ? 1 : 0);
       }
     }
-    if (renderPlaying) pendingPatternTick = nextBar(lastPosition);
-    else heardPattern = pattern;
   }
 
   /** Runtime sequencer params after a graph edit. Surviving lanes already
@@ -1162,6 +1158,7 @@
     songAt = undefined;
     selectedTrack = null;
     heads = {};
+    hits = new Map();
     changePage(area === 'mixer' ? 'mix' : 'main');
     clipboard = null;
     canKeep = false;
@@ -1169,9 +1166,7 @@
     lastMelodic = null;
     pattern = 0;
     arrangementMode = false;
-    heardPattern = 0;
-    pendingPatternTick = -1;
-    playhead = -1;
+    position = positionAt(0);
     playing = false;
     renderPlaying = false;
     muted = new Set();
@@ -1218,23 +1213,10 @@
         <span class="cf-doto cf-doto--13">{index >= 0 ? controlMarks[index] + ' ' : ''}{readout.caption.toUpperCase()}</span>
         <strong class="cf-doto cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
       </div>
-    {:else if page === 'main'}
-      <div class="cx-main">
-        <div class="gb-live-pattern" role="group" aria-label="Pattern">
-          <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
-          <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>A{String(pattern + 1).padStart(2, '0')}{playing && heardPattern !== pattern ? ' ·' : ''}</span>
-          <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
-        </div>
-        {#if track && !playing}
-          <div class="cx-step-dots cx-pattern-score" role="img" aria-label={`Pattern score, ${lane.slice(0, track.length).filter(Boolean).length} active steps`}>
-            {#each Array(track.length) as _, i (i)}<i class:is-on={!!lane[i]} class:is-cursor={i === selectedStep}></i>{/each}
-          </div>
-        {:else if track}
-          <div class="gb-scr-wave cx-main-wave" style:color={light(toneOf(track))}>
-            <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
-          </div>
-        {/if}
-      </div>
+    {:else if page === 'main' && track}
+      <MainDisplay {track} tracks={song.tracks} {lane} {selectedStep} {pattern} {playing}
+        songMode={arrangementMode && song.arrangement.length > 0} heardPattern={trackHead?.pattern}
+        {position} section={songAt?.index} {hits} onPattern={choosePattern} bind:scope />
     {:else if page === 'seq' && track}
       {@const trig = lane[selectedStep]}
       <div class="cx-step-screen">
@@ -1388,7 +1370,7 @@
             <button type="button" class="cx-len-step is-word" onclick={newPattern}>New</button>
           </div>
         {/snippet}
-        <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} playhead={playing && pattern === heardPattern ? playhead : -1}
+        <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {playhead}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
           onPage={(first) => { seqOffset = first; }}
           onToggle={toggleStep} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
@@ -1399,14 +1381,14 @@
           onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
-        <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} phone={false} bind:scale={rollScale}
+        <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} phone={false} bind:scale={rollScale}
           onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
           onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
         </section>
       {:else if area === 'automation' && trackVoice}
         <Automation trackName={track.name} {lane} length={track.length}
           parameters={descriptor(trackVoice.instrument.module).params} values={workspace.parameters(track.instrument)}
-          selected={selectedStep} playhead={playing && pattern === heardPattern ? playhead : -1}
+          selected={selectedStep} {playhead}
           onSelect={(index) => { selectedStep = index; }} onLock={(index, lock, value) => editStep(index, { lock, value })} />
       {:else}
         <SongArea {song} {pattern} columns={COLUMNS} {playing} {arrangementMode} at={songAt} {library} songId={wsState?.song?.id ?? ''}

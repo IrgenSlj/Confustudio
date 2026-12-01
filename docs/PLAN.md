@@ -707,9 +707,12 @@ and which controls stay on the groovebox during live use.
    - **Performance strip.** Joystick · BPM (press = tap tempo) · Swing · Fill · Repeat ·
      Tape · Keep (save the last two bars of output at the current tempo as a stereo WAV) · A↔B scene fader. The screen pages
      move to tabs on the screen's status line.
-   - **Pages.** Main (the groove: a glyph per track flashing on its hits,
-     bar.beat, section, queued pattern, a triggered scope of the selected
-     track; the pattern as a dot score when stopped). Sound (pages come from
+   - **Pages.** Main now shows bar and beat, song section, the selected
+     track's playing pattern, queued changes, track hit indicators, and its
+     triggered scope. When stopped it shows the pattern as a dot score.
+     The playing-pattern readout and editor playheads follow each Rust
+     sequencer's loop boundary. The Main layout uses the existing screen
+     palette pending the Claude Design export. Sound (pages come from
      the descriptor's `pages`, not hardcoded Src/Fltr/Amp; tapping the tab
      again cycles sub-pages; graphics: morphing single cycle, filter curve
      with resonance, ADSR with a running dot, kick pitch sweep). Mod (LFO

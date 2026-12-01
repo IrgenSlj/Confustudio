@@ -573,6 +573,10 @@ test('records into the pattern the track plays in Song mode', async ({ page }) =
   await trackKey(page, 'Bass').click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('option', { name: /Section 1/ })).toHaveClass(/is-now/);
+  const playback = screen(page).getByRole('group', { name: 'Playback' });
+  await expect(playback).toContainText('Section 1');
+  await expect(playback).toContainText('Playing A02');
+  await expect(playback).not.toContainText('Queued');
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   await page.locator('.cx-studio').focus();
   await page.keyboard.press('z');
@@ -580,6 +584,28 @@ test('records into the pattern the track plays in Song mode', async ({ page }) =
   await openArea(page, 'Seq');
   await screen(page).getByRole('button', { name: 'Next pattern' }).click();
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button', { pressed: true })).toHaveCount(1);
+});
+
+test('Main shows the playing pattern until the selected track really switches', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '2 bar' }).click();
+  const display = screen(page);
+  const position = display.getByRole('group', { name: 'Transport position' });
+  const playback = display.getByRole('group', { name: 'Playback' });
+  await expect(position).toContainText('1.1');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(playback).toContainText('Playing A01');
+  await expect(display.locator('.cx-track-hits .is-hit').first()).toBeVisible();
+  await display.getByRole('button', { name: 'Next pattern' }).click();
+  await expect(playback).toContainText('Queued A02');
+  await expect(position).toContainText(/2\.[1-4]/);
+  await expect(playback).toContainText('Playing A01');
+  await expect(page.locator('.cx-pads .is-now')).toHaveCount(0);
+  await expect(playback).toContainText('Playing A02', { timeout: 8000 });
+  await expect(playback).not.toContainText('Queued');
+  await expect(page.locator('.cx-pads .is-now')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(position).toContainText('1.1');
 });
 
 test('cycles musical prompts on the idle speaker', async ({ page }) => {
