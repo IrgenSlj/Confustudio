@@ -1,0 +1,184 @@
+<script lang="ts">
+  import Control from './Control.svelte';
+  import TrackChip from './TrackChip.svelte';
+  import { freshIds } from './studio-document';
+  import { paramControl, type ControlModel, type Track } from './controls';
+  import { descriptor, moduleDescriptors } from '../params';
+  import type { BlocksWorkspace } from '../blocks/workspace';
+  import type { Chain, DocumentCommand, SongDocument } from '../document';
+  import gripIcon from './design/icons/grip.svg';
+  import delayIcon from './design/icons/delay.svg';
+  import reverbIcon from './design/icons/reverb.svg';
+  import pedalIcon from './design/icons/pedal.svg';
+
+  let { workspace, song, track, target, phone, busy, onTarget, onGraph, onChange, onActive, onPunch }: {
+    workspace: BlocksWorkspace;
+    song: SongDocument;
+    track: Track | undefined;
+    target: 'voice' | 'master';
+    phone: boolean;
+    busy: boolean;
+    onTarget: (target: 'voice' | 'master') => void;
+    onGraph: (command: DocumentCommand) => Promise<boolean>;
+    onChange: (control: ControlModel, value: number | null) => void;
+    onActive: (control: ControlModel, held: boolean) => void;
+    onPunch: (block: number, param: 'repeat' | 'tape', pressed: boolean) => void;
+  } = $props();
+
+  const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
+  const chain = $derived<Chain | null>(target === 'master' ? { kind: 'master' }
+    : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
+  const items = $derived(target === 'master' ? song.routing.master : voice?.effects ?? []);
+  const available = moduleDescriptors.filter((module) => module.block.family === 'effect');
+  const icons: Record<string, string> = { 'confu.delay': delayIcon, 'confu.reverb': reverbIcon };
+
+  let choosing = $state(false);
+  let dragged = $state<{ pointer: number; from: number; to: number } | null>(null);
+  let notice = $state('');
+  let rejection = $state('');
+  let list: HTMLDivElement;
+
+  async function edit(command: DocumentCommand, message: string) {
+    rejection = '';
+    if (busy) return false;
+    const placement = workspace.preview(command);
+    if (!placement.valid) {
+      rejection = placement.reason;
+      return false;
+    }
+    const applied = await onGraph(command);
+    if (applied) notice = message;
+    return applied;
+  }
+
+  async function add(modules: string[]) {
+    if (!chain) return;
+    const destination = chain;
+    const ids = freshIds(song, modules.length);
+    const commands = modules.map((module, i): DocumentCommand => ({
+      type: 'insertBlock', chain: destination, index: items.length + i, block: { id: ids[i]!, module },
+    }));
+    if (await edit({ type: 'batch', commands }, modules.length === 1 ? 'Effect added' : 'Starter chain added')) choosing = false;
+  }
+
+  function move(index: number, targetIndex: number) {
+    const item = items[index];
+    if (!chain || !item || index === targetIndex || !items[targetIndex]) return;
+    void edit({ type: 'moveBlock', block: item.id, chain, index: targetIndex }, `Moved to position ${targetIndex + 1}`);
+  }
+
+  function movePointer(event: PointerEvent) {
+    if (dragged?.pointer !== event.pointerId) return;
+    const targets = Array.from(list.querySelectorAll<HTMLElement>('[data-pedal]'));
+    const index = targets.findIndex((element) => event.clientY < element.getBoundingClientRect().bottom);
+    dragged.to = index < 0 ? items.length - 1 : index;
+  }
+</script>
+
+<div class="st-fx-targets" role="group" aria-label="Pedalboard target">
+  <button type="button" class="gb-text-key" aria-pressed={target === 'voice'} onclick={() => { onTarget('voice'); choosing = false; rejection = ''; }}>Track</button>
+  <button type="button" class="gb-text-key cf-pending-zone" disabled title="Group buses are proposed">Group</button>
+  <button type="button" class="gb-text-key" aria-pressed={target === 'master'} onclick={() => { onTarget('master'); choosing = false; rejection = ''; }}>Master</button>
+</div>
+
+<div class="st-panel-chip">
+  {#if target === 'master'}<strong>Master inserts</strong>
+  {:else if track}<TrackChip {track} {song} />
+    {#if song.tracks.filter((candidate) => candidate.instrument === track?.instrument).length > 1}
+      <span class="value-11">SHARED</span>
+    {/if}
+  {/if}
+</div>
+
+<div class="cf-board">
+  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Limiter out' : 'Instrument out'}</div>
+  {#if busy}<small class="ui-13">Stop playback to edit routing.</small>{/if}
+  <div class="cf-board-list" bind:this={list}>
+    {#each items as item, index (item.id)}
+      {@const definition = descriptor(item.module)}
+      {@const punch = item.module === 'confu.punch'}
+      <article class="cf-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-pedal>
+        <div class="cf-pedal" class:is-lifted={dragged?.from === index}>
+          <div class="cf-pedal-jack" aria-hidden="true"></div>
+          <header class="cf-pedal-head">
+            <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
+              onpointerdown={(event) => {
+                if (event.button !== 0) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                dragged = { pointer: event.pointerId, from: index, to: index };
+              }} onpointermove={movePointer} onpointercancel={() => { dragged = null; }}
+              onpointerup={(event) => {
+                if (dragged?.pointer !== event.pointerId) return;
+                const to = dragged.to;
+                dragged = null;
+                move(index, to);
+              }}
+              onkeydown={(event) => {
+                if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  move(index, index + (event.key === 'ArrowUp' ? -1 : 1));
+                }
+              }}><img src={gripIcon} alt="" width="16" height="16" /></button>
+            <img class="cf-pedal-glyph" src={icons[item.module] ?? pedalIcon} width="16" height="16" alt="" />
+            <strong class="cf-pedal-name">{definition.name}</strong>
+            <span class="cf-pedal-pos value-11">{index + 1}</span>
+            <button type="button" class="cf-pedal-x" aria-label={`Remove ${definition.name}`} disabled={busy}
+              onclick={() => void edit({ type: 'removeBlock', block: item.id }, `${definition.name} removed`)}>×</button>
+          </header>
+          <div class="cf-pedal-knobs">
+            {#each punch ? ['repeat_div', 'tape_time'] : definition.block.controls.slice(0, 4) as id (id)}
+              {@const control = paramControl(workspace, item.id, item.module, id, id.replace('_', ' '), 'ink')}
+              <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
+            {/each}
+          </div>
+          <div class="cf-pedal-foot">
+            {#if punch}
+              {#each ['repeat', 'tape'] as action (action)}
+                {@const id = action as 'repeat' | 'tape'}
+                <button type="button" class="gb-text-key" onpointerdown={(event) => {
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  onPunch(item.id, id, true);
+                }} onpointerup={() => onPunch(item.id, id, false)} onpointercancel={() => onPunch(item.id, id, false)}
+                  onlostpointercapture={() => onPunch(item.id, id, false)} onblur={() => onPunch(item.id, id, false)}
+                  onkeydown={(event) => {
+                    if ([' ', 'Enter'].includes(event.key)) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (!event.repeat) onPunch(item.id, id, true);
+                    }
+                  }} onkeyup={(event) => {
+                    if ([' ', 'Enter'].includes(event.key)) onPunch(item.id, id, false);
+                  }}>{action === 'repeat' ? 'Repeat' : 'Tape stop'}</button>
+              {/each}
+            {:else}
+              <button type="button" class="cf-footswitch cf-pending-zone" disabled aria-label={`Bypass ${definition.name} (proposed)`}></button>
+              <span class="cf-pedal-state label-11">ON</span>
+            {/if}
+          </div>
+        </div>
+      </article>
+    {/each}
+    {#if !items.length}
+      <div class="cf-board-empty"><span class="ui-13">No inserts. The signal goes straight through.</span>
+        <button type="button" class="gb-text-key" disabled={busy || !chain} onclick={() => void add(['confu.delay', 'confu.reverb'])}>Starter chain</button>
+      </div>
+    {/if}
+  </div>
+  {#if rejection}<div class="cf-board-slot is-incompatible" role="alert">Won’t fit · {rejection}</div>{/if}
+  {#if choosing}
+    <div class="gb-machine-list" aria-label="Available pedals">
+      {#each available as module (module.id)}
+        <button type="button" class="gb-text-key" disabled={busy} onclick={() => void add([module.id])}>{module.name}</button>
+      {/each}
+      {#each ['EQ', 'Filter', 'Comp', 'Drive', 'Arp', 'Chord'] as label (label)}
+        <button type="button" class="gb-text-key cf-pending-zone" disabled>{label} <small>Proposed</small></button>
+      {/each}
+    </div>
+  {/if}
+  <button type="button" class="cf-board-slot is-add" disabled={busy || !chain} aria-expanded={choosing}
+    onclick={() => { choosing = !choosing; rejection = ''; }}>{choosing ? 'Close effect list' : '＋ Add effect'}</button>
+  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Main out' : 'To mixer'}</div>
+  <span class="gb-sr-only" aria-live="polite">{notice}</span>
+</div>

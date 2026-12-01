@@ -237,3 +237,151 @@ fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
     edit(&mut song, TopologyEdit::RemoveVoice(150));
     assert!(song.block_descriptor(150).is_none());
 }
+
+#[test]
+fn studio_track_commands_keep_routing_and_history_authoritative() {
+    let mut song = Song::factory();
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|lane| lane.target == Slot::BASS)
+        .unwrap()
+        .seq;
+    let kick = song.tracks()[0].seq;
+    edit(
+        &mut song,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block: effect(9000, "confu.delay"),
+        },
+    );
+    let original = song.clone();
+    let compiled = compile(&song);
+
+    let rename = Command::SetTrackName {
+        track: bass,
+        name: "Sub".into(),
+    };
+    let restore_name = rename.apply(&mut song).unwrap();
+    assert_eq!(compile(&song), compiled);
+    assert_eq!(
+        song.tracks()
+            .iter()
+            .find(|lane| lane.seq == bass)
+            .unwrap()
+            .name,
+        "Sub"
+    );
+    restore_name.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    let move_note = |to| Command::MoveNote {
+        track: bass,
+        pattern: 0,
+        from: 0,
+        to,
+        row: 1,
+    };
+    assert!(
+        move_note(3).apply(&mut song).is_err(),
+        "occupied steps are preserved"
+    );
+    assert_eq!(song, original);
+    let restore_note = move_note(1).apply(&mut song).unwrap();
+    let lane = song.tracks().iter().find(|lane| lane.seq == bass).unwrap();
+    assert!(lane.patterns[0][0].is_none());
+    assert_eq!(lane.patterns[0][1].as_ref().unwrap().row, Some(1));
+    restore_note.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    let synth = TrackKind::Melodic {
+        root: -1.0,
+        rows: vec![-1.0, 0.0, 1.0],
+        gate: 0.75,
+    };
+    assert!(
+        Command::Topology(TopologyEdit::ReplaceTrackMachine {
+            track: kick,
+            kind: synth.clone()
+        })
+        .apply(&mut song)
+        .is_err()
+    );
+    assert_eq!(song, original);
+
+    let undo = edit(
+        &mut song,
+        TopologyEdit::ReplaceTrackMachine {
+            track: bass,
+            kind: TrackKind::Drum { note: 2 },
+        },
+    );
+    let drum = song.tracks().iter().find(|lane| lane.seq == bass).unwrap();
+    let old = original
+        .tracks()
+        .iter()
+        .find(|lane| lane.seq == bass)
+        .unwrap();
+    assert_eq!(drum.target, old.target);
+    for (new, old) in drum
+        .patterns
+        .iter()
+        .flatten()
+        .zip(old.patterns.iter().flatten())
+    {
+        assert_eq!(
+            new.as_ref().map(|s| s.velocity),
+            old.as_ref().map(|s| s.velocity)
+        );
+        assert!(new.as_ref().is_none_or(|step| step.row.is_none()));
+    }
+    let voice = song
+        .topology()
+        .voices
+        .iter()
+        .find(|v| v.instrument.id == Slot::BASS)
+        .unwrap();
+    assert_eq!(voice.instrument.module, "confu.drums");
+    assert_eq!(voice.effects, vec![effect(9000, "confu.delay")]);
+
+    let back = edit(
+        &mut song,
+        TopologyEdit::ReplaceTrackMachine {
+            track: bass,
+            kind: synth,
+        },
+    );
+    assert!(
+        song.tracks()
+            .iter()
+            .find(|lane| lane.seq == bass)
+            .unwrap()
+            .patterns
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|step| step.row == Some(1))
+    );
+    back.apply(&mut song).unwrap();
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    Command::SetParam {
+        block: Slot::MIXER,
+        id: "ch2_gain".into(),
+        value: Some(-12.0),
+    }
+    .apply(&mut song)
+    .unwrap();
+    let before_delete = song.clone();
+    let undo_delete = Command::Batch(vec![
+        Command::Topology(TopologyEdit::RemoveTrack(bass)),
+        Command::Topology(TopologyEdit::RemoveVoice(Slot::BASS)),
+    ])
+    .apply(&mut song)
+    .unwrap();
+    assert_eq!(song.param(Slot::MIXER, "ch2_gain"), None);
+    undo_delete.apply(&mut song).unwrap();
+    assert_eq!(song, before_delete);
+}

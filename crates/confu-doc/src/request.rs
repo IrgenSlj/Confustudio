@@ -34,6 +34,10 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
     match kind.string()? {
         "setTempo" => Ok(Command::SetTempo(r.field("value")?.number()?)),
         "setSwing" => Ok(Command::SetSwing(r.field("value")?.number()?)),
+        "setTrackName" => Ok(Command::SetTrackName {
+            track: track()?,
+            name: r.field("name")?.string()?.to_owned(),
+        }),
         "setParam" => Ok(Command::SetParam {
             block: id("block")?,
             id: r.field("param")?.string()?.to_owned(),
@@ -48,6 +52,13 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             pattern: pattern()?,
             step: r.field("step")?.index(STEPS)? as usize,
             value: r.field("value")?.non_null().map(|s| s.step()).transpose()?,
+        }),
+        "moveNote" => Ok(Command::MoveNote {
+            track: track()?,
+            pattern: pattern()?,
+            from: r.field("from")?.index(STEPS)? as usize,
+            to: r.field("to")?.index(STEPS)? as usize,
+            row: r.field("row")?.integer_in(0, u32::MAX)?,
         }),
         "setPattern" => Ok(Command::SetPattern {
             track: track()?,
@@ -81,6 +92,10 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
                 module: d.id,
             })
         }
+        "replaceTrackMachine" => topology(TopologyEdit::ReplaceTrackMachine {
+            track: track()?,
+            kind: r.field("machine")?.track_kind()?,
+        }),
         "insertTrack" => topology(TopologyEdit::InsertTrack {
             index: index()?,
             track: r.field("track")?.empty_track()?,

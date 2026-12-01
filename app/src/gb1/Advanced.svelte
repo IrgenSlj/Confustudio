@@ -1,16 +1,16 @@
 <script lang="ts">
   import type { BlocksWorkspace } from '../blocks/workspace';
-  import { CONDITIONS, type ArrangementRow, type Chain, type DocumentCommand, type SongDocument, type Step } from '../document';
-  import { moduleDescriptors, descriptor } from '../params';
+  import { CONDITIONS, type ArrangementRow, type DocumentCommand, type SongDocument, type Step } from '../document';
+  import { descriptor } from '../params';
   import type { Track } from './controls';
 
-  let { workspace, song, track, pattern, index, applying, arrangementMode, onArrangementMode, onError }: {
+  let { workspace, song, track, pattern, index, open = $bindable(false), arrangementMode, onArrangementMode, onError }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
     pattern: number;
     index: number;
-    applying: boolean;
+    open?: boolean;
     arrangementMode: boolean;
     onArrangementMode: (value: boolean) => void;
     onError: (error: unknown) => void;
@@ -19,13 +19,8 @@
   let sceneA = $state(0);
   let sceneB = $state(1);
   let blend = $state(0);
-  let destination = $state<'voice' | 'master'>('voice');
   const current = $derived(track?.patterns[pattern]?.[index]);
   const voice = $derived(song.routing.voices.find((voice) => voice.instrument.id === track?.instrument));
-  const chain = $derived<Chain | null>(destination === 'master' ? { kind: 'master' }
-    : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
-  const items = $derived(destination === 'master' ? song.routing.master : voice?.effects ?? []);
-  const available = $derived(moduleDescriptors.filter((module) => module.block.family === 'effect'));
   const stepLocks = $derived(voice ? descriptor(voice.instrument.module).params : []);
 
   function apply(command: DocumentCommand, coalesce = false) {
@@ -45,27 +40,12 @@
     rows(song.arrangement.map((row, i) => i === at ? { ...row, ...patch } : row));
   }
 
-  function insert(module: string) {
-    if (!chain) return;
-    const ids = new Set([
-      ...song.tracks.map((lane) => lane.id),
-      ...song.routing.voices.flatMap((voice) => [voice.instrument.id, ...voice.effects.map((effect) => effect.id)]),
-      ...song.routing.returns, song.routing.mixer, song.routing.limiter, ...song.routing.master.map((effect) => effect.id),
-    ]);
-    let id = 0;
-    while (ids.has(id)) id++;
-    const command: DocumentCommand = { type: 'insertBlock', chain, index: items.length, block: { id, module } };
-    const placement = workspace.preview(command);
-    if (placement.valid) apply(command);
-    else onError(placement.reason);
-  }
-
   function morph() {
     void workspace.morph({ a: sceneA, b: sceneB, position: blend }).catch(onError);
   }
 </script>
 
-<details class="gb-advanced">
+<details class="gb-advanced" bind:open>
   <summary>Advanced editing</summary>
   <div class="gb-advanced-body">
     <fieldset>
@@ -101,7 +81,7 @@
         <p>Enable the selected step to edit it.</p>
       {/if}
     </fieldset>
-    <fieldset>
+    <fieldset id="gb-arrangement">
       <legend>Arrangement</legend>
       <label><input type="checkbox" checked={arrangementMode} onchange={(e) => onArrangementMode(e.currentTarget.checked)} /> Play arrangement</label>
       {#each song.arrangement as row, at (at)}
@@ -129,21 +109,6 @@
       {/each}
       <label>Morph <input type="range" min="0" max="1" step=".001" value={blend} oninput={(e) => { blend = e.currentTarget.valueAsNumber; morph(); }} /></label>
       <button type="button" onclick={() => void workspace.morph(null).catch(onError)}>Release morph</button>
-    </fieldset>
-    <fieldset disabled={applying}>
-      <legend>Effect chain</legend>
-      <label>Chain <select bind:value={destination}><option value="voice">Selected voice</option><option value="master">Master</option></select></label>
-      {#each items as item, i (item.id)}
-        <div class="gb-advanced-row">
-          <span>{descriptor(item.module).name}</span>
-          <button type="button" disabled={i === 0} onclick={() => { if (chain) apply({ type: 'moveBlock', block: item.id, chain, index: i - 1 }); }}>Move up</button>
-          <button type="button" onclick={() => apply({ type: 'removeBlock', block: item.id })}>Remove</button>
-        </div>
-      {/each}
-      <label>Add effect <select value="" disabled={!chain} onchange={(e) => { if (e.currentTarget.value) insert(e.currentTarget.value); e.currentTarget.value = ''; }}>
-        <option value="">Select an effect</option>
-        {#each available as module (module.id)}<option value={module.id}>{module.name}</option>{/each}
-      </select></label>
     </fieldset>
   </div>
 </details>

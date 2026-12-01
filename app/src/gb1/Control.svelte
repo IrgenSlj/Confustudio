@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { ControlModel } from './controls';
-  let { control, phone, fader = false, hint = '', active = false, onChange, onActive }: {
-    control: ControlModel; phone: boolean; fader?: boolean; hint?: string; active?: boolean;
+  import Segments from './Segments.svelte';
+  let { control, phone, fader = false, cell = false, compact = false, hint = '', active = false, onChange, onActive }: {
+    control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean; hint?: string; active?: boolean;
     onChange: (value: number | null) => void; onActive: (held: boolean) => void;
   } = $props();
 
@@ -17,13 +18,13 @@
     return control.bipolar ? i >= Math.min(center, position) && i <= Math.max(center, position) : i <= position;
   }
 
-  let drag: { pointer: number; x: number; y: number; value: number } | null = null;
+  let drag: { pointer: number; x: number; y: number; value: number; axis?: 'horizontal' | 'vertical' } | null = null;
   let lastTap = 0;
   function down(event: PointerEvent) {
     if (event.button !== 0 || control.disabled) return;
     const target = event.currentTarget as HTMLElement;
-    event.preventDefault();
-    target.focus();
+    if (!cell) event.preventDefault();
+    target.focus({ preventScroll: true });
     if (event.timeStamp - lastTap < 300 && lastTap !== 0) {
       lastTap = 0;
       onChange(null);
@@ -37,7 +38,15 @@
 
   function move(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
-    const delta = fader ? (drag.y - event.clientY) / (phone ? 150 : 170)
+    if (cell && !drag.axis) {
+      const x = Math.abs(event.clientX - drag.x);
+      const y = Math.abs(event.clientY - drag.y);
+      if (Math.max(x, y) < 8) return;
+      drag.axis = x >= y ? 'horizontal' : 'vertical';
+      lastTap = 0;
+    }
+    if (drag.axis === 'vertical') return;
+    const delta = cell ? (event.clientX - drag.x) / 220 : fader ? (drag.y - event.clientY) / (compact ? 100 : 170)
       : ((event.clientX - drag.x) * 0.35 + drag.y - event.clientY) / 200;
     if (Math.abs(delta) > 0) lastTap = 0;
     drag.value = Math.max(0, Math.min(1, drag.value + delta * (event.shiftKey ? 0.1 : 1)));
@@ -53,24 +62,30 @@
   }
 
   function key(event: KeyboardEvent) {
-    const step = control.increment;
+    const step = control.increment * (event.shiftKey && !control.stepped ? 0.1 : 1);
     const deltas: Record<string, number> = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 0.1, PageDown: -0.1 };
     const delta = deltas[event.key];
-    if (delta === undefined && !['Home', 'End', 'Delete'].includes(event.key)) return;
+    if (delta === undefined && !['Home', 'End', 'Delete', 'Backspace'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!control.disabled) onChange(event.key === 'Delete' ? null : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Math.max(0, Math.min(1, control.normal + (delta ?? 0))));
+    if (!control.disabled) onChange(event.key === 'Delete' || event.key === 'Backspace' ? null : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Math.max(0, Math.min(1, control.normal + (delta ?? 0))));
   }
 </script>
 
 {#snippet surface(className: string)}
   <div class={className} role="slider" tabindex={control.disabled ? -1 : 0}
-    aria-label={control.name} aria-orientation={fader ? 'vertical' : 'horizontal'}
+    aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader ? 'vertical' : 'horizontal'}
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(control.normal * 100)}
     aria-valuetext={control.text} aria-disabled={control.disabled}
+    onfocus={() => { if (!control.disabled) onActive(false); }}
     onpointerdown={down} onpointermove={move} onpointerup={finish}
     onpointercancel={finish} onlostpointercapture={finish} onkeydown={key}>
-    {#if fader}
+    {#if cell}
+      <span class="gb-cell-label cf-doto cf-doto--13"><span>{control.label.toUpperCase()}</span><span>{hint}</span></span>
+      <Segments value={control.segment} kind={14} height={phone ? 17 : 19} digits={5} align="left" />
+      {#if control.pending}<span class="gb-cell-pending value-11">PROPOSED</span>
+      {:else}<span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>{/if}
+    {:else if fader}
       <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       <span class="cf-fader-slot" aria-hidden="true"></span>
       <span class="cf-fader-ladder" aria-hidden="true">{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= control.normal * 12} class:is-hot={i < 3}></i>{/each}</span>
@@ -86,20 +101,24 @@
         <span class={control.stepped ? 'cf-knob-wing' : 'cf-knob-turn'}><span class="cf-knob-ptr"></span></span>
       </div>
     {/if}
-    {#if hint}<kbd class="cf-keyhint value-11" aria-hidden="true">{hint}</kbd>{/if}
+    {#if hint && !cell}<kbd class="gb-control-letter value-11" aria-hidden="true">{hint}</kbd>{/if}
   </div>
 {/snippet}
 
-{#if fader}
-  <div class="cf-fader" class:is-active={active} style:--cf-len={phone ? '176px' : '196px'} style:--cf-led={control.light}>
+{#if cell}
+  <div class="gb-cell" class:is-active={active} class:is-pending={control.pending} style:--cf-led={control.light}>
+    {@render surface('gb-cell-body')}
+  </div>
+{:else if fader}
+  <div class="cf-fader" class:is-active={active} style:--cf-len={compact ? (phone ? '72px' : '96px') : (phone ? '176px' : '196px')} style:--cf-led={control.light}>
     {@render surface('cf-fader-body')}
-    <div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span></div>
+    <div class="cf-legend-block"><span class="value-11">{control.text}</span>{#if !compact}<span class="label-11 cf-label cf-legend">{control.label}</span>{/if}</div>
   </div>
 {:else}
-  <div class={`cf-knob cf-knob--${phone ? 'sm' : 'md'} cf-cap--${control.tone} cf-show--never`}
+  <div class={`cf-knob cf-knob--${phone || compact ? 'sm' : 'md'} cf-cap--${control.tone} cf-show--never`}
     class:is-active={active} class:is-disabled={control.disabled} class:cf-knob--stepped={control.stepped}
     style:--cf-angle={`${-135 + 270 * control.normal}deg`} style:--cf-led={control.light} style:--cf-cap={control.cap}>
     {@render surface('cf-knob-body')}
-    <div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span></div>
+    <div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !control.disabled}<span class="gb-knob-value value-11">{control.text}</span>{/if}</div>
   </div>
 {/if}

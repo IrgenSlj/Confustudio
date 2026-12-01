@@ -1,74 +1,81 @@
-/* CONFUstudio — generated from tokens.json */
+/* CONFUstudio v5 tokens, compiled from tokens.json. Studio is the default; set data-theme="stage" on any element for Stage. */
 :root, [data-theme="studio"] {
-  --surface: var(--grey-300); /* The desk behind the device: page background. */
-  --body: var(--grey-200); /* The device shell: dusty warm grey satin on Studio, black satin on Stage. */
-  --faceplate: var(--milk-100); /* The top plate the controls are printed on and sit in. */
-  --raised: var(--milk-50); /* Key and button caps at rest: milky on Studio, smoke on Stage. */
-  --raised-side: var(--milk-200); /* The side wall of a resting cap. */
-  --well: var(--grey-300); /* Recessed slots, key wells, meter housings. */
-  --ink: var(--ink-900); /* Printed legends and text on `surface`, `body`, `faceplate`, `raised`. */
-  --ink-muted: var(--grey-700); /* Secondary printing: step numbers, units. */
-  --edge: var(--grey-600); /* Printed scales and outlines (3:1 on `faceplate`, `body`). */
-  --on: var(--green); /* Play / on. A physical green: the same cap in both themes. */
-  --on-ink: var(--milk-50); /* Text and glyphs on `on`. */
-  --on-led: var(--green-led); /* Green light: the Play LED, lit drums keys. */
-  --on-text: var(--green); /* Green used as text on `faceplate`, `body`. */
-  --focus: var(--marine); /* Focus and selection: the focus ring, the selected step. */
-  --focus-ink: var(--milk-50); /* Text and glyphs on `focus`. */
-  --focus-led: var(--marine-led); /* Blue light. */
-  --accent: var(--orange); /* Record and accent caps. */
-  --accent-ink: var(--ink-900); /* Text and glyphs on `accent`. */
-  --accent-led: var(--orange-led); /* Orange light: Rec armed, the meter's hot dots. */
-  --accent-text: var(--orange-deep); /* Orange used as text on `faceplate`, `body`. */
-  --track-drums: var(--green); /* Drums: knob caps, lit keys, printed marks. */
-  --track-bass: var(--marine); /* Bass. */
-  --track-lead: var(--orange); /* Lead. */
-  --track-drums-led: var(--green-led); /* Drums light: LED rings, the bloom in lit keys, screen dots. */
-  --track-bass-led: var(--marine-led); /* Bass light. */
-  --track-lead-led: var(--orange-led); /* Lead light. */
-  --track-ink: var(--milk-50); /* Text on a lit drums or bass key. */
-  --track-lead-ink: var(--ink-900); /* Text on a lit lead key. */
-  --screen: #0f0c0b; /* Screen glass: smoked black, the same in both themes. */
-  --screen-bezel: var(--ink-950); /* The frame around a screen. */
-  --led: var(--led-red); /* Lit segments and dot-matrix text on `screen`. */
-  --led-ghost: #ff44221a; /* Unlit segments and dots: always drawn, never meaningful. */
-  --led-glow: #ff442299; /* The halo around lit segments. */
-  --led-socket: var(--grey-400); /* An unlit LED in the plate. */
-  --sheen: #ffffff66; /* Satin light on the top face of caps and knobs. Light, not colour. */
-  --shade: #3a37324d; /* Side walls and contact shadows. */
-  --playhead: #fff3e0; /* The light that chases through the keys. */
-  --fog: #f7f4ecb3; /* The milky fog a muted track sinks into. */
-  --green-deep: #003a22; /* Side walls of green caps; green text on light grounds when it must be darker. */
-  --green: #006039; /* Rolex-deep green: Play, on, the drums track. Caps, lit keys, printed marks. Milk text on it (7.4:1). */
-  --green-led: #2fd884; /* Green light: LEDs, the bloom inside a lit drums key, green dots on the screen. */
-  --marine-deep: #0f2a8a; /* Side walls of marine caps; pressed marine. */
-  --marine: #1a3fc4; /* Lively deep marine: focus, selection, the bass track. Milk text on it (8.0:1). */
-  --marine-led: #6f95ff; /* Blue light: LEDs, the bloom inside a lit bass key, blue dots on the screen. */
-  --orange-deep: #98320a; /* Orange as text on light grounds. */
-  --orange: #e2541a; /* Deep orange: record, accent, the lead track. Ink text on it (4.9:1). */
-  --orange-led: #ff7a3d; /* Orange light: LEDs, the bloom inside a lit lead key, the meter's hot dots. */
-  --led-red: #ff4422; /* The screen colour: calculator segments and dot-matrix text, with glow. 5.6:1 on the screen glass. */
-  --grey-100: #e6e2d9; /* Dusty warm grey, lightest: highlights on the body. */
-  --grey-200: #d6d1c6; /* The Studio body: the 1980s shell. */
-  --grey-300: #c3bdb1; /* The Studio desk; recessed wells. */
-  --grey-400: #aaa498; /* Unlit LED sockets on milk. */
-  --grey-500: #8f897d; /* Edges on Stage. */
-  --grey-600: #6f6a60; /* Edges and printed scales on Studio. */
-  --grey-700: #524e47; /* Muted printed text on Studio. */
-  --grey-800: #3a3732; /* Deep warm grey: shadows on the body. */
-  --milk-50: #fdfbf6; /* Milky caps: keys and buttons at rest on Studio. */
-  --milk-100: #f7f4ec; /* The Studio top plate. */
-  --milk-200: #ede8dd; /* Side walls of milk caps. */
-  --ink-950: #0b0b0c; /* Black satin: the Stage desk, screen bezels. */
-  --ink-900: #131314; /* Black satin: Stage body, ink caps, printed ink on Studio. */
-  --ink-800: #1c1c1e; /* The Stage top plate. */
-  --ink-700: #28282b; /* Smoke caps at rest on Stage. */
-  --ink-600: #38383c; /* Unlit LED sockets on Stage. */
-  --shadow-raise: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #3a37320f, 0 4px 0 #d3cbbb, 0 5px 0 #3a373229, 0 14px 20px -9px #3a373273; /* A cap at rest: lit top edge, a 4px side wall and a soft contact shadow. */
-  --shadow-press: inset 0 2px 0 #ffffff80, 0 1px 0 #d3cbbb, 0 2px 5px -1px #3a373247; /* A cap held down: it has travelled 3px into the plate. */
-  --shadow-well: inset 0 3px 5px -1px #3a37324d, inset 0 -2px 0 #ffffffa6; /* Anything cut into the plate: fader slots, key wells, meter housings. */
-  --shadow-device: inset 0 2px 0 #ffffff99, inset 0 -6px 0 #3a37321f, 0 3px 0 #b9b2a4, 0 12px 18px -8px #3a373252, 0 44px 70px -30px #3a3732a6; /* The device on the desk: satin bevel, a shallow base and a long soft shadow. */
-  --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffffb3; /* A screen window: black frame, glass sunk into it, a lit lip below. */
+  --surface: var(--grey-300);
+  --body: var(--grey-200);
+  --faceplate: var(--milk-100);
+  --raised: var(--milk-50);
+  --raised-side: var(--milk-200);
+  --well: var(--grey-300);
+  --ink: var(--ink-900);
+  --ink-muted: var(--grey-700);
+  --edge: var(--grey-600);
+  --on: var(--green);
+  --on-ink: var(--milk-50);
+  --on-led: var(--green-led);
+  --on-text: var(--green);
+  --focus: var(--marine);
+  --focus-ink: var(--milk-50);
+  --focus-led: var(--marine-led);
+  --accent: var(--orange);
+  --accent-ink: var(--ink-900);
+  --accent-led: var(--orange-led);
+  --accent-text: var(--orange-deep);
+  --track-drums: var(--green);
+  --track-bass: var(--marine);
+  --track-lead: var(--orange);
+  --track-drums-led: var(--green-led);
+  --track-bass-led: var(--marine-led);
+  --track-lead-led: var(--orange-led);
+  --track-ink: var(--milk-50);
+  --track-lead-ink: var(--ink-900);
+  --track-ice: var(--grey-600);
+  --track-ice-led: var(--ice-led);
+  --track-ice-ink: var(--milk-50);
+  --landmark: var(--ink-900);
+  --proposed: var(--marine);
+  --unresolved: var(--orange-deep);
+  --screen: #0f0c0b;
+  --screen-bezel: var(--ink-950);
+  --led: var(--led-red);
+  --led-ghost: #ff44221a;
+  --led-glow: #ff442299;
+  --led-socket: var(--grey-400);
+  --sheen: #ffffff66;
+  --shade: #3a37324d;
+  --playhead: #fff3e0;
+  --fog: #f7f4ecb3;
+  --green-deep: #003a22;
+  --green: #006039;
+  --green-led: #2fd884;
+  --marine-deep: #0f2a8a;
+  --marine: #1a3fc4;
+  --marine-led: #6f95ff;
+  --orange-deep: #98320a;
+  --orange: #e2541a;
+  --orange-led: #ff7a3d;
+  --led-red: #ff4422;
+  --ice-led: #e4edf6;
+  --grey-100: #e6e2d9;
+  --grey-200: #d6d1c6;
+  --grey-300: #c3bdb1;
+  --grey-400: #aaa498;
+  --grey-500: #8f897d;
+  --grey-600: #6f6a60;
+  --grey-700: #524e47;
+  --grey-800: #3a3732;
+  --milk-50: #fdfbf6;
+  --milk-100: #f7f4ec;
+  --milk-200: #ede8dd;
+  --ink-950: #0b0b0c;
+  --ink-900: #131314;
+  --ink-800: #1c1c1e;
+  --ink-700: #28282b;
+  --ink-600: #38383c;
+  --shadow-raise: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #3a37320f, 0 4px 0 #d3cbbb, 0 5px 0 #3a373229, 0 14px 20px -9px #3a373273;
+  --shadow-press: inset 0 2px 0 #ffffff80, 0 1px 0 #d3cbbb, 0 2px 5px -1px #3a373247;
+  --shadow-well: inset 0 3px 5px -1px #3a37324d, inset 0 -2px 0 #ffffffa6;
+  --shadow-device: inset 0 2px 0 #ffffff99, inset 0 -6px 0 #3a37321f, 0 3px 0 #b9b2a4, 0 12px 18px -8px #3a373252, 0 44px 70px -30px #3a3732a6;
+  --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffffb3;
 }
 [data-theme="stage"] {
   --surface: var(--ink-950);
@@ -99,6 +106,12 @@
   --track-lead-led: var(--orange-led);
   --track-ink: var(--milk-50);
   --track-lead-ink: var(--ink-900);
+  --track-ice: var(--grey-600);
+  --track-ice-led: var(--ice-led);
+  --track-ice-ink: var(--milk-50);
+  --landmark: var(--milk-100);
+  --proposed: var(--marine-led);
+  --unresolved: var(--orange-led);
   --screen: #0f0c0b;
   --screen-bezel: #000000;
   --led: var(--led-red);
@@ -116,238 +129,84 @@
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffff14;
 }
 :root {
-  --space-1: 4px; /* Legend to control, LED to legend. */
-  --space-2: 8px; /* Gap between steps on phones; inside buttons. */
-  --space-3: 12px; /* Gap between controls of one group. */
-  --space-4: 16px; /* Faceplate padding on phones. */
-  --space-6: 24px; /* Gap between groups; faceplate padding on desktop. */
-  --space-8: 32px; /* Gap between modules; page gutters on desktop. */
-  --space-12: 48px; /* Section spacing on desktop. */
-  --radius-edge: 4px; /* The square corners: faceplates, screens, steps, keys. */
-  --radius-sm: 10px; /* Square buttons, fader caps, chips. */
-  --radius-step: 22px; /* The one round corner of a step (bottom right). */
-  --radius-fillet: 36px; /* The one big round corner of the device, faceplates and screens (bottom right). */
-  --radius-round: 999px; /* Knobs, round buttons, dots, the playhead bead. */
-  --text-11: 11px; /* Legends on controls; key hints. The minimum. */
-  --text-13: 13px; /* Secondary text, values under controls. */
-  --text-16: 16px; /* Base UI text; values while editing on phones. */
-  --text-20: 20px; /* Section and page titles. */
-  --text-28: 28px; /* Pattern number; track names on phones; the selected step's note. */
-  --text-40: 40px; /* The active value on the display. */
-  --text-64: 64px; /* BPM. */
-  --leading-tight: 1.2; /* Labels, values, titles, display digits. */
-  --leading-text: 1.45; /* Text that runs over several lines. */
-  --tracking-label: 0.07em; /* Every uppercase legend (allowed +0.06em to +0.08em). */
-  --touch-min: 48px; /* Smallest touch target anywhere. */
-  --step: 72px; /* A trig key: 4 x 4 on phones, 16 in a row on desktop. */
-  --key-sm: 48px; /* Track, page and function keys. */
-  --knob-sm: 56px; /* Knob with its LED ring, small. */
-  --knob-md: 76px; /* Knob with its LED ring: the eight encoders. */
-  --knob-lg: 104px; /* The one big knob of a page. */
-  --button-lg: 72px; /* Play. */
-  --button-md: 56px; /* Rec and round function buttons. */
-  --fader-travel: 168px; /* Fader slot length on desktop; 140px on phones. */
-  --led-size: 8px; /* An LED: rings, ladders, meters, key windows. */
-  --stroke: 2px; /* The thinnest line anywhere. No hairlines. */
-  --stroke-bold: 4px; /* Pointers, rings, the selection outline. */
-  --dur-press: 50ms; /* Cap travel on press and release. */
-  --dur-snap: 90ms; /* Switch and tab changes. */
-  --dur-led: 160ms; /* LED and lit-state fades. */
-  --dur-react: 220ms; /* A triggered step's bounce; depth scales with velocity. */
-  --dur-pulse: 140ms; /* The kick pulse through the whole device. */
-  --dur-fog: 320ms; /* A track sinking into fog or coming back. */
-  --dur-decay: 380ms; /* Light decaying after a hit. */
-  --dur-page: 180ms; /* Page change. */
-  --ease-press: cubic-bezier(0.3, 0, 0.2, 1); /* Presses and releases. */
-  --ease-snap: cubic-bezier(0.3, 0.7, 0.2, 1); /* Snaps: switches, tabs, selection. */
-  --ease-bounce: cubic-bezier(0.2, 1.6, 0.4, 1); /* Step reactions: one overshoot, no oscillation. */
-  --ease-decay: cubic-bezier(0.2, 0.7, 0.3, 1); /* Light and echoes fading. */
+  --text-11: 11px;
+  --text-13: 13px;
+  --text-16: 16px;
+  --text-20: 20px;
+  --text-28: 28px;
+  --text-40: 40px;
+  --text-64: 64px;
+  --leading-tight: 1.2;
+  --leading-text: 1.45;
+  --tracking-label: 0.07em;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-edge: 4px;
+  --radius-sm: 10px;
+  --radius-step: 22px;
+  --radius-fillet: 36px;
+  --radius-round: 999px;
+  --touch-min: 48px;
+  --step: 72px;
+  --key-sm: 48px;
+  --knob-sm: 56px;
+  --knob-md: 76px;
+  --knob-lg: 104px;
+  --button-lg: 72px;
+  --button-md: 56px;
+  --fader-travel: 168px;
+  --led-size: 8px;
+  --stroke: 2px;
+  --stroke-bold: 4px;
+  --strip: 72px;
+  --strip-fader: 96px;
+  --side-panel: 300px;
+  --roll-row: 14px;
+  --speaker-pitch: 7px;
+  --dock: 84px;
+  --dur-press: 50ms;
+  --dur-snap: 90ms;
+  --dur-led: 160ms;
+  --dur-react: 220ms;
+  --dur-pulse: 150ms;
+  --dur-sheet: 240ms;
+  --dur-fog: 320ms;
+  --dur-decay: 380ms;
+  --dur-page: 180ms;
+  --ease-press: cubic-bezier(0.3, 0, 0.2, 1);
+  --ease-snap: cubic-bezier(0.3, 0.7, 0.2, 1);
+  --ease-bounce: cubic-bezier(0.2, 1.6, 0.4, 1);
+  --ease-decay: cubic-bezier(0.2, 0.7, 0.3, 1);
   --font-ui: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --font-label: "Hubot Sans", system-ui, sans-serif;
   --font-value: "Martian Mono", ui-monospace, monospace;
   --font-display: Doto, ui-monospace, monospace;
-  --text-ui-13: 400 13px/1.45 var(--font-ui); /* Secondary text and hints. Sentence case. */
-  --text-ui-16: 400 16px/1.45 var(--font-ui); /* Base UI text; anything that runs over several lines. */
-  --text-ui-16-bold: 700 16px/1.2 var(--font-ui); /* Button text, one-line emphasis. */
-  --text-title-20: 700 20px/1.2 var(--font-ui); /* Section and page titles. */
-  --text-title-28: 700 28px/1.2 var(--font-ui); /* Track names on phones. */
-  --text-label-11: 600 11px/1.2 var(--font-label); /* Legends printed on controls: one or two words, uppercase, wdth 125 (add `cf-label`). The minimum size anywhere. */
-  --text-value-11: 500 11px/1.2 var(--font-value); /* Step numbers, key hints. */
-  --text-value-13: 500 13px/1.2 var(--font-value); /* Values under knobs and faders; note names on steps. */
-  --text-value-16: 500 16px/1.2 var(--font-value); /* Values while editing on phones. */
-  --text-value-28: 500 28px/1.2 var(--font-value); /* The selected step's note or value in the app. */
-  --text-display-28: 700 28px/1.2 var(--font-display); /* Pattern number. Round dots. Never sentences. */
-  --text-display-40: 700 40px/1.2 var(--font-display); /* The active value. Never sentences. */
-  --text-display-64: 700 64px/1.2 var(--font-display); /* BPM. One per screen. */
 }
-.ui-13 {
-  font-family: var(--font-ui);
-  font-size: 13px;
-  line-height: 1.45;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-.ui-16 {
-  font-family: var(--font-ui);
-  font-size: 16px;
-  line-height: 1.45;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-.ui-16-bold {
-  font-family: var(--font-ui);
-  font-size: 16px;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-.title-20 {
-  font-family: var(--font-ui);
-  font-size: 20px;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-.title-28 {
-  font-family: var(--font-ui);
-  font-size: 28px;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-.label-11 {
-  font-family: var(--font-label);
-  font-size: 11px;
-  line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-}
-.value-11 {
-  font-family: var(--font-value);
-  font-size: 11px;
-  line-height: 1.2;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.value-13 {
-  font-family: var(--font-value);
-  font-size: 13px;
-  line-height: 1.2;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.value-16 {
-  font-family: var(--font-value);
-  font-size: 16px;
-  line-height: 1.2;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.value-28 {
-  font-family: var(--font-value);
-  font-size: 28px;
-  line-height: 1.2;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.display-28 {
-  font-family: var(--font-display);
-  font-size: 28px;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-.display-40 {
-  font-family: var(--font-display);
-  font-size: 40px;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-.display-64 {
-  font-family: var(--font-display);
-  font-size: 64px;
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-@font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  src: url("fonts/AtkinsonHyperlegibleNext-400-latin.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  src: url("fonts/AtkinsonHyperlegibleNext-400-latin-ext.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  src: url("fonts/AtkinsonHyperlegibleNext-700-latin.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  src: url("fonts/AtkinsonHyperlegibleNext-700-latin-ext.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Hubot Sans";
-  src: url("fonts/HubotSans-Variable-latin.woff2") format("woff2");
-  font-weight: 200 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Hubot Sans";
-  src: url("fonts/HubotSans-Variable-latin-ext.woff2") format("woff2");
-  font-weight: 200 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Martian Mono";
-  src: url("fonts/MartianMono-500-latin.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Martian Mono";
-  src: url("fonts/MartianMono-500-latin-ext.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Doto";
-  src: url("fonts/Doto-Variable-latin.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Doto";
-  src: url("fonts/Doto-Variable-latin-ext.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url('./fonts/AtkinsonHyperlegibleNext-400-latin.woff2') format('woff2'); font-weight: 400; font-style: normal; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url('./fonts/AtkinsonHyperlegibleNext-400-latin-ext.woff2') format('woff2'); font-weight: 400; font-style: normal; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url('./fonts/AtkinsonHyperlegibleNext-700-latin.woff2') format('woff2'); font-weight: 700; font-style: normal; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url('./fonts/AtkinsonHyperlegibleNext-700-latin-ext.woff2') format('woff2'); font-weight: 700; font-style: normal; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; font-display: swap; }
+@font-face { font-family: "Hubot Sans"; src: url('./fonts/HubotSans-Variable-latin.woff2') format('woff2'); font-weight: 200 900; font-style: normal; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; font-display: swap; }
+@font-face { font-family: "Hubot Sans"; src: url('./fonts/HubotSans-Variable-latin-ext.woff2') format('woff2'); font-weight: 200 900; font-style: normal; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; font-display: swap; }
+@font-face { font-family: "Martian Mono"; src: url('./fonts/MartianMono-500-latin.woff2') format('woff2'); font-weight: 500; font-style: normal; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; font-display: swap; }
+@font-face { font-family: "Martian Mono"; src: url('./fonts/MartianMono-500-latin-ext.woff2') format('woff2'); font-weight: 500; font-style: normal; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; font-display: swap; }
+@font-face { font-family: "Doto"; src: url('./fonts/Doto-Variable-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; font-display: swap; }
+@font-face { font-family: "Doto"; src: url('./fonts/Doto-Variable-latin-ext.woff2') format('woff2'); font-weight: 100 900; font-style: normal; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; font-display: swap; }
+.ui-13 { font-family: var(--font-ui); font-size: 13px; line-height: 1.45; font-weight: 400; }
+.ui-16 { font-family: var(--font-ui); font-size: 16px; line-height: 1.45; font-weight: 400; }
+.ui-16-bold { font-family: var(--font-ui); font-size: 16px; line-height: 1.2; font-weight: 700; }
+.title-20 { font-family: var(--font-ui); font-size: 20px; line-height: 1.2; font-weight: 700; }
+.title-28 { font-family: var(--font-ui); font-size: 28px; line-height: 1.2; font-weight: 700; }
+.label-11 { font-family: var(--font-label); font-size: 11px; line-height: 1.2; font-weight: 600; letter-spacing: 0.07em; }
+.value-11 { font-family: var(--font-value); font-size: 11px; line-height: 1.2; font-weight: 500; }
+.value-13 { font-family: var(--font-value); font-size: 13px; line-height: 1.2; font-weight: 500; }
+.value-16 { font-family: var(--font-value); font-size: 16px; line-height: 1.2; font-weight: 500; }
+.value-28 { font-family: var(--font-value); font-size: 28px; line-height: 1.2; font-weight: 500; }
+.display-28 { font-family: var(--font-display); font-size: 28px; line-height: 1.2; font-weight: 700; }
+.display-40 { font-family: var(--font-display); font-size: 40px; line-height: 1.2; font-weight: 700; }
+.display-64 { font-family: var(--font-display); font-size: 64px; line-height: 1.2; font-weight: 700; }

@@ -2,7 +2,7 @@ import type { BlocksWorkspace } from '../blocks/workspace';
 import type { BlockId, DocumentCommand, SongDocument, Step } from '../document';
 import { descriptor, format, fromNormalized, toNormalized, type Param } from '../params';
 
-export type Page = 'seq' | 'sound' | 'mix';
+export type Page = 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'lfo' | 'mod' | 'song';
 export type Track = SongDocument['tracks'][number];
 export type Tone = 'drums' | 'bass' | 'lead' | 'ink';
 export type ControlModel = {
@@ -19,6 +19,7 @@ export type ControlModel = {
   stepped: boolean;
   bipolar: boolean;
   disabled: boolean;
+  pending?: boolean;
   command?: (normal: number | null) => DocumentCommand | undefined;
 };
 
@@ -55,6 +56,10 @@ function model(id: string, label: string, name: string, tone: Tone): ControlMode
   };
 }
 
+export function pendingControl(label: string, tone: Tone): ControlModel {
+  return { ...model(label, label, label, tone), pending: true, text: 'Proposed' };
+}
+
 export function paramControl(
   ws: BlocksWorkspace, block: BlockId, module: string, id: string, label: string, tone: Tone, name?: string,
 ): ControlModel {
@@ -75,14 +80,16 @@ export function paramControl(
   };
 }
 
-function numberControl(
+export function numberControl(
   id: string, label: string, name: string, tone: Tone, value: number, min: number, max: number, fallback: number,
-  display: (value: number) => string, command: (value: number) => DocumentCommand,
+  display: (value: number) => string, command: (value: number) => DocumentCommand, quantum = 1,
 ): ControlModel {
+  const steps = Math.round((max - min) / quantum);
   return {
     ...model(id, label, name, tone), disabled: false,
-    normal: Math.max(0, Math.min(1, (value - min) / (max - min))), increment: 1 / Math.max(1, max - min),
-    text: display(value), segment: display(value), command: (normal) => command(normal === null ? fallback : Math.round(min + normal * (max - min))),
+    normal: Math.max(0, Math.min(1, (value - min) / (max - min))), increment: 1 / steps,
+    text: display(value), segment: display(value),
+    command: (normal) => command(normal === null ? fallback : min + Math.round(normal * steps) * quantum),
   };
 }
 
@@ -94,12 +101,9 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   const tone = toneOf(track, song);
   const voice = song.routing.voices.find((v) => v.instrument.id === track.instrument)!;
   const instrument = (id: string, label: string, name?: string) => paramControl(ws, voice.instrument.id, voice.instrument.module, id, label, tone, name);
-  const mix = [
-    mixerControl(ws, song, voice.channel, 'gain', 'Level', tone),
-    mixerControl(ws, song, voice.channel, 'pan', 'Pan', tone),
-    mixerControl(ws, song, voice.channel, 'send_a', 'Delay', tone),
-    mixerControl(ws, song, voice.channel, 'send_b', 'Reverb', tone),
-  ];
+  const tempo = numberControl('bpm', 'BPM', 'Tempo', 'ink', song.tempo, 40, 240, 122, String, (v) => ({ type: 'setTempo', value: v }));
+  const swing = numberControl('swing', 'Swing', 'Swing', 'ink', song.swing * 100, 0, 100, 0, String, (v) => ({ type: 'setSwing', value: v / 100 }));
+  const proposed = (name: string) => pendingControl(name, tone);
   const drum = track.kind === 'drum';
   const drumParams = drum ? [
     ['kick_tune', 'kick_decay', 'kick_punch'],
@@ -110,29 +114,58 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   ][track.note] ?? [] : [];
   const [tune = '', decay = '', color = ''] = drumParams;
   if (page === 'mix') {
-    return [...mix,
-      paramControl(ws, song.routing.returns[0], 'confu.delay', 'time', 'Time', 'ink', 'Delay Time'),
-      paramControl(ws, song.routing.returns[1], 'confu.reverb', 'size', 'Room', 'ink'),
-      paramControl(ws, song.routing.returns[1], 'confu.reverb', 'decay', 'Decay', 'ink', 'Reverb Decay'),
+    const shared = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
+    return [
+      mixerControl(ws, song, voice.channel, 'gain', shared ? 'Kit Level' : 'Level', tone),
+      mixerControl(ws, song, voice.channel, 'pan', shared ? 'Kit Pan' : 'Pan', tone),
+      mixerControl(ws, song, voice.channel, 'send_a', 'Delay', tone),
+      mixerControl(ws, song, voice.channel, 'send_b', 'Reverb', tone),
+      tempo, swing,
       paramControl(ws, song.routing.limiter, 'confu.master', 'gain', 'Mstr', 'ink', 'Master Gain'),
+      proposed('Bar length'),
     ];
   }
   if (page === 'sound') {
     return drum
-      ? [instrument(tune, 'Tune'), instrument(decay, 'Decay'), instrument(color, 'Tone'), instrument('level', 'Volume', 'Drum Kit Volume'), ...mix]
-      : [instrument('waveform', 'Wave'), instrument('cutoff', 'Cutoff'), instrument('resonance', 'Reso'),
-        instrument('env_amount', 'Env'), instrument('decay', 'Decay'), model('glide', 'Glide', 'Glide', tone),
-        model('synth-tune', 'Tune', 'Synth Tune', tone), instrument('level', 'Level')];
+      ? [tune ? instrument(tune, 'Tune') : proposed('Tune'), instrument(decay, 'Decay'),
+        color ? instrument(color, 'Tone') : proposed('Tone'), instrument('drive', 'Kit Drive'),
+        proposed('P.Env'), proposed('Noise'), proposed('Click'), instrument('level', 'Kit Vol', 'Drum Kit Volume')]
+      : [instrument('waveform', 'Wave'), proposed('Tune'), instrument('detune', 'Detune'), proposed('Glide'),
+        instrument('pulse_width', 'PW'), proposed('Sub'), proposed('Noise'), instrument('level', 'Volume')];
   }
-
+  if (page === 'filter') {
+    return drum ? [instrument('drive', 'Kit Drive'), proposed('Filter')] : [
+      instrument('cutoff', 'Cutoff'), instrument('resonance', 'Res'), proposed('Type'),
+      instrument('env_amount', 'Env'), proposed('Attack'), instrument('filter_decay', 'Decay'), proposed('KeyT'), proposed('Drive'),
+    ];
+  }
+  if (page === 'amp') {
+    return drum ? [instrument(decay, 'Decay'), instrument('level', 'Kit Vol')] : [
+      instrument('attack', 'Attack'), proposed('Hold'), instrument('decay', 'Decay'),
+      instrument('sustain', 'Sustain'), instrument('release', 'Release'), instrument('level', 'Volume'),
+    ];
+  }
+  if (page === 'fx') {
+    return [0, 1, 2, 3, 0, 1, 2, 3].map((index, i) => {
+      const effect = voice.effects[index];
+      const ids = effect && descriptor(effect.module).block.controls;
+      const id = ids?.[i < 4 ? ids.length - 1 : 1];
+      return effect && id ? paramControl(ws, effect.id, effect.module, id, `${index + 1} ${id}`, tone)
+        : model(`empty-fx-${i}`, `FX ${index + 1}`, 'Empty effect slot', tone);
+    });
+  }
+  if (page === 'lfo') return ['Speed', 'Mult', 'Dest', 'Depth', 'Wave', 'Phase', 'Mode', 'Fade'].map(proposed);
+  if (page !== 'seq') return [];
   const current = track.patterns[pattern]?.[step] ?? blankStep(drum ? undefined : 0);
-  const edit = (value: Step): DocumentCommand => ({ type: 'setStep', track: track.id, pattern, step, value });
+  const edit = (value: Partial<Step>): DocumentCommand => ({ type: 'setStep', track: track.id, pattern, step, value: { ...current, ...value } });
   return [
     drum ? instrument(tune, 'Tune') : numberControl('note', 'Note', 'Step Note', tone, current.row ?? 0, 0,
-      Math.max(1, track.rows.length - 1), 0, (v) => noteName(track, v), (row) => edit({ ...current, row: Math.min(row, track.rows.length - 1) })),
-    numberControl('velocity', 'Velocity', 'Step Velocity', tone, current.velocity * 100, 1, 100, 80, String, (v) => edit({ ...current, velocity: v / 100 })),
-    numberControl('bpm', 'BPM', 'Tempo', 'ink', song.tempo, 40, 240, 122, String, (v) => ({ type: 'setTempo', value: v })),
-    numberControl('swing', 'Swing', 'Swing', 'ink', song.swing * 100, 0, 100, 0, String, (v) => ({ type: 'setSwing', value: v / 100 })),
-    ...mix,
+      Math.max(1, track.rows.length - 1), 0, (v) => noteName(track, v), (row) => edit({ row: Math.min(row, track.rows.length - 1) })),
+    numberControl('velocity', 'Velo', 'Step Velocity', tone, current.velocity * 100, 1, 100, 80, String, (v) => edit({ velocity: v / 100 })),
+    proposed('Length'),
+    { ...numberControl('accent', 'Acc', 'Step Accent', tone, current.accent ? 1 : 0, 0, 1, 0, (v) => v ? 'ON' : 'OFF', (v) => edit({ accent: !!v })), stepped: true },
+    numberControl('chance', 'Prob', 'Step Chance', tone, current.chance * 100, 0, 100, 100, String, (v) => edit({ chance: v / 100 })),
+    numberControl('micro', 'Micro', 'Step Timing', tone, current.micro * 100, -50, 50, 0, String, (v) => edit({ micro: v / 100 })),
+    tempo, swing,
   ];
 }

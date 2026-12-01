@@ -621,50 +621,36 @@ identical · approved by ear.
 
 ### Design track (owner-led)
 
-The GB-1 handoff is implemented in `app/src/gb1/` using the supplied Studio
-and Stage tokens, original fonts, part styles and SVG segment geometry. Its
-Seq, Sound and Mix pages use the existing Rust document, AudioWorklet,
-module descriptors and v5 song library through `BlocksWorkspace`. The
-original v4 editor is accessible at `classic.html`.
+The GB-1 v5 export supplied the studio layout, both themes, the dot-matrix
+grille, and interaction references. The default Svelte app uses the export's
+tokens, typography, parts, and icons through the existing Rust document,
+AudioWorklet, and IndexedDB library. The `classic.html` entry remains available.
 
-The export covers the device, transport and mixer. The existing arrangement,
-scene, step-lock and chain commands are reachable in the Advanced editing
-panel. Its appearance and the empty references below are follow-up material
-for the next Claude Design pass.
-
-| Design slot | Source to match or request | Export reference |
+| Design slot | Integrated in GB-1 | v5 export reference |
 | --- | --- | --- |
-| Tokens and assets | Studio and Stage, original type and segment geometry | `tokens.css`, `fonts/`, `components/bundle.css`, `assets/Icons/` |
-| Desktop and phone layout | Seq, Sound and Mix at 1440 and 390 px | `components/App*Desktop/`, `components/App*Phone/` |
-| Sequencer and transport | Empty, active, selected, queued and playing states | `components/Step/`, `components/MotionSpec/`, `app/groovebox.js` |
-| Track and mixer bay | Add, rename, delete and assign machines. Linked track and mixer carousel, mute/solo and contiguous group strips. | |
-| Main screen and modes | Direct touch on values, page buttons below glass, horizontally scrollable modes | |
-| Sections around the instrument | Piano roll and keyboard below, instrument controls left, selected track/bus/master pedalboard right | |
-| Block interactions | Pedalboard insertion, bypass, reordering, valid and rejected placement, pending graph update | |
-| Library and performance | Library, arrangement, scenes, punch effects and MIDI learn | |
-| Encoder capability gaps | Synth glide and tuning, plus per-voice drum controls without DSP equivalents | |
-| Audio-synced motion | Grille pulses follow Rust sequencer note-ons. The playhead, meters and grille use the browser's audio output clock. Repeat echoes and the signature capture workflow are open. | |
+| Studio and Stage | One groovebox on startup, with track keys, trigs, transport, pattern and three performance knobs. Tools opens one panel beside the desktop device or above the fixed phone dock. The piano roll is available for melodic tracks. | `tokens/`, `shots/desktop-*`, `shots/phones-*` |
+| Trigs, screen and encoders | Printed beat and end marks, linked A–H touch cells, Rust chance and micro-timing, scrollable modes and arrangement entry | `examples/state-landmarks.html`, `examples/state-screen.html` |
+| Track and mixer bay | A shared selection, carousel reveal, pinned master, Rust track edits, and immediate or bar-quantized mute/solo. Shared drum lanes display their kit routing. | `examples/state-tracks.html`, `examples/state-mixer.html` |
+| Pedalboard | Track and master inserts, drag or keyboard reorder, Rust placement preview, graph acknowledgement and undo. Punch exposes held Repeat and Tape stop. | `examples/state-pedalboard.html` |
+| Piano roll | Adds, moves and deletes notes on existing scale rows, edits velocity, and plays the Rust synth. It shows the lane's actual gate length. | `examples/state-roll.html` |
+| Grille | Draws the supplied 5 × 7 glyphs on a canvas, announces messages, auditions the selected track, and pulses on output-clock kick events | `examples/state-speaker.html` |
 
 ### Remaining work in release order
 
-1. **Finish R4 with the next Claude Design export.** Match the owner-approved
-   desktop and phone layouts in the design table. Build the linked track and
-   mixer carousel, contiguous group strips, track creation, renaming, deletion
-   and machine assignment. Wire direct value editing and scrollable screen
-   modes. Integrate the piano roll, keyboard, instrument controls, and
-   track, bus, and master pedalboards.
-2. **Finish the GB-1 editing and performance workflows.** Move arrangement,
-   scenes, step locks, chain editing, and the library into their designed
-   surfaces. Cover pedalboard insertion, bypass, reordering, Rust fit
-   preview and rejection, pending graph updates, and exact undo. Bring
-   immediate and quantized mute/solo, held fill and punch effects, and scene
-   morph onto the GB-1 surface. Route pointer, keyboard, and supported Web
-   MIDI inputs through the shared action map, generate the keyboard overlay
-   from it, and expose MIDI learn. Finish the repeat echoes and signature
-   capture workflow. Confirm the intended synth glide, tuning, and per-voice
-   drum controls from the export before adding their DSP and descriptor
-   support. Retire the classic editor and its TypeScript song, sync, and
-   history implementations after GB-1 covers the required workflows.
+1. **Finish R4 capabilities.** Add real group buses and mixer chains, track
+   lights, preset persistence, independent per-drum-lane metering and gain
+   where a lane shares one kit, editable per-note lengths, and pedal bypass
+   that retains settings. Resolve how shared voices can split during machine
+   replacement and how to handle invalid pedals. Add the supported subset of
+   proposed synth and per-voice drum controls through Rust DSP and descriptors.
+   The machine picker separates the available Drum and Synth handlers from
+   Sampler, Audio and MIDI proposals.
+2. **Finish the GB-1 performance workflows.** Move scenes and step locks
+   into designed surfaces and finish held fill, repeat echoes and capture.
+   Wire the shared action map and keyboard overlay and expose Web MIDI learn.
+   Use the existing Rust history for undo and decide a separate speaker
+   routing policy alongside the audio input design. Retire the classic editor
+   after GB-1 covers the required workflows.
 3. **Verify and release R4.** Build and rearrange a beat by touch and keyboard,
    exercise a rejected placement and undo, build a two-minute arrangement,
    verify reload never starts playback, and test MIDI learn on a supported
@@ -741,7 +727,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Rust and classic editor delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. GB-1 performance controls are tracked under R4. |
-| R4 Blocks                  | Rust foundation delivered, GB-1 follow-up open | The v5 document, AudioWorklet, and output-clock telemetry power GB-1 Seq, Sound, and Mix. Remaining design integration, capability gaps, and release checks are listed in §4. |
+| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. Capability gaps and release checks are listed in §4. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
-| Design track               | awaiting next Claude Design export | Initial GB-1 handoff integrated. The design table and remaining-work list track the next pass. |
+| Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |
