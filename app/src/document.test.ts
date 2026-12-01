@@ -101,8 +101,13 @@ test('the document ABI validates Blocks and drives the real audio WASM', async (
     expect(doc.undo().kind).toBe('records');
     const undo = doc.undo();
     expect(undo.kind).toBe('patch');
+    // A graph edit is live: surviving blocks are carried and playback continues.
+    expect(undo.kind === 'patch' && 'carry' in undo.patch).toBe(true);
+    const held = engine.position();
     engine.respond(undo);
-    expect(engine.playing()).toBe(false);
+    engine.render();
+    expect(engine.playing()).toBe(true);
+    expect(engine.position()).toBeGreaterThan(held);
     expect(doc.snapshot().song).toEqual(original);
     expect(doc.redo().kind).toBe('patch');
     expect(doc.snapshot().song.routing.voices[1]?.effects).toEqual([insert.block]);
