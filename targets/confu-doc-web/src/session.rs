@@ -141,14 +141,24 @@ impl Session {
             }
             "eqCurve" => {
                 let points = (r.number("points")? as usize).clamp(2, 512);
-                let gain = |key| r.number(key).map(|v| v as f32);
-                let (low, mid, freq, high) =
-                    (gain("low")?, gain("mid")?, gain("freq")?, gain("high")?);
+                let value = |key| r.number(key).map(|v| v as f32);
+                // Frequencies and width are optional; older callers send gains only.
+                let or = |key, default: f32| value(key).unwrap_or(default);
+                let flat = confu_modules::mixer::EqSettings::FLAT;
+                let settings = confu_modules::mixer::EqSettings {
+                    low: value("low")?,
+                    mid: value("mid")?,
+                    mid_freq: value("freq")?,
+                    high: value("high")?,
+                    low_freq: or("lowFreq", flat.low_freq),
+                    mid_q: or("q", flat.mid_q),
+                    high_freq: or("highFreq", flat.high_freq),
+                };
                 const RATE: f32 = 48_000.0;
                 let curve = (0..points).map(|i| {
                     // 20 Hz to 20 kHz, evenly in octaves.
                     let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
-                    let db = confu_modules::mixer::eq_response_db(low, mid, freq, high, f, RATE);
+                    let db = settings.response_db(f, RATE);
                     Value::Number(f64::from((db * 100.0).round() / 100.0))
                 });
                 Ok(Response::json(Value::Array(curve.collect())))

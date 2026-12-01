@@ -132,7 +132,8 @@ Display: `voice_curve` renders the voice at full velocity over
 ## 7. Mixer and EQ (`confu-modules/src/mixer.rs`, `confu-dsp/src/eq.rs`)
 
 ```
- ch input (mono port, or stereo pair) ─► EQ: low shelf 120 Hz ─► bell (freq, Q 0.8) ─► high shelf 8 kHz
+ ch input (mono port, or stereo pair) ─► EQ: low shelf (30–450 Hz) ─► bell (200 Hz–6 kHz, Q 0.3–6)
+                                              ─► high shelf (1.5–16 kHz), each ±15 dB
                                               (bands at 0 dB are skipped: bit-exact when flat)
    ─► fader (dB) × pan ─► main L/R
         mono  : constant power (−3 dB per side at centre)
@@ -141,9 +142,9 @@ Display: `voice_curve` renders the voice at full velocity over
  mute/solo/gain/pan/sends: one-pole 8 ms; EQ settings smoothed, coefficients every 16 samples
 ```
 
-The drawn curve is `eq_response_db`, the exact biquad response. EQ depth
-is ±15 dB per band; the shelf corners and mid Q are fixed (EQ v2 in PLAN §4
-item 3 makes them sweepable). Tests: `mixer::tests`.
+The drawn curve is `EqSettings::response_db`, the exact biquad response.
+The screen's Mix page has three banks: EQ gain with the fader, EQ
+frequency and width, then the sends and pan. Tests: `mixer::tests`.
 
 ## 8. Master and Punch (`master.rs`, `punch.rs`)
 

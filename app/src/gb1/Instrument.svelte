@@ -228,8 +228,10 @@
     : []);
   const sliderBanks = $derived(Math.ceil(screenControls.length / SLIDERS));
   const visibleSliders = $derived(screenControls.slice(sliderBank * SLIDERS, (sliderBank + 1) * SLIDERS));
-  const controlBankAction = $derived(sliderBank ? (page === 'mix' ? 'Channel EQ' : page === 'seq' ? 'Step timing' : 'Sound parameters')
-    : (page === 'mix' ? 'Track sends' : page === 'seq' ? 'Note & condition' : 'Track level'));
+  /** Names the bank the key moves to. */
+  const controlBankAction = $derived(page === 'mix' ? (['EQ frequency', 'Track sends', 'EQ gain'][sliderBank] ?? 'EQ gain')
+    : sliderBank ? (page === 'seq' ? 'Step timing' : 'Sound parameters')
+    : (page === 'seq' ? 'Note & condition' : 'Track level'));
   $effect(() => { if (sliderBank >= sliderBanks) sliderBank = 0; });
   /** Track keys and mixer strips share one column width: as wide as the box
    * allows for every track, the add key and the three pinned keys, so nothing
@@ -261,7 +263,10 @@
     const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
     const params = workspace.parameters(song.routing.mixer);
     const value = (id: string) => params.find((p) => p.id === `ch${channel + 1}_${id}`)?.value ?? 0;
-    return { low: value('eq_low'), mid: value('eq_mid'), freq: value('eq_mid_freq') || 1000, high: value('eq_high') };
+    return {
+      low: value('eq_low'), mid: value('eq_mid'), freq: value('eq_mid_freq') || 1000, high: value('eq_high'),
+      lowFreq: value('eq_low_freq') || 120, q: value('eq_mid_q') || 0.8, highFreq: value('eq_high_freq') || 8000,
+    };
   });
   const tempoControl = $derived(song ? songTempo(song) : undefined);
   const swing = $derived(song ? swingControl(song) : undefined);

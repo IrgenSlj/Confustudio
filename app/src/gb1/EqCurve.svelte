@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { BlocksWorkspace } from '../blocks/workspace';
+  import type { EqSettings } from '../document';
 
   /** A channel EQ's exact response (Rust `mixer::eq_response_db`), drawn as
    * an LCD trace from 20 Hz to 20 kHz over ±15 dB. */
   let { workspace, settings, compact = false }: {
     workspace: BlocksWorkspace;
-    settings: { low: number; mid: number; freq: number; high: number };
+    settings: EqSettings;
     compact?: boolean;
   } = $props();
 

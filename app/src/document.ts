@@ -43,6 +43,12 @@ export interface Voice {
   effects: Block[];
 }
 
+/** A mixer channel's EQ: gains in dB, frequencies in Hz (Rust `EqSettings`).
+ * The corners and width default to the console's when left out. */
+export type EqSettings = {
+  low: number; mid: number; freq: number; high: number;
+  lowFreq?: number; q?: number; highFreq?: number;
+};
 export type SoundPreviewKind = 'filter' | 'amp' | 'voice';
 export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'master' };
 export type TrackMachine =
@@ -189,7 +195,7 @@ export class DocumentCore {
 
   /** The exact response of a mixer channel EQ, in dB, at `points` frequencies
    * spaced evenly in octaves from 20 Hz to 20 kHz. */
-  eqCurve(settings: { low: number; mid: number; freq: number; high: number }, points: number): number[] {
+  eqCurve(settings: EqSettings, points: number): number[] {
     return this.request({ type: 'eqCurve', points, ...settings }).body as number[];
   }
 

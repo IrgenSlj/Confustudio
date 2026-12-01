@@ -123,11 +123,12 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
     // The selected track's mixer channel: its console EQ, pan and level.
     const shared = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
     const channel = (id: string, label: string) => mixerControl(ws, song, voice.channel, id, label, tone, `${shared ? 'Kit' : track.name} ${label}`);
-    // A–C (left column) shape the tone top to bottom; D–F set the mid's
-    // frequency and the two sends. Pan and level live on the strip itself.
+    // Three banks of four: EQ gain (with the fader), EQ frequency and
+    // width, then the sends and pan.
     return [
-      channel('eq_high', 'High'), channel('eq_mid', 'Mid'), channel('eq_low', 'Low'),
-      channel('eq_mid_freq', 'Freq'), channel('send_a', 'Delay'), channel('send_b', 'Reverb'),
+      channel('eq_low', 'Low'), channel('eq_mid', 'Mid'), channel('eq_high', 'High'), channel('gain', 'Level'),
+      channel('eq_low_freq', 'Lo Hz'), channel('eq_mid_freq', 'Mid Hz'), channel('eq_high_freq', 'Hi Hz'), channel('eq_mid_q', 'Q'),
+      channel('send_a', 'Delay'), channel('send_b', 'Reverb'), channel('pan', 'Pan'),
     ];
   }
   // Only controls the engine has: proposed ones stay in the plan, not on

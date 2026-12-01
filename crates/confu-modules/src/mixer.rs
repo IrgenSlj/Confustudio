@@ -1,8 +1,8 @@
 //! `confu.mixer`: sixteen mono or stereo channels to a stereo bus plus two mono sends.
 //!
 //! Per channel: gain (dB), pan, mute, solo, send A, send B,
-//! and a three-band console EQ (low shelf, sweepable mid bell, high shelf)
-//! before the fader. Sends are post-fader. If any channel is soloed,
+//! and a three-band console EQ (low shelf, mid bell, high shelf, each with
+//! a sweepable frequency; the bell's width is adjustable) before the fader. Sends are post-fader. If any channel is soloed,
 //! unsoloed channels are silent. Every gain change, including mute, solo and
 //! EQ, is smoothed, so nothing clicks. A band resting at 0 dB is skipped, so
 //! a flat channel is bit-exact with no EQ at all.
@@ -24,8 +24,9 @@ use confu_sdk::{
 /// Channels.
 pub const CHANNELS: usize = 16;
 /// Params per channel, in order: gain, pan, mute, solo, send_a, send_b,
-/// eq_low, eq_mid, eq_mid_freq, eq_high.
-pub const PER_CHANNEL: usize = 10;
+/// eq_low, eq_mid, eq_mid_freq, eq_high, eq_low_freq, eq_mid_q,
+/// eq_high_freq.
+pub const PER_CHANNEL: usize = 13;
 
 const GAIN: usize = 0;
 const PAN: usize = 1;
@@ -37,14 +38,17 @@ const EQ_LOW: usize = 6;
 const EQ_MID: usize = 7;
 const EQ_MID_FREQ: usize = 8;
 const EQ_HIGH: usize = 9;
+const EQ_LOW_FREQ: usize = 10;
+const EQ_MID_Q: usize = 11;
+const EQ_HIGH_FREQ: usize = 12;
 
-/// Low shelf corner.
+/// Default low shelf corner.
 pub const LOW_HZ: f32 = 120.0;
-/// High shelf corner.
+/// Default high shelf corner.
 pub const HIGH_HZ: f32 = 8_000.0;
 /// Shelf quality: Butterworth, no overshoot.
 pub const SHELF_Q: f32 = core::f32::consts::FRAC_1_SQRT_2;
-/// Mid bell quality: broad and musical, like a console's fixed-Q mid.
+/// Default mid bell quality: broad and musical, like a console's mid.
 pub const MID_Q: f32 = 0.8;
 /// EQ coefficients are recomputed this often while a band moves.
 const EQ_CHUNK: usize = 16;
@@ -167,6 +171,39 @@ macro_rules! channel {
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
                 labels: &[],
             },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_eq_low_freq"),
+                name: concat!("Ch ", $n, " Low Freq"),
+                unit: Unit::Hz,
+                min: 30.0,
+                max: 450.0,
+                default: LOW_HZ,
+                curve: Curve::Exponential,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_eq_mid_q"),
+                name: concat!("Ch ", $n, " Mid Q"),
+                unit: Unit::None,
+                min: 0.3,
+                max: 6.0,
+                default: MID_Q,
+                curve: Curve::Exponential,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_eq_high_freq"),
+                name: concat!("Ch ", $n, " High Freq"),
+                unit: Unit::Hz,
+                min: 1_500.0,
+                max: 16_000.0,
+                default: HIGH_HZ,
+                curve: Curve::Exponential,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
         ]
     };
 }
@@ -183,7 +220,7 @@ const fn flatten(
     out
 }
 
-const PARAMS: [ParamDescriptor; CHANNELS * PER_CHANNEL] = flatten([
+static PARAMS: [ParamDescriptor; CHANNELS * PER_CHANNEL] = flatten([
     channel!(1),
     channel!(2),
     channel!(3),
@@ -284,6 +321,9 @@ macro_rules! page {
                 concat!("ch", $n, "_eq_mid"),
                 concat!("ch", $n, "_eq_mid_freq"),
                 concat!("ch", $n, "_eq_high"),
+                concat!("ch", $n, "_eq_low_freq"),
+                concat!("ch", $n, "_eq_mid_q"),
+                concat!("ch", $n, "_eq_high_freq"),
             ],
         }
     };
@@ -293,7 +333,7 @@ macro_rules! page {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 5,
+    version: 6,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -334,33 +374,136 @@ struct Strip {
     gains: [OnePole; 6],
 }
 
-/// One channel's EQ: smoothed settings (low dB, mid dB, mid Hz, high dB),
-/// the coefficients they give, and filter state for left and right.
+/// One channel's EQ settings: gains in dB, frequencies in Hz.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EqSettings {
+    /// Low shelf gain.
+    pub low: f32,
+    /// Mid bell gain.
+    pub mid: f32,
+    /// Mid bell centre.
+    pub mid_freq: f32,
+    /// High shelf gain.
+    pub high: f32,
+    /// Low shelf corner.
+    pub low_freq: f32,
+    /// Mid bell quality.
+    pub mid_q: f32,
+    /// High shelf corner.
+    pub high_freq: f32,
+}
+
+impl EqSettings {
+    /// Flat, at the default frequencies.
+    pub const FLAT: Self = Self {
+        low: 0.0,
+        mid: 0.0,
+        mid_freq: 1_000.0,
+        high: 0.0,
+        low_freq: LOW_HZ,
+        mid_q: MID_Q,
+        high_freq: HIGH_HZ,
+    };
+
+    const fn to_array(self) -> [f32; 7] {
+        [
+            self.low,
+            self.mid,
+            self.mid_freq,
+            self.high,
+            self.low_freq,
+            self.mid_q,
+            self.high_freq,
+        ]
+    }
+
+    const fn from_array(a: [f32; 7]) -> Self {
+        Self {
+            low: a[0],
+            mid: a[1],
+            mid_freq: a[2],
+            high: a[3],
+            low_freq: a[4],
+            mid_q: a[5],
+            high_freq: a[6],
+        }
+    }
+
+    /// The three bands' coefficients: low shelf, bell, high shelf.
+    fn coefs(self, sample_rate: f32) -> [Coefs; 3] {
+        [
+            Coefs::new(
+                Shape::LowShelf,
+                self.low_freq,
+                SHELF_Q,
+                self.low,
+                sample_rate,
+            ),
+            Coefs::new(
+                Shape::Bell,
+                self.mid_freq,
+                self.mid_q,
+                self.mid,
+                sample_rate,
+            ),
+            Coefs::new(
+                Shape::HighShelf,
+                self.high_freq,
+                SHELF_Q,
+                self.high,
+                sample_rate,
+            ),
+        ]
+    }
+
+    /// Exact response at `freq_hz`, in dB: the curve the mixer draws.
+    pub fn response_db(self, freq_hz: f32, sample_rate: f32) -> f32 {
+        self.coefs(sample_rate)
+            .iter()
+            .map(|c| c.response_db(freq_hz, sample_rate))
+            .sum()
+    }
+}
+
+/// One channel's EQ: smoothed settings (in [`EqSettings`] order), the
+/// coefficients they give, and filter state for left and right.
 #[derive(Clone, Copy, Debug)]
 struct ChannelEq {
-    settings: [OnePole; 4],
+    settings: [OnePole; 7],
     coefs: [Coefs; 3],
     bands: [[Band; 3]; 2],
     /// Settings the coefficients were computed from.
-    computed: [f32; 4],
+    computed: [f32; 7],
 }
 
 impl ChannelEq {
     const NEW: Self = Self {
-        settings: [
-            OnePole::new(0.0),
-            OnePole::new(0.0),
-            OnePole::new(1_000.0),
-            OnePole::new(0.0),
-        ],
+        settings: {
+            let flat = EqSettings::FLAT.to_array();
+            let mut s = [OnePole::new(0.0); 7];
+            let mut i = 0;
+            while i < 7 {
+                s[i] = OnePole::new(flat[i]);
+                i += 1;
+            }
+            s
+        },
         coefs: [Coefs::FLAT; 3],
         bands: [[Band::ZERO; 3]; 2],
-        computed: [0.0, 0.0, 1_000.0, 0.0],
+        computed: EqSettings::FLAT.to_array(),
     };
 
-    fn targets(params: &[f32], ch: usize) -> [f32; 4] {
+    fn targets(params: &[f32], ch: usize) -> [f32; 7] {
         let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
-        [p[EQ_LOW], p[EQ_MID], p[EQ_MID_FREQ], p[EQ_HIGH]]
+        [
+            p[EQ_LOW],
+            p[EQ_MID],
+            p[EQ_MID_FREQ],
+            p[EQ_HIGH],
+            p[EQ_LOW_FREQ],
+            p[EQ_MID_Q],
+            p[EQ_HIGH_FREQ],
+        ]
     }
 
     /// Recomputes coefficients if the settings moved; resets the state of a
@@ -371,12 +514,7 @@ impl ChannelEq {
             return;
         }
         self.computed = now;
-        let [low, mid, freq, high] = now;
-        let next = [
-            Coefs::new(Shape::LowShelf, LOW_HZ, SHELF_Q, low, sample_rate),
-            Coefs::new(Shape::Bell, freq, MID_Q, mid, sample_rate),
-            Coefs::new(Shape::HighShelf, HIGH_HZ, SHELF_Q, high, sample_rate),
-        ];
+        let next = EqSettings::from_array(now).coefs(sample_rate);
         for (band, c) in next.iter().enumerate() {
             if c.is_flat() {
                 for side in &mut self.bands {
@@ -482,7 +620,7 @@ impl Module for Mixer {
                 s.set_time(SMOOTH_MS, ctx.sample_rate);
             }
             // Force a recompute at the new rate.
-            eq.computed = [f32::NAN; 4];
+            eq.computed = [f32::NAN; 7];
             eq.update(ctx.sample_rate);
         }
     }
@@ -499,7 +637,7 @@ impl Module for Mixer {
                 s.reset(t);
             }
             eq.bands = [[Band::ZERO; 3]; 2];
-            eq.computed = [f32::NAN; 4];
+            eq.computed = [f32::NAN; 7];
             eq.update(self.sample_rate);
         }
     }
@@ -580,23 +718,6 @@ impl Module for Mixer {
             }
         }
     }
-}
-
-/// Exact response of a channel's EQ at `freq_hz`, in dB, for the given low,
-/// mid, mid frequency and high settings. This is the curve the mixer draws.
-pub fn eq_response_db(
-    low: f32,
-    mid: f32,
-    mid_freq: f32,
-    high: f32,
-    freq_hz: f32,
-    sample_rate: f32,
-) -> f32 {
-    Coefs::new(Shape::LowShelf, LOW_HZ, SHELF_Q, low, sample_rate).response_db(freq_hz, sample_rate)
-        + Coefs::new(Shape::Bell, mid_freq, MID_Q, mid, sample_rate)
-            .response_db(freq_hz, sample_rate)
-        + Coefs::new(Shape::HighShelf, HIGH_HZ, SHELF_Q, high, sample_rate)
-            .response_db(freq_hz, sample_rate)
 }
 
 /// The mono and stereo input port IDs for a zero-based channel.
@@ -721,6 +842,36 @@ mod tests {
     }
 
     #[test]
+    fn swept_bands_and_mid_width_match_the_drawn_curve() {
+        let set = |p: &mut Vec<f32>, id: &str, v: f32| {
+            p[DESCRIPTOR.param_index(id).unwrap()] = v;
+        };
+        let mut p = defaults();
+        set(&mut p, "ch1_eq_low", 9.0);
+        set(&mut p, "ch1_eq_low_freq", 300.0);
+        set(&mut p, "ch1_eq_mid", -12.0);
+        set(&mut p, "ch1_eq_mid_q", 4.0);
+        set(&mut p, "ch1_eq_high", 6.0);
+        set(&mut p, "ch1_eq_high_freq", 3_000.0);
+        let settings = EqSettings::from_array(ChannelEq::targets(&p, 0));
+        for freq in [150.0, 400.0, 900.0, 1_000.0, 1_300.0, 2_500.0, 6_000.0] {
+            let change = rms_db(&render(&p, freq)) - rms_db(&render(&defaults(), freq));
+            let curve = settings.response_db(freq, SR);
+            assert!(
+                (change - curve).abs() < 0.15,
+                "{freq} Hz: measured {change} dB, curve {curve} dB"
+            );
+        }
+        // A narrow bell leaves an octave away nearly untouched.
+        assert!(settings.response_db(1_000.0, SR) < -11.0);
+        let wide = EqSettings {
+            mid_q: 0.5,
+            ..settings
+        };
+        assert!(settings.response_db(500.0, SR) > wide.response_db(500.0, SR) + 3.0);
+    }
+
+    #[test]
     fn bands_shape_the_channel_like_the_drawn_curve() {
         for (param, freq, db) in [
             ("ch1_eq_low", 50.0, 9.0),
@@ -730,7 +881,7 @@ mod tests {
             let mut p = defaults();
             p[DESCRIPTOR.param_index(param).unwrap()] = db;
             let change = rms_db(&render(&p, freq)) - rms_db(&render(&defaults(), freq));
-            let curve = eq_response_db(p[EQ_LOW], p[EQ_MID], p[EQ_MID_FREQ], p[EQ_HIGH], freq, SR);
+            let curve = EqSettings::from_array(ChannelEq::targets(&p, 0)).response_db(freq, SR);
             assert!(
                 (change - curve).abs() < 0.1,
                 "{param}: measured {change} dB, curve {curve} dB"

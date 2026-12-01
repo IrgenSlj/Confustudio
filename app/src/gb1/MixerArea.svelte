@@ -59,7 +59,10 @@
 
   function eqSettings(channel: number) {
     const value = (id: string) => mixerValues.get(`ch${channel + 1}_${id}`) ?? 0;
-    return { low: value('eq_low'), mid: value('eq_mid'), freq: value('eq_mid_freq') || 1000, high: value('eq_high') };
+    return {
+      low: value('eq_low'), mid: value('eq_mid'), freq: value('eq_mid_freq') || 1000, high: value('eq_high'),
+      lowFreq: value('eq_low_freq') || 120, q: value('eq_mid_q') || 0.8, highFreq: value('eq_high_freq') || 8000,
+    };
   }
 
   const [delay, reverb] = $derived(song.routing.returns);

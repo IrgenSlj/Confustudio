@@ -738,8 +738,8 @@ and which controls stay on the groovebox during live use.
      modulation layer and LFOs (item 2); modules report the modulated value
      so rings and graphics show what is heard. (6) Module state telemetry:
      envelope stage and level, actual cutoff, kick sweep, delay taps.
-     (7) Optional EQ v2: mid Q plus HP/LP filters (the response is already
-     exact via `eq_response_db`).
+     (7) EQ v2: sweepable shelf corners and mid Q are done
+     (`EqSettings`, mixer v6); HP/LP filters remain optional.
    - **Front end.** One `ScreenCanvas`: a dot-grid renderer (~160×112 dots
      at 2 px on the stage), palette tokens, an animation clock driven by
      transport ticks, reduced motion and a text mirror. Scenes are small pure
