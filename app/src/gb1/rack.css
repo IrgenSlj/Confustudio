@@ -99,6 +99,13 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-step-dots i.is-on { opacity: .85; box-shadow: 0 0 6px currentColor; }
 .cx-step-dots i.is-cursor { outline: 1px solid currentColor; outline-offset: 2px; opacity: 1; }
 .cx-step-dots i.is-now { background: var(--milk-50); opacity: 1; }
+.cx-spectrum-graph { position: relative; }
+.cx-spectrum { position: absolute; inset: 0; width: 100%; height: 150px; fill: currentColor; pointer-events: none; }
+.cx-spectrum rect { opacity: .24; }
+.cx-spectrum rect.cx-spectrum-hold { opacity: .78; }
+.cx-spectrum-graph .cx-eq-curve { position: relative; }
+.cx-display-meters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 8px; font: 600 11px var(--font-value); }
+.cx-display-meters span:nth-child(n + 3) { color: #ffbc63; }
 .cx-eq-curve { width: 100%; height: 150px; overflow: visible; }
 .cx-eq-curve.is-compact { height: 30px; }
 .cx-eq-grid { stroke: var(--led); stroke-width: 1; opacity: .14; vector-effect: non-scaling-stroke; }

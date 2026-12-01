@@ -8,9 +8,11 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod display;
 pub mod env;
 pub mod eq;
 pub mod filter;
+pub mod loudness;
 pub mod math;
 pub mod noise;
 pub mod osc;

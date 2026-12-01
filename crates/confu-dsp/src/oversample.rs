@@ -166,6 +166,15 @@ impl Oversampler4x {
         self.inner.reset();
     }
 
+    /// Reconstructs four samples at the oversampled rate without decimation.
+    /// Use a separate instance from [Self::process] for a continuous meter.
+    pub fn interpolated(&mut self, x: f32) -> [f32; 4] {
+        let (a, b) = self.outer.up(x);
+        let (a0, a1) = self.inner.up(a);
+        let (b0, b1) = self.inner.up(b);
+        [a0, a1, b0, b1]
+    }
+
     /// Upsamples `x` to 4×, applies `f` to all four samples, and decimates.
     #[inline]
     pub fn process(&mut self, x: f32, mut f: impl FnMut(f32) -> f32) -> f32 {

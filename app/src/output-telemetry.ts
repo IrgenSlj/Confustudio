@@ -49,13 +49,15 @@ export class OutputTelemetry {
     const pulseNow = Math.min(time, newest);
     let latest: Telemetry | undefined;
     let notes: Set<number> | undefined;
+    let signals: Telemetry['signals'] = [];
     while (this.pending[0] && this.pending[0].renderTime <= time) {
       latest = this.pending.shift()!;
+      if (latest.signals.length) signals = latest.signals;
       if (latest.noteOns.length && pulseNow - latest.renderTime <= MAX_PULSE_AGE) {
         notes ??= new Set<number>();
         for (const note of latest.noteOns) notes.add(note);
       }
     }
-    if (latest) return { ...latest, noteOns: latest.playing && notes ? [...notes] : [] };
+    if (latest) return { ...latest, signals, noteOns: latest.playing && notes ? [...notes] : [] };
   }
 }

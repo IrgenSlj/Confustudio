@@ -442,6 +442,17 @@ impl Module for Drums {
         self.apply_params();
     }
 
+    fn display_pitch(&self) -> f32 {
+        if self.kick_amp.active() {
+            let bend = self.kick_pitch.value;
+            self.params[KICK_TUNE] * (1.0 + (2.0 + 6.0 * self.params[KICK_PUNCH]) * bend * bend)
+        } else if self.snare_tone.active() {
+            self.params[SNARE_TUNE]
+        } else {
+            0.0
+        }
+    }
+
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         if self.params[..] != ctx.params[..] {
             self.params.copy_from_slice(ctx.params);

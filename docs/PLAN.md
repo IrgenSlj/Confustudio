@@ -722,10 +722,8 @@ and which controls stay on the groovebox during live use.
      available to keyboard and screen-reader users.
    - **Rust first, in order.** (1) A display telemetry frame per tap at
      ~30 Hz, stamped with the output clock, from preallocated buffers.
-     (2) A real scope: today `confu_signal` point-samples 32 values from the
-     last 128-frame quantum (2.7 ms, untriggered, aliasing; a kick cycle never
-     fits). Replace it with a 4096-sample ring per tap, a rising zero-crossing
-     trigger locked to the playing note's period, and min/max per pixel
+     (2) A real scope with a 4096-sample ring, a rising zero-crossing
+     trigger tied to the playing note's period, and min/max per pixel
      column. (3) Meters: peak hold, 300 ms RMS, master true peak, short-term
      LUFS, limiter and Punch gain reduction. (4) Spectrum: `no_std` 2048-point
      FFT, Hann window, 64 log bands, 4.5 dB/oct tilt, peak hold. (5) The
@@ -837,7 +835,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. The expanded touchscreen, banked sliders and performance strip are implemented, including tap tempo and stereo Keep capture. Next for the screen is the Rust telemetry in §4 item 3. Automation and LFOs remain in §4 item 2. |
+| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. The expanded touchscreen, banked sliders and performance strip are implemented, including tap tempo and stereo Keep capture. Output-clock telemetry now drives the triggered scope and Mix spectrum and meters (§4 item 3). Automation and LFOs remain in §4 item 2. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

@@ -95,6 +95,16 @@ pub trait Module: Send {
         false
     }
 
+    /// Fundamental frequency for the display trigger. Zero means no stable pitch.
+    fn display_pitch(&self) -> f32 {
+        0.0
+    }
+
+    /// Gain multiplier reported to the display. Unity means no gain reduction.
+    fn display_gain(&self) -> f32 {
+        1.0
+    }
+
     /// A small readout of state for the host's display (a sequencer's
     /// playhead). Writes up to `out.len()` values and returns how many.
     /// Called between blocks; must not allocate.

@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 confu-engine.workspace = true
+confu-dsp.workspace = true
 
 [lints]
 workspace = true

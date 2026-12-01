@@ -22,6 +22,8 @@
 
 use confu_engine::{Engine, Patch, protocol};
 
+mod display;
+
 /// Largest block a host may request.
 pub const MAX_BLOCK_LIMIT: usize = 4096;
 
@@ -38,6 +40,8 @@ pub struct WebEngine {
     /// The last load error, UTF-8.
     error: Vec<u8>,
     signal: [f32; 1 + SCOPE_POINTS],
+    display: display::Display,
+    display_due: bool,
     /// Count, then a module's telemetry values.
     readout: [f32; 1 + READOUT],
     last_frames: usize,
@@ -57,6 +61,8 @@ pub extern "C" fn confu_create(sample_rate: f32, max_block: u32) -> *mut WebEngi
         input: Vec::with_capacity(64 * 1024),
         error: Vec::new(),
         signal: [0.0; 1 + SCOPE_POINTS],
+        display: display::Display::new(sample_rate),
+        display_due: false,
         readout: [0.0; 1 + READOUT],
         last_frames: 0,
     }))
@@ -98,6 +104,10 @@ pub unsafe extern "C" fn confu_load_patch(engine: *mut WebEngine, len: u32) -> u
     match result {
         Ok(patch) => {
             e.engine.load(&patch);
+            if patch.carry.is_none() {
+                e.display.clear();
+            }
+            e.display_due = false;
             e.last_frames = 0;
             e.error.clear();
             0
@@ -176,6 +186,7 @@ pub unsafe extern "C" fn confu_process(engine: *mut WebEngine, frames: u32) -> u
     let n = (frames as usize).min(e.left.len());
     e.engine.process(&mut e.left[..n], &mut e.right[..n]);
     e.last_frames = n;
+    e.display_due = e.display.tick(&e.engine, &e.left[..n], &e.right[..n]);
     n as u32
 }
 
@@ -209,6 +220,48 @@ pub unsafe extern "C" fn confu_emitted_note_on(engine: *mut WebEngine, slot: u32
     unsafe { engine.as_ref() }.map_or(0, |e| {
         u32::from(e.last_frames > 0 && e.engine.emitted_note_on(slot as usize))
     })
+}
+
+/// Assign a display tap. Flags request scope/spectrum (1), the final master
+/// output (2), and module gain reduction (4). A slot of `u32::MAX` clears the tap.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_display_tap(
+    engine: *mut WebEngine,
+    index: u32,
+    block: u32,
+    slot: u32,
+    flags: u32,
+) {
+    // SAFETY: the caller guarantees the engine is live and uniquely accessed.
+    if let Some(e) = unsafe { engine.as_mut() } {
+        e.display
+            .assign(index as usize, block, slot as usize, flags);
+    }
+}
+
+/// 1 when the last quantum produced a fresh 30 Hz display frame.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_display_due(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees the engine is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.display_due))
+}
+
+/// Read the latest frame for a display tap. Contains RMS, held peak, master
+/// true peak, short-term LUFS and gain reduction, then interleaved scope extrema
+/// and two sets of spectrum bands (current and held). Valid until the next render.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_display_frame(engine: *mut WebEngine, index: u32) -> *const f32 {
+    // SAFETY: the caller guarantees the engine is live.
+    unsafe { engine.as_ref() }.map_or(core::ptr::null(), |e| e.display.read(index as usize))
 }
 
 /// Writes RMS and up to [`SCOPE_POINTS`] evenly spaced waveform points

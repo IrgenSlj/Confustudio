@@ -4,7 +4,7 @@
 // the next quantum, so every change lands between blocks. (PLAN §2.3 moves
 // this to a SharedArrayBuffer ring; the record format stays the same.)
 
-import { type FromWorklet, SCOPE_POINTS, type SignalTap, TELEMETRY_EVERY, type ToWorklet } from './messages';
+import { DISPLAY_METRICS, type FromWorklet, SCOPE_VALUES, SPECTRUM_BANDS, type SignalTap, TELEMETRY_EVERY, type ToWorklet } from './messages';
 
 import { RecentAudio } from './recent-audio';
 
@@ -21,7 +21,9 @@ interface Exports {
   confu_position(e: number): number;
   confu_playing(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
-  confu_signal(e: number, slot: number, points: number): number;
+  confu_display_tap(e: number, index: number, block: number, slot: number, flags: number): void;
+  confu_display_due(e: number): number;
+  confu_display_frame(e: number, index: number): number;
   confu_telemetry(e: number, slot: number): number;
 }
 
@@ -72,7 +74,13 @@ class ConfuProcessor extends AudioWorkletProcessor {
   }
 
   private monitor(taps: SignalTap[]): void {
-    this.taps = taps.filter((tap) => !tap.noteOns);
+    const previous = this.taps.length;
+    this.taps = taps.filter((tap) => !tap.noteOns).slice(0, 32);
+    for (let index = 0; index < Math.max(previous, this.taps.length); index++) {
+      const tap = this.taps[index];
+      const flags = (tap?.scope ? 1 : 0) | (tap?.master ? 2 : 0) | (tap?.gainReduction ? 4 : 0);
+      this.x.confu_display_tap(this.engine, index, tap?.block ?? 0, tap?.slot ?? 0xffffffff, flags);
+    }
     this.noteTaps = taps.filter((tap) => tap.noteOns);
   }
 
@@ -135,15 +143,23 @@ class ConfuProcessor extends AudioWorkletProcessor {
     for (const tap of this.noteTaps) {
       if (this.x.confu_emitted_note_on(this.engine, tap.slot)) this.noteOns.push(tap.block);
     }
-    if (++this.blocks >= TELEMETRY_EVERY || playing !== this.lastPlaying || this.noteOns.length) {
-      const signals = this.taps.map((tap) => {
-        const points = tap.scope ? SCOPE_POINTS : 0;
-        const ptr = this.x.confu_signal(this.engine, tap.slot, points);
-        const view = new Float32Array(this.memory.buffer, ptr, 1 + points);
-        return points
-          ? { block: tap.block, rms: view[0]!, scope: view.slice(1) }
-          : { block: tap.block, rms: view[0]! };
-      });
+    const display = this.x.confu_display_due(this.engine) === 1;
+    if (++this.blocks >= TELEMETRY_EVERY || playing !== this.lastPlaying || this.noteOns.length || display) {
+      const signals = display ? this.taps.map((tap, index) => {
+        const ptr = this.x.confu_display_frame(this.engine, index);
+        const metrics = new Float32Array(this.memory.buffer, ptr, DISPLAY_METRICS);
+        const signal = {
+          block: tap.block, rms: metrics[0]!, peak: metrics[1]!, truePeak: metrics[2]!, lufs: metrics[3]!, reduction: metrics[4]!,
+        };
+        if (!tap.scope) return signal;
+        const graphics = new Float32Array(this.memory.buffer, ptr + DISPLAY_METRICS * 4, SCOPE_VALUES + SPECTRUM_BANDS * 2);
+        return {
+          ...signal,
+          scope: graphics.slice(0, SCOPE_VALUES),
+          spectrum: graphics.slice(SCOPE_VALUES, SCOPE_VALUES + SPECTRUM_BANDS),
+          spectrumPeak: graphics.slice(SCOPE_VALUES + SPECTRUM_BANDS),
+        };
+      }) : [];
       const heads = playing ? this.noteTaps.flatMap((tap) => {
         const view = new Float32Array(this.memory.buffer, this.x.confu_telemetry(this.engine, tap.slot), 4);
         return view[0]! >= 3 ? [{ block: tap.block, pattern: view[1]!, step: view[2]!, lap: view[3]! }] : [];
