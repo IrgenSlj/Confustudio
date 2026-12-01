@@ -155,7 +155,7 @@
 <div class="cx-bench" bind:this={element} onwheel={onWheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
   <div class="cx-bench-content" inert={drawer !== null} style:width={`${contentWidth}px`} style:height={`${height}px`}
     style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${scale})`}
-    style:--cx-side={`${sideWidth}px`} style:--cx-gap={`${GAP}px`} style:--cx-device-w={`${width}px`}>
+    style:--cx-scale={scale} style:--cx-side={`${sideWidth}px`} style:--cx-gap={`${GAP}px`} style:--cx-device-w={`${width}px`}>
     {#if sidesInline && left}<div class="cx-bench-side is-left">{@render left()}</div>{/if}
     <div class="cx-bench-device">{@render device()}</div>
     {#if sidesInline && right}<div class="cx-bench-side is-right">{@render right()}</div>{/if}

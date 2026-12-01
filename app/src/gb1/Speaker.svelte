@@ -1,13 +1,14 @@
 <script lang="ts">
   import font from './design/dot-font.json';
 
-  let { message, pulse, phone, wide = false, reduced, theme, disabled = false, onAudition }: {
+  let { message, pulse, phone, wide = false, reduced, idle = false, theme, disabled = false, onAudition }: {
     message: string;
     pulse: number;
     phone: boolean;
     /** The long grille across the top of the box. */
     wide?: boolean;
     reduced: boolean;
+    idle?: boolean;
     theme: 'studio' | 'stage';
     disabled?: boolean;
     onAudition: () => void;
@@ -19,6 +20,44 @@
   let pulseStart = -Infinity;
   let lastPulse = 0;
   let lastMessage = '';
+  let idleCaption = $state('');
+  const idleMessages = [
+    "LET'S MAKE SOME MUSIC", "LET'S ROCK THIS PLACE", 'TO MAKE MUSIC IS TO DARE',
+    'WRITE PLAY ERASE REWRITE', 'FOLLOW THE GROOVE', 'MAKE A LITTLE NOISE',
+  ];
+  const displayMessage = $derived(idleCaption || message);
+  const columns = $derived(wide ? 78 : phone ? 24 : 47);
+
+  $effect(() => {
+    const currentMessage = message;
+    const cols = columns;
+    const still = reduced;
+    idleCaption = '';
+    if (!idle) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let next = 0;
+    let fragments: string[] = [];
+    const scrollTime = (text: string) => (cols + text.length * 6) * 1000 / 24;
+    function advance() {
+      if (!fragments.length) {
+        const phrase = idleMessages[next++ % idleMessages.length]!;
+        if (still) {
+          const max = Math.floor(cols / 6);
+          for (const word of phrase.split(' ')) {
+            const last = fragments.at(-1);
+            if (last && last.length + word.length + 1 <= max) fragments[fragments.length - 1] = last + ' ' + word;
+            else fragments.push(word);
+          }
+        } else fragments = [phrase];
+      }
+      const text = fragments.shift()!;
+      idleCaption = text;
+      timer = setTimeout(advance, still ? 2400 : scrollTime(text) + 360);
+    }
+    if (!currentMessage) advance();
+    else timer = setTimeout(advance, still ? 3000 : scrollTime(currentMessage) + 500);
+    return () => clearTimeout(timer);
+  });
   const glyphs: Record<string, string> = font;
 
   $effect(() => {
@@ -36,7 +75,7 @@
     if (!canvas) return;
     const context = canvas.getContext('2d');
     if (!context) return;
-    const cols = wide ? 78 : phone ? 24 : 47;
+    const cols = columns;
     const rows = wide ? 11 : phone ? 7 : 9;
     const pitch = 7;
     const dpr = devicePixelRatio;
@@ -46,7 +85,7 @@
     canvas.height = height * dpr;
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const data = [...message.toUpperCase()].map((char) => {
+    const data = [...displayMessage.toUpperCase()].map((char) => {
       const glyph = glyphs[char] ?? glyphs['?']!;
       return Array.from({ length: 7 }, (_, row) => Number.parseInt(glyph.slice(row * 2, row * 2 + 2), 16));
     });
@@ -56,13 +95,32 @@
       hole: style.getPropertyValue('--cf-hole').trim(),
       lip: style.getPropertyValue('--cf-lip').trim(),
       rim: style.getPropertyValue('--cf-rim').trim(),
-      led: theme === 'stage' ? '#ff7a52' : '#ff3a14',
-      core: theme === 'stage' ? '#ffe2c8' : '#ffd0b0',
+      led: theme === 'stage' ? '#ff321f' : '#ff2117',
+      core: '#fff2df',
     };
+    const grille = document.createElement('canvas');
+    grille.width = canvas.width;
+    grille.height = canvas.height;
+    const background = grille.getContext('2d');
+    if (!background) return;
+    background.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const px = x * pitch + pitch / 2;
+        const py = y * pitch + pitch / 2;
+        for (const [color, offset, size] of [[colors.rim, 1, 2.7], [colors.lip, 0.5, 2.5], [colors.hole, -0.3, 1.9]] as const) {
+          background.fillStyle = color;
+          background.beginPath();
+          background.arc(px, py + offset, size, 0, 2 * Math.PI);
+          background.fill();
+        }
+      }
+    }
+
     const now = performance.now();
-    if (message !== lastMessage) {
+    if (displayMessage !== lastMessage) {
       messageStart = now;
-      lastMessage = message;
+      lastMessage = displayMessage;
     }
     const showPulse = pulse;
     if (showPulse !== paintedPulse) {
@@ -78,6 +136,7 @@
       const radius = Math.hypot(width / 2, height / 2) * age;
       const diameter = Math.floor((rows - 7) / 2);
       context!.clearRect(0, 0, width, height);
+      context!.drawImage(grille, 0, 0, width, height);
       for (let y = 0; y < rows; y++) {
         const glyphRow = y - diameter;
         for (let x = 0; x < cols; x++) {
@@ -87,19 +146,14 @@
           const bit = column % 6;
           const mask = column >= 0 && bit < 5 ? data[Math.floor(column / 6)]?.[glyphRow] ?? 0 : 0;
           const on = (mask & (1 << (4 - bit))) !== 0;
-          const distance = Math.hypot(px - width / 2, py - height / 2);
-          const glow = !reduced && age < 1 ? (1 - age) * Math.exp(-(((distance - radius) / 16) ** 2)) : 0;
-          for (const [color, offset, size] of [[colors.rim, 1, 2.7], [colors.lip, 0.5, 2.5], [colors.hole, -0.3, 1.9]] as const) {
-            context!.fillStyle = color;
-            context!.beginPath();
-            context!.arc(px, py + offset, size, 0, 2 * Math.PI);
-            context!.fill();
-          }
+          const glow = !reduced && age < 1
+            ? (1 - age) * Math.exp(-(((Math.hypot(px - width / 2, py - height / 2) - radius) / 16) ** 2))
+            : 0;
           if (on || glow > 0.08) {
             // A vivid LED: a bloom, the lens, then a hot core.
             context!.globalAlpha = on ? 1 : glow;
             context!.shadowColor = colors.led;
-            context!.shadowBlur = on ? 7 : 4;
+            context!.shadowBlur = on ? 9 : 5;
             context!.fillStyle = colors.led;
             context!.beginPath();
             context!.arc(px, py, 2.25, 0, 2 * Math.PI);
@@ -126,7 +180,7 @@
 
 <button type="button" class="cf-speaker gb-v5-speaker" aria-label="Audition selected track" title="Audition selected track" {disabled} onclick={onAudition}>
   <span class="cf-speaker-insert" bind:this={insert}>
-    <canvas bind:this={canvas} aria-hidden="true" style:width={wide ? '546px' : phone ? '168px' : 'min(329px, 30vw)'} style:height={wide ? '77px' : phone ? '49px' : '63px'}></canvas>
+    <canvas bind:this={canvas} aria-hidden="true" data-message={displayMessage} style:width={wide ? '546px' : phone ? '168px' : 'min(329px, 30vw)'} style:height={wide ? '77px' : phone ? '49px' : '63px'}></canvas>
   </span>
 </button>
 <span class="gb-sr-only" role="status">{message}</span>

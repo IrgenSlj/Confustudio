@@ -3,7 +3,7 @@
   import HoldButton from './HoldButton.svelte';
   import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
-  import { paramControl, type ControlModel, type Track } from './controls';
+  import { paramControl, toneOf, type ControlModel, type Track } from './controls';
   import { descriptor, moduleDescriptors } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
@@ -28,6 +28,9 @@
     onPerformanceParam: (block: number, param: 'filter' | 'crush', value: number) => void;
   } = $props();
 
+  const captions: Record<string, string> = {
+    feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
+  };
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
   const chain = $derived<Chain | null>(target === 'master' ? { kind: 'master' }
     : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
@@ -35,10 +38,17 @@
   const available = moduleDescriptors.filter((module) => module.block.family === 'effect');
   const icons: Record<string, string> = { 'confu.delay': delayIcon, 'confu.reverb': reverbIcon };
 
+  const duplicateReturns = $derived.by(() => {
+    if (target !== 'voice' || !voice) return new Set<string>();
+    const controls = workspace.parameters(song.routing.mixer);
+    return new Set([['send_a', 'confu.delay'], ['send_b', 'confu.reverb']].flatMap(([send, module]) =>
+      module && controls.some((value) => value.id === `ch${voice.channel + 1}_${send}` && value.value > 0) ? [module] : []));
+  });
   let choosing = $state(false);
   let dragged = $state<{ pointer: number; from: number; to: number } | null>(null);
   let notice = $state('');
   let rejection = $state('');
+  let duplicateWarning = $state('');
   let list: HTMLDivElement;
 
   async function edit(command: DocumentCommand, message: string) {
@@ -61,7 +71,13 @@
     const commands = modules.map((module, i): DocumentCommand => ({
       type: 'insertBlock', chain: destination, index: items.length + i, block: { id: ids[i]!, module },
     }));
-    if (await edit({ type: 'batch', commands }, modules.length === 1 ? 'Effect added' : 'Starter chain added')) choosing = false;
+    const duplicates = modules.filter((module) => duplicateReturns.has(module)).map((module) => descriptor(module).name);
+    const message = duplicates.length ? `This track already sends to ${duplicates.join(' and ')}. The insert adds another pass.`
+      : modules.length === 1 ? 'Effect added' : 'Starter chain added';
+    if (await edit({ type: 'batch', commands }, message)) {
+      duplicateWarning = duplicates.length ? message : '';
+      choosing = false;
+    }
   }
 
   function move(index: number, targetIndex: number) {
@@ -80,7 +96,6 @@
 
 <div class="st-fx-targets" role="group" aria-label="Pedalboard target">
   <button type="button" class="gb-text-key" aria-pressed={target === 'voice'} onclick={() => { onTarget('voice'); choosing = false; rejection = ''; }}>Track</button>
-  <button type="button" class="gb-text-key cf-pending-zone" disabled title="Group buses are proposed">Group</button>
   <button type="button" class="gb-text-key" aria-pressed={target === 'master'} onclick={() => { onTarget('master'); choosing = false; rejection = ''; }}>Master</button>
 </div>
 
@@ -124,13 +139,13 @@
               }}><img src={gripIcon} alt="" width="16" height="16" /></button>
             <img class="cf-pedal-glyph" src={icons[item.module] ?? pedalIcon} width="16" height="16" alt="" />
             <strong class="cf-pedal-name">{definition.name}</strong>
-            <span class="cf-pedal-pos value-11">{index + 1}</span>
+            <span class="cf-pedal-pos value-11" aria-label={`Slot ${index + 1}`}>#{index + 1}</span>
             <button type="button" class="cf-pedal-x" aria-label={`Remove ${definition.name}`} disabled={busy}
               onclick={() => void edit({ type: 'removeBlock', block: item.id }, `${definition.name} removed`)}>×</button>
           </header>
           <div class="cf-pedal-knobs">
             {#each punch ? ['repeat_div', 'tape_time'] : definition.block.controls.slice(0, 4) as id (id)}
-              {@const control = paramControl(workspace, item.id, item.module, id, id.replace('_', ' '), 'ink')}
+              {@const control = paramControl(workspace, item.id, item.module, id, captions[id] ?? id.replace('_', ' '), target === 'voice' && track ? toneOf(track) : 'ink')}
               <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
             {/each}
           </div>
@@ -168,6 +183,7 @@
       </div>
     {/if}
   </div>
+  {#if duplicateWarning}<p class="ui-13">{duplicateWarning}</p>{/if}
   {#if rejection}<div class="cf-board-slot is-incompatible" role="alert">Won’t fit · {rejection}</div>{/if}
   {#if choosing}
     <div class="gb-machine-list" aria-label="Available pedals">
@@ -180,7 +196,7 @@
     </div>
   {/if}
   <button type="button" class="cf-board-slot is-add" disabled={busy || !chain} aria-expanded={choosing}
-    onclick={() => { choosing = !choosing; rejection = ''; }}>{choosing ? 'Close effect list' : '＋ Add effect'}</button>
+    onclick={() => { choosing = !choosing; rejection = ''; duplicateWarning = ''; }}>{choosing ? 'Close effect list' : '＋ Add effect'}</button>
   <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Main out' : 'To mixer'}</div>
   <span class="gb-sr-only" aria-live="polite">{notice}</span>
 </div>

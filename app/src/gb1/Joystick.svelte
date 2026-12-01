@@ -1,8 +1,9 @@
 <script lang="ts">
   /** Expression stick: vertical bends pitch, horizontal adds modulation,
    * diagonals do both. Springs back to centre on release, like hardware. */
-  let { label = 'Expression', disabled = false, onMove }: {
-    label?: string;
+  let { vertical, horizontal, disabled = false, onMove }: {
+    vertical: string;
+    horizontal: string;
     disabled?: boolean;
     /** x: modulation 0..1 (either side), y: pitch -1..1 (up is positive). */
     onMove: (x: number, y: number) => void;
@@ -46,9 +47,9 @@
 </script>
 
 <div class="cx-stick" class:is-held={x !== 0 || y !== 0} class:is-disabled={disabled}>
-  <div class="cx-stick-pad" bind:this={pad} role="slider" tabindex={disabled ? -1 : 0} aria-label={label}
+  <div class="cx-stick-pad" bind:this={pad} role="slider" tabindex={disabled ? -1 : 0} aria-label={`Expression: ${vertical} and ${horizontal}`}
     aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(y * 100)} aria-disabled={disabled}
-    aria-valuetext={`Pitch ${Math.round(y * 100)}%, modulation ${Math.round(Math.abs(x) * 100)}%`}
+    aria-valuetext={`${vertical} ${Math.round(y * 100)}%, ${horizontal} ${Math.round(Math.abs(x) * 100)}%`}
     onpointerdown={(event) => {
       if (disabled || event.button !== 0) return;
       event.preventDefault();
@@ -61,8 +62,8 @@
     onpointercancel={release} onblur={() => { keys.clear(); if (x || y) release(); }}
     onkeydown={(event) => keyboard(event, true)} onkeyup={(event) => keyboard(event, false)}>
     <i class="cx-stick-cross" aria-hidden="true"></i>
-    <span class="cx-stick-axis is-y value-11" aria-hidden="true">PITCH</span>
-    <span class="cx-stick-axis is-x value-11" aria-hidden="true">MOD</span>
+    <span class="cx-stick-axis is-y value-11" aria-hidden="true">{vertical.toUpperCase()}</span>
+    <span class="cx-stick-axis is-x value-11" aria-hidden="true">{horizontal.toUpperCase()}</span>
     <span class="cx-stick-cap" aria-hidden="true" style:--sx={x} style:--sy={-y}></span>
   </div>
   <span class="label-11 cf-label">Expression</span>

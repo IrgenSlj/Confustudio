@@ -95,7 +95,7 @@
     if (press.axis === 'y') {
       const velocity = Math.max(0.05, Math.min(1, Math.round(((start?.velocity ?? 0.8) + dy / 160) * 100) / 100));
       onEdit(index, { velocity }, true);
-      onReadout('VELO', String(Math.round(velocity * 100)));
+      onReadout('VELO', `${Math.round(velocity * 100)}%`);
     } else if (track.kind === 'melodic') {
       const row = Math.max(0, Math.min(track.rows.length - 1, (start?.row ?? 0) + Math.round(dx / 26)));
       onEdit(index, { row }, true);
@@ -103,11 +103,11 @@
     } else if (pitchParam && pitchBase) {
       const pitch = Math.max(-24, Math.min(24, semitones(start) + Math.round(dx / 18)));
       onEdit(index, { pitch }, true);
-      onReadout('PITCH', `${pitch > 0 ? '+' : ''}${pitch}`);
+      onReadout('PITCH', `${pitch > 0 ? '+' : ''}${pitch} st`);
     } else {
       const micro = Math.max(-0.5, Math.min(0.5, Math.round(((start?.micro ?? 0) + dx / 400) * 100) / 100));
       onEdit(index, { micro }, true);
-      onReadout('MICRO', `${micro > 0 ? '+' : ''}${Math.round(micro * 100)}`);
+      onReadout('MICRO', `${micro > 0 ? '+' : ''}${Math.round(micro * 100)}%`);
     }
   }
 
@@ -192,6 +192,7 @@
         onkeydown={(event) => key(event, index)} oncontextmenu={(event) => event.preventDefault()}>
         <span class="cx-pad-glow" aria-hidden="true"></span>
         <span class="cx-pad-num value-11" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+        {#if index % 4 === 0}<span class="cx-pad-beat value-11" aria-hidden="true">{Math.floor(index / 16) + 1}.{Math.floor(index / 4) % 4 + 1}</span>{/if}
         {#if trig && track.kind === 'melodic'}<span class="cx-pad-note value-13" aria-hidden="true">{noteName(track, trig.row ?? 0)}</span>{/if}
         {#if trig?.micro}<span class="cx-pad-micro" aria-hidden="true"></span>{/if}
         {#if keyHints[index - first]}<kbd class="cf-keyhint value-11" aria-hidden="true">{keyHints[index - first]?.toUpperCase()}</kbd>{/if}

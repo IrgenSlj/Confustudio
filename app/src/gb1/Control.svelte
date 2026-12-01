@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { on } from 'svelte/events';
   import type { ControlModel } from './controls';
   import Segments from './Segments.svelte';
-  let { control, phone, fader = false, cell = false, compact = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive }: {
-    control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean;
+  let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress }: {
+    control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean; touchscreen?: boolean;
     /** A fader's travel, any CSS length. */
     length?: string;
     /** A live level, 0–1: the fader's LED ladder shows it instead of the setting. */
@@ -12,6 +13,7 @@
     /** No legend under the knob (the screen labels it). */
     bare?: boolean;
     hint?: string; active?: boolean;
+    onPress?: () => void;
     onChange: (value: number | null) => void; onActive: (held: boolean) => void;
   } = $props();
 
@@ -27,14 +29,20 @@
     return control.bipolar ? i >= Math.min(center, position) && i <= Math.max(center, position) : i <= position;
   }
 
-  let drag: { pointer: number; x: number; y: number; value: number; axis?: 'horizontal' | 'vertical' } | null = null;
+  let drag: { pointer: number; x: number; y: number; value: number; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
   let lastTap = 0;
+  function slide(event: PointerEvent) {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const normal = (rect.bottom - event.clientY) / rect.height;
+    onChange(Math.max(0, Math.min(1, normal)));
+  }
+
   function down(event: PointerEvent) {
     if (event.button !== 0 || control.disabled) return;
     const target = event.currentTarget as HTMLElement;
     if (!cell) event.preventDefault();
     target.focus({ preventScroll: true });
-    if (event.timeStamp - lastTap < 300 && lastTap !== 0) {
+    if (!onPress && !touchscreen && event.timeStamp - lastTap < 300 && lastTap !== 0) {
       lastTap = 0;
       onChange(null);
       return;
@@ -43,10 +51,12 @@
     target.setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal };
     onActive(true);
+    if (touchscreen) slide(event);
   }
 
   function move(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
+    if (touchscreen) { slide(event); return; }
     if (cell && !drag.axis) {
       const x = Math.abs(event.clientX - drag.x);
       const y = Math.abs(event.clientY - drag.y);
@@ -59,7 +69,8 @@
     // so a thumb can drag whichever way the hand already moves.
     const travel = (event.clientX - drag.x) + (drag.y - event.clientY);
     const delta = cell ? (event.clientX - drag.x) / 220 : fader ? travel / (compact ? 120 : 170) : travel / 180;
-    if (Math.abs(delta) > 0) lastTap = 0;
+    if (onPress && !drag.moved && Math.abs(travel) < 4) return;
+    if (Math.abs(delta) > 0) { lastTap = 0; drag.moved = true; }
     drag.value = Math.max(0, Math.min(1, drag.value + delta * (event.shiftKey ? 0.1 : 1)));
     onChange(drag.value);
     drag.x = event.clientX;
@@ -68,11 +79,49 @@
 
   function finish(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
+    const pressed = event.type === 'pointerup' && !drag.moved;
     drag = null;
     onActive(false);
+    if (pressed) onPress?.();
+  }
+
+  function wheelControl(node: HTMLElement) {
+    let last = 0;
+    let pending = 0;
+    let remainder = 0;
+    let lastId: string | undefined;
+    const stop = on(node, 'wheel', (event) => {
+      if (control.disabled || cell || fader || event.ctrlKey || event.metaKey) return;
+      const axis = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? -event.deltaY : event.deltaX;
+      if (!axis) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.timeStamp - last > 180 || lastId !== control.id) {
+        pending = control.normal;
+        remainder = 0;
+      }
+      last = event.timeStamp;
+      lastId = control.id;
+      const pixels = axis * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? node.clientHeight : 1);
+      remainder += pixels;
+      const unit = event.shiftKey && !control.stepped ? 80 : 8;
+      const ticks = Math.trunc(remainder / unit);
+      if (!ticks) return;
+      remainder -= ticks * unit;
+      pending = Math.max(0, Math.min(1, pending + ticks * control.increment));
+      onChange(pending);
+    }, { passive: false });
+    return { destroy: stop };
   }
 
   function key(event: KeyboardEvent) {
+    if (onPress && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onPress();
+      return;
+    }
     const step = control.increment * (event.shiftKey && !control.stepped ? 0.1 : 1);
     const deltas: Record<string, number> = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 0.1, PageDown: -0.1 };
     const delta = deltas[event.key];
@@ -85,9 +134,9 @@
 
 {#snippet surface(className: string)}
   <div class={className} role="slider" tabindex={control.disabled ? -1 : 0}
-    aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader ? 'vertical' : 'horizontal'} data-gesture
+    aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader || touchscreen ? 'vertical' : 'horizontal'} data-gesture
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(control.normal * 100)}
-    aria-valuetext={control.text} aria-disabled={control.disabled}
+    aria-valuetext={control.text} aria-disabled={control.disabled} use:wheelControl
     onfocus={() => { if (!control.disabled) onActive(false); }}
     onpointerdown={down} onpointermove={move} onpointerup={finish}
     onpointercancel={finish} onlostpointercapture={finish} onkeydown={key}>
@@ -96,6 +145,9 @@
       <Segments value={control.segment} kind={14} height={phone ? 17 : 19} digits={5} align="left" />
       {#if control.pending}<span class="gb-cell-pending value-11">PROPOSED</span>
       {:else}<span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>{/if}
+    {:else if touchscreen}
+      <span class="cx-touch-track" aria-hidden="true"><i></i></span>
+      <span class="cx-touch-thumb" aria-hidden="true"></span>
     {:else if fader}
       <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       <span class="cf-fader-slot" aria-hidden="true"></span>
@@ -119,6 +171,13 @@
 {#if cell}
   <div class="gb-cell" class:is-active={active} class:is-pending={control.pending} style:--cf-led={control.light}>
     {@render surface('gb-cell-body')}
+  </div>
+{:else if touchscreen}
+  <div class="cx-touch-slider" class:is-active={active} style:--slide-colour={control.light}
+    style:--slide-value={`${control.normal * 100}%`}>
+    <span class="cx-touch-label">{control.label}</span>
+    {@render surface('cx-touch-surface')}
+    <span class="cx-touch-value">{control.disabled ? '—' : control.segment}</span>
   </div>
 {:else if fader}
   <div class="cf-fader" class:is-active={active} style:--cf-len={length ?? (compact ? (phone ? '72px' : '96px') : (phone ? '176px' : '196px'))} style:--cf-led={control.light}>

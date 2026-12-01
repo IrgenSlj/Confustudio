@@ -39,7 +39,7 @@ test('fits the fixed device and returns it to fit after zooming', async ({ page 
   const device = page.locator('.gb-device');
   await expect(device).toBeInViewport({ ratio: 1 });
   const fitted = (await device.boundingBox())!;
-  await expect(screen(page).getByRole('group', { name: 'Screen knobs' }).locator('.cx-sknob')).toHaveCount(6);
+  await expect(screen(page).getByRole('group', { name: 'Screen sliders' }).getByRole('slider')).toHaveCount(4);
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button')).toHaveCount(16);
   await expect(page.getByRole('group', { name: 'Transport' }).getByRole('button', { name: 'Play' })).toBeInViewport();
 
@@ -185,13 +185,14 @@ test('grille pulses for the actual hits of a conditional ratcheted kick', async 
     };
   });
   await page.goto('/');
-  // Hold step 1: the screen knobs become its options.
+  // Hold step 1 and open the bank with its condition and ratchet.
   const first = page.getByRole('button', { name: /^Step 1,/ });
   const box = (await first.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(500);
   await page.mouse.up();
+  await screen(page).getByRole('button', { name: '5–6' }).click();
   const condition = screen(page).getByRole('slider', { name: 'Step Condition', exact: true });
   await condition.focus();
   for (const label of ['FIRST', 'NOT FIRST', 'FILL', 'NOT FILL']) {
@@ -426,4 +427,113 @@ test('releases tape stop back to the running mix', async ({ page }) => {
   await expect.poll(level).toBe(0);
   await page.keyboard.up('h');
   await expect.poll(level).toBeGreaterThan(0.1);
+});
+
+test('adjusts stopped-screen sliders and tempo with a pointing device', async ({ page, isMobile }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  const display = screen(page);
+  await expect(display.getByRole('img', { name: /Pattern score/ })).toBeVisible();
+  await expect(display.getByText('122 BPM')).toBeVisible();
+  const patternKey = (await display.getByRole('button', { name: 'Next pattern' }).boundingBox())!;
+  expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
+  expect(patternKey.height).toBeGreaterThanOrEqual(31.5);
+  const sliders = display.getByRole('group', { name: 'Screen sliders' });
+  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['①', '②', '③', '④']);
+  await expect(sliders.getByRole('slider').first()).toHaveAttribute('aria-orientation', 'vertical');
+  const tune = sliders.getByRole('slider').first();
+  const tuneBox = (await tune.boundingBox())!;
+  await page.mouse.move(tuneBox.x + tuneBox.width / 2, tuneBox.y + 0.75 * tuneBox.height);
+  await page.mouse.down();
+  await page.mouse.move(tuneBox.x + tuneBox.width / 2, tuneBox.y + 0.25 * tuneBox.height);
+  await page.mouse.up();
+  await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(70);
+  if (!isMobile) {
+    await tune.hover();
+    await page.mouse.wheel(0, -16);
+    await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(76);
+  }
+  await display.getByRole('button', { name: '5–6' }).click();
+  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['⑤', '⑥']);
+  await display.getByRole('button', { name: '1–4' }).click();
+  await expect(display.locator('.cx-touch-value').first()).toContainText('Hz');
+  await expect(pad(page, 5).locator('.cx-pad-beat')).toHaveText('1.2');
+  const strip = page.getByRole('group', { name: 'Performance' });
+  await expect(strip.getByRole('slider', { name: /Expression: Filter and Crush/ })).toBeVisible();
+  await expect(page.locator('.cx-screen').getByRole('group', { name: 'Transport' }).getByRole('button')).toHaveCount(4);
+  await trackKey(page, 'Bass').click();
+  await expect(page.getByRole('slider', { name: /Expression: Pitch and Vibrato/ })).toBeVisible();
+
+  const tabs = page.getByRole('tablist', { name: 'Screen page' });
+  await expect(tabs).toBeVisible();
+  await tabs.getByRole('tab', { name: 'Main' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.getByRole('tab', { name: 'Src' })).toHaveAttribute('aria-selected', 'true');
+
+  for (const name of ['Fill', 'Repeat', 'Tape', 'Keep']) {
+    await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  const tempo = strip.getByRole('slider', { name: 'Tempo' });
+  if (!isMobile) {
+    await tempo.hover();
+    await page.mouse.wheel(0, -16);
+    await expect(tempo).toHaveAttribute('aria-valuetext', '124');
+    await page.mouse.wheel(0, 8);
+    await expect(tempo).toHaveAttribute('aria-valuetext', '123');
+    await expect(display.getByText('123 BPM', { exact: true }).first()).toBeVisible();
+  }
+  await tempo.press('Enter');
+  await expect(display.locator('.cx-focus-value')).toContainText('BPM');
+  expect(errors).toEqual([]);
+});
+
+test('Keep downloads recent stereo output after stopping', async ({ page }) => {
+  await page.goto('/');
+  const keep = page.getByRole('button', { name: 'Keep', exact: true });
+  await expect(keep).toBeDisabled();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(keep).toBeEnabled({ timeout: 8000 });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+
+  const [download] = await Promise.all([page.waitForEvent('download'), keep.click()]);
+  expect(download.suggestedFilename()).toBe('CONFUstudio-keep.wav');
+  const bytes = await readFile((await download.path())!);
+  expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
+  expect(bytes.readUInt16LE(22)).toBe(2);
+  expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
+  expect(bytes.subarray(44).some((byte) => byte !== 0)).toBe(true);
+});
+
+test('keeps Roll in the same gear slot across track kinds', async ({ page }) => {
+  await page.goto('/');
+  const roll = gear(page).getByRole('button', { name: 'Roll', exact: true });
+  const start = await roll.boundingBox();
+  await roll.click();
+  await expect(panel(page, 'Piano roll')).toBeVisible();
+  await trackKey(page, 'Kick').click();
+  await expect(roll).toBeVisible();
+  await expect(panel(page, 'Piano roll')).toHaveCount(0);
+  expect(await roll.boundingBox()).toEqual(start);
+  await roll.click();
+  await expect(panel(page, 'Piano roll')).toBeVisible();
+});
+
+test('cycles musical prompts on the idle speaker', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  const grille = page.getByRole('button', { name: 'Audition selected track' }).locator('canvas');
+  await expect(grille).toHaveAttribute('data-message', "LET'S MAKE SOME MUSIC");
+  await page.clock.runFor(1800);
+  expect(await grille.evaluate((canvas: HTMLCanvasElement) => {
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! > 220 && data[i + 1]! < 65 && data[i + 2]! < 65) return true;
+    }
+    return false;
+  })).toBe(true);
+  await page.clock.fastForward(8000);
+  await expect(grille).toHaveAttribute('data-message', "LET'S ROCK THIS PLACE");
 });

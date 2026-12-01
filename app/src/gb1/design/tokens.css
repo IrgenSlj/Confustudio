@@ -36,9 +36,9 @@
   --unresolved: var(--orange-deep);
   --screen: #0f0c0b;
   --screen-bezel: var(--ink-950);
-  --led: var(--led-red);
-  --led-ghost: #ff44221a;
-  --led-glow: #ff442299;
+  --led: #ffbc63;
+  --led-ghost: #ffbc631a;
+  --led-glow: #ffbc6399;
   --led-socket: var(--grey-400);
   --sheen: #ffffff66;
   --shade: #3a37324d;
@@ -53,7 +53,7 @@
   --orange-deep: #98320a;
   --orange: #e2541a;
   --orange-led: #ff7a3d;
-  --led-red: #ff4422;
+  --led-red: #ff684f;
   --ice-led: #e4edf6;
   --grey-100: #e6e2d9;
   --grey-200: #d6d1c6;
@@ -114,9 +114,9 @@
   --unresolved: var(--orange-led);
   --screen: #0f0c0b;
   --screen-bezel: #000000;
-  --led: var(--led-red);
-  --led-ghost: #ff44221a;
-  --led-glow: #ff442299;
+  --led: #ffbc63;
+  --led-ghost: #ffbc631a;
+  --led-glow: #ffbc6399;
   --led-socket: var(--ink-600);
   --sheen: #ffffff1f;
   --shade: #000000a6;

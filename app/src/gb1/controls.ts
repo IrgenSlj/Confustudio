@@ -1,6 +1,6 @@
 import type { BlocksWorkspace } from '../blocks/workspace';
 import { CONDITIONS, type BlockId, type DocumentCommand, type SongDocument, type Step, type StepEdit } from '../document';
-import { descriptor, format, fromNormalized, toNormalized, type Param } from '../params';
+import { descriptor, format, fromNormalized, toNormalized } from '../params';
 
 export type Page = 'main' | 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'mutes' | 'song';
 export type Track = SongDocument['tracks'][number];
@@ -41,15 +41,6 @@ export function noteName(track: Track, row: number): string {
   return `${names[(midi % 12 + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
-function valueOnScreen(p: Param, value: number): string {
-  if (p.labels.length) return format(p, value).toUpperCase().slice(0, 5);
-  if (p.unit === 'hz' && value >= 1000) return `${(value / 1000).toFixed(value < 10000 ? 2 : 1)}K`;
-  if (p.unit === 'percent') return String(Math.round(value * 100));
-  if (p.unit === 'db') return value.toFixed(1);
-  if (Math.abs(value) >= 100) return String(Math.round(value));
-  return String(Number(value.toPrecision(3))).slice(0, 5);
-}
-
 function model(id: string, label: string, name: string, tone: Tone): ControlModel {
   return {
     id, label, name, tone, cap: cap(tone), light: light(tone), normal: 0, increment: 0.01,
@@ -72,7 +63,7 @@ export function paramControl(
   return {
     ...control, disabled: false, normal: toNormalized(definition, param.value),
     increment: definition.curve.type === 'stepped' ? 1 / (definition.curve.steps - 1) : 0.01,
-    text: format(definition, param.value), segment: valueOnScreen(definition, param.value),
+    text: format(definition, param.value), segment: format(definition, param.value),
     stepped: definition.labels.length > 0, // Symmetric dB ranges (EQ boost/cut) light from the centre; gain does not.
     bipolar: definition.min < 0 && definition.max > 0 && (definition.unit !== 'db' || definition.min === -definition.max),
     command: (normal) => ({
@@ -142,7 +133,7 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   // Only controls the engine has: proposed ones stay in the plan, not on
   // the panel as greyed-out knobs.
   const kit = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
-  const drive = () => instrument('drive', kit ? 'Kit Drive' : 'Drive');
+  const drive = () => instrument('drive', kit ? 'Kit Drv' : 'Drive');
   const volume = () => instrument('level', kit ? 'Kit Vol' : 'Volume', kit ? 'Drum Kit Volume' : `${track.name} Volume`);
   if (page === 'sound') {
     return drum
@@ -152,14 +143,14 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   }
   if (page === 'filter') {
     return drum ? [drive()] : [
-      instrument('cutoff', 'Cutoff'), instrument('resonance', 'Res'),
+      instrument('cutoff', 'Cut'), instrument('resonance', 'Res'),
       instrument('env_amount', 'Env'), instrument('filter_decay', 'Decay'),
     ];
   }
   if (page === 'amp') {
     return drum ? [instrument(decay, 'Decay'), volume()] : [
       instrument('attack', 'Attack'), instrument('decay', 'Decay'),
-      instrument('sustain', 'Sustain'), instrument('release', 'Release'), instrument('level', 'Volume'),
+      instrument('sustain', 'Sust'), instrument('release', 'Release'), instrument('level', 'Volume'),
     ];
   }
   if (page === 'fx') {
@@ -183,13 +174,13 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   const semitones = locked && base ? Math.round(12 * Math.log2(locked / base)) : 0;
   const pitch = drum
     ? numberControl('pitch', 'Pitch', 'Step Pitch', tone, semitones, -24, 24, 0,
-      (v) => `${v > 0 ? '+' : ''}${v}`, (v) => edit({ pitch: v }))
+      (v) => `${v > 0 ? '+' : ''}${v} st`, (v) => edit({ pitch: v }))
     : numberControl('note', 'Note', 'Step Note', tone, shown.row ?? 0, 0, Math.max(1, track.rows.length - 1), 0,
       (v) => noteName(track, v), (row) => edit({ row: Math.min(row, track.rows.length - 1) }));
   return [
     pitchParam || !drum ? pitch : { ...pitch, disabled: true, text: 'No pitch', segment: '--' },
-    numberControl('velocity', 'Velo', 'Step Velocity', tone, shown.velocity * 100, 1, 100, 80, String, (v) => edit({ velocity: v / 100 })),
-    numberControl('micro', 'Micro', 'Step Timing', tone, shown.micro * 100, -50, 50, 0, (v) => `${v > 0 ? '+' : ''}${v}`, (v) => edit({ micro: v / 100 })),
+    numberControl('velocity', 'Velo', 'Step Velocity', tone, shown.velocity * 100, 1, 100, 80, (v) => `${v}%`, (v) => edit({ velocity: v / 100 })),
+    numberControl('micro', 'Micro', 'Step Timing', tone, shown.micro * 100, -50, 50, 0, (v) => `${v > 0 ? '+' : ''}${v}%`, (v) => edit({ micro: v / 100 })),
     numberControl('chance', 'Prob', 'Step Chance', tone, shown.chance * 100, 0, 100, 100, (v) => `${v}%`, (v) => edit({ chance: v / 100 })),
     { ...numberControl('condition', 'Cond', 'Step Condition', tone, conditionIndex, 0, conditions.length - 1, 0,
       (i) => (CONDITIONS[i]?.label ?? 'always').toUpperCase(), (i) => edit({ condition: conditions[i] ?? 0 })), stepped: true },
