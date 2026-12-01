@@ -19,7 +19,7 @@ export default defineConfig({
   timeout: 30_000,
   // One retry in CI: headless WebKit is timing-flaky; retries show as "flaky".
   retries: process.env.CI ? 1 : 0,
-  use: { baseURL: 'http://localhost:5291', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  use: { baseURL: 'http://localhost:5291', screenshot: 'only-on-failure' },
   projects,
   webServer: {
     command: 'npx vite preview',
