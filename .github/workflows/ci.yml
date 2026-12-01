@@ -90,3 +90,10 @@ jobs:
 
       - name: Browser acceptance (Chrome, Firefox, WebKit, phone; production build)
         run: npm run e2e
+      - name: Keep browser failure context (page snapshots, traces)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: app/test-results/
+          retention-days: 7
