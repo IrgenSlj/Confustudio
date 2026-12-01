@@ -152,6 +152,11 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
         }),
         "removeTrack" => topology(TopologyEdit::RemoveTrack(track()?)),
         "removeVoice" => topology(TopologyEdit::RemoveVoice(id("instrument")?)),
+        "splitTrack" => topology(TopologyEdit::SplitTrack {
+            track: track()?,
+            instrument: id("instrument")?,
+            channel: r.field("channel")?.index(confu_modules::mixer::CHANNELS)? as usize,
+        }),
         "batch" if depth < 8 => Ok(Command::Batch(
             r.field("commands")?
                 .items()?

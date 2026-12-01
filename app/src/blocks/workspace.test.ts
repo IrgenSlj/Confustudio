@@ -30,7 +30,9 @@ test('the design view uses real descriptors and waits for patch acknowledgements
     });
     const drum = app.chains().voices[0]!;
     expect(drum.instrument.definition.id).toBe('confu.drums');
-    expect(drum.sequencers).toHaveLength(5);
+    // The factory kit is split: every drum lane has its own voice.
+    expect(drum.sequencers).toHaveLength(1);
+    expect(app.chains().voices.filter((voice) => voice.instrument.definition.id === 'confu.drums')).toHaveLength(5);
     expect(app.preview({ ...insert, block: { ...insert.block, module: 'confu.synth' } }).valid).toBe(false);
 
     const patch = app.apply(insert);

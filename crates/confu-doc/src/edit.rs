@@ -64,6 +64,18 @@ pub enum TopologyEdit {
     },
     /// Remove an instrument and its inserts. Its sequencer lanes must first be removed.
     RemoveVoice(BlockId),
+    /// Give a lane that shares its instrument (a drum kit lane) a voice of its
+    /// own: a copy of the instrument with its params and scene values, on a
+    /// free mixer channel that starts from the shared channel's settings. The
+    /// shared voice keeps its inserts.
+    SplitTrack {
+        /// Stable track ID.
+        track: BlockId,
+        /// ID for the new instrument block.
+        instrument: BlockId,
+        /// Free mixer channel, zero based.
+        channel: usize,
+    },
 }
 
 impl TopologyEdit {
@@ -195,6 +207,41 @@ impl TopologyEdit {
                     forget_params(song, effect.id);
                 }
             }
+            Self::SplitTrack {
+                track,
+                instrument,
+                channel,
+            } => {
+                let i = song
+                    .tracks
+                    .iter()
+                    .position(|lane| lane.seq == *track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                let shared = song.tracks[i].target;
+                if song
+                    .tracks
+                    .iter()
+                    .filter(|lane| lane.target == shared)
+                    .count()
+                    < 2
+                {
+                    return Err(invalid(format!("track {track} has its own instrument")));
+                }
+                let from = song
+                    .topology
+                    .voice(shared)
+                    .ok_or_else(|| invalid(format!("no instrument block {shared}")))?;
+                let (module, from_channel) = (from.instrument.module, from.channel);
+                song.topology.voices.push(Voice {
+                    channel: *channel,
+                    instrument: Block::new(*instrument, module),
+                    effects: alloc::vec::Vec::new(),
+                });
+                song.topology.check(&song.tracks).map_err(invalid)?;
+                copy_params(song, shared, *instrument);
+                copy_channel(song, from_channel, *channel);
+                song.tracks[i].target = *instrument;
+            }
         }
         song.topology.check(&song.tracks).map_err(invalid)
     }
@@ -235,6 +282,33 @@ fn forget_params(song: &mut Song, id: BlockId) {
     song.params.remove(&id);
     for scene in &mut song.scenes {
         scene.params.remove(&id);
+    }
+}
+
+fn copy_params(song: &mut Song, from: BlockId, to: BlockId) {
+    for params in core::iter::once(&mut song.params)
+        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+    {
+        if let Some(values) = params.get(&from).cloned() {
+            params.insert(to, values);
+        }
+    }
+}
+
+fn copy_channel(song: &mut Song, from: usize, to: usize) {
+    forget_channel(song, to);
+    let mixer = song.topology.mixer;
+    let (source, target) = (format!("ch{}_", from + 1), format!("ch{}_", to + 1));
+    for params in core::iter::once(&mut song.params)
+        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+    {
+        if let Some(overrides) = params.get_mut(&mixer) {
+            let copies: alloc::vec::Vec<_> = overrides
+                .iter()
+                .filter_map(|(id, v)| Some((format!("{target}{}", id.strip_prefix(&source)?), *v)))
+                .collect();
+            overrides.extend(copies);
+        }
     }
 }
 

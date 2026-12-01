@@ -196,11 +196,12 @@ test('links the channel screen to the mixer and edits a real piano-roll note', a
   await page.goto('/');
   await openArea(page, 'Mixer');
   const bass = page.getByRole('group', { name: 'Bass channel' });
-  await bass.getByRole('button', { name: 'Bass EQ on the screen' }).click();
+  await bass.getByRole('button', { name: 'Bass: edit EQ and sends with the screen knobs' }).click();
   const largeCurve = screen(page).locator('.cx-eq-curve');
   const stripCurve = bass.locator('.cx-eq-curve');
   await expect(largeCurve).toHaveClass(/is-flat/);
-  const high = bass.getByRole('slider', { name: 'Bass Hi', exact: true });
+  // The six screen knobs now edit the touched strip's EQ and sends.
+  const high = screen(page).getByRole('slider', { name: 'Bass High', exact: true });
   await high.press('ArrowUp');
   await expect(stripCurve).not.toHaveClass(/is-flat/);
   await expect(largeCurve).not.toHaveClass(/is-flat/);

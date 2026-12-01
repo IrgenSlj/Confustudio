@@ -13,3 +13,19 @@ export function freshIds(song: SongDocument, count: number): number[] {
   }
   return ids;
 }
+
+/** Mixer channels free for new voices, lowest first. */
+export function freeChannels(song: SongDocument, total: number): number[] {
+  const used = new Set(song.routing.voices.map((voice) => voice.channel));
+  return Array.from({ length: total }, (_, i) => i).filter((i) => !used.has(i));
+}
+
+/** Splits every lane but the first off a shared instrument: each gets its own
+ * voice and mixer channel. None when there are not enough free channels. */
+export function splitCommands(song: SongDocument, instrument: number, total: number) {
+  const lanes = song.tracks.filter((lane) => lane.instrument === instrument).slice(1);
+  const channels = freeChannels(song, total);
+  if (!lanes.length || channels.length < lanes.length) return null;
+  const ids = freshIds(song, lanes.length);
+  return lanes.map((lane, i) => ({ type: 'splitTrack' as const, track: lane.id, instrument: ids[i]!, channel: channels[i]! }));
+}

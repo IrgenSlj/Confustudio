@@ -42,7 +42,7 @@ struct Scheduled {
 }
 
 /// Most ports a module may declare in each direction.
-pub const MAX_PORTS: usize = 24;
+pub const MAX_PORTS: usize = 48;
 
 struct Slot {
     module: Box<dyn Module>,
@@ -58,7 +58,7 @@ struct Slot {
     inputs: Vec<Vec<f32>>,
     /// Sources of each input port.
     sources: Vec<Vec<(usize, usize)>>,
-    connected_inputs: u32,
+    connected_inputs: u64,
     /// Slots whose events this slot receives.
     event_sources: Vec<usize>,
     events_in: Box<EventQueue>,
@@ -222,7 +222,7 @@ impl Engine {
                 Cable::Audio { from, to } => {
                     if let Some(s) = self.slots[to.0].as_mut() {
                         s.sources[to.1].push(from);
-                        s.connected_inputs |= 1 << to.1;
+                        s.connected_inputs |= 1u64 << to.1;
                     }
                 }
                 Cable::Events { from, to } => {
@@ -638,11 +638,12 @@ impl Engine {
                 }
                 let emitted = events_out.len();
                 let (n_in, n_out) = (inputs.len(), outputs.len());
-                let mut in_refs: [&[f32]; MAX_PORTS] = Default::default();
+                let mut in_refs: [&[f32]; MAX_PORTS] = [&[]; MAX_PORTS];
                 for (r, b) in in_refs.iter_mut().zip(inputs.iter()) {
                     *r = &b[start..end];
                 }
-                let mut out_refs: [&mut [f32]; MAX_PORTS] = Default::default();
+                let mut out_refs: [&mut [f32]; MAX_PORTS] =
+                    core::array::from_fn(|_| <&mut [f32]>::default());
                 for (r, b) in out_refs.iter_mut().zip(outputs.iter_mut()) {
                     *r = &mut b[start..end];
                 }

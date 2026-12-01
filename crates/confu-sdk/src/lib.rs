@@ -57,7 +57,7 @@ pub struct ProcessContext<'a, 'io> {
     pub transport: &'a Transport,
     /// Bit mask of input ports with a source. Disconnected ports still have a
     /// zero-filled buffer. Modules can distinguish a mono route from stereo.
-    pub connected_inputs: u32,
+    pub connected_inputs: u64,
     /// One buffer per input port, in descriptor order.
     pub inputs: &'a [&'io [f32]],
     /// One buffer per output port, in descriptor order.
@@ -67,7 +67,7 @@ pub struct ProcessContext<'a, 'io> {
 impl ProcessContext<'_, '_> {
     /// Whether an input port has a source connected.
     pub fn input_connected(&self, port: usize) -> bool {
-        port < u32::BITS as usize && self.connected_inputs & (1 << port) != 0
+        port < u64::BITS as usize && self.connected_inputs & (1 << port) != 0
     }
 }
 

@@ -1,4 +1,4 @@
-//! `confu.mixer`: eight mono or stereo channels to a stereo bus plus two mono sends.
+//! `confu.mixer`: sixteen mono or stereo channels to a stereo bus plus two mono sends.
 //!
 //! Per channel: gain (dB), pan (constant power), mute, solo, send A, send B,
 //! and a three-band console EQ (low shelf, sweepable mid bell, high shelf)
@@ -18,7 +18,7 @@ use confu_sdk::{
 };
 
 /// Channels.
-pub const CHANNELS: usize = 8;
+pub const CHANNELS: usize = 16;
 /// Params per channel, in order: gain, pan, mute, solo, send_a, send_b,
 /// eq_low, eq_mid, eq_mid_freq, eq_high.
 pub const PER_CHANNEL: usize = 10;
@@ -188,6 +188,14 @@ const PARAMS: [ParamDescriptor; CHANNELS * PER_CHANNEL] = flatten([
     channel!(6),
     channel!(7),
     channel!(8),
+    channel!(9),
+    channel!(10),
+    channel!(11),
+    channel!(12),
+    channel!(13),
+    channel!(14),
+    channel!(15),
+    channel!(16),
 ]);
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -208,6 +216,14 @@ const INPUTS: [PortDescriptor; 3 * CHANNELS] = [
     port("ch6", "Ch 6"),
     port("ch7", "Ch 7"),
     port("ch8", "Ch 8"),
+    port("ch9", "Ch 9"),
+    port("ch10", "Ch 10"),
+    port("ch11", "Ch 11"),
+    port("ch12", "Ch 12"),
+    port("ch13", "Ch 13"),
+    port("ch14", "Ch 14"),
+    port("ch15", "Ch 15"),
+    port("ch16", "Ch 16"),
     port("ch1_l", "Ch 1 Left"),
     port("ch1_r", "Ch 1 Right"),
     port("ch2_l", "Ch 2 Left"),
@@ -224,6 +240,22 @@ const INPUTS: [PortDescriptor; 3 * CHANNELS] = [
     port("ch7_r", "Ch 7 Right"),
     port("ch8_l", "Ch 8 Left"),
     port("ch8_r", "Ch 8 Right"),
+    port("ch9_l", "Ch 9 Left"),
+    port("ch9_r", "Ch 9 Right"),
+    port("ch10_l", "Ch 10 Left"),
+    port("ch10_r", "Ch 10 Right"),
+    port("ch11_l", "Ch 11 Left"),
+    port("ch11_r", "Ch 11 Right"),
+    port("ch12_l", "Ch 12 Left"),
+    port("ch12_r", "Ch 12 Right"),
+    port("ch13_l", "Ch 13 Left"),
+    port("ch13_r", "Ch 13 Right"),
+    port("ch14_l", "Ch 14 Left"),
+    port("ch14_r", "Ch 14 Right"),
+    port("ch15_l", "Ch 15 Left"),
+    port("ch15_r", "Ch 15 Right"),
+    port("ch16_l", "Ch 16 Left"),
+    port("ch16_r", "Ch 16 Right"),
 ];
 
 const OUTPUTS: [PortDescriptor; 4] = [
@@ -233,11 +265,31 @@ const OUTPUTS: [PortDescriptor; 4] = [
     port("send_b", "Send B"),
 ];
 
+macro_rules! page {
+    ($n:literal) => {
+        Page {
+            name: concat!("Ch ", $n),
+            params: &[
+                concat!("ch", $n, "_gain"),
+                concat!("ch", $n, "_pan"),
+                concat!("ch", $n, "_mute"),
+                concat!("ch", $n, "_solo"),
+                concat!("ch", $n, "_send_a"),
+                concat!("ch", $n, "_send_b"),
+                concat!("ch", $n, "_eq_low"),
+                concat!("ch", $n, "_eq_mid"),
+                concat!("ch", $n, "_eq_mid_freq"),
+                concat!("ch", $n, "_eq_high"),
+            ],
+        }
+    };
+}
+
 /// Descriptor for `confu.mixer`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -251,126 +303,22 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             "ch8_gain",
         ],
         pages: &[
-            Page {
-                name: "Ch 1",
-                params: &[
-                    "ch1_gain",
-                    "ch1_pan",
-                    "ch1_mute",
-                    "ch1_solo",
-                    "ch1_send_a",
-                    "ch1_send_b",
-                    "ch1_eq_low",
-                    "ch1_eq_mid",
-                    "ch1_eq_mid_freq",
-                    "ch1_eq_high",
-                ],
-            },
-            Page {
-                name: "Ch 2",
-                params: &[
-                    "ch2_gain",
-                    "ch2_pan",
-                    "ch2_mute",
-                    "ch2_solo",
-                    "ch2_send_a",
-                    "ch2_send_b",
-                    "ch2_eq_low",
-                    "ch2_eq_mid",
-                    "ch2_eq_mid_freq",
-                    "ch2_eq_high",
-                ],
-            },
-            Page {
-                name: "Ch 3",
-                params: &[
-                    "ch3_gain",
-                    "ch3_pan",
-                    "ch3_mute",
-                    "ch3_solo",
-                    "ch3_send_a",
-                    "ch3_send_b",
-                    "ch3_eq_low",
-                    "ch3_eq_mid",
-                    "ch3_eq_mid_freq",
-                    "ch3_eq_high",
-                ],
-            },
-            Page {
-                name: "Ch 4",
-                params: &[
-                    "ch4_gain",
-                    "ch4_pan",
-                    "ch4_mute",
-                    "ch4_solo",
-                    "ch4_send_a",
-                    "ch4_send_b",
-                    "ch4_eq_low",
-                    "ch4_eq_mid",
-                    "ch4_eq_mid_freq",
-                    "ch4_eq_high",
-                ],
-            },
-            Page {
-                name: "Ch 5",
-                params: &[
-                    "ch5_gain",
-                    "ch5_pan",
-                    "ch5_mute",
-                    "ch5_solo",
-                    "ch5_send_a",
-                    "ch5_send_b",
-                    "ch5_eq_low",
-                    "ch5_eq_mid",
-                    "ch5_eq_mid_freq",
-                    "ch5_eq_high",
-                ],
-            },
-            Page {
-                name: "Ch 6",
-                params: &[
-                    "ch6_gain",
-                    "ch6_pan",
-                    "ch6_mute",
-                    "ch6_solo",
-                    "ch6_send_a",
-                    "ch6_send_b",
-                    "ch6_eq_low",
-                    "ch6_eq_mid",
-                    "ch6_eq_mid_freq",
-                    "ch6_eq_high",
-                ],
-            },
-            Page {
-                name: "Ch 7",
-                params: &[
-                    "ch7_gain",
-                    "ch7_pan",
-                    "ch7_mute",
-                    "ch7_solo",
-                    "ch7_send_a",
-                    "ch7_send_b",
-                    "ch7_eq_low",
-                    "ch7_eq_mid",
-                    "ch7_eq_mid_freq",
-                    "ch7_eq_high",
-                ],
-            },
-            Page {
-                name: "Ch 8",
-                params: &[
-                    "ch8_gain",
-                    "ch8_pan",
-                    "ch8_mute",
-                    "ch8_solo",
-                    "ch8_send_a",
-                    "ch8_send_b",
-                    "ch8_eq_low",
-                    "ch8_eq_mid",
-                    "ch8_eq_mid_freq",
-                    "ch8_eq_high",
-                ],
-            },
+            page!(1),
+            page!(2),
+            page!(3),
+            page!(4),
+            page!(5),
+            page!(6),
+            page!(7),
+            page!(8),
+            page!(9),
+            page!(10),
+            page!(11),
+            page!(12),
+            page!(13),
+            page!(14),
+            page!(15),
+            page!(16),
         ],
     },
 };
@@ -566,6 +514,17 @@ impl Module for Mixer {
                 s.set_target(t);
             }
             let stereo = CHANNELS + 2 * ch;
+            if connected & ((1 << ch) | (3 << stereo)) == 0 {
+                // Nothing plugged in: silent, so only the settings move, and
+                // they land exactly where a later connection expects them.
+                for g in &mut strip.gains {
+                    g.reset(g.target());
+                }
+                for s in &mut eq.settings {
+                    s.reset(s.target());
+                }
+                continue;
+            }
             let mono = connected & (3 << stereo) == 0;
             let mut start = 0;
             while start < n {

@@ -7,12 +7,14 @@
 
   /**
    * The mixer, in the middle of the box: one console strip directly above
-   * its track keys (a drum kit's strip spans its lanes), then the two
-   * returns and the master above their pinned keys. Each strip, top to
-   * bottom: EQ curve and meter, HI / MID / LO, sends, pan, mute and solo,
-   * fader. The curve is the mixer's exact response, computed in Rust.
+   * each track key, then the two returns and the master above their pinned
+   * keys. A strip holds what a hand plays live: the channel's EQ shape and
+   * level on its little screen, pan, mute and solo, and a long fader. The
+   * strip you touch becomes current, and the six big knobs beside the screen
+   * then edit its EQ and sends. A shared kit spans its lanes until it is
+   * split into one channel per drum.
    */
-  let { workspace, song, track, levels, muted, solo, columns, onSelect, onMute, onSolo, onChange, onActive, onEq, scroller = $bindable() }: {
+  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, scroller = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -21,13 +23,14 @@
     solo: Set<number>;
     /** Track key column width, shared with the track strip. */
     columns: { width: number; gap: number };
+    /** Whether a shared kit has free channels to split onto. */
+    canSplit: (instrument: number) => boolean;
     onSelect: (id: number) => void;
     onMute: (lanes: Track[], immediate: boolean) => void;
     onSolo: (lanes: Track[], immediate: boolean) => void;
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, held: boolean) => void;
-    /** A strip's EQ was touched: the screen shows that channel's EQ. */
-    onEq: (lane: Track) => void;
+    onSplit: (instrument: number) => void;
     scroller?: HTMLDivElement | undefined;
   } = $props();
 
@@ -48,8 +51,6 @@
       return {
         voice, lanes, tone, name, first, span,
         gain: control('gain', 'Level'), pan: control('pan', 'Pan'),
-        sendA: control('send_a', 'Dly'), sendB: control('send_b', 'Rev'),
-        high: control('eq_high', 'Hi'), mid: control('eq_mid', 'Mid'), low: control('eq_low', 'Lo'),
         eq: eqSettings(voice.channel),
       };
     }));
@@ -62,10 +63,10 @@
 
   const [delay, reverb] = $derived(song.routing.returns);
   const returns = $derived([
-    { name: 'Delay', fader: paramControl(workspace, song.routing.limiter, 'confu.master', 'return_a', 'Return', 'ink', 'Delay Return'),
+    { name: 'Delay', short: 'A', fader: paramControl(workspace, song.routing.limiter, 'confu.master', 'return_a', 'Return', 'ink', 'Delay Return'),
       a: paramControl(workspace, delay, 'confu.delay', 'time', 'Time', 'ink', 'Delay Time'),
       b: paramControl(workspace, delay, 'confu.delay', 'feedback', 'Fdbk', 'ink', 'Delay Feedback') },
-    { name: 'Reverb', fader: paramControl(workspace, song.routing.limiter, 'confu.master', 'return_b', 'Return', 'ink', 'Reverb Return'),
+    { name: 'Reverb', short: 'B', fader: paramControl(workspace, song.routing.limiter, 'confu.master', 'return_b', 'Return', 'ink', 'Reverb Return'),
       a: paramControl(workspace, reverb, 'confu.reverb', 'size', 'Size', 'ink', 'Reverb Size'),
       b: paramControl(workspace, reverb, 'confu.reverb', 'decay', 'Decay', 'ink', 'Reverb Decay') },
   ]);
@@ -75,45 +76,43 @@
 
 {#snippet meter(value: number, name: string)}
   <span class="cx-meter" role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={1} aria-valuenow={value}>
-    {#each Array(10) as _, i (i)}<i class:is-on={10 - i <= value * 10} class:is-hot={i < 2}></i>{/each}
+    {#each Array(16) as _, i (i)}<i class:is-on={16 - i <= value * 16} class:is-hot={i < 3}></i>{/each}
   </span>
 {/snippet}
 
-{#snippet knob(control: ControlModel, eqLane?: Track)}
-  <Control {control} phone={false} compact
-    onChange={(value) => { onChange(control, value); if (eqLane) onEq(eqLane); }}
-    onActive={(held) => { onActive(control, held); if (eqLane && held) onEq(eqLane); }} />
+{#snippet fader(control: ControlModel, meter: number | undefined)}
+  <Control {control} phone={false} fader compact length="var(--fader-len)" {meter}
+    onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
 {/snippet}
 
-<div class="cx-mixer-area" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
+{#snippet knob(control: ControlModel)}
+  <Control {control} phone={false} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
+{/snippet}
+
+<div class="cx-mixer-area" class:is-narrow={columns.width < 80} style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
   <div class="cx-console-rail" bind:this={scroller}>
   <section class="cx-console" aria-label="Mixer channels" style:--lanes={song.tracks.length}>
     {#each strips as strip (strip.voice.instrument.id)}
       {@const current = strip.lanes.some((lane) => lane.id === track?.id)}
       {@const isMuted = strip.lanes.every((lane) => muted.has(lane.id))}
       {@const isSolo = strip.lanes.some((lane) => solo.has(lane.id))}
-      <div class="cx-strip-ch" class:is-current={current} class:is-wide={strip.span > 1} style:--cf-led={light(strip.tone)}
+      <div class="cx-strip-ch" class:is-current={current} class:is-off={isMuted} class:is-wide={strip.span > 1} style:--cf-led={light(strip.tone)}
         style:grid-column={`${strip.first + 1} / span ${strip.span}`} role="group" aria-label={`${strip.name} channel`}>
-        <button type="button" class="cx-ch-screen cf-screen" aria-label={`${strip.name} EQ on the screen`} onclick={() => onEq(strip.lanes[0]!)}>
+        <button type="button" class="cx-ch-screen cf-screen" aria-label={`${strip.name}: edit EQ and sends with the screen knobs`}
+          aria-pressed={current} onclick={() => onSelect(strip.lanes[0]!.id)}>
+          <span class="cx-ch-head cf-doto"><b>{strip.name.toUpperCase()}</b><i>{String(strip.voice.channel + 1).padStart(2, '0')}</i></span>
           <EqCurve {workspace} settings={strip.eq} compact />
-          {@render meter(levels[strip.voice.instrument.id] ?? 0, `${strip.name} level`)}
         </button>
-        <div class="cx-ch-eq">
-          {@render knob(strip.high, strip.lanes[0])}
-          {@render knob(strip.mid, strip.lanes[0])}
-          {@render knob(strip.low, strip.lanes[0])}
-        </div>
-        <div class="cx-ch-sends">
-          {@render knob(strip.sendA)}
-          {@render knob(strip.sendB)}
-        </div>
-        {@render knob(strip.pan)}
+        {#if strip.span > 1}
+          <button type="button" class="cx-split cx-screen-key" disabled={!canSplit(strip.voice.instrument.id)}
+            title="Give every drum in the kit its own mixer channel" onclick={() => onSplit(strip.voice.instrument.id)}>Split kit · {strip.lanes.length} ch</button>
+        {/if}
+        <div class="cx-ch-pan">{@render knob(strip.pan)}</div>
         <div class="cx-ms">
-          <button type="button" aria-pressed={isMuted} aria-label={`Mute ${strip.name} channel`} onclick={(event) => onMute(strip.lanes, event.shiftKey)}>M</button>
-          <button type="button" aria-pressed={isSolo} aria-label={`Solo ${strip.name} channel`} onclick={(event) => onSolo(strip.lanes, event.shiftKey)}>S</button>
+          <button type="button" class="is-mute" aria-pressed={isMuted} aria-label={`Mute ${strip.name} channel`} onclick={(event) => onMute(strip.lanes, event.shiftKey)}>M</button>
+          <button type="button" class="is-solo" aria-pressed={isSolo} aria-label={`Solo ${strip.name} channel`} onclick={(event) => onSolo(strip.lanes, event.shiftKey)}>S</button>
         </div>
-        <Control control={strip.gain} phone={false} fader compact onChange={(value) => onChange(strip.gain, value)} onActive={(held) => onActive(strip.gain, held)} />
-        <button type="button" class="cx-channel-name label-11" aria-label={`Select ${strip.name}`} onclick={() => onSelect(strip.lanes[0]!.id)}>{strip.name}</button>
+        {@render fader(strip.gain, levels[strip.voice.instrument.id] ?? 0)}
       </div>
     {/each}
   </section>
@@ -121,16 +120,14 @@
   <section class="cx-console-pinned" aria-label="Returns and master">
     {#each returns as bus (bus.name)}
       <div class="cx-strip-ch is-bus" role="group" aria-label={`${bus.name} return`}>
-        <div class="cx-ch-screen cf-screen is-static"><span class="cf-doto cf-doto--13">{bus.name.toUpperCase().slice(0, 3)}</span></div>
-        <div class="cx-ch-eq">{@render knob(bus.a)}{@render knob(bus.b)}</div>
-        <Control control={bus.fader} phone={false} fader compact onChange={(value) => onChange(bus.fader, value)} onActive={(held) => onActive(bus.fader, held)} />
-        <span class="cx-channel-name label-11">{bus.name}</span>
+        <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>{bus.name.toUpperCase()}</b><i>{bus.short}</i></span></div>
+        <div class="cx-ch-bus">{@render knob(bus.a)}{@render knob(bus.b)}</div>
+        {@render fader(bus.fader, undefined)}
       </div>
     {/each}
     <div class="cx-strip-ch is-master" role="group" aria-label="Master">
-      <div class="cx-ch-screen cf-screen is-static">{@render meter(levels[masterId] ?? 0, 'Output level')}</div>
-      <Control control={master} phone={false} fader compact onChange={(value) => onChange(master, value)} onActive={(held) => onActive(master, held)} />
-      <span class="cx-channel-name label-11">Master</span>
+      <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>MASTER</b><i>LR</i></span>{@render meter(levels[masterId] ?? 0, 'Output level')}</div>
+      {@render fader(master, levels[masterId] ?? 0)}
     </div>
   </section>
 </div>

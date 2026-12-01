@@ -141,7 +141,7 @@ fn v2_to_v3(value: &Value) -> Value {
 /// the factory song's tracks, with the saved tempo, swing and params.
 fn v1(value: &Value) -> Result<Song, DocError> {
     let r = Reader::root(value);
-    let mut song = Song::factory();
+    let mut song = Song::legacy_factory();
     song.tempo = r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?;
     song.swing = r.field("swing")?.number_in(0.0, 1.0)?;
     song.params = r.field("params")?.params(|slot, id, value| {
@@ -231,7 +231,7 @@ mod tests {
         fields.retain(|(k, _)| k != "arrangement");
         fields.retain(|(k, _)| k != "scenes");
         fields[0].1 = Value::Number(2.0);
-        assert_eq!(migrate(&v), Ok(Song::factory()));
+        assert_eq!(migrate(&v), Ok(Song::legacy_factory()));
     }
 
     #[test]

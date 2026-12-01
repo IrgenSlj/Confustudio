@@ -373,8 +373,30 @@ impl Song {
         }
     }
 
-    /// The factory song: a groove that shows off the sequencer.
+    /// The factory song: a groove that shows off the sequencer, every drum
+    /// on its own mixer channel.
     pub fn factory() -> Self {
+        let mut song = Self::legacy_factory();
+        song.split_kit();
+        // Each drum now saturates on its own, so quiet hits keep the drive's
+        // makeup gain. Balanced with `confu render`'s per-slot peaks: the bus
+        // keeps ~3 dB of headroom at the factory song's loudness. Hats and
+        // clap sit a little off centre.
+        #[rustfmt::skip]
+        let balance = [
+            ("ch4_gain", -6.0), ("ch5_gain", -7.0), ("ch5_pan", -0.08),
+            ("ch6_gain", -5.0), ("ch6_pan", 0.18), ("ch7_gain", -6.0), ("ch7_pan", -0.12),
+        ];
+        let mixer = song.params.entry(Slot::MIXER).or_default();
+        for (id, value) in balance {
+            mixer.insert(id.to_owned(), value);
+        }
+        song
+    }
+
+    /// The factory song as v1–v4 laid it out: one shared drum kit voice.
+    /// Migration builds older saves on it.
+    pub fn legacy_factory() -> Self {
         const MINOR: [f64; 8] = [0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0, 12.0];
         let empty = || vec![Pattern::default(); PATTERNS];
         let drum = |name: &str, note: u32, k: usize, hits: &dyn Fn(usize) -> f64| {
@@ -480,6 +502,46 @@ impl Song {
             arrangement: Vec::new(),
             params,
             scenes: vec![Scene::default(); SCENES],
+        }
+    }
+
+    /// Gives every drum lane but the first its own voice and mixer channel,
+    /// so each drum has a strip, inserts and sends of its own. The factory
+    /// song is the legacy layout after this.
+    pub fn split_kit(&mut self) {
+        let next_id = |song: &Self| {
+            song.topology
+                .blocks()
+                .map(|b| b.id)
+                .chain(song.tracks.iter().map(|t| t.seq))
+                .max()
+                .map_or(0, |id| id + 1)
+        };
+        let free_channel = |song: &Self| {
+            (0..confu_modules::mixer::CHANNELS)
+                .find(|c| song.topology.voices.iter().all(|v| v.channel != *c))
+        };
+        loop {
+            let Some(track) = self
+                .tracks
+                .iter()
+                .filter(|t| t.target_type == "confu.drums")
+                .skip(1)
+                .find(|t| self.tracks.iter().filter(|o| o.target == t.target).count() > 1)
+                .map(|t| t.seq)
+            else {
+                return;
+            };
+            let Some(channel) = free_channel(self) else {
+                return;
+            };
+            let edit = crate::TopologyEdit::SplitTrack {
+                track,
+                instrument: next_id(self),
+                channel,
+            };
+            edit.apply(self)
+                .expect("a shared drum lane splits onto a free channel");
         }
     }
 

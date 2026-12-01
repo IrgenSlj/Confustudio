@@ -658,10 +658,12 @@ and which controls stay on the groovebox during live use.
 ### Remaining work in release order
 
 1. **Finish R4 capabilities.** Add real group buses and mixer chains, track
-   lights, preset persistence, independent per-drum-lane metering and gain
-   where a lane shares one kit, editable per-note lengths, and pedal bypass
-   that retains settings. Resolve how shared voices can split during machine
-   replacement and how to handle invalid pedals. Add the supported subset of
+   lights, preset persistence, editable per-note lengths, and pedal bypass
+   that retains settings. Decide how to handle invalid pedals. (Done: the
+   mixer has 16 channels; `SplitTrack` gives a shared-kit lane its own voice
+   and channel with exact undo; the factory song has one channel per drum,
+   balanced with per-slot peaks, while older saves keep their shared kit
+   until the owner splits it from the mixer.) Add the supported subset of
    proposed synth and per-voice drum controls through Rust DSP and descriptors.
    The machine picker separates the available Drum and Synth handlers from
    Sampler, Audio and MIDI proposals.
@@ -752,7 +754,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. Capability gaps and release checks are listed in §4. |
+| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Capability gaps and release checks are listed in §4. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |
