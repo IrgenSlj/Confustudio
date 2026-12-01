@@ -65,7 +65,7 @@ test('the document ABI validates Blocks and drives the real audio WASM', async (
     expect(opened.kind).toBe('patch');
     engine.respond(opened);
     const original = doc.snapshot().song;
-    expect(original.version).toBe(5);
+    expect(original.version).toBe(6);
     expect(original.routing.voices[0]?.instrument.module).toBe('confu.drums');
 
     const chain = { kind: 'voice', instrument: 8 } as const;
@@ -168,6 +168,42 @@ test('morph is runtime-only and clears previously applied values', async () => {
       }
     }
     expect(cutoff).toBe(630);
+  } finally {
+    doc.close();
+  }
+});
+
+test('step gestures, track length, pad lights and the EQ curve come from Rust', async () => {
+  const doc = await DocumentCore.instantiate(await artifact('confu_doc_web'));
+  try {
+    doc.factory();
+    const kick = doc.snapshot().song.tracks[0]!;
+    expect(kick.length).toBe(16);
+    expect(kick.patterns[0]).toHaveLength(64);
+
+    doc.apply({ type: 'setLength', track: kick.id, length: 24 });
+    doc.apply({ type: 'editStep', track: kick.id, pattern: 0, step: 20, edit: { velocity: 0.4 } });
+    doc.apply({ type: 'editStep', track: kick.id, pattern: 0, step: 0, edit: { pitch: 12 } });
+    let song = doc.snapshot().song;
+    expect(song.tracks[0]!.length).toBe(24);
+    expect(song.tracks[0]!.patterns[0]![20]).toMatchObject({ velocity: 0.4 });
+    expect(song.tracks[0]!.patterns[0]![0]!.locks).toEqual({ kick_tune: 96 });
+    doc.undo();
+    song = doc.snapshot().song;
+    expect(song.tracks[0]!.patterns[0]![0]!.locks).toEqual({});
+
+    expect(doc.trackInfo(kick.id)).toEqual({ pitchParam: 'kick_tune', defaultVelocity: 0.8, defaultRow: null });
+    const lights = doc.stepLights(kick.id, 0, 0, false);
+    expect(lights).toHaveLength(24);
+    expect(lights[0]).toEqual(['plain', true]);
+    expect(lights[15]).toEqual(['loop', false]);
+    expect(doc.stepLights(kick.id, 0, 1, false)[15]).toEqual(['loop', true]);
+
+    const flat = doc.eqCurve({ low: 0, mid: 0, freq: 1000, high: 0 }, 32);
+    expect(flat.every((db) => db === 0)).toBe(true);
+    const bass = doc.eqCurve({ low: 9, mid: 0, freq: 1000, high: 0 }, 32);
+    expect(bass[0]).toBeGreaterThan(8.5);
+    expect(bass[31]).toBeCloseTo(0, 1);
   } finally {
     doc.close();
   }

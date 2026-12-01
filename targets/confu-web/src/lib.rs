@@ -38,8 +38,13 @@ pub struct WebEngine {
     /// The last load error, UTF-8.
     error: Vec<u8>,
     signal: [f32; 1 + SCOPE_POINTS],
+    /// Count, then a module's telemetry values.
+    readout: [f32; 1 + READOUT],
     last_frames: usize,
 }
+
+/// Most telemetry values a module reports.
+const READOUT: usize = 8;
 
 /// Creates an engine with no patch. `max_block` is clamped to `1..=4096`.
 #[unsafe(no_mangle)]
@@ -52,6 +57,7 @@ pub extern "C" fn confu_create(sample_rate: f32, max_block: u32) -> *mut WebEngi
         input: Vec::with_capacity(64 * 1024),
         error: Vec::new(),
         signal: [0.0; 1 + SCOPE_POINTS],
+        readout: [0.0; 1 + READOUT],
         last_frames: 0,
     }))
 }
@@ -243,6 +249,22 @@ pub unsafe extern "C" fn confu_signal(
         }
     }
     e.signal.as_ptr()
+}
+
+/// A module's display readout (a sequencer's pattern, step and lap): the
+/// count, then the values, in a reusable buffer valid until the next call.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_telemetry(engine: *mut WebEngine, slot: u32) -> *const f32 {
+    // SAFETY: the caller guarantees the engine is live and uniquely accessed.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return std::ptr::null();
+    };
+    let n = e.engine.telemetry(slot as usize, &mut e.readout[1..]);
+    e.readout[0] = n as f32;
+    e.readout.as_ptr()
 }
 
 /// Destroys an engine. Null is ignored.

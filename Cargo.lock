@@ -21,6 +21,7 @@ dependencies = [
  "confu-json",
  "confu-modules",
  "confu-sdk",
+ "libm",
 ]
 
 [[package]]
@@ -30,6 +31,7 @@ dependencies = [
  "confu-doc",
  "confu-engine",
  "confu-json",
+ "confu-modules",
 ]
 
 [[package]]

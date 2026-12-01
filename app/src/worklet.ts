@@ -20,6 +20,7 @@ interface Exports {
   confu_playing(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
   confu_signal(e: number, slot: number, points: number): number;
+  confu_telemetry(e: number, slot: number): number;
 }
 
 const BLOCK = 128;
@@ -134,9 +135,14 @@ class ConfuProcessor extends AudioWorkletProcessor {
           ? { block: tap.block, rms: view[0]!, scope: view.slice(1) }
           : { block: tap.block, rms: view[0]! };
       });
+      const heads = playing ? this.noteTaps.flatMap((tap) => {
+        const view = new Float32Array(this.memory.buffer, this.x.confu_telemetry(this.engine, tap.slot), 4);
+        return view[0]! >= 3 ? [{ block: tap.block, pattern: view[1]!, step: view[2]!, lap: view[3]! }] : [];
+      }) : [];
       this.post({
         type: 'telemetry',
         signals,
+        heads,
         renderTime: (currentFrame + n) / sampleRate,
         position: this.x.confu_position(this.engine),
         playing,

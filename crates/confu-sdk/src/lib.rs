@@ -94,4 +94,12 @@ pub trait Module: Send {
         let _ = (offset, data);
         false
     }
+
+    /// A small readout of state for the host's display (a sequencer's
+    /// playhead). Writes up to `out.len()` values and returns how many.
+    /// Called between blocks; must not allocate.
+    fn telemetry(&self, out: &mut [f32]) -> usize {
+        let _ = out;
+        0
+    }
 }

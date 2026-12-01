@@ -198,7 +198,8 @@ impl Condition {
         }
     }
 
-    fn passes(self, lap: u64, fill: bool) -> bool {
+    /// Whether a step with this condition plays on loop `lap` (0-based).
+    pub fn passes(self, lap: u64, fill: bool) -> bool {
         match self {
             Self::Always => true,
             Self::Fill => fill,
@@ -335,7 +336,14 @@ pub struct Seq {
     memory: [Decision; MEMORY],
     /// Arrangement: `(pattern, bars)`; ends at the first 0-bar row.
     song: [(u8, u32); SONG_ROWS],
+    /// The step under the playhead at the end of the last block, if playing.
+    now: Option<Decision>,
 }
+
+/// Values [`Seq`] writes from [`Module::telemetry`]: pattern, step index in
+/// the pattern, and loops of the pattern completed (what trig conditions
+/// count). Nothing is written while stopped.
+pub const TELEMETRY: usize = 3;
 
 impl Default for Seq {
     fn default() -> Self {
@@ -356,6 +364,7 @@ impl Seq {
             decided_until: 0,
             memory: [Decision::default(); MEMORY],
             song: [(0, 0); SONG_ROWS],
+            now: None,
         }
     }
 
@@ -506,6 +515,15 @@ impl Module for Seq {
         self.current = params[PATTERN] as u8;
         self.started_at = 0;
         self.decided_until = 0;
+        self.now = None;
+    }
+
+    fn telemetry(&self, out: &mut [f32]) -> usize {
+        let Some(d) = self.now else { return 0 };
+        let values = [f32::from(d.pattern), f32::from(d.index), d.lap as f32];
+        let n = values.len().min(out.len());
+        out[..n].copy_from_slice(&values[..n]);
+        n
     }
 
     fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
@@ -558,6 +576,7 @@ impl Module for Seq {
             self.current = self.wanted(self.started_at, st, song_mode, param);
             self.decided_until = self.started_at;
             if !t.playing {
+                self.now = None;
                 return;
             }
         }
@@ -617,6 +636,14 @@ impl Module for Seq {
                 Self::emit(ctx, at - first, EventKind::NoteOn { pitch, velocity });
             }
         }
+
+        // The step the block ends in (already decided: k1 covers it).
+        let last = libm::floor(t.tick_at(end - 1) / st).max(0.0) as u64;
+        self.now = (last >= self.started_at && last < self.decided_until).then(|| {
+            let d = self.memory[(last % MEMORY as u64) as usize];
+            debug_assert_eq!(d.k, last);
+            d
+        });
 
         // Releases due in this block (after the steps, which release a held
         // pitch themselves when they retrigger it).
@@ -904,5 +931,48 @@ mod tests {
         for block in [1, 37, 1_000, 4_096] {
             assert_eq!(render(block), reference, "block {block}");
         }
+    }
+}
+
+#[cfg(test)]
+mod telemetry_tests {
+    use super::*;
+    use confu_sdk::EventQueue;
+
+    #[test]
+    fn telemetry_reports_the_step_and_lap_under_the_playhead() {
+        // 187.5 BPM: one 1/16 step is 3840 frames. A 5-step track.
+        let mut seq = Seq::new();
+        let mut p: Vec<f32> = PARAMS.iter().map(|p| p.default).collect();
+        p[LENGTH] = 5.0;
+        let mut q = EventQueue::new();
+        let mut out = [0.0; 4];
+        assert_eq!(seq.telemetry(&mut out), 0, "nothing while stopped");
+        let mut frame = 0;
+        // Run to the middle of global step 12: lap 2, step 2.
+        while frame < 12 * 3_840 + 1_000 {
+            let transport = Transport {
+                playing: true,
+                tempo: 187.5,
+                sample_rate: 48_000.0,
+                frame,
+                restarted: frame == 0,
+                ..Transport::default()
+            };
+            seq.process(&mut ProcessContext {
+                connected_inputs: 0,
+                frames: 128,
+                params: &p,
+                events: &[],
+                events_out: &mut q,
+                transport: &transport,
+                inputs: &[],
+                outputs: &mut [],
+            });
+            q.clear();
+            frame += 128;
+        }
+        assert_eq!(seq.telemetry(&mut out), TELEMETRY);
+        assert_eq!(&out[..3], &[0.0, 2.0, 2.0]);
     }
 }

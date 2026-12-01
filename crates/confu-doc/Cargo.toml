@@ -11,6 +11,7 @@ repository.workspace = true
 confu-json.workspace = true
 confu-sdk.workspace = true
 confu-modules.workspace = true
+libm.workspace = true
 
 [dev-dependencies]
 confu-engine.workspace = true

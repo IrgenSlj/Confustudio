@@ -438,6 +438,11 @@ impl Engine {
         })
     }
 
+    /// The module's display readout (see [`Module::telemetry`]).
+    pub fn telemetry(&self, slot: usize, out: &mut [f32]) -> usize {
+        self.slot(slot).map_or(0, |s| s.module.telemetry(out))
+    }
+
     /// Peak level of `slot`'s first two outputs since the last call, then
     /// resets it.
     pub fn take_peak(&mut self, slot: usize) -> [f32; 2] {
