@@ -25,8 +25,9 @@ export type ControlModel = {
 
 export const light = (tone: Tone) => tone === 'ink' ? 'var(--led)' : `var(--track-${tone}-led)`;
 export const cap = (tone: Tone) => tone === 'ink' ? 'var(--ink-900)' : `var(--track-${tone})`;
-export const toneOf = (track: Track, song: SongDocument): Tone => track.kind === 'drum'
-  ? 'drums' : song.routing.voices[1]?.instrument.id === track.instrument ? 'bass' : 'lead';
+/** Track colour: drums, or a melodic track's register (below C3 reads as bass). */
+export const toneOf = (track: Track): Tone => track.kind === 'drum'
+  ? 'drums' : track.root < -1.5 ? 'bass' : 'lead';
 
 export const blankStep = (row?: number): Step => ({
   velocity: 0.8, chance: 1, condition: 0, ratchet: 1, micro: 0, locks: {},
@@ -98,7 +99,7 @@ export function mixerControl(ws: BlocksWorkspace, song: SongDocument, channel: n
 }
 
 export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, track: Track, pattern: number, step: number) {
-  const tone = toneOf(track, song);
+  const tone = toneOf(track);
   const voice = song.routing.voices.find((v) => v.instrument.id === track.instrument)!;
   const instrument = (id: string, label: string, name?: string) => paramControl(ws, voice.instrument.id, voice.instrument.module, id, label, tone, name);
   const tempo = numberControl('bpm', 'BPM', 'Tempo', 'ink', song.tempo, 40, 240, 122, String, (v) => ({ type: 'setTempo', value: v }));

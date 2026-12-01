@@ -5,7 +5,7 @@
   import synthIcon from './design/icons/saw.svg';
 
   let { track, song }: { track: Track; song: SongDocument } = $props();
-  const tone = $derived(toneOf(track, song));
+  const tone = $derived(toneOf(track));
 </script>
 
 <span class="cf-chip is-compact" class:tone-lead={tone === 'lead'} style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}>

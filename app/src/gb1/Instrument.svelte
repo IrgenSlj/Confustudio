@@ -3,6 +3,7 @@
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { DocumentCore, type DocumentCommand, type SongDocument, type Step, type TrackMachine } from '../document';
+  import { arrangementPattern, nextBar, stepAt } from '../clock';
   import { EngineHost } from '../engine';
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
@@ -141,7 +142,8 @@
   });
   const masterId = $derived(song?.routing.master.at(-1)?.id ?? song?.routing.limiter);
   const kickLanes = $derived(song?.tracks.filter((lane) => lane.kind === 'drum' && lane.note === 0).map((lane) => lane.id) ?? []);
-  const graphBusy = $derived(playing || starting || pendingGraph);
+  // Graph edits apply live; only an unacknowledged one blocks the next.
+  const graphBusy = $derived(starting || pendingGraph);
 
   function refresh() {
     if (!workspace) return;
@@ -306,7 +308,7 @@
     const sample = host?.readOutputTelemetry();
     if (sample) {
       const isPlaying = sample.playing;
-      const column = isPlaying ? Math.floor(sample.position / 240) % 16 : -1;
+      const column = isPlaying ? stepAt(sample.position) : -1;
       if (!isPlaying && playing) {
         heardPattern = pattern;
         pendingPatternTick = -1;
@@ -314,14 +316,8 @@
         heardPattern = pattern;
         pendingPatternTick = -1;
       }
-      if (isPlaying && arrangementMode && song?.arrangement.length) {
-        const bars = song.arrangement.reduce((total, row) => total + row.bars, 0);
-        let bar = Math.floor(sample.position / 3840) % bars;
-        for (const row of song.arrangement) {
-          if (bar < row.bars) { heardPattern = row.pattern; break; }
-          bar -= row.bars;
-        }
-      }
+      const arranged = isPlaying && arrangementMode && song ? arrangementPattern(song.arrangement, sample.position) : undefined;
+      if (arranged !== undefined) heardPattern = arranged;
       if (column !== playhead) playhead = column;
       if (playing !== isPlaying) {
         playing = isPlaying;
@@ -451,7 +447,7 @@
   }
 
   function applyMute(immediate = true) {
-    const at = !immediate && renderPlaying ? (Math.floor(lastPosition / 3840) + 1) * 3840 : -1;
+    const at = !immediate && renderPlaying ? nextBar(lastPosition) : -1;
     muteTick = at;
     for (const lane of song?.tracks ?? []) {
       const slot = host?.slot(lane.id);
@@ -492,8 +488,21 @@
         host?.setParam(slot, songModeParam, arrangementMode ? 1 : 0);
       }
     }
-    if (renderPlaying) pendingPatternTick = (Math.floor(lastPosition / 3840) + 1) * 3840;
+    if (renderPlaying) pendingPatternTick = nextBar(lastPosition);
     else heardPattern = pattern;
+  }
+
+  /** Runtime sequencer params after a graph edit. Surviving lanes already
+   * hold them; new lanes need them, without queueing a pattern change. */
+  function restoreRuntime() {
+    for (const lane of song?.tracks ?? []) {
+      const slot = host?.slot(lane.id);
+      if (slot === undefined) continue;
+      host?.setParam(slot, patternParam, pattern);
+      host?.setParam(slot, songModeParam, arrangementMode ? 1 : 0);
+    }
+    applyMute();
+    applyFill();
   }
 
   function setArrangementMode(next: boolean) {
@@ -627,7 +636,7 @@
   }
 
   async function editGraph(command: DocumentCommand) {
-    if (!workspace || graphBusy || renderPlaying) return false;
+    if (!workspace || graphBusy) return false;
     const validation = workspace.preview(command);
     if (!validation.valid) { status = validation.reason; return false; }
     pendingGraph = true;
@@ -638,9 +647,7 @@
       clipboard = null;
       performanceValues = {};
       refresh();
-      sendPattern();
-      applyMute();
-      applyFill();
+      restoreRuntime();
       return true;
     } catch (error) {
       report(error);
@@ -654,7 +661,7 @@
     try {
       await (redo ? workspace.redo() : workspace.undo());
       refresh();
-      if (!renderPlaying) { sendPattern(); applyMute(); applyFill(); }
+      restoreRuntime();
       deleteNotice = false;
     } catch (error) { report(error); }
   }
@@ -700,7 +707,7 @@
   }
 
   function addTrack() {
-    if (graphBusy) { status = 'Stop playback to add a track'; return; }
+    if (graphBusy) return;
     picker = 'add';
     confirming = null;
     void openPanel('instrument');
@@ -947,7 +954,7 @@
 
 {#snippet trigs()}
   {#if song && track}
-    {@const tone = toneOf(track, song)}
+    {@const tone = toneOf(track)}
     <div class="gb-well st-trigwell" class:is-muted={silenced.has(track.id)}>
       <div class="gb-keys" role="group" aria-label={track.name + ' steps'}>
         {#each lane as trig, index (index)}
@@ -1084,7 +1091,7 @@
                   {#each row.patterns[pattern] ?? [] as dot, index (index)}
                     <i class:is-on={!!dot} class:is-now={playhead === index && pattern === heardPattern}
                       class:is-cursor={row.id === track?.id && index === selectedStep} class:is-muted={silenced.has(row.id)}
-                      class:is-beat={index % 4 === 0} style:--cf-led={light(toneOf(row, song))} style:--vel={dot?.velocity ?? 0}></i>
+                      class:is-beat={index % 4 === 0} style:--cf-led={light(toneOf(row))} style:--vel={dot?.velocity ?? 0}></i>
                   {/each}
                 {/each}
               </div>
@@ -1094,7 +1101,7 @@
               {#each song.routing.voices.slice(0, 7) as voice (voice.instrument.id)}
                 {@const owner = song.tracks.find((lane) => lane.instrument === voice.instrument.id)}
                 {#if owner}
-                  <div class="gb-scr-bar" style:--cf-led={light(toneOf(owner, song))}>
+                  <div class="gb-scr-bar" style:--cf-led={light(toneOf(owner))}>
                     <span class="cf-doto cf-doto--13">{owner.name.toUpperCase().slice(0, 4)}</span>
                     <span class="gb-scr-dots" aria-hidden="true">{#each Array(20) as _, i (i)}<i class:is-on={i < (levels[voice.instrument.id] ?? 0) * 20}></i>{/each}</span>
                   </div>
@@ -1114,7 +1121,7 @@
               <button type="button" class="gb-text-key" onclick={() => { chainTarget = 'voice'; void openPanel('effects'); }}>Open track pedalboard</button>
             </div>
           {:else if track}
-            <div class="gb-scr-wave" style:color={light(toneOf(track, song))}>
+            <div class="gb-scr-wave" style:color={light(toneOf(track))}>
               <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
               {#if page === 'sound' && track.kind === 'melodic' && edits[0]}
                 <span class="gb-wave-label"><Segments value={edits[0].segment} kind={14} height={26} digits={5} /></span>
@@ -1166,7 +1173,7 @@
       <Pedalboard {workspace} {song} {track} {phone} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} />
     {:else if panel === 'roll'}
-      <PianoRoll {track} {song} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} {phone}
+      <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} {phone}
         onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
         onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
     {:else if panel === 'mixer'}

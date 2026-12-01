@@ -385,3 +385,115 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
     undo_delete.apply(&mut song).unwrap();
     assert_eq!(song, before_delete);
 }
+
+/// Applies document records to a real engine, as the browser host does.
+fn send(engine: &mut Engine, ops: &[confu_doc::EngineOp]) {
+    for op in ops {
+        match op {
+            confu_doc::EngineOp::Tempo(bpm) => engine.set_tempo(*bpm),
+            confu_doc::EngineOp::Param { slot, index, value } => {
+                assert!(engine.set_param(*slot as usize, *index as usize, *value as f32));
+            }
+            confu_doc::EngineOp::Data {
+                slot,
+                offset,
+                values,
+            } => {
+                let values: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+                assert!(engine.write_data(*slot as usize, *offset as usize, &values));
+            }
+        }
+    }
+}
+
+/// Two seconds from the top with every module's state cleared.
+fn from_the_top(engine: &mut Engine) -> Vec<f32> {
+    engine.reset();
+    engine.seek(0.0);
+    engine.play();
+    let (mut left, mut right) = (vec![0.0; 96_000], vec![0.0; 96_000]);
+    for (l, r) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
+        engine.process(l, r);
+    }
+    left.extend(right);
+    left
+}
+
+#[test]
+fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
+    use confu_doc::{EngineState, diff};
+    let tempo = Command::SetTempo(140.0);
+    let level = |value| Command::SetParam {
+        block: Slot::DRUMS,
+        id: "level".into(),
+        value: Some(value),
+    };
+    let insert = |chain, id, module| {
+        Command::Topology(TopologyEdit::InsertBlock {
+            chain,
+            index: 0,
+            block: effect(id, module),
+        })
+    };
+    let edits: Vec<(&str, Vec<Command>)> = vec![
+        (
+            "insert on a voice",
+            vec![insert(Chain::Voice(Slot::BASS), 15, "confu.delay")],
+        ),
+        (
+            "insert on the master with params and tempo",
+            vec![insert(Chain::Master, 15, "confu.reverb"), level(0.5), tempo],
+        ),
+        (
+            "remove a lane, renumbering every later slot",
+            vec![Command::Topology(TopologyEdit::RemoveTrack(
+                Slot::DRUM_SEQS[1],
+            ))],
+        ),
+        (
+            "replace an instrument with another type",
+            vec![Command::Topology(TopologyEdit::ReplaceInstrument {
+                block: Slot::LEAD,
+                module: "confu.drums",
+            })],
+        ),
+    ];
+    for (name, commands) in edits {
+        let a = Song::factory();
+        let mut b = a.clone();
+        Command::Batch(commands).apply(&mut b).unwrap();
+        let (pa, pb) = (compile(&a), compile(&b));
+        assert!(!pa.same_graph(&pb), "{name}: a graph edit");
+        let carry = pa.carry(&pb);
+        let ops = diff(
+            &EngineState::of(&pa).carried(&pb, &carry),
+            &EngineState::of(&pb),
+        );
+
+        let mut live = Engine::with_patch(48_000.0, 128, &Patch::from_json(&pa.to_json()).unwrap());
+        live.play();
+        let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+        live.process(&mut l, &mut r);
+        let position = live.position();
+        let mut patch = Patch::from_json(&pb.to_json()).unwrap();
+        patch.carry = Some(
+            carry
+                .iter()
+                .map(|&(o, n)| (o as usize, n as usize))
+                .collect(),
+        );
+        live.load(&patch);
+        send(&mut live, &ops);
+        assert!(live.playing(), "{name}: the transport keeps playing");
+        assert!(live.position() >= position, "{name}: and keeps its place");
+
+        let mut fresh =
+            Engine::with_patch(48_000.0, 128, &Patch::from_json(&pb.to_json()).unwrap());
+        let (x, y) = (from_the_top(&mut live), from_the_top(&mut fresh));
+        let first = x
+            .iter()
+            .zip(&y)
+            .position(|(p, q)| p.to_bits() != q.to_bits());
+        assert_eq!(first, None, "{name}: renders differ ({} ops)", ops.len());
+    }
+}

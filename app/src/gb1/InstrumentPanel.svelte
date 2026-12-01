@@ -87,7 +87,7 @@
         {/each}
       </div>
     {/if}
-    <div class="gb-source-wave cf-screen" style:color={light(toneOf(track, song))}>
+    <div class="gb-source-wave cf-screen" style:color={light(toneOf(track))}>
       <canvas bind:this={scope} aria-label="Selected instrument waveform"></canvas>
     </div>
     {@render knobs(source)}

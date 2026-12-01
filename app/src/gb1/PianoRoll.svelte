@@ -2,11 +2,9 @@
   import { tick, untrack } from 'svelte';
   import Segments from './Segments.svelte';
   import { light, noteName, toneOf, type Track } from './controls';
-  import type { SongDocument } from '../document';
 
-  let { track, song, pattern, selected, playhead, octave, phone, onSelect, onPlace, onRemove, onVelocity, onPlay, onOctave }: {
+  let { track, pattern, selected, playhead, octave, phone, onSelect, onPlace, onRemove, onVelocity, onPlay, onOctave }: {
     track: Track | undefined;
-    song: SongDocument;
     pattern: number;
     selected: number;
     playhead: number;
@@ -90,7 +88,7 @@
 </script>
 
 {#if lane}
-  <div class="cf-roll" style:--cf-led={light(toneOf(lane, song))} style:--gb-row={rowHeight + 'px'}>
+  <div class="cf-roll" style:--cf-led={light(toneOf(lane))} style:--gb-row={rowHeight + 'px'}>
     <div class="cf-roll-top" aria-hidden="true">
       <span class="cf-roll-corner value-11">{current ? noteName(lane, current.row ?? 0) : 'PITCH'}</span>
       <div class="cf-roll-beats">
@@ -183,7 +181,7 @@
   </div>
 
   <div class="gb-roll-lower">
-    <div class="gb-piano" style:--cf-led={light(toneOf(lane, song))} aria-label="Piano keyboard" role="group">
+    <div class="gb-piano" style:--cf-led={light(toneOf(lane))} aria-label="Piano keyboard" role="group">
       {#each keys as { i, row } (i)}
         <button type="button" class="gb-piano-key" class:is-black={dark(start + i)}
           disabled={row < 0} aria-label={row >= 0 ? `Keyboard ${noteName(lane, row)}` : 'Outside track scale'} onclick={() => onPlay(row)}>

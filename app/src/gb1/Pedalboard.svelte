@@ -95,7 +95,6 @@
 
 <div class="cf-board">
   <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Limiter out' : 'Instrument out'}</div>
-  {#if busy}<small class="ui-13">Stop playback to edit routing.</small>{/if}
   <div class="cf-board-list" bind:this={list}>
     {#each items as item, index (item.id)}
       {@const definition = descriptor(item.module)}

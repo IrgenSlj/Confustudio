@@ -85,6 +85,26 @@ test('GB-1 worklet drives the real playhead and output meter', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
 
+test('GB-1 edits the pedalboard live without stopping the groove', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Bass', exact: true }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stop).toBeVisible({ timeout: 8000 });
+  await openTool(page, 'Pedalboard');
+  const board = panel(page, 'Pedalboard');
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'Delay', exact: true }).click();
+  await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
+  await board.getByRole('button', { name: 'Remove Delay' }).click();
+  await expect(board.getByRole('button', { name: 'Remove Delay' })).toHaveCount(0);
+  // The transport never stopped and the playhead keeps moving.
+  await expect(stop).toBeVisible();
+  const now = () => page.locator('.cf-step.is-now').getAttribute('aria-label');
+  const first = await now();
+  await expect.poll(now).not.toBe(first);
+});
+
 test('GB-1 pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Bass', exact: true }).click();

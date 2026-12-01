@@ -224,6 +224,29 @@ fn wire_chain(
 }
 
 impl Compiled {
+    /// The modules a running engine can keep when it moves from this patch
+    /// to `next`: `(old slot, new slot)` for every block present in both
+    /// with the same module type, in new-slot order.
+    pub fn carry(&self, next: &Self) -> Vec<(u32, u32)> {
+        let kind = |patch: &Self, slot: u32| {
+            patch
+                .modules
+                .iter()
+                .find(|m| m.slot == slot)
+                .map(|m| m.kind)
+        };
+        let mut carry: Vec<_> = next
+            .slots
+            .iter()
+            .filter_map(|(id, &new)| {
+                let old = *self.slots.get(id)?;
+                (kind(self, old)? == kind(next, new)?).then_some((old, new))
+            })
+            .collect();
+        carry.sort_unstable_by_key(|&(_, new)| new);
+        carry
+    }
+
     /// Whether a running engine can accept a differential update from this patch.
     pub fn same_graph(&self, other: &Self) -> bool {
         self.slots == other.slots

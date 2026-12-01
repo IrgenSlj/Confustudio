@@ -42,8 +42,8 @@
     const shared = siblings.length > 1;
     const lead = siblings[0]?.id === lane.id;
     const name = shared ? 'Kit Fader' : `${lane.name} Fader`;
-    const control = keysOnly ? null : mixerControl(workspace, song, voice.channel, 'gain', shared ? 'Kit' : 'Level', toneOf(lane, song), name);
-    return { lane, shared, lead, control, tone: toneOf(lane, song) };
+    const control = keysOnly ? null : mixerControl(workspace, song, voice.channel, 'gain', shared ? 'Kit' : 'Level', toneOf(lane), name);
+    return { lane, shared, lead, control, tone: toneOf(lane) };
   }));
 
   function bounds() {
@@ -158,7 +158,7 @@
       {#if left}<button type="button" class="cf-tracks-edge is-left" aria-label="Scroll tracks left" onclick={() => rail?.scrollBy({ left: -rail.clientWidth * .8, behavior: reduced ? 'instant' : 'smooth' })}>‹</button>{/if}
       {#if right}<button type="button" class="cf-tracks-edge is-right" aria-label="Scroll tracks right" onclick={() => rail?.scrollBy({ left: rail.clientWidth * .8, behavior: reduced ? 'instant' : 'smooth' })}>›</button>{/if}
       {#if hidden}<span class="cf-tracks-more value-11" aria-label={`${hidden} tracks outside the view`}>+{hidden}</span>{/if}
-      {#if off && track}<button type="button" class={`cf-tracks-off is-${off}`} style:--cf-led={light(toneOf(track, song))}
+      {#if off && track}<button type="button" class={`cf-tracks-off is-${off}`} style:--cf-led={light(toneOf(track))}
         onclick={() => reveal(reduced ? 'instant' : 'smooth')}>{off === 'left' ? '‹ ' : ''}{track.name}{off === 'right' ? ' ›' : ''}</button>{/if}
     </div>
     {#if !keysOnly}<div class="cf-tracks-pinned gb-master-strip">

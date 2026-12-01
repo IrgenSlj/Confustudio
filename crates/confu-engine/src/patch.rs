@@ -26,6 +26,10 @@
 //!   every other port name must exist on the module's descriptor.
 //! - `output` names a slot and one or two output ports (one is copied to both
 //!   channels).
+//! - Optional `carry`, `[[old slot, new slot], ...]`, makes loading a live
+//!   edit of the running graph: those modules keep their state and the
+//!   transport keeps playing (`Engine::replace`). Without it, loading starts
+//!   fresh and stops the transport.
 
 use confu_sdk::ModuleDescriptor;
 
@@ -92,6 +96,9 @@ pub struct Patch {
     pub cables: Vec<Cable>,
     /// Engine output; silence if absent.
     pub output: Option<PatchOutput>,
+    /// Live edit: `(old slot, new slot)` of modules that keep running.
+    /// `None` loads fresh and stops the transport.
+    pub carry: Option<Vec<(usize, usize)>>,
 }
 
 /// Tempo range the transport accepts.
@@ -172,11 +179,33 @@ impl Patch {
             }
         };
 
+        let carry = match root.get("carry") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let pairs = v.as_array().ok_or("`carry` must be an array")?;
+                let mut carry: Vec<(usize, usize)> = Vec::with_capacity(pairs.len());
+                for pair in pairs {
+                    let parts = pair
+                        .as_array()
+                        .filter(|p| p.len() == 2)
+                        .ok_or("`carry` entries must be [old slot, new slot]")?;
+                    let (old, new) = (slot_number(parts.first())?, slot_number(parts.get(1))?);
+                    find(new)?;
+                    if carry.iter().any(|&(o, n)| o == old || n == new) {
+                        return Err(format!("`carry` repeats slot {old} or {new}"));
+                    }
+                    carry.push((old, new));
+                }
+                Some(carry)
+            }
+        };
+
         Ok(Self {
             tempo,
             modules,
             cables,
             output,
+            carry,
         })
     }
 }

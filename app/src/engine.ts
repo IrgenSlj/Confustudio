@@ -138,7 +138,9 @@ export class EngineHost {
     if (this.context.state !== 'closed') await this.context.close();
   }
 
-  /** Replaces the patch and stops transport. Any initial records belong to the new graph. */
+  /** Replaces the patch. A live edit (the patch has `carry`) keeps the transport
+   * and the surviving modules running; otherwise the engine starts fresh and
+   * stops. Any records belong to the new graph. */
   private load(patch: object, records: Uint8Array<ArrayBuffer>, taps: SignalTap[]): Promise<void> {
     if (this.lifecycle.signal.aborted) return Promise.reject(new Error('audio engine is closed'));
     this.flush();

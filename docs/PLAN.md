@@ -281,8 +281,10 @@ docs/                   PLAN.md (this file), adr/
   stored payloads to the document reader for validation and can save v5
   snapshots directly. Send updates in order to
   `EngineHost.applyDocumentUpdate()`. Binary records keep the playhead
-  running. A graph replacement loads a new patch and stops transport, so
-  the first Blocks UI should apply structural edits while stopped. Await
+  running. A graph edit is a live replacement: the patch carries
+  `carry: [[old slot, new slot], ...]` for every block that survives, so
+  those modules keep their state and the transport keeps playing; only
+  opening a song loads fresh and stops. Await
   the patch acknowledgement before addressing its block IDs or starting
   playback. Feed visible block IDs to `EngineHost.monitor()` for RMS,
   optional scopes, or sequencer note-ons. `readOutputTelemetry()` delivers
@@ -588,7 +590,10 @@ reverb → mixer → master → punch tower fits while misfits are refused.
 editable chains, the document WASM bridge, and worklet telemetry power the
 GB-1 Seq, Sound, and Mix pages. The shared action map and Web MIDI adapter
 are implemented. GB-1 still needs to route its gestures through the shared
-map and expose MIDI learn. Browser output timestamps align the playhead,
+map and expose MIDI learn. Graph edits (inserts, tracks, machines, undo of
+either) apply live while playing: surviving blocks keep their state and the
+transport runs on; tests prove the result matches a fresh load bit for bit.
+Browser output timestamps align the playhead,
 meters, and grille. The grille responds to sequencer note-ons.
 
 **Accept:** a beat can be built and rearranged by stacking blocks on a
