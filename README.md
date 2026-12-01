@@ -13,17 +13,31 @@ allocate, and the native and WASM builds produce bit-identical audio.
 
 ## Status
 
-Early, and playable. The repository was reset on 2026-11-29 from a JavaScript
-prototype (kept at the git tag `prototype-final`) to the architecture in
-[`docs/PLAN.md`](./docs/PLAN.md). Done: M0 (native + WASM), M1 (measured DSP
-foundations), M2 (engine: graph, sample-accurate sequencing, mixer, true-peak
-limiter). The browser groovebox adds step locks, conditions, patterns, arrangement and
-live performance controls. The Blocks backend supports editable chains,
-versioned songs and a main-thread document WASM module. GB-1 opens to a
-compact performance surface in Studio or Stage. The Tools key opens the
-mixer, instrument, pedalboard, piano roll, and project controls one panel at
-a time. On phones, the panels open above the fixed transport dock. Rust
-migrates songs saved by earlier editors when they open in GB-1.
+Early, and playable: **https://irgenslj.github.io/Confustudio/**
+
+The repository was reset on 2026-11-29 from a JavaScript prototype (kept at
+the git tag `prototype-final`) to the architecture in
+[`docs/PLAN.md`](./docs/PLAN.md), whose status table is the source of truth.
+
+- **Engine (M0–M2, done):** measured DSP foundations, a slot graph with
+  sample-accurate sequencing, a 16-channel console mixer with a per-strip
+  EQ and two sends, a true-peak limiter and Punch performance effects. Native
+  and WASM renders are bit-identical.
+- **Document (`confu-doc`):** song v7 in Rust, with stable block IDs,
+  editable effect chains, exact undo and redo, migrations from every earlier
+  save, and song mode (sections where each track plays its own pattern).
+- **GB-1 in the browser (R1–R4):** a fixed retro device. It has transport, a
+  joystick, a screen with six knobs, a performance strip (BPM, swing, Fill, an
+  A↔B scene fader), 32 pads with per-track length, conditions, chance and
+  ratchets, and track keys. The middle area switches between sequencer,
+  mixer, piano roll, automation and song. Instrument and effect panels sit at
+  the sides (drawers on phones).
+
+**Next** (PLAN §4): the automation window with a Rust modulation layer and
+LFOs, and the screen as the visual centerpiece (a real triggered scope,
+meters, a spectrum analyser, a live graphic per page, a performance strip
+with Fill · Repeat · Tape · Keep). After that come the sampler (R5) and
+sound and character (R6).
 
 ## Quick start
 
@@ -51,7 +65,7 @@ cargo run -p confu-render --release --example m1_demo                     # A/B 
 
 | Path                   | What                                                        |
 | ---------------------- | ----------------------------------------------------------- |
-| `crates/confu-dsp`     | `no_std` DSP building blocks: oscillators, smoothing, math  |
+| `crates/confu-dsp`     | `no_std` DSP: oscillators, filters, EQ, envelopes, oversampling |
 | `crates/confu-sdk`     | The module contract: `Module` trait, descriptors, contexts  |
 | `crates/confu-modules` | First-party modules, one file each, plus the registry       |
 | `crates/confu-doc`     | Versioned songs, editable chains, commands, undo and compile |
@@ -60,7 +74,7 @@ cargo run -p confu-render --release --example m1_demo                     # A/B 
 | `targets/confu-cli`    | `confu` command line                                        |
 | `targets/confu-web`    | The engine as a WASM module for an AudioWorklet             |
 | `targets/confu-doc-web` | Document WASM for the browser main thread                 |
-| `app/`                 | The browser app: worklet host, song model, UI               |
+| `app/`                 | The browser app: worklet host, document bridge, GB-1 (Svelte 5) |
 | `examples/`            | Patch files (`beat.json` is the reference song)             |
 
 The plan, architecture, quality bar and milestones are in
