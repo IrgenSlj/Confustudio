@@ -132,7 +132,16 @@
   }
 
   function keys(event: KeyboardEvent) {
-    if (drawer || !(event.metaKey || event.ctrlKey)) return;
+    if (event.defaultPrevented) return;
+    if (drawer) {
+      // A drawer action can remove the focused element, leaving focus on the document.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseDrawer();
+      }
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey)) return;
     const centre = [viewport.w / 2, viewport.h / 2] as const;
     if (event.key === '=' || event.key === '+') { event.preventDefault(); zoomAt(zoom * 1.25, ...centre); }
     else if (event.key === '-') { event.preventDefault(); zoomAt(zoom / 1.25, ...centre); }

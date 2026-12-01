@@ -694,11 +694,11 @@
     } catch (error) { report(error); }
   }
 
-  async function openSide(panel: Side) {
+  async function openSide(panel: Side, trigger?: HTMLElement) {
     if (panel === 'project') { area = 'song'; return; }
     releasePunches();
     if (!sidesInline) {
-      if (!drawer) drawerTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (!drawer) drawerTrigger = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
       drawer = 'left';
     }
     await tick();
@@ -718,11 +718,11 @@
     area = area === next && next !== 'seq' ? 'seq' : next;
   }
 
-  function showEffects(target: 'voice' | 'master' = 'voice') {
+  function showEffects(target: 'voice' | 'master', trigger: HTMLButtonElement) {
     chainTarget = target;
     releasePunches();
     if (!sidesInline) {
-      drawerTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      drawerTrigger = trigger;
       drawer = 'right';
       void tick().then(() => document.querySelector<HTMLElement>('.cx-side[data-panel="effects"]')?.focus({ preventScroll: true }));
     }
@@ -789,11 +789,11 @@
     void openSide('instrument');
   }
 
-  function addTrack() {
+  function addTrack(trigger?: HTMLButtonElement) {
     if (graphBusy) return;
     picker = 'add';
     confirming = null;
-    void openSide('instrument');
+    void openSide('instrument', trigger);
   }
 
   async function chooseMachine(machine: TrackMachine, baseName: string) {
@@ -1030,7 +1030,7 @@
     {@render keyButton('Rec', () => { recording = !recording; }, { icon: recordIcon, round: true, large: true, accent: true, lit: recording, hint: '⇧R', accessible: 'Record', className: 'is-rec' })}
     <div class="cf-button-wrap is-browse">
       <button type="button" class="cx-browse" aria-pressed={drawer === 'left' || (sidesInline && picker !== null)} aria-label="Browse instruments and sounds"
-        onclick={() => { picker = picker ? null : 'replace'; void openSide('instrument'); }}>
+        onclick={(event) => { picker = picker ? null : 'replace'; void openSide('instrument', event.currentTarget); }}>
         <span class="cx-browse-led" aria-hidden="true"></span>
         <img src={instrumentIcon} width="26" height="26" alt="" />
         <span class="cx-browse-text">Browse</span>
@@ -1208,7 +1208,7 @@
       {/if}
     {/each}
     {#if !sidesInline}
-      <button type="button" class="cx-tab label-11 is-fx" aria-pressed={drawer === 'right'} onclick={() => showEffects(chainTarget)}>FX</button>
+      <button type="button" class="cx-tab label-11 is-fx" aria-pressed={drawer === 'right'} onclick={(event) => showEffects(chainTarget, event.currentTarget)}>FX</button>
     {/if}
   </nav>
 {/snippet}
@@ -1233,7 +1233,7 @@
       <TrackStrip {song} {track} {muted} {solo} {levels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
-        onReturns={() => showArea('mixer')} onMaster={() => showEffects('master')} />
+        onReturns={() => showArea('mixer')} onMaster={(trigger) => showEffects('master', trigger)} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
       {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}

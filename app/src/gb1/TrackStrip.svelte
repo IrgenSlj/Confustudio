@@ -20,9 +20,9 @@
     onSelect: (id: number) => void;
     onMute: (lane: Track, immediate: boolean) => void;
     onMove: (id: number, index: number) => void;
-    onAdd: () => void;
+    onAdd: (trigger: HTMLButtonElement) => void;
     onReturns: () => void;
-    onMaster: () => void;
+    onMaster: (trigger: HTMLButtonElement) => void;
   } = $props();
 
   const HOLD_MS = 380;
@@ -154,13 +154,13 @@
         <span class="cx-tkey-name label-11">{lane.name}</span>
       </button>
     {/each}
-    <button type="button" class="cx-tkey is-add" aria-label="Add track" disabled={busy} onclick={onAdd}>
+    <button type="button" class="cx-tkey is-add" aria-label="Add track" disabled={busy} onclick={(event) => onAdd(event.currentTarget)}>
       <img src={plusIcon} alt="" width="18" height="18" />
     </button>
   </div>
   <div class="cx-strip-pinned" role="group" aria-label="Sends and master">
     <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Delay send"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
     <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Reverb send"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Reverb</span></button>
-    <button type="button" class="cx-tkey is-master" onclick={onMaster} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Master</span></button>
+    <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Master</span></button>
   </div>
 </section>

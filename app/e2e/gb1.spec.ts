@@ -261,8 +261,9 @@ test('portrait drawers open at native size without moving the device', async ({ 
   expect((await instrument.boundingBox())!.width).toBeGreaterThan(300);
   await instrument.getByRole('button', { name: 'Cancel' }).click();
   await expect(instrument.getByRole('textbox', { name: 'Track name' })).toHaveValue('Kick');
-  await instrument.getByRole('button', { name: 'Close panel' }).click();
+  await page.keyboard.press('Escape');
   await expect(instrument).toHaveCount(0);
+  await expect(browse).toBeFocused();
 
   const fx = gear(page).getByRole('button', { name: 'FX', exact: true });
   if (hasTouch) await fx.tap(); else await fx.click();
@@ -276,6 +277,7 @@ test('portrait drawers open at native size without moving the device', async ({ 
   if (hasTouch) await scrim.tap({ position: { x: 10, y: 30 } });
   else await scrim.click({ position: { x: 10, y: 30 } });
   await expect(rack).toHaveCount(0);
+  await expect(fx).toBeFocused();
   expect(await device.boundingBox()).toEqual(fitted);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
