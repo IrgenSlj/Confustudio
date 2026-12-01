@@ -164,15 +164,18 @@ impl Session {
         }
         self.revision = self.revision.wrapping_add(1);
         let patch = compile(&self.song);
-        let replace = !self.patch.same_graph(&patch);
-        self.patch = patch;
+        let previous = core::mem::replace(&mut self.patch, patch);
         let mut engine = EngineState::of(&self.patch);
         let morph = self.morph_ops();
         engine.apply(&morph);
         self.morph_targets = param_map(&morph);
-        if replace {
+        if !previous.same_graph(&self.patch) {
+            // A live edit: blocks that survive keep running, with their
+            // sound, and the transport keeps playing.
+            let carry = previous.carry(&self.patch);
+            let delta = diff(&self.engine.carried(&self.patch, &carry), &engine);
             self.engine = engine;
-            return self.full_patch(true);
+            return self.live_patch(&carry, &delta);
         }
         let delta = diff(&self.engine, &engine);
         self.engine = engine;
@@ -306,10 +309,21 @@ impl Session {
         }
     }
 
+    /// A fresh load: the engine rebuilds every module and stops.
     fn full_patch(&self, changed: bool) -> Response {
-        let mut response = self.update(changed, "patch", encode(&self.morph_ops()));
+        self.patch_response(changed, self.patch.to_value(), encode(&self.morph_ops()))
+    }
+
+    /// A live graph edit: `carry` modules keep running, then `delta` brings
+    /// them to the new song. The engine keeps playing.
+    fn live_patch(&self, carry: &[(u32, u32)], delta: &[EngineOp]) -> Response {
+        self.patch_response(true, self.patch.to_live_value(carry), encode(delta))
+    }
+
+    fn patch_response(&self, changed: bool, patch: Value, records: Vec<u8>) -> Response {
+        let mut response = self.update(changed, "patch", records);
         if let Value::Object(fields) = &mut response.body {
-            fields.push(("patch".to_owned(), self.patch.to_value()));
+            fields.push(("patch".to_owned(), patch));
             fields.push((
                 "slots".to_owned(),
                 Value::Object(

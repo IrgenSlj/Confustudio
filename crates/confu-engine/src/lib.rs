@@ -113,16 +113,68 @@ impl Engine {
         engine
     }
 
-    /// Replaces everything with `patch` and stops the transport. Allocates:
-    /// call between blocks, never inside `process`.
+    /// Replaces everything with `patch`. Allocates: call between blocks,
+    /// never inside `process`.
+    ///
+    /// Without [`Patch::carry`] this is a fresh load: every module starts
+    /// from the patch and the transport stops at tick 0. With it, this is a
+    /// live edit ([`Engine::replace`]): the listed modules keep running and
+    /// the transport continues.
     pub fn load(&mut self, patch: &Patch) {
+        if let Some(carry) = &patch.carry {
+            self.replace(patch, carry);
+            return;
+        }
+        self.build(patch, |_, _| None);
+        self.scheduled.clear();
+        self.transport.playing = false;
+        self.transport.tempo = patch.tempo;
+        self.transport.anchor_frame = self.frame;
+        self.transport.anchor_tick = 0.0;
+    }
+
+    /// Swaps in a new graph while playing. Each `(old slot, new slot)` pair
+    /// in `carry` moves that module, with its state, params, locks and data,
+    /// to its new slot, provided the module type is unchanged; every other
+    /// module is built from `patch`, whose param values and data it takes.
+    /// Carried modules ignore the patch's params and data: the host sends
+    /// records for what changed. The transport keeps playing, and the tempo
+    /// changes to the patch's continuously. Scheduled changes follow their
+    /// module or are dropped with it. Allocates.
+    pub fn replace(&mut self, patch: &Patch, carry: &[(usize, usize)]) {
+        let mut old = core::mem::take(&mut self.slots);
+        let moved = |new: usize| carry.iter().find(|&&(_, n)| n == new).map(|&(o, _)| o);
+        self.build(patch, |new, d| {
+            let slot = old.get_mut(moved(new)?)?;
+            let same = slot.as_ref()?.module.descriptor().id == d.id;
+            same.then(|| slot.take()).flatten()
+        });
+        self.scheduled
+            .retain_mut(|s| match carry.iter().find(|&&(o, _)| o == s.slot) {
+                Some(&(_, new)) if self.slots.get(new).is_some_and(Option::is_some) => {
+                    s.slot = new;
+                    true
+                }
+                _ => false,
+            });
+        if self.transport.tempo != patch.tempo {
+            self.set_tempo(patch.tempo);
+        }
+    }
+
+    /// Builds slots, cables and order for `patch`. `reuse(slot, descriptor)`
+    /// may hand over a running slot for a module, which then keeps its state.
+    fn build(
+        &mut self,
+        patch: &Patch,
+        mut reuse: impl FnMut(usize, &'static ModuleDescriptor) -> Option<Slot>,
+    ) {
         let prepare = PrepareContext {
             sample_rate: self.sample_rate,
             max_block: self.max_block,
         };
         let len = patch.modules.iter().map(|m| m.slot + 1).max().unwrap_or(0);
         self.slots = (0..len).map(|_| None).collect();
-        self.scheduled.clear();
         for m in &patch.modules {
             let d = m.descriptor;
             assert!(
@@ -130,28 +182,40 @@ impl Engine {
                 "{} declares more than {MAX_PORTS} ports",
                 d.id
             );
-            let mut module = confu_modules::create(d.id).expect("patch types are registered");
-            module.prepare(&prepare);
-            module.reset(&m.params);
-            for (offset, values) in &m.data {
-                module.write_data(*offset, values);
-            }
-            self.slots[m.slot] = Some(Slot {
-                module,
-                params: m.params.clone(),
-                locks: vec![None; m.params.len()],
-                effective: m.params.clone(),
-                outputs: vec![vec![0.0; self.max_block]; d.outputs.len()],
-                inputs: vec![vec![0.0; self.max_block]; d.inputs.len()],
-                sources: vec![Vec::new(); d.inputs.len()],
-                connected_inputs: 0,
-                event_sources: Vec::new(),
-                events_in: Box::default(),
-                module_events: Box::default(),
-                events_out: Box::default(),
-                host_events: Box::default(),
-                peak: [0.0; 2],
-            });
+            let slot = match reuse(m.slot, d) {
+                Some(mut running) => {
+                    running.sources = vec![Vec::new(); d.inputs.len()];
+                    running.connected_inputs = 0;
+                    running.event_sources.clear();
+                    running
+                }
+                None => {
+                    let mut module =
+                        confu_modules::create(d.id).expect("patch types are registered");
+                    module.prepare(&prepare);
+                    module.reset(&m.params);
+                    for (offset, values) in &m.data {
+                        module.write_data(*offset, values);
+                    }
+                    Slot {
+                        module,
+                        params: m.params.clone(),
+                        locks: vec![None; m.params.len()],
+                        effective: m.params.clone(),
+                        outputs: vec![vec![0.0; self.max_block]; d.outputs.len()],
+                        inputs: vec![vec![0.0; self.max_block]; d.inputs.len()],
+                        sources: vec![Vec::new(); d.inputs.len()],
+                        connected_inputs: 0,
+                        event_sources: Vec::new(),
+                        events_in: Box::default(),
+                        module_events: Box::default(),
+                        events_out: Box::default(),
+                        host_events: Box::default(),
+                        peak: [0.0; 2],
+                    }
+                }
+            };
+            self.slots[m.slot] = Some(slot);
         }
         for cable in &patch.cables {
             match *cable {
@@ -170,10 +234,6 @@ impl Engine {
         }
         self.order = execution_order(len, &patch.cables, |i| self.slots[i].is_some());
         self.output = patch.output;
-        self.transport.playing = false;
-        self.transport.tempo = patch.tempo;
-        self.transport.anchor_frame = self.frame;
-        self.transport.anchor_tick = 0.0;
     }
 
     /// Sample rate.
@@ -366,18 +426,24 @@ impl Engine {
         self.slot(slot)?.outputs.get(port).map(Vec::as_slice)
     }
 
+    /// Whether the slot emitted a note-on during the most recent block.
+    /// This reflects the sequencer's actual output after timing, chance,
+    /// conditions, and mute have been applied.
+    pub fn emitted_note_on(&self, slot: usize) -> bool {
+        self.slot(slot).is_some_and(|s| {
+            s.events_out
+                .as_slice()
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::NoteOn { .. }))
+        })
+    }
+
     /// Peak level of `slot`'s first two outputs since the last call, then
     /// resets it.
     pub fn take_peak(&mut self, slot: usize) -> [f32; 2] {
         self.slot_mut(slot)
             .map(|s| core::mem::take(&mut s.peak))
             .unwrap_or_default()
-    }
-
-    /// Peak level of `slot`'s first two outputs since the last
-    /// [`Engine::take_peak`], without resetting it.
-    pub fn peek_peak(&self, slot: usize) -> [f32; 2] {
-        self.slot(slot).map(|s| s.peak).unwrap_or_default()
     }
 
     /// Clears every module's state and jumps to current params unsmoothed.

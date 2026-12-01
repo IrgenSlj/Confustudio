@@ -1,10 +1,6 @@
-//! Shared fixtures in `tests/doc/` pin the Rust document core and the web
-//! app's TypeScript (`app/src/doc.test.ts`) to the same songs, patches and
-//! migrations, until the app uses this crate directly.
-//!
-//! The browser still uses v4 until the design handoff. The v4 inputs are
-//! frozen; regenerate compiled patch and morph fixtures after an intended change with
-//! `CONFU_WRITE_FIXTURES=1 cargo test -p confu-doc --test fixtures`.
+//! Frozen song, patch, migration, and morph fixtures in `tests/doc/`.
+//! Regenerate compiled fixtures after an intended format or behavior change
+//! with `CONFU_WRITE_FIXTURES=1 cargo test -p confu-doc --test fixtures`.
 
 use std::path::PathBuf;
 

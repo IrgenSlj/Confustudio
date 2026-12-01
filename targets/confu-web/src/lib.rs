@@ -193,23 +193,16 @@ pub unsafe extern "C" fn confu_playing(engine: *mut WebEngine) -> u32 {
     unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.engine.playing()))
 }
 
-/// Peak of a slot's output `channel` (0 or 1) since the last read of that
-/// slot. Reading channel 1 resets both.
+/// 1 if `slot` emitted a note-on during the most recent render quantum.
 ///
 /// # Safety
 /// `engine` must come from [`confu_create`] and not have been destroyed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_peak(engine: *mut WebEngine, slot: u32, channel: u32) -> f32 {
-    // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
-    let Some(e) = (unsafe { engine.as_mut() }) else {
-        return 0.0;
-    };
-    let slot = slot as usize;
-    if channel == 0 {
-        e.engine.peek_peak(slot)[0]
-    } else {
-        e.engine.take_peak(slot)[1]
-    }
+pub unsafe extern "C" fn confu_emitted_note_on(engine: *mut WebEngine, slot: u32) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| {
+        u32::from(e.last_frames > 0 && e.engine.emitted_note_on(slot as usize))
+    })
 }
 
 /// Writes RMS and up to [`SCOPE_POINTS`] evenly spaced waveform points
@@ -291,7 +284,6 @@ mod tests {
             assert_eq!(confu_process(e, 128), 128);
             let left = std::slice::from_raw_parts(confu_output_ptr(e, 0), 128);
             assert!(left.iter().any(|s| *s != 0.0));
-            assert!(confu_peak(e, 0, 0) > 0.0);
 
             let mut ops = protocol::Encoder::default();
             ops.set_param(0, 0, 440.0).play();
@@ -309,6 +301,37 @@ mod tests {
     }
 
     #[test]
+    fn note_on_telemetry_reports_the_rendered_lane_only() {
+        let patch = br#"{"tempo":187.5,"modules":[
+            {"slot":0,"type":"confu.seq","data":[[0,0,1,1,0,0.5,2,2]]},
+            {"slot":1,"type":"confu.seq","data":[[0,0,1,1,0,0.5,1,2]]},
+            {"slot":2,"type":"confu.seq","params":{"mute":1},"data":[[0,0,1,1,0,0.5,2,2]]}
+        ]}"#;
+        let e = confu_create(48_000.0, 128);
+        // SAFETY: `e` is live until `confu_destroy` below.
+        unsafe {
+            assert_eq!(confu_load_patch(e, put(e, patch)), 0);
+            assert_eq!(confu_emitted_note_on(e, 0), 0);
+            let mut ops = protocol::Encoder::default();
+            ops.play();
+            assert_eq!(confu_apply(e, put(e, &ops.bytes)), 1);
+            // Step 0 emits twice with ratchet 2. At this tempo, the second is 1920 frames later.
+            for block in 0..=16 {
+                confu_process(e, 128);
+                assert_eq!(
+                    confu_emitted_note_on(e, 0),
+                    u32::from(block == 0 || block == 15)
+                );
+                assert_eq!(confu_emitted_note_on(e, 1), 0, "fill is off");
+                assert_eq!(confu_emitted_note_on(e, 2), 0, "lane is muted");
+            }
+            assert_eq!(confu_load_patch(e, put(e, patch)), 0);
+            assert_eq!(confu_emitted_note_on(e, 0), 0);
+            confu_destroy(e);
+        }
+    }
+
+    #[test]
     fn null_handles_are_harmless() {
         let null = std::ptr::null_mut();
         // SAFETY: every export checks for null before dereferencing.
@@ -318,7 +341,8 @@ mod tests {
             assert!(confu_buffer(null, 4).is_null());
             assert_eq!(confu_load_patch(null, 0), 1);
             assert_eq!(confu_apply(null, 0), u32::MAX);
-            assert_eq!(confu_peak(null, 0, 0), 0.0);
+            assert_eq!(confu_playing(null), 0);
+            assert_eq!(confu_emitted_note_on(null, 0), 0);
             confu_destroy(null);
         }
     }

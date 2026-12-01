@@ -1,7 +1,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use crate::song::{Song, Track, descriptor};
+use crate::song::{Song, Track, TrackKind, descriptor};
 use crate::{Block, BlockId, Chain, DocError, Voice};
 
 /// Structural edits. Each is validated against the resulting routing before
@@ -35,6 +35,14 @@ pub enum TopologyEdit {
         block: BlockId,
         /// Registry module identifier.
         module: &'static str,
+    },
+    /// Change the machine of a lane with its own voice, adapting its trigs
+    /// while preserving the voice's channel and effect chain.
+    ReplaceTrackMachine {
+        /// Stable track ID.
+        track: BlockId,
+        /// The sequencer settings for the replacement machine.
+        kind: TrackKind,
     },
     /// Add a sequencer lane, optionally creating a voice on a free mix channel.
     InsertTrack {
@@ -103,6 +111,43 @@ impl TopologyEdit {
                     }
                 }
             }
+            Self::ReplaceTrackMachine { track, kind } => {
+                let i = song
+                    .tracks
+                    .iter()
+                    .position(|lane| lane.seq == *track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                let block = song.tracks[i].target;
+                let (module, row, drum) = match kind {
+                    TrackKind::Drum { .. } => ("confu.drums", None, true),
+                    TrackKind::Melodic { rows, .. } => (
+                        "confu.synth",
+                        Some(rows.iter().position(|row| *row == 0.0).unwrap_or(0) as u32),
+                        false,
+                    ),
+                };
+                let lane = &song.tracks[i];
+                let was_drum = matches!(lane.kind, TrackKind::Drum { .. });
+                if lane.target_type != module {
+                    if song
+                        .tracks
+                        .iter()
+                        .filter(|lane| lane.target == block)
+                        .count()
+                        > 1
+                    {
+                        return Err(invalid("the track shares its instrument".into()));
+                    }
+                    Self::ReplaceInstrument { block, module }.apply(song)?;
+                }
+                if was_drum != drum {
+                    for step in song.tracks[i].patterns.iter_mut().flatten().flatten() {
+                        step.row = row;
+                    }
+                }
+                song.tracks[i].kind = kind.clone();
+                song.tracks[i].validate().map_err(invalid)?;
+            }
             Self::InsertTrack {
                 index,
                 track,
@@ -144,6 +189,7 @@ impl TopologyEdit {
                     .position(|v| v.instrument.id == *id)
                     .ok_or_else(|| invalid(format!("no instrument block {id}")))?;
                 let voice = song.topology.voices.remove(index);
+                forget_channel(song, voice.channel);
                 forget_params(song, *id);
                 for effect in voice.effects {
                     forget_params(song, effect.id);
@@ -189,6 +235,21 @@ fn forget_params(song: &mut Song, id: BlockId) {
     song.params.remove(&id);
     for scene in &mut song.scenes {
         scene.params.remove(&id);
+    }
+}
+
+fn forget_channel(song: &mut Song, channel: usize) {
+    let mixer = song.topology.mixer;
+    let prefix = format!("ch{}_", channel + 1);
+    for params in core::iter::once(&mut song.params)
+        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+    {
+        if let Some(overrides) = params.get_mut(&mixer) {
+            overrides.retain(|id, _| !id.starts_with(&prefix));
+            if overrides.is_empty() {
+                params.remove(&mixer);
+            }
+        }
     }
 }
 

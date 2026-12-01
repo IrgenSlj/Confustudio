@@ -4,6 +4,7 @@ export interface SignalTap {
   block: number;
   slot: number;
   scope: boolean;
+  noteOns?: boolean;
 }
 
 export interface BlockSignal {
@@ -12,17 +13,27 @@ export interface BlockSignal {
   scope?: Float32Array<ArrayBuffer>;
 }
 
+export interface Telemetry {
+  /** End of this render quantum, in AudioContext seconds. */
+  renderTime: number;
+  position: number;
+  playing: boolean;
+  /** Optional per-block RMS and scope, addressed by stable document ID. */
+  signals: BlockSignal[];
+  /** Monitored lanes that emitted a note-on in this quantum. */
+  noteOns: number[];
+}
+
 export type ToWorklet =
-  | { type: 'load'; id: number; patch: Uint8Array; records?: Uint8Array | undefined; taps?: SignalTap[] | undefined }
+  | { type: 'load'; id: number; patch: Uint8Array; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array }
-  | { type: 'meters'; slots: number[] }
   | { type: 'signals'; taps: SignalTap[] };
 
 export type FromWorklet =
   | { type: 'ready' }
   | { type: 'loaded'; id: number }
   | { type: 'error'; id?: number; message: string }
-  | { type: 'telemetry'; position: number; playing: boolean; peaks: number[]; load: number; signals: BlockSignal[] };
+  | ({ type: 'telemetry' } & Telemetry);
 
 /** Render quanta between telemetry messages (~21 ms at 48 kHz). */
 export const TELEMETRY_EVERY = 8;

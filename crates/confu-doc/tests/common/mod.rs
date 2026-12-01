@@ -1,0 +1,25 @@
+//! Helpers shared by the integration tests.
+
+use confu_doc::EngineOp;
+use confu_engine::Engine;
+
+/// Applies document ops to a real engine, as the browser host does with the
+/// binary records `confu-doc-web` encodes from them.
+pub fn send(engine: &mut Engine, ops: &[EngineOp]) {
+    for op in ops {
+        match op {
+            EngineOp::Tempo(bpm) => engine.set_tempo(*bpm),
+            EngineOp::Param { slot, index, value } => {
+                assert!(engine.set_param(*slot as usize, *index as usize, *value as f32));
+            }
+            EngineOp::Data {
+                slot,
+                offset,
+                values,
+            } => {
+                let values: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+                assert!(engine.write_data(*slot as usize, *offset as usize, &values));
+            }
+        }
+    }
+}

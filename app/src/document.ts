@@ -42,10 +42,10 @@ export interface Voice {
 }
 
 export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'master' };
-type TrackSettings = { id: BlockId; name: string; instrument: BlockId } & (
+export type TrackMachine =
   | { kind: 'drum'; note: number }
-  | { kind: 'melodic'; root: number; rows: number[]; gate: number }
-);
+  | { kind: 'melodic'; root: number; rows: number[]; gate: number };
+type TrackSettings = { id: BlockId; name: string; instrument: BlockId } & TrackMachine;
 type Pattern = (Step | null)[];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
@@ -68,8 +68,10 @@ export interface SongDocument {
 
 export type DocumentCommand =
   | { type: 'setTempo' | 'setSwing'; value: number }
+  | { type: 'setTrackName'; track: BlockId; name: string }
   | { type: 'setParam'; block: BlockId; param: string; value: number | null }
   | { type: 'setStep'; track: BlockId; pattern: number; step: number; value: Step | null }
+  | { type: 'moveNote'; track: BlockId; pattern: number; from: number; to: number; row: number }
   | { type: 'setPattern'; track: BlockId; pattern: number; steps: Pattern }
   | { type: 'setArrangement'; rows: ArrangementRow[] }
   | { type: 'setScene'; index: number; params: BlockParams }
@@ -77,6 +79,7 @@ export type DocumentCommand =
   | { type: 'removeBlock'; block: BlockId }
   | { type: 'moveBlock'; block: BlockId; chain: Chain; index: number }
   | { type: 'replaceInstrument'; block: BlockId; module: string }
+  | { type: 'replaceTrackMachine'; track: BlockId; machine: TrackMachine }
   | { type: 'insertTrack'; index: number; track: TrackSettings; voice?: Voice }
   | { type: 'moveTrack'; track: BlockId; index: number }
   | { type: 'removeTrack'; track: BlockId }

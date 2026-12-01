@@ -19,8 +19,11 @@ prototype (kept at the git tag `prototype-final`) to the architecture in
 foundations), M2 (engine: graph, sample-accurate sequencing, mixer, true-peak
 limiter). The browser groovebox adds step locks, conditions, patterns, arrangement and
 live performance controls. The Blocks backend supports editable chains,
-versioned songs and a main-thread document WASM module. GB-1 is the default browser instrument, using the Studio and Stage themes
-from the design handoff. The v4 editor is available at `classic.html`.
+versioned songs and a main-thread document WASM module. GB-1 opens to a
+compact performance surface in Studio or Stage. The Tools key opens the
+mixer, instrument, pedalboard, piano roll, and project controls one panel at
+a time. On phones, the panels open above the fixed transport dock. Rust
+migrates songs saved by earlier editors when they open in GB-1.
 
 ## Quick start
 
@@ -38,6 +41,7 @@ cd app && npm install && npm run dev     # then open http://localhost:5291
 ```bash
 cargo test --workspace                                                    # all tests
 cargo run -p confu-cli --release -- render examples/beat.json --out beat.wav --seconds 16
+cargo run -p confu-cli --release -- render --performance-demo --out performance.wav
 cargo run -p confu-cli -- descriptors                                     # module descriptors as JSON
 cargo run -p confu-cli --release -- measure                               # quality report and DSP metrics
 cargo run -p confu-render --release --example m1_demo                     # A/B listening renders in target/demo/

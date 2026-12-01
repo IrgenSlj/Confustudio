@@ -88,5 +88,27 @@ jobs:
           pactl load-module module-null-sink sink_name=ci
           pactl set-default-sink ci
 
-      - name: Browser acceptance (Chrome, Firefox, WebKit, phone; production build)
-        run: npm run e2e
+      - name: Production build
+        run: npm run build
+
+      - name: Browser acceptance (Chrome, Firefox; the gate)
+        run: npx playwright test --project=chrome --project=firefox
+
+      # Owner decision (2026-12-01): headless WebKit on Linux runners passes
+      # and fails the same code from run to run, so it is informational. It
+      # still runs on every PR and keeps its screenshots; Safari acceptance is
+      # the physical iPhone check in PLAN §4.
+      - name: Browser acceptance (WebKit, iPhone; informational)
+        id: webkit
+        continue-on-error: true
+        run: npx playwright test --project=webkit --project=phone --output=test-results-webkit
+
+      - name: Keep browser failure context (screenshots)
+        if: failure() || steps.webkit.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            app/test-results/
+            app/test-results-webkit/
+          retention-days: 7

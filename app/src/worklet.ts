@@ -18,7 +18,7 @@ interface Exports {
   confu_output_ptr(e: number, channel: number): number;
   confu_position(e: number): number;
   confu_playing(e: number): number;
-  confu_peak(e: number, slot: number, channel: number): number;
+  confu_emitted_note_on(e: number, slot: number): number;
   confu_signal(e: number, slot: number, points: number): number;
 }
 
@@ -28,10 +28,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
   private engine: number;
   private queue: Uint8Array[] = [];
-  private meterSlots: number[] = [];
   private taps: SignalTap[] = [];
+  private noteTaps: SignalTap[] = [];
+  private noteOns: number[] = [];
+  private lastPlaying = false;
   private blocks = 0;
-  private busy = 0;
   private memory!: Uint8Array<ArrayBuffer>;
   private left!: Float32Array<ArrayBuffer>;
   private right!: Float32Array<ArrayBuffer>;
@@ -66,21 +67,28 @@ class ConfuProcessor extends AudioWorkletProcessor {
     return bytes.length;
   }
 
+  private monitor(taps: SignalTap[]): void {
+    this.taps = taps.filter((tap) => !tap.noteOns);
+    this.noteTaps = taps.filter((tap) => tap.noteOns);
+  }
+
   private receive(m: ToWorklet): void {
     if (m.type === 'control') {
       // Grow the reusable input buffer on receipt, before rendering.
       this.x.confu_buffer(this.engine, m.records.length);
       this.refreshViews();
       this.queue.push(m.records);
-    } else if (m.type === 'meters') {
-      this.meterSlots = m.slots;
     } else if (m.type === 'signals') {
-      this.taps = m.taps;
+      this.monitor(m.taps);
     } else if (m.type === 'load') {
+      // Records sent before this patch address the running graph: apply them
+      // first. A live edit keeps those modules, so a dropped release (a held
+      // punch, a mute) would stick.
+      this.applyQueue();
       if (this.x.confu_load_patch(this.engine, this.put(m.patch)) === 0) {
-        this.queue.length = 0;
-        if (m.records?.length) this.queue.push(m.records);
-        if (m.taps) this.taps = m.taps;
+        if (m.records.length) this.queue.push(m.records);
+        this.monitor(m.taps);
+        this.blocks = TELEMETRY_EVERY - 1;
         this.post({ type: 'loaded', id: m.id });
       } else {
         const bytes = new Uint8Array(
@@ -94,14 +102,17 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
-  process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    const start = currentTimeMs();
+  private applyQueue(): void {
     for (const records of this.queue) {
       if (this.x.confu_apply(this.engine, this.put(records)) === 0xffffffff) {
         this.post({ type: 'error', message: 'invalid engine control records' });
       }
     }
     this.queue.length = 0;
+  }
+
+  process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    this.applyQueue();
 
     const out = outputs[0];
     const frames = out?.[0]?.length ?? BLOCK;
@@ -110,17 +121,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
     out?.[0]?.set(n === BLOCK ? this.left : this.left.subarray(0, n));
     out?.[1]?.set(n === BLOCK ? this.right : this.right.subarray(0, n));
 
-    if (HAS_CLOCK) {
-      const elapsed = currentTimeMs() - start;
-      this.busy = Math.max(this.busy, elapsed / ((1000 * frames) / sampleRate));
+    const playing = this.x.confu_playing(this.engine) === 1;
+    for (const tap of this.noteTaps) {
+      if (this.x.confu_emitted_note_on(this.engine, tap.slot)) this.noteOns.push(tap.block);
     }
-    if (++this.blocks % TELEMETRY_EVERY === 0) {
-      const peaks: number[] = [];
-      for (const slot of this.meterSlots) {
-        peaks.push(
-          Math.max(this.x.confu_peak(this.engine, slot, 0), this.x.confu_peak(this.engine, slot, 1)),
-        );
-      }
+    if (++this.blocks >= TELEMETRY_EVERY || playing !== this.lastPlaying || this.noteOns.length) {
       const signals = this.taps.map((tap) => {
         const points = tap.scope ? SCOPE_POINTS : 0;
         const ptr = this.x.confu_signal(this.engine, tap.slot, points);
@@ -132,23 +137,17 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.post({
         type: 'telemetry',
         signals,
+        renderTime: (currentFrame + n) / sampleRate,
         position: this.x.confu_position(this.engine),
-        playing: this.x.confu_playing(this.engine) === 1,
-        peaks,
-        load: HAS_CLOCK ? this.busy : -1,
+        playing,
+        noteOns: this.noteOns,
       });
-      this.busy = 0;
+      this.noteOns.length = 0;
+      this.lastPlaying = playing;
+      this.blocks = 0;
     }
     return true;
   }
-}
-
-/** Chrome's worklet scope has no `performance`; then load is unknown. */
-const HAS_CLOCK = typeof performance !== 'undefined';
-
-/** Milliseconds from a monotonic clock, if the scope has one. */
-function currentTimeMs(): number {
-  return typeof performance === 'undefined' ? 0 : performance.now();
 }
 
 registerProcessor('confu', ConfuProcessor);

@@ -274,3 +274,78 @@ fn immediate_params_supersede_pending_changes_and_latest_request_wins_at_a_tick(
     engine.process(&mut left, &mut right);
     assert_eq!(engine.params(0).unwrap()[mute], 1.0);
 }
+
+/// `patch` with every slot moved up by `by`, carrying each running module
+/// to its new slot.
+fn relabelled(patch: &Patch, by: usize) -> Patch {
+    let mut next = patch.clone();
+    for m in &mut next.modules {
+        m.slot += by;
+    }
+    for cable in &mut next.cables {
+        match cable {
+            confu_engine::Cable::Audio { from, to } => {
+                from.0 += by;
+                to.0 += by;
+            }
+            confu_engine::Cable::Events { from, to } => {
+                *from += by;
+                *to += by;
+            }
+        }
+    }
+    if let Some(output) = &mut next.output {
+        output.slot += by;
+    }
+    next.carry = Some(
+        patch
+            .modules
+            .iter()
+            .map(|m| (m.slot, m.slot + by))
+            .collect(),
+    );
+    next
+}
+
+#[test]
+fn a_live_replacement_that_carries_every_module_is_seamless() {
+    let frames = 4 * 48_000;
+    let reference = render_sliced(&mut beat(128), frames, 128);
+    let patch = Patch::from_json(BEAT).unwrap();
+    for by in [0, 3] {
+        let mut e = beat(128);
+        let mut out = render_sliced(&mut e, frames / 2, 128);
+        let position = e.position();
+        e.load(&relabelled(&patch, by));
+        assert!(e.playing(), "a live edit keeps the transport running");
+        assert_eq!(e.position(), position, "and the playhead where it was");
+        out.extend(render_sliced(&mut e, frames / 2, 128));
+        let first_diff = reference
+            .iter()
+            .zip(&out)
+            .position(|(a, b)| a.to_bits() != b.to_bits());
+        assert_eq!(first_diff, None, "slots moved by {by}");
+    }
+}
+
+#[test]
+fn a_live_replacement_rebuilds_modules_it_does_not_carry() {
+    let patch = Patch::from_json(BEAT).unwrap();
+    let mut e = beat(128);
+    render_engine(&mut e, 48_000);
+    // Carry nothing: every module restarts from the patch, mid-song.
+    let mut fresh = patch.clone();
+    fresh.carry = Some(Vec::new());
+    e.load(&fresh);
+    assert!(e.playing());
+    let (left, _) = render_engine(&mut e, 48_000);
+    assert!(left.iter().all(|s| s.is_finite()));
+    assert!(
+        left.iter().any(|s| s.abs() > 0.01),
+        "the rebuilt graph plays"
+    );
+    // A fresh load still stops at the top.
+    e.load(&patch);
+    assert!(!e.playing());
+    assert_eq!(e.position(), 0.0);
+}

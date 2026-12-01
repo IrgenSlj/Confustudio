@@ -24,6 +24,13 @@ pub enum Command {
     SetTempo(f64),
     /// Swing, `0..=1`.
     SetSwing(f64),
+    /// Change the display name of a track without replacing its audio graph.
+    SetTrackName {
+        /// Stable track ID.
+        track: BlockId,
+        /// Display name.
+        name: String,
+    },
     /// A param override for a block; `None` removes it (the
     /// descriptor default applies).
     SetParam {
@@ -44,6 +51,19 @@ pub enum Command {
         step: usize,
         /// New step, or none.
         value: Option<Step>,
+    },
+    /// Move a melodic note to an empty step, or change its pitch in place.
+    MoveNote {
+        /// Stable track ID.
+        track: BlockId,
+        /// Pattern index.
+        pattern: usize,
+        /// Original step.
+        from: usize,
+        /// Destination step.
+        to: usize,
+        /// Destination pitch row in the track's scale.
+        row: u32,
     },
     /// A whole pattern of one track (paste, clear).
     SetPattern {
@@ -80,6 +100,8 @@ pub enum Target {
     Tempo,
     /// The swing.
     Swing,
+    /// The display name of a track.
+    TrackName(BlockId),
     /// One param override.
     Param(u32, String),
     /// One step.
@@ -98,6 +120,7 @@ impl Command {
         Some(match self {
             Self::SetTempo(_) => Target::Tempo,
             Self::SetSwing(_) => Target::Swing,
+            Self::SetTrackName { track, .. } => Target::TrackName(*track),
             Self::SetParam { block, id, .. } => Target::Param(*block, id.clone()),
             Self::SetStep {
                 track,
@@ -108,7 +131,9 @@ impl Command {
             Self::SetPattern { track, pattern, .. } => Target::Pattern(*track, *pattern),
             Self::SetArrangement(_) => Target::Arrangement,
             Self::SetScene { index, .. } => Target::Scene(*index),
-            Self::Batch(_) | Self::Topology(_) | Self::RestoreSong(_) => return None,
+            Self::Batch(_) | Self::MoveNote { .. } | Self::Topology(_) | Self::RestoreSong(_) => {
+                return None;
+            }
         })
     }
 
@@ -127,6 +152,17 @@ impl Command {
                     return Err(invalid(format!("swing {swing} outside 0..=1")));
                 }
                 Ok(Self::SetSwing(core::mem::replace(&mut song.swing, swing)))
+            }
+            Self::SetTrackName { track, name } => {
+                let lane = song
+                    .tracks
+                    .iter_mut()
+                    .find(|lane| lane.seq == track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                Ok(Self::SetTrackName {
+                    track,
+                    name: core::mem::replace(&mut lane.name, name),
+                })
             }
             Self::SetParam { block, id, value } => {
                 song.check_param(block, &id, value.unwrap_or(0.0))
@@ -195,6 +231,59 @@ impl Command {
                     track,
                     pattern,
                     steps,
+                })
+            }
+            Self::MoveNote {
+                track,
+                pattern,
+                from,
+                to,
+                row,
+            } => {
+                let lane = song
+                    .tracks
+                    .iter_mut()
+                    .find(|lane| lane.seq == track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                if pattern >= PATTERNS || from >= STEPS || to >= STEPS {
+                    return Err(invalid("note move is outside the pattern".into()));
+                }
+                if !matches!(lane.kind, crate::TrackKind::Melodic { .. }) {
+                    return Err(invalid("only melodic tracks have notes".into()));
+                }
+                let steps = &lane.patterns[pattern];
+                if from != to && steps[to].is_some() {
+                    return Err(invalid("that step already has a note".into()));
+                }
+                let original = steps[from]
+                    .clone()
+                    .ok_or_else(|| invalid("no note at the original step".into()))?;
+                let next = Step {
+                    row: Some(row),
+                    ..original.clone()
+                };
+                Song::check_step(lane, &next).map_err(invalid)?;
+                let steps = &mut lane.patterns[pattern];
+                steps[from] = None;
+                steps[to] = Some(next);
+                let restore = Self::SetStep {
+                    track,
+                    pattern,
+                    step: from,
+                    value: Some(original),
+                };
+                Ok(if from == to {
+                    restore
+                } else {
+                    Self::Batch(alloc::vec![
+                        Self::SetStep {
+                            track,
+                            pattern,
+                            step: to,
+                            value: None
+                        },
+                        restore
+                    ])
                 })
             }
             Self::SetArrangement(rows) => {

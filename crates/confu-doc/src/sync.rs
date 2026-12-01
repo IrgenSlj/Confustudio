@@ -69,6 +69,30 @@ impl EngineState {
         state
     }
 
+    /// What an engine holding `self` holds right after it swaps in `next`
+    /// live, keeping the `carry` modules (`(old slot, new slot)`, from
+    /// [`Compiled::carry`]): carried modules keep their values at their new
+    /// slots, the others start from `next`, and the tempo is `next`'s.
+    /// [`diff`] it against the target state for the records to send.
+    pub fn carried(&self, next: &Compiled, carry: &[(u32, u32)]) -> Self {
+        let mut state = Self::of(next);
+        for &(old, new) in carry {
+            state.params.retain(|&(slot, _), _| slot != new);
+            state.data.retain(|&(slot, _), _| slot != new);
+            state.params.extend(
+                self.params
+                    .range((old, 0)..=(old, u32::MAX))
+                    .map(|(&(_, index), &value)| ((new, index), value)),
+            );
+            state.data.extend(
+                self.data
+                    .range((old, 0)..=(old, u32::MAX))
+                    .map(|(&(_, offset), values)| ((new, offset), values.clone())),
+            );
+        }
+        state
+    }
+
     /// Last effective value at an engine address.
     pub fn parameter(&self, slot: u32, index: u32) -> Option<f64> {
         self.params.get(&(slot, index)).copied()

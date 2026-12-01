@@ -3,6 +3,9 @@
 //! Per voice: two detuned band-limited oscillators → ladder low-pass with its
 //! own decay envelope → ADSR amplifier. Notes start on their exact sample.
 //! Filter modulation runs at control rate (every [`CONTROL_RATE`] samples).
+//! `bend` and `vibrato` are expression (the joystick): pitch bend in
+//! semitones, and a 5.5 Hz vibrato up to half a semitone deep. At zero they
+//! leave the pitch exactly as it was.
 
 use confu_dsp::{
     env::Adsr,
@@ -35,6 +38,12 @@ const DECAY: usize = 8;
 const SUSTAIN: usize = 9;
 const RELEASE: usize = 10;
 const LEVEL: usize = 11;
+const BEND: usize = 12;
+const VIBRATO: usize = 13;
+/// Vibrato rate in Hz.
+const VIBRATO_HZ: f32 = 5.5;
+/// Vibrato depth at full modulation, in semitones.
+const VIBRATO_DEPTH: f32 = 0.5;
 
 const fn param(
     id: &'static str,
@@ -68,7 +77,7 @@ const fn time(id: &'static str, name: &'static str, min: f32, default: f32) -> P
     )
 }
 
-const PARAMS: [ParamDescriptor; 12] = [
+const PARAMS: [ParamDescriptor; 14] = [
     ParamDescriptor {
         labels: &crate::osc::WAVEFORMS,
         ..param(
@@ -140,6 +149,22 @@ const PARAMS: [ParamDescriptor; 12] = [
         Curve::Linear,
         Smoothing::Linear { ms: 10.0 },
     ),
+    param(
+        "bend",
+        "Pitch Bend",
+        Unit::Semitones,
+        (-2.0, 2.0, 0.0),
+        Curve::Linear,
+        Smoothing::Exponential { ms: 15.0 },
+    ),
+    param(
+        "vibrato",
+        "Vibrato",
+        Unit::Percent,
+        (0.0, 1.0, 0.0),
+        Curve::Linear,
+        Smoothing::Exponential { ms: 30.0 },
+    ),
 ];
 
 const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
@@ -153,7 +178,7 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.synth",
     name: "Synth",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
@@ -184,6 +209,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Page {
                 name: "Envelope",
                 params: &["attack", "decay", "sustain", "release"],
+            },
+            Page {
+                name: "Expression",
+                params: &["bend", "vibrato"],
             },
         ],
     },
@@ -224,7 +253,9 @@ impl Voice {
 #[derive(Debug)]
 pub struct Synth {
     voices: [Voice; VOICES],
-    smoothers: [Smoother; 4], // pulse width, cutoff, resonance, level
+    smoothers: [Smoother; 6], // pulse width, cutoff, resonance, level, bend, vibrato
+    /// Vibrato phase in cycles, advanced at control rate.
+    vibrato_phase: f32,
     params: [f32; PARAMS.len()],
     sample_rate: f32,
     control: u32,
@@ -239,7 +270,7 @@ impl Default for Synth {
     }
 }
 
-const SMOOTHED: [usize; 4] = [PULSE_WIDTH, CUTOFF, RESONANCE, LEVEL];
+const SMOOTHED: [usize; 6] = [PULSE_WIDTH, CUTOFF, RESONANCE, LEVEL, BEND, VIBRATO];
 
 impl Synth {
     /// A silent synth at default params.
@@ -253,6 +284,7 @@ impl Synth {
             control: 0,
             clock: 0,
             dc: DcBlocker::default(),
+            vibrato_phase: 0.0,
         };
         s.apply_params();
         s
@@ -343,9 +375,25 @@ impl Synth {
         let detune = self.params[DETUNE] * 0.5;
         let env_amount = self.params[ENV_AMOUNT];
         for sample in out {
-            let [pw, cutoff, resonance, level] = self.smoothers.each_mut().map(Smoother::tick);
+            let [pw, cutoff, resonance, level, bend, vibrato] =
+                self.smoothers.each_mut().map(Smoother::tick);
             let update = self.control == 0;
             self.control = (self.control + 1) % CONTROL_RATE;
+            // Expression, in octaves; exactly 0.0 at rest.
+            let mut expression = 0.0;
+            if update {
+                if vibrato > 0.0 {
+                    self.vibrato_phase += VIBRATO_HZ * CONTROL_RATE as f32 / sr;
+                    if self.vibrato_phase >= 1.0 {
+                        self.vibrato_phase -= 1.0;
+                    }
+                    let wobble = math::sin(core::f32::consts::TAU * self.vibrato_phase);
+                    expression += vibrato * VIBRATO_DEPTH * wobble / 12.0;
+                } else {
+                    self.vibrato_phase = 0.0;
+                }
+                expression += bend / 12.0;
+            }
             // The ladder's passband drops by 1/(1+k); restore about half.
             let makeup = 1.0 + 0.5 * resonance * Ladder::MAX_FEEDBACK;
             let mut sum = 0.0;
@@ -354,7 +402,7 @@ impl Synth {
                     let f = v.filter_env.value() * env_amount * v.velocity;
                     v.ladder
                         .set((cutoff * math::exp2(f)).min(20_000.0), resonance, sr);
-                    let hz = math::pitch_to_hz(v.pitch);
+                    let hz = math::pitch_to_hz(v.pitch + expression);
                     v.osc[0].set_frequency(hz * math::exp2(-detune / 12.0), sr);
                     v.osc[1].set_frequency(hz * math::exp2(detune / 12.0), sr);
                     for o in &mut v.osc {
@@ -393,6 +441,7 @@ impl Module for Synth {
             *v = Voice::new();
         }
         self.control = 0;
+        self.vibrato_phase = 0.0;
         self.dc.reset();
         self.apply_params();
     }

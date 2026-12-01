@@ -827,7 +827,16 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn empty_track(&self) -> Result<Track, DocError> {
-        let kind = match self.field("kind")?.string()? {
+        Ok(Track::empty(
+            self.field("id")?.block_id()?,
+            self.field("name")?.string()?.to_owned(),
+            self.field("instrument")?.block_id()?,
+            self.track_kind()?,
+        ))
+    }
+
+    pub(crate) fn track_kind(&self) -> Result<TrackKind, DocError> {
+        Ok(match self.field("kind")?.string()? {
             "drum" => TrackKind::Drum {
                 note: self.field("note")?.integer_in(0, 127)?,
             },
@@ -848,13 +857,7 @@ impl<'a> Reader<'a> {
                 gate: self.field("gate")?.number_in(0.05, 64.0)?,
             },
             _ => return Err(self.field("kind")?.error("expected drum or melodic")),
-        };
-        Ok(Track::empty(
-            self.field("id")?.block_id()?,
-            self.field("name")?.string()?.to_owned(),
-            self.field("instrument")?.block_id()?,
-            kind,
-        ))
+        })
     }
 
     pub(crate) fn pattern(&self, track: Option<&Track>) -> Result<Pattern, DocError> {
