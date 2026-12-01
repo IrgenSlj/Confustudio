@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
-  import { CONDITIONS, DocumentCore, MAX_STEPS, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
+  import { CONDITIONS, DocumentCore, MAX_STEPS, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { EngineHost } from '../engine';
@@ -209,8 +209,13 @@
     return controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending);
   });
   const soundOpen = $derived(soundGroups.some((group) => group.id === page));
-  const previewKind = $derived.by(() => {
-    if (track?.kind !== 'melodic') return null;
+  const previewKind = $derived.by((): SoundPreviewKind | null => {
+    if (!track) return null;
+    if (track.kind === 'drum') {
+      // Every drum control shapes the voice the lane plays.
+      return (page === 'sound' || page === 'amp' || (page === 'main' && readout?.id.startsWith(`${track.instrument}:`)))
+        ? 'voice' : null;
+    }
     if (page === 'filter' || page === 'amp') return page;
     if (page !== 'main' || !readout) return null;
     if (/:(cutoff|resonance|env_amount|filter_decay)$/.test(readout.id)) return 'filter';
@@ -218,7 +223,8 @@
     return null;
   });
   const previewControls = $derived(previewKind && workspace && song && track
-    ? (previewKind === page ? screenControls : controls(workspace, song, previewKind, track, pattern, selectedStep))
+    ? (previewKind === page ? screenControls
+      : controls(workspace, song, previewKind === 'voice' ? 'sound' : previewKind, track, pattern, selectedStep))
     : []);
   const sliderBanks = $derived(Math.ceil(screenControls.length / SLIDERS));
   const visibleSliders = $derived(screenControls.slice(sliderBank * SLIDERS, (sliderBank + 1) * SLIDERS));
@@ -1296,7 +1302,8 @@
   {#if track && song}
     {#if page === 'main'}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
-        {#if previewKind}<SoundPreview kind={previewKind} controls={previewControls} />{/if}
+        {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
+          voice={track.kind === 'drum' ? track.note : 0} controls={previewControls} />{/if}
         <MainDisplay {track} tracks={song.tracks} {lane} {selectedStep} {playing} {hits} bind:scope />
       </div>
     {:else if page === 'seq'}
@@ -1340,7 +1347,8 @@
       </div>
     {:else}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
-        {#if previewKind}<SoundPreview kind={previewKind} controls={previewControls} />{/if}
+        {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
+          voice={track.kind === 'drum' ? track.note : 0} controls={previewControls} />{/if}
         <div class="gb-scr-wave cx-main-wave">
           <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
         </div>

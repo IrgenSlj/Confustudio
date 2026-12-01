@@ -1,35 +1,62 @@
 <script lang="ts">
+  import type { BlocksWorkspace } from '../blocks/workspace';
+  import type { BlockId, SoundPreviewKind } from '../document';
   import type { ControlModel } from './controls';
 
-  let { kind, controls }: { kind: 'filter' | 'amp'; controls: ControlModel[] } = $props();
-  const value = (param: string, fallback: number) =>
-    controls.find((control) => control.id.endsWith(`:${param}`))?.normal ?? fallback;
+  /** The sound graphic for a touched control, drawn from curves the Rust
+   * modules compute from the block's current params: the synth filter at
+   * rest and at its envelope peak, the amplifier envelope of a held note,
+   * or one drum voice's decay. `controls` only re-triggers the request. */
+  let { workspace, block, kind, voice = 0, controls }: {
+    workspace: BlocksWorkspace;
+    block: BlockId;
+    kind: SoundPreviewKind;
+    voice?: number;
+    controls: ControlModel[];
+  } = $props();
 
-  const filter = $derived.by(() => {
-    const cutoff = value('cutoff', 0.5);
-    const resonance = value('resonance', 0);
-    return Array.from({ length: 65 }, (_, i) => {
-      const x = i / 64;
-      const distance = x - cutoff;
-      const lowPass = 1 / (1 + Math.exp(-distance * 18));
-      const peak = Math.exp(-((distance + 0.025) ** 2) / 0.003) * resonance;
-      return `${(x * 320).toFixed(1)},${(40 + lowPass * 53 - peak * 27).toFixed(1)}`;
-    }).join(' ');
-  });
+  const W = 320;
+  const H = 100;
+  const POINTS = 96;
+  /** Filter range drawn, in dB: +18 (resonant peak) to -48. */
+  const TOP_DB = 18;
+  const FLOOR_DB = -48;
 
-  const envelope = $derived.by(() => {
-    const attack = 10 + value('attack', 0) * 80;
-    const decay = attack + 20 + value('decay', 0) * 75;
-    const sustain = 94 - value('sustain', 0.5) * 76;
-    const release = 210 + value('release', 0) * 105;
-    return `0,94 ${attack},18 ${decay},${sustain} 209,${sustain} ${release},94 320,94`;
+  const toPath = (values: number[], y: (v: number) => number) => values
+    .map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * W).toFixed(1)} ${y(v).toFixed(1)}`)
+    .join(' ');
+  const dbY = (db: number) => 4 + ((TOP_DB - Math.max(FLOOR_DB, Math.min(TOP_DB, db))) / (TOP_DB - FLOOR_DB)) * (H - 8);
+  const levelY = (level: number) => H - 4 - Math.max(0, Math.min(1, level)) * (H - 10);
+
+  const curves = $derived.by(() => {
+    void controls.map((control) => control.normal).join();
+    try {
+      if (kind === 'filter') {
+        const { rest, peak } = workspace.soundPreview(block, 'filter', POINTS);
+        return { main: toPath(rest, dbY), ghost: toPath(peak, dbY), seconds: 0 };
+      }
+      const { levels, seconds } = workspace.soundPreview(block, kind, POINTS, voice);
+      return { main: toPath(levels, levelY), ghost: '', seconds };
+    } catch {
+      return null;
+    }
   });
+  const title = $derived(kind === 'filter' ? 'Filter' : kind === 'amp' ? 'Envelope' : 'Voice');
+  /** Gridlines: 100 Hz, 1 kHz, 10 kHz for the filter; quarters of the span otherwise. */
+  const grid = $derived(kind === 'filter'
+    ? [100, 1000, 10000].map((f) => (Math.log10(f / 20) / 3) * W)
+    : [1, 2, 3].map((q) => (q / 4) * W));
+  const span = $derived(curves && curves.seconds < 1 ? `${Math.round(curves.seconds * 1000)} ms` : `${curves?.seconds} s`);
 </script>
 
-<figure class="cx-sound-preview" aria-label={kind === 'filter' ? 'Filter preview' : 'Envelope preview'}>
-  <figcaption>{kind === 'filter' ? 'Filter preview' : 'Envelope preview'}</figcaption>
-  <svg viewBox="0 0 320 100" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M0 25H320 M0 50H320 M0 75H320 M80 0V100 M160 0V100 M240 0V100" class="cx-preview-grid" />
-    <polyline points={kind === 'filter' ? filter : envelope} class="cx-preview-trace" />
+<figure class="cx-sound-preview" aria-label={`${title} preview`}>
+  <figcaption>{title}{kind === 'filter' ? ' · dashed at envelope peak' : curves ? ` · ${span}` : ''}</figcaption>
+  <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+    {#each grid as x (x)}<line x1={x} x2={x} y1="0" y2={H} class="cx-preview-grid" />{/each}
+    {#if kind === 'filter'}<line x1="0" x2={W} y1={dbY(0)} y2={dbY(0)} class="cx-preview-grid" />{/if}
+    {#if curves}
+      {#if curves.ghost}<path d={curves.ghost} class="cx-preview-trace is-ghost" />{/if}
+      <path d={curves.main} class="cx-preview-trace" />
+    {/if}
   </svg>
 </figure>

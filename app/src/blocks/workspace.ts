@@ -86,6 +86,11 @@ export class BlocksWorkspace {
     return this.core.trackInfo(track);
   }
 
+  /** Exact sound graphics for the screen (see `DocumentCore.soundPreview`). */
+  get soundPreview(): DocumentCore['soundPreview'] {
+    return this.core.soundPreview.bind(this.core);
+  }
+
   /** Exact mixer EQ response in dB, 20 Hz to 20 kHz. */
   eqCurve(...args: Parameters<DocumentCore['eqCurve']>) {
     return this.core.eqCurve(...args);

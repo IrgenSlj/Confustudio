@@ -492,6 +492,44 @@ impl Drums {
     }
 }
 
+/// How long `voice` rings (its 60 dB decay time) in seconds, plus a little
+/// room: the time span a voice display should show.
+pub fn voice_seconds(params: &[f32], voice: i32) -> f32 {
+    let ms = match voice {
+        KICK => params[KICK_DECAY],
+        SNARE => params[SNARE_DECAY],
+        CLOSED_HAT => params[HAT_DECAY],
+        OPEN_HAT => params[OPEN_DECAY],
+        _ => params[CLAP_DECAY] + 33.0,
+    };
+    (ms * 0.0012).max(0.05)
+}
+
+/// The peak level of one drum `voice` (a note's semitone above C4) hit at
+/// full velocity, per column of `out`, over `seconds`: what the voice
+/// display draws. Renders the real voice with `params`.
+pub fn voice_curve(params: &[f32], voice: i32, seconds: f32, out: &mut [f32]) {
+    const RATE: f32 = 48_000.0;
+    let mut drums = Drums::new();
+    drums.reset(params);
+    drums.trigger(voice, 1.0);
+    let total = (seconds * RATE) as usize;
+    let columns = out.len().max(1);
+    let mut buffer = [0.0_f32; 256];
+    let mut done = 0;
+    for (column, level) in out.iter_mut().enumerate() {
+        let end = (column + 1) * total / columns;
+        let mut peak = 0.0_f32;
+        while done < end {
+            let n = (end - done).min(buffer.len());
+            drums.render(&mut buffer[..n]);
+            peak = buffer[..n].iter().fold(peak, |p, x| p.max(math::abs(*x)));
+            done += n;
+        }
+        *level = peak;
+    }
+}
+
 impl Module for Drums {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
@@ -581,6 +619,19 @@ mod tests {
                 "retrigger at {at}: step {step} vs {smooth}"
             );
         }
+    }
+
+    #[test]
+    fn voice_curve_follows_the_decay_param() {
+        let mut short = PARAMS.map(|p| p.default);
+        short[KICK_DECAY] = 100.0;
+        let mut long = short;
+        long[KICK_DECAY] = 1_000.0;
+        let (mut a, mut b) = ([0.0; 32], [0.0; 32]);
+        voice_curve(&short, KICK, 1.0, &mut a);
+        voice_curve(&long, KICK, 1.0, &mut b);
+        assert!(a[0] > 0.3 && b[0] > 0.3, "both hit: {} {}", a[0], b[0]);
+        assert!(a[16] < 0.001 && b[16] > 0.01, "{} vs {}", a[16], b[16]);
     }
 
     #[test]

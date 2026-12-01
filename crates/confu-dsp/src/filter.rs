@@ -201,6 +201,21 @@ impl Ladder {
         self.s = [0.0; 4];
     }
 
+    /// Small-signal gain in dB at `freq_hz` for a ladder set to `cutoff_hz`
+    /// and `resonance`: the exact linear response of [`Ladder::tick`] (the
+    /// analog `H₁⁴ / (1 + k·H₁⁴)` with `H₁ = 1 / (1 + jw)` at the warped
+    /// frequency). This is the curve a filter display draws.
+    pub fn response_db(cutoff_hz: f32, resonance: f32, freq_hz: f32, sample_rate: f32) -> f32 {
+        let w = prewarp(freq_hz, sample_rate) / prewarp(cutoff_hz, sample_rate);
+        let k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
+        // H₁⁴ = 1 / (1 + jw)⁴, as (re, im) of the denominator (1 + jw)⁴.
+        let (w2, w4) = (w * w, w * w * w * w);
+        let (re, im) = (1.0 - 6.0 * w2 + w4, 4.0 * w - 4.0 * w2 * w);
+        // H = 1 / ((1 + jw)⁴ + k).
+        let magnitude2 = (re + k) * (re + k) + im * im;
+        -10.0 * math::log10(magnitude2.max(1.0e-30))
+    }
+
     /// Processes one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
@@ -262,6 +277,33 @@ mod tests {
             let o = f.process(noise.tick());
             for v in [o.low, o.band, o.high, o.notch] {
                 assert!(v.is_finite() && v.abs() < 1_000.0, "{o:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ladder_response_matches_the_filter() {
+        for resonance in [0.0, 0.5, 0.9] {
+            for freq in [100.0, 700.0, 1_000.0, 1_400.0, 5_000.0] {
+                let mut f = Ladder::default();
+                f.set(1_000.0, resonance, SR);
+                let amplitude = 1.0e-3;
+                let mut peak = 0.0_f32;
+                for i in 0..96_000 {
+                    // Phase wrapped in f64: an f32 phase this large is noisy.
+                    let phase = (f64::from(freq) * f64::from(i) / f64::from(SR)).fract();
+                    let x = amplitude * math::sin(math::TAU * phase as f32);
+                    let y = f.tick(x);
+                    if i > 48_000 {
+                        peak = peak.max(y.abs());
+                    }
+                }
+                let measured = math::gain_to_db(peak / amplitude);
+                let drawn = Ladder::response_db(1_000.0, resonance, freq, SR);
+                assert!(
+                    (measured - drawn).abs() < 0.1,
+                    "res {resonance} at {freq} Hz: {measured} vs {drawn}"
+                );
             }
         }
     }

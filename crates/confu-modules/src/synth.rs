@@ -430,6 +430,48 @@ impl Synth {
     }
 }
 
+/// Gain in dB at `freq_hz` of a voice's filter with the filter envelope at
+/// `env` (`0` resting, `1` at its peak), including the resonance makeup:
+/// what the synth's filter display draws. `params` are the synth's values.
+pub fn filter_response_db(params: &[f32], env: f32, freq_hz: f32, sample_rate: f32) -> f32 {
+    let resonance = params[RESONANCE];
+    let cutoff = (params[CUTOFF] * math::exp2(env * params[ENV_AMOUNT])).min(20_000.0);
+    let makeup = 1.0 + 0.5 * resonance * Ladder::MAX_FEEDBACK;
+    Ladder::response_db(cutoff, resonance, freq_hz, sample_rate) + math::gain_to_db(makeup)
+}
+
+/// The amplifier envelope of a note held for `hold_ms`, then released,
+/// sampled evenly over `seconds` into `out` (levels `0..=1`). Runs the
+/// synth's own [`Adsr`], so the drawn shape is the heard one.
+pub fn amp_curve(params: &[f32], hold_ms: f32, seconds: f32, out: &mut [f32]) {
+    const RATE: f32 = 48_000.0;
+    let mut env = Adsr::default();
+    env.set(
+        params[ATTACK],
+        params[DECAY],
+        params[SUSTAIN],
+        params[RELEASE],
+        RATE,
+    );
+    env.gate_on();
+    let total = (seconds * RATE) as usize;
+    let release_at = (hold_ms * 0.001 * RATE) as usize;
+    let columns = out.len().max(1);
+    let mut sample = 0;
+    for (column, level) in out.iter_mut().enumerate() {
+        let end = (column + 1) * total / columns;
+        let mut peak = 0.0_f32;
+        while sample < end {
+            if sample == release_at {
+                env.gate_off();
+            }
+            peak = peak.max(env.tick());
+            sample += 1;
+        }
+        *level = peak;
+    }
+}
+
 impl Module for Synth {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
@@ -479,5 +521,34 @@ impl Module for Synth {
             Segment::Render { start, end } => self.render(&mut out[start..end]),
             Segment::Event(e) => self.event(e),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn previews_follow_the_params() {
+        let mut p = PARAMS.map(|p| p.default);
+        p[CUTOFF] = 1_000.0;
+        p[RESONANCE] = 0.0;
+        p[ENV_AMOUNT] = 2.0;
+        // Passband at unity, -24 dB per octave well above the cutoff, and the
+        // envelope peak moves the corner up by `env_amount` octaves.
+        assert!(filter_response_db(&p, 0.0, 30.0, 48_000.0).abs() < 0.1);
+        let above = filter_response_db(&p, 0.0, 8_000.0, 48_000.0);
+        assert!((-80.0..-60.0).contains(&above), "{above}");
+        assert!(filter_response_db(&p, 0.0, 1_000.0, 48_000.0) < -2.0);
+        assert!(filter_response_db(&p, 1.0, 1_000.0, 48_000.0) > -1.5);
+
+        p[ATTACK] = 100.0;
+        p[SUSTAIN] = 0.5;
+        p[RELEASE] = 100.0;
+        let mut curve = [0.0; 100];
+        amp_curve(&p, 500.0, 1.0, &mut curve);
+        assert!(curve[5] > 0.5 && curve[9] > 0.95, "attack reaches the peak");
+        assert!((curve[40] - 0.5).abs() < 0.01, "holds the sustain");
+        assert!(curve[70] < 0.001, "released");
     }
 }

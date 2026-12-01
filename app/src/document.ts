@@ -43,6 +43,7 @@ export interface Voice {
   effects: Block[];
 }
 
+export type SoundPreviewKind = 'filter' | 'amp' | 'voice';
 export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'master' };
 export type TrackMachine =
   | { kind: 'drum'; note: number }
@@ -190,6 +191,14 @@ export class DocumentCore {
    * spaced evenly in octaves from 20 Hz to 20 kHz. */
   eqCurve(settings: { low: number; mid: number; freq: number; high: number }, points: number): number[] {
     return this.request({ type: 'eqCurve', points, ...settings }).body as number[];
+  }
+
+  /** Curves for the screen's sound graphics, computed by the module's own
+   * DSP from the block's current params (Rust `sound_preview`). */
+  soundPreview(block: BlockId, kind: 'filter', points: number): { rest: number[]; peak: number[] };
+  soundPreview(block: BlockId, kind: 'amp' | 'voice', points: number, voice?: number): { seconds: number; levels: number[] };
+  soundPreview(block: BlockId, kind: SoundPreviewKind, points: number, voice = 0) {
+    return this.request({ type: 'soundPreview', block, kind, points, voice }).body;
   }
 
   parameters(block: BlockId): { id: string; default: number; value: number }[] {
