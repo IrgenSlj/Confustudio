@@ -66,6 +66,7 @@
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(SCOPE_VALUES);
   let capLibrary: { show: () => void };
+  let settings: HTMLDialogElement;
   let stick: { release: () => void };
   let knobPreferences = $state.raw(loadKnobs());
   const physicalCaps = $derived.by(() => {
@@ -1269,7 +1270,6 @@
     <div class="cx-screen-content">
       <div class="cx-screen-nav">
         {@render screenTabs()}
-        <button type="button" class="cx-screen-tab cx-knob-picker" aria-label="Swap knobs" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
       </div>
       <div class="cx-screen-panel" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
         <div class="cx-screen-left">
@@ -1410,6 +1410,8 @@
         disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
         onclick={() => showArea(item.id)}>{item.label}</button>
     {/each}
+    <button type="button" class="cx-tab label-11" aria-haspopup="dialog" aria-controls="gb-settings"
+      onclick={() => settings.showModal()}>Settings</button>
     {#if !sidesInline}
       <button type="button" class="cx-tab label-11 is-fx" aria-pressed={drawer === 'right'} onclick={(event) => showEffects(chainTarget, event.currentTarget)}>FX</button>
     {/if}
@@ -1493,4 +1495,11 @@
   <p role="status">{status || 'Loading CONFUstudio…'}</p>
 {/if}
 
+<dialog id="gb-settings" class="cx-settings" bind:this={settings} aria-labelledby="gb-settings-title">
+  <header>
+    <h2 id="gb-settings-title">Settings</h2>
+    <form method="dialog"><button class="gb-text-key" aria-label="Close settings">Close</button></form>
+  </header>
+  <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
+</dialog>
 <KnobLibrary bind:this={capLibrary} preferences={knobPreferences} labels={knobLabels} onChange={changeCaps} />

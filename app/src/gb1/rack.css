@@ -137,7 +137,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-under .cf-knob { --k: 58px; }
 .cx-tap { border: 0; background: none; color: var(--ink); cursor: pointer; font: 700 11px var(--font-label); }
 .cx-screen-nav { display: flex; justify-content: space-between; align-items: center; }
-.cx-knob-picker { border: 1px solid #ffffff50; border-radius: 4px; }
 .cx-modes { display: flex; gap: 12px; }
 .cx-screen-tab { padding: 0 7px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--milk-100); min-height: 28px; cursor: pointer; font: 700 13px var(--font-label); }
 .cx-screen-tab[aria-selected="true"] { border-color: var(--led); }
@@ -313,6 +312,15 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-tab[aria-pressed="true"] { background: var(--ink-900); color: var(--milk-50); box-shadow: inset 3px 0 0 var(--accent-led), var(--shadow-raise); }
 .cx-tab:disabled { opacity: .58; cursor: default; }
 .cx-tab:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
+.cx-settings {
+  width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); box-sizing: border-box;
+  padding: 18px; border: 0; border-radius: 12px; background: var(--body); color: var(--ink);
+  box-shadow: var(--shadow-raise); font-family: var(--font-label);
+}
+.cx-settings::backdrop { background: #0d0b09aa; }
+.cx-settings header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.cx-settings h2 { margin: 0; font-size: 21px; }
+.cx-settings .gb-text-key { min-height: 44px; }
 
 /* Side gear */
 .cx-side { display: grid; align-content: start; gap: 12px; }

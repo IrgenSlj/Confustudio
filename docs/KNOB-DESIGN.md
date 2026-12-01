@@ -8,7 +8,7 @@ Design a cap you'd want to turn on a real instrument. Try a favourite object, a 
 2. Keep the cap silhouette inside the middle 66% of the canvas (about 168 pixels across at 256 × 256). The app draws the ring and keeps the full control available for touch, keys, and scrolling.
 3. Draw the pointer at twelve o'clock. Make it stand out from the cap by at least 3:1. On the instrument, the art turns through 270° with the value.
 4. Save a PNG at up to 512 × 512 pixels and under 180 KB. The filename becomes the library label.
-5. In GB-1, open **Swap knobs**, choose BPM, Swing, or one of four Instrument source knobs, and use **Import design**. Turn it, try a different cap on the next slot, and check both Studio and Stage themes. The knob retains its value and behaviour.
+5. In GB-1, open **Settings**, then **Swap knobs**. Choose BPM, Swing, or one of four Instrument source knobs and use **Import design**. Turn it, try a different cap on the next slot, and check both Studio and Stage themes. The knob retains its value and behaviour.
 
 ## Share your design
 

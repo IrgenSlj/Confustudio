@@ -631,13 +631,21 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   const second = strip.locator('.cf-knob').nth(1);
   const tempo = await first.getByRole('slider').getAttribute('aria-valuetext');
   const dialog = page.getByRole('dialog', { name: 'Knob library' });
-  const open = page.getByRole('button', { name: 'Swap knobs', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const settingsKey = gear(page).getByRole('button', { name: 'Settings', exact: true });
+  const open = settings.getByRole('button', { name: 'Swap knobs', exact: true });
+  await expect(gear(page).locator('button:has-text("Song") + button')).toHaveText('Settings');
+  await expect(page.locator('.cx-screen').getByRole('button', { name: 'Swap knobs' })).toHaveCount(0);
+  await settingsKey.click();
   await open.click();
   await expect(dialog.getByRole('group', { name: 'Cap designs' }).getByRole('button')).toHaveCount(18);
   await dialog.getByRole('button', { name: 'Glazed Donut', exact: true }).click();
   await dialog.getByRole('button', { name: /^Knob 2,/ }).click();
   await dialog.getByRole('button', { name: 'Studio Wing' }).click();
   await dialog.getByRole('button', { name: 'Close knob library' }).click();
+  await expect(open).toBeFocused();
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(settingsKey).toBeFocused();
   await expect(first.getByRole('slider')).toHaveAttribute('aria-valuetext', tempo!);
   await expect(first.locator('.cx-knob-art img')).toBeVisible();
   await expect(second.locator('.cf-knob-wing')).toBeVisible();
@@ -646,6 +654,7 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   await expect(first.locator('.cx-knob-art img')).toBeVisible();
   await expect(second.locator('.cf-knob-wing')).toBeVisible();
 
+  await settingsKey.click();
   await open.click();
   const data = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
