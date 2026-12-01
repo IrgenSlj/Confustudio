@@ -38,6 +38,7 @@ cd app && npm install && npm run dev     # then open http://localhost:5291
 ```bash
 cargo test --workspace                                                    # all tests
 cargo run -p confu-cli --release -- render examples/beat.json --out beat.wav --seconds 16
+cargo run -p confu-cli --release -- render --performance-demo --out performance.wav
 cargo run -p confu-cli -- descriptors                                     # module descriptors as JSON
 cargo run -p confu-cli --release -- measure                               # quality report and DSP metrics
 cargo run -p confu-render --release --example m1_demo                     # A/B listening renders in target/demo/

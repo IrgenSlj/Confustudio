@@ -2,19 +2,12 @@
 
 import workletUrl from './worklet.ts?worker&url';
 import type { BlockId, DocumentUpdate } from './document';
-import type { BlockSignal, FromWorklet, SignalTap, ToWorklet } from './messages';
+import type { FromWorklet, SignalTap, Telemetry, ToWorklet } from './messages';
+import { OutputTelemetry } from './output-telemetry';
 import { Encoder } from './protocol';
 
-export interface Telemetry {
-  position: number;
-  playing: boolean;
-  /** Peak since the previous message, per metered slot. */
-  peaks: number[];
-  /** Optional per-block RMS and scope, addressed by stable document ID. */
-  signals: BlockSignal[];
-  /** Worst fraction of a block's time budget spent rendering; -1 if unknown. */
-  load: number;
-}
+export type { Telemetry } from './messages';
+type MonitorTap = { block: BlockId; scope?: boolean; noteOns?: boolean };
 
 export class EngineHost {
   private records = new Encoder();
@@ -22,7 +15,8 @@ export class EngineHost {
   private readonly pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
   private loadId = 0;
   private slots: Record<BlockId, number> = {};
-  private subscriptions: { block: BlockId; scope: boolean }[] = [];
+  private subscriptions: MonitorTap[] = [];
+  private output: OutputTelemetry | null = null;
   private readonly lifecycle = new AbortController();
   onError: ((error: Error) => void) | null = null;
   telemetry: ((t: Telemetry) => void) | null = null;
@@ -106,8 +100,10 @@ export class EngineHost {
   }
 
   private receive(m: FromWorklet): void {
-    if (m.type === 'telemetry') this.telemetry?.(m);
-    else if (m.type === 'loaded' || m.type === 'error') {
+    if (m.type === 'telemetry') {
+      this.output?.push(m);
+      this.telemetry?.(m);
+    } else if (m.type === 'loaded' || m.type === 'error') {
       if (m.id === undefined) {
         if (m.type === 'error') this.onError?.(new Error(m.message));
         return;
@@ -115,9 +111,17 @@ export class EngineHost {
       const load = this.pending.get(m.id);
       if (!load) return;
       this.pending.delete(m.id);
-      if (m.type === 'loaded') load.resolve();
-      else load.reject(new Error(m.message));
+      if (m.type === 'loaded') {
+        this.output?.clear();
+        load.resolve();
+      } else load.reject(new Error(m.message));
     }
+  }
+
+  /** Enables playback-aligned telemetry and reads the newest frame due now. */
+  readOutputTelemetry(): Telemetry | undefined {
+    this.output ??= new OutputTelemetry();
+    return this.output.read(this.context, performance.now());
   }
 
   private fail(error: Error): void {
@@ -178,23 +182,23 @@ export class EngineHost {
     return this.slots[block];
   }
 
-  /** Select the blocks whose metering should be delivered at display rate. */
-  monitor(blocks: { block: BlockId; scope?: boolean }[]): void {
+  /** Select audio taps and sequencer note-on taps by stable block ID. */
+  monitor(blocks: MonitorTap[]): void {
     const seen = new Set<BlockId>();
     this.subscriptions = [];
-    for (const { block, scope } of blocks) {
-      if (seen.has(block)) continue;
-      seen.add(block);
-      this.subscriptions.push({ block, scope: scope ?? false });
+    for (const tap of blocks) {
+      if (seen.has(tap.block)) continue;
+      seen.add(tap.block);
+      this.subscriptions.push({ ...tap });
       if (this.subscriptions.length === 64) break;
     }
     if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
   }
 
   private taps(slots: Record<BlockId, number>): SignalTap[] {
-    return this.subscriptions.flatMap(({ block, scope }) => {
+    return this.subscriptions.flatMap(({ block, scope = false, noteOns = false }) => {
       const slot = slots[block];
-      return slot === undefined ? [] : [{ block, slot, scope }];
+      return slot === undefined ? [] : [{ block, slot, scope, noteOns }];
     });
   }
 

@@ -6,13 +6,14 @@
   let lastPulse = 0;
 
   $effect(() => {
-    if (!speaker || pulse === lastPulse) return;
+    const animate = !reduced && pulse !== lastPulse;
     lastPulse = pulse;
-    if (reduced) return;
-    speaker.animate(
+    if (!speaker || !animate) return;
+    const animation = speaker.animate(
       [{ transform: 'scale(1)' }, { transform: 'scale(1.035)' }, { transform: 'scale(1)' }],
       { duration: 140 },
     );
+    return () => animation.cancel();
   });
 </script>
 

@@ -366,6 +366,18 @@ impl Engine {
         self.slot(slot)?.outputs.get(port).map(Vec::as_slice)
     }
 
+    /// Whether the slot emitted a note-on during the most recent block.
+    /// This reflects the sequencer's actual output after timing, chance,
+    /// conditions, and mute have been applied.
+    pub fn emitted_note_on(&self, slot: usize) -> bool {
+        self.slot(slot).is_some_and(|s| {
+            s.events_out
+                .as_slice()
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::NoteOn { .. }))
+        })
+    }
+
     /// Peak level of `slot`'s first two outputs since the last call, then
     /// resets it.
     pub fn take_peak(&mut self, slot: usize) -> [f32; 2] {

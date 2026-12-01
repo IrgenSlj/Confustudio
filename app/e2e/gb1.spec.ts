@@ -80,3 +80,26 @@ test('GB-1 highlights beat boundaries and keeps message motion on the speaker', 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(speaker.locator('.gb-grille-message')).toHaveCSS('animation-name', 'none');
 });
+
+test('GB-1 grille pulses for the actual hits of a conditional ratcheted kick', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    const animate = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = function (keyframes, options) {
+      if (this.classList.contains('gb-grille') && document.querySelector('.cf-step.is-now')?.getAttribute('aria-label')?.startsWith('Step 1,')) {
+        this.dataset.stepOnePulses = String(Number(this.dataset.stepOnePulses ?? 0) + 1);
+      }
+      return animate.call(this, keyframes, options);
+    };
+  });
+  await page.goto('/');
+  await page.getByText('Advanced editing', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Condition', exact: true }).selectOption('2');
+  const ratchet = page.getByRole('spinbutton', { name: 'Ratchet', exact: true });
+  await ratchet.fill('3');
+  await ratchet.press('Tab');
+  await expect(page.locator('.gb-tools output')).toHaveText('saved');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const speaker = page.getByRole('button', { name: 'Speaker messages' });
+  await expect.poll(async () => Number(await speaker.getAttribute('data-step-one-pulses'))).toBeGreaterThanOrEqual(2);
+});

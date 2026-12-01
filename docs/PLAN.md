@@ -141,10 +141,10 @@ Rules that follow from the diagram:
   index, not by pointer. Execution order is topologically sorted when the patch
   changes. A cable that closes a cycle gets one block of delay (Rack uses one
   sample; per-block is the price of block processing and is documented).
-- **Memory.** WASM linear memory is sized once at startup and never grows; a
-  fixed-arena global allocator serves structural changes (adding a module, loading
-  a sample chunk). Parameter changes and `process` never allocate. `memory.grow`
-  would invalidate the worklet's typed-array views, so it is a test failure.
+- **Memory.** Parameter changes and Rust `process` are allocation-free.
+  Structural patch loads can grow WASM memory, and the worklet refreshes its
+  typed-array views if the buffer changes. A fixed arena and bounded
+  structural operations remain planned when the workload calls for them.
 - **Math.** All transcendental functions go through the `libm` crate, so native
   and WASM produce identical floats and golden files are shared between them.
 - **Signal conventions.** Audio is ±1.0 nominal with headroom to +6 dBFS before
@@ -270,9 +270,8 @@ docs/                   PLAN.md (this file), adr/
 - **Later:** a Tauri 2 desktop shell around the same UI; the nih-plug plugin.
 - **Rejected:** Rust UI frameworks (Leptos, Dioxus): slow iteration, weaker
   AI output, no rendering gain. React: heavy. Canvas-only UI: inaccessible.
-- **Now:** no rewrite. R4 builds the Rust side of Blocks first; `main.ts`
-  is ported to Svelte 5 when the Claude Design files arrive, directly onto
-  the `confu-doc` bridge, so it is rewired once. Every step stays playable.
+- **Current app:** GB-1 uses Svelte 5 and the `confu-doc` bridge.
+  `classic.html` still loads `main.ts` with its v4 models and history.
 
 - **Blocks backend API.** `app/src/document.ts` loads `confu_doc_web.wasm`.
   `DocumentCore.open()` migrates a saved song and returns its engine update.
@@ -285,9 +284,10 @@ docs/                   PLAN.md (this file), adr/
   running. A graph replacement loads a new patch and stops transport, so
   the first Blocks UI should apply structural edits while stopped. Await
   the patch acknowledgement before addressing its block IDs or starting
-  playback. Feed visible block IDs to `EngineHost.monitor()` for RMS and
-  optional scopes. The action map and Web MIDI adapter live in
-  `app/src/actions.ts`.
+  playback. Feed visible block IDs to `EngineHost.monitor()` for RMS,
+  optional scopes, or sequencer note-ons. `readOutputTelemetry()` delivers
+  display updates against the device clock. The action map and Web MIDI
+  adapter live in `app/src/actions.ts`.
 
 ## 3. Quality bar
 
@@ -491,9 +491,8 @@ copy/paste/clear, hold-to-fill (F), step editor (long-press / right-click),
 song v2 with migration from v1. Then: song mode in the engine (an
 arrangement in bars, a pure function of the playhead, so tracks stay in
 sync and seeking lands right); songs in IndexedDB with visible autosave;
-undo/redo. **Interim:** history, diff and migrations are TypeScript
-(`app/src/{history,sync,song}.ts`, property-tested) until `confu-doc`
-replaces them in the app.
+undo/redo. The classic editor still uses the property-tested TypeScript
+history, diff and migrations in `app/src/{history,sync,song}.ts`.
 
 **`confu-doc` (Rust), part 1:** the crate, `no_std` + `alloc`: song v3
 schema with path-naming validation, v1/v2 migrations, the factory song,
@@ -505,11 +504,8 @@ and a diffed engine renders bit-identically to a fresh one. Shared fixtures
 (`tests/doc/`) hold the TS and Rust compilers and migrations to the same
 output. `confu render` plays songs saved by the app; `confu song` prints the
 factory song. The JSON reader moved to its own crate (`confu-json`) so the
-document core does not depend on the engine. **Next (part 2):** a
-`confu-doc` WASM module on the main thread (plain `extern "C"`, JSON
-commands in, state and engine records out), then the app edits through it
-and `song/sync/history.ts` are deleted; done with the Svelte port so
-`main.ts` is rewired once.
+document core does not depend on the engine. R4 delivered the main-thread
+WASM bridge and moved the default GB-1 editor onto the Rust core.
 
 ### R3 — Performance
 
@@ -530,21 +526,28 @@ signal, crossfaded wraps), tape stop (speed and level fall together to
 silence), crush, and a one-knob LP/HP filter that glides. At rest it is a
 bit-exact passthrough; tests prove every effect returns bit-exactly after
 release, presses and releases don't click, and a tape stop on the factory
-song silences the whole mix. App: a Perform strip (hold G repeat, H tape
+song silences the whole mix. The classic editor has a Perform strip (hold G repeat, H tape
 stop); punch values are gestures, never saved in the song.
 Quantized gestures: `Engine::schedule` / protocol `SetParamAt` set a param
 on the exact sample the playhead reaches a tick (tested at any block
 size); `confu.seq` v4 has `mute` (trigs silent, sounding notes end on
-time). App: track mutes and solos land on the next bar (Shift: now), shown
+time). In the classic editor, track mutes and solos land on the next bar (Shift: now), shown
 pulsing while queued; runtime only.
 Scenes: song v4 holds 8 scenes (sparse param values for the fixed
 modules, `SetScene` command, v3 → v4 migration); `confu_doc::morph`
 interpolates two scenes along each param's curve (a cutoff sweeps in
 pitch), pinned to the app's TS mirror by `tests/doc/rich-morph.json`. App:
 Save A/B capture the current sound, a crossfader morphs; which scenes are
-loaded and the fader position are runtime only. **Remaining:** a recorded
-demo performance (a scripted render: `confu render` with timed gestures).
-The input layer moved to R4, where the Blocks UI defines its actions.
+loaded and the fader position are runtime only.
+
+The scripted factory-song performance uses the same engine scheduler as
+live gestures. Repeat, filter, crush, and tape stop each have a scheduled
+press and release. A test compares the rendered audio against the dry
+factory groove before, during, and after each hold.
+
+```sh
+cargo run -p confu-cli --release -- render --performance-demo --out target/performance.wav
+```
 
 ### R4 — Blocks: the interface engine (ADR 0004)
 
@@ -565,7 +568,7 @@ the current app playable.
 3. **The `confu-doc` WASM bridge** (R2's part 2): a second module on the
    main thread, plain `extern "C"`, JSON commands in; song state, undo
    state, graph replacements, and binary engine records out. The Svelte
-   view uses it at handover, when `song/sync/history.ts` can be removed.
+   view uses it today. The classic editor retains `song/sync/history.ts`.
 4. **Live block signals:** per-slot RMS and a small scope or spectrum from
    the worklet, at display rate, for blocks that pulse with their sound.
 5. **Input layer:** actions as data; keyboard, pointer, Web MIDI with learn
@@ -574,7 +577,7 @@ the current app playable.
 6. **At design handover:** the Svelte 5 port in the Blocks language,
    tokens from the token sheet, accessibility (keyboard, axe).
 
-**Delivered before handover:** every `ModuleDescriptor` carries a `Block`
+**Delivered:** every `ModuleDescriptor` carries a `Block`
 (family, top and bottom notch, up to 8 big controls in order, pages that
 list each param exactly once) and every stepped param its display
 `labels`; `confu_sdk::fits(upper, lower)` is the one notch rule, mirrored
@@ -582,11 +585,11 @@ by `fits` in `params.ts`. Registry tests prove notches agree with the
 ports, controls and pages name real params, and a seq → synth → delay →
 reverb → mixer → master → punch tower fits while misfits are refused.
 `confu descriptors` exports those definitions for the view. Song v5, its
-editable chains, the document WASM bridge, worklet telemetry, and the shared
-action and MIDI input layer are implemented. The current view uses the
-shared input layer and retains its v4 editor during the transition.
-The design handover wires the Svelte editor and MIDI-learn controls to
-these APIs and exercises the workflows on physical devices.
+editable chains, the document WASM bridge, and worklet telemetry power the
+GB-1 Seq, Sound, and Mix pages. The shared action map and Web MIDI adapter
+are implemented. GB-1 still needs to route its gestures through the shared
+map and expose MIDI learn. Browser output timestamps align the playhead,
+meters, and grille. The grille responds to sequencer note-ons.
 
 **Accept:** a beat can be built and rearranged by stacking blocks on a
 phone and with the keyboard; an invalid drop is refused by Rust and shown
@@ -640,7 +643,48 @@ for the next Claude Design pass.
 | Block interactions | Pedalboard insertion, bypass, reordering, valid and rejected placement, pending graph update | |
 | Library and performance | Library, arrangement, scenes, punch effects and MIDI learn | |
 | Encoder capability gaps | Synth glide and tuning, plus per-voice drum controls without DSP equivalents | |
-| Audio-synced motion | Grille-only pulse and messages, repeat echoes, audio-device latency alignment and the signature capture workflow | |
+| Audio-synced motion | Grille pulses follow Rust sequencer note-ons. The playhead, meters and grille use the browser's audio output clock. Repeat echoes and the signature capture workflow are open. | |
+
+### Remaining work in release order
+
+1. **Finish R4 with the next Claude Design export.** Match the owner-approved
+   desktop and phone layouts in the design table. Build the linked track and
+   mixer carousel, contiguous group strips, track creation, renaming, deletion
+   and machine assignment. Wire direct value editing and scrollable screen
+   modes. Integrate the piano roll, keyboard, instrument controls, and
+   track, bus, and master pedalboards.
+2. **Finish the GB-1 editing and performance workflows.** Move arrangement,
+   scenes, step locks, chain editing, and the library into their designed
+   surfaces. Cover pedalboard insertion, bypass, reordering, Rust fit
+   preview and rejection, pending graph updates, and exact undo. Bring
+   immediate and quantized mute/solo, held fill and punch effects, and scene
+   morph onto the GB-1 surface. Route pointer, keyboard, and supported Web
+   MIDI inputs through the shared action map, generate the keyboard overlay
+   from it, and expose MIDI learn. Finish the repeat echoes and signature
+   capture workflow. Confirm the intended synth glide, tuning, and per-voice
+   drum controls from the export before adding their DSP and descriptor
+   support. Retire the classic editor and its TypeScript song, sync, and
+   history implementations after GB-1 covers the required workflows.
+3. **Verify and release R4.** Build and rearrange a beat by touch and keyboard,
+   exercise a rejected placement and undo, build a two-minute arrangement,
+   verify reload never starts playback, and test MIDI learn on a supported
+   browser. Run keyboard and axe checks and verify legibility and touch
+   targets down to 375 px. Exercise the built app in Chromium, Firefox, and
+   WebKit. Confirm first-tap unlock, the mute switch, backgrounding and
+   interruption recovery, playback load, and visual sync on a physical
+   iPhone. The local WebKit runner crashed before navigation during the
+   output-sync check. Ship the demo on the Pages build after merge.
+4. **R5 and R6.** Deliver the sampler, track and master resampling, asset
+   storage and transfer, and factory kit in R5. Deliver the colour stage,
+   synth v2, acid voice, compressor, EQ, and factory sounds and demo song
+   in R6. Use the acceptance measures in the release sections above.
+5. **Deferred platform work.** Move control and telemetry to SPSC shared
+   rings when latency measurements justify it. Include COOP/COEP/CORP and
+   the production CSP when enabling the isolated host. Size a fixed WASM
+   arena and bound structural operations when the graph or sample workload
+   requires it. Record CPU baselines in the golden metrics alongside the
+   existing release budget tests. ESLint and Prettier remain open from M3.
+   Oscillator hard sync and polyphonic cables remain later work.
 
 ### R7+ — By demand
 
@@ -694,10 +738,10 @@ Read with `git show prototype-final:<path>`.
 | M1 DSP foundations         | done | PR #50; see "Delivered" under M1 |
 | M2 Engine core             | done | PR #51; see "Delivered" under M2 |
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
-| R1 Live and on phones      | done | PR #53; https://irgenslj.github.io/Confustudio/ (iPhone check by the owner pending) |
-| R2 Sequencer you can feel  | done but one item | everything shipped; the app's switch to `confu-doc` is R4 step 3 |
-| R3 Performance             | done but one item | punch FX (#57), quantized mutes/solos (#58, #59), scenes + morph (#60); demo performance render remaining |
-| R4 Blocks                  | GB-1 integrated | GB-1 Seq, Sound and Mix screens run on the v5 document and AudioWorklet. Advanced editing exposes existing commands. Follow-up design references and physical iPhone checks are pending. |
+| R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
+| R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
+| R3 Performance             | Rust and classic editor delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. GB-1 performance controls are tracked under R4. |
+| R4 Blocks                  | Rust foundation delivered, GB-1 follow-up open | The v5 document, AudioWorklet, and output-clock telemetry power GB-1 Seq, Sound, and Mix. Remaining design integration, capability gaps, and release checks are listed in §4. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
-| Design track               | owner, in Claude Design | Blocks direction; handover = R4 step 6 |
+| Design track               | awaiting next Claude Design export | Initial GB-1 handoff integrated. The design table and remaining-work list track the next pass. |

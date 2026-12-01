@@ -1,6 +1,7 @@
 // The AudioWorkletGlobalScope, which TypeScript's DOM lib does not describe.
 
 declare const sampleRate: number;
+declare const currentFrame: number;
 
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;

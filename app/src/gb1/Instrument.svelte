@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { DocumentCore, type SongDocument, type Step } from '../document';
-  import { EngineHost, type Telemetry } from '../engine';
+  import { EngineHost } from '../engine';
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
   import Advanced from './Advanced.svelte';
@@ -33,8 +33,6 @@
   let heldControl: string | null = null;
   let readoutTimer: ReturnType<typeof setTimeout> | undefined;
   let raf = 0;
-  let sample: Telemetry | null = null;
-  let lastPulse = -1;
   let scope = $state<HTMLCanvasElement>();
   let reduced = $state(false);
   let speakerPulse = $state(0);
@@ -71,6 +69,7 @@
   const secondLayer = $derived(func || shifted);
   const edits = $derived(workspace && song && track ? controls(workspace, song, page, track, pattern, selectedStep) : []);
   const masterId = $derived(song?.routing.master.at(-1)?.id ?? song?.routing.limiter);
+  const kickLane = $derived(song?.tracks.find((lane) => lane.kind === 'drum' && lane.note === 0)?.id);
   const strips = $derived.by(() => {
     if (!workspace || !song) return [];
     const ws = workspace;
@@ -162,7 +161,9 @@
     if (!song || !workspace) return;
     const blocks = new Map<number, boolean>(song.routing.voices.map((voice) => [voice.instrument.id, voice.instrument.id === track?.instrument]));
     if (masterId !== undefined) blocks.set(masterId, false);
-    workspace.monitor(Array.from(blocks, ([block, scope]) => ({ block, scope })));
+    const taps: Parameters<BlocksWorkspace['monitor']>[0] = Array.from(blocks, ([block, scope]) => ({ block, scope }));
+    if (kickLane !== undefined) taps.push({ block: kickLane, noteOns: true });
+    workspace.monitor(taps);
   }
 
   $effect(() => {
@@ -177,7 +178,11 @@
     opening = EngineHost.start((message) => { audioStatus = message; }).then(async (audio) => {
       if (!workspace || disposed) { await audio.close(); throw new Error('Song session closed'); }
       try {
-        audio.telemetry = (telemetry) => { sample = telemetry; };
+        audio.readOutputTelemetry();
+        audio.telemetry = (telemetry) => {
+          lastPosition = telemetry.position;
+          renderPlaying = telemetry.playing;
+        };
         audio.onError = (error) => { if (host === audio) audioFailure(error); };
         watchSignals();
         await workspace.attachAudio(audio);
@@ -199,7 +204,7 @@
     const failed = host;
     host = null;
     workspace?.detachAudio();
-    sample = null;
+    renderPlaying = false;
     playing = false;
     playhead = -1;
     levels = {};
@@ -213,10 +218,7 @@
     if (playing) {
       audio.stop();
       audio.seek(0);
-      playhead = -1;
-      heardPattern = pattern;
       pendingPatternTick = -1;
-      lastPulse = -1;
     } else {
       sendPattern();
       audio.play();
@@ -224,15 +226,18 @@
   }
 
   function draw() {
+    const sample = host?.readOutputTelemetry();
     if (sample) {
-      lastPosition = sample.position;
       const isPlaying = sample.playing;
       const column = isPlaying ? Math.floor(sample.position / 240) % 16 : -1;
-      if (pendingPatternTick >= 0 && sample.position >= pendingPatternTick) {
+      if (!isPlaying && playing) {
+        heardPattern = pattern;
+        pendingPatternTick = -1;
+      } else if (pendingPatternTick >= 0 && sample.position >= pendingPatternTick) {
         heardPattern = pattern;
         pendingPatternTick = -1;
       }
-      if (arrangementMode && song?.arrangement.length) {
+      if (isPlaying && arrangementMode && song?.arrangement.length) {
         const bars = song.arrangement.reduce((total, row) => total + row.bars, 0);
         let bar = Math.floor(sample.position / 3840) % bars;
         for (const row of song.arrangement) {
@@ -249,14 +254,7 @@
         const wave = sample.signals.find((signal) => signal.block === track?.instrument)?.scope;
         if (scope && wave) drawScope(wave);
       }
-      const beat = Math.floor(sample.position / 240);
-      if (isPlaying && lastPulse !== beat) {
-        lastPulse = beat;
-        const kick = song?.tracks.find((t) => t.kind === 'drum' && t.note === 0);
-        const hit = kick?.patterns[heardPattern]?.[column];
-        if (kick && hit && hit.chance === 1 && hit.condition === 0 && !muted.has(kick.id)) speakerPulse++;
-      }
-      sample = null;
+      if (kickLane !== undefined && sample.noteOns.includes(kickLane)) speakerPulse++;
     }
     raf = requestAnimationFrame(draw);
   }
@@ -377,6 +375,7 @@
   }
 
   let lastPosition = 0;
+  let renderPlaying = false;
   function sendPattern() {
     for (const lane of song?.tracks ?? []) {
       const slot = host?.slot(lane.id);
@@ -385,7 +384,7 @@
         host?.setParam(slot, songModeParam, arrangementMode ? 1 : 0);
       }
     }
-    if (playing) pendingPatternTick = (Math.floor(lastPosition / 3840) + 1) * 3840;
+    if (renderPlaying) pendingPatternTick = (Math.floor(lastPosition / 3840) + 1) * 3840;
     else heardPattern = pattern;
   }
 
@@ -533,6 +532,7 @@
     pendingPatternTick = -1;
     playhead = -1;
     playing = false;
+    renderPlaying = false;
     muted = new Set();
     selectedStep = 0;
     levels = {};

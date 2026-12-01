@@ -193,6 +193,18 @@ pub unsafe extern "C" fn confu_playing(engine: *mut WebEngine) -> u32 {
     unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.engine.playing()))
 }
 
+/// 1 if `slot` emitted a note-on during the most recent render quantum.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_emitted_note_on(engine: *mut WebEngine, slot: u32) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| {
+        u32::from(e.last_frames > 0 && e.engine.emitted_note_on(slot as usize))
+    })
+}
+
 /// Peak of a slot's output `channel` (0 or 1) since the last read of that
 /// slot. Reading channel 1 resets both.
 ///
@@ -304,6 +316,37 @@ mod tests {
             assert_eq!(confu_load_patch(e, n), 1);
             let msg = std::slice::from_raw_parts(confu_error_ptr(e), confu_error_len(e) as usize);
             assert!(std::str::from_utf8(msg).unwrap().contains("modules"));
+            confu_destroy(e);
+        }
+    }
+
+    #[test]
+    fn note_on_telemetry_reports_the_rendered_lane_only() {
+        let patch = br#"{"tempo":187.5,"modules":[
+            {"slot":0,"type":"confu.seq","data":[[0,0,1,1,0,0.5,2,2]]},
+            {"slot":1,"type":"confu.seq","data":[[0,0,1,1,0,0.5,1,2]]},
+            {"slot":2,"type":"confu.seq","params":{"mute":1},"data":[[0,0,1,1,0,0.5,2,2]]}
+        ]}"#;
+        let e = confu_create(48_000.0, 128);
+        // SAFETY: `e` is live until `confu_destroy` below.
+        unsafe {
+            assert_eq!(confu_load_patch(e, put(e, patch)), 0);
+            assert_eq!(confu_emitted_note_on(e, 0), 0);
+            let mut ops = protocol::Encoder::default();
+            ops.play();
+            assert_eq!(confu_apply(e, put(e, &ops.bytes)), 1);
+            // Step 0 emits twice with ratchet 2. At this tempo, the second is 1920 frames later.
+            for block in 0..=16 {
+                confu_process(e, 128);
+                assert_eq!(
+                    confu_emitted_note_on(e, 0),
+                    u32::from(block == 0 || block == 15)
+                );
+                assert_eq!(confu_emitted_note_on(e, 1), 0, "fill is off");
+                assert_eq!(confu_emitted_note_on(e, 2), 0, "lane is muted");
+            }
+            assert_eq!(confu_load_patch(e, put(e, patch)), 0);
+            assert_eq!(confu_emitted_note_on(e, 0), 0);
             confu_destroy(e);
         }
     }
