@@ -61,3 +61,22 @@ test('GB-1 advanced editing preserves block and arrangement commands', async ({ 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(chain.getByRole('button', { name: 'Move up' })).toHaveCount(0);
 });
+
+test('GB-1 highlights beat boundaries and keeps message motion on the speaker', async ({ page }) => {
+  await page.goto('/');
+  const speaker = page.getByRole('button', { name: 'Speaker messages' });
+  await expect(speaker).toHaveAttribute('aria-pressed', 'true');
+  await expect(speaker.locator('.gb-grille-message')).toHaveText('SEQ');
+  await speaker.click();
+  await expect(speaker.locator('.gb-grille-message')).toHaveCount(0);
+  await speaker.click();
+  await expect(page.locator('.gb-keynum.is-beat')).toHaveText(['01', '05', '09', '13']);
+  await expect(page.locator('.gb-keynum.is-end')).toHaveText('16');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(speaker.locator('.gb-grille-message')).toHaveText('PLAY');
+  await expect.poll(() => page.locator('.gb-device').evaluate((device) =>
+    device.getAnimations().some((animation) => animation.effect instanceof KeyframeEffect && animation.effect.target === device),
+  )).toBe(false);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(speaker.locator('.gb-grille-message')).toHaveCSS('animation-name', 'none');
+});

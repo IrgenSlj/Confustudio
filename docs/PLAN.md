@@ -634,10 +634,13 @@ for the next Claude Design pass.
 | Tokens and assets | Studio and Stage, original type and segment geometry | `tokens.css`, `fonts/`, `components/bundle.css`, `assets/Icons/` |
 | Desktop and phone layout | Seq, Sound and Mix at 1440 and 390 px | `components/App*Desktop/`, `components/App*Phone/` |
 | Sequencer and transport | Empty, active, selected, queued and playing states | `components/Step/`, `components/MotionSpec/`, `app/groovebox.js` |
-| Block interactions | Editable chain surface, valid and rejected placement, pending graph update | |
+| Track and mixer bay | Add, rename, delete and assign machines. Linked track and mixer carousel, mute/solo and contiguous group strips. | |
+| Main screen and modes | Direct touch on values, page buttons below glass, horizontally scrollable modes | |
+| Sections around the instrument | Piano roll and keyboard below, instrument controls left, selected track/bus/master pedalboard right | |
+| Block interactions | Pedalboard insertion, bypass, reordering, valid and rejected placement, pending graph update | |
 | Library and performance | Library, arrangement, scenes, punch effects and MIDI learn | |
 | Encoder capability gaps | Synth glide and tuning, plus per-voice drum controls without DSP equivalents | |
-| Audio-synced motion | Repeat echoes, audio-device latency alignment and the signature capture workflow | |
+| Audio-synced motion | Grille-only pulse and messages, repeat echoes, audio-device latency alignment and the signature capture workflow | |
 
 ### R7+ — By demand
 

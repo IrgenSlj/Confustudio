@@ -8,6 +8,7 @@
   import Advanced from './Advanced.svelte';
   import Control from './Control.svelte';
   import Segments from './Segments.svelte';
+  import Speaker from './Speaker.svelte';
   import { blankStep, cap, controls, light, mixerControl, noteName, paramControl, toneOf, type ControlModel, type Page, type Tone, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
@@ -34,9 +35,9 @@
   let raf = 0;
   let sample: Telemetry | null = null;
   let lastPulse = -1;
-  let device = $state<HTMLDivElement>();
   let scope = $state<HTMLCanvasElement>();
-  let reduced = false;
+  let reduced = $state(false);
+  let speakerPulse = $state(0);
 
   let song = $state.raw<SongDocument | null>(null);
   let wsState = $state.raw<WorkspaceState | null>(null);
@@ -253,8 +254,7 @@
         lastPulse = beat;
         const kick = song?.tracks.find((t) => t.kind === 'drum' && t.note === 0);
         const hit = kick?.patterns[heardPattern]?.[column];
-        if (!reduced && kick && hit && hit.chance === 1 && hit.condition === 0 && !muted.has(kick.id))
-          device?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.004)' }, { transform: 'scale(1)' }], { duration: 140 });
+        if (kick && hit && hit.chance === 1 && hit.condition === 0 && !muted.has(kick.id)) speakerPulse++;
       }
       sample = null;
     }
@@ -625,7 +625,7 @@
         {#each lane as trig, index (index)}
           <div class="gb-keycell" style:transform={index % 2 ? `translateX(${song.swing * (phone ? 4 : 7)}px)` : undefined}>
             <button type="button" class="cf-step" class:is-on={!!trig} class:is-accent={!!trig?.accent} class:is-selected={index === selectedStep}
-              class:is-now={playing && pattern === heardPattern && playhead === index} class:is-beat={index % 4 === 0}
+              class:is-now={playing && pattern === heardPattern && playhead === index} class:is-beat={index % 4 === 0} class:is-end={index === 15}
               style:--vel={trig?.velocity ?? 0.8} style:--cf-cap={cap(tone)} style:--cf-led={light(tone)} style:--cf-text={tone === 'lead' ? 'var(--ink-900)' : 'var(--milk-50)'}
               aria-pressed={!!trig} aria-label={`Step ${index + 1}${trig ? `, on, velocity ${Math.round(trig.velocity * 100)}%${trig.accent ? ', accent' : ''}` : ', off'}`}
               onpointerdown={(event) => startStep(event, index)} onpointermove={moveStep} onpointercancel={() => { drag = null; }} onclick={(event) => clickStep(event, index)}>
@@ -639,7 +639,7 @@
               {/if}
               <kbd class="cf-keyhint value-11" aria-hidden="true">{stepKeys[index]?.toUpperCase()}</kbd>
             </button>
-            <span class="gb-keynum value-11" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+            <span class="gb-keynum value-11" class:is-beat={index % 4 === 0} class:is-end={index === 15} aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
           </div>
         {/each}
       </div>
@@ -710,7 +710,7 @@
               {#each song.tracks as row (row.id)}
                 {#each row.patterns[pattern] ?? [] as dot, index (index)}
                   <i class:is-on={!!dot} class:is-now={playhead === index && pattern === heardPattern} class:is-cursor={row.id === track?.id && index === selectedStep}
-                    class:is-muted={muted.has(row.id)} style:--cf-led={light(toneOf(row, song))} style:--vel={dot?.velocity ?? 0}></i>
+                    class:is-muted={muted.has(row.id)} class:is-beat={index % 4 === 0} class:is-end={index === 15} style:--cf-led={light(toneOf(row, song))} style:--vel={dot?.velocity ?? 0}></i>
                 {/each}
               {/each}
             </div>
@@ -760,13 +760,13 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The instrument has its own focused keyboard map; child controls remain native.) -->
   <div class={`gb gb--${phone ? 'phone' : 'desktop'} gb-page--${page}`} class:cf-show-keys={hints} class:is-shift={secondLayer}
     role="application" aria-label="CONFUstudio GB-1" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
-    <div class="gb-device cf-device has-grain" bind:this={device}>
+    <div class="gb-device cf-device has-grain">
       {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 62 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
         <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
       {/each}
       <div class="gb-head">
         <span class="cf-device-brand"><span class="cf-device-name">CONFUstudio</span><span class="cf-device-model value-11">GB-1</span></span>
-        <span class="gb-head-right"><i class="cf-led" class:is-on={playing} style:--cf-led="var(--track-drums-led)" aria-hidden="true"></i><span class="gb-grille" aria-hidden="true"></span></span>
+        <span class="gb-head-right"><i class="cf-led" class:is-on={playing} style:--cf-led="var(--track-drums-led)" aria-hidden="true"></i><Speaker message={readout?.caption.toUpperCase() ?? (recording ? 'REC' : playing ? 'PLAY' : page.toUpperCase())} pulse={speakerPulse} {reduced} /></span>
       </div>
       {#if phone}
         {@render screen()}
