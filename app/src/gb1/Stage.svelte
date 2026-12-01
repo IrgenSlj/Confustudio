@@ -11,13 +11,14 @@
    * stage. Narrow (portrait) windows keep the device alone and show the side
    * gear as drawers at native size, so its controls stay finger-sized.
    */
-  let { width, height, sideWidth, left, right, device, drawer = $bindable(null), sidesInline = $bindable(true) }: {
+  let { width, height, sideWidth, left, right, device, onCloseDrawer, drawer = $bindable(null), sidesInline = $bindable(true) }: {
     width: number;
     height: number;
     sideWidth: number;
     left?: Snippet;
     right?: Snippet;
     device: Snippet;
+    onCloseDrawer: () => void;
     drawer?: 'left' | 'right' | null;
     sidesInline?: boolean;
   } = $props();
@@ -76,6 +77,7 @@
   }
 
   function onWheel(event: WheelEvent) {
+    if (drawer) return;
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
       const box = element!.getBoundingClientRect();
@@ -90,9 +92,10 @@
   const pointers = new Map<number, { x: number; y: number }>();
   let pinch: { distance: number; zoom: number } | null = null;
   let lastTap = 0;
-  const interactive = 'button, input, select, textarea, a, [role="slider"], [role="button"], [data-gesture]';
+  const interactive = 'button, input, select, textarea, label, summary, a, [role="slider"], [role="button"], [data-gesture]';
 
   function down(event: PointerEvent) {
+    if (drawer) return;
     const target = event.target as HTMLElement;
     if (target.closest(interactive) && pointers.size === 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -129,7 +132,7 @@
   }
 
   function keys(event: KeyboardEvent) {
-    if (!(event.metaKey || event.ctrlKey)) return;
+    if (drawer || !(event.metaKey || event.ctrlKey)) return;
     const centre = [viewport.w / 2, viewport.h / 2] as const;
     if (event.key === '=' || event.key === '+') { event.preventDefault(); zoomAt(zoom * 1.25, ...centre); }
     else if (event.key === '-') { event.preventDefault(); zoomAt(zoom / 1.25, ...centre); }
@@ -141,7 +144,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions (The bench only pans and zooms; every control inside is reachable by keyboard.) -->
 <div class="cx-bench" bind:this={element} onwheel={onWheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
-  <div class="cx-bench-content" style:width={`${contentWidth}px`} style:height={`${height}px`}
+  <div class="cx-bench-content" inert={drawer !== null} style:width={`${contentWidth}px`} style:height={`${height}px`}
     style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${scale})`}
     style:--cx-side={`${sideWidth}px`} style:--cx-gap={`${GAP}px`} style:--cx-device-w={`${width}px`}>
     {#if sidesInline && left}<div class="cx-bench-side is-left">{@render left()}</div>{/if}
@@ -150,10 +153,12 @@
   </div>
   {#if !sidesInline && drawer}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Escape and the close button also close the drawer.) -->
-    <div class="cx-drawer-scrim" onclick={() => { drawer = null; }}></div>
-    <div class={`cx-drawer is-${drawer}`}>{@render (drawer === 'left' ? left : right)?.()}</div>
+    <div class="cx-drawer-scrim" onclick={onCloseDrawer}></div>
+    <div class={`cx-drawer is-${drawer}`} role="dialog" aria-modal="true" aria-label={drawer === 'left' ? 'Instrument drawer' : 'Effects drawer'}>
+      {@render (drawer === 'left' ? left : right)?.()}
+    </div>
   {/if}
   {#if zoom > 1}
-    <button type="button" class="cx-fit label-11" onclick={() => { zoom = 1; pan = { x: 0, y: 0 }; }}>Fit</button>
+    <button type="button" class="cx-fit label-11" inert={drawer !== null} onclick={() => { zoom = 1; pan = { x: 0, y: 0 }; }}>Fit</button>
   {/if}
 </div>

@@ -127,7 +127,16 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* Middle area */
 .cx-middle { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 8px; background: color-mix(in srgb, var(--body) 72%, #000 7%); box-shadow: var(--shadow-well); padding: 12px 14px; overflow: hidden; }
-.cx-middle[data-area="roll"], .cx-middle[data-area="song"] { overflow: auto; }
+.cx-middle[data-area="roll"], .cx-middle[data-area="automation"], .cx-middle[data-area="song"] { overflow: auto; }
+.cx-roll-area { display: grid; min-width: 0; }
+.cx-automation { display: grid; align-content: start; gap: 12px; }
+.cx-automation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.cx-automation-controls label { display: flex; align-items: center; gap: 6px; }
+.cx-automation-controls input { width: 7em; }
+.cx-automation-steps { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+.cx-automation-steps .gb-text-key { display: flex; justify-content: space-between; align-items: center; min-height: 36px; gap: 4px; }
+.cx-automation-steps .is-locked { border-color: var(--focus); }
+.cx-automation-steps .is-now { box-shadow: inset 0 -3px 0 var(--playhead); }
 
 /* Sequencer */
 .cx-seq { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; min-height: 0; }
@@ -172,6 +181,10 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) { .cx-pad .cx-pad-glow { animation: none !important; } }
 .cx-pad.is-now { box-shadow: 0 0 0 3px var(--milk-50), 0 0 0 5px var(--cf-led), 0 6px 10px -6px #0006; }
 .cx-pad.is-now:not(.is-on) .cx-pad-glow { opacity: .18; }
+.cx-pad::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 58%, var(--milk-50), transparent 68%); transition: opacity 240ms ease-out; }
+.cx-pad.is-now.is-plays::after { opacity: calc(.18 + var(--vel) * .32); transition-duration: 0ms; }
+@media (prefers-reduced-motion: reduce) { .cx-pad::after { transition: none; } }
 .cx-pad.is-selected { outline: 3px solid var(--focus); outline-offset: 2px; }
 .cx-pad.is-held { transform: scale(.97); }
 .cx-pad:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -242,6 +255,23 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Side gear */
 .cx-side { display: grid; align-content: start; gap: 12px; }
 .cx-rack { background-image: repeating-linear-gradient(180deg, transparent 0 118px, #00000012 118px 120px); }
+.cx-rack .cf-pedal[data-effect="confu.delay"] {
+  --pedal-accent: #218caa;
+  --pedal-print: repeating-linear-gradient(90deg, transparent 0 12px, color-mix(in srgb, var(--pedal-accent) 20%, transparent) 12px 14px);
+}
+.cx-rack .cf-pedal[data-effect="confu.reverb"] {
+  --pedal-accent: #7856a8;
+  --pedal-print: repeating-radial-gradient(ellipse at 100% 100%, transparent 0 7px, color-mix(in srgb, var(--pedal-accent) 20%, transparent) 8px 9px);
+}
+.cx-rack .cf-pedal[data-effect="confu.punch"] {
+  --pedal-accent: #c85527;
+  --pedal-print: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--pedal-accent) 24%, transparent) 7px 10px);
+}
+.cx-rack .cf-pedal[data-effect] {
+  border-inline-start: 4px solid var(--pedal-accent, var(--edge));
+  background-color: color-mix(in srgb, var(--pedal-accent, var(--faceplate)) 16%, var(--faceplate));
+}
+.cx-rack .cf-pedal-foot { background-image: var(--pedal-print, none); }
 
 /* Piano roll scale */
 .gb-roll-scale { display: flex; gap: 8px; align-items: center; }

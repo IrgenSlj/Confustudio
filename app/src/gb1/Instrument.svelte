@@ -8,6 +8,7 @@
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
   import Advanced from './Advanced.svelte';
+  import Automation from './Automation.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import Joystick from './Joystick.svelte';
@@ -70,6 +71,7 @@
     { id: 'seq', label: 'Seq' },
     { id: 'mixer', label: 'Mixer' },
     { id: 'roll', label: 'Roll' },
+    { id: 'automation', label: 'Automation' },
     { id: 'song', label: 'Song' },
   ] as const;
   type Area = typeof areas[number]['id'];
@@ -78,6 +80,7 @@
   /** Narrow windows show the side gear as drawers. */
   let drawer = $state<'left' | 'right' | null>(null);
   let sidesInline = $state(true);
+  let drawerTrigger: HTMLElement | null = null;
   let heldStep = $state<number | null>(null);
   let mixerScroll = $state<HTMLDivElement>();
   let stripRail = $state<HTMLDivElement>();
@@ -169,6 +172,7 @@
   const trackHead = $derived(track ? heads[track.id] : undefined);
   const lights = $derived(workspace && song && track ? workspace.stepLights(track.id, pattern, trackHead?.pattern === pattern ? trackHead.lap : 0, fill) : []);
   const trackInfo = $derived(workspace && song && track ? workspace.trackInfo(track.id) : null);
+  const trackVoice = $derived(song?.routing.voices.find((voice) => voice.instrument.id === track?.instrument));
   const pitchBase = $derived.by(() => {
     if (!workspace || !song || !track || !trackInfo?.pitchParam) return null;
     return workspace.parameters(track.instrument).find((p) => p.id === trackInfo.pitchParam)?.value ?? null;
@@ -693,15 +697,21 @@
   async function openSide(panel: Side) {
     if (panel === 'project') { area = 'song'; return; }
     releasePunches();
-    if (!sidesInline) drawer = 'left';
+    if (!sidesInline) {
+      if (!drawer) drawerTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      drawer = 'left';
+    }
     await tick();
     document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.focus({ preventScroll: true });
   }
 
   function closeSide() {
+    const trigger = drawer ? drawerTrigger : null;
     drawer = null;
+    drawerTrigger = null;
     picker = null;
     confirming = null;
+    if (trigger) void tick().then(() => trigger.focus({ preventScroll: true }));
   }
 
   function showArea(next: Area) {
@@ -711,7 +721,11 @@
   function showEffects(target: 'voice' | 'master' = 'voice') {
     chainTarget = target;
     releasePunches();
-    if (!sidesInline) drawer = drawer === 'right' && chainTarget === target ? null : 'right';
+    if (!sidesInline) {
+      drawerTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      drawer = 'right';
+      void tick().then(() => document.querySelector<HTMLElement>('.cx-side[data-panel="effects"]')?.focus({ preventScroll: true }));
+    }
   }
 
   function moveTrack(id: number, index: number) {
@@ -1154,9 +1168,16 @@
           onSelect={selectTrack} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
           onEq={(laneRow) => { selectTrack(laneRow.id); changePage('mix'); }} />
       {:else if area === 'roll'}
+        <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} phone={false} bind:scale={rollScale}
           onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
           onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
+        </section>
+      {:else if area === 'automation' && trackVoice}
+        <Automation trackName={track.name} {lane} length={track.length}
+          parameters={descriptor(trackVoice.instrument.module).params} values={workspace.parameters(track.instrument)}
+          selected={selectedStep} playhead={playing && pattern === heardPattern ? playhead : -1}
+          onSelect={(index) => { selectedStep = index; }} onLock={(index, lock, value) => editStep(index, { lock, value })} />
       {:else}
         <div class="cx-song-area">
           <div class="gb-tools">
@@ -1247,7 +1268,7 @@
 
 {#snippet right()}
   {#if workspace && song}
-    <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" aria-label="Effects rack">
+    <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" aria-label="Effects rack" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
       <header class="cf-encl-head">
         <strong class="cf-label label-11">{chainTarget === 'master' ? 'Master effects' : `${track?.name ?? ''} effects`}</strong>
@@ -1263,7 +1284,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Studio shortcuts run when the instrument has focus.) -->
   <div class="gb gb-studio cx-studio" class:cf-show-keys={hints} class:is-shift={secondLayer}
     role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
-    <Stage width={DEVICE.width} height={DEVICE.height} sideWidth={SIDE_WIDTH} {left} {right} {device} bind:drawer bind:sidesInline />
+    <Stage width={DEVICE.width} height={DEVICE.height} sideWidth={SIDE_WIDTH} {left} {right} {device} onCloseDrawer={closeSide} bind:drawer bind:sidesInline />
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
       <div class="gb-delete-toast" role="status">Track deleted <button type="button" class="gb-text-key" onclick={() => void history()}>Undo delete</button></div>
     {/if}
