@@ -143,7 +143,7 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   }
   if (page === 'filter') {
     return drum ? [drive()] : [
-      instrument('cutoff', 'Cutoff'), instrument('resonance', 'Res'),
+      instrument('cutoff', 'Cut'), instrument('resonance', 'Res'),
       instrument('env_amount', 'Env'), instrument('filter_decay', 'Decay'),
     ];
   }

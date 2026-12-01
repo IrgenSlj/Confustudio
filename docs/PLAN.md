@@ -681,15 +681,18 @@ and which controls stay on the groovebox during live use.
    engine; prove a render with automation matches at any block size. Step
    locks stay the step tool on the pads.
 3. **The screen as the centerpiece (owner decisions 2026-12-01).** Keep
-   the box proportions and the screen size. The screen becomes the
-   instrument's visual and control hub: every pixel is either Rust data or a
-   handle bound to a parameter, and nothing is decoration.
-   - **Quick fixes first (one PR, UI only).** Number the six knobs ①–⑥ (A–F
-     collides with scene A/B, returns A/B and pattern A01) and put the same
-     mark on the graphic element each knob moves. Show units on screen labels
+   the box proportions and screen height. Extend the screen left across the
+   transport column. Play, Stop, Record and Browse keep their positions as
+   touchscreen buttons. The screen is the instrument's visual and control hub.
+   - **Quick fixes first (one PR).** Show up to four vertical touchscreen
+     sliders at a time, with a second bank for additional parameters. Number
+     the slots ①–⑥ and show the same number on the focus readout. Support
+     drag, two-finger scroll and keyboard adjustment. Show units on screen labels
      (`TUNE 63 Hz`, not `63`). Use designed short names instead of ellipses
      (`SNA…`, `FEEDB…`, `DAMPI…`). Colour rule: track colour = this track's
-     sound, amber = global/transport, red = record only (Stop is neutral).
+     sound, amber = global/transport, red = record on the screen (Stop is neutral).
+     The independent speaker LED is bright red and scrolls musical prompts
+     while idle.
      Check AA contrast on the screen labels. Remove the giant BPM digits
      (they duplicate the BPM knob; BPM shows as a focus overlay and in the
      status line). The screen and the left panel scope must never be blank
@@ -701,7 +704,7 @@ and which controls stay on the groovebox during live use.
      pedal header (`1 ×` reads as "one times") and hide the disabled GROUP
      tab. Make `‹ A01 ›` a 32 px touch target. Warn against duplicate
      delay/reverb inserts on a track that already sends to the returns.
-   - **Performance strip.** BPM (press = tap tempo) · Swing · Fill · Repeat ·
+   - **Performance strip.** Joystick · BPM (press = tap tempo) · Swing · Fill · Repeat ·
      Tape · Keep (save the last two bars of output at the current tempo as a stereo WAV) · A↔B scene fader. The screen pages
      move to tabs on the screen's status line.
    - **Pages.** Main (the groove: a glyph per track flashing on its hits,
@@ -715,8 +718,8 @@ and which controls stay on the groovebox during live use.
      a live spectrum, meter, pan, sends). Step (hold a pad: condition blink
      styles, ratchet, locks). Overlays: knob focus (~1.5 s), scene morph,
      gesture flashes, section change, record, "doesn't fit". Dragging a
-     handle on the stage equals turning its knob; the knobs stay the
-     keyboard and screen-reader path.
+     handle on the stage equals moving its slider. The sliders are
+     available to keyboard and screen-reader users.
    - **Rust first, in order.** (1) A display telemetry frame per tap at
      ~30 Hz, stamped with the output clock, from preallocated buffers.
      (2) A real scope: today `confu_signal` point-samples 32 values from the
@@ -743,7 +746,7 @@ and which controls stay on the groovebox during live use.
    - **Design.** A Claude Design brief for the scenes is out with the owner;
      integrate the returned graphics and knob skins (skins are a user
      preference, never stored in the song). GB-1's Swap knobs library mixes
-     six independent cap choices, ships the Claude Design portraits, and
+     independent caps for BPM, Swing and the first four Instrument source knobs. It ships the Claude Design portraits and
      imports and shares community artwork. See [Make your own knob](KNOB-DESIGN.md).
 4. **Finish the GB-1 performance workflows.** Move scenes and step locks
    into designed surfaces and finish repeat echoes and capture.
@@ -834,7 +837,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. Screen quick fixes and the performance strip are implemented, including tap tempo and stereo Keep capture. Next for the screen is the Rust telemetry in §4 item 3. Automation and LFOs remain in §4 item 2. |
+| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. The expanded touchscreen, banked sliders and performance strip are implemented, including tap tempo and stereo Keep capture. Next for the screen is the Rust telemetry in §4 item 3. Automation and LFOs remain in §4 item 2. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

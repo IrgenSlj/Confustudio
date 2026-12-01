@@ -11,7 +11,7 @@
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
-  import { factoryCaps, KNOB_MARKS, loadKnobs, saveKnobs, type KnobPreferences } from './knob-library';
+  import { factoryCaps, loadKnobs, saveKnobs, type KnobPreferences } from './knob-library';
   import Joystick from './Joystick.svelte';
   import Crossfader from './Crossfader.svelte';
   import EqCurve from './EqCurve.svelte';
@@ -45,6 +45,7 @@
   const SIDE_WIDTH = 360;
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
+  const controlMarks = '①②③④⑤⑥';
   const seqParam = descriptor('confu.seq').params;
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
@@ -64,7 +65,11 @@
   const idleWave = new Float32Array(32);
   let capLibrary: { show: () => void };
   let knobPreferences = $state.raw(loadKnobs());
-  const capById = $derived(new Map([...factoryCaps, ...knobPreferences.imported].map((cap) => [cap.id, cap])));
+  const physicalCaps = $derived.by(() => {
+    const caps = new Map([...factoryCaps, ...knobPreferences.imported].map((cap) => [cap.id, cap]));
+    return knobPreferences.slots.map((id) => caps.get(id));
+  });
+  const knobLabels = ['BPM', 'Swing', 'Src 1', 'Src 2', 'Src 3', 'Src 4'];
   function changeCaps(next: KnobPreferences) {
     try {
       saveKnobs(next);
@@ -82,7 +87,7 @@
   let rollScale = $state({ key: 0, name: 'Chromatic' });
   let reduced = $state(false);
   let speakerPulse = $state(0);
-  let speakerMessage = $state('CONFU');
+  let speakerMessage = $state('');
   /** The middle of the box shows one of these; the gear tabs choose. */
   const areas = [
     { id: 'seq', label: 'Seq' },
@@ -139,6 +144,8 @@
   let wsState = $state.raw<WorkspaceState | null>(null);
   let library = $state.raw<SongEntry[]>([]);
   let page = $state<Page>('main');
+  let sliderBank = $state(0);
+  const SLIDERS = 4;
   let theme = $state<'studio' | 'stage'>('studio');
   let selectedTrack = $state<number | null>(null);
   let lastMelodic: number | null = null;
@@ -170,27 +177,28 @@
   const secondLayer = $derived(shifted);
   const edits = $derived(workspace && song && track ? controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending) : []);
   const punchBlock = $derived(song?.routing.master.find((effect) => effect.module === 'confu.punch')?.id);
-  /** Two columns of three: the current track's sound, then the universal
-   * performance controls (sends and the master filter). */
-  const rackKnobs = $derived.by(() => {
+  /** Main opens on the track sound and master filter, with the sends in the next bank. */
+  const mainControls = $derived.by(() => {
     if (!workspace || !song || !track) return [];
     const usable = (list: ControlModel[]) => list.filter((control) => !control.pending && !control.disabled);
     const sound = usable(controls(workspace, song, track.kind === 'drum' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
     const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
     const tone = toneOf(track);
     const mix = [mixerControl(workspace, song, channel, 'send_a', 'Delay', tone), mixerControl(workspace, song, channel, 'send_b', 'Reverb', tone)];
-    // The sixth slot is the master filter gesture; a song without Punch FX gets the
+    // The master filter gesture; a song without Punch FX gets the
     // track's volume there instead of an empty knob.
     const volume = usable(controls(workspace, song, 'amp', track, pattern, selectedStep)).filter((control) => control.label.endsWith('Vol') || control.label === 'Volume');
     const filter = punchBlock === undefined ? volume.slice(-1) : [performanceControl('master-filter', 'M.Filt', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
-    return [...sound, ...usable(mix), ...filter].slice(0, 6);
+    return [...sound, ...filter, ...usable(mix)];
   });
-  /** The six knobs beside the screen: what the current page edits. */
-  const screenKnobs = $derived.by(() => {
-    if (page === 'main') return rackKnobs;
+  const screenControls = $derived.by(() => {
+    if (page === 'main') return mainControls;
     if (!workspace || !song || !track) return [];
-    return controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending).slice(0, 6);
+    return controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending);
   });
+  const sliderBanks = $derived(Math.ceil(screenControls.length / SLIDERS));
+  const visibleSliders = $derived(screenControls.slice(sliderBank * SLIDERS, (sliderBank + 1) * SLIDERS));
+  $effect(() => { if (sliderBank >= sliderBanks) sliderBank = 0; });
   /** Track keys and mixer strips share one column width: as wide as the box
    * allows for every track, the add key and the three pinned keys, so nothing
    * hides behind a scroll until the tracks really don't fit. */
@@ -219,7 +227,7 @@
   });
   const tempoControl = $derived(song ? songTempo(song) : undefined);
   const swing = $derived(song ? swingControl(song) : undefined);
-  const liveEdits = $derived([...rackKnobs, ...screenKnobs, ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
+  const liveEdits = $derived([...mainControls, ...screenControls, ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
   const masterId = $derived(song?.routing.master.at(-1)?.id ?? song?.routing.limiter);
   const kickLanes = $derived(song?.tracks.filter((lane) => lane.kind === 'drum' && lane.note === 0).map((lane) => lane.id) ?? []);
   // Graph edits apply live; only an unacknowledged one blocks the next.
@@ -515,6 +523,7 @@
     if (lane.kind === 'melodic') lastMelodic = id;
     if (selectedTrack !== id) {
       selectedTrack = id;
+      sliderBank = 0;
       linkedControl = null;
       releasePunches();
       speakerMessage = `${String(index + 1).padStart(2, '0')} ${lane.name}`;
@@ -653,6 +662,7 @@
   function changePage(next: Page) {
     if (next !== 'seq') heldStep = null;
     page = next;
+    sliderBank = 0;
     linkedControl = null;
     readout = null;
   }
@@ -1102,46 +1112,35 @@
   }
 </script>
 
-{#snippet keyButton(label: string, action: () => void, options: { icon?: string; text?: string; round?: boolean; lit?: boolean; accent?: boolean; large?: boolean; hint?: string; accessible?: string; className?: string } = {})}
-  <div class={`cf-button-wrap ${options.className ?? ''}`}>
-    <button type="button" class={`cf-button cf-button--${options.round ? 'round' : 'square'} cf-button--${options.large ? 'lg' : 'md'} cf-cap--${options.round ? 'ink' : 'milk'}`}
-      class:is-lit={options.lit} aria-label={options.accessible ?? label} aria-pressed={options.lit === undefined ? undefined : options.lit}
-      style:--cf-cap={options.round ? 'var(--ink-900)' : 'var(--raised)'}
-      style:--cf-led={options.accent ? 'var(--led-red)' : 'var(--led)'} onclick={action}>
-      {#if !options.round}<span class="cf-button-led" aria-hidden="true"></span>{/if}
-      {#if options.icon}<img src={options.icon} class="cf-icon" width={options.large ? 34 : 24} height={options.large ? 34 : 24} alt="" />{/if}
-      {#if options.text}<span class="cf-button-text is-symbol" aria-hidden="true">{options.text}</span>{/if}
-      {#if options.hint}<kbd class="cf-keyhint value-11" aria-hidden="true">{options.hint}</kbd>{/if}
-    </button>
-    <span class="label-11 cf-label cf-legend" aria-hidden="true">{label}</span>
-  </div>
-{/snippet}
-
 {#snippet transport()}
   <div class="cx-transport" role="group" aria-label="Transport">
-    {@render keyButton(playing ? 'Pause' : 'Play', () => void playPause().catch(report), { icon: playing ? pauseIcon : playIcon, round: true, large: true, lit: playing, hint: 'Space', className: 'is-play' })}
-    {@render keyButton('Stop', () => void stopAll().catch(report), { icon: stopIcon, round: true, large: true, className: 'is-stop' })}
-    {@render keyButton('Rec', () => { recording = !recording; }, { icon: recordIcon, round: true, large: true, accent: true, lit: recording, hint: '⇧R', accessible: 'Record', className: 'is-rec' })}
-    <div class="cf-button-wrap is-browse">
-      <button type="button" class="cx-browse" aria-pressed={drawer === 'left' || (sidesInline && picker !== null)} aria-label="Browse instruments and sounds"
-        onclick={(event) => { picker = picker ? null : 'replace'; void openSide('instrument', event.currentTarget); }}>
-        <span class="cx-browse-led" aria-hidden="true"></span>
-        <img src={instrumentIcon} width="26" height="26" alt="" />
-        <span class="cx-browse-text">Browse</span>
-      </button>
-      <span class="label-11 cf-label cf-legend" aria-hidden="true">Browse</span>
-    </div>
-    <Joystick disabled={!track || (track.kind === 'drum' && punchBlock === undefined)} onMove={express}
-      vertical={track?.kind === 'drum' ? 'Filter' : 'Pitch'} horizontal={track?.kind === 'drum' ? 'Crush' : 'Vibrato'} />
+    <button type="button" class="cx-transport-key is-play" aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}
+      onclick={() => void playPause().catch(report)}>
+      <img src={playing ? pauseIcon : playIcon} width="34" height="34" alt="" />
+      <kbd class="cf-keyhint value-11" aria-hidden="true">Space</kbd>
+    </button>
+    <button type="button" class="cx-transport-key is-stop" aria-label="Stop" onclick={() => void stopAll().catch(report)}>
+      <img src={stopIcon} width="26" height="26" alt="" />
+    </button>
+    <button type="button" class="cx-transport-key is-rec" aria-label="Record" aria-pressed={recording} onclick={() => { recording = !recording; }}>
+      <img src={recordIcon} width="28" height="28" alt="" />
+      <kbd class="cf-keyhint value-11" aria-hidden="true">⇧R</kbd>
+    </button>
+    <button type="button" class="cx-transport-key is-browse" aria-pressed={drawer === 'left' || (sidesInline && picker !== null)}
+      aria-label="Browse instruments and sounds"
+      onclick={(event) => { picker = picker ? null : 'replace'; void openSide('instrument', event.currentTarget); }}>
+      <img src={instrumentIcon} width="24" height="24" alt="" />
+      <span>Browse</span>
+    </button>
   </div>
 {/snippet}
 
 {#snippet screenPage()}
   {#if song}
     {#if readout}
-      {@const index = screenKnobs.findIndex((control) => control.id === readout?.id)}
-      <div class="gb-scr-active" style:color={screenKnobs[index]?.light ?? (readout.id === 'bpm' || readout.id === 'swing' ? 'var(--led)' : track ? light(toneOf(track)) : undefined)}>
-        <span class="cf-doto cf-doto--13">{index >= 0 ? KNOB_MARKS[index] + ' ' : ''}{readout.caption.toUpperCase()}</span>
+      {@const index = screenControls.findIndex((control) => control.id === readout?.id)}
+      <div class="gb-scr-active" style:color={screenControls[index]?.light ?? (readout.id === 'bpm' || readout.id === 'swing' ? 'var(--led)' : track ? light(toneOf(track)) : undefined)}>
+        <span class="cf-doto cf-doto--13">{index >= 0 ? controlMarks[index] + ' ' : ''}{readout.caption.toUpperCase()}</span>
         <strong class="cf-doto cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
       </div>
     {:else if page === 'main'}
@@ -1191,38 +1190,41 @@
 
 {#snippet screen()}
   <div class="cx-screen cf-screen">
-    <div class="cx-screen-nav">
-      {@render screenTabs()}
-      <button type="button" class="cx-screen-tab cx-knob-picker" aria-label="Swap knobs" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
-    </div>
-    <div class="cx-screen-panel" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
-      <div class="cx-screen-left">
-        <div class="gb-scr-status">
-          <span class="cf-doto cf-doto--13" style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
-          <span class="cf-doto cf-doto--13">{Math.round(song?.tempo ?? 0)} BPM</span>
-          <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
-        </div>
-        <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
-        <div class="cx-screen-values" aria-hidden="true">
-          {#each screenKnobs as control, index (control.id)}
-            {#if !control.disabled}<span style:color={control.light}>{KNOB_MARKS[index]}<i style:--fill={`${control.normal * 100}%`}></i></span>{/if}
-          {/each}
-        </div>
+    {@render transport()}
+    <div class="cx-screen-content">
+      <div class="cx-screen-nav">
+        {@render screenTabs()}
+        <button type="button" class="cx-screen-tab cx-knob-picker" aria-label="Swap knobs" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
       </div>
-      <div class="cx-screen-knobs" role="group" aria-label="Screen knobs">
-        {#each Array(6) as _, index (index)}
-          {@const control = screenKnobs[index]}
-          <div class="cx-sknob" class:is-empty={!control}>
-            {#if control}
-              <Control {control} phone={false} large bare skin={capById.get(knobPreferences.slots[index]!)} active={linkedControl === control.id}
-                onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-              <span class="cx-sknob-label cf-doto cf-doto--13" style:--knob-light={control.light}><b>{control.label.toUpperCase()}</b><span>{control.disabled ? '—' : control.segment}</span></span>
-            {:else}
-              <span class="cx-sknob-label cf-doto cf-doto--13"><b>—</b></span>
-            {/if}
-            <kbd class="gb-control-letter value-11" aria-hidden="true">{KNOB_MARKS[index]}</kbd>
+      <div class="cx-screen-panel" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
+        <div class="cx-screen-left">
+          <div class="gb-scr-status">
+            <span class="cf-doto cf-doto--13" style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
+            <span class="cf-doto cf-doto--13">{Math.round(song?.tempo ?? 0)} BPM</span>
+            <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
           </div>
-        {/each}
+          <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
+        </div>
+        <div class="cx-screen-controls">
+          <div class="cx-screen-sliders" role="group" aria-label="Screen sliders">
+            {#each visibleSliders as control, index (control.id)}
+              <div class="cx-slide">
+                <span class="cx-slide-mark" aria-hidden="true">{controlMarks[sliderBank * SLIDERS + index]}</span>
+                <Control {control} phone={false} touchscreen active={linkedControl === control.id}
+                  onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
+              </div>
+            {/each}
+          </div>
+          {#if sliderBanks > 1}
+            <div class="cx-slider-banks" role="group" aria-label="Slider bank">
+              {#each Array(sliderBanks) as _, bank (bank)}
+                <button type="button" class="cx-screen-tab" aria-pressed={sliderBank === bank}
+                  onclick={() => { sliderBank = bank; readout = null; linkedControl = null; }}
+                  >{bank * SLIDERS + 1}–{Math.min(screenControls.length, (bank + 1) * SLIDERS)}</button>
+              {/each}
+            </div>
+          {/if}
+        </div>
       </div>
     </div>
   </div>
@@ -1257,15 +1259,17 @@
 
 {#snippet under()}
   <div class="cx-under" role="group" aria-label="Performance">
+    <Joystick disabled={!track || (track.kind === 'drum' && punchBlock === undefined)} onMove={express}
+      vertical={track?.kind === 'drum' ? 'Filter' : 'Pitch'} horizontal={track?.kind === 'drum' ? 'Crush' : 'Vibrato'} />
     <div class="cx-tempo">
       {#if tempoControl}
-        <Control control={tempoControl} phone={false} compact bare active={linkedControl === tempoControl.id}
+        <Control control={tempoControl} phone={false} compact bare skin={physicalCaps[0]} active={linkedControl === tempoControl.id}
           onChange={(value) => { if (tempoControl) applyControl(tempoControl, value); }}
           onActive={(held) => { if (tempoControl) holdControl(tempoControl, held); }} onPress={tapTempo} />
         <button type="button" class="cx-tap" aria-label="Tap tempo" onclick={tapTempo}>BPM · TAP</button>
       {/if}
     </div>
-    {#if swing}<Control control={swing} phone={false} compact active={linkedControl === swing.id}
+    {#if swing}<Control control={swing} phone={false} compact skin={physicalCaps[1]} active={linkedControl === swing.id}
       onChange={(value) => { if (swing) applyControl(swing, value); }} onActive={(held) => { if (swing) holdControl(swing, held); }} />{/if}
     <HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
       onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
@@ -1344,13 +1348,10 @@
       {/each}
       <header class="gb-head cx-head">
         <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
-        <Speaker message={speakerMessage} pulse={speakerPulse} {reduced} phone={false} wide {theme} disabled={!track}
+        <Speaker message={speakerMessage} pulse={speakerPulse} idle={!playing && !starting && !recording && !readout} {reduced} phone={false} wide {theme} disabled={!track}
           onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.row ?? 0).catch(report); }} />
       </header>
-      <div class="cx-band">
-        {@render transport()}
-        {@render screen()}
-      </div>
+      {@render screen()}
       {@render under()}
       {@render middle()}
       <TrackStrip {song} {track} {muted} {solo} {levels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
@@ -1379,7 +1380,7 @@
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
-      <InstrumentPanel {workspace} {song} {track} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope}
+      <InstrumentPanel {workspace} {song} {track} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
         onPicker={(value) => { picker = value; confirming = null; }}
         onMachine={(machine, name) => void chooseMachine(machine, name)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
@@ -1416,5 +1417,4 @@
   <p role="status">{status || 'Loading CONFUstudio…'}</p>
 {/if}
 
-<KnobLibrary bind:this={capLibrary} preferences={knobPreferences}
-  labels={screenKnobs.map((control) => control.label)} onChange={changeCaps} />
+<KnobLibrary bind:this={capLibrary} preferences={knobPreferences} labels={knobLabels} onChange={changeCaps} />
