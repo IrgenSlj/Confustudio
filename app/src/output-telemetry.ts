@@ -19,6 +19,10 @@ function outputTime(clock: AudioClock, now: number): number {
 // Bound the queue if an output device stalls or a tab stops drawing frames.
 const MAX_SAMPLES = 128;
 const MAX_PULSE_AGE = 0.08;
+// No real output path is later than this. A device clock that trails the
+// engine by more (Safari "interrupted", headless WebKit, a stalled
+// timestamp) must not freeze the playhead.
+const MAX_LATENCY = 0.25;
 
 /** Releases render telemetry when its quantum reaches the output device. */
 export class OutputTelemetry {
@@ -34,8 +38,12 @@ export class OutputTelemetry {
   }
 
   read(clock: AudioClock, now: number): Telemetry | undefined {
-    if (!this.pending.length || clock.state !== 'running') return;
-    const time = outputTime(clock, now);
+    const newest = this.pending.at(-1)?.renderTime;
+    if (newest === undefined) return;
+    // Without a running device clock, follow the engine's own clock.
+    const time = clock.state === 'running'
+      ? Math.max(outputTime(clock, now), newest - MAX_LATENCY)
+      : Infinity;
     let latest: Telemetry | undefined;
     let notes: Set<number> | undefined;
     while (this.pending[0] && this.pending[0].renderTime <= time) {

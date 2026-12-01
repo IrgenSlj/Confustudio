@@ -32,7 +32,6 @@ test('uses reported latencies during startup and avoids replaying stale pulses',
   };
   output.push(frame(1, [7]));
   expect(output.read(clock, 1000)).toBeUndefined();
-  expect(output.read({ ...clock, state: 'suspended', currentTime: 1.2 }, 1000)).toBeUndefined();
   output.push(frame(1.1));
   expect(output.read({ ...clock, currentTime: 1.2 }, 1000)).toMatchObject({ renderTime: 1.1, noteOns: [] });
   output.push(frame(1.2, [7]));
@@ -41,4 +40,21 @@ test('uses reported latencies during startup and avoids replaying stale pulses',
   output.push(frame(1.3, [7]));
   output.clear();
   expect(output.read({ ...clock, currentTime: 1.4 }, 1000)).toBeUndefined();
+});
+
+test('never freezes the playhead when the device clock stalls or stops', () => {
+  const output = new OutputTelemetry();
+  const stalled = {
+    state: 'running' as const,
+    currentTime: 0,
+    baseLatency: 0,
+    getOutputTimestamp: () => ({ contextTime: 0.001, performanceTime: 1 }),
+  };
+  output.push(frame(1));
+  output.push(frame(1.3));
+  // A clock far behind the engine is capped at the maximum latency.
+  expect(output.read(stalled, 1)).toMatchObject({ renderTime: 1 });
+  output.push(frame(1.4, [7], false));
+  // Suspended or interrupted: there is no device clock, so follow the engine.
+  expect(output.read({ ...stalled, state: 'suspended' }, 1)).toMatchObject({ renderTime: 1.4, playing: false, noteOns: [] });
 });
