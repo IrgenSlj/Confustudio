@@ -39,7 +39,7 @@ test('fits the fixed device and returns it to fit after zooming', async ({ page 
   const device = page.locator('.gb-device');
   await expect(device).toBeInViewport({ ratio: 1 });
   const fitted = (await device.boundingBox())!;
-  await expect(screen(page).getByRole('group', { name: 'Screen knobs' }).locator('.cx-sknob')).toHaveCount(6);
+  await expect(screen(page).getByRole('group', { name: 'Screen sliders' }).getByRole('slider')).toHaveCount(4);
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button')).toHaveCount(16);
   await expect(page.getByRole('group', { name: 'Transport' }).getByRole('button', { name: 'Play' })).toBeInViewport();
 
@@ -438,10 +438,29 @@ test('keeps the stopped screen useful and scrolls hovered knobs', async ({ page,
   const patternKey = (await display.getByRole('button', { name: 'Next pattern' }).boundingBox())!;
   expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
   expect(patternKey.height).toBeGreaterThanOrEqual(31.5);
-  await expect(display.locator('.gb-control-letter')).toHaveText(['①', '②', '③', '④', '⑤', '⑥']);
-  await expect(display.locator('.cx-sknob-label').first()).toContainText('Hz');
+  const sliders = display.getByRole('group', { name: 'Screen sliders' });
+  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['①', '②', '③', '④']);
+  await expect(sliders.getByRole('slider').first()).toHaveAttribute('aria-orientation', 'vertical');
+  const tune = sliders.getByRole('slider').first();
+  const tuneBox = (await tune.boundingBox())!;
+  await page.mouse.move(tuneBox.x + tuneBox.width / 2, tuneBox.y + 0.75 * tuneBox.height);
+  await page.mouse.down();
+  await page.mouse.move(tuneBox.x + tuneBox.width / 2, tuneBox.y + 0.25 * tuneBox.height);
+  await page.mouse.up();
+  await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(70);
+  if (!isMobile) {
+    await tune.hover();
+    await page.mouse.wheel(0, -16);
+    await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(76);
+  }
+  await display.getByRole('button', { name: '5–6' }).click();
+  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['⑤', '⑥']);
+  await display.getByRole('button', { name: '1–4' }).click();
+  await expect(display.locator('.cx-touch-value').first()).toContainText('Hz');
   await expect(pad(page, 5).locator('.cx-pad-beat')).toHaveText('1.2');
-  await expect(page.getByRole('slider', { name: /Expression: Filter and Crush/ })).toBeVisible();
+  const strip = page.getByRole('group', { name: 'Performance' });
+  await expect(strip.getByRole('slider', { name: /Expression: Filter and Crush/ })).toBeVisible();
+  await expect(page.locator('.cx-screen').getByRole('group', { name: 'Transport' }).getByRole('button')).toHaveCount(4);
   await trackKey(page, 'Bass').click();
   await expect(page.getByRole('slider', { name: /Expression: Pitch and Vibrato/ })).toBeVisible();
 
@@ -451,7 +470,6 @@ test('keeps the stopped screen useful and scrolls hovered knobs', async ({ page,
   await page.keyboard.press('ArrowRight');
   await expect(tabs.getByRole('tab', { name: 'Src' })).toHaveAttribute('aria-selected', 'true');
 
-  const strip = page.getByRole('group', { name: 'Performance' });
   for (const name of ['Fill', 'Repeat', 'Tape', 'Keep']) {
     await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();
   }
@@ -500,4 +518,21 @@ test('keeps Roll in the same gear slot across track kinds', async ({ page }) => 
   expect(await roll.boundingBox()).toEqual(start);
   await roll.click();
   await expect(panel(page, 'Piano roll')).toBeVisible();
+});
+
+test('cycles musical prompts on the idle speaker', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  const grille = page.getByRole('button', { name: 'Audition selected track' }).locator('canvas');
+  await expect(grille).toHaveAttribute('data-message', "LET'S MAKE SOME MUSIC");
+  await page.clock.runFor(1800);
+  expect(await grille.evaluate((canvas: HTMLCanvasElement) => {
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! > 220 && data[i + 1]! < 65 && data[i + 2]! < 65) return true;
+    }
+    return false;
+  })).toBe(true);
+  await page.clock.fastForward(8000);
+  await expect(grille).toHaveAttribute('data-message', "LET'S ROCK THIS PLACE");
 });
