@@ -167,8 +167,12 @@ export class EngineHost {
   async applyDocumentUpdate(update: DocumentUpdate): Promise<void> {
     if (this.lifecycle.signal.aborted) throw new Error('audio engine is closed');
     if (update.kind === 'patch') {
-      await this.load(update.patch, update.records.slice(), this.taps(update.slots));
+      // The port is ordered: records queued before this flush reach the old
+      // graph, and everything addressed after it must use the new slots, even
+      // before the worklet acknowledges the patch.
+      const loading = this.load(update.patch, update.records.slice(), this.taps(update.slots));
       this.slots = update.slots;
+      await loading;
       if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
     } else if (update.records.length) {
       this.flush();

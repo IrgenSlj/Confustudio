@@ -81,8 +81,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
     } else if (m.type === 'load') {
+      // Records sent before this patch address the running graph: apply them
+      // first. A live edit keeps those modules, so a dropped release (a held
+      // punch, a mute) would stick.
+      this.applyQueue();
       if (this.x.confu_load_patch(this.engine, this.put(m.patch)) === 0) {
-        this.queue.length = 0;
         if (m.records.length) this.queue.push(m.records);
         this.monitor(m.taps);
         this.blocks = TELEMETRY_EVERY - 1;
@@ -99,13 +102,17 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
-  process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+  private applyQueue(): void {
     for (const records of this.queue) {
       if (this.x.confu_apply(this.engine, this.put(records)) === 0xffffffff) {
         this.post({ type: 'error', message: 'invalid engine control records' });
       }
     }
     this.queue.length = 0;
+  }
+
+  process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    this.applyQueue();
 
     const out = outputs[0];
     const frames = out?.[0]?.length ?? BLOCK;
