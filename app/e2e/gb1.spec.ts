@@ -726,6 +726,12 @@ test('shows output-clock waveform, meters and spectrum from the Rust engine', as
   await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.6);
   await page.mouse.down();
   await expect(screen(page).getByRole('figure', { name: 'Filter preview' })).toBeVisible();
+  // While notes sound, the synth's live cutoff (Rust telemetry) rides the curve.
+  // (A vertical SVG line has no width, so check presence and motion, not visibility.)
+  const live = screen(page).locator('.cx-preview-live');
+  await expect(live).toHaveCount(1, { timeout: 4000 });
+  const firstX = await live.getAttribute('x1');
+  await expect.poll(() => live.getAttribute('x1'), { timeout: 4000 }).not.toBe(firstX);
   expect(await cutoff.boundingBox()).toEqual(box);
   await expect(waveform).toHaveAttribute('data-test-original', '');
   await page.mouse.up();

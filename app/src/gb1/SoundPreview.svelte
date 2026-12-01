@@ -7,11 +7,13 @@
    * modules compute from the block's current params: the synth filter at
    * rest and at its envelope peak, the amplifier envelope of a held note,
    * or one drum voice's decay. `controls` only re-triggers the request. */
-  let { workspace, block, kind, voice = 0, controls }: {
+  let { workspace, block, kind, voice = 0, live = 0, controls }: {
     workspace: BlocksWorkspace;
     block: BlockId;
     kind: SoundPreviewKind;
     voice?: number;
+    /** The filter's cutoff as it sounds now, envelope included (0 = silent). */
+    live?: number;
     controls: ControlModel[];
   } = $props();
 
@@ -41,6 +43,7 @@
       return null;
     }
   });
+  const liveX = $derived(kind === 'filter' && live >= 20 ? (Math.log10(live / 20) / 3) * W : null);
   const title = $derived(kind === 'filter' ? 'Filter' : kind === 'amp' ? 'Envelope' : 'Voice');
   /** Gridlines: 100 Hz, 1 kHz, 10 kHz for the filter; quarters of the span otherwise. */
   const grid = $derived(kind === 'filter'
@@ -58,5 +61,6 @@
       {#if curves.ghost}<path d={curves.ghost} class="cx-preview-trace is-ghost" />{/if}
       <path d={curves.main} class="cx-preview-trace" />
     {/if}
+    {#if liveX !== null}<line x1={liveX} x2={liveX} y1="0" y2={H} class="cx-preview-live" />{/if}
   </svg>
 </figure>

@@ -226,6 +226,8 @@ struct Voice {
     filter_env: Adsr,
     pitch: f32,
     display_hz: f32,
+    /// The filter cutoff in force, envelope included (for displays).
+    cutoff_hz: f32,
     velocity: f32,
     held: bool,
     age: u32,
@@ -240,6 +242,7 @@ impl Voice {
             filter_env: Adsr::default(),
             pitch: 0.0,
             display_hz: 0.0,
+            cutoff_hz: 0.0,
             velocity: 0.0,
             held: false,
             age: 0,
@@ -410,8 +413,8 @@ impl Synth {
             for v in self.voices.iter_mut().filter(|v| v.active()) {
                 if update {
                     let f = v.filter_env.value() * env_amount * v.velocity;
-                    v.ladder
-                        .set((cutoff * math::exp2(f)).min(20_000.0), resonance, sr);
+                    v.cutoff_hz = (cutoff * math::exp2(f)).min(20_000.0);
+                    v.ladder.set(v.cutoff_hz, resonance, sr);
                     let hz = math::pitch_to_hz(v.pitch + expression);
                     v.display_hz = hz;
                     v.osc[0].set_frequency(hz * math::exp2(-detune / 12.0), sr);
@@ -472,6 +475,18 @@ pub fn amp_curve(params: &[f32], hold_ms: f32, seconds: f32, out: &mut [f32]) {
     }
 }
 
+/// Values [`Synth`] writes from [`Module::telemetry`].
+pub const TELEMETRY: usize = 2;
+
+impl Synth {
+    fn loudest(&self) -> Option<&Voice> {
+        self.voices
+            .iter()
+            .filter(|v| v.active())
+            .max_by(|a, b| a.amp.value().total_cmp(&b.amp.value()))
+    }
+}
+
 impl Module for Synth {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
@@ -500,11 +515,17 @@ impl Module for Synth {
     }
 
     fn display_pitch(&self) -> f32 {
-        self.voices
-            .iter()
-            .filter(|v| v.active())
-            .max_by(|a, b| a.amp.value().total_cmp(&b.amp.value()))
-            .map_or(0.0, |v| v.display_hz)
+        self.loudest().map_or(0.0, |v| v.display_hz)
+    }
+
+    /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz, envelope
+    /// included, and its amplifier level (`0..=1`). Nothing while silent.
+    fn telemetry(&self, out: &mut [f32]) -> usize {
+        let Some(v) = self.loudest() else { return 0 };
+        let values = [v.cutoff_hz, v.amp.value()];
+        let n = values.len().min(out.len());
+        out[..n].copy_from_slice(&values[..n]);
+        n
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
@@ -527,6 +548,23 @@ impl Module for Synth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn telemetry_reports_the_swept_cutoff_while_a_note_sounds() {
+        let mut synth = Synth::new();
+        let mut out = [0.0; 4];
+        assert_eq!(synth.telemetry(&mut out), 0, "silent");
+        synth.params[CUTOFF] = 500.0;
+        synth.params[ENV_AMOUNT] = 2.0;
+        synth.smoothers[1].reset(500.0);
+        synth.apply_params();
+        synth.note_on(0.0, 1.0);
+        let mut buffer = [0.0; 64];
+        synth.render(&mut buffer);
+        assert_eq!(synth.telemetry(&mut out), TELEMETRY);
+        assert!(out[0] > 1_000.0 && out[0] <= 2_000.0, "envelope opens it: {}", out[0]);
+        assert!(out[1] > 0.0 && out[1] <= 1.0);
+    }
 
     #[test]
     fn previews_follow_the_params() {

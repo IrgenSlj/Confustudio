@@ -100,6 +100,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-preview-trace, .cx-preview-grid { vector-effect: non-scaling-stroke; stroke: currentColor; fill: none; }
 .cx-preview-trace { stroke-width: 2; }
 .cx-preview-grid { opacity: .18; }
+.cx-preview-live { stroke: var(--milk-50); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: .8; }
 .cx-preview-trace.is-ghost { stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .6; }
 .cx-screen-controls { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4px; min-width: 0; min-height: 0;
   border-right: 1px solid #ffffff24; padding-right: 12px; }

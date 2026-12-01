@@ -36,6 +36,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private queue: Uint8Array[] = [];
   private taps: SignalTap[] = [];
   private noteTaps: SignalTap[] = [];
+  private soundTaps: SignalTap[] = [];
   private noteOns: number[] = [];
   private lastPlaying = false;
   private blocks = 0;
@@ -82,6 +83,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.x.confu_display_tap(this.engine, index, tap?.block ?? 0, tap?.slot ?? 0xffffffff, flags);
     }
     this.noteTaps = taps.filter((tap) => tap.noteOns);
+    this.soundTaps = taps.filter((tap) => tap.sound);
   }
 
   private receive(m: ToWorklet): void {
@@ -164,10 +166,16 @@ class ConfuProcessor extends AudioWorkletProcessor {
         const view = new Float32Array(this.memory.buffer, this.x.confu_telemetry(this.engine, tap.slot), 4);
         return view[0]! >= 3 ? [{ block: tap.block, pattern: view[1]!, step: view[2]!, lap: view[3]! }] : [];
       }) : [];
+      const sounds = this.soundTaps.map((tap) => {
+        const ptr = this.x.confu_telemetry(this.engine, tap.slot);
+        const count = new Float32Array(this.memory.buffer, ptr, 1)[0]!;
+        return { block: tap.block, values: Array.from(new Float32Array(this.memory.buffer, ptr + 4, count)) };
+      });
       this.post({
         type: 'telemetry',
         signals,
         heads,
+        sounds,
         renderTime: (currentFrame + n) / sampleRate,
         position: this.x.confu_position(this.engine),
         playing,

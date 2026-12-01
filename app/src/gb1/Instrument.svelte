@@ -133,6 +133,8 @@
   let sceneMix = $state(0);
   /** Each lane's playhead: the step it is on and the loops it has played. */
   let heads = $state.raw<Record<number, { pattern: number; step: number; lap: number }>>({});
+  /** The selected synth's cutoff as it sounds now (Rust telemetry), or 0. */
+  let liveCutoff = $state(0);
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'master'>('voice');
   let pendingGraph = $state(false);
@@ -416,6 +418,8 @@
       const block = track.instrument;
       blocks.set(block, { block, scope: true });
     }
+    // The selected instrument's own telemetry drives the live filter sweep.
+    if (track) blocks.set(track.instrument, { ...blocks.get(track.instrument), block: track.instrument, sound: true });
     for (const block of song.routing.returns) blocks.set(block, { block });
     if (masterId !== undefined) blocks.set(masterId, { block: masterId, master: true });
     for (const block of [song.routing.limiter, punchBlock]) {
@@ -556,6 +560,9 @@
           if (instrumentScope) drawScope(instrumentScope, wave);
         }
       }
+      const sound = sample.sounds?.find((tap) => tap.block === track?.instrument)?.values;
+      const cutoff = sound && sound.length >= 1 ? Math.round(sound[0]!) : 0;
+      if (cutoff !== liveCutoff) liveCutoff = cutoff;
       if (sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
       const nextHeads = sample.heads ?? [];
       if (nextHeads.length !== Object.keys(heads).length || nextHeads.some((head) => {
@@ -1309,7 +1316,7 @@
     {#if page === 'main'}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
         {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
-          voice={track.kind === 'drum' ? track.note : 0} controls={previewControls} />{/if}
+          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls} />{/if}
         <MainDisplay {track} tracks={song.tracks} {lane} {selectedStep} {playing} {hits} bind:scope />
       </div>
     {:else if page === 'seq'}
@@ -1352,7 +1359,7 @@
     {:else}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
         {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
-          voice={track.kind === 'drum' ? track.note : 0} controls={previewControls} />{/if}
+          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls} />{/if}
         <div class="gb-scr-wave cx-main-wave">
           <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
         </div>
