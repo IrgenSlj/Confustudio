@@ -22,8 +22,8 @@ live performance controls. The Blocks backend supports editable chains,
 versioned songs and a main-thread document WASM module. GB-1 opens to a
 compact performance surface in Studio or Stage. The Tools key opens the
 mixer, instrument, pedalboard, piano roll, and project controls one panel at
-a time. On phones, the panels open above the fixed transport dock. The v4
-editor is available at `classic.html`.
+a time. On phones, the panels open above the fixed transport dock. Rust
+migrates songs saved by earlier editors when they open in GB-1.
 
 ## Quick start
 

@@ -6,7 +6,6 @@ import type { FromWorklet, SignalTap, Telemetry, ToWorklet } from './messages';
 import { OutputTelemetry } from './output-telemetry';
 import { Encoder } from './protocol';
 
-export type { Telemetry } from './messages';
 type MonitorTap = { block: BlockId; scope?: boolean; noteOns?: boolean };
 
 export class EngineHost {
@@ -16,13 +15,13 @@ export class EngineHost {
   private loadId = 0;
   private slots: Record<BlockId, number> = {};
   private subscriptions: MonitorTap[] = [];
-  private output: OutputTelemetry | null = null;
+  private readonly output = new OutputTelemetry();
   private readonly lifecycle = new AbortController();
   onError: ((error: Error) => void) | null = null;
   telemetry: ((t: Telemetry) => void) | null = null;
 
   private constructor(
-    readonly context: AudioContext,
+    private readonly context: AudioContext,
     private readonly node: AudioWorkletNode,
   ) {
     node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.receive(e.data);
@@ -101,7 +100,7 @@ export class EngineHost {
 
   private receive(m: FromWorklet): void {
     if (m.type === 'telemetry') {
-      this.output?.push(m);
+      this.output.push(m);
       this.telemetry?.(m);
     } else if (m.type === 'loaded' || m.type === 'error') {
       if (m.id === undefined) {
@@ -112,15 +111,14 @@ export class EngineHost {
       if (!load) return;
       this.pending.delete(m.id);
       if (m.type === 'loaded') {
-        this.output?.clear();
+        this.output.clear();
         load.resolve();
       } else load.reject(new Error(m.message));
     }
   }
 
-  /** Enables playback-aligned telemetry and reads the newest frame due now. */
+  /** Reads the newest frame due at the audio output. */
   readOutputTelemetry(): Telemetry | undefined {
-    this.output ??= new OutputTelemetry();
     return this.output.read(this.context, performance.now());
   }
 
@@ -141,7 +139,7 @@ export class EngineHost {
   }
 
   /** Replaces the patch and stops transport. Any initial records belong to the new graph. */
-  load(patch: object, records?: Uint8Array<ArrayBuffer>, taps?: SignalTap[]): Promise<void> {
+  private load(patch: object, records: Uint8Array<ArrayBuffer>, taps: SignalTap[]): Promise<void> {
     if (this.lifecycle.signal.aborted) return Promise.reject(new Error('audio engine is closed'));
     this.flush();
     const bytes = new TextEncoder().encode(JSON.stringify(patch));
@@ -202,11 +200,6 @@ export class EngineHost {
     });
   }
 
-  /** Slots whose output peaks telemetry reports, in this order. */
-  meter(slots: number[]): void {
-    this.post({ type: 'meters', slots });
-  }
-
   /** Queues records; they are sent together at the end of this task. */
   private queue(write: (e: Encoder) => void): void {
     write(this.records);
@@ -232,9 +225,6 @@ export class EngineHost {
   seek(tick: number): void {
     this.queue((e) => e.seek(tick));
   }
-  tempo(bpm: number): void {
-    this.queue((e) => e.tempo(bpm));
-  }
   setParam(slot: number, param: number, value: number): void {
     this.queue((e) => e.setParam(slot, param, value));
   }
@@ -244,9 +234,5 @@ export class EngineHost {
   /** Sets a param on the sample the playhead reaches `tick`. */
   setParamAt(slot: number, param: number, value: number, tick: number): void {
     this.queue((e) => e.setParamAt(slot, param, value, tick));
-  }
-
-  writeData(slot: number, offset: number, values: ArrayLike<number>): void {
-    this.queue((e) => e.writeData(slot, offset, values));
   }
 }

@@ -271,7 +271,7 @@ docs/                   PLAN.md (this file), adr/
 - **Rejected:** Rust UI frameworks (Leptos, Dioxus): slow iteration, weaker
   AI output, no rendering gain. React: heavy. Canvas-only UI: inaccessible.
 - **Current app:** GB-1 uses Svelte 5 and the `confu-doc` bridge.
-  `classic.html` still loads `main.ts` with its v4 models and history.
+  Rust migrates older saves when the library opens them.
 
 - **Blocks backend API.** `app/src/document.ts` loads `confu_doc_web.wasm`.
   `DocumentCore.open()` migrates a saved song and returns its engine update.
@@ -453,7 +453,7 @@ try the app outside one Mac.
 - Responsive layout down to a 375 px phone; touch targets ≥ 32 px.
 - CPU budget per module (moved from M2): render cost in a benchmark, recorded
   in `tests/golden/metrics.json` and ratcheted. Measured on this machine; the
-  phone is checked by ear and by the page's DSP readout where available.
+  phone is checked by ear on the physical device.
 - The quality checks moved from M1/M2: smoothing clicks on param jumps, and
   no denormal slowdown on silence.
 
@@ -491,8 +491,7 @@ copy/paste/clear, hold-to-fill (F), step editor (long-press / right-click),
 song v2 with migration from v1. Then: song mode in the engine (an
 arrangement in bars, a pure function of the playhead, so tracks stay in
 sync and seeking lands right); songs in IndexedDB with visible autosave;
-undo/redo. The classic editor still uses the property-tested TypeScript
-history, diff and migrations in `app/src/{history,sync,song}.ts`.
+undo/redo. GB-1 uses Rust for history, diff and migrations.
 
 **`confu-doc` (Rust), part 1:** the crate, `no_std` + `alloc`: song v3
 schema with path-naming validation, v1/v2 migrations, the factory song,
@@ -500,9 +499,9 @@ commands as assignments (inverse captured at apply time; atomic batches),
 command-pair undo with same-target coalescing, `compile`, and
 `EngineState`/`diff`. Seeded property tests: exact undo/redo over random
 edit sequences, JSON round-trip, every reachable song loads in the engine,
-and a diffed engine renders bit-identically to a fresh one. Shared fixtures
-(`tests/doc/`) hold the TS and Rust compilers and migrations to the same
-output. `confu render` plays songs saved by the app; `confu song` prints the
+and a diffed engine renders bit-identically to a fresh one. The frozen
+fixtures in `tests/doc/` pin the Rust reader and compiler to the original
+outputs. `confu render` plays songs saved by the app; `confu song` prints the
 factory song. The JSON reader moved to its own crate (`confu-json`) so the
 document core does not depend on the engine. R4 delivered the main-thread
 WASM bridge and moved the default GB-1 editor onto the Rust core.
@@ -526,13 +525,14 @@ signal, crossfaded wraps), tape stop (speed and level fall together to
 silence), crush, and a one-knob LP/HP filter that glides. At rest it is a
 bit-exact passthrough; tests prove every effect returns bit-exactly after
 release, presses and releases don't click, and a tape stop on the factory
-song silences the whole mix. The classic editor has a Perform strip (hold G repeat, H tape
-stop); punch values are gestures, never saved in the song.
+song silences the whole mix. GB-1 exposes Punch FX in the pedalboard and
+uses G and H for held master repeat and tape stop. Filter and crush are
+runtime gestures.
 Quantized gestures: `Engine::schedule` / protocol `SetParamAt` set a param
 on the exact sample the playhead reaches a tick (tested at any block
 size); `confu.seq` v4 has `mute` (trigs silent, sounding notes end on
-time). In the classic editor, track mutes and solos land on the next bar (Shift: now), shown
-pulsing while queued; runtime only.
+time). GB-1 track mutes and solos land on the next bar (Shift: now) and show
+a queued notice. They are runtime controls.
 Scenes: song v4 holds 8 scenes (sparse param values for the fixed
 modules, `SetScene` command, v3 → v4 migration); `confu_doc::morph`
 interpolates two scenes along each param's curve (a cutoff sweeps in
@@ -568,7 +568,7 @@ the current app playable.
 3. **The `confu-doc` WASM bridge** (R2's part 2): a second module on the
    main thread, plain `extern "C"`, JSON commands in; song state, undo
    state, graph replacements, and binary engine records out. The Svelte
-   view uses it today. The classic editor retains `song/sync/history.ts`.
+   view uses it for all song edits.
 4. **Live block signals:** per-slot RMS and a small scope or spectrum from
    the worklet, at display rate, for blocks that pulse with their sound.
 5. **Input layer:** actions as data; keyboard, pointer, Web MIDI with learn
@@ -624,14 +624,20 @@ identical · approved by ear.
 The GB-1 v5 export supplied the studio layout, both themes, the dot-matrix
 grille, and interaction references. The default Svelte app uses the export's
 tokens, typography, parts, and icons through the existing Rust document,
-AudioWorklet, and IndexedDB library. The `classic.html` entry remains available.
+AudioWorklet, and IndexedDB library. The classic editor was retired after its
+pattern tools, Fill and Punch controls moved to GB-1. The repository history
+retains the editor source and Rust continues to migrate its saves.
+
+Start the next design session with feedback from playing the compact startup
+view. Use the feedback to decide which actions should reveal a producer panel
+and which controls stay on the groovebox during live use.
 
 | Design slot | Integrated in GB-1 | v5 export reference |
 | --- | --- | --- |
 | Studio and Stage | One groovebox on startup, with track keys, trigs, transport, pattern and three performance knobs. Tools opens one panel beside the desktop device or above the fixed phone dock. The piano roll is available for melodic tracks. | `tokens/`, `shots/desktop-*`, `shots/phones-*` |
-| Trigs, screen and encoders | Printed beat and end marks, linked A–H touch cells, Rust chance and micro-timing, scrollable modes and arrangement entry | `examples/state-landmarks.html`, `examples/state-screen.html` |
+| Trigs, screen and encoders | Printed beat and end marks, linked A–H touch cells, Rust chance and micro-timing, scrollable modes, pattern copy/paste/clear and held Fill | `examples/state-landmarks.html`, `examples/state-screen.html` |
 | Track and mixer bay | A shared selection, carousel reveal, pinned master, Rust track edits, and immediate or bar-quantized mute/solo. Shared drum lanes display their kit routing. | `examples/state-tracks.html`, `examples/state-mixer.html` |
-| Pedalboard | Track and master inserts, drag or keyboard reorder, Rust placement preview, graph acknowledgement and undo. Punch exposes held Repeat and Tape stop. | `examples/state-pedalboard.html` |
+| Pedalboard | Track and master inserts, drag or keyboard reorder, Rust placement preview, graph acknowledgement and undo. Punch exposes held Repeat and Tape stop plus runtime Filter and Crush. | `examples/state-pedalboard.html` |
 | Piano roll | Adds, moves and deletes notes on existing scale rows, edits velocity, and plays the Rust synth. It shows the lane's actual gate length. | `examples/state-roll.html` |
 | Grille | Draws the supplied 5 × 7 glyphs on a canvas, announces messages, auditions the selected track, and pulses on output-clock kick events | `examples/state-speaker.html` |
 
@@ -646,11 +652,10 @@ AudioWorklet, and IndexedDB library. The `classic.html` entry remains available.
    The machine picker separates the available Drum and Synth handlers from
    Sampler, Audio and MIDI proposals.
 2. **Finish the GB-1 performance workflows.** Move scenes and step locks
-   into designed surfaces and finish held fill, repeat echoes and capture.
+   into designed surfaces and finish repeat echoes and capture.
    Wire the shared action map and keyboard overlay and expose Web MIDI learn.
    Use the existing Rust history for undo and decide a separate speaker
-   routing policy alongside the audio input design. Retire the classic editor
-   after GB-1 covers the required workflows.
+   routing policy alongside the audio input design.
 3. **Verify and release R4.** Build and rearrange a beat by touch and keyboard,
    exercise a rejected placement and undo, build a two-minute arrangement,
    verify reload never starts playback, and test MIDI learn on a supported
@@ -726,7 +731,7 @@ Read with `git show prototype-final:<path>`.
 | M3 Web host                | done | PR #52; prototype plays at `cd app && npm run dev` |
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
-| R3 Performance             | Rust and classic editor delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. GB-1 performance controls are tracked under R4. |
+| R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
 | R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. Capability gaps and release checks are listed in §4. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |

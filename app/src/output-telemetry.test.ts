@@ -3,7 +3,7 @@ import type { Telemetry } from './messages';
 import { OutputTelemetry } from './output-telemetry';
 
 function frame(renderTime: number, noteOns: number[] = [], playing = true): Telemetry {
-  return { renderTime, playing, position: renderTime * 960, peaks: [], signals: [], noteOns, load: -1 };
+  return { renderTime, playing, position: renderTime * 960, signals: [], noteOns };
 }
 
 test('holds the playhead and note-ons until the output device reaches their quantum', () => {

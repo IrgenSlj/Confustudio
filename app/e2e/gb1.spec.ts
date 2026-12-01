@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 
 async function openTool(page: Page, name: string) {
@@ -253,4 +254,55 @@ test('GB-1 reveals a keyboard-selected track in a crowded project', async ({ pag
   await expect(reveal).toHaveText('Track 14 ›');
   await reveal.click();
   await expect(reveal).toHaveCount(0);
+});
+
+test('GB-1 opens an older browser song and saves edits through the Rust document', async ({ page }) => {
+  const song = await readFile(new URL('../../tests/doc/v1-song.json', import.meta.url), 'utf8');
+  await page.addInitScript((legacy) => localStorage.setItem('confu.song.v1', legacy), song);
+  await page.goto('/');
+  const tempo = page.getByRole('slider', { name: 'Tempo', exact: true });
+  await expect(tempo).toHaveAttribute('aria-valuetext', '99');
+  await expect(page.getByRole('button', { name: /^Step 3, on/ })).toHaveAttribute('aria-pressed', 'true');
+  await tempo.press('ArrowUp');
+  await openTool(page, 'Project');
+  await expect(page.locator('.gb-tools output')).toHaveText('saved');
+  await page.reload();
+  await expect(tempo).toHaveAttribute('aria-valuetext', '100');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});
+
+test('GB-1 pattern tools copy, paste and undo a clear', async ({ page }) => {
+  await page.goto('/');
+  await openTool(page, 'Step and sound controls');
+  const controls = panel(page, 'Step and sound controls');
+  const first = page.getByRole('button', { name: /^Step 1,/ });
+  const fill = controls.getByRole('button', { name: 'Fill', exact: true });
+  await page.keyboard.down('f');
+  await expect(fill).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.up('f');
+  await expect(fill).toHaveAttribute('aria-pressed', 'false');
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await controls.getByRole('button', { name: 'Copy pattern' }).click();
+  await page.getByRole('button', { name: 'Next pattern' }).click();
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await controls.getByRole('button', { name: 'Paste pattern' }).click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await controls.getByRole('button', { name: 'Clear pattern' }).click();
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+z');
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('GB-1 releases tape stop back to the running mix', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible({ timeout: 8000 });
+  await openTool(page, 'Mixer');
+  const meter = page.getByRole('meter', { name: 'Output level' });
+  const level = async () => Number(await meter.getAttribute('aria-valuenow'));
+  await expect.poll(level).toBeGreaterThan(0.1);
+  await page.keyboard.down('h');
+  await expect.poll(level).toBe(0);
+  await page.keyboard.up('h');
+  await expect.poll(level).toBeGreaterThan(0.1);
 });

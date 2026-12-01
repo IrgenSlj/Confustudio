@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { DocumentCore, type DocumentCommand, type SongDocument, type Step, type TrackMachine } from '../document';
   import { EngineHost } from '../engine';
@@ -8,6 +9,7 @@
   import Advanced from './Advanced.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
+  import HoldButton from './HoldButton.svelte';
   import Pedalboard from './Pedalboard.svelte';
   import PianoRoll from './PianoRoll.svelte';
   import Segments from './Segments.svelte';
@@ -15,7 +17,7 @@
   import TrackBay from './TrackBay.svelte';
   import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
-  import { blankStep, cap, controls, light, noteName, toneOf, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, cap, controls, light, noteName, paramControl, toneOf, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import recordIcon from './design/icons/record.svg';
@@ -40,6 +42,8 @@
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
   const muteParam = seqParam.findIndex((p) => p.id === 'mute');
+  const fillParam = seqParam.findIndex((p) => p.id === 'fill');
+  const heldKeys = new Map([['KeyF', 'fill'], ['KeyG', 'repeat'], ['KeyH', 'tape']]);
   let workspace = $state.raw<BlocksWorkspace | null>(null);
   let host: EngineHost | null = null;
   let opening: Promise<EngineHost> | null = null;
@@ -83,7 +87,15 @@
   let deleteNotice = $state(false);
   let deleteUndoRevision = $state(-1);
   let deleteTimer: ReturnType<typeof setTimeout> | undefined;
-  const punches = new Set<string>();
+  const punches = new Map<string, Set<string>>();
+  let fill = $state(false);
+  let performanceValues = $state<Record<string, number>>({});
+  let clipboard = $state.raw<Map<number, (Step | null)[]> | null>(null);
+  const performanceActions = new ActionMap([
+    { id: 'fill', label: 'Fill', kind: 'hold', run: (value) => { fill = value > 0; applyFill(); } },
+    { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => masterPunch('repeat', value > 0) },
+    { id: 'tape', label: 'Tape stop', kind: 'hold', run: (value) => masterPunch('tape', value > 0) },
+  ]);
 
   let song = $state.raw<SongDocument | null>(null);
   let wsState = $state.raw<WorkspaceState | null>(null);
@@ -159,17 +171,27 @@
     const reduce = () => { reduced = motion.matches; };
     const release = () => {
       shifted = false;
+      performanceActions.releaseSources(() => true);
       releasePunches();
+    };
+    const releaseKey = (event: KeyboardEvent) => {
+      const action = heldKeys.get(event.code);
+      if (action) performanceActions.dispatch(action, event.code, 'release');
     };
     const dismissTools = (event: PointerEvent) => {
       if (toolsOpen && event.target instanceof Element && !event.target.closest('.gb-tools-anchor')) toolsOpen = false;
     };
-    const visibility = () => { if (document.visibilityState === 'hidden') void workspace?.flush(); };
+    const visibility = () => {
+      if (document.visibilityState !== 'hidden') return;
+      release();
+      void workspace?.flush();
+    };
     size();
     reduce();
     mobile.addEventListener('change', size);
     motion.addEventListener('change', reduce);
     window.addEventListener('blur', release);
+    window.addEventListener('keyup', releaseKey);
     window.addEventListener('pointerdown', dismissTools, true);
     document.addEventListener('visibilitychange', visibility);
     try { setTheme(localStorage.getItem('confu.gb1.theme') === 'stage' ? 'stage' : 'studio'); } catch { setTheme('studio'); }
@@ -184,6 +206,7 @@
       mobile.removeEventListener('change', size);
       motion.removeEventListener('change', reduce);
       window.removeEventListener('blur', release);
+      window.removeEventListener('keyup', releaseKey);
       window.removeEventListener('pointerdown', dismissTools, true);
       document.removeEventListener('visibilitychange', visibility);
       void workspace?.close().catch(report);
@@ -232,7 +255,6 @@
     opening = EngineHost.start((message) => { audioStatus = message; }).then(async (audio) => {
       if (!workspace || disposed) { await audio.close(); throw new Error('Song session closed'); }
       try {
-        audio.readOutputTelemetry();
         audio.telemetry = (telemetry) => {
           lastPosition = telemetry.position;
           renderPlaying = telemetry.playing;
@@ -243,6 +265,7 @@
         host = audio;
         sendPattern();
         applyMute();
+        applyFill();
         audioStatus = '';
         return audio;
       } catch (error) {
@@ -439,6 +462,26 @@
     }
   }
 
+  function applyFill() {
+    for (const lane of song?.tracks ?? []) {
+      const slot = host?.slot(lane.id);
+      if (slot !== undefined) host?.setParam(slot, fillParam, fill ? 1 : 0);
+    }
+  }
+
+  function copyPattern() {
+    if (song) clipboard = new Map(song.tracks.map((lane) => [lane.id, structuredClone(lane.patterns[pattern] ?? [])]));
+  }
+
+  function editPattern(edit: 'paste' | 'clear') {
+    if (!song || (edit === 'paste' && !clipboard)) return;
+    const commands: DocumentCommand[] = [];
+    for (const lane of song.tracks) {
+      const steps = edit === 'paste' ? clipboard?.get(lane.id) : Array<Step | null>(16).fill(null);
+      if (steps) commands.push({ type: 'setPattern', track: lane.id, pattern, steps });
+    }
+    if (commands.length) submit({ type: 'batch', commands });
+  }
   let lastPosition = 0;
   let renderPlaying = false;
   function sendPattern() {
@@ -592,9 +635,12 @@
     releasePunches();
     try {
       await workspace.apply(command);
+      clipboard = null;
+      performanceValues = {};
       refresh();
       sendPattern();
       applyMute();
+      applyFill();
       return true;
     } catch (error) {
       report(error);
@@ -608,7 +654,7 @@
     try {
       await (redo ? workspace.redo() : workspace.undo());
       refresh();
-      if (!renderPlaying) { sendPattern(); applyMute(); }
+      if (!renderPlaying) { sendPattern(); applyMute(); applyFill(); }
       deleteNotice = false;
     } catch (error) { report(error); }
   }
@@ -730,10 +776,20 @@
     }
   }
 
-  function punch(block: number, param: 'repeat' | 'tape', pressed: boolean) {
+  function masterPunch(param: 'repeat' | 'tape', pressed: boolean) {
+    const block = song?.routing.master.find((effect) => effect.module === 'confu.punch');
+    if (block) punch(block.id, param, pressed, 'shortcut');
+  }
+
+  function punch(block: number, param: 'repeat' | 'tape', pressed: boolean, source: string) {
     const id = `${block}:${param}`;
-    if (pressed) punches.add(id);
+    const sources = punches.get(id) ?? new Set<string>();
+    const wasPressed = sources.size > 0;
+    if (pressed) sources.add(source);
+    else sources.delete(source);
+    if (sources.size) punches.set(id, sources);
     else punches.delete(id);
+    if (wasPressed === (sources.size > 0)) return;
     const index = descriptor('confu.punch').params.findIndex((definition) => definition.id === param);
     const write = (audio: EngineHost) => {
       const slot = audio.slot(block);
@@ -744,10 +800,23 @@
   }
 
   function releasePunches() {
-    for (const id of punches) {
+    for (const [id, sources] of punches) {
       const [block, param] = id.split(':');
-      punch(Number(block), param as 'repeat' | 'tape', false);
+      for (const source of sources) punch(Number(block), param as 'repeat' | 'tape', false, source);
     }
+  }
+
+  function setPerformanceParam(block: number, param: 'filter' | 'crush', value: number) {
+    const definition = descriptor('confu.punch').params.find((entry) => entry.id === param)!;
+    if (!Number.isFinite(value)) return;
+    const key = `${block}:${param}`;
+    performanceValues[key] = Math.max(definition.min, Math.min(definition.max, value));
+    const index = descriptor('confu.punch').params.indexOf(definition);
+    void startAudio().then((audio) => {
+      const slot = audio.slot(block);
+      const current = performanceValues[key];
+      if (slot !== undefined && current !== undefined) audio.setParam(slot, index, current);
+    }).catch(report);
   }
 
   function keyboard(event: KeyboardEvent) {
@@ -768,6 +837,12 @@
     }
     if (event.ctrlKey || event.metaKey) return;
     if (key === 'shift') { shifted = true; return; }
+    const action = heldKeys.get(event.code);
+    if (action && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) performanceActions.dispatch(action, event.code, 'press');
+      return;
+    }
     if (event.repeat) return;
     if (key === '?') { hints = !hints; return; }
     if (key === 'escape') { hints = false; func = false; return; }
@@ -804,6 +879,8 @@
 
   async function createSong(name: string) {
     if (!workspace) return;
+    performanceActions.releaseSources(() => true);
+    releasePunches();
     const identity = { id: newId(), name, updated: Date.now() };
     await workspace.create(identity);
     const snapshot = workspace.snapshot().song;
@@ -815,12 +892,18 @@
   async function switchSong(id: string) {
     const entry = library.find((candidate) => candidate.id === id);
     if (!entry || !workspace) return;
+    performanceActions.releaseSources(() => true);
+    releasePunches();
     await workspace.open(entry);
     rememberSong(id);
     resetTransport();
   }
 
   function resetTransport() {
+    performanceActions.releaseSources(() => true);
+    releasePunches();
+    performanceValues = {};
+    clipboard = null;
     pattern = 0;
     arrangementMode = false;
     heardPattern = 0;
@@ -1081,7 +1164,7 @@
         onChange={applyControl} onActive={holdControl} />
     {:else if panel === 'effects'}
       <Pedalboard {workspace} {song} {track} {phone} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
-        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} />
+        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} />
     {:else if panel === 'roll'}
       <PianoRoll {track} {song} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} {phone}
         onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
@@ -1090,10 +1173,30 @@
       <TrackBay {workspace} {song} {track} {phone} {levels} {muted} {solo} {reduced}
         onSelect={selectTrack} onMute={toggleMute} onSolo={toggleSolo} onAdd={addTrack} onRename={renameTrack} onDelete={deleteTrack}
         onMaster={showMaster} onChange={applyControl} onActive={holdControl} />
+      <details class="gb-advanced">
+        <summary>Send returns</summary>
+        <div class="st-knobs">
+          {#each [
+            paramControl(workspace, song.routing.returns[0], 'confu.delay', 'time', 'Time', 'ink', 'Return Delay Time'),
+            paramControl(workspace, song.routing.returns[0], 'confu.delay', 'feedback', 'Feedback', 'ink', 'Return Feedback'),
+            paramControl(workspace, song.routing.returns[1], 'confu.reverb', 'size', 'Room', 'ink', 'Return Room Size'),
+            paramControl(workspace, song.routing.returns[1], 'confu.reverb', 'decay', 'Decay', 'ink', 'Return Reverb Decay'),
+          ] as control (control.id)}
+            <Control {control} {phone} compact onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
+          {/each}
+        </div>
+      </details>
     {:else if panel === 'controls'}
       {@render screen()}
       {@render tabs()}
       {@render encoders(edits)}
+      <div class="gb-panel-actions">
+        <HoldButton label="Fill" pressed={fill} hint="Hold F to play Fill trigs"
+          onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
+        <button type="button" class="gb-text-key" onclick={copyPattern}>Copy pattern</button>
+        <button type="button" class="gb-text-key" disabled={!clipboard} onclick={() => editPattern('paste')}>Paste pattern</button>
+        <button type="button" class="gb-text-key" onclick={() => editPattern('clear')}>Clear pattern</button>
+      </div>
     {:else}
       <div class="gb-tools">
         <label>Song <select value={wsState?.song?.id ?? ''} onchange={(e) => void switchSong(e.currentTarget.value).catch(report)}>
@@ -1105,7 +1208,6 @@
         <button type="button" onclick={() => setTheme(theme === 'studio' ? 'stage' : 'studio')} aria-pressed={theme === 'stage'}>Stage</button>
         <button type="button" onclick={() => { hints = !hints; }} aria-pressed={hints}>Keys</button>
         <button type="button" onclick={newPattern}>Empty pattern</button>
-        <a href="./classic.html">Classic</a>
         <output aria-live="polite">{wsState?.saveStatus ?? ''}</output>
       </div>
       <Advanced {workspace} {song} {track} {pattern} index={selectedStep} bind:open={advancedOpen}

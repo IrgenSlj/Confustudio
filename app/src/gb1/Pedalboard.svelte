@@ -1,5 +1,6 @@
 <script lang="ts">
   import Control from './Control.svelte';
+  import HoldButton from './HoldButton.svelte';
   import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
   import { paramControl, type ControlModel, type Track } from './controls';
@@ -11,18 +12,20 @@
   import reverbIcon from './design/icons/reverb.svg';
   import pedalIcon from './design/icons/pedal.svg';
 
-  let { workspace, song, track, target, phone, busy, onTarget, onGraph, onChange, onActive, onPunch }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, onTarget, onGraph, onChange, onActive, onPunch, onPerformanceParam }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
     target: 'voice' | 'master';
     phone: boolean;
     busy: boolean;
+    performanceValues: Record<string, number>;
     onTarget: (target: 'voice' | 'master') => void;
     onGraph: (command: DocumentCommand) => Promise<boolean>;
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, held: boolean) => void;
-    onPunch: (block: number, param: 'repeat' | 'tape', pressed: boolean) => void;
+    onPunch: (block: number, param: 'repeat' | 'tape', pressed: boolean, source: string) => void;
+    onPerformanceParam: (block: number, param: 'filter' | 'crush', value: number) => void;
   } = $props();
 
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
@@ -136,27 +139,27 @@
             {#if punch}
               {#each ['repeat', 'tape'] as action (action)}
                 {@const id = action as 'repeat' | 'tape'}
-                <button type="button" class="gb-text-key" onpointerdown={(event) => {
-                  if (event.button !== 0) return;
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  onPunch(item.id, id, true);
-                }} onpointerup={() => onPunch(item.id, id, false)} onpointercancel={() => onPunch(item.id, id, false)}
-                  onlostpointercapture={() => onPunch(item.id, id, false)} onblur={() => onPunch(item.id, id, false)}
-                  onkeydown={(event) => {
-                    if ([' ', 'Enter'].includes(event.key)) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (!event.repeat) onPunch(item.id, id, true);
-                    }
-                  }} onkeyup={(event) => {
-                    if ([' ', 'Enter'].includes(event.key)) onPunch(item.id, id, false);
-                  }}>{action === 'repeat' ? 'Repeat' : 'Tape stop'}</button>
+                <HoldButton label={action === 'repeat' ? 'Repeat' : 'Tape stop'}
+                  onHold={(pressed, source) => onPunch(item.id, id, pressed, source)} />
               {/each}
             {:else}
               <button type="button" class="cf-footswitch cf-pending-zone" disabled aria-label={`Bypass ${definition.name} (proposed)`}></button>
               <span class="cf-pedal-state label-11">ON</span>
             {/if}
           </div>
+          {#if punch}
+            <div class="gb-punch-sliders">
+              {#each ['filter', 'crush'] as param (param)}
+                {@const id = param as 'filter' | 'crush'}
+                {@const def = definition.params.find((entry) => entry.id === id)!}
+                <label>{def.name}
+                  <input type="range" min={def.min} max={def.max} step=".01"
+                    value={performanceValues[`${item.id}:${id}`] ?? song.params[item.id]?.[id] ?? def.default}
+                    oninput={(event) => onPerformanceParam(item.id, id, event.currentTarget.valueAsNumber)} />
+                </label>
+              {/each}
+            </div>
+          {/if}
         </div>
       </article>
     {/each}

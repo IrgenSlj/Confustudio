@@ -152,6 +152,9 @@ button:disabled { cursor: default; }
 .cf-pedal-knobs .cf-knob--sm { --k: clamp(33px, 3.9vw, 50px); }
 .cf-pedal-knobs .cf-legend { max-width: 62px; overflow: hidden; text-overflow: ellipsis; }
 .cf-pedal-foot .gb-text-key { touch-action: none; }
+.gb-punch-sliders { display: grid; gap: 6px; }
+.gb-punch-sliders label { display: grid; grid-template-columns: 55px minmax(0, 1fr); align-items: center; gap: 8px; }
+.gb-punch-sliders input { width: 100%; }
 
 .cf-roll-body { max-height: 324px; }
 .gb-roll-row { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); height: var(--gb-row); }

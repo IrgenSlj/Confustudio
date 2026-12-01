@@ -18,20 +18,15 @@ export interface Telemetry {
   renderTime: number;
   position: number;
   playing: boolean;
-  /** Peak since the previous message, per metered slot. */
-  peaks: number[];
   /** Optional per-block RMS and scope, addressed by stable document ID. */
   signals: BlockSignal[];
   /** Monitored lanes that emitted a note-on in this quantum. */
   noteOns: number[];
-  /** Worst fraction of a block's time budget spent rendering; -1 if unknown. */
-  load: number;
 }
 
 export type ToWorklet =
-  | { type: 'load'; id: number; patch: Uint8Array; records?: Uint8Array | undefined; taps?: SignalTap[] | undefined }
+  | { type: 'load'; id: number; patch: Uint8Array; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array }
-  | { type: 'meters'; slots: number[] }
   | { type: 'signals'; taps: SignalTap[] };
 
 export type FromWorklet =

@@ -122,7 +122,7 @@
     <button class="gb-text-key cf-pending-zone" type="button" disabled title="Group buses are proposed">Group</button>
   </header>
   {/if}
-  <div class="cf-tracks" class:is-compact={phone}>
+  <div class="cf-tracks">
     <div class="cf-tracks-rail">
       <div class="gb-track-scroll" bind:this={rail} onscroll={bounds}>
         {#each columns as { lane, shared, lead, control, tone }, index (lane.id)}
