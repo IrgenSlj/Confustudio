@@ -214,3 +214,48 @@ fn synth_bend_moves_pitch_by_its_semitones_and_vibrato_wobbles_around_it() {
     );
     assert_ne!(still, moving);
 }
+
+/// Held synth note with `waveform` at zero detune: (pitch in Hz from upward
+/// zero crossings, RMS).
+fn synth_unison(waveform: f32) -> (f32, f32) {
+    let d = confu_modules::synth::DESCRIPTOR.params;
+    let mut params: Vec<f32> = d.iter().map(|p| p.default).collect();
+    for (id, v) in [
+        ("waveform", waveform),
+        ("detune", 0.0),
+        ("cutoff", 20_000.0),
+        ("resonance", 0.0),
+        ("env_amount", 0.0),
+        ("sustain", 1.0),
+    ] {
+        params[d.iter().position(|p| p.id == id).unwrap()] = v;
+    }
+    let mut synth = confu_modules::create("confu.synth").unwrap();
+    synth.prepare(&confu_sdk::PrepareContext {
+        sample_rate: 48_000.0,
+        max_block: 128,
+    });
+    synth.reset(&params);
+    let out = confu_render::render_module(synth.as_mut(), &params, 96_000, 128);
+    let held = &out[24_000..48_000];
+    let ups = held
+        .windows(2)
+        .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+        .count();
+    let rms = (held.iter().map(|x| x * x).sum::<f32>() / held.len() as f32).sqrt();
+    (ups as f32 * 2.0, rms)
+}
+
+#[test]
+fn synth_oscillators_reinforce_each_other_at_zero_detune() {
+    // C4 is 261.6 Hz. Two oscillators started half a cycle apart would sound
+    // a saw an octave up and cancel a square to silence.
+    for waveform in [0.0, 1.0, 2.0, 3.0] {
+        let (hz, rms) = synth_unison(waveform);
+        assert!(
+            (hz - 261.6).abs() < 3.0,
+            "waveform {waveform} sounds at {hz} Hz"
+        );
+        assert!(rms > 0.1, "waveform {waveform} RMS {rms}");
+    }
+}

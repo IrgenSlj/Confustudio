@@ -256,7 +256,7 @@ impl Voice {
 pub struct Synth {
     voices: [Voice; VOICES],
     smoothers: [Smoother; 6], // pulse width, cutoff, resonance, level, bend, vibrato
-    /// Vibrato phase in cycles, advanced at control rate.
+    /// Vibrato phase in cycles, advanced every sample.
     vibrato_phase: f32,
     params: [f32; PARAMS.len()],
     sample_rate: f32,
@@ -328,8 +328,12 @@ impl Synth {
             });
         let v = &mut self.voices[pick];
         if !v.active() {
-            for (o, phase) in v.osc.iter_mut().zip([0.0, 0.5]) {
-                o.reset(phase);
+            // Both oscillators start in phase, so every note opens with the
+            // same full-strength transient and detune then spreads them. Half
+            // a cycle apart, two saws at zero detune sound an octave up and
+            // two squares cancel.
+            for o in &mut v.osc {
+                o.reset(0.0);
             }
             v.ladder.reset();
         }
@@ -381,18 +385,22 @@ impl Synth {
                 self.smoothers.each_mut().map(Smoother::tick);
             let update = self.control == 0;
             self.control = (self.control + 1) % CONTROL_RATE;
+            // The vibrato phase advances every sample, so a note-on that
+            // forces an early control update never speeds the wobble up.
+            if vibrato > 0.0 {
+                self.vibrato_phase += VIBRATO_HZ / sr;
+                if self.vibrato_phase >= 1.0 {
+                    self.vibrato_phase -= 1.0;
+                }
+            } else {
+                self.vibrato_phase = 0.0;
+            }
             // Expression, in octaves; exactly 0.0 at rest.
             let mut expression = 0.0;
             if update {
                 if vibrato > 0.0 {
-                    self.vibrato_phase += VIBRATO_HZ * CONTROL_RATE as f32 / sr;
-                    if self.vibrato_phase >= 1.0 {
-                        self.vibrato_phase -= 1.0;
-                    }
                     let wobble = math::sin(core::f32::consts::TAU * self.vibrato_phase);
                     expression += vibrato * VIBRATO_DEPTH * wobble / 12.0;
-                } else {
-                    self.vibrato_phase = 0.0;
                 }
                 expression += bend / 12.0;
             }
