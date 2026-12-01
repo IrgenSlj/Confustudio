@@ -266,7 +266,7 @@ button:disabled { cursor: default; }
 .gb-live-value { min-width: 0; display: grid; align-content: end; gap: 2px; }
 .gb-live-value svg { max-width: 100%; }
 .gb-live-pattern { flex: none; display: flex; align-items: center; gap: 3px; color: var(--led); }
-.gb-live-pattern button { min-width: 32px; min-height: 34px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--milk-100); font-size: 21px; cursor: pointer; }
+.gb-live-pattern button { min-width: max(32px, calc(32px / var(--cx-scale, 1))); min-height: max(34px, calc(32px / var(--cx-scale, 1))); padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--milk-100); font-size: 21px; cursor: pointer; }
 .gb-live-pattern button:hover { background: #ffffff19; }
 .gb-live-controls .gb-encoders { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 2px 0; }
 .gb-live-controls .gb-control-letter { display: none; }

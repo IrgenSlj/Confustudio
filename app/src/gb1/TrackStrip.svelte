@@ -160,7 +160,7 @@
   </div>
   <div class="cx-strip-pinned" role="group" aria-label="Sends and master">
     <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Delay send"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
-    <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Reverb send"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Reverb</span></button>
-    <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Master</span></button>
+    <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Reverb send"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
+    <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
   </div>
 </section>

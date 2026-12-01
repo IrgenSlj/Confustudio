@@ -133,7 +133,7 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   // Only controls the engine has: proposed ones stay in the plan, not on
   // the panel as greyed-out knobs.
   const kit = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
-  const drive = () => instrument('drive', kit ? 'Kit Drive' : 'Drive');
+  const drive = () => instrument('drive', kit ? 'Kit Drv' : 'Drive');
   const volume = () => instrument('level', kit ? 'Kit Vol' : 'Volume', kit ? 'Drum Kit Volume' : `${track.name} Volume`);
   if (page === 'sound') {
     return drum

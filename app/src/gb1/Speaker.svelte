@@ -56,8 +56,8 @@
       hole: style.getPropertyValue('--cf-hole').trim(),
       lip: style.getPropertyValue('--cf-lip').trim(),
       rim: style.getPropertyValue('--cf-rim').trim(),
-      led: theme === 'stage' ? '#ff7a52' : '#ff3a14',
-      core: theme === 'stage' ? '#ffe2c8' : '#ffd0b0',
+      led: style.getPropertyValue('--led').trim(),
+      core: theme === 'stage' ? '#ffefd4' : '#ffe3b5',
     };
     const now = performance.now();
     if (message !== lastMessage) {

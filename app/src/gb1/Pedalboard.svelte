@@ -3,7 +3,7 @@
   import HoldButton from './HoldButton.svelte';
   import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
-  import { paramControl, type ControlModel, type Track } from './controls';
+  import { paramControl, toneOf, type ControlModel, type Track } from './controls';
   import { descriptor, moduleDescriptors } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
@@ -28,6 +28,9 @@
     onPerformanceParam: (block: number, param: 'filter' | 'crush', value: number) => void;
   } = $props();
 
+  const captions: Record<string, string> = {
+    feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
+  };
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
   const chain = $derived<Chain | null>(target === 'master' ? { kind: 'master' }
     : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
@@ -142,7 +145,7 @@
           </header>
           <div class="cf-pedal-knobs">
             {#each punch ? ['repeat_div', 'tape_time'] : definition.block.controls.slice(0, 4) as id (id)}
-              {@const control = paramControl(workspace, item.id, item.module, id, id.replace('_', ' '), 'ink')}
+              {@const control = paramControl(workspace, item.id, item.module, id, captions[id] ?? id.replace('_', ' '), target === 'voice' && track ? toneOf(track) : 'ink')}
               <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
             {/each}
           </div>
