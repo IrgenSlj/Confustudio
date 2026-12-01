@@ -27,17 +27,18 @@ the git tag `prototype-final`) to the architecture in
   editable effect chains, exact undo and redo, migrations from every earlier
   save, and song mode (sections where each track plays its own pattern).
 - **GB-1 in the browser (R1–R4):** a fixed retro device. It has transport, a
-  joystick, a screen with six knobs, a performance strip (BPM, swing, Fill, an
-  A↔B scene fader), 32 pads with per-track length, conditions, chance and
-  ratchets, and track keys. The middle area switches between sequencer,
-  mixer, piano roll, automation and song. Instrument and effect panels sit at
-  the sides (drawers on phones).
+  joystick, a touchscreen with banked sliders, and a performance strip with
+  tap tempo, swing, Fill, Repeat, Tape, Keep (recent stereo WAV capture), and
+  an A↔B scene fader. The sequencer and piano roll support up to 64 steps per
+  track. The middle area also houses the mixer, step-lock editor, and song
+  arranger. Instrument and effect panels sit at the sides (drawers on phones).
+  Live Rust telemetry drives the instrument scope, channel spectrum, and
+  master meters. New songs have separate drum channels, and older shared kits
+  retain their routing until split from the mixer.
 
-**Next** (PLAN §4): the automation window with a Rust modulation layer and
-LFOs, and the screen as the visual centerpiece (a real triggered scope,
-meters, a spectrum analyser, a live graphic per page, a performance strip
-with Fill · Repeat · Tape · Keep). After that come the sampler (R5) and
-sound and character (R6).
+**Next** (PLAN §4): the automation window with breakpoint curves and Rust
+LFOs, plus the remaining touchscreen pages and their live graphics. After
+that come the sampler (R5) and sound and character (R6).
 
 ## Quick start
 

@@ -38,6 +38,12 @@
   const bindings = 'ZSXDCVGBHNJM';
   const lane = $derived(track?.kind === 'melodic' ? track : null);
   const steps = $derived(lane?.patterns[pattern] ?? []);
+  const length = $derived(lane?.length ?? 0);
+  const pageSize = 16;
+  const firstStep = $derived(Math.floor(selected / pageSize) * pageSize);
+  const columns = $derived(Array.from({ length: pageSize }, (_, i) => firstStep + i));
+  const visibleSteps = $derived(steps.slice(firstStep, Math.min(firstStep + pageSize, length)));
+  const columnWidth = 100 / pageSize;
   const current = $derived(steps[selected]);
   const start = $derived(octave * 12);
   const lowest = $derived(Math.min(start, ...(lane?.rows ?? []).map(Math.floor)));
@@ -75,8 +81,9 @@
   function pointerMove(event: PointerEvent) {
     if (!grid || drag?.pointer !== event.pointerId) return;
     const rect = grid.getBoundingClientRect();
-    drag.step = Math.max(0, Math.min(15, Math.floor((event.clientX - rect.left) / rect.width * 16)));
-    const pitch = pitches[Math.max(0, Math.min(pitches.length - 1, Math.floor((event.clientY - rect.top) / rowHeight)))];
+    drag.step = Math.max(firstStep, Math.min(length - 1, firstStep + Math.floor((event.clientX - rect.left) / rect.width * pageSize)));
+    const rowPixels = rect.height / pitches.length;
+    const pitch = pitches[Math.max(0, Math.min(pitches.length - 1, Math.floor((event.clientY - rect.top) / rowPixels)))];
     if (pitch !== undefined) drag.row = rowOf(pitch);
   }
 
@@ -87,7 +94,7 @@
     switch (event.key) {
       case 'ArrowLeft':
       case 'ArrowRight':
-        if (!event.shiftKey && step + direction >= 0 && step + direction < 16) selectOrMove(step + direction, row, step, true);
+        if (!event.shiftKey && step + direction >= 0 && step + direction < length) selectOrMove(step + direction, row, step, true);
         break;
       case 'ArrowUp':
       case 'ArrowDown': {
@@ -112,12 +119,14 @@
     <div class="cf-roll-top" aria-hidden="true">
       <span class="cf-roll-corner value-11">{current ? noteName(lane, current.row ?? 0) : 'PITCH'}</span>
       <div class="cf-roll-beats">
-        {#each Array(16) as _, step (step)}
-          <span class="cf-roll-step" class:is-beat={step % 4 === 0} class:is-end={step === 15} class:is-now={playhead === step}>
-            {#if step % 4 === 0}<span class="value-11">{step / 4 + 1}</span>{:else}<i></i>{/if}
+        {#each columns as step (step)}
+          <span class="cf-roll-step" class:is-beat={step % 4 === 0} class:is-end={step === length - 1} class:is-now={playhead === step}>
+            {#if step < length}
+              {#if step % 4 === 0}<span class="value-11">{step / 4 + 1}</span>{:else}<i></i>{/if}
+            {/if}
           </span>
         {/each}
-        <span class="cf-roll-endmark value-11">END</span>
+        {#if length === firstStep + pageSize}<span class="cf-roll-endmark value-11">END</span>{/if}
       </div>
     </div>
     <div class="cf-roll-body" bind:this={scroll}>
@@ -137,24 +146,27 @@
           {#each pitches as pitch (pitch)}
             {@const row = rowOf(pitch)}
             <div class="gb-roll-row" class:is-black={dark(pitch)} class:is-scale={inScale(pitch)} class:is-key={isKey(pitch)}>
-              {#each Array(16) as _, step (step)}
-                <button type="button" tabindex="-1" disabled={row < 0} class:is-beat={step % 4 === 0} class:is-end={step === 15}
-                  aria-label={row >= 0 ? `Add ${noteName(lane, row)} at step ${step + 1}` : 'Outside track scale'}
+              {#each columns as step (step)}
+                <button type="button" tabindex="-1" disabled={row < 0 || step >= length} class:is-beat={step % 4 === 0} class:is-end={step === length - 1}
+                  aria-label={step >= length ? 'Outside track length' : row >= 0 ? `Add ${noteName(lane, row)} at step ${step + 1}` : 'Outside track scale'}
                   onclick={() => selectOrMove(step, row)}></button>
               {/each}
             </div>
           {/each}
-          {#if playhead >= 0}<div class="cf-roll-head" style:left={`${playhead * 6.25}%`} style:width="6.25%"></div>{/if}
-          {#each steps as step, index (index)}
+          {#if playhead >= firstStep && playhead < firstStep + pageSize}
+            <div class="cf-roll-head" style:left={`${(playhead - firstStep) * columnWidth}%`} style:width={`${columnWidth}%`}></div>
+          {/if}
+          {#each visibleSteps as step, offset (firstStep + offset)}
             {#if step}
+              {@const index = firstStep + offset}
               {@const row = step.row ?? 0}
               {@const pitch = lane.rows[row] ?? 0}
               {@const moving = drag?.from === index ? drag : null}
               <button type="button" class="cf-note" class:is-selected={selected === index} class:is-sounding={playhead === index} data-note-index={index}
                 aria-label={`${noteName(lane, row)}, step ${index + 1}`} aria-pressed={selected === index}
-                style:--vel={step.velocity} style:left={`${(moving?.step ?? index) * 6.25}%`}
+                style:--vel={step.velocity} style:left={`${((moving?.step ?? index) - firstStep) * columnWidth}%`}
                 style:top={`${(highest - (moving && moving.row >= 0 ? lane.rows[moving.row]! : pitch)) * rowHeight + 2}px`}
-                style:width={`min(${(16 - index) * 6.25}%, ${lane.gate * 6.25}%)`} style:height={`${rowHeight - 4}px`}
+                style:width={`min(${(Math.min(firstStep + pageSize, length) - (moving?.step ?? index)) * columnWidth}%, ${lane.gate * columnWidth}%)`} style:height={`${rowHeight - 4}px`}
                 onclick={() => { if (!drag) onSelect(index); }}
                 onkeydown={(event) => key(event, index, row)}
                 onpointerdown={(event) => {
@@ -179,10 +191,11 @@
       <span class="cf-roll-corner value-11">VELO</span>
       <div class="cf-roll-lane">
         {#each [0, 25, 50, 75] as beat (beat)}<i class="cf-roll-lane-beat" style:left={beat + '%'}></i>{/each}
-        {#each steps as step, index (index)}
+        {#each visibleSteps as step, offset (firstStep + offset)}
           {#if step}
+            {@const index = firstStep + offset}
             <button type="button" class="cf-vel" class:is-selected={selected === index} aria-label={`Adjust velocity of step ${index + 1}`}
-              style:left={`calc(${index * 6.25}% + 8px)`} style:height={`${step.velocity * 80}%`}
+              style:left={`calc(${offset * columnWidth}% + 8px)`} style:height={`${step.velocity * 80}%`}
               onpointerdown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -231,7 +244,7 @@
           <label>Pitch <select value={current.row ?? 0} onchange={(event) => selectOrMove(selected, Number(event.currentTarget.value), selected)}>
             {#each lane.rows as _, row (row)}<option value={row}>{noteName(lane, row)}</option>{/each}
           </select></label>
-          <label>Step <input type="number" min="1" max="16" value={selected + 1}
+          <label>Step <input type="number" min="1" max={length} value={selected + 1}
             onchange={(event) => selectOrMove(event.currentTarget.valueAsNumber - 1, current.row ?? 0, selected)} /></label>
           <label>Velocity <input type="number" min="1" max="100" value={Math.round(current.velocity * 100)}
             onchange={(event) => onVelocity(selected, event.currentTarget.valueAsNumber / 100)} /></label>
@@ -240,6 +253,16 @@
       {/if}
     </div>
   </div>
+  {#if length > pageSize}
+    <div class="cx-roll-pages" role="group" aria-label="Piano roll steps">
+      {#each Array(Math.ceil(length / pageSize)) as _, index (index)}
+        {@const first = index * pageSize}
+        <button type="button" class="gb-text-key" aria-pressed={firstStep === first}
+          aria-label={`Steps ${first + 1} to ${Math.min(first + pageSize, length)}`}
+          onclick={() => onSelect(first)}>{first + 1}–{Math.min(first + pageSize, length)}</button>
+      {/each}
+    </div>
+  {/if}
 {:else}
   <div class="gb-roll-unavailable cf-screen"><span class="cf-label label-11">Piano roll</span><p>Select a melodic track to edit notes.</p></div>
 {/if}

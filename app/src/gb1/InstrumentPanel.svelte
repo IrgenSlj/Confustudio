@@ -115,7 +115,7 @@
           if (event.key === 'Escape') { nameInput.value = track.name; nameInput.blur(); }
         }} />
       </label>
-      <span class="ui-13">Bus · Master{shared ? ' · shared drum kit' : ''}</span>
+      <span class="ui-13">Mixer Ch {String(voice.channel + 1).padStart(2, '0')} → Master{shared ? ' · shared kit' : ''}</span>
     </section>
     <section class="st-block" aria-label="Track actions">
       {@render heading('Track actions')}

@@ -747,12 +747,12 @@ and which controls stay on the groovebox during live use.
      independent caps for BPM, Swing and the first four Instrument source knobs. It ships the Claude Design portraits and
      imports and shares community artwork. See [Make your own knob](KNOB-DESIGN.md).
 4. **Finish the GB-1 performance workflows.** Move scenes and step locks
-   into designed surfaces and finish repeat echoes and capture.
+   into designed surfaces and finish repeat echoes. Keep already captures
+   the last two bars to a stereo WAV.
    Wire the shared action map and keyboard overlay and expose Web MIDI learn.
    Use the existing Rust history for undo and decide a separate speaker
-   routing policy alongside the audio input design. Known gap: holding an
-   arrow key on a knob can drop presses while the document round-trip is in
-   flight (Control.svelte reads `control.normal`, which lags the edit).
+   routing policy alongside the audio input design. Repeated arrow presses
+   on a knob now accumulate locally while the document update is in flight.
 5. **Verify and release R4.** Build and rearrange a beat by touch and keyboard,
    exercise a rejected placement and undo, build a two-minute arrangement,
    verify reload never starts playback, and test MIDI learn on a supported
@@ -835,7 +835,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. The expanded touchscreen, banked sliders and performance strip are implemented, including tap tempo and stereo Keep capture. Output-clock telemetry now drives the triggered scope and Mix spectrum and meters (§4 item 3). Automation and LFOs remain in §4 item 2. |
+| R4 Blocks                  | GB-1 studio integrated | Rust owns the v7 song, track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab edits step locks today. Breakpoint curves and LFOs remain in §4 item 2. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

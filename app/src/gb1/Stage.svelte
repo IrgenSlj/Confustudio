@@ -82,7 +82,7 @@
       event.preventDefault();
       const box = element!.getBoundingClientRect();
       zoomAt(zoom * Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
-    } else if (zoom > 1) {
+    } else if (zoom > 1 && !(event.target instanceof Element && event.target.closest('[data-stage-scroll]'))) {
       event.preventDefault();
       pan = { x: pan.x - event.deltaX, y: pan.y - event.deltaY };
     }
@@ -166,6 +166,10 @@
     <div class={`cx-drawer is-${drawer}`} role="dialog" aria-modal="true" aria-label={drawer === 'left' ? 'Instrument drawer' : 'Effects drawer'}>
       {@render (drawer === 'left' ? left : right)?.()}
     </div>
+  {/if}
+  {#if !sidesInline && zoom < MAX_ZOOM}
+    <button type="button" class="cx-fit cx-zoom-in label-11" class:has-fit={zoom > 1} inert={drawer !== null}
+      onclick={() => zoomAt(zoom * 1.5, viewport.w / 2, viewport.h / 2)}>Zoom in</button>
   {/if}
   {#if zoom > 1}
     <button type="button" class="cx-fit label-11" inert={drawer !== null} onclick={() => { zoom = 1; pan = { x: 0, y: 0 }; }}>Fit</button>

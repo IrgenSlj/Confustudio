@@ -34,7 +34,7 @@ async function openEffects(page: Page) {
   return rack;
 }
 
-test('fits the fixed device and returns it to fit after zooming', async ({ page }) => {
+test('fits the fixed device and returns it to fit after zooming', async ({ page, isMobile }) => {
   await page.goto('/');
   const device = page.locator('.gb-device');
   await expect(device).toBeInViewport({ ratio: 1 });
@@ -43,7 +43,8 @@ test('fits the fixed device and returns it to fit after zooming', async ({ page 
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button')).toHaveCount(16);
   await expect(page.getByRole('group', { name: 'Transport' }).getByRole('button', { name: 'Play' })).toBeInViewport();
 
-  await page.keyboard.press('Control+=');
+  if (isMobile) await page.getByRole('button', { name: 'Zoom in', exact: true }).tap();
+  else await page.keyboard.press('Control+=');
   const fit = page.getByRole('button', { name: 'Fit', exact: true });
   await expect(fit).toBeVisible();
   expect((await device.boundingBox())!.width).toBeGreaterThan(fitted.width);
@@ -519,6 +520,66 @@ test('keeps Roll in the same gear slot across track kinds', async ({ page }) => 
   expect(await roll.boundingBox()).toEqual(start);
   await roll.click();
   await expect(panel(page, 'Piano roll')).toBeVisible();
+});
+
+test('edits the last page of a long piano roll without hiding the note controls', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: '4 bar' }).click();
+  await page.getByRole('button', { name: 'Steps 49 to 64' }).click();
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('i');
+  await expect(pad(page, 64)).toHaveAttribute('aria-pressed', 'true');
+  await openArea(page, 'Roll');
+  const roll = panel(page, 'Piano roll');
+  const last = roll.getByRole('button', { name: /, step 64$/ });
+  await last.press('ArrowLeft');
+  await expect(roll.getByRole('button', { name: /, step 63$/ })).toBeFocused();
+  await expect(last).toHaveCount(0);
+  const panelBox = (await roll.boundingBox())!;
+  const fields = (await roll.getByRole('spinbutton', { name: 'Velocity' }).boundingBox())!;
+  expect(fields.y + fields.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
+});
+
+test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {
+  const legacy = await readFile(new URL('../../tests/doc/factory-song.json', import.meta.url), 'utf8');
+  await page.addInitScript((song) => localStorage.setItem('confu.song.v1', song), legacy);
+  await page.goto('/');
+  for (let index = 4; index >= 1; index--) {
+    await trackKey(page, 'Bass').press('Alt+ArrowLeft');
+    await expect(panel(page, 'Tracks').locator('[data-lane]').nth(index)).toHaveAccessibleName('Bass');
+  }
+  await page.getByRole('button', { name: 'Delay return' }).click();
+  await page.getByRole('slider', { name: 'Delay Return', exact: true }).press('ArrowDown');
+  await page.getByRole('button', { name: 'Reverb return' }).click();
+  await expect(page.getByRole('slider', { name: 'Reverb Return', exact: true })).toBeFocused();
+  await expect(gear(page).getByRole('button', { name: 'Mixer', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Select Hat, shared kit channel' }).click();
+  await expect(trackKey(page, 'Hat')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Split kit' }).click();
+  await expect(page.getByRole('group', { name: 'Hat channel' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Kick channel' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(gear(page).getByRole('button', { name: 'Seq', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('tab', { name: 'Main', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('records into the pattern the track plays in Song mode', async ({ page }) => {
+  await page.goto('/');
+  await openArea(page, 'Song');
+  await page.getByRole('button', { name: 'Start with A01' }).click();
+  await page.getByRole('button', { name: 'Bass: next pattern' }).click();
+  await page.getByRole('button', { name: 'Song mode', exact: true }).click();
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('option', { name: /Section 1/ })).toHaveClass(/is-now/);
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('z');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await openArea(page, 'Seq');
+  await screen(page).getByRole('button', { name: 'Next pattern' }).click();
+  await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button', { pressed: true })).toHaveCount(1);
 });
 
 test('cycles musical prompts on the idle speaker', async ({ page }) => {

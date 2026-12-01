@@ -65,6 +65,7 @@
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(SCOPE_VALUES);
   let capLibrary: { show: () => void };
+  let stick: { release: () => void };
   let knobPreferences = $state.raw(loadKnobs());
   const physicalCaps = $derived.by(() => {
     const caps = new Map([...factoryCaps, ...knobPreferences.imported].map((cap) => [cap.id, cap]));
@@ -98,13 +99,13 @@
     { id: 'song', label: 'Song' },
   ] as const;
   type Area = typeof areas[number]['id'];
-  type Side = 'instrument' | 'project';
   let area = $state<Area>('seq');
   /** Narrow windows show the side gear as drawers. */
   let drawer = $state<'left' | 'right' | null>(null);
   let sidesInline = $state(true);
   let drawerTrigger: HTMLElement | null = null;
   let heldStep = $state<number | null>(null);
+  let seqOffset = $state(0);
   let mixerScroll = $state<HTMLElement>();
   let stripRail = $state<HTMLDivElement>();
   // The mixer strips and the track keys share columns: scrolling either
@@ -172,7 +173,6 @@
   const silenced = $derived(new Set((song?.tracks ?? []).filter((lane) => muted.has(lane.id) || (solo.size && !solo.has(lane.id))).map((lane) => lane.id)));
   let levels = $state.raw<Record<number, number>>({});
   let displaySignals = $state.raw<BlockSignal[]>([]);
-  const trackDisplay = $derived(displaySignals.find((frame) => frame.block === track?.instrument));
   const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
   const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
   const punchReduction = $derived(displaySignals.find((frame) => frame.block === punchBlock)?.reduction ?? 0);
@@ -221,6 +221,11 @@
   const lights = $derived(workspace && song && track ? workspace.stepLights(track.id, pattern, trackHead?.pattern === pattern ? trackHead.lap : 0, fill) : []);
   const trackInfo = $derived(workspace && song && track ? workspace.trackInfo(track.id) : null);
   const trackVoice = $derived(song?.routing.voices.find((voice) => voice.instrument.id === track?.instrument));
+  const channelTap = $derived(trackVoice?.effects.at(-1)?.id ?? track?.instrument);
+  const channelDisplay = $derived(displaySignals.find((frame) => frame.block === channelTap));
+  const trackLevels = $derived(Object.fromEntries(song?.routing.voices.map((voice) => [
+    voice.instrument.id, levels[voice.effects.at(-1)?.id ?? voice.instrument.id] ?? 0,
+  ]) ?? []));
   const pitchBase = $derived.by(() => {
     if (!workspace || !song || !track || !trackInfo?.pitchParam) return null;
     return workspace.parameters(track.instrument).find((p) => p.id === trackInfo.pitchParam)?.value ?? null;
@@ -244,8 +249,13 @@
     if (!workspace) return;
     wsState = workspace.state;
     const read = workspace.snapshot();
+    const ids = new Set(read.song.tracks.map((lane) => lane.id));
+    if ([...muted].some((id) => !ids.has(id))) muted = new Set([...muted].filter((id) => ids.has(id)));
+    if ([...solo].some((id) => !ids.has(id))) solo = new Set([...solo].filter((id) => ids.has(id)));
     song = read.song;
     if (!song.tracks.some((t) => t.id === selectedTrack)) selectedTrack = song.tracks[0]?.id ?? null;
+    if (track) selectedStep = Math.min(selectedStep, track.length - 1);
+    if (area === 'roll' && track?.kind !== 'melodic') showArea('seq');
   }
 
   function changed() {
@@ -266,6 +276,7 @@
     const reduce = () => { reduced = motion.matches; };
     const release = () => {
       shifted = false;
+      stick?.release();
       performanceActions.releaseSources(() => true);
       releasePunches();
     };
@@ -324,9 +335,16 @@
   function watchSignals() {
     if (!song || !workspace) return;
     type Tap = Parameters<BlocksWorkspace['monitor']>[0][number];
-    const blocks = new Map<number, Tap>(song.routing.voices.map((voice) => [
-      voice.instrument.id, { block: voice.instrument.id, scope: voice.instrument.id === track?.instrument },
-    ]));
+    const blocks = new Map<number, Tap>();
+    for (const voice of song.routing.voices) {
+      const block = voice.effects.at(-1)?.id ?? voice.instrument.id;
+      blocks.set(block, { block, scope: block === channelTap && page === 'mix' });
+    }
+    if (track && (page !== 'mix' || instrumentScope)) {
+      const block = track.instrument;
+      blocks.set(block, { block, scope: true });
+    }
+    for (const block of song.routing.returns) blocks.set(block, { block });
     if (masterId !== undefined) blocks.set(masterId, { block: masterId, master: true });
     for (const block of [song.routing.limiter, punchBlock]) {
       if (block !== undefined) blocks.set(block, { ...blocks.get(block), block, gainReduction: true });
@@ -435,7 +453,7 @@
       }
       const arranged = isPlaying && arrangementMode && song ? arrangementPattern(song.arrangement, sample.position, track?.id) : undefined;
       const section = isPlaying && arrangementMode && song ? arrangementAt(song.arrangement, sample.position) : undefined;
-      if (area === 'song' && (section?.index !== songAt?.index || Math.abs((section?.progress ?? 0) - (songAt?.progress ?? 0)) > 0.01)) songAt = section;
+      if (section?.index !== songAt?.index || Math.abs((section?.progress ?? 0) - (songAt?.progress ?? 0)) > 0.01) songAt = section;
       if (arranged !== undefined) heardPattern = arranged;
       if (column !== playhead) playhead = column;
       if (playing !== isPlaying) {
@@ -447,7 +465,7 @@
         displaySignals = sample.signals;
         const next: Record<number, number> = {};
         for (const signal of sample.signals) next[signal.block] = Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(0.00001, signal.rms)) + 48) / 48)) * 20) / 20;
-        if (Object.entries(next).some(([id, value]) => levels[Number(id)] !== value)) levels = next;
+        if (Object.keys(next).length !== Object.keys(levels).length || Object.entries(next).some(([id, value]) => levels[Number(id)] !== value)) levels = next;
         const wave = sample.signals.find((signal) => signal.block === track?.instrument)?.scope;
         if (wave) {
           if (scope) drawScope(scope, wave);
@@ -544,12 +562,14 @@
     if (!lane) return;
     if (lane.kind === 'melodic') lastMelodic = id;
     if (selectedTrack !== id) {
+      stick?.release();
       selectedTrack = id;
+      selectedStep = Math.min(selectedStep, lane.length - 1);
       sliderBank = 0;
       linkedControl = null;
       releasePunches();
       speakerMessage = `${String(index + 1).padStart(2, '0')} ${lane.name}`;
-      if (area === 'roll' && lane.kind !== 'melodic') area = 'seq';
+      if (area === 'roll' && lane.kind !== 'melodic') showArea('seq');
     }
   }
 
@@ -595,7 +615,7 @@
     if (!song || (edit === 'paste' && !clipboard)) return;
     const commands: DocumentCommand[] = [];
     for (const lane of song.tracks) {
-      const steps = edit === 'paste' ? clipboard?.get(lane.id) : Array<Step | null>(16).fill(null);
+      const steps = edit === 'paste' ? clipboard?.get(lane.id) : Array<Step | null>(MAX_STEPS).fill(null);
       if (steps) commands.push({ type: 'setPattern', track: lane.id, pattern, steps });
     }
     if (commands.length) submit({ type: 'batch', commands });
@@ -728,11 +748,15 @@
   }
 
   async function audition(lane: Track, row = 0, write = false) {
-    const patternAtPress = pattern;
     if (lane.kind === 'melodic' && !(row in lane.rows)) return;
     if (write && lane.id === track?.id && lane.kind === 'melodic' && (!playing || recording)) {
-      const destination = recording && playing ? Math.max(0, playhead) : selectedStep;
-      updateStep(destination, { ...(lane.patterns[patternAtPress]?.[destination] ?? blankStep()), row });
+      const head = heads[lane.id];
+      const destination = playing ? head?.step : selectedStep;
+      const targetPattern = playing ? head?.pattern : pattern;
+      if (destination !== undefined && destination >= 0 && destination < lane.length && targetPattern !== undefined) {
+        const value = { ...(lane.patterns[targetPattern]?.[destination] ?? blankStep()), row };
+        submit({ type: 'setStep', track: lane.id, pattern: targetPattern, step: destination, value });
+      }
     }
     const audio = await startAudio();
     const slot = audio.slot(lane.instrument);
@@ -749,7 +773,7 @@
   }
 
   function placeNote(destination: number, row: number, origin = destination) {
-    if (!workspace || track?.kind !== 'melodic' || !(row in track.rows) || !Number.isInteger(destination) || destination < 0 || destination >= 16) return false;
+    if (!workspace || track?.kind !== 'melodic' || !(row in track.rows) || !Number.isInteger(destination) || destination < 0 || destination >= track.length) return false;
     const command: DocumentCommand = lane[origin] || origin !== destination
       ? { type: 'moveNote', track: track.id, pattern, from: origin, to: destination, row }
       : { type: 'setStep', track: track.id, pattern, step: destination, value: blankStep(row) };
@@ -777,6 +801,7 @@
     if (!validation.valid) { status = validation.reason; return false; }
     pendingGraph = true;
     status = '';
+    stick?.release();
     releasePunches();
     try {
       await workspace.apply(command);
@@ -802,8 +827,7 @@
     } catch (error) { report(error); }
   }
 
-  async function openSide(panel: Side, trigger?: HTMLElement) {
-    if (panel === 'project') { area = 'song'; return; }
+  async function openInstrument(trigger?: HTMLElement) {
     releasePunches();
     if (!sidesInline) {
       if (!drawer) drawerTrigger = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -829,7 +853,8 @@
       if (!target) return;
       selectTrack(target.id);
     }
-    area = area === next && next !== 'seq' ? 'seq' : next;
+    if (area === next) return;
+    area = next;
     // The mixer hands the six screen knobs to the current channel.
     if (area === 'mixer') changePage('mix');
     else if (page === 'mix') changePage('main');
@@ -839,6 +864,8 @@
     if (!song) return;
     const commands = splitCommands(song, instrument, mixerChannels);
     if (!commands) { status = 'Not enough free mixer channels to split the kit'; return; }
+    if (song.routing.voices.some((voice) => voice.instrument.id === instrument && voice.effects.length)
+      && !window.confirm('The first drum keeps the shared inserts. The other drums get their own channels with empty insert chains. Split this kit?')) return;
     if (await editGraph({ type: 'batch', commands })) speakerMessage = 'KIT SPLIT';
   }
 
@@ -848,8 +875,14 @@
     if (!sidesInline) {
       drawerTrigger = trigger;
       drawer = 'right';
-      void tick().then(() => document.querySelector<HTMLElement>('.cx-side[data-panel="effects"]')?.focus({ preventScroll: true }));
     }
+    void tick().then(() => document.querySelector<HTMLElement>('.cx-side[data-panel="effects"]')?.focus({ preventScroll: true }));
+  }
+
+  async function showReturn(bus: 'Delay' | 'Reverb') {
+    showArea('mixer');
+    await tick();
+    document.querySelector<HTMLElement>(`[data-return="${bus}"] .cf-fader-body`)?.focus({ preventScroll: true });
   }
 
   function moveTrack(id: number, index: number) {
@@ -879,7 +912,7 @@
    * the master filter and crush. Runtime only, released to rest. */
   function express(x: number, y: number) {
     const lane = track;
-    if (!lane || (!host && x === 0 && y === 0)) return;
+    if (!lane || (!host && !opening && x === 0 && y === 0)) return;
     if (lane.kind === 'drum') {
       if (punchBlock === undefined) return;
       setPerformanceParam(punchBlock, 'filter', y);
@@ -897,7 +930,7 @@
 
   function renameTrack() {
     picker = null;
-    void openSide('instrument').then(async () => {
+    void openInstrument().then(async () => {
       await tick();
       const input = document.querySelector<HTMLInputElement>('[aria-label="Track name"]');
       input?.focus({ preventScroll: true });
@@ -910,14 +943,14 @@
     picker = null;
     confirming = 'delete';
     selectedForConfirm = track.id;
-    void openSide('instrument');
+    void openInstrument();
   }
 
   function addTrack(trigger?: HTMLButtonElement) {
     if (graphBusy) return;
     picker = 'add';
     confirming = null;
-    void openSide('instrument', trigger);
+    void openInstrument(trigger);
   }
 
   async function chooseMachine(machine: TrackMachine, baseName: string) {
@@ -934,9 +967,7 @@
     const instrument = ids[1]!;
     const module = machine.kind === 'drum' ? 'confu.drums' : 'confu.synth';
     const channel = freeChannels(song, mixerChannels)[0];
-    const shared = channel === undefined && machine.kind === 'drum'
-      ? song.routing.voices.find((voice) => voice.instrument.module === module)?.instrument.id : undefined;
-    if (channel === undefined && shared === undefined) { status = 'All mixer channels are in use'; return; }
+    if (channel === undefined) { status = `All ${mixerChannels} mixer channels are in use`; return; }
     let name = baseName;
     for (let suffix = 2; song.tracks.some((lane) => lane.name === name); suffix++) {
       const ending = ` ${suffix}`;
@@ -944,8 +975,8 @@
     }
     const command: DocumentCommand = {
       type: 'insertTrack', index: song.tracks.length,
-      track: { id, name, instrument: shared ?? instrument, ...machine },
-      ...(channel === undefined ? {} : { voice: { channel, instrument: { id: instrument, module }, effects: [] } }),
+      track: { id, name, instrument, ...machine },
+      voice: { channel, instrument: { id: instrument, module }, effects: [] },
     };
     if (await editGraph(command)) {
       selectTrack(id);
@@ -1035,7 +1066,7 @@
       if (confirming) confirming = null;
       else if (drawer) closeSide();
       else if (heldStep !== null) changePage('main');
-      else area = 'seq';
+      else showArea('seq');
       return;
     }
     if (event.altKey || event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
@@ -1061,7 +1092,12 @@
     if (event.shiftKey && key === 'r') { recording = !recording; return; }
     if (event.shiftKey && key === 'm' && track) { toggleMute(track, true); return; }
     const physicalStep = event.code.startsWith('Digit') ? event.code.slice(5) : event.code.startsWith('Key') ? event.code.slice(3).toLowerCase() : '';
-    if (physicalStep.length === 1 && stepKeys.includes(physicalStep)) { event.preventDefault(); toggleStep(stepKeys.indexOf(physicalStep)); return; }
+    if (area === 'seq' && physicalStep.length === 1 && stepKeys.includes(physicalStep)) {
+      event.preventDefault();
+      const step = stepKeys.indexOf(physicalStep) + seqOffset;
+      if (track && step < track.length) toggleStep(step);
+      return;
+    }
     if (key === '[' || key === ']') { choosePattern(pattern + (key === '[' ? -1 : 1)); return; }
     if (key === '-' || key === '=') { octave = Math.max(-2, Math.min(2, octave + (key === '-' ? -1 : 1))); return; }
     if (key === 'arrowleft' || key === 'arrowright') {
@@ -1088,31 +1124,45 @@
   }
 
   async function createSong(name: string) {
-    if (!workspace) return;
+    if (!workspace || graphBusy) return;
+    pendingGraph = true;
+    stick?.release();
     performanceActions.releaseSources(() => true);
     releasePunches();
     const identity = { id: newId(), name, updated: Date.now() };
-    await workspace.create(identity);
-    const snapshot = workspace.snapshot().song;
-    library = [{ ...identity, song: snapshot }, ...library];
-    rememberSong(identity.id);
-    resetTransport();
+    try {
+      await workspace.create(identity);
+      const snapshot = workspace.snapshot().song;
+      library = [{ ...identity, song: snapshot }, ...library];
+      rememberSong(identity.id);
+      resetTransport();
+    } finally { pendingGraph = false; }
   }
 
   async function switchSong(id: string) {
     const entry = library.find((candidate) => candidate.id === id);
-    if (!entry || !workspace) return;
+    if (!entry || !workspace || graphBusy || id === wsState?.song?.id) return;
+    pendingGraph = true;
+    stick?.release();
     performanceActions.releaseSources(() => true);
     releasePunches();
-    await workspace.open(entry);
-    rememberSong(id);
-    resetTransport();
+    try {
+      await workspace.open(entry);
+      rememberSong(id);
+      resetTransport();
+    } finally { pendingGraph = false; }
   }
 
   function resetTransport() {
     performanceActions.releaseSources(() => true);
     releasePunches();
     performanceValues = {};
+    sceneMix = 0;
+    recording = false;
+    songAt = undefined;
+    selectedTrack = null;
+    heads = {};
+    changePage(area === 'mixer' ? 'mix' : 'main');
     clipboard = null;
     canKeep = false;
     tapTimes = [];
@@ -1131,6 +1181,8 @@
     deleteNotice = false;
     levels = {};
     displaySignals = [];
+    lastPosition = 0;
+    status = '';
     refresh();
   }
 </script>
@@ -1151,7 +1203,7 @@
     </button>
     <button type="button" class="cx-transport-key is-browse" aria-pressed={drawer === 'left' || (sidesInline && picker !== null)}
       aria-label="Browse instruments and sounds"
-      onclick={(event) => { picker = picker ? null : 'replace'; void openSide('instrument', event.currentTarget); }}>
+      onclick={(event) => { picker = picker ? null : 'replace'; void openInstrument(event.currentTarget); }}>
       <img src={instrumentIcon} width="24" height="24" alt="" />
       <span>Browse</span>
     </button>
@@ -1174,7 +1226,7 @@
           <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
         </div>
         {#if track && !playing}
-          <div class="cx-step-dots cx-pattern-score" role="img" aria-label={`Pattern score, ${lane.filter(Boolean).length} active steps`}>
+          <div class="cx-step-dots cx-pattern-score" role="img" aria-label={`Pattern score, ${lane.slice(0, track.length).filter(Boolean).length} active steps`}>
             {#each Array(track.length) as _, i (i)}<i class:is-on={!!lane[i]} class:is-cursor={i === selectedStep}></i>{/each}
           </div>
         {:else if track}
@@ -1201,11 +1253,11 @@
     {:else if page === 'mix' && track && channelEq && workspace}
       <div class="cx-eq-screen">
         <div class="cx-spectrum-graph">
-          {#if trackDisplay?.spectrum && trackDisplay.spectrumPeak}
+          {#if channelDisplay?.spectrum && channelDisplay.spectrumPeak}
             <svg class="cx-spectrum" viewBox="0 0 64 96" preserveAspectRatio="none" role="img" aria-label="Track spectrum">
-              {#each trackDisplay.spectrum as db, band (band)}
+              {#each channelDisplay.spectrum as db, band (band)}
                 <rect x={band} width=".9" y={Math.max(0, -db)} height={Math.max(0, 96 + Math.min(db, 0))} />
-                <rect class="cx-spectrum-hold" x={band} width=".9" height="1" y={Math.max(0, Math.min(95, -trackDisplay.spectrumPeak[band]!))} />
+                <rect class="cx-spectrum-hold" x={band} width=".9" height="1" y={Math.max(0, Math.min(95, -channelDisplay.spectrumPeak[band]!))} />
               {/each}
             </svg>
           {/if}
@@ -1213,8 +1265,8 @@
         </div>
         <span class="cx-eq-axis cf-doto" aria-hidden="true"><i>20</i><i>100</i><i>1K</i><i>10K</i><i>20K</i></span>
         <div class="cx-display-meters" role="group" aria-label="Mix meters">
-          <span>RMS {toDb(trackDisplay?.rms ?? 0)} dBFS</span>
-          <span>Peak {toDb(trackDisplay?.peak ?? 0)} dBFS</span>
+          <span>RMS {toDb(channelDisplay?.rms ?? 0)} dBFS</span>
+          <span>Peak {toDb(channelDisplay?.peak ?? 0)} dBFS</span>
           <span>Master {toDb(masterDisplay?.truePeak ?? 0)} dBTP</span>
           <span>{(masterDisplay?.lufs ?? -70).toFixed(1)} LUFS</span>
           <span>Limit {limiterReduction.toFixed(1)} dB GR</span>
@@ -1300,7 +1352,7 @@
 
 {#snippet under()}
   <div class="cx-under" role="group" aria-label="Performance">
-    <Joystick disabled={!track || (track.kind === 'drum' && punchBlock === undefined)} onMove={express}
+    <Joystick bind:this={stick} disabled={!track || (track.kind === 'drum' && punchBlock === undefined)} onMove={express}
       vertical={track?.kind === 'drum' ? 'Filter' : 'Pitch'} horizontal={track?.kind === 'drum' ? 'Crush' : 'Vibrato'} />
     <div class="cx-tempo">
       {#if tempoControl}
@@ -1326,7 +1378,7 @@
 
 {#snippet middle()}
   {#if workspace && song && track}
-    <div class="cx-middle" data-area={area}>
+    <div class="cx-middle" data-area={area} data-stage-scroll={area !== 'seq' ? '' : undefined}>
       {#if area === 'seq'}
         {#snippet padActions()}
           <div class="cx-pattern-keys" role="group" aria-label="Pattern edit">
@@ -1338,6 +1390,7 @@
         {/snippet}
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} playhead={playing && pattern === heardPattern ? playhead : -1}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
+          onPage={(first) => { seqOffset = first; }}
           onToggle={toggleStep} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
@@ -1357,7 +1410,7 @@
           onSelect={(index) => { selectedStep = index; }} onLock={(index, lock, value) => editStep(index, { lock, value })} />
       {:else}
         <SongArea {song} {pattern} columns={COLUMNS} {playing} {arrangementMode} at={songAt} {library} songId={wsState?.song?.id ?? ''}
-          saveStatus={wsState?.saveStatus ?? ''} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={pendingGraph} {theme} {hints}
+          saveStatus={wsState?.saveStatus ?? ''} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={graphBusy} {theme} {hints}
           onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
           onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
           onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
@@ -1395,10 +1448,10 @@
       {@render screen()}
       {@render under()}
       {@render middle()}
-      <TrackStrip {song} {track} {muted} {solo} {levels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
+      <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
-        onReturns={() => showArea('mixer')} onMaster={(trigger) => showEffects('master', trigger)} />
+        onReturns={(bus) => void showReturn(bus)} onMaster={(trigger) => showEffects('master', trigger)} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
       {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}

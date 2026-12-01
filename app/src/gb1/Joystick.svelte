@@ -32,13 +32,14 @@
     send(dx, dy);
   }
 
-  function release() {
+  export function release() {
     pointer = null;
-    send(0, 0);
+    keys.clear();
+    if (x || y) send(0, 0);
   }
 
   function keyboard(event: KeyboardEvent, down: boolean) {
-    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    if (disabled || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
     if (down) keys.add(event.key); else keys.delete(event.key);
@@ -59,7 +60,7 @@
     }}
     onpointermove={(event) => { if (pointer === event.pointerId) track(event); }}
     onpointerup={(event) => { if (pointer === event.pointerId) release(); }}
-    onpointercancel={release} onblur={() => { keys.clear(); if (x || y) release(); }}
+    onpointercancel={release} onlostpointercapture={release} onblur={release}
     onkeydown={(event) => keyboard(event, true)} onkeyup={(event) => keyboard(event, false)}>
     <i class="cx-stick-cross" aria-hidden="true"></i>
     <span class="cx-stick-axis is-y value-11" aria-hidden="true">{vertical.toUpperCase()}</span>

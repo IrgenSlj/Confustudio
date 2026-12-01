@@ -100,22 +100,23 @@
   }
 
   /** Tile drag: up or right picks a later pattern, like a knob. */
-  let drag: { track: number; y: number; start: number; moved: boolean } | null = null;
+  let drag: { pointer: number; track: number; x: number; y: number; start: number; moved: boolean } | null = null;
   function down(event: PointerEvent, track: number, p: number) {
     if (event.button !== 0) return;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    drag = { track, y: event.clientY, start: p, moved: false };
+    drag = { pointer: event.pointerId, track, x: event.clientX, y: event.clientY, start: p, moved: false };
   }
   function slide(event: PointerEvent) {
-    if (!drag) return;
-    const steps = Math.trunc((drag.y - event.clientY) / 18);
+    if (drag?.pointer !== event.pointerId) return;
+    const steps = Math.trunc((event.clientX - drag.x + drag.y - event.clientY) / 18);
     if (!steps && !drag.moved) return;
     drag.moved = true;
     const next = Math.max(0, Math.min(PATTERNS - 1, drag.start + steps));
     if (row && sectionPattern(row, drag.track) !== next) setLane(drag.track, next);
   }
-  function up(track: number, p: number) {
-    if (drag && !drag.moved) setLane(track, p + 1);
+  function up(event: PointerEvent, track: number, p: number) {
+    if (drag?.pointer !== event.pointerId) return;
+    if (!drag.moved && p < PATTERNS - 1) setLane(track, p + 1);
     drag = null;
   }
 
@@ -129,7 +130,10 @@
 
   function steps(track: SongDocument['tracks'][number], p: number) {
     const lane = track.patterns[p] ?? [];
-    return Array.from({ length: Math.min(16, track.length) }, (_, i) => !!lane[i]);
+    const columns = Math.min(16, track.length);
+    return Array.from({ length: columns }, (_, i) => lane.slice(
+      Math.floor(i * track.length / columns), Math.floor((i + 1) * track.length / columns),
+    ).some(Boolean));
   }
 </script>
 
@@ -141,11 +145,11 @@
     </button>
     <label class="cx-song-pick cf-screen">
       <span class="cf-doto">SONG</span>
-      <select aria-label="Song" value={songId} onchange={(event) => onSwitchSong(event.currentTarget.value)}>
+      <select aria-label="Song" value={songId} disabled={busy} onchange={(event) => onSwitchSong(event.currentTarget.value)}>
         {#each library as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
       </select>
     </label>
-    <button type="button" class="cx-len-step is-word" onclick={onNewSong}>New song</button>
+    <button type="button" class="cx-len-step is-word" disabled={busy} onclick={onNewSong}>New song</button>
     <output class="cx-save label-11" aria-live="polite">{saveStatus}</output>
     <span class="cx-song-spacer"></span>
     <button type="button" class="cx-len-step is-word" disabled={!canUndo || busy} onclick={() => onHistory(false)}>Undo</button>
@@ -181,7 +185,7 @@
             <button type="button" class="cx-tile-step" aria-label={`${track.name}: next pattern`} disabled={p >= PATTERNS - 1} onclick={() => setLane(track.id, p + 1)}>▲</button>
             <div class="cx-tile-face cf-screen" role="slider" tabindex="0" data-gesture aria-label={`${track.name} pattern in section ${index + 1}`}
               aria-valuemin={1} aria-valuemax={PATTERNS} aria-valuenow={p + 1} aria-valuetext={label(p)}
-              onpointerdown={(event) => down(event, track.id, p)} onpointermove={slide} onpointerup={() => up(track.id, p)}
+              onpointerdown={(event) => down(event, track.id, p)} onpointermove={slide} onpointerup={(event) => up(event, track.id, p)}
               onpointercancel={() => { drag = null; }} onkeydown={(event) => keys(event, track.id, p)}
               ondblclick={() => { setLane(track.id, row.pattern); onSelectTrack(track.id); }}>
               <i class="cx-tile-led" aria-hidden="true"></i>
@@ -197,9 +201,9 @@
           <span class="cf-doto">SECTION {String(index + 1).padStart(2, '0')} / {String(rows.length).padStart(2, '0')}</span>
           <Segments value={label(row.pattern)} kind={14} height={30} digits={3} align="left" />
         </div>
-        <div class="cx-section-row" role="group" aria-label="Every track">
+        <div class="cx-section-row" role="group" aria-label="Default pattern" title="Tracks with their own pattern keep it">
           <button type="button" class="cx-len-step" aria-label="Every track: previous pattern" onclick={() => setBase(row.pattern - 1)}>−</button>
-          <span class="label-11">All</span>
+          <span class="label-11">Default</span>
           <button type="button" class="cx-len-step" aria-label="Every track: next pattern" onclick={() => setBase(row.pattern + 1)}>+</button>
         </div>
         <div class="cx-section-row" role="group" aria-label="Length">

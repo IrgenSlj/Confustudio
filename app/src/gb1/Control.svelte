@@ -34,6 +34,7 @@
   }
 
   let drag: { pointer: number; x: number; y: number; value: number; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
+  let keyEdit: { id: string; at: number; value: number } | null = null;
   let lastTap = 0;
   function slide(event: PointerEvent) {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -43,6 +44,7 @@
 
   function down(event: PointerEvent) {
     if (event.button !== 0 || control.disabled) return;
+    keyEdit = null;
     const target = event.currentTarget as HTMLElement;
     if (!cell) event.preventDefault();
     target.focus({ preventScroll: true });
@@ -98,6 +100,7 @@
       if (control.disabled || cell || fader || event.ctrlKey || event.metaKey) return;
       const axis = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? -event.deltaY : event.deltaX;
       if (!axis) return;
+      keyEdit = null;
       event.preventDefault();
       event.stopPropagation();
       if (event.timeStamp - last > 180 || lastId !== control.id) {
@@ -132,7 +135,16 @@
     if (delta === undefined && !['Home', 'End', 'Delete', 'Backspace'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!control.disabled) onChange(event.key === 'Delete' || event.key === 'Backspace' ? null : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Math.max(0, Math.min(1, control.normal + (delta ?? 0))));
+    if (control.disabled) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      keyEdit = null;
+      onChange(null);
+      return;
+    }
+    const previous = keyEdit?.id === control.id && event.timeStamp - keyEdit.at < 180 ? keyEdit.value : control.normal;
+    const value = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Math.max(0, Math.min(1, previous + (delta ?? 0)));
+    keyEdit = { id: control.id, at: event.timeStamp, value };
+    onChange(value);
   }
 </script>
 
@@ -141,7 +153,7 @@
     aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader || touchscreen ? 'vertical' : 'horizontal'} data-gesture
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(control.normal * 100)}
     aria-valuetext={control.text} aria-disabled={control.disabled} use:wheelControl
-    onfocus={() => { if (!control.disabled) onActive(false); }}
+    onfocus={() => { if (!control.disabled) onActive(false); }} onblur={() => { keyEdit = null; }}
     onpointerdown={down} onpointermove={move} onpointerup={finish}
     onpointercancel={finish} onlostpointercapture={finish} onkeydown={key}>
     {#if cell}
