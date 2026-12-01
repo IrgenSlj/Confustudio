@@ -33,7 +33,7 @@
     return control.bipolar ? i >= Math.min(center, position) && i <= Math.max(center, position) : i <= position;
   }
 
-  let drag: { pointer: number; x: number; y: number; value: number; rect?: DOMRect; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
+  let drag: { pointer: number; x: number; y: number; value: number; start?: number; rect?: DOMRect; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
   let slideFrame = 0;
   let keyEdit: { id: string; at: number; value: number } | null = null;
   let lastTap = 0;
@@ -43,9 +43,12 @@
     if (drag) onChange(drag.value);
   }
 
+  /** Touchscreen sliders move relative to where the finger lands, so
+   * touching one never jumps the sound: 90% of its height is the full range. */
   function slide(y: number, immediate = false) {
-    if (!drag?.rect) return;
-    const value = Math.max(0, Math.min(1, (drag.rect.bottom - y) / drag.rect.height));
+    if (!drag?.rect || drag.start === undefined) return;
+    const travel = (drag.y - y) / (0.9 * drag.rect.height);
+    const value = Math.max(0, Math.min(1, drag.start + travel));
     if (value === drag.value) return;
     drag.value = value;
     if (immediate) flushSlide();
@@ -68,9 +71,8 @@
     lastTap = event.timeStamp;
     target.setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal,
-      ...(touchscreen ? { rect: target.getBoundingClientRect() } : {}) };
+      ...(touchscreen ? { rect: target.getBoundingClientRect(), start: control.normal } : {}) };
     onActive(true);
-    if (touchscreen) slide(event.clientY, true);
   }
 
   function move(event: PointerEvent) {

@@ -451,6 +451,14 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await page.mouse.move(tuneBox.x + tuneBox.width / 2, tuneBox.y + 0.25 * tuneBox.height);
   await page.mouse.up();
   await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(70);
+  // Drags are relative: touching the top of a slider does not jump it there.
+  const decay = sliders.getByRole('slider').nth(1);
+  const decayBefore = await decay.getAttribute('aria-valuenow');
+  const decayBox = (await decay.boundingBox())!;
+  await page.mouse.move(decayBox.x + decayBox.width / 2, decayBox.y + 4);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(decay).toHaveAttribute('aria-valuenow', decayBefore!);
   if (!isMobile) {
     await tune.hover();
     await page.mouse.wheel(0, -16);
