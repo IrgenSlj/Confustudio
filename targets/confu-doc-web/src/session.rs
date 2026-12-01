@@ -317,15 +317,7 @@ impl Session {
     /// A live graph edit: `carry` modules keep running, then `delta` brings
     /// them to the new song. The engine keeps playing.
     fn live_patch(&self, carry: &[(u32, u32)], delta: &[EngineOp]) -> Response {
-        let mut patch = self.patch.to_value();
-        if let Value::Object(fields) = &mut patch {
-            let pairs = carry
-                .iter()
-                .map(|&(old, new)| Value::Array(vec![number(old), number(new)]))
-                .collect();
-            fields.push(("carry".to_owned(), Value::Array(pairs)));
-        }
-        self.patch_response(true, patch, encode(delta))
+        self.patch_response(true, self.patch.to_live_value(carry), encode(delta))
     }
 
     fn patch_response(&self, changed: bool, patch: Value, records: Vec<u8>) -> Response {

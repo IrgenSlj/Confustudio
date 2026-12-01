@@ -261,6 +261,20 @@ impl Compiled {
 
     /// The patch as a JSON value.
     pub fn to_value(&self) -> Value {
+        self.value(&[])
+    }
+
+    /// The patch as a live edit of a running engine that holds the modules
+    /// in `carry` (`(old slot, new slot)`, from [`Compiled::carry`]). Carried
+    /// modules keep their own params and data, so they are sent as bare
+    /// `{slot, type}` entries: the audio thread parses only the cables and
+    /// the new modules, not every sequencer step of the song.
+    pub fn to_live_value(&self, carry: &[(u32, u32)]) -> Value {
+        self.value(carry)
+    }
+
+    fn value(&self, carry: &[(u32, u32)]) -> Value {
+        let carried = |slot: u32| carry.iter().any(|&(_, new)| new == slot);
         let n = |x: u32| Value::Number(f64::from(x));
         let obj = |fields: Vec<(&str, Value)>| {
             Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
@@ -270,6 +284,9 @@ impl Compiled {
             .modules
             .iter()
             .map(|m| {
+                if carried(m.slot) {
+                    return obj(vec![("slot", n(m.slot)), ("type", Value::from(m.kind))]);
+                }
                 let params = m
                     .params
                     .iter()
@@ -298,7 +315,7 @@ impl Compiled {
             .map(|&(from, to)| obj(vec![("from", endpoint(from)), ("to", endpoint(to))]))
             .collect();
         let (slot, l, r) = self.output;
-        obj(vec![
+        let mut fields = vec![
             ("tempo", Value::Number(self.tempo)),
             ("modules", Value::Array(modules)),
             ("cables", Value::Array(cables)),
@@ -306,7 +323,15 @@ impl Compiled {
                 "output",
                 Value::Array(vec![n(slot), Value::from(l), Value::from(r)]),
             ),
-        ])
+        ];
+        if !carry.is_empty() {
+            let pairs = carry
+                .iter()
+                .map(|&(old, new)| Value::Array(vec![n(old), n(new)]))
+                .collect();
+            fields.push(("carry", Value::Array(pairs)));
+        }
+        obj(fields)
     }
 
     /// The patch as JSON text.

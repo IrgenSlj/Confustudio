@@ -689,6 +689,12 @@ and which controls stay on the groovebox during live use.
    arena and bound structural operations when the graph or sample workload
    requires it. Record CPU baselines in the golden metrics alongside the
    existing release budget tests. ESLint and Prettier remain open from M3.
+   Measured wiring (`examples/wiring_cost`, dense song, native): a live
+   graph edit sends ~1.5 KB parsed in ~15 µs on the audio thread; opening
+   a song sends ~97 KB (~0.9 ms, while stopped); each step edit costs the
+   main thread ~0.6 ms (full compile + diff). Later options: a step-edit
+   fast path, a binary patch format, a short crossfade for inserted
+   effects.
    Oscillator hard sync and polyphonic cables remain later work.
 
 ### R7+ — By demand

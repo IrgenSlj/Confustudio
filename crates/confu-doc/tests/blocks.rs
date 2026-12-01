@@ -6,6 +6,9 @@ use confu_doc::{
 };
 use confu_engine::{Engine, Patch};
 
+mod common;
+use common::send;
+
 fn edit(song: &mut Song, edit: TopologyEdit) -> Command {
     Command::Topology(edit).apply(song).unwrap()
 }
@@ -386,26 +389,6 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
     assert_eq!(song, before_delete);
 }
 
-/// Applies document records to a real engine, as the browser host does.
-fn send(engine: &mut Engine, ops: &[confu_doc::EngineOp]) {
-    for op in ops {
-        match op {
-            confu_doc::EngineOp::Tempo(bpm) => engine.set_tempo(*bpm),
-            confu_doc::EngineOp::Param { slot, index, value } => {
-                assert!(engine.set_param(*slot as usize, *index as usize, *value as f32));
-            }
-            confu_doc::EngineOp::Data {
-                slot,
-                offset,
-                values,
-            } => {
-                let values: Vec<f32> = values.iter().map(|&v| v as f32).collect();
-                assert!(engine.write_data(*slot as usize, *offset as usize, &values));
-            }
-        }
-    }
-}
-
 /// Two seconds from the top with every module's state cleared.
 fn from_the_top(engine: &mut Engine) -> Vec<f32> {
     engine.reset();
@@ -475,14 +458,15 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
         let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
         live.process(&mut l, &mut r);
         let position = live.position();
-        let mut patch = Patch::from_json(&pb.to_json()).unwrap();
-        patch.carry = Some(
-            carry
-                .iter()
-                .map(|&(o, n)| (o as usize, n as usize))
-                .collect(),
+        // Exactly what the browser sends: carried modules as bare entries.
+        let text = pb.to_live_value(&carry).to_string();
+        assert!(
+            text.len() * 2 < pb.to_json().len(),
+            "{name}: a live edit sends {} of {} bytes",
+            text.len(),
+            pb.to_json().len()
         );
-        live.load(&patch);
+        live.load(&Patch::from_json(&text).unwrap());
         send(&mut live, &ops);
         assert!(live.playing(), "{name}: the transport keeps playing");
         assert!(live.position() >= position, "{name}: and keeps its place");

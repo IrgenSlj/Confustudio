@@ -28,8 +28,9 @@
 //!   channels).
 //! - Optional `carry`, `[[old slot, new slot], ...]`, makes loading a live
 //!   edit of the running graph: those modules keep their state and the
-//!   transport keeps playing (`Engine::replace`). Without it, loading starts
-//!   fresh and stops the transport.
+//!   transport keeps playing (`Engine::replace`). Carried modules keep their
+//!   own params and data, so their entries may be just `{slot, type}`.
+//!   Without `carry`, loading starts fresh and stops the transport.
 
 use confu_sdk::ModuleDescriptor;
 

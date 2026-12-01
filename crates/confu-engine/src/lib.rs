@@ -446,12 +446,6 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// Peak level of `slot`'s first two outputs since the last
-    /// [`Engine::take_peak`], without resetting it.
-    pub fn peek_peak(&self, slot: usize) -> [f32; 2] {
-        self.slot(slot).map(|s| s.peak).unwrap_or_default()
-    }
-
     /// Clears every module's state and jumps to current params unsmoothed.
     pub fn reset(&mut self) {
         self.scheduled.clear();

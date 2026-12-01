@@ -9,10 +9,13 @@
 //!   with `b` from scratch.
 
 use confu_doc::{
-    ArrangementRow, Command, EngineOp, EngineState, History, MAX_LOCKS, PATTERNS, STEPS, Slot,
-    Song, Step, TrackKind, compile, condition_is_valid, diff,
+    ArrangementRow, Command, EngineState, History, MAX_LOCKS, PATTERNS, STEPS, Slot, Song, Step,
+    TrackKind, compile, condition_is_valid, diff,
 };
 use confu_engine::{Engine, Patch};
+
+mod common;
+use common::send;
 
 /// xorshift64*: tiny, deterministic, good enough to pick edits.
 struct Rng(u64);
@@ -236,25 +239,6 @@ fn diff_moves_the_model_exactly() {
             assert_eq!(moved, sb, "seed {seed}");
             assert!(diff(&sb, &sb).is_empty());
             a = b;
-        }
-    }
-}
-
-fn send(engine: &mut Engine, ops: &[EngineOp]) {
-    for op in ops {
-        match op {
-            EngineOp::Tempo(bpm) => engine.set_tempo(*bpm),
-            EngineOp::Param { slot, index, value } => {
-                assert!(engine.set_param(*slot as usize, *index as usize, *value as f32));
-            }
-            EngineOp::Data {
-                slot,
-                offset,
-                values,
-            } => {
-                let values: Vec<f32> = values.iter().map(|&v| v as f32).collect();
-                assert!(engine.write_data(*slot as usize, *offset as usize, &values));
-            }
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Morphing between two scenes with one control.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -23,16 +23,15 @@ pub fn morph(song: &Song, a: usize, b: usize, x: f64) -> Vec<EngineOp> {
     let empty = BTreeMap::new();
     let scene = |i: usize| song.scenes.get(i).map_or(&empty, |s| &s.params);
     let (pa, pb) = (scene(a), scene(b));
-    let mut targets: BTreeMap<(u32, &String), ()> = BTreeMap::new();
-    for m in [pa, pb] {
-        for (slot, ids) in m {
-            for id in ids.keys() {
-                targets.insert((*slot, id), ());
-            }
-        }
-    }
+    let targets: BTreeSet<(u32, &String)> = [pa, pb]
+        .into_iter()
+        .flat_map(|m| {
+            m.iter()
+                .flat_map(|(block, ids)| ids.keys().map(|id| (*block, id)))
+        })
+        .collect();
     let mut ops = Vec::with_capacity(targets.len());
-    for (block, id) in targets.into_keys() {
+    for (block, id) in targets {
         let Some(d) = song.block_descriptor(block) else {
             continue;
         };
@@ -62,7 +61,6 @@ pub fn morph(song: &Song, a: usize, b: usize, x: f64) -> Vec<EngineOp> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::song::descriptor;
     use crate::{Command, Scene, Slot};
     use alloc::borrow::ToOwned;
     use alloc::boxed::Box;
@@ -75,8 +73,12 @@ mod tests {
         Box::new(s)
     }
 
-    fn value(ops: &[EngineOp], slot: u32, id: &str) -> f64 {
-        let d = descriptor(Slot::module_type(slot).unwrap()).unwrap();
+    /// The morphed value of block `block`'s param `id`, found at the
+    /// engine slot the song compiles that block to.
+    fn value(ops: &[EngineOp], block: u32, id: &str) -> f64 {
+        let song = Song::factory();
+        let slot = crate::compile::slots(&song)[&block];
+        let d = song.block_descriptor(block).unwrap();
         let index = d.param_index(id).unwrap() as u32;
         ops.iter()
             .find_map(|op| match op {

@@ -205,25 +205,6 @@ pub unsafe extern "C" fn confu_emitted_note_on(engine: *mut WebEngine, slot: u32
     })
 }
 
-/// Peak of a slot's output `channel` (0 or 1) since the last read of that
-/// slot. Reading channel 1 resets both.
-///
-/// # Safety
-/// `engine` must come from [`confu_create`] and not have been destroyed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_peak(engine: *mut WebEngine, slot: u32, channel: u32) -> f32 {
-    // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
-    let Some(e) = (unsafe { engine.as_mut() }) else {
-        return 0.0;
-    };
-    let slot = slot as usize;
-    if channel == 0 {
-        e.engine.peek_peak(slot)[0]
-    } else {
-        e.engine.take_peak(slot)[1]
-    }
-}
-
 /// Writes RMS and up to [`SCOPE_POINTS`] evenly spaced waveform points
 /// from the last quantum into a reusable buffer. The buffer may be read
 /// until the next call. The scope reads the first output channel so
@@ -303,7 +284,6 @@ mod tests {
             assert_eq!(confu_process(e, 128), 128);
             let left = std::slice::from_raw_parts(confu_output_ptr(e, 0), 128);
             assert!(left.iter().any(|s| *s != 0.0));
-            assert!(confu_peak(e, 0, 0) > 0.0);
 
             let mut ops = protocol::Encoder::default();
             ops.set_param(0, 0, 440.0).play();
@@ -361,7 +341,8 @@ mod tests {
             assert!(confu_buffer(null, 4).is_null());
             assert_eq!(confu_load_patch(null, 0), 1);
             assert_eq!(confu_apply(null, 0), u32::MAX);
-            assert_eq!(confu_peak(null, 0, 0), 0.0);
+            assert_eq!(confu_playing(null), 0);
+            assert_eq!(confu_emitted_note_on(null, 0), 0);
             confu_destroy(null);
         }
     }
