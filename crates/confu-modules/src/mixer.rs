@@ -1,11 +1,15 @@
 //! `confu.mixer`: sixteen mono or stereo channels to a stereo bus plus two mono sends.
 //!
-//! Per channel: gain (dB), pan (constant power), mute, solo, send A, send B,
+//! Per channel: gain (dB), pan, mute, solo, send A, send B,
 //! and a three-band console EQ (low shelf, sweepable mid bell, high shelf)
 //! before the fader. Sends are post-fader. If any channel is soloed,
 //! unsoloed channels are silent. Every gain change, including mute, solo and
 //! EQ, is smoothed, so nothing clicks. A band resting at 0 dB is skipped, so
 //! a flat channel is bit-exact with no EQ at all.
+//!
+//! Pan is constant power on a mono channel (−3 dB per side at centre) and a
+//! balance on a stereo channel: centre passes both sides at unity, and
+//! turning the knob only lowers the opposite side, never boosts.
 
 use confu_dsp::{
     eq::{Band, Coefs, Shape},
@@ -323,10 +327,11 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     },
 };
 
-/// Smoothed linear gains of one channel: left, right, send A, send B.
+/// Smoothed linear gains of one channel: mono left, mono right, send A,
+/// send B, stereo left, stereo right.
 #[derive(Clone, Copy, Debug)]
 struct Strip {
-    gains: [OnePole; 4],
+    gains: [OnePole; 6],
 }
 
 /// One channel's EQ: smoothed settings (low dB, mid dB, mid Hz, high dB),
@@ -411,8 +416,8 @@ impl Default for Mixer {
     }
 }
 
-/// Target gains for one channel: (left, right, send A, send B).
-fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 4] {
+/// Target gains for one channel, in [`Strip`] order.
+fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 6] {
     let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
     let audible = p[MUTE] < 0.5 && (!any_solo || p[SOLO] >= 0.5);
     let gain = if audible {
@@ -422,11 +427,19 @@ fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 4] {
     };
     // Constant power: -3 dB per side at centre.
     let angle = (p[PAN] + 1.0) * core::f32::consts::FRAC_PI_4;
+    let (left, right) = (math::cos(angle), math::sin(angle));
+    // Balance: the same law scaled to unity at centre; the side the knob
+    // turns towards stays at exactly unity.
+    let sqrt2 = core::f32::consts::SQRT_2;
+    let balance_left = if p[PAN] <= 0.0 { 1.0 } else { sqrt2 * left };
+    let balance_right = if p[PAN] >= 0.0 { 1.0 } else { sqrt2 * right };
     [
-        gain * math::cos(angle),
-        gain * math::sin(angle),
+        gain * left,
+        gain * right,
         gain * p[SEND_A],
         gain * p[SEND_B],
+        gain * balance_left,
+        gain * balance_right,
     ]
 }
 
@@ -439,7 +452,7 @@ impl Mixer {
     pub fn new() -> Self {
         let mut m = Self {
             strips: [Strip {
-                gains: [OnePole::new(0.0); 4],
+                gains: [OnePole::new(0.0); 6],
             }; CHANNELS],
             eqs: [ChannelEq::NEW; CHANNELS],
             sample_rate: 48_000.0,
@@ -541,7 +554,7 @@ impl Module for Mixer {
                     let input = &ctx.inputs[ch][start..end];
                     for (i, &x) in (start..end).zip(input) {
                         let x = if flat { x } else { eq.tick(0, x) };
-                        let [gl, gr, ga, gb] = strip.gains.each_mut().map(OnePole::tick);
+                        let [gl, gr, ga, gb, _, _] = strip.gains.each_mut().map(OnePole::tick);
                         l[i] += x * gl;
                         r[i] += x * gr;
                         a[i] += x * ga;
@@ -555,9 +568,9 @@ impl Module for Mixer {
                             left = eq.tick(0, left);
                             right = eq.tick(1, right);
                         }
-                        let [gl, gr, ga, gb] = strip.gains.each_mut().map(OnePole::tick);
-                        l[i] += left * (gl * core::f32::consts::SQRT_2);
-                        r[i] += right * (gr * core::f32::consts::SQRT_2);
+                        let [_, _, ga, gb, gl, gr] = strip.gains.each_mut().map(OnePole::tick);
+                        l[i] += left * gl;
+                        r[i] += right * gr;
                         let send = (left + right) * 0.5;
                         a[i] += send * ga;
                         b[i] += send * gb;
@@ -635,6 +648,56 @@ mod tests {
             outputs: &mut outputs,
         });
         l
+    }
+
+    /// Feeds `left`/`right` into channel 1's stereo inputs; returns the bus.
+    fn render_stereo(params: &[f32], left: &[f32], right: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        let mut m = Mixer::new();
+        m.reset(params);
+        let n = left.len();
+        let silence = vec![0.0; n];
+        let mut inputs: Vec<&[f32]> = vec![&silence[..]; 3 * CHANNELS];
+        inputs[CHANNELS] = left;
+        inputs[CHANNELS + 1] = right;
+        let (mut l, mut r, mut a, mut b) = (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        let mut outputs: [&mut [f32]; 4] = [&mut l, &mut r, &mut a, &mut b];
+        let mut q = confu_sdk::EventQueue::new();
+        let transport = confu_sdk::Transport::default();
+        m.process(&mut ProcessContext {
+            frames: n,
+            params,
+            events: &[],
+            events_out: &mut q,
+            transport: &transport,
+            connected_inputs: 3 << CHANNELS,
+            inputs: &inputs,
+            outputs: &mut outputs,
+        });
+        (l, r)
+    }
+
+    #[test]
+    fn stereo_pan_is_a_balance_that_never_boosts() {
+        let left = [0.5_f32; 64];
+        let right = [-0.25_f32; 64];
+        let pan = DESCRIPTOR.param_index("ch1_pan").unwrap();
+        let mut p = defaults();
+        let (l, r) = render_stereo(&p, &left, &right);
+        assert_eq!((l[63], r[63]), (0.5, -0.25), "centre is unity");
+        for (value, expect_l, expect_r) in [(-1.0, 0.5, 0.0), (1.0, 0.0, -0.25)] {
+            p[pan] = value;
+            let (l, r) = render_stereo(&p, &left, &right);
+            assert!(
+                (l[63] - expect_l).abs() < 1e-6,
+                "pan {value}: left {}",
+                l[63]
+            );
+            assert!(
+                (r[63] - expect_r).abs() < 1e-6,
+                "pan {value}: right {}",
+                r[63]
+            );
+        }
     }
 
     fn defaults() -> Vec<f32> {

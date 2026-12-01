@@ -174,7 +174,10 @@ struct Limiter {
     ramp_sum: f32,
     block_gain: f32,
     delay: [[f32; DELAY]; 2],
-    pos: usize,
+    /// Write positions in the ramp and the delay line. Kept separately so
+    /// neither depends on a counter that wraps (usize is 32 bits in WASM).
+    ramp_pos: usize,
+    delay_pos: usize,
 }
 
 impl Limiter {
@@ -188,7 +191,8 @@ impl Limiter {
             ramp_sum: RAMP as f32,
             block_gain: 1.0,
             delay: [[0.0; DELAY]; 2],
-            pos: 0,
+            ramp_pos: 0,
+            delay_pos: 0,
         }
     }
 
@@ -213,7 +217,8 @@ impl Limiter {
         } else {
             self.envelope + (held - self.envelope) * self.release
         };
-        let slot = self.pos % RAMP;
+        let slot = self.ramp_pos;
+        self.ramp_pos = (slot + 1) % RAMP;
         self.ramp_sum += self.envelope - self.ramp[slot];
         self.ramp[slot] = self.envelope;
         if slot == 0 {
@@ -223,11 +228,11 @@ impl Limiter {
         let gain = (self.ramp_sum / RAMP as f32).min(1.0);
 
         self.block_gain = self.block_gain.min(gain);
-        let at = self.pos % DELAY;
+        let at = self.delay_pos;
+        self.delay_pos = (at + 1) % DELAY;
         let out = (self.delay[0][at] * gain, self.delay[1][at] * gain);
         self.delay[0][at] = l;
         self.delay[1][at] = r;
-        self.pos = self.pos.wrapping_add(1);
         out
     }
 }
