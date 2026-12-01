@@ -6,6 +6,8 @@
 
 import { type FromWorklet, SCOPE_POINTS, type SignalTap, TELEMETRY_EVERY, type ToWorklet } from './messages';
 
+import { RecentAudio } from './recent-audio';
+
 interface Exports {
   memory: WebAssembly.Memory;
   confu_create(sampleRate: number, maxBlock: number): number;
@@ -28,6 +30,7 @@ const BLOCK = 128;
 class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
   private engine: number;
+  private recent = new RecentAudio(sampleRate);
   private queue: Uint8Array[] = [];
   private taps: SignalTap[] = [];
   private noteTaps: SignalTap[] = [];
@@ -81,12 +84,17 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.queue.push(m.records);
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
+    } else if (m.type === 'keep') {
+      const samples = this.recent.snapshot(m.frames);
+      m.reply.postMessage(samples, [samples.buffer]);
+      m.reply.close();
     } else if (m.type === 'load') {
       // Records sent before this patch address the running graph: apply them
       // first. A live edit keeps those modules, so a dropped release (a held
       // punch, a mute) would stick.
       this.applyQueue();
       if (this.x.confu_load_patch(this.engine, this.put(m.patch)) === 0) {
+        if (!m.live) this.recent.clear();
         if (m.records.length) this.queue.push(m.records);
         this.monitor(m.taps);
         this.blocks = TELEMETRY_EVERY - 1;
@@ -123,6 +131,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     out?.[1]?.set(n === BLOCK ? this.right : this.right.subarray(0, n));
 
     const playing = this.x.confu_playing(this.engine) === 1;
+    if (playing && out?.[0] && out[1]) this.recent.push(out[0], out[1], n);
     for (const tap of this.noteTaps) {
       if (this.x.confu_emitted_note_on(this.engine, tap.slot)) this.noteOns.push(tap.block);
     }

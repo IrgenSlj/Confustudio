@@ -702,7 +702,7 @@ and which controls stay on the groovebox during live use.
      tab. Make `‹ A01 ›` a 32 px touch target. Warn against duplicate
      delay/reverb inserts on a track that already sends to the returns.
    - **Performance strip.** BPM (press = tap tempo) · Swing · Fill · Repeat ·
-     Tape · Keep (capture the last bars) · A↔B scene fader. The screen pages
+     Tape · Keep (save the last two bars of output at the current tempo as a stereo WAV) · A↔B scene fader. The screen pages
      move to tabs on the screen's status line.
    - **Pages.** Main (the groove: a glyph per track flashing on its hits,
      bar.beat, section, queued pattern, a triggered scope of the selected
@@ -832,7 +832,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. Next: automation + LFOs (§4 item 2), then the screen centerpiece (§4 item 3, quick fixes first). |
+| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. Screen quick fixes and the performance strip are implemented, including tap tempo and stereo Keep capture. Next for the screen is the Rust telemetry in §4 item 3. Automation and LFOs remain in §4 item 2. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

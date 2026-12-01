@@ -288,7 +288,6 @@ button:disabled { cursor: default; }
 .gb-studio-phone .gb-live-face { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 8px; }
 .gb-studio-phone .gb-live-screen { padding: 8px; gap: 4px; }
 .gb-studio-phone .gb-live-pattern { gap: 1px; }
-.gb-studio-phone .gb-live-pattern button { min-width: 27px; }
 .gb-studio-phone .gb-live-controls .cf-knob { --k: clamp(32px, 11vw, 48px); }
 .gb-studio-phone .gb-live-controls .cf-legend { font-size: 10px; }
 .gb-studio-phone .gb-well { --step: clamp(42px, 13.2vw, 58px); padding: 18px 10px 11px; }

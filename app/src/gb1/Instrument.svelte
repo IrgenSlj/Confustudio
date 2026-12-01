@@ -32,8 +32,7 @@
   import instrumentIcon from './design/icons/sliders.svg';
   import closeIcon from './design/icons/close.svg';
 
-  /** Screen pages under the screen; the step page opens by holding a pad and
-   * the channel page by touching a mixer strip's EQ. */
+  /** Step opens on a pad hold; Channel opens from a mixer strip's EQ. */
   const pages: { id: Page; label: string }[] = [
     { id: 'main', label: 'Main' }, { id: 'sound', label: 'Src' },
     { id: 'filter', label: 'Fltr' }, { id: 'amp', label: 'Amp' },
@@ -44,7 +43,7 @@
   const SIDE_WIDTH = 360;
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
-  const letters = 'ABCDEFGH';
+  const knobMarks = '①②③④⑤⑥';
   const seqParam = descriptor('confu.seq').params;
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
@@ -61,6 +60,12 @@
   let raf = 0;
   let scope = $state<HTMLCanvasElement>();
   let instrumentScope = $state<HTMLCanvasElement>();
+  const idleWave = new Float32Array(32);
+  let tapTimes: number[] = [];
+  let repeat = $state(false);
+  let tape = $state(false);
+  let canKeep = $state(false);
+  let keeping = $state(false);
   let rollScale = $state({ key: 0, name: 'Chromatic' });
   let reduced = $state(false);
   let speakerPulse = $state(0);
@@ -113,8 +118,8 @@
   let clipboard = $state.raw<Map<number, (Step | null)[]> | null>(null);
   const performanceActions = new ActionMap([
     { id: 'fill', label: 'Fill', kind: 'hold', run: (value) => { fill = value > 0; applyFill(); } },
-    { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => masterPunch('repeat', value > 0) },
-    { id: 'tape', label: 'Tape stop', kind: 'hold', run: (value) => masterPunch('tape', value > 0) },
+    { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => { repeat = value > 0; masterPunch('repeat', repeat); } },
+    { id: 'tape', label: 'Tape stop', kind: 'hold', run: (value) => { tape = value > 0; masterPunch('tape', tape); } },
   ]);
 
   let song = $state.raw<SongDocument | null>(null);
@@ -123,6 +128,7 @@
   let page = $state<Page>('main');
   let theme = $state<'studio' | 'stage'>('studio');
   let selectedTrack = $state<number | null>(null);
+  let lastMelodic: number | null = null;
   let selectedStep = $state(0);
   let pattern = $state(0);
   let heardPattern = $state(0);
@@ -160,10 +166,10 @@
     const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
     const tone = toneOf(track);
     const mix = [mixerControl(workspace, song, channel, 'send_a', 'Delay', tone), mixerControl(workspace, song, channel, 'send_b', 'Reverb', tone)];
-    // F is the master filter gesture; a song without Punch FX gets the
+    // The sixth slot is the master filter gesture; a song without Punch FX gets the
     // track's volume there instead of an empty knob.
     const volume = usable(controls(workspace, song, 'amp', track, pattern, selectedStep)).filter((control) => control.label.endsWith('Vol') || control.label === 'Volume');
-    const filter = punchBlock === undefined ? volume.slice(-1) : [performanceControl('master-filter', 'M.Filter', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
+    const filter = punchBlock === undefined ? volume.slice(-1) : [performanceControl('master-filter', 'M.Filt', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
     return [...sound, ...usable(mix), ...filter].slice(0, 6);
   });
   /** The six knobs beside the screen: what the current page edits. */
@@ -332,6 +338,7 @@
   }
 
   function audioFailure(error: unknown) {
+    canKeep = false;
     const failed = host;
     host = null;
     workspace?.detachAudio();
@@ -371,10 +378,18 @@
     }
   }
 
+  // A stopped scope has a zero line even before the audio device opens.
+  $effect(() => {
+    track?.id;
+    if (scope) drawScope(scope, idleWave);
+    if (instrumentScope) drawScope(instrumentScope, idleWave);
+  });
+
   function draw() {
     const sample = host?.readOutputTelemetry();
     if (sample) {
       const isPlaying = sample.playing;
+      if (isPlaying && !canKeep) canKeep = true;
       const column = isPlaying ? (track && sample.heads?.find((head) => head.block === track.id)?.step) ?? stepAt(sample.position) : -1;
       if (!isPlaying && playing) {
         heardPattern = pattern;
@@ -484,6 +499,7 @@
     const index = song?.tracks.findIndex((lane) => lane.id === id) ?? -1;
     const lane = song?.tracks[index];
     if (!lane) return;
+    if (lane.kind === 'melodic') lastMelodic = id;
     if (selectedTrack !== id) {
       selectedTrack = id;
       linkedControl = null;
@@ -590,6 +606,37 @@
     status = 'All pattern slots contain steps';
   }
 
+  async function keepAudio() {
+    if (!host || !song || keeping) return;
+    keeping = true;
+    try {
+      const audio = await host.keep(song.tempo);
+      if (!audio) return;
+      const url = URL.createObjectURL(audio);
+      const download = document.createElement('a');
+      download.href = url;
+      download.download = 'CONFUstudio-keep.wav';
+      download.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      speakerMessage = 'KEEP SAVED';
+    } catch (error) { report(error); }
+    finally { keeping = false; }
+  }
+
+  function tapTempo() {
+    if (!tempoControl) return;
+    const now = performance.now();
+    const previous = tapTimes.at(-1);
+    if (previous !== undefined && (now - previous > 1500 || now - previous < 180)) tapTimes = [];
+    tapTimes = [...tapTimes.slice(-3), now];
+    if (tapTimes.length === 1) {
+      activity(tempoControl, false);
+      return;
+    }
+    const bpm = 60_000 * (tapTimes.length - 1) / (now - tapTimes[0]!);
+    applyControl(tempoControl, Math.max(0, Math.min(1, (bpm - 40) / 200)));
+  }
+
   function changePage(next: Page) {
     if (next !== 'seq') heldStep = null;
     page = next;
@@ -599,7 +646,7 @@
 
   function stepPage(direction: number, focus = false) {
     const index = pages.findIndex((mode) => mode.id === page);
-    const next = pages[(index + direction + pages.length) % pages.length]!.id;
+    const next = pages[index < 0 ? (direction > 0 ? 0 : pages.length - 1) : (index + direction + pages.length) % pages.length]!.id;
     changePage(next);
     if (focus) document.querySelector<HTMLElement>(`.cx-modes [data-mode="${next}"]`)?.focus({ preventScroll: true });
   }
@@ -731,6 +778,12 @@
   }
 
   function showArea(next: Area) {
+    if (next === 'roll' && track?.kind !== 'melodic') {
+      const melodic = song?.tracks.filter((lane) => lane.kind === 'melodic');
+      const target = melodic?.find((lane) => lane.id === lastMelodic) ?? melodic?.[0];
+      if (!target) return;
+      selectTrack(target.id);
+    }
     area = area === next && next !== 'seq' ? 'seq' : next;
     // The mixer hands the six screen knobs to the current channel.
     if (area === 'mixer') changePage('mix');
@@ -1016,6 +1069,9 @@
     releasePunches();
     performanceValues = {};
     clipboard = null;
+    canKeep = false;
+    tapTimes = [];
+    lastMelodic = null;
     pattern = 0;
     arrangementMode = false;
     heardPattern = 0;
@@ -1038,7 +1094,7 @@
     <button type="button" class={`cf-button cf-button--${options.round ? 'round' : 'square'} cf-button--${options.large ? 'lg' : 'md'} cf-cap--${options.round ? 'ink' : 'milk'}`}
       class:is-lit={options.lit} aria-label={options.accessible ?? label} aria-pressed={options.lit === undefined ? undefined : options.lit}
       style:--cf-cap={options.round ? 'var(--ink-900)' : 'var(--raised)'}
-      style:--cf-led={options.accent ? 'var(--accent-led)' : 'var(--track-drums-led)'} onclick={action}>
+      style:--cf-led={options.accent ? 'var(--led-red)' : 'var(--led)'} onclick={action}>
       {#if !options.round}<span class="cf-button-led" aria-hidden="true"></span>{/if}
       {#if options.icon}<img src={options.icon} class="cf-icon" width={options.large ? 34 : 24} height={options.large ? 34 : 24} alt="" />{/if}
       {#if options.text}<span class="cf-button-text is-symbol" aria-hidden="true">{options.text}</span>{/if}
@@ -1062,28 +1118,35 @@
       </button>
       <span class="label-11 cf-label cf-legend" aria-hidden="true">Browse</span>
     </div>
-    <Joystick disabled={!track} onMove={express} label={track?.kind === 'drum' ? 'Expression: master filter and crush' : 'Expression: pitch bend and vibrato'} />
+    <Joystick disabled={!track || (track.kind === 'drum' && punchBlock === undefined)} onMove={express}
+      vertical={track?.kind === 'drum' ? 'Filter' : 'Pitch'} horizontal={track?.kind === 'drum' ? 'Crush' : 'Vibrato'} />
   </div>
 {/snippet}
 
 {#snippet screenPage()}
   {#if song}
     {#if readout}
-      <div class="gb-scr-active"><span class="cf-doto cf-doto--13">{readout.caption.toUpperCase()}</span><Segments value={readout.value} kind={14} height={58} digits={5} align="left" /></div>
+      {@const index = screenKnobs.findIndex((control) => control.id === readout?.id)}
+      <div class="gb-scr-active" style:color={screenKnobs[index]?.light ?? (readout.id === 'bpm' || readout.id === 'swing' ? 'var(--led)' : track ? light(toneOf(track)) : undefined)}>
+        <span class="cf-doto cf-doto--13">{index >= 0 ? knobMarks[index] + ' ' : ''}{readout.caption.toUpperCase()}</span>
+        <strong class="cf-doto cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
+      </div>
     {:else if page === 'main'}
       <div class="cx-main">
-        <div class="gb-live-value">
-          <Segments value={String(Math.round(song.tempo))} kind={7} height={72} align="left" />
-          <span class="cf-doto cf-doto--13">BPM · SWING {Math.round(song.swing * 100)}</span>
-        </div>
         <div class="gb-live-pattern" role="group" aria-label="Pattern">
           <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
           <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>A{String(pattern + 1).padStart(2, '0')}{playing && heardPattern !== pattern ? ' ·' : ''}</span>
           <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
         </div>
-        <div class="gb-scr-wave cx-main-wave" style:color={track ? light(toneOf(track)) : undefined}>
-          <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
-        </div>
+        {#if track && !playing}
+          <div class="cx-step-dots cx-pattern-score" role="img" aria-label={`Pattern score, ${lane.filter(Boolean).length} active steps`}>
+            {#each Array(track.length) as _, i (i)}<i class:is-on={!!lane[i]} class:is-cursor={i === selectedStep}></i>{/each}
+          </div>
+        {:else if track}
+          <div class="gb-scr-wave cx-main-wave" style:color={light(toneOf(track))}>
+            <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
+          </div>
+        {/if}
       </div>
     {:else if page === 'seq' && track}
       {@const trig = lane[selectedStep]}
@@ -1114,58 +1177,87 @@
 {/snippet}
 
 {#snippet screen()}
-  <div class="cx-screen cf-screen" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
-    <div class="cx-screen-left">
-      <div class="gb-scr-status">
-        <span class="cf-doto cf-doto--13">{(pages.find((mode) => mode.id === page)?.label ?? pageNames[page] ?? '').toUpperCase()} · {track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
-        <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
-      </div>
-      <div class="cx-screen-body">{@render screenPage()}</div>
-    </div>
-    <div class="cx-screen-knobs" role="group" aria-label="Screen knobs">
-      {#each Array(6) as _, index (index)}
-        {@const control = screenKnobs[index]}
-        <div class="cx-sknob" class:is-empty={!control}>
-          {#if control}
-            <Control {control} phone={false} large bare active={linkedControl === control.id}
-              onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-            <span class="cx-sknob-label cf-doto cf-doto--13"><b>{control.label.toUpperCase()}</b><span>{control.disabled ? '--' : control.segment}</span></span>
-          {:else}
-            <span class="cx-sknob-label cf-doto cf-doto--13"><b>—</b></span>
-          {/if}
-          <kbd class="gb-control-letter value-11" aria-hidden="true">{letters[index]}</kbd>
+  <div class="cx-screen cf-screen">
+    {@render screenTabs()}
+    <div class="cx-screen-panel" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
+      <div class="cx-screen-left">
+        <div class="gb-scr-status">
+          <span class="cf-doto cf-doto--13" style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
+          <span class="cf-doto cf-doto--13">{Math.round(song?.tempo ?? 0)} BPM</span>
+          <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
         </div>
-      {/each}
+        <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
+        <div class="cx-screen-values" aria-hidden="true">
+          {#each screenKnobs as control, index (control.id)}
+            {#if !control.disabled}<span style:color={control.light}>{knobMarks[index]}<i style:--fill={`${control.normal * 100}%`}></i></span>{/if}
+          {/each}
+        </div>
+      </div>
+      <div class="cx-screen-knobs" role="group" aria-label="Screen knobs">
+        {#each Array(6) as _, index (index)}
+          {@const control = screenKnobs[index]}
+          <div class="cx-sknob" class:is-empty={!control}>
+            {#if control}
+              <Control {control} phone={false} large bare active={linkedControl === control.id}
+                onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
+              <span class="cx-sknob-label cf-doto cf-doto--13" style:--knob-light={control.light}><b>{control.label.toUpperCase()}</b><span>{control.disabled ? '—' : control.segment}</span></span>
+            {:else}
+              <span class="cx-sknob-label cf-doto cf-doto--13"><b>—</b></span>
+            {/if}
+            <kbd class="gb-control-letter value-11" aria-hidden="true">{knobMarks[index]}</kbd>
+          </div>
+        {/each}
+      </div>
     </div>
   </div>
 {/snippet}
 
+{#snippet screenTabs()}
+  <div class="cx-modes" role="tablist" aria-label="Screen page">
+    {#each pages as mode (mode.id)}
+      <button type="button" class="cx-screen-tab" data-mode={mode.id} role="tab" aria-selected={page === mode.id}
+        aria-controls="gb-screen-panel" tabindex={page === mode.id ? 0 : -1}
+        onclick={() => changePage(mode.id)}
+        onkeydown={(event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            event.stopPropagation();
+            stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
+          }
+        }}>{mode.label}</button>
+    {/each}
+    {#if pageNames[page]}
+      <button type="button" class="cx-screen-tab" role="tab" aria-selected="true" aria-controls="gb-screen-panel"
+        onkeydown={(event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            event.stopPropagation();
+            stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
+          }
+        }}>{pageNames[page]}</button>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet under()}
-  <div class="cx-under">
+  <div class="cx-under" role="group" aria-label="Performance">
     <div class="cx-tempo">
-      {#each [tempoControl, swing] as control (control?.id)}
-        {#if control}<Control {control} phone={false} compact active={linkedControl === control.id}
-          onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />{/if}
-      {/each}
+      {#if tempoControl}
+        <Control control={tempoControl} phone={false} compact bare active={linkedControl === tempoControl.id}
+          onChange={(value) => { if (tempoControl) applyControl(tempoControl, value); }}
+          onActive={(held) => { if (tempoControl) holdControl(tempoControl, held); }} onPress={tapTempo} />
+        <button type="button" class="cx-tap" aria-label="Tap tempo" onclick={tapTempo}>BPM · TAP</button>
+      {/if}
     </div>
-    <div class="cx-modes" role="tablist" aria-label="Screen page">
-      {#each pages as mode (mode.id)}
-        <button type="button" class="cf-mode" data-mode={mode.id} role="tab" aria-selected={page === mode.id}
-          aria-controls="gb-screen-panel" tabindex={page === mode.id ? 0 : -1} class:is-lit={page === mode.id} onclick={() => changePage(mode.id)}
-          onkeydown={(event) => {
-            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-              event.preventDefault();
-              event.stopPropagation();
-              stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
-            }
-          }}>
-          <span class="cf-button-led" aria-hidden="true"></span>
-          <span class="cf-label label-11">{mode.label}</span>
-        </button>
-      {/each}
-    </div>
-    <div class="cx-fill"><HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
-      onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} /></div>
+    {#if swing}<Control control={swing} phone={false} compact active={linkedControl === swing.id}
+      onChange={(value) => { if (swing) applyControl(swing, value); }} onActive={(held) => { if (swing) holdControl(swing, held); }} />{/if}
+    <HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
+      onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
+    <HoldButton label="Repeat" pressed={repeat} disabled={punchBlock === undefined} hint="Hold to repeat (G)"
+      onHold={(pressed, source) => performanceActions.dispatch('repeat', source, pressed ? 'press' : 'release')} />
+    <HoldButton label="Tape" pressed={tape} disabled={punchBlock === undefined} hint="Hold to stop the tape (H)"
+      onHold={(pressed, source) => performanceActions.dispatch('tape', source, pressed ? 'press' : 'release')} />
+    <button type="button" class="gb-text-key" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>
     <Crossfader position={sceneMix} storedA={Object.keys(song?.scenes[0]?.params ?? {}).length > 0} storedB={Object.keys(song?.scenes[1]?.params ?? {}).length > 0}
       onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED`; }} />
   </div>
@@ -1217,9 +1309,10 @@
 {#snippet tabs()}
   <nav class="cx-tabs" aria-label="Gear">
     {#each areas as item (item.id)}
-      {#if item.id !== 'roll' || track?.kind === 'melodic'}
-        <button type="button" class="cx-tab label-11" aria-pressed={area === item.id} onclick={() => showArea(item.id)}>{item.label}</button>
-      {/if}
+      <button type="button" class="cx-tab label-11" aria-pressed={area === item.id}
+        title={item.id === 'roll' ? 'Piano roll' : undefined}
+        disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
+        onclick={() => showArea(item.id)}>{item.label}</button>
     {/each}
     {#if !sidesInline}
       <button type="button" class="cx-tab label-11 is-fx" aria-pressed={drawer === 'right'} onclick={(event) => showEffects(chainTarget, event.currentTarget)}>FX</button>

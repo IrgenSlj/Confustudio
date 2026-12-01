@@ -427,3 +427,74 @@ test('releases tape stop back to the running mix', async ({ page }) => {
   await page.keyboard.up('h');
   await expect.poll(level).toBeGreaterThan(0.1);
 });
+
+test('keeps the stopped screen useful and scrolls hovered knobs', async ({ page, isMobile }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  const display = screen(page);
+  await expect(display.getByRole('img', { name: /Pattern score/ })).toBeVisible();
+  await expect(display.getByText('122 BPM')).toBeVisible();
+  await expect(display.locator('.gb-control-letter')).toHaveText(['①', '②', '③', '④', '⑤', '⑥']);
+  await expect(display.locator('.cx-sknob-label').first()).toContainText('Hz');
+  await expect(pad(page, 5).locator('.cx-pad-beat')).toHaveText('1.2');
+  await expect(page.getByRole('slider', { name: /Expression: Filter and Crush/ })).toBeVisible();
+  await trackKey(page, 'Bass').click();
+  await expect(page.getByRole('slider', { name: /Expression: Pitch and Vibrato/ })).toBeVisible();
+
+  const tabs = page.getByRole('tablist', { name: 'Screen page' });
+  await expect(tabs).toBeVisible();
+  await tabs.getByRole('tab', { name: 'Main' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.getByRole('tab', { name: 'Src' })).toHaveAttribute('aria-selected', 'true');
+
+  const strip = page.getByRole('group', { name: 'Performance' });
+  for (const name of ['Fill', 'Repeat', 'Tape', 'Keep']) {
+    await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  const tempo = strip.getByRole('slider', { name: 'Tempo' });
+  if (!isMobile) {
+    await tempo.hover();
+    await page.mouse.wheel(0, -16);
+    await expect(tempo).toHaveAttribute('aria-valuetext', '124');
+    await page.mouse.wheel(0, 8);
+    await expect(tempo).toHaveAttribute('aria-valuetext', '123');
+    await expect(display.getByText('123 BPM', { exact: true }).first()).toBeVisible();
+  }
+  await tempo.press('Enter');
+  await expect(display.locator('.cx-focus-value')).toContainText('BPM');
+  expect(errors).toEqual([]);
+});
+
+test('Keep downloads recent stereo output after stopping', async ({ page }) => {
+  await page.goto('/');
+  const keep = page.getByRole('button', { name: 'Keep', exact: true });
+  await expect(keep).toBeDisabled();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(keep).toBeEnabled({ timeout: 8000 });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+
+  const [download] = await Promise.all([page.waitForEvent('download'), keep.click()]);
+  expect(download.suggestedFilename()).toBe('CONFUstudio-keep.wav');
+  const bytes = await readFile((await download.path())!);
+  expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
+  expect(bytes.readUInt16LE(22)).toBe(2);
+  expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
+  expect(bytes.subarray(44).some((byte) => byte !== 0)).toBe(true);
+});
+
+test('keeps Roll in the same gear slot across track kinds', async ({ page }) => {
+  await page.goto('/');
+  const roll = gear(page).getByRole('button', { name: 'Roll', exact: true });
+  const start = await roll.boundingBox();
+  await roll.click();
+  await expect(panel(page, 'Piano roll')).toBeVisible();
+  await trackKey(page, 'Kick').click();
+  await expect(roll).toBeVisible();
+  await expect(panel(page, 'Piano roll')).toHaveCount(0);
+  expect(await roll.boundingBox()).toEqual(start);
+  await roll.click();
+  await expect(panel(page, 'Piano roll')).toBeVisible();
+});

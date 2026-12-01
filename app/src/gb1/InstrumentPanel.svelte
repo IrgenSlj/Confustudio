@@ -79,7 +79,7 @@
   <div class="st-panel-chip"><TrackChip {track} {song} /><span class="value-11">→ MST</span></div>
   <section class="st-block" aria-label="Sound source">
     {@render heading(track.kind === 'drum' ? 'Drum voice' : 'Oscillator')}
-    {#if track.kind === 'drum'}
+    {#if track.kind === 'drum' && shared}
       <div class="st-presets" aria-label="Drum sounds">
         {#each drumNames as name, note (name)}
           <button type="button" class="st-preset label-11" class:is-on={track.note === note} aria-pressed={track.note === note} disabled={busy}
@@ -114,11 +114,14 @@
         }} />
       </label>
       <span class="ui-13">Bus · Master{shared ? ' · shared drum kit' : ''}</span>
+    </section>
+    <section class="st-block" aria-label="Track actions">
+      {@render heading('Track actions')}
       <div class="gb-panel-actions">
         <button type="button" class="gb-text-key" disabled={busy} onclick={() => onPicker('replace')}>Replace</button>
-        <button type="button" class="gb-text-key" disabled={busy || song.tracks.length < 2} onclick={onDelete}>Delete track</button>
         <button type="button" class="gb-text-key" disabled={!song.params[voice.instrument.id]} onclick={reset}>Reset sound</button>
       </div>
+      <button type="button" class="gb-text-key" disabled={busy || song.tracks.length < 2} onclick={onDelete}>Delete track</button>
     </section>
   {/key}
 {:else}

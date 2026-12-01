@@ -29,9 +29,10 @@ export interface Telemetry {
 }
 
 export type ToWorklet =
-  | { type: 'load'; id: number; patch: Uint8Array; records: Uint8Array; taps: SignalTap[] }
+  | { type: 'load'; id: number; patch: Uint8Array; live: boolean; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array }
-  | { type: 'signals'; taps: SignalTap[] };
+  | { type: 'signals'; taps: SignalTap[] }
+  | { type: 'keep'; frames: number; reply: MessagePort };
 
 export type FromWorklet =
   | { type: 'ready' }

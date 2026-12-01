@@ -4,6 +4,7 @@ import workletUrl from './worklet.ts?worker&url';
 import type { BlockId, DocumentUpdate } from './document';
 import type { FromWorklet, SignalTap, Telemetry, ToWorklet } from './messages';
 import { OutputTelemetry } from './output-telemetry';
+import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
 
 type MonitorTap = { block: BlockId; scope?: boolean; noteOns?: boolean };
@@ -138,6 +139,26 @@ export class EngineHost {
     if (this.context.state !== 'closed') await this.context.close();
   }
 
+  /** The most recent two bars of stereo output, at the current tempo. */
+  async keep(tempo: number): Promise<Blob | undefined> {
+    const rate = this.context.sampleRate;
+    const frames = Math.round(8 * 60 / tempo * rate);
+    const { port1, port2 } = new MessageChannel();
+    const samples = await new Promise<Float32Array>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        port1.close();
+        reject(new Error('Audio capture timed out'));
+      }, 2000);
+      port1.onmessage = (event: MessageEvent<Float32Array>) => {
+        clearTimeout(timeout);
+        port1.close();
+        resolve(event.data);
+      };
+      this.post({ type: 'keep', frames, reply: port2 }, [port2]);
+    });
+    if (samples.length) return stereoWav(samples, rate);
+  }
+
   /** Replaces the patch. A live edit (the patch has `carry`) keeps the transport
    * and the surviving modules running; otherwise the engine starts fresh and
    * stops. Any records belong to the new graph. */
@@ -159,7 +180,7 @@ export class EngineHost {
         else resolve();
       };
       this.pending.set(id, { resolve: () => finish(), reject: finish });
-      this.post({ type: 'load', id, patch: bytes, records, taps }, transfer);
+      this.post({ type: 'load', id, patch: bytes, live: 'carry' in patch, records, taps }, transfer);
     });
   }
 
