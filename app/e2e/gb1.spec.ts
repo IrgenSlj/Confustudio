@@ -80,7 +80,7 @@ test('edits and saves a real song through the designed controls', async ({ page 
   await page.keyboard.press('ArrowUp');
   await expect(tempo).toHaveAttribute('aria-valuetext', '123');
   await openArea(page, 'Song');
-  await expect(page.locator('.gb-tools output')).toHaveText('saved');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await expect(step).toHaveClass(/is-accent/);
   await expect(tempo).toHaveAttribute('aria-valuetext', '123');
@@ -138,12 +138,18 @@ test('pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
   const closeEffects = board.getByRole('button', { name: 'Close effects' });
   if (await closeEffects.count()) await closeEffects.click();
   await openArea(page, 'Song');
-  await page.getByText('Advanced editing', { exact: true }).click();
-  await page.getByRole('button', { name: 'Add arrangement row' }).click();
-  const arrangement = page.getByRole('group', { name: 'Arrangement' });
-  await expect(arrangement.getByRole('spinbutton', { name: 'Bars' })).toHaveValue('4');
+  const sections = page.getByRole('listbox', { name: 'Sections' });
+  await page.getByRole('button', { name: 'Start with A01' }).click();
+  await expect(sections.getByRole('option')).toHaveCount(1);
+  // A section can give one track its own pattern; Rust compiles it per lane.
+  const bass = page.getByRole('slider', { name: 'Bass pattern in section 1' });
+  await page.getByRole('button', { name: 'Bass: next pattern' }).click();
+  await expect(bass).toHaveAttribute('aria-valuetext', 'A02');
+  await expect(sections.getByRole('option')).toHaveAccessibleName('Section 1: A01 with track changes, 4 bars');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(arrangement.getByRole('spinbutton', { name: 'Bars' })).toHaveCount(0);
+  await expect(bass).toHaveAttribute('aria-valuetext', 'A01');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(sections.getByRole('option')).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await openEffects(page);
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toHaveCount(0);
@@ -179,14 +185,25 @@ test('grille pulses for the actual hits of a conditional ratcheted kick', async 
     };
   });
   await page.goto('/');
-  await openArea(page, 'Song');
-  await page.getByText('Advanced editing', { exact: true }).click();
-  await page.getByRole('combobox', { name: 'Condition', exact: true }).selectOption('2');
-  const ratchet = page.getByRole('spinbutton', { name: 'Ratchet', exact: true });
-  await ratchet.fill('3');
-  await ratchet.press('Tab');
-  await expect(page.locator('.gb-tools output')).toHaveText('saved');
-  await openArea(page, 'Seq');
+  // Hold step 1: the screen knobs become its options.
+  const first = page.getByRole('button', { name: /^Step 1,/ });
+  const box = (await first.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  const condition = screen(page).getByRole('slider', { name: 'Step Condition', exact: true });
+  await condition.focus();
+  for (const label of ['FIRST', 'NOT FIRST', 'FILL', 'NOT FILL']) {
+    await page.keyboard.press('ArrowRight');
+    await expect(condition).toHaveAttribute('aria-valuetext', label);
+  }
+  const ratchet = screen(page).getByRole('slider', { name: 'Step Ratchet', exact: true });
+  await ratchet.focus();
+  for (const label of ['2X', '3X']) {
+    await page.keyboard.press('ArrowRight');
+    await expect(ratchet).toHaveAttribute('aria-valuetext', label);
+  }
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   const speaker = page.getByRole('button', { name: 'Audition selected track' }).locator('.cf-speaker-insert');
   await expect.poll(async () => Number(await speaker.getAttribute('data-step-one-pulses'))).toBeGreaterThanOrEqual(2);
@@ -237,7 +254,7 @@ test('track edits persist and undo restores the exact lane', async ({ page }) =>
   await page.getByRole('button', { name: 'Undo delete' }).click();
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
   await openArea(page, 'Song');
-  await expect(page.locator('.gb-tools output')).toHaveText('saved');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
 });
@@ -320,7 +337,7 @@ test('opens an older browser song and saves edits through the Rust document', as
   await expect(page.getByRole('button', { name: /^Step 3, on/ })).toHaveAttribute('aria-pressed', 'true');
   await tempo.press('ArrowUp');
   await openArea(page, 'Song');
-  await expect(page.locator('.gb-tools output')).toHaveText('saved');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await expect(tempo).toHaveAttribute('aria-valuetext', '100');
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
@@ -389,7 +406,7 @@ test('edits and restores per-step parameter locks from Automation', async ({ pag
   await expect(first).toHaveAccessibleName('Step 1, 1.20 kHz');
 
   await openArea(page, 'Song');
-  await expect(page.locator('.gb-tools output')).toHaveText('saved');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await trackKey(page, 'Bass').click();
   await openArea(page, 'Automation');

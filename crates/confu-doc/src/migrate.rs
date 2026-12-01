@@ -21,8 +21,9 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        // v6 added track lengths (absent reads as 16) and longer patterns.
-        6.0 | 5.0 => Song::from_value_current(value),
+        // v6 added track lengths (absent reads as 16) and longer patterns;
+        // v7 per-track patterns in arrangement sections (absent: none).
+        7.0 | 6.0 | 5.0 => Song::from_value_current(value),
         4.0 => v4(value),
         3.0 => v4(&v3_to_v4(value)),
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),

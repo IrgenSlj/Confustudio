@@ -97,10 +97,10 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
         5 => {
             let mut rows = song.arrangement().to_vec();
             if rows.is_empty() || (rows.len() < 64 && r.chance(0.6)) {
-                rows.push(ArrangementRow {
-                    pattern: r.below(PATTERNS) as u32,
-                    bars: 1 + r.below(8) as u32,
-                });
+                rows.push(ArrangementRow::new(
+                    r.below(PATTERNS) as u32,
+                    1 + r.below(8) as u32,
+                ));
             } else {
                 rows.remove(r.below(rows.len()));
             }

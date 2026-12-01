@@ -18,7 +18,7 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -273,13 +273,45 @@ impl Track {
     }
 }
 
-/// Song mode: a pattern played for some bars.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Song mode: a section, played for some bars. Every track plays `pattern`
+/// unless `lanes` gives it its own, so a section can pair the drums' fill
+/// with the bass's verse.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ArrangementRow {
     /// Pattern index, `< PATTERNS`.
     pub pattern: u32,
     /// Length in 4/4 bars, `1..=MAX_BARS`.
     pub bars: u32,
+    /// Track ID → pattern index, for tracks that differ from `pattern`.
+    pub lanes: BTreeMap<BlockId, u32>,
+}
+
+impl ArrangementRow {
+    /// A section where every track plays `pattern`.
+    pub fn new(pattern: u32, bars: u32) -> Self {
+        Self {
+            pattern,
+            bars,
+            lanes: BTreeMap::new(),
+        }
+    }
+
+    /// The pattern `track` plays in this section.
+    pub fn pattern_for(&self, track: BlockId) -> u32 {
+        self.lanes.get(&track).copied().unwrap_or(self.pattern)
+    }
+
+    pub(crate) fn check(&self, tracks: &[Track]) -> Result<(), String> {
+        if self.pattern as usize >= PATTERNS || !(1..=MAX_BARS).contains(&self.bars) {
+            return Err(format!("bad arrangement row {self:?}"));
+        }
+        for (&track, &pattern) in &self.lanes {
+            if pattern as usize >= PATTERNS || !tracks.iter().any(|t| t.seq == track) {
+                return Err(format!("bad pattern {pattern} for track {track}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A scene: param values for some blocks (block ID → param ID →
@@ -638,7 +670,22 @@ impl Song {
                 Value::Array(
                     self.arrangement
                         .iter()
-                        .map(|r| obj(vec![("pattern", int(r.pattern)), ("bars", int(r.bars))]))
+                        .map(|r| {
+                            let mut fields =
+                                vec![("pattern", int(r.pattern)), ("bars", int(r.bars))];
+                            if !r.lanes.is_empty() {
+                                fields.push((
+                                    "lanes",
+                                    Value::Object(
+                                        r.lanes
+                                            .iter()
+                                            .map(|(t, p)| (t.to_string(), int(*p)))
+                                            .collect(),
+                                    ),
+                                ));
+                            }
+                            obj(fields)
+                        })
                         .collect(),
                 ),
             ),
@@ -700,6 +747,10 @@ impl Song {
             return Err(r
                 .field("arrangement")?
                 .error(&format!("more than {SONG_ROWS} rows")));
+        }
+        for row in &song.arrangement {
+            row.check(&song.tracks)
+                .map_err(|m| r.field("arrangement").unwrap().error(&m))?;
         }
         Ok(song)
     }
@@ -1053,9 +1104,27 @@ impl<'a> Reader<'a> {
         self.items()?
             .iter()
             .map(|row| {
+                let mut lanes = BTreeMap::new();
+                if let Some(map) = row.optional("lanes") {
+                    let fields = map
+                        .value
+                        .as_object()
+                        .ok_or_else(|| map.error("expected an object"))?;
+                    for (key, v) in fields {
+                        let r = map.child(key, v);
+                        let track: BlockId =
+                            key.parse().map_err(|_| r.error("keys must be track IDs"))?;
+                        if key != &track.to_string()
+                            || lanes.insert(track, r.index(PATTERNS)?).is_some()
+                        {
+                            return Err(r.error("expected a unique, canonical track ID"));
+                        }
+                    }
+                }
                 Ok(ArrangementRow {
                     pattern: row.field("pattern")?.index(PATTERNS)?,
                     bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
+                    lanes,
                 })
             })
             .collect()

@@ -3,11 +3,10 @@
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { CONDITIONS, DocumentCore, MAX_STEPS, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
-  import { arrangementPattern, nextBar, stepAt } from '../clock';
+  import { arrangementAt, arrangementPattern, nextBar, stepAt } from '../clock';
   import { EngineHost } from '../engine';
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
-  import Advanced from './Advanced.svelte';
   import Automation from './Automation.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
@@ -22,6 +21,7 @@
   import Pedalboard from './Pedalboard.svelte';
   import PianoRoll from './PianoRoll.svelte';
   import Segments from './Segments.svelte';
+  import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
   import { blankStep, controls, light, mixerControl, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, type ControlModel, type Page, type Track } from './controls';
@@ -81,7 +81,7 @@
   let sidesInline = $state(true);
   let drawerTrigger: HTMLElement | null = null;
   let heldStep = $state<number | null>(null);
-  let mixerScroll = $state<HTMLDivElement>();
+  let mixerScroll = $state<HTMLElement>();
   let stripRail = $state<HTMLDivElement>();
   // The mixer strips and the track keys share columns: scrolling either
   // (a swipe, or focus moving onto a hidden strip) scrolls both.
@@ -97,7 +97,6 @@
   let sceneMix = $state(0);
   /** Each lane's playhead: the step it is on and the loops it has played. */
   let heads = $state.raw<Record<number, { pattern: number; step: number; lap: number }>>({});
-  let advancedOpen = $state(false);
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'master'>('voice');
   let pendingGraph = $state(false);
@@ -133,6 +132,8 @@
   let starting = $state(false);
   let recording = $state(false);
   let arrangementMode = $state(false);
+  /** Where song mode is playing: section and progress through it. */
+  let songAt = $state.raw<{ index: number; progress: number } | undefined>(undefined);
   let shifted = $state(false);
   let hints = $state(false);
   let octave = $state(0);
@@ -382,7 +383,9 @@
         heardPattern = pattern;
         pendingPatternTick = -1;
       }
-      const arranged = isPlaying && arrangementMode && song ? arrangementPattern(song.arrangement, sample.position) : undefined;
+      const arranged = isPlaying && arrangementMode && song ? arrangementPattern(song.arrangement, sample.position, track?.id) : undefined;
+      const section = isPlaying && arrangementMode && song ? arrangementAt(song.arrangement, sample.position) : undefined;
+      if (area === 'song' && (section?.index !== songAt?.index || Math.abs((section?.progress ?? 0) - (songAt?.progress ?? 0)) > 0.01)) songAt = section;
       if (arranged !== undefined) heardPattern = arranged;
       if (column !== playhead) playhead = column;
       if (playing !== isPlaying) {
@@ -1200,22 +1203,12 @@
           selected={selectedStep} playhead={playing && pattern === heardPattern ? playhead : -1}
           onSelect={(index) => { selectedStep = index; }} onLock={(index, lock, value) => editStep(index, { lock, value })} />
       {:else}
-        <div class="cx-song-area">
-          <div class="gb-tools">
-            <label>Song <select value={wsState?.song?.id ?? ''} onchange={(e) => void switchSong(e.currentTarget.value).catch(report)}>
-              {#each library as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
-            </select></label>
-            <button type="button" onclick={() => void createSong(`Song ${library.length + 1}`).catch(report)}>New Song</button>
-            <button type="button" disabled={!wsState?.canUndo || pendingGraph} onclick={() => void history()}>Undo</button>
-            <button type="button" disabled={!wsState?.canRedo || pendingGraph} onclick={() => void history(true)}>Redo</button>
-            <button type="button" aria-pressed={arrangementMode} onclick={() => setArrangementMode(!arrangementMode)}>Play arrangement</button>
-            <button type="button" onclick={() => setTheme(theme === 'studio' ? 'stage' : 'studio')} aria-pressed={theme === 'stage'}>Stage</button>
-            <button type="button" onclick={() => { hints = !hints; }} aria-pressed={hints}>Keys</button>
-            <output aria-live="polite">{wsState?.saveStatus ?? ''}</output>
-          </div>
-          <Advanced {workspace} {song} {track} {pattern} index={selectedStep} bind:open={advancedOpen}
-            {arrangementMode} onArrangementMode={setArrangementMode} onError={report} />
-        </div>
+        <SongArea {song} {pattern} columns={COLUMNS} {playing} {arrangementMode} at={songAt} {library} songId={wsState?.song?.id ?? ''}
+          saveStatus={wsState?.saveStatus ?? ''} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={pendingGraph} {theme} {hints}
+          onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
+          onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
+          onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
+          onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} bind:scroller={mixerScroll} />
       {/if}
     </div>
   {/if}

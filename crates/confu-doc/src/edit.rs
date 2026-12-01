@@ -183,6 +183,9 @@ impl TopologyEdit {
             }
             Self::RemoveTrack(id) => {
                 take_track(song, *id)?;
+                for row in &mut song.arrangement {
+                    row.lanes.remove(id);
+                }
             }
             Self::MoveTrack { track, index } => {
                 let track = take_track(song, *track)?;

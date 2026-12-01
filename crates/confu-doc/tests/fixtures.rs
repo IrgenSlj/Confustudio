@@ -64,16 +64,7 @@ fn rich_song() -> Song {
             id: "snare_snap".into(),
             value: Some(0.3),
         },
-        Command::SetArrangement(vec![
-            ArrangementRow {
-                pattern: 0,
-                bars: 4,
-            },
-            ArrangementRow {
-                pattern: 1,
-                bars: 2,
-            },
-        ]),
+        Command::SetArrangement(vec![ArrangementRow::new(0, 4), ArrangementRow::new(1, 2)]),
     ];
     let scene = |pairs: &[(u32, &str, f64)]| {
         let mut s = Scene::default();

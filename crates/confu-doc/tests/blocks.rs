@@ -566,3 +566,47 @@ fn a_split_lane_takes_its_sound_and_channel_with_it_and_undoes_exactly() {
         "a lane with its own voice cannot split"
     );
 }
+
+#[test]
+fn a_section_gives_each_track_its_own_pattern_and_forgets_removed_tracks() {
+    use confu_doc::ArrangementRow;
+    let mut song = Song::factory();
+    let bass = Slot::BASS_SEQ;
+    let mut row = ArrangementRow::new(0, 4);
+    row.lanes.insert(bass, 3);
+    let undo = Command::SetArrangement(vec![row.clone()])
+        .apply(&mut song)
+        .unwrap();
+    // Each sequencer's first song row carries its own pattern.
+    let compiled = compile(&song);
+    for track in song.tracks() {
+        let slot = compiled.slots[&track.seq];
+        let module = compiled.modules.iter().find(|m| m.slot == slot).unwrap();
+        let (_, values) = module
+            .data
+            .iter()
+            .find(|(offset, _)| *offset == confu_doc::row_offset(0))
+            .unwrap();
+        let want = if track.seq == bass { 3.0 } else { 0.0 };
+        assert_eq!(values, &vec![want, 4.0], "track {}", track.name);
+    }
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+
+    let mut stray = row.clone();
+    stray.lanes.insert(9_999, 1);
+    assert!(
+        Command::SetArrangement(vec![stray])
+            .apply(&mut song.clone())
+            .is_err()
+    );
+
+    let before = song.clone();
+    let restore = Command::Topology(TopologyEdit::RemoveTrack(bass))
+        .apply(&mut song)
+        .unwrap();
+    assert!(song.arrangement()[0].lanes.is_empty());
+    restore.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    undo.apply(&mut song).unwrap();
+    assert!(song.arrangement().is_empty());
+}

@@ -27,6 +27,8 @@ export interface Step {
 export interface ArrangementRow {
   pattern: number;
   bars: number;
+  /** Track ID → pattern, for tracks that play something other than `pattern`. */
+  lanes?: Record<string, number>;
 }
 
 export type BlockId = number;

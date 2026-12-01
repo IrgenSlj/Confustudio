@@ -31,7 +31,7 @@
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, held: boolean) => void;
     onSplit: (instrument: number) => void;
-    scroller?: HTMLDivElement | undefined;
+    scroller?: HTMLElement | undefined;
   } = $props();
 
   const strips = $derived(song.routing.voices
