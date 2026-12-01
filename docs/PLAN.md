@@ -633,6 +633,15 @@ AudioWorklet, and IndexedDB library. The classic editor was retired after its
 pattern tools, Fill and Punch controls moved to GB-1. The repository history
 retains the editor source and Rust continues to migrate its saves.
 
+**Rack pass (2026-12-01, owner brief).** One box: a fixed-size screen with
+modes under it; a left rail (tempo, play, rec, browse, expression joystick);
+two columns of three performance knobs; gear tabs on the right edge that
+slide shelves (mixer strips, piano roll with scales, effects) between the
+groovebox and a bottom track strip (tap select, double tap mute, hold-drag
+reorder; sends and master pinned right). Brand in the owner's Confu font.
+Next: per-channel EQ, group buses and multi-select, an automation lane,
+per-note length, scales saved with the song, audio and MIDI track types.
+
 Start the next design session with feedback from playing the compact startup
 view. Use the feedback to decide which actions should reveal a producer panel
 and which controls stay on the groovebox during live use.
