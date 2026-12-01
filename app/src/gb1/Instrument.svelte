@@ -10,6 +10,8 @@
   import Automation from './Automation.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
+  import KnobLibrary from './KnobLibrary.svelte';
+  import { factoryCaps, KNOB_MARKS, loadKnobs, saveKnobs, type KnobPreferences } from './knob-library';
   import Joystick from './Joystick.svelte';
   import Crossfader from './Crossfader.svelte';
   import EqCurve from './EqCurve.svelte';
@@ -43,7 +45,6 @@
   const SIDE_WIDTH = 360;
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
-  const knobMarks = '①②③④⑤⑥';
   const seqParam = descriptor('confu.seq').params;
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
@@ -61,6 +62,18 @@
   let scope = $state<HTMLCanvasElement>();
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(32);
+  let capLibrary: { show: () => void };
+  let knobPreferences = $state.raw(loadKnobs());
+  const capById = $derived(new Map([...factoryCaps, ...knobPreferences.imported].map((cap) => [cap.id, cap])));
+  function changeCaps(next: KnobPreferences) {
+    try {
+      saveKnobs(next);
+    } catch {
+      status = 'The knob library could not be saved in this browser.';
+    }
+    knobPreferences = next;
+  }
+
   let tapTimes: number[] = [];
   let repeat = $state(false);
   let tape = $state(false);
@@ -1128,7 +1141,7 @@
     {#if readout}
       {@const index = screenKnobs.findIndex((control) => control.id === readout?.id)}
       <div class="gb-scr-active" style:color={screenKnobs[index]?.light ?? (readout.id === 'bpm' || readout.id === 'swing' ? 'var(--led)' : track ? light(toneOf(track)) : undefined)}>
-        <span class="cf-doto cf-doto--13">{index >= 0 ? knobMarks[index] + ' ' : ''}{readout.caption.toUpperCase()}</span>
+        <span class="cf-doto cf-doto--13">{index >= 0 ? KNOB_MARKS[index] + ' ' : ''}{readout.caption.toUpperCase()}</span>
         <strong class="cf-doto cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
       </div>
     {:else if page === 'main'}
@@ -1178,7 +1191,10 @@
 
 {#snippet screen()}
   <div class="cx-screen cf-screen">
-    {@render screenTabs()}
+    <div class="cx-screen-nav">
+      {@render screenTabs()}
+      <button type="button" class="cx-screen-tab cx-knob-picker" aria-label="Swap knobs" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
+    </div>
     <div class="cx-screen-panel" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
       <div class="cx-screen-left">
         <div class="gb-scr-status">
@@ -1189,7 +1205,7 @@
         <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
         <div class="cx-screen-values" aria-hidden="true">
           {#each screenKnobs as control, index (control.id)}
-            {#if !control.disabled}<span style:color={control.light}>{knobMarks[index]}<i style:--fill={`${control.normal * 100}%`}></i></span>{/if}
+            {#if !control.disabled}<span style:color={control.light}>{KNOB_MARKS[index]}<i style:--fill={`${control.normal * 100}%`}></i></span>{/if}
           {/each}
         </div>
       </div>
@@ -1198,13 +1214,13 @@
           {@const control = screenKnobs[index]}
           <div class="cx-sknob" class:is-empty={!control}>
             {#if control}
-              <Control {control} phone={false} large bare active={linkedControl === control.id}
+              <Control {control} phone={false} large bare skin={capById.get(knobPreferences.slots[index]!)} active={linkedControl === control.id}
                 onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
               <span class="cx-sknob-label cf-doto cf-doto--13" style:--knob-light={control.light}><b>{control.label.toUpperCase()}</b><span>{control.disabled ? '—' : control.segment}</span></span>
             {:else}
               <span class="cx-sknob-label cf-doto cf-doto--13"><b>—</b></span>
             {/if}
-            <kbd class="gb-control-letter value-11" aria-hidden="true">{knobMarks[index]}</kbd>
+            <kbd class="gb-control-letter value-11" aria-hidden="true">{KNOB_MARKS[index]}</kbd>
           </div>
         {/each}
       </div>
@@ -1399,3 +1415,6 @@
 {:else}
   <p role="status">{status || 'Loading CONFUstudio…'}</p>
 {/if}
+
+<KnobLibrary bind:this={capLibrary} preferences={knobPreferences}
+  labels={screenKnobs.map((control) => control.label)} onChange={changeCaps} />

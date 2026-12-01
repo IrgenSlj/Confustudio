@@ -1,0 +1,48 @@
+{
+  "format": "confu.cap/1",
+  "id": "dice",
+  "name": "Dice",
+  "kind": "step-knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "die",
+      "shape": "box",
+      "params": {
+        "size": 0.88,
+        "height": 0.88,
+        "radius": 0.17,
+        "yaw": -10
+      },
+      "material": {
+        "preset": "gloss",
+        "color": "#f7f3ea"
+      },
+      "print": {
+        "type": "pips",
+        "color": "#26262a",
+        "radius": 0.075,
+        "depth": 0.02
+      }
+    }
+  ],
+  "pointer": {
+    "type": "none"
+  },
+  "value": {
+    "mode": "faces",
+    "steps": 6
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "step",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "description": "Six detents, six faces. The pips and the lit dots always agree."
+}

@@ -742,7 +742,9 @@ and which controls stay on the groovebox during live use.
      the knob, no console errors. Axe contrast and a real-browser check.
    - **Design.** A Claude Design brief for the scenes is out with the owner;
      integrate the returned graphics and knob skins (skins are a user
-     preference, never stored in the song).
+     preference, never stored in the song). GB-1's Swap knobs library mixes
+     six independent cap choices, ships the Claude Design portraits, and
+     imports and shares community artwork. See [Make your own knob](KNOB-DESIGN.md).
 4. **Finish the GB-1 performance workflows.** Move scenes and step locks
    into designed surfaces and finish repeat echoes and capture.
    Wire the shared action map and keyboard overlay and expose Web MIDI learn.

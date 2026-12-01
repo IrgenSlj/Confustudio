@@ -1,0 +1,50 @@
+{
+  "format": "confu.cap/1",
+  "id": "hifi-white",
+  "name": "Hi-Fi White",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "body",
+      "shape": "cylinder",
+      "params": {
+        "radius": 0.46,
+        "height": 0.55,
+        "bevel": 0.015,
+        "dish": {
+          "radius": 0.35,
+          "depth": 0.03,
+          "color": "#e5e1d8"
+        }
+      },
+      "material": {
+        "preset": "satin",
+        "color": "#f2efe8"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "dot",
+    "at": 0.28,
+    "size": 0.035,
+    "color": "#3a3732",
+    "engraved": true
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "era": "1960s",
+  "description": "Off-white cylinder, grey dished top, one engraved dot."
+}

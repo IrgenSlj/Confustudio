@@ -1,0 +1,48 @@
+{
+  "format": "confu.cap/1",
+  "id": "maglev",
+  "name": "Maglev",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "cap",
+      "shape": "cylinder",
+      "params": {
+        "radius": 0.44,
+        "height": 0.14,
+        "bevel": 0.02,
+        "float": {
+          "height": 0.12,
+          "light": "#d8e6ff"
+        }
+      },
+      "material": {
+        "preset": "satin",
+        "color": "#ebe7de"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "line",
+    "from": 0.14,
+    "to": 0.39,
+    "width": 0.04,
+    "color": "#131314"
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "spring",
+    "idle": "bob"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "stage"
+  },
+  "description": "Floats over the plate on a thin line of light."
+}

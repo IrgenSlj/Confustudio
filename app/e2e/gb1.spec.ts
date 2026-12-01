@@ -498,3 +498,48 @@ test('keeps Roll in the same gear slot across track kinds', async ({ page }) => 
   await roll.click();
   await expect(panel(page, 'Piano roll')).toBeVisible();
 });
+
+test('swaps independent knob caps and shares an imported design', async ({ page }) => {
+  await page.goto('/');
+  const knobs = screen(page).getByRole('group', { name: 'Screen knobs' });
+  const first = knobs.locator('.cx-sknob').nth(0);
+  const second = knobs.locator('.cx-sknob').nth(1);
+  const tune = await first.getByRole('slider').getAttribute('aria-valuetext');
+  const dialog = page.getByRole('dialog', { name: 'Knob library' });
+  const open = page.getByRole('button', { name: 'Swap knobs', exact: true });
+  await open.click();
+  await expect(dialog.getByRole('group', { name: 'Cap designs' }).getByRole('button')).toHaveCount(18);
+  await dialog.getByRole('button', { name: 'Glazed Donut', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Knob 2,/ }).click();
+  await dialog.getByRole('button', { name: 'Studio Wing' }).click();
+  await dialog.getByRole('button', { name: 'Close knob library' }).click();
+  await expect(first.getByRole('slider')).toHaveAttribute('aria-valuetext', tune!);
+  await expect(first.locator('.cx-knob-art img')).toBeVisible();
+  await expect(second.locator('.cf-knob-wing')).toBeVisible();
+
+  await page.reload();
+  await expect(first.locator('.cx-knob-art img')).toBeVisible();
+  await expect(second.locator('.cf-knob-wing')).toBeVisible();
+
+  await open.click();
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#db62bf';
+    context.fillRect(6, 6, 20, 20);
+    return canvas.toDataURL('image/png').split(',')[1]!;
+  });
+  const file = dialog.locator('input[type=file]');
+  await file.setInputFiles({ name: 'My cap.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') });
+  await expect(dialog.getByRole('button', { name: 'My cap', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const [shared] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Share file' }).click()]);
+  const path = (await shared.path())!;
+  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ format: 'confu.cap-art/1', name: 'My cap' });
+  await dialog.getByRole('button', { name: 'Remove design' }).click();
+  await expect(dialog.getByRole('button', { name: 'My cap', exact: true })).toHaveCount(0);
+  await file.setInputFiles({ name: shared.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(path) });
+  await expect(dialog.getByRole('button', { name: 'My cap', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await file.setInputFiles({ name: 'bad.confu-cap.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(dialog.getByText('Choose a PNG or a shared knob file.')).toBeVisible();
+});

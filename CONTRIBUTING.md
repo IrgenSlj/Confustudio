@@ -42,3 +42,7 @@ node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm
 2. Register it in `REGISTRY` and `create` in `crates/confu-modules/src/lib.rs`.
 3. Run `cargo test --workspace`. The registry, quality and realtime tests cover
    it automatically; add tests for anything specific to the module.
+
+## Knob design challenge
+
+Design, test and share a cap for the GB-1 knob library. Follow the [knob design guide](./docs/KNOB-DESIGN.md).

@@ -1,8 +1,10 @@
 <script lang="ts">
   import { on } from 'svelte/events';
   import type { ControlModel } from './controls';
+  import KnobArtwork from './KnobArtwork.svelte';
+  import type { KnobCap } from './knob-library';
   import Segments from './Segments.svelte';
-  let { control, phone, fader = false, cell = false, compact = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress }: {
+  let { control, phone, fader = false, cell = false, compact = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress, skin }: {
     control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean;
     /** A fader's travel, any CSS length. */
     length?: string;
@@ -14,9 +16,11 @@
     bare?: boolean;
     hint?: string; active?: boolean;
     onPress?: () => void;
+    skin?: KnobCap | undefined;
     onChange: (value: number | null) => void; onActive: (held: boolean) => void;
   } = $props();
 
+  const wing = $derived(skin?.id === 'wing' || ((!skin || skin.id === 'factory') && control.stepped));
   const position = $derived(Math.round(control.normal * (phone ? 12 : 16)));
   const dots = $derived(Array.from({ length: phone ? 13 : 17 }, (_, i) => {
     const angle = (-225 + 270 * i / (phone ? 12 : 16)) * Math.PI / 180;
@@ -149,9 +153,13 @@
       <svg class="cf-knob-ring is-lit" viewBox="0 0 100 100" aria-hidden="true">
         {#each dots as { x, y, i } (i)}{#if lit(i)}<circle cx={x} cy={y} r={phone ? 3.6 : 3.1} />{/if}{/each}
       </svg>
-      <div class="cf-knob-cap" aria-hidden="true">
-        <span class={control.stepped ? 'cf-knob-wing' : 'cf-knob-turn'}><span class="cf-knob-ptr"></span></span>
-      </div>
+      {#if skin?.kind === 'art'}
+        <KnobArtwork cap={skin} value={control.normal} />
+      {:else}
+        <div class="cf-knob-cap" aria-hidden="true">
+          <span class={wing ? 'cf-knob-wing' : 'cf-knob-turn'}><span class="cf-knob-ptr"></span></span>
+        </div>
+      {/if}
     {/if}
     {#if hint && !cell}<kbd class="gb-control-letter value-11" aria-hidden="true">{hint}</kbd>{/if}
   </div>
@@ -168,7 +176,7 @@
   </div>
 {:else}
   <div class={`cf-knob cf-knob--${large ? 'lg' : phone || compact ? 'sm' : 'md'} cf-cap--${control.tone} cf-show--never`}
-    class:is-active={active} class:is-disabled={control.disabled} class:cf-knob--stepped={control.stepped}
+    class:is-active={active} class:is-disabled={control.disabled} class:cf-knob--stepped={wing}
     style:--cf-angle={`${-135 + 270 * control.normal}deg`} style:--cf-led={control.light} style:--cf-cap={control.cap}>
     {@render surface('cf-knob-body')}
     {#if !bare}<div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !control.disabled}<span class="gb-knob-value value-11">{control.text}</span>{/if}</div>{/if}

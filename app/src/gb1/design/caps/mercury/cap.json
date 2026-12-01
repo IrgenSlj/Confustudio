@@ -1,0 +1,51 @@
+{
+  "format": "confu.cap/1",
+  "id": "mercury",
+  "name": "Mercury",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "droplet",
+      "shape": "blob",
+      "params": {
+        "radius": 0.48,
+        "height": 0.3,
+        "wobble": [
+          [
+            3,
+            0.015
+          ],
+          [
+            5,
+            0.008
+          ]
+        ]
+      },
+      "material": {
+        "preset": "liquid-metal",
+        "color": "#c8cdd3"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "bead",
+    "at": 0.49,
+    "size": 0.06
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "wobble"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "stage"
+  },
+  "description": "A liquid-metal droplet. The bead on its edge is the pointer."
+}

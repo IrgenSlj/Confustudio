@@ -1,0 +1,94 @@
+{
+  "format": "confu.cap/1",
+  "id": "jukebox",
+  "name": "Jukebox",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "skirt",
+      "shape": "cylinder",
+      "params": {
+        "radius": 0.53,
+        "height": 0.1,
+        "knurl": {
+          "count": 72,
+          "depth": 0.008
+        }
+      },
+      "material": {
+        "preset": "stoneware",
+        "color": "#4b3427"
+      }
+    },
+    {
+      "name": "dome",
+      "shape": "dome",
+      "y": 0.1,
+      "params": {
+        "radius": 0.43,
+        "height": 0.32
+      },
+      "material": {
+        "preset": "stoneware",
+        "color": "#b65a3c"
+      }
+    },
+    {
+      "name": "bezel",
+      "shape": "cylinder",
+      "y": "top",
+      "params": {
+        "radius": 0.135,
+        "height": 0.025
+      },
+      "material": {
+        "preset": "matte",
+        "color": "#e9dcc4"
+      }
+    },
+    {
+      "name": "jewel",
+      "shape": "sphere",
+      "y": "top",
+      "params": {
+        "radius": 0.1,
+        "sink": 0.05
+      },
+      "material": {
+        "preset": "glass",
+        "color": "#f0a43a",
+        "emissive": {
+          "color": "#ffb54a",
+          "min": 0.15,
+          "max": 1.0
+        }
+      }
+    }
+  ],
+  "pointer": {
+    "type": "line",
+    "from": 0.19,
+    "to": 0.39,
+    "width": 0.028,
+    "color": "#ecdcc8",
+    "engraved": true
+  },
+  "value": {
+    "mode": "rotate",
+    "glow": "jewel"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "era": "1950s",
+  "description": "Terracotta dome, knurled umber skirt. The amber jewel glows with the value."
+}
