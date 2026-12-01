@@ -1,0 +1,63 @@
+{
+  "format": "confu.cap/1",
+  "id": "jawbreaker",
+  "name": "Jawbreaker",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "shell",
+      "shape": "sphere",
+      "params": {
+        "radius": 0.5,
+        "sink": 0.04
+      },
+      "material": {
+        "preset": "gloss",
+        "color": "#4f9fdc"
+      },
+      "cutaway": {
+        "from": -135,
+        "to": "value",
+        "face": "matte",
+        "layers": [
+          [
+            0.46,
+            "#fbf5ec"
+          ],
+          [
+            0.36,
+            "#f3a3bf"
+          ],
+          [
+            0.26,
+            "#ffd36b"
+          ],
+          [
+            0.16,
+            "#ef7d55"
+          ]
+        ]
+      }
+    }
+  ],
+  "pointer": {
+    "type": "edge"
+  },
+  "value": {
+    "mode": "cutaway",
+    "part": "shell"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "description": "The slice opens as you turn and shows the layers inside."
+}

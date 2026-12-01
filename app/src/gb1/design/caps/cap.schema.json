@@ -1,0 +1,317 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://confustudio/schemas/confu.cap-1.json",
+  "title": "confu.cap/1",
+  "type": "object",
+  "required": [
+    "format",
+    "id",
+    "name",
+    "kind",
+    "parts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "confu.cap/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "era": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "license": {
+      "enum": [
+        "CC0-1.0",
+        "CC-BY-4.0"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "knob",
+        "step-knob",
+        "button"
+      ]
+    },
+    "size": {
+      "enum": [
+        "sm",
+        "md",
+        "lg"
+      ],
+      "default": "md"
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "shape",
+          "material"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "shape": {
+            "enum": [
+              "disc",
+              "cylinder",
+              "dome",
+              "sphere",
+              "torus",
+              "shell",
+              "box",
+              "scalloped",
+              "pointer",
+              "blob",
+              "glaze",
+              "scatter"
+            ]
+          },
+          "y": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "const": "top"
+              }
+            ],
+            "description": "Base height above the plate in cap units, or \"top\" to sit on the highest point of the parts below."
+          },
+          "inside": {
+            "type": "boolean",
+            "description": "Seen through a transmissive part around it."
+          },
+          "params": {
+            "type": "object"
+          },
+          "material": {
+            "type": "object",
+            "required": [
+              "preset",
+              "color"
+            ],
+            "properties": {
+              "preset": {
+                "enum": [
+                  "satin",
+                  "gloss",
+                  "matte",
+                  "stoneware",
+                  "bakelite",
+                  "tinted",
+                  "glass",
+                  "liquid-metal"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "roughness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "emissive": {
+                "type": "object",
+                "properties": {
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                }
+              },
+              "bake": {
+                "type": "object"
+              },
+              "speckle": {
+                "type": "object"
+              }
+            }
+          },
+          "print": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "swirl",
+                  "pips",
+                  "svg"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "cutaway": {
+            "type": "object"
+          },
+          "inner": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "pointer": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "line",
+            "dot",
+            "bar",
+            "edge",
+            "dimple",
+            "bead",
+            "none"
+          ]
+        },
+        "from": {
+          "type": "number"
+        },
+        "to": {
+          "type": "number"
+        },
+        "at": {
+          "type": "number"
+        },
+        "size": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "engraved": {
+          "type": "boolean"
+        },
+        "inlay": {
+          "type": "boolean"
+        },
+        "raised": {
+          "type": "boolean"
+        },
+        "frosted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "value": {
+      "type": "object",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "rotate",
+            "cutaway",
+            "faces"
+          ]
+        },
+        "sweep": {
+          "type": "number",
+          "default": 270
+        },
+        "steps": {
+          "type": "integer"
+        },
+        "part": {
+          "type": "string"
+        },
+        "glow": {
+          "type": "string"
+        }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "properties": {
+        "press": {
+          "enum": [
+            "dip",
+            "squish"
+          ]
+        },
+        "turn": {
+          "enum": [
+            "follow",
+            "spring",
+            "step"
+          ]
+        },
+        "idle": {
+          "enum": [
+            "none",
+            "bob",
+            "wobble"
+          ]
+        }
+      }
+    },
+    "colorways": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "colors"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "colors": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "preview": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "theme": {
+          "enum": [
+            "studio",
+            "stage"
+          ]
+        }
+      }
+    }
+  }
+}

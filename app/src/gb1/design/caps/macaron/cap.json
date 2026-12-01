@@ -1,0 +1,81 @@
+{
+  "format": "confu.cap/1",
+  "id": "macaron",
+  "name": "Macaron",
+  "kind": "button",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "bottom-shell",
+      "shape": "shell",
+      "params": {
+        "radius": 0.47,
+        "height": 0.12,
+        "flip": true,
+        "foot": {
+          "height": 0.04,
+          "bumps": 44,
+          "depth": 0.012
+        }
+      },
+      "material": {
+        "preset": "matte",
+        "color": "#a28bd2"
+      }
+    },
+    {
+      "name": "filling",
+      "shape": "cylinder",
+      "y": 0.16,
+      "params": {
+        "radius": 0.465,
+        "height": 0.07,
+        "bevel": 0.02
+      },
+      "material": {
+        "preset": "matte",
+        "color": "#f4e6d0"
+      }
+    },
+    {
+      "name": "top-shell",
+      "shape": "shell",
+      "y": 0.23,
+      "params": {
+        "radius": 0.47,
+        "height": 0.17,
+        "foot": {
+          "height": 0.04,
+          "bumps": 44,
+          "depth": 0.012
+        }
+      },
+      "material": {
+        "preset": "matte",
+        "color": "#cbbbef",
+        "speckle": {
+          "density": 0.3,
+          "color": "#7d68b4"
+        }
+      }
+    }
+  ],
+  "pointer": {
+    "type": "none"
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "squish",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "description": "Two shells and a cream filling that gives when you press."
+}

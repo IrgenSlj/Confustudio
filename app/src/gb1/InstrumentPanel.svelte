@@ -1,5 +1,6 @@
 <script lang="ts">
   import Control from './Control.svelte';
+  import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
   import { controls, light, toneOf, type ControlModel, type Track } from './controls';
   import { descriptor } from '../params';
@@ -11,7 +12,7 @@
   import microphoneIcon from './design/icons/mic.svg';
   import midiIcon from './design/icons/midi.svg';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, sourceCaps = [], scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -25,6 +26,7 @@
     onCommand: (command: DocumentCommand) => void;
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, held: boolean) => void;
+    sourceCaps?: (KnobCap | undefined)[];
     scope?: HTMLCanvasElement | undefined;
   } = $props();
 
@@ -44,10 +46,10 @@
   }
 </script>
 
-{#snippet knobs(list: ControlModel[])}
+{#snippet knobs(list: ControlModel[], skins: (KnobCap | undefined)[] = [])}
   <div class="st-knobs">
-    {#each list as control (control.id)}
-      <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
+    {#each list as control, index (control.id)}
+      <Control {control} {phone} compact skin={skins[index]} onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
     {/each}
   </div>
 {/snippet}
@@ -90,7 +92,7 @@
     <div class="gb-source-wave cf-screen" style:color={light(toneOf(track))}>
       <canvas bind:this={scope} aria-label="Selected instrument waveform"></canvas>
     </div>
-    {@render knobs(source)}
+    {@render knobs(source, sourceCaps)}
   </section>
   {#if filter.length || amp.length}
     <section class="st-block" aria-label="Filter and amp">

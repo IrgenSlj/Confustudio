@@ -1,0 +1,44 @@
+{
+  "format": "confu.cap/1",
+  "id": "liquid-glass",
+  "name": "Liquid Glass",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "puck",
+      "shape": "cylinder",
+      "params": {
+        "radius": 0.52,
+        "height": 0.1,
+        "bevel": 0.03
+      },
+      "material": {
+        "preset": "glass",
+        "color": "#ffffff"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "dot",
+    "at": 0.36,
+    "size": 0.05,
+    "color": "#ffffff",
+    "frosted": true
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "stage"
+  },
+  "description": "A clear puck that bends the ring\u2019s light. A frosted dot points."
+}

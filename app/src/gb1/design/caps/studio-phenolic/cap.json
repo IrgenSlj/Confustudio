@@ -1,0 +1,63 @@
+{
+  "format": "confu.cap/1",
+  "id": "studio-phenolic",
+  "name": "Studio Phenolic",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "skirt",
+      "shape": "cylinder",
+      "params": {
+        "radius": 0.51,
+        "height": 0.06
+      },
+      "material": {
+        "preset": "satin",
+        "color": "#1b1b1d"
+      }
+    },
+    {
+      "name": "body",
+      "shape": "scalloped",
+      "y": 0.06,
+      "params": {
+        "radius": 0.38,
+        "height": 0.5,
+        "count": 12,
+        "depth": 0.024,
+        "dish": {
+          "radius": 0.28,
+          "depth": 0.015
+        }
+      },
+      "material": {
+        "preset": "satin",
+        "color": "#212124"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "line",
+    "from": 0.03,
+    "to": 0.36,
+    "width": 0.037,
+    "color": "#f2efe8"
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "era": "1970s",
+  "description": "Black, scalloped, one white line. Fits the core look as it is."
+}

@@ -1,0 +1,61 @@
+{
+  "format": "confu.cap/1",
+  "id": "chicken-head",
+  "name": "Chicken-head",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "skirt",
+      "shape": "cylinder",
+      "params": {
+        "radius": 0.43,
+        "height": 0.1,
+        "bevel": 0.01
+      },
+      "material": {
+        "preset": "satin",
+        "color": "#211f1e"
+      }
+    },
+    {
+      "name": "body",
+      "shape": "pointer",
+      "y": 0.1,
+      "params": {
+        "nose": 0.69,
+        "tail": 0.4,
+        "width": 0.34,
+        "height": 0.34
+      },
+      "material": {
+        "preset": "bakelite",
+        "color": "#2b2826"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "line",
+    "from": 0.08,
+    "to": 0.6,
+    "width": 0.035,
+    "color": "#efe9dc",
+    "inlay": true
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "era": "1950s",
+  "description": "The amp pointer. Reads from across the room."
+}

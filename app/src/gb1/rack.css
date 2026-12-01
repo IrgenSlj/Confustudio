@@ -115,6 +115,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-tempo { display: grid; justify-items: center; gap: 2px; }
 .cx-under .cf-knob { --k: 58px; }
 .cx-tap { border: 0; background: none; color: var(--ink); cursor: pointer; font: 700 11px var(--font-label); }
+.cx-screen-nav { display: flex; justify-content: space-between; align-items: center; }
+.cx-knob-picker { border: 1px solid #ffffff50; border-radius: 4px; }
 .cx-modes { display: flex; gap: 12px; }
 .cx-screen-tab { padding: 0 7px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--milk-100); min-height: 28px; cursor: pointer; font: 700 13px var(--font-label); }
 .cx-screen-tab[aria-selected="true"] { border-color: var(--led); }

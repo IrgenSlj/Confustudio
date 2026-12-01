@@ -1,0 +1,52 @@
+{
+  "format": "confu.cap/1",
+  "id": "lollipop",
+  "name": "Lollipop",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "candy",
+      "shape": "disc",
+      "params": {
+        "radius": 0.5,
+        "height": 0.16,
+        "edge": 0.06
+      },
+      "material": {
+        "preset": "gloss",
+        "color": "#fbf1ec"
+      },
+      "print": {
+        "type": "swirl",
+        "colors": [
+          "#ec4f7c",
+          "#56b4e3"
+        ],
+        "turns": 2.2,
+        "width": 0.08
+      }
+    }
+  ],
+  "pointer": {
+    "type": "dot",
+    "at": 0.42,
+    "size": 0.04,
+    "color": "#ffffff"
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "description": "Hard-candy swirl that turns with the value. The white bead points."
+}

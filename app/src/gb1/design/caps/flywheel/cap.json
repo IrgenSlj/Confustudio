@@ -1,0 +1,68 @@
+{
+  "format": "confu.cap/1",
+  "id": "flywheel",
+  "name": "Flywheel",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "lg",
+  "parts": [
+    {
+      "name": "wheel",
+      "shape": "disc",
+      "params": {
+        "radius": 0.5,
+        "height": 0.1,
+        "edge": 0.02,
+        "knurl": {
+          "count": 96,
+          "depth": 0.006
+        },
+        "grooves": {
+          "pitch": 0.023,
+          "depth": 0.002
+        },
+        "dimple": {
+          "at": 0.32,
+          "radius": 0.1,
+          "depth": 0.03
+        }
+      },
+      "material": {
+        "preset": "matte",
+        "color": "#7a7b4b"
+      }
+    },
+    {
+      "name": "hub",
+      "shape": "cylinder",
+      "y": 0.1,
+      "params": {
+        "radius": 0.085,
+        "height": 0.02,
+        "bevel": 0.006
+      },
+      "material": {
+        "preset": "matte",
+        "color": "#c99a3f"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "dimple"
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "spring",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "era": "1970s",
+  "description": "Avocado powder-coat wheel, finger dimple, harvest-gold hub."
+}

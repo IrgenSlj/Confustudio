@@ -1,0 +1,93 @@
+{
+  "format": "confu.cap/1",
+  "id": "glazed-donut",
+  "name": "Glazed Donut",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "dough",
+      "shape": "torus",
+      "params": {
+        "radius": 0.5,
+        "hole": 0.13,
+        "height": 0.26
+      },
+      "material": {
+        "preset": "matte",
+        "color": "#d99c5a",
+        "bake": {
+          "inner": "#b07038",
+          "crown": "#e2ab6b",
+          "outer": "#a8692f"
+        }
+      }
+    },
+    {
+      "name": "glaze",
+      "shape": "glaze",
+      "params": {
+        "on": "dough",
+        "outer": 0.41,
+        "inner": 0.19,
+        "thickness": 0.02,
+        "drips": {
+          "count": 6,
+          "depth": 0.015
+        }
+      },
+      "material": {
+        "preset": "gloss",
+        "color": "#f08db0"
+      }
+    },
+    {
+      "name": "sprinkles",
+      "shape": "scatter",
+      "params": {
+        "on": "glaze",
+        "count": 14,
+        "length": 0.06,
+        "width": 0.022,
+        "band": [
+          0.25,
+          0.36
+        ],
+        "seed": 7,
+        "colors": [
+          "#fff6e8",
+          "#ffd166",
+          "#79c7ec"
+        ],
+        "clearOfPointer": 22
+      },
+      "material": {
+        "preset": "gloss",
+        "color": "#ffffff"
+      }
+    }
+  ],
+  "pointer": {
+    "type": "bar",
+    "from": 0.23,
+    "to": 0.35,
+    "width": 0.03,
+    "color": "#4a2a17",
+    "raised": true
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "description": "Pink glaze on a baked ring. The one chocolate sprinkle points."
+}

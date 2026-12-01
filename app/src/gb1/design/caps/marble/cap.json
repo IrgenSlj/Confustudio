@@ -1,0 +1,49 @@
+{
+  "format": "confu.cap/1",
+  "id": "marble",
+  "name": "Marble",
+  "kind": "button",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "glass",
+      "shape": "sphere",
+      "params": {
+        "radius": 0.43,
+        "sink": 0.02
+      },
+      "material": {
+        "preset": "glass",
+        "color": "#e3f2ee"
+      },
+      "inner": {
+        "type": "cats-eye",
+        "vanes": 3,
+        "colors": [
+          "#f28a3c",
+          "#ffd36b"
+        ],
+        "length": 0.37,
+        "twist": 30
+      }
+    }
+  ],
+  "pointer": {
+    "type": "none"
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "description": "Cat\u2019s-eye glass. Light through it throws a warm caustic."
+}

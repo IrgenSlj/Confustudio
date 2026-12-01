@@ -1,0 +1,76 @@
+{
+  "format": "confu.cap/1",
+  "id": "see-through",
+  "name": "See-through",
+  "kind": "knob",
+  "author": "CONFUstudio",
+  "license": "CC0-1.0",
+  "size": "md",
+  "parts": [
+    {
+      "name": "body",
+      "shape": "cylinder",
+      "params": {
+        "radius": 0.5,
+        "height": 0.15,
+        "bevel": 0.02
+      },
+      "material": {
+        "preset": "tinted",
+        "color": "#3db3cf"
+      }
+    },
+    {
+      "name": "shaft",
+      "shape": "cylinder",
+      "inside": true,
+      "params": {
+        "radius": 0.09,
+        "height": 0.14,
+        "flat": 0.02
+      },
+      "material": {
+        "preset": "liquid-metal",
+        "color": "#cfd6db",
+        "roughness": 0.3
+      }
+    },
+    {
+      "name": "collet",
+      "shape": "torus",
+      "inside": true,
+      "y": 0.06,
+      "params": {
+        "radius": 0.142,
+        "hole": 0.118,
+        "height": 0.024
+      },
+      "material": {
+        "preset": "liquid-metal",
+        "color": "#c49a42",
+        "roughness": 0.35
+      }
+    }
+  ],
+  "pointer": {
+    "type": "line",
+    "from": 0.31,
+    "to": 0.47,
+    "width": 0.042,
+    "color": "#fdfbf6"
+  },
+  "value": {
+    "mode": "rotate"
+  },
+  "motion": {
+    "press": "dip",
+    "turn": "follow",
+    "idle": "none"
+  },
+  "preview": {
+    "file": "preview.svg",
+    "theme": "studio"
+  },
+  "era": "1990s",
+  "description": "Tinted clear plastic with the shaft and brass collet on show."
+}

@@ -10,6 +10,8 @@
   import Automation from './Automation.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
+  import KnobLibrary from './KnobLibrary.svelte';
+  import { factoryCaps, loadKnobs, saveKnobs, type KnobPreferences } from './knob-library';
   import Joystick from './Joystick.svelte';
   import Crossfader from './Crossfader.svelte';
   import EqCurve from './EqCurve.svelte';
@@ -61,6 +63,22 @@
   let scope = $state<HTMLCanvasElement>();
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(32);
+  let capLibrary: { show: () => void };
+  let knobPreferences = $state.raw(loadKnobs());
+  const physicalCaps = $derived.by(() => {
+    const caps = new Map([...factoryCaps, ...knobPreferences.imported].map((cap) => [cap.id, cap]));
+    return knobPreferences.slots.map((id) => caps.get(id));
+  });
+  const knobLabels = ['BPM', 'Swing', 'Src 1', 'Src 2', 'Src 3', 'Src 4'];
+  function changeCaps(next: KnobPreferences) {
+    try {
+      saveKnobs(next);
+    } catch {
+      status = 'The knob library could not be saved in this browser.';
+    }
+    knobPreferences = next;
+  }
+
   let tapTimes: number[] = [];
   let repeat = $state(false);
   let tape = $state(false);
@@ -1174,7 +1192,10 @@
   <div class="cx-screen cf-screen">
     {@render transport()}
     <div class="cx-screen-content">
-      {@render screenTabs()}
+      <div class="cx-screen-nav">
+        {@render screenTabs()}
+        <button type="button" class="cx-screen-tab cx-knob-picker" aria-label="Swap knobs" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
+      </div>
       <div class="cx-screen-panel" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
         <div class="cx-screen-left">
           <div class="gb-scr-status">
@@ -1242,13 +1263,13 @@
       vertical={track?.kind === 'drum' ? 'Filter' : 'Pitch'} horizontal={track?.kind === 'drum' ? 'Crush' : 'Vibrato'} />
     <div class="cx-tempo">
       {#if tempoControl}
-        <Control control={tempoControl} phone={false} compact bare active={linkedControl === tempoControl.id}
+        <Control control={tempoControl} phone={false} compact bare skin={physicalCaps[0]} active={linkedControl === tempoControl.id}
           onChange={(value) => { if (tempoControl) applyControl(tempoControl, value); }}
           onActive={(held) => { if (tempoControl) holdControl(tempoControl, held); }} onPress={tapTempo} />
         <button type="button" class="cx-tap" aria-label="Tap tempo" onclick={tapTempo}>BPM · TAP</button>
       {/if}
     </div>
-    {#if swing}<Control control={swing} phone={false} compact active={linkedControl === swing.id}
+    {#if swing}<Control control={swing} phone={false} compact skin={physicalCaps[1]} active={linkedControl === swing.id}
       onChange={(value) => { if (swing) applyControl(swing, value); }} onActive={(held) => { if (swing) holdControl(swing, held); }} />{/if}
     <HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
       onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
@@ -1359,7 +1380,7 @@
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
-      <InstrumentPanel {workspace} {song} {track} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope}
+      <InstrumentPanel {workspace} {song} {track} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
         onPicker={(value) => { picker = value; confirming = null; }}
         onMachine={(machine, name) => void chooseMachine(machine, name)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
@@ -1395,3 +1416,5 @@
 {:else}
   <p role="status">{status || 'Loading CONFUstudio…'}</p>
 {/if}
+
+<KnobLibrary bind:this={capLibrary} preferences={knobPreferences} labels={knobLabels} onChange={changeCaps} />
