@@ -2,7 +2,7 @@ import type { BlocksWorkspace } from '../blocks/workspace';
 import type { BlockId, DocumentCommand, SongDocument, Step } from '../document';
 import { descriptor, format, fromNormalized, toNormalized, type Param } from '../params';
 
-export type Page = 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'lfo' | 'mod' | 'song';
+export type Page = 'main' | 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'mutes' | 'song';
 export type Track = SongDocument['tracks'][number];
 export type Tone = 'drums' | 'bass' | 'lead' | 'ink';
 export type ControlModel = {
@@ -81,6 +81,15 @@ export function paramControl(
   };
 }
 
+/** A runtime performance control (not saved in the song): the host handles it by id. */
+export function performanceControl(id: string, label: string, name: string, value: number, min: number, max: number): ControlModel {
+  const normal = (value - min) / (max - min);
+  return {
+    ...model(id, label, name, 'ink'), disabled: false, normal, increment: 0.01,
+    text: value.toFixed(2), segment: value.toFixed(2), bipolar: min < 0 && max > 0,
+  };
+}
+
 export function numberControl(
   id: string, label: string, name: string, tone: Tone, value: number, min: number, max: number, fallback: number,
   display: (value: number) => string, command: (value: number) => DocumentCommand, quantum = 1,
@@ -155,7 +164,6 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
         : model(`empty-fx-${i}`, `FX ${index + 1}`, 'Empty effect slot', tone);
     });
   }
-  if (page === 'lfo') return ['Speed', 'Mult', 'Dest', 'Depth', 'Wave', 'Phase', 'Mode', 'Fade'].map(proposed);
   if (page !== 'seq') return [];
   const current = track.patterns[pattern]?.[step] ?? blankStep(drum ? undefined : 0);
   const edit = (value: Partial<Step>): DocumentCommand => ({ type: 'setStep', track: track.id, pattern, step, value: { ...current, ...value } });

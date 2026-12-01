@@ -10,15 +10,16 @@
   import Advanced from './Advanced.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
+  import Joystick from './Joystick.svelte';
+  import MixerShelf from './MixerShelf.svelte';
+  import TrackStrip from './TrackStrip.svelte';
   import HoldButton from './HoldButton.svelte';
   import Pedalboard from './Pedalboard.svelte';
   import PianoRoll from './PianoRoll.svelte';
   import Segments from './Segments.svelte';
   import Speaker from './Speaker.svelte';
-  import TrackBay from './TrackBay.svelte';
-  import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
-  import { blankStep, cap, controls, light, noteName, paramControl, toneOf, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, cap, controls, light, noteName, performanceControl, toneOf, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import recordIcon from './design/icons/record.svg';
@@ -26,14 +27,12 @@
   import instrumentIcon from './design/icons/sliders.svg';
   import fxIcon from './design/icons/pedal.svg';
   import rollIcon from './design/icons/roll.svg';
-  import previousIcon from './design/icons/chevron-left.svg';
-  import nextIcon from './design/icons/chevron-right.svg';
   import closeIcon from './design/icons/close.svg';
 
-  const pages: { id: Page; label: string; pending?: boolean }[] = [
-    { id: 'seq', label: 'Trig' }, { id: 'sound', label: 'Src' }, { id: 'filter', label: 'Fltr' },
-    { id: 'amp', label: 'Amp' }, { id: 'fx', label: 'FX' }, { id: 'mix', label: 'Mix' },
-    { id: 'lfo', label: 'LFO' }, { id: 'mod', label: 'Mod', pending: true }, { id: 'song', label: 'Song' },
+  const pages: { id: Page; label: string }[] = [
+    { id: 'main', label: 'Main' }, { id: 'seq', label: 'Seq' }, { id: 'sound', label: 'Src' },
+    { id: 'filter', label: 'Fltr' }, { id: 'amp', label: 'Amp' }, { id: 'mix', label: 'Mix' },
+    { id: 'mutes', label: 'Mutes' }, { id: 'song', label: 'Song' },
   ];
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
@@ -55,29 +54,28 @@
   let raf = 0;
   let scope = $state<HTMLCanvasElement>();
   let instrumentScope = $state<HTMLCanvasElement>();
+  let rollScale = $state({ key: 0, name: 'Chromatic' });
   let reduced = $state(false);
   let speakerPulse = $state(0);
-  let speakerMessage = $state('GB-1');
-  let modes = $state<HTMLDivElement>();
-  let modesBefore = $state(false);
-  let modesAfter = $state(false);
-  const panels = [
-    { id: 'instrument', label: 'Instrument', icon: instrumentIcon },
-    { id: 'effects', label: 'Pedalboard', icon: fxIcon },
-    { id: 'roll', label: 'Piano roll', icon: rollIcon },
-    { id: 'mixer', label: 'Mixer', icon: instrumentIcon },
-    { id: 'controls', label: 'Step and sound controls', icon: rollIcon },
-    { id: 'project', label: 'Project', icon: null },
+  let speakerMessage = $state('CONFU');
+  /** Side panels pop out beside the box; shelves slide in between the
+   * groovebox and the track strip, like gear on a rack. */
+  const sides = [
+    { id: 'instrument', label: 'Instrument' },
+    { id: 'project', label: 'Song' },
   ] as const;
-  type Panel = typeof panels[number]['id'];
-  let sheet = $state<Panel | null>(null);
-  let toolsOpen = $state(false);
-  let toolsKey = $state<HTMLButtonElement>();
-  let expanded = $state(false);
-  let sheetElement = $state<HTMLElement>();
-  let sheetReturn: HTMLElement | null = null;
+  const shelves = [
+    { id: 'mixer', label: 'Mixer', icon: instrumentIcon },
+    { id: 'roll', label: 'Piano roll', icon: rollIcon },
+    { id: 'effects', label: 'Effects', icon: fxIcon },
+  ] as const;
+  type Side = typeof sides[number]['id'];
+  type Shelf = typeof shelves[number]['id'];
+  let side = $state<Side | null>(null);
+  let shelf = $state<Shelf | null>(null);
+  let sideElement = $state<HTMLElement>();
+  let sideReturn: HTMLElement | null = null;
   let advancedOpen = $state(false);
-  let sheetDrag: number | null = null;
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'master'>('voice');
   let pendingGraph = $state(false);
@@ -101,7 +99,7 @@
   let song = $state.raw<SongDocument | null>(null);
   let wsState = $state.raw<WorkspaceState | null>(null);
   let library = $state.raw<SongEntry[]>([]);
-  let page = $state<Page>('seq');
+  let page = $state<Page>('main');
   let phone = $state(false);
   let theme = $state<'studio' | 'stage'>('studio');
   let selectedTrack = $state<number | null>(null);
@@ -130,16 +128,20 @@
   const track = $derived(song?.tracks.find((lane) => lane.id === selectedTrack) ?? song?.tracks[0]);
   const lane = $derived(track?.patterns[pattern] ?? []);
   const secondLayer = $derived(func || shifted);
-  const edits = $derived(workspace && song && track ? controls(workspace, song, page, track, pattern, selectedStep) : []);
-  const liveEdits = $derived.by(() => {
+  const edits = $derived(workspace && song && track ? controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending) : []);
+  const punchBlock = $derived(song?.routing.master.find((effect) => effect.module === 'confu.punch')?.id);
+  /** Two columns of three: the current track's sound, then the universal
+   * performance controls (sends and the master filter). */
+  const rackKnobs = $derived.by(() => {
     if (!workspace || !song || !track) return [];
+    const usable = (list: ControlModel[]) => list.filter((control) => !control.pending && !control.disabled);
+    const sound = usable(controls(workspace, song, track.kind === 'drum' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
     const mix = controls(workspace, song, 'mix', track, pattern, selectedStep);
-    const sound = controls(workspace, song, track.kind === 'drum' ? 'sound' : 'filter', track, pattern, selectedStep);
-    const level = mix[0];
-    const liveLevel = phone && level?.label === 'Kit Level' ? { ...level, label: 'Kit lvl' } : level;
-    return [sound.find((control) => !control.disabled), liveLevel, mix.find((control) => control.id === 'bpm')]
-      .filter((control): control is ControlModel => !!control);
+    const filter = punchBlock === undefined ? [] : [performanceControl('master-filter', 'M.Filter', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
+    return [...sound, ...usable([mix[2]!, mix[3]!]), ...filter];
   });
+  const tempoControl = $derived(workspace && song && track ? controls(workspace, song, 'mix', track, pattern, selectedStep).find((control) => control.id === 'bpm') : undefined);
+  const liveEdits = $derived([...rackKnobs, ...(tempoControl ? [tempoControl] : [])]);
   const masterId = $derived(song?.routing.master.at(-1)?.id ?? song?.routing.limiter);
   const kickLanes = $derived(song?.tracks.filter((lane) => lane.kind === 'drum' && lane.note === 0).map((lane) => lane.id) ?? []);
   // Graph edits apply live; only an unacknowledged one blocks the next.
@@ -180,9 +182,6 @@
       const action = heldKeys.get(event.code);
       if (action) performanceActions.dispatch(action, event.code, 'release');
     };
-    const dismissTools = (event: PointerEvent) => {
-      if (toolsOpen && event.target instanceof Element && !event.target.closest('.gb-tools-anchor')) toolsOpen = false;
-    };
     const visibility = () => {
       if (document.visibilityState !== 'hidden') return;
       release();
@@ -194,7 +193,6 @@
     motion.addEventListener('change', reduce);
     window.addEventListener('blur', release);
     window.addEventListener('keyup', releaseKey);
-    window.addEventListener('pointerdown', dismissTools, true);
     document.addEventListener('visibilitychange', visibility);
     try { setTheme(localStorage.getItem('confu.gb1.theme') === 'stage' ? 'stage' : 'studio'); } catch { setTheme('studio'); }
     void initialize().catch(report);
@@ -209,7 +207,6 @@
       motion.removeEventListener('change', reduce);
       window.removeEventListener('blur', release);
       window.removeEventListener('keyup', releaseKey);
-      window.removeEventListener('pointerdown', dismissTools, true);
       document.removeEventListener('visibilitychange', visibility);
       void workspace?.close().catch(report);
       void host?.close().catch(report);
@@ -410,16 +407,8 @@
       linkedControl = null;
       releasePunches();
       speakerMessage = `${String(index + 1).padStart(2, '0')} ${lane.name}`;
-      if (sheet === 'roll' && lane.kind !== 'melodic') closePanel();
+      if (shelf === 'roll' && lane.kind !== 'melodic') shelf = null;
     }
-  }
-
-  function triggerTrack(id: number) {
-    const lane = song?.tracks.find((candidate) => candidate.id === id);
-    if (lane && secondLayer) {
-      toggleMute(lane, true);
-      func = false;
-    } else selectTrack(id);
   }
 
   function shiftTrack(direction: number) {
@@ -434,15 +423,6 @@
     else next.add(lane.id);
     muted = next;
     speakerMessage = `${lane.name} ${next.has(lane.id) ? 'MUTE' : 'ON'}`;
-    applyMute(immediate);
-  }
-
-  function toggleSolo(lane: Track, immediate = false) {
-    const next = new Set(solo);
-    if (next.has(lane.id)) next.delete(lane.id);
-    else next.add(lane.id);
-    solo = next;
-    speakerMessage = `${lane.name} ${next.has(lane.id) ? 'SOLO' : 'ON'}`;
     applyMute(immediate);
   }
 
@@ -528,41 +508,17 @@
     status = 'All pattern slots contain steps';
   }
 
-  function modeEdges() {
-    if (!modes) return;
-    modesBefore = modes.scrollLeft > 2;
-    modesAfter = modes.scrollLeft + modes.clientWidth < modes.scrollWidth - 2;
-  }
-
-  $effect(() => {
-    const element = modes;
-    const active = page;
-    if (!element) return;
-    const observer = new ResizeObserver(modeEdges);
-    observer.observe(element);
-    const button = element.querySelector<HTMLElement>(`[data-mode="${active}"]`);
-    if (button && (button.offsetLeft < element.scrollLeft || button.offsetLeft + button.offsetWidth > element.scrollLeft + element.clientWidth)) {
-      element.scrollTo({ left: Math.max(0, button.offsetLeft - 8), behavior: reduced ? 'instant' : 'smooth' });
-    }
-    return () => observer.disconnect();
-  });
-
   function changePage(next: Page) {
-    if (next === 'mod') {
-      speakerMessage = 'MOD SOON';
-      return;
-    }
     page = next;
     linkedControl = null;
     readout = null;
   }
 
   function stepPage(direction: number, focus = false) {
-    const available = pages.filter((mode) => !mode.pending);
-    const index = available.findIndex((mode) => mode.id === page);
-    const next = available[(index + direction + available.length) % available.length]!.id;
+    const index = pages.findIndex((mode) => mode.id === page);
+    const next = pages[(index + direction + pages.length) % pages.length]!.id;
     changePage(next);
-    if (focus) modes?.querySelector<HTMLElement>(`[data-mode="${next}"]`)?.focus({ preventScroll: true });
+    if (focus) document.querySelector<HTMLElement>(`.cx-modes [data-mode="${next}"]`)?.focus({ preventScroll: true });
   }
 
   function holdControl(control: ControlModel, held: boolean) {
@@ -579,6 +535,11 @@
   }
 
   function applyControl(control: ControlModel, value: number | null) {
+    if (control.id === 'master-filter' && punchBlock !== undefined) {
+      setPerformanceParam(punchBlock, 'filter', value === null ? 0 : value * 2 - 1);
+      activity({ ...control, segment: (value === null ? 0 : value * 2 - 1).toFixed(2) }, heldControl === control.id);
+      return;
+    }
     const command = control.command?.(value);
     if (!command || !workspace) return;
     try {
@@ -666,31 +627,74 @@
     } catch (error) { report(error); }
   }
 
-  async function openPanel(panel: Panel) {
-    if (!sheet) sheetReturn = toolsOpen ? toolsKey ?? null : document.activeElement as HTMLElement | null;
-    toolsOpen = false;
-    if (sheet === panel) return;
+  async function openSide(panel: Side) {
+    if (!side) sideReturn = document.activeElement as HTMLElement | null;
+    if (side === panel) return;
     releasePunches();
-    sheet = panel;
-    expanded = panel === 'roll';
+    side = panel;
     await tick();
-    sheetElement?.focus({ preventScroll: true });
+    sideElement?.focus({ preventScroll: true });
   }
 
-  function closePanel() {
-    releasePunches();
-    toolsOpen = false;
-    sheet = null;
+  function closeSide() {
+    side = null;
     picker = null;
     confirming = null;
-    const target = sheetReturn?.isConnected ? sheetReturn : toolsKey;
-    target?.focus({ preventScroll: true });
-    sheetReturn = null;
+    if (sideReturn?.isConnected) sideReturn.focus({ preventScroll: true });
+    sideReturn = null;
+  }
+
+  function toggleShelf(next: Shelf, target: 'voice' | 'master' = 'voice') {
+    if (next === 'effects') chainTarget = target;
+    shelf = shelf === next && (next !== 'effects' || chainTarget === target) ? null : next;
+  }
+
+  function moveTrack(id: number, index: number) {
+    void editGraph({ type: 'moveTrack', track: id, index });
+  }
+
+  function muteLanes(lanes: Track[], immediate: boolean) {
+    const allMuted = lanes.every((lane) => muted.has(lane.id));
+    const next = new Set(muted);
+    for (const lane of lanes) if (allMuted) next.delete(lane.id); else next.add(lane.id);
+    muted = next;
+    speakerMessage = `${lanes.length > 1 ? 'KIT' : lanes[0]!.name} ${allMuted ? 'ON' : 'MUTE'}`;
+    applyMute(immediate);
+  }
+
+  function soloLanes(lanes: Track[], immediate: boolean) {
+    const anySolo = lanes.some((lane) => solo.has(lane.id));
+    const next = new Set(solo);
+    for (const lane of lanes) if (anySolo) next.delete(lane.id); else next.add(lane.id);
+    solo = next;
+    applyMute(immediate);
+  }
+
+  const bendParam = descriptor('confu.synth').params.findIndex((p) => p.id === 'bend');
+  const vibratoParam = descriptor('confu.synth').params.findIndex((p) => p.id === 'vibrato');
+  /** Joystick: synths bend (vertical) and vibrato (horizontal); drums play
+   * the master filter and crush. Runtime only, released to rest. */
+  function express(x: number, y: number) {
+    const lane = track;
+    if (!lane || (!host && x === 0 && y === 0)) return;
+    if (lane.kind === 'drum') {
+      if (punchBlock === undefined) return;
+      setPerformanceParam(punchBlock, 'filter', y);
+      setPerformanceParam(punchBlock, 'crush', x * 0.85);
+      return;
+    }
+    void startAudio().then((audio) => {
+      const slot = audio.slot(lane.instrument);
+      const module = song?.routing.voices.find((voice) => voice.instrument.id === lane.instrument)?.instrument.module;
+      if (slot === undefined || module !== 'confu.synth') return;
+      audio.setParam(slot, bendParam, y * 2);
+      audio.setParam(slot, vibratoParam, x);
+    }).catch(report);
   }
 
   function renameTrack() {
     picker = null;
-    void openPanel('instrument').then(async () => {
+    void openSide('instrument').then(async () => {
       await tick();
       const input = document.querySelector<HTMLInputElement>('[aria-label="Track name"]');
       input?.focus({ preventScroll: true });
@@ -703,19 +707,14 @@
     picker = null;
     confirming = 'delete';
     selectedForConfirm = track.id;
-    void openPanel('instrument');
+    void openSide('instrument');
   }
 
   function addTrack() {
     if (graphBusy) return;
     picker = 'add';
     confirming = null;
-    void openPanel('instrument');
-  }
-
-  function showMaster() {
-    chainTarget = 'master';
-    void openPanel('effects');
+    void openSide('instrument');
   }
 
   async function chooseMachine(machine: TrackMachine, baseName: string) {
@@ -829,11 +828,11 @@
   function keyboard(event: KeyboardEvent) {
     if (!workspace || event.defaultPrevented) return;
     const key = event.key.toLowerCase();
-    if (key === 'escape' && (confirming || toolsOpen || sheet)) {
+    if (key === 'escape' && (confirming || side || shelf)) {
       event.preventDefault();
       if (confirming) confirming = null;
-      else if (toolsOpen) { toolsOpen = false; toolsKey?.focus(); }
-      else closePanel();
+      else if (side) closeSide();
+      else shelf = null;
       return;
     }
     if (event.altKey || event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
@@ -943,13 +942,19 @@
   </div>
 {/snippet}
 
-{#snippet transport()}
-  {@render keyButton(playing ? 'Stop' : 'Play', () => void togglePlay().catch(report), { icon: playing ? stopIcon : playIcon, round: true, large: true, lit: playing, hint: 'Space' })}
-  {@render keyButton('Rec', () => { recording = !recording; }, { icon: recordIcon, round: true, accent: true, lit: recording, hint: '⇧R', accessible: 'Record' })}
+{#snippet knob(control: ControlModel, hint = '')}
+  <Control {control} {phone} {hint} active={linkedControl === control.id}
+    onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
 {/snippet}
 
-{#snippet functionKey()}
-  {@render keyButton('Func', () => { func = !func; }, { icon: shiftIcon, accent: true, lit: secondLayer, hint: 'Shift' })}
+{#snippet rail()}
+  <div class="cx-rail" role="group" aria-label="Transport and expression">
+    {#if tempoControl}{@render knob(tempoControl)}{/if}
+    {@render keyButton(playing ? 'Stop' : 'Play', () => void togglePlay().catch(report), { icon: playing ? stopIcon : playIcon, round: true, large: true, lit: playing, hint: 'Space' })}
+    {@render keyButton('Rec', () => { recording = !recording; }, { icon: recordIcon, round: true, accent: true, lit: recording, hint: '⇧R', accessible: 'Record' })}
+    {@render keyButton('Browse', () => { if (side === 'instrument') closeSide(); else { picker = null; void openSide('instrument'); } }, { icon: instrumentIcon, lit: side === 'instrument', accessible: 'Browse instruments' })}
+    <Joystick disabled={!track} onMove={express} label={track?.kind === 'drum' ? 'Expression: master filter and crush' : 'Expression: pitch bend and vibrato'} />
+  </div>
 {/snippet}
 
 {#snippet trigs()}
@@ -984,328 +989,253 @@
   {/if}
 {/snippet}
 
-{#snippet tabs()}
-  <div class="cf-modes" class:fade-l={modesBefore} class:fade-r={modesAfter}>
-    <div class="cf-modes-scroll" bind:this={modes} role="tablist" aria-label="Screen mode" onscroll={modeEdges}>
-      {#each pages as mode (mode.id)}
-        <button type="button" class="cf-mode" data-mode={mode.id} role="tab" aria-selected={page === mode.id}
-          aria-controls="gb-screen-panel" tabindex={page === mode.id ? 0 : -1} aria-disabled={mode.pending || undefined}
-          class:is-lit={page === mode.id} class:is-pending={mode.pending} onclick={() => changePage(mode.id)}
-          onkeydown={(event) => {
-            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-              event.preventDefault();
-              event.stopPropagation();
-              stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
-            }
-          }}>
-          <span class="cf-button-led" aria-hidden="true"></span>
-          <span class="cf-label label-11">{mode.label}</span>
-          {#if mode.pending}<span class="cf-mode-soon value-11">SOON</span>{/if}
-        </button>
-      {/each}
-    </div>
-    {#if modesBefore}<button type="button" class="cf-modes-edge is-left" aria-label="Scroll modes left" onclick={() => modes?.scrollBy({ left: -modes.clientWidth * .8, behavior: reduced ? 'instant' : 'smooth' })}>‹</button>{/if}
-    {#if modesAfter}<button type="button" class="cf-modes-edge is-right" aria-label="Scroll modes right" onclick={() => modes?.scrollBy({ left: modes.clientWidth * .8, behavior: reduced ? 'instant' : 'smooth' })}>›</button>{/if}
-  </div>
-{/snippet}
-
-{#snippet encoders(list: ControlModel[], label = 'Encoders A to H')}
-  <div class="gb-encoders" role="group" aria-label={label}>
-    {#each list as control, index (index)}
-      <Control {control} {phone} hint={letters[index] ?? ''} active={linkedControl === control.id}
-        onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
+{#snippet modeKeys()}
+  <div class="cx-modes" role="tablist" aria-label="Screen mode">
+    {#each pages as mode (mode.id)}
+      <button type="button" class="cf-mode" data-mode={mode.id} role="tab" aria-selected={page === mode.id}
+        aria-controls="gb-screen-panel" tabindex={page === mode.id ? 0 : -1} class:is-lit={page === mode.id} onclick={() => changePage(mode.id)}
+        onkeydown={(event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            event.stopPropagation();
+            stepPage(event.key === 'ArrowLeft' ? -1 : 1, true);
+          }
+        }}>
+        <span class="cf-button-led" aria-hidden="true"></span>
+        <span class="cf-label label-11">{mode.label}</span>
+      </button>
     {/each}
   </div>
 {/snippet}
 
-{#snippet liveScreen()}
-  <div class="cf-screen gb-live-screen" aria-label="Performance display">
-    <div class="gb-live-heading cf-doto cf-doto--13">
-      <span>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
-      <span>{recording ? 'REC' : playing ? 'PLAY' : 'STOP'}</span>
-    </div>
-    <div class="gb-live-display">
-      <div class="gb-live-value">
-        <Segments value={readout?.value ?? String(Math.round(song?.tempo ?? 0))} kind={readout ? 14 : 7} height={phone ? 26 : 34} align="left" />
-        <span class="cf-doto cf-doto--13">{readout ? readout.caption.toUpperCase() : 'BPM'}</span>
-      </div>
-      <div class="gb-live-pattern" role="group" aria-label="Pattern">
-        <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
-        <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>A{String(pattern + 1).padStart(2, '0')}{playing && heardPattern !== pattern ? ' ·' : ''}</span>
-        <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
-      </div>
-    </div>
-  </div>
-{/snippet}
-
-{#snippet tools()}
-  <div class="gb-tools-anchor">
-    <button class="gb-text-key gb-tools-key" type="button" bind:this={toolsKey} aria-expanded={toolsOpen}
-      onclick={() => { toolsOpen = !toolsOpen; }}>Tools</button>
-    {#if toolsOpen}
-      <div class="gb-tools-popover" role="group" aria-label="Tools">
-        {#each panels as panel (panel.id)}
-          {#if panel.id !== 'roll' || track?.kind === 'melodic'}
-            <button type="button" class="gb-text-key" aria-pressed={sheet === panel.id}
-              onclick={() => {
-                if (sheet === panel.id) { toolsOpen = false; closePanel(); }
-                else {
-                  if (panel.id === 'effects') chainTarget = 'voice';
-                  void openPanel(panel.id);
-                }
-              }}>
-              {#if panel.icon}<img src={panel.icon} width="16" height="16" alt="" />{/if}{panel.label}
-            </button>
-          {/if}
-        {/each}
-      </div>
-    {/if}
-  </div>
-{/snippet}
-
-{#snippet screen()}
-  {#if song}
-    <div class="gb-screen st-screen cf-screen" id="gb-screen-panel" role="tabpanel" aria-label="GB-1 screen">
-      <div class="cf-screen-inner">
-        <div class="gb-scr-status">
-          <span class="cf-doto cf-doto--13">{pages.find((mode) => mode.id === page)?.label.toUpperCase()} · {track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
-          <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
-        </div>
-        <div class="gb-v5-screen-top">
-          {#if readout}
-            <div class="gb-scr-active"><span class="cf-doto cf-doto--13">{readout.caption.toUpperCase()}</span><Segments value={readout.value} kind={14} height={phone ? 34 : 46} digits={5} align="left" /></div>
-          {:else if page === 'seq'}
-            {@const selectedIndex = song.tracks.findIndex((lane) => lane.id === track?.id)}
-            {@const first = Math.max(0, Math.min(selectedIndex - 3, song.tracks.length - 7))}
-            {@const visible = song.tracks.slice(first, first + 7)}
-            <div class="gb-v5-seq">
-              <div class="gb-v5-screen-lanes" style:--rows={visible.length || 1}>
-                {#each visible as row (row.id)}
-                  <button type="button" class="cf-doto cf-doto--13" class:is-dim={row.id !== track?.id} aria-label={`Select ${row.name} from screen`}
-                    onclick={() => selectTrack(row.id)}>{phone ? shortName[row.name] ?? row.name.slice(0, 3) : row.name.toUpperCase()}</button>
-                {/each}
-              </div>
-              <div class="gb-dot-grid" style:--rows={visible.length || 1} role="img" aria-label={`Pattern ${pattern + 1}`}>
-                <div class="gb-screen-landmarks" aria-hidden="true">{#each [0, 4, 8, 12] as beat (beat)}<i style:left={`${beat * 6.25 + 3.125}%`}></i>{/each}</div>
-                {#each visible as row (row.id)}
-                  {#each row.patterns[pattern] ?? [] as dot, index (index)}
-                    <i class:is-on={!!dot} class:is-now={playhead === index && pattern === heardPattern}
-                      class:is-cursor={row.id === track?.id && index === selectedStep} class:is-muted={silenced.has(row.id)}
-                      class:is-beat={index % 4 === 0} style:--cf-led={light(toneOf(row))} style:--vel={dot?.velocity ?? 0}></i>
-                  {/each}
-                {/each}
-              </div>
-            </div>
-          {:else if page === 'mix'}
-            <div class="gb-scr-mix">
-              {#each song.routing.voices.slice(0, 7) as voice (voice.instrument.id)}
-                {@const owner = song.tracks.find((lane) => lane.instrument === voice.instrument.id)}
-                {#if owner}
-                  <div class="gb-scr-bar" style:--cf-led={light(toneOf(owner))}>
-                    <span class="cf-doto cf-doto--13">{owner.name.toUpperCase().slice(0, 4)}</span>
-                    <span class="gb-scr-dots" aria-hidden="true">{#each Array(20) as _, i (i)}<i class:is-on={i < (levels[voice.instrument.id] ?? 0) * 20}></i>{/each}</span>
-                  </div>
-                {/if}
-              {/each}
-            </div>
-          {:else if page === 'song'}
-            <div class="gb-song-screen">
-              <button type="button" class="gb-text-key" aria-pressed={arrangementMode} onclick={() => setArrangementMode(!arrangementMode)}>Play arrangement</button>
-              <span class="cf-doto cf-doto--13">{song.arrangement.length ? `${song.arrangement.length} ROWS` : 'NO ARRANGEMENT'}</span>
-              <button type="button" class="gb-text-key" onclick={() => { advancedOpen = true; void openPanel('project'); }}>Edit rows</button>
-            </div>
-          {:else if page === 'lfo'}
-            <div class="st-scr-pending"><span class="cf-badge cf-badge--proposed">LFO proposed</span></div>
-          {:else if page === 'fx'}
-            <div class="gb-song-screen">
-              <button type="button" class="gb-text-key" onclick={() => { chainTarget = 'voice'; void openPanel('effects'); }}>Open track pedalboard</button>
-            </div>
-          {:else if track}
-            <div class="gb-scr-wave" style:color={light(toneOf(track))}>
-              <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
-              {#if page === 'sound' && track.kind === 'melodic' && edits[0]}
-                <span class="gb-wave-label"><Segments value={edits[0].segment} kind={14} height={26} digits={5} /></span>
-              {/if}
-            </div>
-          {/if}
-        </div>
-        {#if edits.length}
-          <div class="gb-v5-cells">
-            {#each edits as control, index (index)}
-              <Control {control} {phone} cell hint={letters[index] ?? ''} active={linkedControl === control.id}
-                onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-            {/each}
-          </div>
-        {/if}
-      </div>
+{#snippet cells(list: ControlModel[])}
+  {#if list.length}
+    <div class="gb-v5-cells cx-cells">
+      {#each list as control, index (index)}
+        <Control {control} {phone} cell hint={letters[index] ?? ''} active={linkedControl === control.id}
+          onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
+      {/each}
     </div>
   {/if}
 {/snippet}
 
-{#snippet enclosure(panel: typeof panels[number])}
-  <section class="cf-encl has-grain gb-enclosure" data-panel={panel.id} aria-label={panel.label} tabindex="-1" bind:this={sheetElement}>
+{#snippet screen()}
+  {#if song}
+    <div class="cx-screen cf-screen" id="gb-screen-panel" role="tabpanel" aria-label="Screen">
+      <div class="gb-scr-status">
+        <span class="cf-doto cf-doto--13">{pages.find((mode) => mode.id === page)?.label.toUpperCase()} · {track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
+        <span class="cf-doto cf-doto--13 gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
+      </div>
+      <div class="cx-screen-body">
+        {#if readout}
+          <div class="gb-scr-active"><span class="cf-doto cf-doto--13">{readout.caption.toUpperCase()}</span><Segments value={readout.value} kind={14} height={phone ? 34 : 46} digits={5} align="left" /></div>
+        {:else if page === 'main'}
+          <div class="cx-main">
+            <div class="gb-live-value">
+              <Segments value={String(Math.round(song.tempo))} kind={7} height={phone ? 40 : 56} align="left" />
+              <span class="cf-doto cf-doto--13">BPM</span>
+            </div>
+            <div class="gb-live-pattern" role="group" aria-label="Pattern">
+              <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
+              <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>A{String(pattern + 1).padStart(2, '0')}{playing && heardPattern !== pattern ? ' ·' : ''}</span>
+              <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
+            </div>
+            <div class="gb-scr-wave cx-main-wave" style:color={track ? light(toneOf(track)) : undefined}>
+              <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
+            </div>
+          </div>
+        {:else if page === 'seq'}
+          {@const selectedIndex = song.tracks.findIndex((row) => row.id === track?.id)}
+          {@const first = Math.max(0, Math.min(selectedIndex - 2, song.tracks.length - 5))}
+          {@const visible = song.tracks.slice(first, first + 5)}
+          <div class="gb-v5-seq">
+            <div class="gb-v5-screen-lanes" style:--rows={visible.length || 1}>
+              {#each visible as row (row.id)}
+                <button type="button" class="cf-doto cf-doto--13" class:is-dim={row.id !== track?.id} aria-label={`Select ${row.name} from screen`}
+                  onclick={() => selectTrack(row.id)}>{phone ? shortName[row.name] ?? row.name.slice(0, 3) : row.name.toUpperCase()}</button>
+              {/each}
+            </div>
+            <div class="gb-dot-grid" style:--rows={visible.length || 1} role="img" aria-label={`Pattern ${pattern + 1}`}>
+              <div class="gb-screen-landmarks" aria-hidden="true">{#each [0, 4, 8, 12] as beat (beat)}<i style:left={`${beat * 6.25 + 3.125}%`}></i>{/each}</div>
+              {#each visible as row (row.id)}
+                {#each row.patterns[pattern] ?? [] as dot, index (index)}
+                  <i class:is-on={!!dot} class:is-now={playhead === index && pattern === heardPattern}
+                    class:is-cursor={row.id === track?.id && index === selectedStep} class:is-muted={silenced.has(row.id)}
+                    class:is-beat={index % 4 === 0} style:--cf-led={light(toneOf(row))} style:--vel={dot?.velocity ?? 0}></i>
+                {/each}
+              {/each}
+            </div>
+          </div>
+        {:else if page === 'mix'}
+          <div class="gb-scr-mix">
+            {#each song.routing.voices.slice(0, 7) as voice (voice.instrument.id)}
+              {@const owner = song.tracks.find((row) => row.instrument === voice.instrument.id)}
+              {#if owner}
+                <div class="gb-scr-bar" style:--cf-led={light(toneOf(owner))}>
+                  <span class="cf-doto cf-doto--13">{owner.name.toUpperCase().slice(0, 4)}</span>
+                  <span class="gb-scr-dots" aria-hidden="true">{#each Array(20) as _, i (i)}<i class:is-on={i < (levels[voice.instrument.id] ?? 0) * 20}></i>{/each}</span>
+                </div>
+              {/if}
+            {/each}
+          </div>
+        {:else if page === 'mutes'}
+          <div class="cx-mutes" role="group" aria-label="Mutes">
+            {#each song.tracks as row (row.id)}
+              <button type="button" class="cx-mute cf-doto cf-doto--13" class:is-off={silenced.has(row.id)} style:--cf-led={light(toneOf(row))}
+                aria-pressed={muted.has(row.id)} aria-label={`Mute ${row.name}`} onclick={(event) => toggleMute(row, event.shiftKey)}>
+                <i aria-hidden="true"></i>{row.name.toUpperCase().slice(0, 6)}
+              </button>
+            {/each}
+          </div>
+        {:else if page === 'song'}
+          <div class="gb-song-screen">
+            <button type="button" class="gb-text-key" aria-pressed={arrangementMode} onclick={() => setArrangementMode(!arrangementMode)}>Play arrangement</button>
+            <span class="cf-doto cf-doto--13">{song.arrangement.length ? `${song.arrangement.length} ROWS` : 'NO ARRANGEMENT'}</span>
+            <button type="button" class="gb-text-key" onclick={() => { advancedOpen = true; void openSide('project'); }}>Edit rows</button>
+          </div>
+        {:else if track}
+          <div class="gb-scr-wave" style:color={light(toneOf(track))}>
+            <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
+          </div>
+        {/if}
+      </div>
+      {#if page === 'seq'}
+        <div class="cx-screen-actions">
+          <button type="button" class="cx-screen-key" onclick={copyPattern}>Copy</button>
+          <button type="button" class="cx-screen-key" disabled={!clipboard} onclick={() => editPattern('paste')}>Paste</button>
+          <button type="button" class="cx-screen-key" onclick={() => editPattern('clear')}>Clear</button>
+          <button type="button" class="cx-screen-key" onclick={newPattern}>Empty</button>
+        </div>
+      {/if}
+      {#if page !== 'main' && page !== 'mutes' && page !== 'song'}{@render cells(edits)}{/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet sidePanel(panel: typeof sides[number])}
+  <section class="cf-encl has-grain gb-enclosure cx-side" data-panel={panel.id} aria-label={panel.label} tabindex="-1" bind:this={sideElement}>
     {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
     <header class="cf-encl-head">
       <strong class="cf-label label-11">{panel.label}</strong>
-      <button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closePanel}><img src={closeIcon} width="16" height="16" alt="" /></button>
+      <button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>
     </header>
-    {@render panelContent(panel.id)}
+    {#if workspace && song}
+      {#if panel.id === 'instrument'}
+        {#if confirming}
+          <div class="gb-confirmation" role="group" aria-label="Confirm track edit">
+            <span>{confirming === 'delete' ? 'Delete' : 'Replace the machine on'} {song.tracks.find((row) => row.id === selectedForConfirm)?.name}?</span>
+            <button type="button" class="gb-text-key" onclick={() => void confirmTrackEdit()}>{confirming === 'delete' ? 'Confirm delete' : 'Confirm replace'}</button>
+            <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
+          </div>
+        {/if}
+        <InstrumentPanel {workspace} {song} {track} {phone} {picker} busy={graphBusy} bind:scope={instrumentScope}
+          onPicker={(value) => { picker = value; confirming = null; }}
+          onMachine={(machine, name) => void chooseMachine(machine, name)}
+          onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
+          onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
+          onChange={applyControl} onActive={holdControl} />
+      {:else}
+        <div class="gb-tools">
+          <label>Song <select value={wsState?.song?.id ?? ''} onchange={(e) => void switchSong(e.currentTarget.value).catch(report)}>
+            {#each library as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
+          </select></label>
+          <button type="button" onclick={() => void createSong(`Song ${library.length + 1}`).catch(report)}>New Song</button>
+          <button type="button" disabled={!wsState?.canUndo || pendingGraph} onclick={() => void history()}>Undo</button>
+          <button type="button" disabled={!wsState?.canRedo || pendingGraph} onclick={() => void history(true)}>Redo</button>
+          <button type="button" onclick={() => setTheme(theme === 'studio' ? 'stage' : 'studio')} aria-pressed={theme === 'stage'}>Stage</button>
+          <button type="button" onclick={() => { hints = !hints; }} aria-pressed={hints}>Keys</button>
+          <output aria-live="polite">{wsState?.saveStatus ?? ''}</output>
+        </div>
+        <Advanced {workspace} {song} {track} {pattern} index={selectedStep} bind:open={advancedOpen}
+          {arrangementMode} onArrangementMode={setArrangementMode} onError={report} />
+      {/if}
+    {/if}
   </section>
 {/snippet}
 
-{#snippet panelContent(panel: Panel)}
+{#snippet shelfContent(id: Shelf)}
   {#if workspace && song}
-    {#if panel === 'instrument'}
-      {#if confirming}
-        <div class="gb-confirmation" role="group" aria-label="Confirm track edit">
-          <span>{confirming === 'delete' ? 'Delete' : 'Replace the machine on'} {song.tracks.find((lane) => lane.id === selectedForConfirm)?.name}?</span>
-          <button type="button" class="gb-text-key" onclick={() => void confirmTrackEdit()}>{confirming === 'delete' ? 'Confirm delete' : 'Confirm replace'}</button>
-          <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
-        </div>
-      {/if}
-      <InstrumentPanel {workspace} {song} {track} {phone} {picker} busy={graphBusy} bind:scope={instrumentScope}
-        onPicker={(value) => { picker = value; confirming = null; }}
-        onMachine={(machine, name) => void chooseMachine(machine, name)}
-        onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
-        onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
-        onChange={applyControl} onActive={holdControl} />
-    {:else if panel === 'effects'}
-      <Pedalboard {workspace} {song} {track} {phone} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
-        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} />
-    {:else if panel === 'roll'}
-      <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} {phone}
+    {#if id === 'mixer'}
+      <MixerShelf {workspace} {song} {track} {phone} {levels} {muted} {solo}
+        onSelect={selectTrack} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl} />
+    {:else if id === 'roll'}
+      <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} {phone} bind:scale={rollScale}
         onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
         onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
-    {:else if panel === 'mixer'}
-      <TrackBay {workspace} {song} {track} {phone} {levels} {muted} {solo} {reduced}
-        onSelect={selectTrack} onMute={toggleMute} onSolo={toggleSolo} onAdd={addTrack} onRename={renameTrack} onDelete={deleteTrack}
-        onMaster={showMaster} onChange={applyControl} onActive={holdControl} />
-      <details class="gb-advanced">
-        <summary>Send returns</summary>
-        <div class="st-knobs">
-          {#each [
-            paramControl(workspace, song.routing.returns[0], 'confu.delay', 'time', 'Time', 'ink', 'Return Delay Time'),
-            paramControl(workspace, song.routing.returns[0], 'confu.delay', 'feedback', 'Feedback', 'ink', 'Return Feedback'),
-            paramControl(workspace, song.routing.returns[1], 'confu.reverb', 'size', 'Room', 'ink', 'Return Room Size'),
-            paramControl(workspace, song.routing.returns[1], 'confu.reverb', 'decay', 'Decay', 'ink', 'Return Reverb Decay'),
-          ] as control (control.id)}
-            <Control {control} {phone} compact onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-          {/each}
-        </div>
-      </details>
-    {:else if panel === 'controls'}
-      {@render screen()}
-      {@render tabs()}
-      {@render encoders(edits)}
-      <div class="gb-panel-actions">
-        <HoldButton label="Fill" pressed={fill} hint="Hold F to play Fill trigs"
-          onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
-        <button type="button" class="gb-text-key" onclick={copyPattern}>Copy pattern</button>
-        <button type="button" class="gb-text-key" disabled={!clipboard} onclick={() => editPattern('paste')}>Paste pattern</button>
-        <button type="button" class="gb-text-key" onclick={() => editPattern('clear')}>Clear pattern</button>
-      </div>
     {:else}
-      <div class="gb-tools">
-        <label>Song <select value={wsState?.song?.id ?? ''} onchange={(e) => void switchSong(e.currentTarget.value).catch(report)}>
-          {#each library as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
-        </select></label>
-        <button type="button" onclick={() => void createSong(`Song ${library.length + 1}`).catch(report)}>New Song</button>
-        <button type="button" disabled={!wsState?.canUndo || pendingGraph} onclick={() => void history()}>Undo</button>
-        <button type="button" disabled={!wsState?.canRedo || pendingGraph} onclick={() => void history(true)}>Redo</button>
-        <button type="button" onclick={() => setTheme(theme === 'studio' ? 'stage' : 'studio')} aria-pressed={theme === 'stage'}>Stage</button>
-        <button type="button" onclick={() => { hints = !hints; }} aria-pressed={hints}>Keys</button>
-        <button type="button" onclick={newPattern}>Empty pattern</button>
-        <output aria-live="polite">{wsState?.saveStatus ?? ''}</output>
-      </div>
-      <Advanced {workspace} {song} {track} {pattern} index={selectedStep} bind:open={advancedOpen}
-        {arrangementMode} onArrangementMode={setArrangementMode} onError={report} />
+      <Pedalboard {workspace} {song} {track} {phone} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
+        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} />
     {/if}
   {/if}
 {/snippet}
 
 {#if song && workspace}
-  {@const open = panels.find((panel) => panel.id === sheet)}
+  {@const openSidePanel = sides.find((panel) => panel.id === side)}
+  {@const openShelf = shelves.find((item) => item.id === shelf)}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Studio shortcuts run when the instrument has focus.) -->
-  <div class="gb gb-studio" class:gb-studio-phone={phone} class:gb-studio-desktop={!phone} class:cf-show-keys={hints} class:is-shift={secondLayer}
-    role="application" aria-label="CONFUstudio GB-1" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
-    <div class="gb-studio-grid" data-open={!phone ? sheet ?? undefined : undefined}>
-      {#if !phone && open?.id === 'instrument'}{@render enclosure(open)}{/if}
-      <div class="gb-device cf-device has-grain">
-        {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 62 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
-          <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
-        {/each}
-        <header class="gb-head">
-          <span class="cf-device-brand"><span class="cf-device-name">CONFUstudio</span><span class="cf-device-model value-11">GB-1</span></span>
-          <Speaker message={speakerMessage} pulse={speakerPulse} {reduced} {phone} {theme} disabled={!track}
-            onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.row ?? 0).catch(report); }} />
-        </header>
-        <div class="gb-live-face">
-          {@render liveScreen()}
-          <div class="gb-live-controls">{@render encoders(liveEdits, 'Performance controls')}</div>
-        </div>
-        {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
-        <TrackBay {workspace} {song} {track} {phone} {levels} {muted} {solo} {reduced} keysOnly
-          onSelect={selectTrack} onTrigger={triggerTrack} onMute={toggleMute} onSolo={toggleSolo} onAdd={addTrack} onRename={renameTrack} onDelete={deleteTrack}
-          onMaster={showMaster} onChange={applyControl} onActive={holdControl} />
-        {@render trigs()}
-        {#if !phone}
-          <div class="gb-live-transport" role="group" aria-label="Transport">
-            {@render transport()}
-            {@render functionKey()}
-            {@render tools()}
+  <div class="gb gb-studio cx-studio" class:gb-studio-phone={phone} class:gb-studio-desktop={!phone} class:cf-show-keys={hints} class:is-shift={secondLayer}
+    role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
+    <div class="cx-stage" data-side={side ?? undefined}>
+      {#if openSidePanel?.id === 'instrument'}{@render sidePanel(openSidePanel)}{/if}
+      <div class="cx-box">
+        <div class="gb-device cf-device has-grain cx-unit">
+          {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 62 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
+            <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
+          {/each}
+          <header class="gb-head">
+            <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
+            <Speaker message={speakerMessage} pulse={speakerPulse} {reduced} {phone} {theme} disabled={!track}
+              onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.row ?? 0).catch(report); }} />
+          </header>
+          <div class="cx-face">
+            {@render rail()}
+            <div class="cx-center">
+              {@render screen()}
+              <div class="cx-under">
+                {@render keyButton('Func', () => { func = !func; }, { icon: shiftIcon, accent: true, lit: secondLayer, hint: 'Shift' })}
+                {@render modeKeys()}
+                <HoldButton label="Fill" pressed={fill} hint="Hold F to play Fill trigs"
+                  onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
+              </div>
+            </div>
+            <div class="cx-knobs" role="group" aria-label="Performance controls">
+              {#each rackKnobs as control, index (control.id)}{@render knob(control, letters[index] ?? '')}{/each}
+            </div>
           </div>
-        {/if}
-        {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}
-      </div>
-      {#if !phone && open && open.id !== 'instrument'}{@render enclosure(open)}{/if}
-    </div>
-
-    {#if phone}
-      {#if sheet}
-        {@const panel = panels.find((item) => item.id === sheet)!}
-        <div class="cf-sheet gb-studio-sheet" class:is-full={expanded} role="dialog" aria-modal="false"
-          aria-label={panel.label} tabindex="-1" bind:this={sheetElement}>
-          <div class="gb-sheet-top">
-            <button type="button" class="gb-sheet-handle" aria-label="Change sheet height" aria-expanded={expanded}
-              onpointerdown={(event) => {
-                if (event.button !== 0) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                sheetDrag = event.clientY;
-              }}
-              onpointercancel={() => { sheetDrag = null; }}
-              onpointerup={(event) => {
-                if (sheetDrag === null) return;
-                const change = event.clientY - sheetDrag;
-                sheetDrag = null;
-                if (change < -32) expanded = true;
-                else if (change > 32) { if (expanded) expanded = false; else closePanel(); }
-                else expanded = !expanded;
-              }}
-              onclick={(event) => { if (event.detail === 0) expanded = !expanded; }}><i></i></button>
-            <header class="gb-sheet-bar">
-              <strong class="cf-label label-11">{panel.label}</strong>
-              {#if track && (panel.id === 'instrument' || panel.id === 'effects' || panel.id === 'roll')}
-                <button type="button" class="cf-chip-nav" aria-label="Previous track" disabled={song.tracks[0]?.id === track.id} onclick={() => shiftTrack(-1)}><img src={previousIcon} width="16" height="16" alt="" /></button>
-                <TrackChip {track} {song} />
-                <button type="button" class="cf-chip-nav" aria-label="Next track" disabled={song.tracks.at(-1)?.id === track.id} onclick={() => shiftTrack(1)}><img src={nextIcon} width="16" height="16" alt="" /></button>
+          {@render trigs()}
+          <nav class="cx-tabs" aria-label="Gear">
+            {#each shelves as item (item.id)}
+              {#if item.id !== 'roll' || track?.kind === 'melodic'}
+                <button type="button" class="cx-tab label-11" aria-pressed={shelf === item.id && (item.id !== 'effects' || chainTarget === 'voice')}
+                  onclick={() => toggleShelf(item.id)}>{item.label}</button>
               {/if}
-              <button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closePanel}><img src={closeIcon} width="16" height="16" alt="" /></button>
-            </header>
-          </div>
-          <div class="gb-sheet-content">{@render panelContent(panel.id)}</div>
+            {/each}
+            <button type="button" class="cx-tab label-11" aria-pressed={side === 'project'}
+              onclick={() => { if (side === 'project') closeSide(); else void openSide('project'); }}>Song</button>
+          </nav>
+          {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
+          {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}
         </div>
-      {/if}
-      <div class="gb-studio-dock" role="group" aria-label="Transport and panels">
-        {@render transport()}
-        {@render functionKey()}
-        {@render tools()}
+        {#if openShelf}
+          <section class="cx-shelf has-grain" data-shelf={openShelf.id} aria-label={openShelf.label}>
+            <header class="cx-shelf-head">
+              <strong class="cf-label label-11">{openShelf.id === 'effects' ? (chainTarget === 'master' ? 'Master effects' : `${track?.name ?? ''} effects`) : openShelf.label}</strong>
+              <button type="button" class="cf-chip-nav" aria-label={`Close ${openShelf.label}`} onclick={() => { shelf = null; }}><img src={closeIcon} width="16" height="16" alt="" /></button>
+            </header>
+            {@render shelfContent(openShelf.id)}
+          </section>
+        {/if}
+        <TrackStrip {song} {track} {muted} {solo} {levels} busy={graphBusy}
+          onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
+          onReturns={() => toggleShelf('mixer')} onMaster={() => toggleShelf('effects', 'master')} />
       </div>
-    {/if}
+      {#if openSidePanel?.id === 'project'}{@render sidePanel(openSidePanel)}{/if}
+    </div>
 
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
       <div class="gb-delete-toast" role="status">Track deleted <button type="button" class="gb-text-key" onclick={() => void history()}>Undo delete</button></div>
     {/if}
   </div>
 {:else}
-  <p role="status">{status || 'Loading GB-1…'}</p>
+  <p role="status">{status || 'Loading CONFUstudio…'}</p>
 {/if}

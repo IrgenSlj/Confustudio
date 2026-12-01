@@ -1,48 +1,53 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 
+/** Gear lives in shelves (tabs on the box's right edge) and side panels. */
+const TABS: Record<string, string> = { Pedalboard: 'Effects', Effects: 'Effects', Mixer: 'Mixer', 'Piano roll': 'Piano roll', Project: 'Song' };
+const REGIONS: Record<string, string> = { Pedalboard: 'Effects', Project: 'Song' };
+
 async function openTool(page: Page, name: string) {
-  const button = page.getByRole('button', { name: 'Tools', exact: true });
-  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
-  await page.getByRole('group', { name: 'Tools', exact: true }).getByRole('button', { name, exact: true }).click();
+  if (name === 'Instrument') {
+    await page.getByRole('button', { name: 'Browse instruments', exact: true }).click();
+    return;
+  }
+  const tab = page.getByRole('navigation', { name: 'Gear' }).getByRole('button', { name: TABS[name] ?? name, exact: true });
+  if (await tab.getAttribute('aria-pressed') !== 'true') await tab.click();
 }
 
 function panel(page: Page, name: string) {
-  return page.getByRole(page.viewportSize()!.width < 990 ? 'dialog' : 'region', { name, exact: true });
+  return page.getByRole('region', { name: REGIONS[name] ?? name, exact: true });
 }
 
-test('GB-1 opens as a single instrument and reveals one tool at a time', async ({ page }) => {
+test('CONFUstudio opens as one box and slides gear in one shelf at a time', async ({ page }) => {
   await page.goto('/');
   const device = page.locator('.gb-device');
   await expect(device).toBeVisible();
-  await expect(page.locator('.gb-enclosure, .gb-studio-sheet, .gb-advanced')).toHaveCount(0);
-  await expect(device.getByRole('slider')).toHaveCount(3);
+  await expect(page.locator('.cx-shelf, .cx-side')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Performance controls' }).getByRole('slider')).toHaveCount(6);
   await expect(device.locator('.cf-step')).toHaveCount(16);
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport();
-  await page.getByRole('button', { name: 'Tools', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Piano roll', exact: true })).toHaveCount(0);
-  await openTool(page, 'Pedalboard');
-  await expect(panel(page, 'Pedalboard')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Gear' }).getByRole('button', { name: 'Piano roll' })).toHaveCount(0);
+  await openTool(page, 'Effects');
+  await expect(panel(page, 'Effects')).toBeVisible();
   await openTool(page, 'Mixer');
-  await expect(panel(page, 'Pedalboard')).toHaveCount(0);
+  await expect(panel(page, 'Effects')).toHaveCount(0);
   await expect(panel(page, 'Mixer')).toBeVisible();
+  await page.locator('.cx-studio').focus();
   await page.keyboard.press('Escape');
   await expect(panel(page, 'Mixer')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Tools', exact: true })).toBeFocused();
   await page.reload();
   await expect(device).toBeVisible();
-  await expect(page.locator('.gb-enclosure, .gb-studio-sheet, .gb-advanced')).toHaveCount(0);
+  await expect(page.locator('.cx-shelf, .cx-side')).toHaveCount(0);
 });
 
-
-test('GB-1 edits and saves a real song through the designed controls', async ({ page }) => {
+test('edits and saves a real song through the designed controls', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
-  const instrument = page.getByRole('application', { name: 'CONFUstudio GB-1' });
+  const instrument = page.getByRole('application', { name: 'CONFUstudio' });
   await expect(instrument).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport();
-  await expect(page.locator('.gb-live-controls').getByRole('slider')).toHaveCount(3);
+  await expect(page.getByRole('heading', { name: 'CONFUstudio' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   const step = page.getByRole('button', { name: /^Step 3,/ });
   await expect(step).toHaveAttribute('aria-pressed', 'false');
@@ -61,7 +66,6 @@ test('GB-1 edits and saves a real song through the designed controls', async ({ 
   await expect(step).toHaveClass(/is-accent/);
   await expect(tempo).toHaveAttribute('aria-valuetext', '123');
   await page.getByRole('button', { name: 'Bass', exact: true }).click();
-  await openTool(page, 'Step and sound controls');
   await page.getByRole('tab', { name: 'Src', exact: true }).click();
   await page.getByRole('tab', { name: 'Fltr', exact: true }).click();
   await expect(page.getByRole('slider', { name: 'Cutoff', exact: true }).first()).toBeVisible();
@@ -69,11 +73,11 @@ test('GB-1 edits and saves a real song through the designed controls', async ({ 
   await page.getByRole('button', { name: 'Stage', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'stage');
   await openTool(page, 'Mixer');
-  await expect(page.getByRole('slider', { name: 'Master Fader' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Master Level' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('GB-1 worklet drives the real playhead and output meter', async ({ page }) => {
+test('worklet drives the real playhead and output meter', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible({ timeout: 8000 });
@@ -85,7 +89,7 @@ test('GB-1 worklet drives the real playhead and output meter', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
 
-test('GB-1 edits the pedalboard live without stopping the groove', async ({ page }) => {
+test('edits the pedalboard live without stopping the groove', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Bass', exact: true }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -105,7 +109,7 @@ test('GB-1 edits the pedalboard live without stopping the groove', async ({ page
   await expect.poll(now).not.toBe(first);
 });
 
-test('GB-1 pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
+test('pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Bass', exact: true }).click();
   await openTool(page, 'Pedalboard');
@@ -125,7 +129,7 @@ test('GB-1 pedalboard and arrangement use undoable Rust edits', async ({ page })
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toHaveCount(0);
 });
 
-test('GB-1 highlights beat boundaries and keeps message motion on the speaker', async ({ page }) => {
+test('highlights beat boundaries and keeps message motion on the speaker', async ({ page }) => {
   await page.goto('/');
   const speaker = page.getByRole('button', { name: 'Audition selected track' });
   await expect(speaker.locator('canvas')).toBeVisible();
@@ -140,7 +144,7 @@ test('GB-1 highlights beat boundaries and keeps message motion on the speaker', 
   await expect.poll(() => speaker.locator('.cf-speaker-insert').evaluate((insert) => insert.getAnimations().length)).toBe(0);
 });
 
-test('GB-1 grille pulses for the actual hits of a conditional ratcheted kick', async ({ page }) => {
+test('grille pulses for the actual hits of a conditional ratcheted kick', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.addInitScript(() => {
     const animate = HTMLElement.prototype.animate;
@@ -164,21 +168,20 @@ test('GB-1 grille pulses for the actual hits of a conditional ratcheted kick', a
   await expect.poll(async () => Number(await speaker.getAttribute('data-step-one-pulses'))).toBeGreaterThanOrEqual(2);
 });
 
-test('GB-1 links a screen cell to its encoder and edits a real piano-roll note', async ({ page }) => {
+test('links a screen cell to its encoder and edits a real piano-roll note', async ({ page }) => {
   await page.goto('/');
-  await openTool(page, 'Step and sound controls');
-  const detailed = panel(page, 'Step and sound controls');
-  const cell = detailed.getByRole('slider', { name: 'Tempo screen cell' });
+  await page.getByRole('tab', { name: 'Seq', exact: true }).click();
+  const cell = page.getByRole('slider', { name: 'Tempo screen cell' });
   await cell.focus();
   await page.keyboard.press('ArrowUp');
   await expect(cell).toHaveAttribute('aria-valuetext', '123');
-  await expect(detailed.getByRole('slider', { name: 'Tempo', exact: true })).toHaveAttribute('aria-valuetext', '123');
-  await expect(detailed.locator('.gb-encoders .is-active')).toHaveCount(1);
-  await detailed.getByRole('button', { name: 'Close panel' }).click();
+  await expect(page.getByRole('slider', { name: 'Tempo', exact: true })).toHaveAttribute('aria-valuetext', '123');
 
   await page.getByRole('button', { name: 'Bass', exact: true }).click();
   await openTool(page, 'Piano roll');
   const roll = panel(page, 'Piano roll');
+  await roll.getByRole('combobox', { name: 'Scale' }).selectOption('Minor');
+  await expect(roll.locator('.gb-roll-row.is-scale').first()).toBeAttached();
   const first = roll.getByRole('button', { name: /, step 1$/ });
   await first.focus();
   await page.keyboard.press('ArrowRight');
@@ -186,7 +189,7 @@ test('GB-1 links a screen cell to its encoder and edits a real piano-roll note',
   await expect(first).toHaveCount(0);
 });
 
-test('GB-1 track edits persist and undo restores the exact lane', async ({ page }) => {
+test('track edits persist and undo restores the exact lane', async ({ page }) => {
   await page.goto('/');
   await openTool(page, 'Mixer');
   await page.getByRole('button', { name: 'Add track', exact: true }).click();
@@ -208,86 +211,50 @@ test('GB-1 track edits persist and undo restores the exact lane', async ({ page 
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
 });
 
-test('GB-1 keeps the dock accessible above cards and sheets at 390 by 640', async ({ page }) => {
+test('CONFUstudio stacks into one column on a 390 px phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto('/');
-  const play = page.getByRole('button', { name: 'Play', exact: true });
-  await expect(play).toBeInViewport();
-  await expect.poll(() => page.getByRole('button', { name: /^Step 16,/ }).evaluate((step) =>
-    step.getBoundingClientRect().bottom <= document.querySelector('.gb-studio-dock')!.getBoundingClientRect().top,
-  )).toBe(true);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await expect(play).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(page.locator('.cx-screen')).toBeInViewport();
   await openTool(page, 'Instrument');
-  const sheet = page.getByRole('dialog', { name: 'Instrument' });
-  await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: 'Next track' }).click();
-  await expect(sheet.getByRole('textbox', { name: 'Track name' })).toHaveValue('Snare');
-  await expect(play).toBeInViewport();
-  await sheet.getByRole('button', { name: 'Close panel' }).click();
-  await expect(sheet).toHaveCount(0);
+  const instrument = panel(page, 'Instrument');
+  await expect(instrument).toBeVisible();
+  await expect(instrument.getByRole('textbox', { name: 'Track name' })).toHaveValue('Kick');
+  await instrument.getByRole('button', { name: 'Close panel' }).click();
+  await expect(instrument).toHaveCount(0);
+  await openTool(page, 'Mixer');
+  await expect(panel(page, 'Mixer')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
-test('GB-1 reveals a keyboard-selected track in a crowded project', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+test('the track strip selects, mutes on double tap and reorders by hold-and-drag', async ({ page }) => {
   await page.goto('/');
-  await openTool(page, 'Project');
-  await expect(page.locator('.gb-tools output')).toHaveText('saved');
-  await page.evaluate(async () => {
-    const id = localStorage.getItem('confu.lastSong')!;
-    await new Promise<void>((resolve, reject) => {
-      const open = indexedDB.open('confustudio');
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const db = open.result;
-        const tx = db.transaction('songs', 'readwrite');
-        const store = tx.objectStore('songs');
-        const get = store.get(id);
-        get.onsuccess = () => {
-          const entry = get.result;
-          entry.song.tracks = [...entry.song.tracks, ...entry.song.tracks.map((lane: { patterns: unknown[][] }, index: number) => ({
-            ...lane, id: 100 + index, name: `Track ${index + 8}`, patterns: lane.patterns.map(() => Array(16).fill(null)),
-          }))];
-          store.put(entry);
-        };
-        tx.oncomplete = () => { db.close(); resolve(); };
-        tx.onerror = () => { db.close(); reject(tx.error); };
-      };
-    });
-  });
-  await page.reload();
-  const tracks = page.getByRole('region', { name: 'Tracks', exact: true });
-  const first = tracks.getByRole('button', { name: 'Kick', exact: true });
-  await first.focus();
-  await page.keyboard.press('End');
-  const last = tracks.getByRole('button', { name: 'Track 14', exact: true });
-  await expect(last).toBeFocused();
-  await expect(last).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => last.evaluate((key) => {
-    const column = key.parentElement!.getBoundingClientRect();
-    const rail = key.closest('.gb-track-scroll')!.getBoundingClientRect();
-    return column.left >= rail.left - 1 && column.right <= rail.right + 1;
-  })).toBe(true);
-  await page.locator('.gb-track-scroll').evaluate((rail) => { rail.scrollLeft = 0; });
-  // TEMP diagnostic for WebKit (remove once fixed).
-  for (const delay of [0, 300]) {
-    await page.waitForTimeout(delay);
-    console.log('DIAG', delay, await page.locator('.gb-track-scroll').evaluate((rail) => {
-      const frame = rail.getBoundingClientRect();
-      const key = [...rail.querySelectorAll<HTMLElement>('[data-track]')].at(-1)!.getBoundingClientRect();
-      return JSON.stringify({ scrollLeft: rail.scrollLeft, client: rail.clientWidth, scroll: rail.scrollWidth,
-        frame: [frame.left, frame.right], last: [key.left, key.right], justify: getComputedStyle(rail).justifyContent,
-        selected: rail.querySelector('[data-selected]')?.getAttribute('data-track') });
-    }));
-  }
-  const reveal = page.locator('.cf-tracks-off');
-  await expect(reveal).toHaveText('Track 14 ›');
-  await reveal.click();
-  await expect(reveal).toHaveCount(0);
+  const strip = page.getByRole('region', { name: 'Tracks', exact: true });
+  const names = () => strip.locator('[data-lane] .cx-tkey-name').allTextContents();
+  const snare = strip.getByRole('button', { name: 'Snare', exact: true });
+  await snare.click();
+  await expect(snare).toHaveAttribute('aria-pressed', 'true');
+  await snare.dblclick();
+  await expect(snare).toHaveClass(/is-off/);
+  await snare.dblclick();
+  await expect(snare).not.toHaveClass(/is-off/);
+  const hat = await strip.getByRole('button', { name: 'Hat', exact: true }).boundingBox();
+  const from = (await snare.boundingBox())!;
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.move(hat!.x + hat!.width / 2 + 10, from.y + 20, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(names).toEqual(['Kick', 'Clap', 'Hat', 'Snare', 'Open', 'Bass', 'Lead']);
+  // Keyboard: arrows select, Alt+arrows move.
+  await strip.getByRole('button', { name: 'Kick', exact: true }).focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect.poll(names).toEqual(['Clap', 'Kick', 'Hat', 'Snare', 'Open', 'Bass', 'Lead']);
+  await page.keyboard.press('ArrowRight');
+  await expect(strip.getByRole('button', { name: 'Hat', exact: true })).toBeFocused();
 });
 
-test('GB-1 opens an older browser song and saves edits through the Rust document', async ({ page }) => {
+test('opens an older browser song and saves edits through the Rust document', async ({ page }) => {
   const song = await readFile(new URL('../../tests/doc/v1-song.json', import.meta.url), 'utf8');
   await page.addInitScript((legacy) => localStorage.setItem('confu.song.v1', legacy), song);
   await page.goto('/');
@@ -302,29 +269,31 @@ test('GB-1 opens an older browser song and saves edits through the Rust document
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
 
-test('GB-1 pattern tools copy, paste and undo a clear', async ({ page }) => {
+test('pattern tools copy, paste and undo a clear', async ({ page }) => {
   await page.goto('/');
-  await openTool(page, 'Step and sound controls');
-  const controls = panel(page, 'Step and sound controls');
+  await page.getByRole('tab', { name: 'Seq', exact: true }).click();
+  const screen = page.getByRole('tabpanel', { name: 'Screen' });
   const first = page.getByRole('button', { name: /^Step 1,/ });
-  const fill = controls.getByRole('button', { name: 'Fill', exact: true });
+  const fill = page.getByRole('button', { name: 'Fill', exact: true });
+  await page.locator('.cx-studio').focus();
   await page.keyboard.down('f');
   await expect(fill).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.up('f');
   await expect(fill).toHaveAttribute('aria-pressed', 'false');
   await expect(first).toHaveAttribute('aria-pressed', 'true');
-  await controls.getByRole('button', { name: 'Copy pattern' }).click();
-  await page.getByRole('button', { name: 'Next pattern' }).click();
+  await screen.getByRole('button', { name: 'Copy', exact: true }).click();
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press(']');
   await expect(first).toHaveAttribute('aria-pressed', 'false');
-  await controls.getByRole('button', { name: 'Paste pattern' }).click();
+  await screen.getByRole('button', { name: 'Paste', exact: true }).click();
   await expect(first).toHaveAttribute('aria-pressed', 'true');
-  await controls.getByRole('button', { name: 'Clear pattern' }).click();
+  await screen.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(first).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+z');
   await expect(first).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('GB-1 releases tape stop back to the running mix', async ({ page }) => {
+test('releases tape stop back to the running mix', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible({ timeout: 8000 });

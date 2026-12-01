@@ -1,15 +1,32 @@
+<script lang="ts" module>
+  /** Scales as semitone sets above the key note. */
+  export const SCALES: Record<string, number[]> = {
+    Chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    Major: [0, 2, 4, 5, 7, 9, 11],
+    Minor: [0, 2, 3, 5, 7, 8, 10],
+    Dorian: [0, 2, 3, 5, 7, 9, 10],
+    Phrygian: [0, 1, 3, 5, 7, 8, 10],
+    'Minor pent.': [0, 3, 5, 7, 10],
+    'Major pent.': [0, 2, 4, 7, 9],
+    Blues: [0, 3, 5, 6, 7, 10],
+  };
+  export const KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+</script>
+
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import Segments from './Segments.svelte';
   import { light, noteName, toneOf, type Track } from './controls';
 
-  let { track, pattern, selected, playhead, octave, phone, onSelect, onPlace, onRemove, onVelocity, onPlay, onOctave }: {
+  let { track, pattern, selected, playhead, octave, phone, scale = $bindable({ key: 0, name: 'Chromatic' }), onSelect, onPlace, onRemove, onVelocity, onPlay, onOctave }: {
     track: Track | undefined;
     pattern: number;
     selected: number;
     playhead: number;
     octave: number;
     phone: boolean;
+    /** Highlighted key and scale. A view aid: notes outside stay playable. */
+    scale?: { key: number; name: string };
     onSelect: (step: number) => void;
     onPlace: (step: number, row: number, from?: number) => boolean;
     onRemove: (step: number) => void;
@@ -28,7 +45,10 @@
   const pitches = $derived(Array.from({ length: highest - lowest + 1 }, (_, i) => highest - i));
   const rowOf = (pitch: number) => lane?.rows.indexOf(pitch) ?? -1;
   const keys = $derived(Array.from({ length: phone ? 12 : 24 }, (_, i) => ({ i, row: rowOf(start + i) })));
-  const dark = (pitch: number) => [1, 3, 6, 8, 10].includes(((Math.round((lane?.root ?? 0) * 12 + pitch) % 12) + 12) % 12);
+  const pitchClass = (pitch: number) => ((Math.round((lane?.root ?? 0) * 12 + pitch) % 12) + 12) % 12;
+  const dark = (pitch: number) => [1, 3, 6, 8, 10].includes(pitchClass(pitch));
+  const inScale = (pitch: number) => scale.name !== 'Chromatic' && (SCALES[scale.name] ?? []).includes((pitchClass(pitch) - scale.key + 12) % 12);
+  const isKey = (pitch: number) => scale.name !== 'Chromatic' && pitchClass(pitch) === scale.key;
   const rowHeight = $derived(phone ? 18 : 15);
   let grid = $state<HTMLDivElement>();
   let scroll = $state<HTMLDivElement>();
@@ -105,7 +125,7 @@
         <div class="cf-roll-gutter">
           {#each pitches as pitch (pitch)}
             {@const row = rowOf(pitch)}
-            <button type="button" class="cf-roll-key" class:is-black={dark(pitch)} class:is-white={!dark(pitch)} class:is-bound={pitch >= start && pitch < start + 12}
+            <button type="button" class="cf-roll-key" class:is-black={dark(pitch)} class:is-white={!dark(pitch)} class:is-scale={inScale(pitch)} class:is-key={isKey(pitch)} class:is-bound={pitch >= start && pitch < start + 12}
               style:height={rowHeight + 'px'} aria-label={row >= 0 ? `Play ${noteName(lane, row)}` : 'Outside track scale'} tabindex="-1"
               disabled={row < 0} onclick={() => onPlay(row)}>
               <span class="value-11">{row >= 0 ? noteName(lane, row) : ''}</span>
@@ -116,7 +136,7 @@
         <div class="cf-roll-grid gb-roll-grid" bind:this={grid}>
           {#each pitches as pitch (pitch)}
             {@const row = rowOf(pitch)}
-            <div class="gb-roll-row" class:is-black={dark(pitch)}>
+            <div class="gb-roll-row" class:is-black={dark(pitch)} class:is-scale={inScale(pitch)} class:is-key={isKey(pitch)}>
               {#each Array(16) as _, step (step)}
                 <button type="button" tabindex="-1" disabled={row < 0} class:is-beat={step % 4 === 0} class:is-end={step === 15}
                   aria-label={row >= 0 ? `Add ${noteName(lane, row)} at step ${step + 1}` : 'Outside track scale'}
@@ -188,6 +208,16 @@
           <kbd aria-hidden="true">{bindings[i] ?? ''}</kbd>
         </button>
       {/each}
+    </div>
+    <div class="gb-roll-scale" role="group" aria-label="Scale">
+      <label><span class="label-11">Key</span>
+        <select value={scale.key} onchange={(event) => { scale = { ...scale, key: Number(event.currentTarget.value) }; }}>
+          {#each KEYS as name, index (name)}<option value={index}>{name}</option>{/each}
+        </select></label>
+      <label><span class="label-11">Scale</span>
+        <select value={scale.name} onchange={(event) => { scale = { ...scale, name: event.currentTarget.value }; }}>
+          {#each Object.keys(SCALES) as name (name)}<option value={name}>{name}</option>{/each}
+        </select></label>
     </div>
     <div class="gb-octave">
       <button type="button" class="gb-text-key" aria-label="Octave down" disabled={octave <= -2} onclick={() => onOctave(octave - 1)}>−</button>

@@ -1,0 +1,158 @@
+/* CONFUstudio rack: the groovebox, gear shelves that slide in under it, and
+   the track strip along the bottom of the box. */
+
+@font-face { font-family: "Confu"; src: url('./design/fonts/Confu-Regular.otf') format('opentype'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Confu"; src: url('./design/fonts/Confu-Italic.otf') format('opentype'); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Confu"; src: url('./design/fonts/Confu-Bold.otf') format('opentype'); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Confu"; src: url('./design/fonts/Confu-BoldItalic.otf') format('opentype'); font-weight: 700; font-style: italic; font-display: swap; }
+
+:root { --font-brand: "Confu", var(--font-label); --cx-screen-w: 468px; --cx-screen-h: 292px; }
+
+/* Brand */
+.cx-brand { margin: 0; display: inline-flex; align-items: baseline; gap: 0; font-family: var(--font-brand); font-style: italic; font-size: 30px; line-height: 1; letter-spacing: 0.01em; color: var(--ink); }
+.cx-brand-confu { font-weight: 400; }
+.cx-brand-studio { font-weight: 700; }
+
+/* Stage: optional side panels either side of the box */
+.cx-studio { width: min(100%, 1560px); }
+.cx-stage { display: grid; grid-template-columns: minmax(0, 940px); justify-content: center; gap: 18px 56px; align-items: start; }
+.cx-stage[data-side="instrument"] { grid-template-columns: minmax(300px, 380px) minmax(0, 940px); }
+.cx-stage[data-side="project"] { grid-template-columns: minmax(0, 940px) minmax(300px, 380px); }
+.cx-box { display: grid; gap: 12px; min-width: 0; }
+.cx-unit { position: relative; overflow: visible; }
+
+/* Face: rail | screen | knobs */
+.cx-face { display: grid; grid-template-columns: 92px var(--cx-screen-w) minmax(0, 1fr); gap: 22px; align-items: start; }
+.cx-rail { display: grid; justify-items: center; gap: 14px; }
+.cx-center { display: grid; gap: 12px; min-width: 0; }
+.cx-knobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 14px 10px; justify-items: center; align-content: start; padding-top: 4px; }
+
+/* The screen: one size, always */
+.cx-screen { width: var(--cx-screen-w); height: var(--cx-screen-h); display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 6px; box-shadow: var(--shadow-screen); }
+.cx-screen-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; display: grid; }
+.cx-screen .gb-scr-status { display: flex; justify-content: space-between; gap: 8px; }
+.cx-screen .gb-scr-wave { min-height: 0; height: 100%; }
+.cx-screen .gb-scr-wave canvas { width: 100%; height: 100%; display: block; }
+.cx-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 0 0 auto; }
+.cx-main { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; gap: 6px 12px; align-items: start; min-height: 0; }
+.cx-main .gb-live-value { display: grid; gap: 2px; }
+.cx-main-wave { grid-column: 1 / -1; min-height: 0; }
+.cx-screen-actions { display: flex; gap: 6px; }
+.cx-screen-key { font: 600 11px/1 var(--font-value); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cf-led); background: transparent; border: 1px solid color-mix(in srgb, var(--cf-led) 45%, transparent); border-radius: 3px; padding: 5px 8px; min-height: 26px; cursor: pointer; }
+.cx-screen-key:disabled { opacity: .35; cursor: default; }
+.cx-screen-key:focus-visible { outline: 2px solid var(--focus-led, var(--cf-led)); outline-offset: 1px; }
+
+/* Mutes: big touch tiles on the screen */
+.cx-mutes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(44px, 1fr); gap: 6px; align-content: start; overflow: auto; }
+.cx-mute { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--cf-led) 40%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--cf-led) 14%, transparent); color: var(--cf-led); cursor: pointer; }
+.cx-mute i { width: 9px; height: 9px; border-radius: 50%; background: var(--cf-led); box-shadow: 0 0 8px var(--cf-led); }
+.cx-mute.is-off { background: transparent; opacity: .45; }
+.cx-mute.is-off i { background: transparent; box-shadow: inset 0 0 0 1px var(--cf-led); }
+
+/* Under the screen: Func, modes, Fill */
+.cx-under { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.cx-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cx-modes .cf-mode { min-width: 0; }
+
+/* Joystick */
+.cx-stick { display: grid; justify-items: center; gap: 6px; --pad: 84px; }
+.cx-stick-pad { position: relative; width: var(--pad); height: var(--pad); border-radius: 50%; background: var(--well, color-mix(in srgb, var(--body) 70%, #000 10%)); box-shadow: var(--shadow-well); touch-action: none; cursor: grab; outline: none; }
+.cx-stick-pad:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 3px; }
+.cx-stick.is-held .cx-stick-pad { cursor: grabbing; }
+.cx-stick-cross { position: absolute; inset: 14%; background:
+  linear-gradient(var(--grey-500), var(--grey-500)) center / 1px 100% no-repeat,
+  linear-gradient(var(--grey-500), var(--grey-500)) center / 100% 1px no-repeat; opacity: .5; border-radius: 50%; }
+.cx-stick-axis { position: absolute; font-size: 8px; color: var(--ink-muted); letter-spacing: .08em; pointer-events: none; }
+.cx-stick-axis.is-y { top: 4px; left: 50%; transform: translateX(-50%); }
+.cx-stick-axis.is-x { right: 4px; top: 50%; transform: translateY(-50%) rotate(90deg); transform-origin: center; }
+.cx-stick-cap { --travel: calc(var(--pad) * .3); position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--grey-600), var(--ink-900) 70%); box-shadow: var(--shadow-raise), 0 0 0 3px color-mix(in srgb, var(--accent-led) calc(var(--lit, 0) * 100%), transparent);
+  transform: translate(calc(var(--sx, 0) * var(--travel)), calc(var(--sy, 0) * var(--travel))); transition: transform 160ms var(--ease-bounce, ease-out); pointer-events: none; }
+.cx-stick.is-held .cx-stick-cap { transition: none; --lit: 1; }
+.cx-stick.is-disabled { opacity: .5; }
+
+/* Gear tabs: etiquettes on the right edge of the groovebox */
+.cx-tabs { position: absolute; top: 132px; right: -40px; display: grid; gap: 8px; z-index: 2; }
+.cx-tab { writing-mode: vertical-rl; min-height: 82px; width: 40px; padding: 12px 0; border: 0; border-radius: 0 10px 10px 0; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer; text-transform: uppercase; }
+.cx-tab[aria-pressed="true"] { background: var(--ink-900); color: var(--milk-50); box-shadow: inset 3px 0 0 var(--accent-led), var(--shadow-raise); }
+.cx-tab:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
+
+/* Shelves: gear that slides in under the groovebox */
+.cx-shelf { position: relative; display: grid; gap: 10px; padding: 14px 18px 18px; border-radius: 10px; background: var(--body); box-shadow: var(--shadow-device); animation: cx-slide var(--dur-sheet, 220ms) var(--ease-snap, ease-out); }
+.cx-shelf-head { display: flex; justify-content: space-between; align-items: center; }
+@keyframes cx-slide { from { opacity: 0; transform: translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) { .cx-shelf { animation: none; } .cx-stick-cap { transition: none; } }
+
+/* Mixer shelf */
+.cx-mixer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: end; }
+.cx-mixer-channels { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.cx-mixer-buses { display: flex; gap: 8px; padding-left: 12px; border-left: 2px dashed var(--grey-300, #0002); }
+.cx-channel { flex: 0 0 96px; display: grid; justify-items: center; gap: 10px; padding: 10px 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--body) 80%, #000 6%); box-shadow: inset 0 0 0 1px #0000000f; }
+.cx-channel.is-current { box-shadow: inset 0 0 0 2px var(--cf-led); }
+.cx-channel.is-bus, .cx-channel.is-master { --cf-led: var(--led); }
+.cx-mini { width: 100%; display: grid; gap: 4px; padding: 6px; border-radius: 4px; }
+.cx-mini .gb-cell { min-width: 0; }
+.cx-meter { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; height: 8px; }
+.cx-meter i { background: color-mix(in srgb, var(--cf-led) 18%, transparent); border-radius: 1px; }
+.cx-meter i.is-on { background: var(--cf-led); box-shadow: 0 0 5px var(--cf-led); }
+.cx-meter { direction: rtl; }
+.cx-meter i.is-hot.is-on { background: var(--led-red, #f44); }
+.cx-ms { display: flex; gap: 6px; }
+.cx-ms button { width: 32px; height: 28px; border: 0; border-radius: 4px; background: var(--raised); box-shadow: var(--shadow-raise); font: 700 11px var(--font-label); cursor: pointer; }
+.cx-ms button[aria-pressed="true"] { background: var(--ink-900); color: var(--accent-led); }
+.cx-channel-name { border: 0; background: none; padding: 2px 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-transform: uppercase; }
+
+/* Piano roll scale */
+.gb-roll-scale { display: flex; gap: 8px; align-items: center; }
+.gb-roll-scale label { display: grid; gap: 2px; }
+.cf-roll-key.is-scale, .gb-roll-row.is-scale { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--cf-led) 70%, transparent); }
+.gb-roll-row.is-scale { background-color: color-mix(in srgb, var(--cf-led) 9%, transparent); }
+.cf-roll-key.is-key, .gb-roll-row.is-key { box-shadow: inset 3px 0 0 var(--cf-led); }
+
+/* Track strip along the bottom of the box */
+.cx-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: stretch; padding: 10px 12px; border-radius: 10px 10px 26px 10px; background: var(--body); box-shadow: var(--shadow-device); }
+.cx-strip-rail { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 6px; scrollbar-width: thin; }
+.cx-strip-pinned { display: flex; gap: 6px; padding: 4px 0 6px 10px; border-left: 2px dashed var(--grey-300, #0002); }
+.cx-tkey { position: relative; flex: 0 0 74px; min-height: 58px; display: grid; align-content: space-between; justify-items: start; gap: 4px; padding: 8px 8px 7px; border: 0; border-radius: 6px 6px 14px 6px;
+  background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer; touch-action: pan-x; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  transform: translateX(var(--dx, 0px)); transition: margin var(--dur-snap, 120ms) ease, opacity 120ms ease; }
+.cx-tkey-led { width: 22px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--cf-led) calc(25% + var(--level, 0) * 75%), var(--grey-300, #ccc)); box-shadow: 0 0 calc(var(--level, 0) * 10px) var(--cf-led); }
+.cx-tkey-num { display: inline-flex; align-items: center; gap: 4px; }
+.cx-tkey-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
+.cx-tkey.is-current { background: var(--cf-cap); color: var(--milk-50); box-shadow: 0 0 0 2px var(--cf-led), var(--shadow-raise); }
+.cx-tkey.is-current img { filter: invert(1); }
+.cx-tkey.is-off { opacity: .45; }
+.cx-tkey.is-off .cx-tkey-led { background: var(--grey-300, #ccc); box-shadow: none; }
+.cx-tkey.is-dragging { z-index: 3; transition: none; box-shadow: 0 10px 22px -8px #0008, 0 0 0 2px var(--cf-led); cursor: grabbing; }
+.cx-tkey.is-gap-before { margin-left: 40px; }
+.cx-tkey.is-add { flex-basis: 52px; align-content: center; justify-items: center; background: transparent; box-shadow: inset 0 0 0 2px var(--grey-300, #0002); }
+.cx-tkey.is-bus { --cf-led: var(--led); background: color-mix(in srgb, var(--raised) 85%, var(--ink-900) 8%); }
+.cx-tkey.is-master { background: var(--ink-900); color: var(--milk-50); }
+.cx-tkey:focus-visible, .cx-ms button:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
+
+/* Phone and narrow screens: same parts, stacked */
+@media (max-width: 989px) {
+  :root { --cx-screen-w: 100%; }
+  .cx-stage, .cx-stage[data-side] { grid-template-columns: minmax(0, 1fr); }
+  .cx-face { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .cx-screen { height: auto; aspect-ratio: 468 / 292; }
+  .cx-rail { grid-auto-flow: column; justify-content: space-between; align-items: end; order: 2; }
+  .cx-center { order: 1; }
+  .cx-knobs { order: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: none; grid-auto-flow: row; }
+  .cx-stick { --pad: 64px; }
+  .cx-stick-cap { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
+  .cx-under { grid-template-columns: auto auto; grid-template-areas: "modes modes" "func fill"; justify-content: space-between; }
+  .cx-under > .cx-modes { grid-area: modes; }
+  .cx-under > :first-child { grid-area: func; }
+  .cx-under > :last-child { grid-area: fill; }
+  .cx-rail { gap: 6px; }
+  .cx-rail .cf-legend, .cx-stick .cf-label { font-size: 10px; }
+  .cx-strip-pinned .cx-tkey { flex-basis: 50px; }
+  .cx-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cx-tabs { position: static; display: flex; justify-content: flex-end; flex-wrap: wrap; }
+  .cx-tab { writing-mode: horizontal-tb; min-height: 36px; width: auto; padding: 0 14px; border-radius: 8px; }
+  .cx-brand { font-size: 24px; }
+  .cx-mixer { grid-template-columns: minmax(0, 1fr); }
+  .cx-mixer-buses { padding-left: 0; border-left: 0; overflow-x: auto; }
+  .cx-tkey { flex-basis: 64px; }
+}
