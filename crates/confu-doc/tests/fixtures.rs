@@ -29,7 +29,7 @@ fn legacy(name: &str) -> Song {
 /// The factory song with one of everything: locks, conditions, ratchets,
 /// micro-timing, a second pattern, an arrangement, param overrides.
 fn rich_song() -> Song {
-    let mut song = Song::factory();
+    let mut song = Song::legacy_factory();
     let commands = vec![
         Command::SetTempo(97.5),
         Command::SetStep {
@@ -64,16 +64,7 @@ fn rich_song() -> Song {
             id: "snare_snap".into(),
             value: Some(0.3),
         },
-        Command::SetArrangement(vec![
-            ArrangementRow {
-                pattern: 0,
-                bars: 4,
-            },
-            ArrangementRow {
-                pattern: 1,
-                bars: 2,
-            },
-        ]),
+        Command::SetArrangement(vec![ArrangementRow::new(0, 4), ArrangementRow::new(1, 2)]),
     ];
     let scene = |pairs: &[(u32, &str, f64)]| {
         let mut s = Scene::default();
@@ -103,9 +94,15 @@ fn rich_song() -> Song {
 
 #[test]
 fn factory_song_and_patch() {
-    let song = Song::factory();
+    let song = Song::legacy_factory();
     assert_eq!(legacy("factory-song.json"), song);
     check("factory-patch.json", &compile(&song).to_json());
+    // Today's factory song is that save with its kit split per drum.
+    let mut split = song;
+    split.split_kit();
+    let factory = Song::factory();
+    assert_eq!(split.topology(), factory.topology());
+    assert_eq!(split.tracks(), factory.tracks());
 }
 
 #[test]

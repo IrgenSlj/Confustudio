@@ -12,8 +12,7 @@ use alloc::vec::Vec;
 
 use crate::error::DocError;
 use crate::song::{
-    ArrangementRow, MAX_BARS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step,
-    TEMPO_RANGE,
+    ArrangementRow, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step, TEMPO_RANGE,
 };
 use crate::{BlockId, TopologyEdit};
 
@@ -412,9 +411,7 @@ impl Command {
                     return Err(invalid(format!("more than {SONG_ROWS} arrangement rows")));
                 }
                 for r in &rows {
-                    if r.pattern as usize >= PATTERNS || !(1..=MAX_BARS).contains(&r.bars) {
-                        return Err(invalid(format!("bad arrangement row {r:?}")));
-                    }
+                    r.check(&song.tracks).map_err(invalid)?;
                 }
                 Ok(Self::SetArrangement(core::mem::replace(
                     &mut song.arrangement,
@@ -518,10 +515,7 @@ mod tests {
                 pattern: 0,
                 steps: Box::default(),
             },
-            Command::SetArrangement(vec![ArrangementRow {
-                pattern: 1,
-                bars: 8,
-            }]),
+            Command::SetArrangement(vec![ArrangementRow::new(1, 8)]),
         ];
         for c in commands {
             let inverse = c.clone().apply(&mut song).unwrap();
@@ -677,10 +671,7 @@ mod tests {
                 value: None,
             },
             drum_with_row,
-            Command::SetArrangement(vec![ArrangementRow {
-                pattern: 0,
-                bars: 0,
-            }]),
+            Command::SetArrangement(vec![ArrangementRow::new(0, 0)]),
         ];
         for c in bad {
             assert!(c.clone().apply(&mut song).is_err(), "{c:?} should fail");

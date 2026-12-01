@@ -27,6 +27,8 @@ export interface Step {
 export interface ArrangementRow {
   pattern: number;
   bars: number;
+  /** Track ID → pattern, for tracks that play something other than `pattern`. */
+  lanes?: Record<string, number>;
 }
 
 export type BlockId = number;
@@ -107,6 +109,8 @@ export type DocumentCommand =
   | { type: 'moveTrack'; track: BlockId; index: number }
   | { type: 'removeTrack'; track: BlockId }
   | { type: 'removeVoice'; instrument: BlockId }
+  /** Give a lane that shares its instrument its own voice and mixer channel. */
+  | { type: 'splitTrack'; track: BlockId; instrument: BlockId; channel: number }
   | { type: 'batch'; commands: DocumentCommand[] };
 
 type UpdateBody = {

@@ -21,8 +21,9 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        // v6 added track lengths (absent reads as 16) and longer patterns.
-        6.0 | 5.0 => Song::from_value_current(value),
+        // v6 added track lengths (absent reads as 16) and longer patterns;
+        // v7 per-track patterns in arrangement sections (absent: none).
+        7.0 | 6.0 | 5.0 => Song::from_value_current(value),
         4.0 => v4(value),
         3.0 => v4(&v3_to_v4(value)),
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
@@ -141,7 +142,7 @@ fn v2_to_v3(value: &Value) -> Value {
 /// the factory song's tracks, with the saved tempo, swing and params.
 fn v1(value: &Value) -> Result<Song, DocError> {
     let r = Reader::root(value);
-    let mut song = Song::factory();
+    let mut song = Song::legacy_factory();
     song.tempo = r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?;
     song.swing = r.field("swing")?.number_in(0.0, 1.0)?;
     song.params = r.field("params")?.params(|slot, id, value| {
@@ -231,7 +232,7 @@ mod tests {
         fields.retain(|(k, _)| k != "arrangement");
         fields.retain(|(k, _)| k != "scenes");
         fields[0].1 = Value::Number(2.0);
-        assert_eq!(migrate(&v), Ok(Song::factory()));
+        assert_eq!(migrate(&v), Ok(Song::legacy_factory()));
     }
 
     #[test]

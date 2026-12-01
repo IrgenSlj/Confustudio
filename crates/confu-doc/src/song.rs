@@ -18,7 +18,7 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -273,13 +273,45 @@ impl Track {
     }
 }
 
-/// Song mode: a pattern played for some bars.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Song mode: a section, played for some bars. Every track plays `pattern`
+/// unless `lanes` gives it its own, so a section can pair the drums' fill
+/// with the bass's verse.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ArrangementRow {
     /// Pattern index, `< PATTERNS`.
     pub pattern: u32,
     /// Length in 4/4 bars, `1..=MAX_BARS`.
     pub bars: u32,
+    /// Track ID → pattern index, for tracks that differ from `pattern`.
+    pub lanes: BTreeMap<BlockId, u32>,
+}
+
+impl ArrangementRow {
+    /// A section where every track plays `pattern`.
+    pub fn new(pattern: u32, bars: u32) -> Self {
+        Self {
+            pattern,
+            bars,
+            lanes: BTreeMap::new(),
+        }
+    }
+
+    /// The pattern `track` plays in this section.
+    pub fn pattern_for(&self, track: BlockId) -> u32 {
+        self.lanes.get(&track).copied().unwrap_or(self.pattern)
+    }
+
+    pub(crate) fn check(&self, tracks: &[Track]) -> Result<(), String> {
+        if self.pattern as usize >= PATTERNS || !(1..=MAX_BARS).contains(&self.bars) {
+            return Err(format!("bad arrangement row {self:?}"));
+        }
+        for (&track, &pattern) in &self.lanes {
+            if pattern as usize >= PATTERNS || !tracks.iter().any(|t| t.seq == track) {
+                return Err(format!("bad pattern {pattern} for track {track}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A scene: param values for some blocks (block ID → param ID →
@@ -373,8 +405,30 @@ impl Song {
         }
     }
 
-    /// The factory song: a groove that shows off the sequencer.
+    /// The factory song: a groove that shows off the sequencer, every drum
+    /// on its own mixer channel.
     pub fn factory() -> Self {
+        let mut song = Self::legacy_factory();
+        song.split_kit();
+        // Each drum now saturates on its own, so quiet hits keep the drive's
+        // makeup gain. Balanced with `confu render`'s per-slot peaks: the bus
+        // keeps ~3 dB of headroom at the factory song's loudness. Hats and
+        // clap sit a little off centre.
+        #[rustfmt::skip]
+        let balance = [
+            ("ch4_gain", -6.0), ("ch5_gain", -7.0), ("ch5_pan", -0.08),
+            ("ch6_gain", -5.0), ("ch6_pan", 0.18), ("ch7_gain", -6.0), ("ch7_pan", -0.12),
+        ];
+        let mixer = song.params.entry(Slot::MIXER).or_default();
+        for (id, value) in balance {
+            mixer.insert(id.to_owned(), value);
+        }
+        song
+    }
+
+    /// The factory song as v1–v4 laid it out: one shared drum kit voice.
+    /// Migration builds older saves on it.
+    pub fn legacy_factory() -> Self {
         const MINOR: [f64; 8] = [0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0, 12.0];
         let empty = || vec![Pattern::default(); PATTERNS];
         let drum = |name: &str, note: u32, k: usize, hits: &dyn Fn(usize) -> f64| {
@@ -483,6 +537,46 @@ impl Song {
         }
     }
 
+    /// Gives every drum lane but the first its own voice and mixer channel,
+    /// so each drum has a strip, inserts and sends of its own. The factory
+    /// song is the legacy layout after this.
+    pub fn split_kit(&mut self) {
+        let next_id = |song: &Self| {
+            song.topology
+                .blocks()
+                .map(|b| b.id)
+                .chain(song.tracks.iter().map(|t| t.seq))
+                .max()
+                .map_or(0, |id| id + 1)
+        };
+        let free_channel = |song: &Self| {
+            (0..confu_modules::mixer::CHANNELS)
+                .find(|c| song.topology.voices.iter().all(|v| v.channel != *c))
+        };
+        loop {
+            let Some(track) = self
+                .tracks
+                .iter()
+                .filter(|t| t.target_type == "confu.drums")
+                .skip(1)
+                .find(|t| self.tracks.iter().filter(|o| o.target == t.target).count() > 1)
+                .map(|t| t.seq)
+            else {
+                return;
+            };
+            let Some(channel) = free_channel(self) else {
+                return;
+            };
+            let edit = crate::TopologyEdit::SplitTrack {
+                track,
+                instrument: next_id(self),
+                channel,
+            };
+            edit.apply(self)
+                .expect("a shared drum lane splits onto a free channel");
+        }
+    }
+
     /// Reads a song of any known version, migrating older ones.
     pub fn from_json(text: &str) -> Result<Self, DocError> {
         let value = confu_json::parse(text).map_err(DocError::Json)?;
@@ -576,7 +670,22 @@ impl Song {
                 Value::Array(
                     self.arrangement
                         .iter()
-                        .map(|r| obj(vec![("pattern", int(r.pattern)), ("bars", int(r.bars))]))
+                        .map(|r| {
+                            let mut fields =
+                                vec![("pattern", int(r.pattern)), ("bars", int(r.bars))];
+                            if !r.lanes.is_empty() {
+                                fields.push((
+                                    "lanes",
+                                    Value::Object(
+                                        r.lanes
+                                            .iter()
+                                            .map(|(t, p)| (t.to_string(), int(*p)))
+                                            .collect(),
+                                    ),
+                                ));
+                            }
+                            obj(fields)
+                        })
                         .collect(),
                 ),
             ),
@@ -638,6 +747,10 @@ impl Song {
             return Err(r
                 .field("arrangement")?
                 .error(&format!("more than {SONG_ROWS} rows")));
+        }
+        for row in &song.arrangement {
+            row.check(&song.tracks)
+                .map_err(|m| r.field("arrangement").unwrap().error(&m))?;
         }
         Ok(song)
     }
@@ -991,9 +1104,27 @@ impl<'a> Reader<'a> {
         self.items()?
             .iter()
             .map(|row| {
+                let mut lanes = BTreeMap::new();
+                if let Some(map) = row.optional("lanes") {
+                    let fields = map
+                        .value
+                        .as_object()
+                        .ok_or_else(|| map.error("expected an object"))?;
+                    for (key, v) in fields {
+                        let r = map.child(key, v);
+                        let track: BlockId =
+                            key.parse().map_err(|_| r.error("keys must be track IDs"))?;
+                        if key != &track.to_string()
+                            || lanes.insert(track, r.index(PATTERNS)?).is_some()
+                        {
+                            return Err(r.error("expected a unique, canonical track ID"));
+                        }
+                    }
+                }
                 Ok(ArrangementRow {
                     pattern: row.field("pattern")?.index(PATTERNS)?,
                     bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
+                    lanes,
                 })
             })
             .collect()

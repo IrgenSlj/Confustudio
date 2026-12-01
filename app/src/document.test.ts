@@ -65,7 +65,7 @@ test('the document ABI validates Blocks and drives the real audio WASM', async (
     expect(opened.kind).toBe('patch');
     engine.respond(opened);
     const original = doc.snapshot().song;
-    expect(original.version).toBe(6);
+    expect(original.version).toBe(7);
     expect(original.routing.voices[0]?.instrument.module).toBe('confu.drums');
 
     const chain = { kind: 'voice', instrument: 8 } as const;

@@ -1,8 +1,12 @@
 <script lang="ts">
   import type { ControlModel } from './controls';
   import Segments from './Segments.svelte';
-  let { control, phone, fader = false, cell = false, compact = false, large = false, bare = false, hint = '', active = false, onChange, onActive }: {
+  let { control, phone, fader = false, cell = false, compact = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive }: {
     control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean;
+    /** A fader's travel, any CSS length. */
+    length?: string;
+    /** A live level, 0–1: the fader's LED ladder shows it instead of the setting. */
+    meter?: number | undefined;
     /** The big knobs beside the screen. */
     large?: boolean;
     /** No legend under the knob (the screen labels it). */
@@ -95,7 +99,7 @@
     {:else if fader}
       <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       <span class="cf-fader-slot" aria-hidden="true"></span>
-      <span class="cf-fader-ladder" aria-hidden="true">{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= control.normal * 12} class:is-hot={i < 3}></i>{/each}</span>
+      <span class="cf-fader-ladder" aria-hidden="true">{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= (meter ?? control.normal) * 12} class:is-hot={i < (meter === undefined ? 3 : 2)}></i>{/each}</span>
       <span class="cf-fader-cap" aria-hidden="true" style:bottom={`calc((100% - 26px) * ${control.normal})`}></span>
     {:else}
       <svg class="cf-knob-ring" viewBox="0 0 100 100" aria-hidden="true">
@@ -117,7 +121,7 @@
     {@render surface('gb-cell-body')}
   </div>
 {:else if fader}
-  <div class="cf-fader" class:is-active={active} style:--cf-len={compact ? (phone ? '72px' : '96px') : (phone ? '176px' : '196px')} style:--cf-led={control.light}>
+  <div class="cf-fader" class:is-active={active} style:--cf-len={length ?? (compact ? (phone ? '72px' : '96px') : (phone ? '176px' : '196px'))} style:--cf-led={control.light}>
     {@render surface('cf-fader-body')}
     <div class="cf-legend-block"><span class="value-11">{control.text}</span>{#if !compact}<span class="label-11 cf-label cf-legend">{control.label}</span>{/if}</div>
   </div>

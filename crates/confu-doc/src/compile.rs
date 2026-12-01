@@ -108,7 +108,7 @@ pub fn compile(song: &Song) -> Compiled {
                 .take(SONG_ROWS)
                 .enumerate()
                 .map(|(r, row)| {
-                    let values = vec![f64::from(row.pattern), f64::from(row.bars)];
+                    let values = vec![f64::from(row.pattern_for(t.seq)), f64::from(row.bars)];
                     (row_offset(r), values)
                 });
             CompiledModule {

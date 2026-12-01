@@ -3,11 +3,10 @@
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { CONDITIONS, DocumentCore, MAX_STEPS, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
-  import { arrangementPattern, nextBar, stepAt } from '../clock';
+  import { arrangementAt, arrangementPattern, nextBar, stepAt } from '../clock';
   import { EngineHost } from '../engine';
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
-  import Advanced from './Advanced.svelte';
   import Automation from './Automation.svelte';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
@@ -22,8 +21,9 @@
   import Pedalboard from './Pedalboard.svelte';
   import PianoRoll from './PianoRoll.svelte';
   import Segments from './Segments.svelte';
+  import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
-  import { freshIds } from './studio-document';
+  import { freeChannels, freshIds, splitCommands } from './studio-document';
   import { blankStep, controls, light, mixerControl, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
@@ -42,7 +42,6 @@
   /** Fixed design size of the box, in CSS pixels before the stage scales it. */
   const DEVICE = { width: 980, height: 1200 };
   const SIDE_WIDTH = 360;
-  const COLUMNS = { width: 82, gap: 6 };
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
   const letters = 'ABCDEFGH';
@@ -82,7 +81,7 @@
   let sidesInline = $state(true);
   let drawerTrigger: HTMLElement | null = null;
   let heldStep = $state<number | null>(null);
-  let mixerScroll = $state<HTMLDivElement>();
+  let mixerScroll = $state<HTMLElement>();
   let stripRail = $state<HTMLDivElement>();
   // The mixer strips and the track keys share columns: scrolling either
   // (a swipe, or focus moving onto a hidden strip) scrolls both.
@@ -98,7 +97,6 @@
   let sceneMix = $state(0);
   /** Each lane's playhead: the step it is on and the loops it has played. */
   let heads = $state.raw<Record<number, { pattern: number; step: number; lap: number }>>({});
-  let advancedOpen = $state(false);
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'master'>('voice');
   let pendingGraph = $state(false);
@@ -134,6 +132,8 @@
   let starting = $state(false);
   let recording = $state(false);
   let arrangementMode = $state(false);
+  /** Where song mode is playing: section and progress through it. */
+  let songAt = $state.raw<{ index: number; progress: number } | undefined>(undefined);
   let shifted = $state(false);
   let hints = $state(false);
   let octave = $state(0);
@@ -160,8 +160,11 @@
     const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
     const tone = toneOf(track);
     const mix = [mixerControl(workspace, song, channel, 'send_a', 'Delay', tone), mixerControl(workspace, song, channel, 'send_b', 'Reverb', tone)];
-    const filter = punchBlock === undefined ? [] : [performanceControl('master-filter', 'M.Filter', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
-    return [...sound, ...usable(mix), ...filter];
+    // F is the master filter gesture; a song without Punch FX gets the
+    // track's volume there instead of an empty knob.
+    const volume = usable(controls(workspace, song, 'amp', track, pattern, selectedStep)).filter((control) => control.label.endsWith('Vol') || control.label === 'Volume');
+    const filter = punchBlock === undefined ? volume.slice(-1) : [performanceControl('master-filter', 'M.Filter', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
+    return [...sound, ...usable(mix), ...filter].slice(0, 6);
   });
   /** The six knobs beside the screen: what the current page edits. */
   const screenKnobs = $derived.by(() => {
@@ -169,6 +172,17 @@
     if (!workspace || !song || !track) return [];
     return controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending).slice(0, 6);
   });
+  /** Track keys and mixer strips share one column width: as wide as the box
+   * allows for every track, the add key and the three pinned keys, so nothing
+   * hides behind a scroll until the tracks really don't fit. */
+  const COLUMNS = $derived.by(() => {
+    const gap = 6;
+    const n = Math.max(1, song?.tracks.length ?? 1);
+    // Inner width of the strip (892) less the add key, pinned divider and gaps.
+    const width = Math.floor((892 - 12 - 12 - 52 - gap * n) / (n + 3));
+    return { width: Math.max(64, Math.min(96, width)), gap };
+  });
+  const mixerChannels = descriptor('confu.mixer').params.filter((param) => /^ch\d+_gain$/.test(param.id)).length;
   const trackHead = $derived(track ? heads[track.id] : undefined);
   const lights = $derived(workspace && song && track ? workspace.stepLights(track.id, pattern, trackHead?.pattern === pattern ? trackHead.lap : 0, fill) : []);
   const trackInfo = $derived(workspace && song && track ? workspace.trackInfo(track.id) : null);
@@ -369,7 +383,9 @@
         heardPattern = pattern;
         pendingPatternTick = -1;
       }
-      const arranged = isPlaying && arrangementMode && song ? arrangementPattern(song.arrangement, sample.position) : undefined;
+      const arranged = isPlaying && arrangementMode && song ? arrangementPattern(song.arrangement, sample.position, track?.id) : undefined;
+      const section = isPlaying && arrangementMode && song ? arrangementAt(song.arrangement, sample.position) : undefined;
+      if (area === 'song' && (section?.index !== songAt?.index || Math.abs((section?.progress ?? 0) - (songAt?.progress ?? 0)) > 0.01)) songAt = section;
       if (arranged !== undefined) heardPattern = arranged;
       if (column !== playhead) playhead = column;
       if (playing !== isPlaying) {
@@ -716,6 +732,16 @@
 
   function showArea(next: Area) {
     area = area === next && next !== 'seq' ? 'seq' : next;
+    // The mixer hands the six screen knobs to the current channel.
+    if (area === 'mixer') changePage('mix');
+    else if (page === 'mix') changePage('main');
+  }
+
+  async function splitKit(instrument: number) {
+    if (!song) return;
+    const commands = splitCommands(song, instrument, mixerChannels);
+    if (!commands) { status = 'Not enough free mixer channels to split the kit'; return; }
+    if (await editGraph({ type: 'batch', commands })) speakerMessage = 'KIT SPLIT';
   }
 
   function showEffects(target: 'voice' | 'master', trigger: HTMLButtonElement) {
@@ -809,8 +835,7 @@
     const id = ids[0]!;
     const instrument = ids[1]!;
     const module = machine.kind === 'drum' ? 'confu.drums' : 'confu.synth';
-    const channels = descriptor('confu.mixer').params.filter((param) => /^ch\d+_gain$/.test(param.id)).length;
-    const channel = Array.from({ length: channels }, (_, i) => i).find((i) => !song?.routing.voices.some((voice) => voice.channel === i));
+    const channel = freeChannels(song, mixerChannels)[0];
     const shared = channel === undefined && machine.kind === 'drum'
       ? song.routing.voices.find((voice) => voice.instrument.module === module)?.instrument.id : undefined;
     if (channel === undefined && shared === undefined) { status = 'All mixer channels are in use'; return; }
@@ -1077,7 +1102,6 @@
       </div>
     {:else if page === 'mix' && track && channelEq && workspace}
       <div class="cx-eq-screen">
-        <span class="cf-doto cf-doto--13">EQ · {song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1 ? 'KIT' : track.name.toUpperCase()}</span>
         <EqCurve {workspace} settings={channelEq} />
         <span class="cx-eq-axis cf-doto" aria-hidden="true"><i>20</i><i>100</i><i>1K</i><i>10K</i><i>20K</i></span>
       </div>
@@ -1165,8 +1189,8 @@
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
-          onSelect={selectTrack} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
-          onEq={(laneRow) => { selectTrack(laneRow.id); changePage('mix'); }} />
+          canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
+          onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} playhead={pattern === heardPattern ? playhead : -1} {octave} phone={false} bind:scale={rollScale}
@@ -1179,22 +1203,12 @@
           selected={selectedStep} playhead={playing && pattern === heardPattern ? playhead : -1}
           onSelect={(index) => { selectedStep = index; }} onLock={(index, lock, value) => editStep(index, { lock, value })} />
       {:else}
-        <div class="cx-song-area">
-          <div class="gb-tools">
-            <label>Song <select value={wsState?.song?.id ?? ''} onchange={(e) => void switchSong(e.currentTarget.value).catch(report)}>
-              {#each library as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
-            </select></label>
-            <button type="button" onclick={() => void createSong(`Song ${library.length + 1}`).catch(report)}>New Song</button>
-            <button type="button" disabled={!wsState?.canUndo || pendingGraph} onclick={() => void history()}>Undo</button>
-            <button type="button" disabled={!wsState?.canRedo || pendingGraph} onclick={() => void history(true)}>Redo</button>
-            <button type="button" aria-pressed={arrangementMode} onclick={() => setArrangementMode(!arrangementMode)}>Play arrangement</button>
-            <button type="button" onclick={() => setTheme(theme === 'studio' ? 'stage' : 'studio')} aria-pressed={theme === 'stage'}>Stage</button>
-            <button type="button" onclick={() => { hints = !hints; }} aria-pressed={hints}>Keys</button>
-            <output aria-live="polite">{wsState?.saveStatus ?? ''}</output>
-          </div>
-          <Advanced {workspace} {song} {track} {pattern} index={selectedStep} bind:open={advancedOpen}
-            {arrangementMode} onArrangementMode={setArrangementMode} onError={report} />
-        </div>
+        <SongArea {song} {pattern} columns={COLUMNS} {playing} {arrangementMode} at={songAt} {library} songId={wsState?.song?.id ?? ''}
+          saveStatus={wsState?.saveStatus ?? ''} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={pendingGraph} {theme} {hints}
+          onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
+          onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
+          onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
+          onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} bind:scroller={mixerScroll} />
       {/if}
     </div>
   {/if}

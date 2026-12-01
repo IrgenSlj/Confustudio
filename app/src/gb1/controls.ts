@@ -119,7 +119,6 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   const tone = toneOf(track);
   const voice = song.routing.voices.find((v) => v.instrument.id === track.instrument)!;
   const instrument = (id: string, label: string, name?: string) => paramControl(ws, voice.instrument.id, voice.instrument.module, id, label, tone, name);
-  const proposed = (name: string) => pendingControl(name, tone);
   const drum = track.kind === 'drum';
   const drumParams = drum ? [
     ['kick_tune', 'kick_decay', 'kick_punch'],
@@ -133,28 +132,33 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
     // The selected track's mixer channel: its console EQ, pan and level.
     const shared = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
     const channel = (id: string, label: string) => mixerControl(ws, song, voice.channel, id, label, tone, `${shared ? 'Kit' : track.name} ${label}`);
+    // A–C (left column) shape the tone top to bottom; D–F set the mid's
+    // frequency and the two sends. Pan and level live on the strip itself.
     return [
-      channel('eq_low', 'Low'), channel('eq_mid', 'Mid'), channel('eq_mid_freq', 'Freq'),
-      channel('eq_high', 'High'), channel('pan', 'Pan'), channel('gain', 'Level'),
+      channel('eq_high', 'High'), channel('eq_mid', 'Mid'), channel('eq_low', 'Low'),
+      channel('eq_mid_freq', 'Freq'), channel('send_a', 'Delay'), channel('send_b', 'Reverb'),
     ];
   }
+  // Only controls the engine has: proposed ones stay in the plan, not on
+  // the panel as greyed-out knobs.
+  const kit = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
+  const drive = () => instrument('drive', kit ? 'Kit Drive' : 'Drive');
+  const volume = () => instrument('level', kit ? 'Kit Vol' : 'Volume', kit ? 'Drum Kit Volume' : `${track.name} Volume`);
   if (page === 'sound') {
     return drum
-      ? [tune ? instrument(tune, 'Tune') : proposed('Tune'), instrument(decay, 'Decay'),
-        color ? instrument(color, 'Tone') : proposed('Tone'), instrument('drive', 'Kit Drive'),
-        proposed('P.Env'), proposed('Noise'), proposed('Click'), instrument('level', 'Kit Vol', 'Drum Kit Volume')]
-      : [instrument('waveform', 'Wave'), proposed('Tune'), instrument('detune', 'Detune'), proposed('Glide'),
-        instrument('pulse_width', 'PW'), proposed('Sub'), proposed('Noise'), instrument('level', 'Volume')];
+      ? [...(tune ? [instrument(tune, 'Tune')] : []), instrument(decay, 'Decay'),
+        ...(color ? [instrument(color, color.endsWith('punch') ? 'Punch' : color.endsWith('snap') ? 'Snap' : 'Tone')] : []), drive(), volume()]
+      : [instrument('waveform', 'Wave'), instrument('detune', 'Detune'), instrument('pulse_width', 'PW'), instrument('level', 'Volume')];
   }
   if (page === 'filter') {
-    return drum ? [instrument('drive', 'Kit Drive'), proposed('Filter')] : [
-      instrument('cutoff', 'Cutoff'), instrument('resonance', 'Res'), proposed('Type'),
-      instrument('env_amount', 'Env'), proposed('Attack'), instrument('filter_decay', 'Decay'), proposed('KeyT'), proposed('Drive'),
+    return drum ? [drive()] : [
+      instrument('cutoff', 'Cutoff'), instrument('resonance', 'Res'),
+      instrument('env_amount', 'Env'), instrument('filter_decay', 'Decay'),
     ];
   }
   if (page === 'amp') {
-    return drum ? [instrument(decay, 'Decay'), instrument('level', 'Kit Vol')] : [
-      instrument('attack', 'Attack'), proposed('Hold'), instrument('decay', 'Decay'),
+    return drum ? [instrument(decay, 'Decay'), volume()] : [
+      instrument('attack', 'Attack'), instrument('decay', 'Decay'),
       instrument('sustain', 'Sustain'), instrument('release', 'Release'), instrument('level', 'Volume'),
     ];
   }

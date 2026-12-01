@@ -161,7 +161,7 @@ fn inserts_move_between_chains_with_scene_and_param_ids_intact() {
 
 #[test]
 fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
-    let mut song = Song::factory();
+    let mut song = Song::legacy_factory();
     let id = 1_000;
     let track = Track::empty(
         id,
@@ -243,7 +243,7 @@ fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
 
 #[test]
 fn studio_track_commands_keep_routing_and_history_authoritative() {
-    let mut song = Song::factory();
+    let mut song = Song::legacy_factory();
     let bass = song
         .tracks()
         .iter()
@@ -424,6 +424,14 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
             vec![insert(Chain::Voice(Slot::BASS), 15, "confu.delay")],
         ),
         (
+            "split a lane off the shared kit",
+            vec![Command::Topology(TopologyEdit::SplitTrack {
+                track: Slot::DRUM_SEQS[1],
+                instrument: 15,
+                channel: 3,
+            })],
+        ),
+        (
             "insert on the master with params and tempo",
             vec![insert(Chain::Master, 15, "confu.reverb"), level(0.5), tempo],
         ),
@@ -442,7 +450,7 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
         ),
     ];
     for (name, commands) in edits {
-        let a = Song::factory();
+        let a = Song::legacy_factory();
         let mut b = a.clone();
         Command::Batch(commands).apply(&mut b).unwrap();
         let (pa, pb) = (compile(&a), compile(&b));
@@ -480,4 +488,125 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
             .position(|(p, q)| p.to_bits() != q.to_bits());
         assert_eq!(first, None, "{name}: renders differ ({} ops)", ops.len());
     }
+}
+
+#[test]
+fn a_split_lane_takes_its_sound_and_channel_with_it_and_undoes_exactly() {
+    let mut song = Song::legacy_factory();
+    Command::SetParam {
+        block: Slot::MIXER,
+        id: "ch1_eq_low".into(),
+        value: Some(4.0),
+    }
+    .apply(&mut song)
+    .unwrap();
+    Command::SetParam {
+        block: Slot::DRUMS,
+        id: "snare_tune".into(),
+        value: Some(220.0),
+    }
+    .apply(&mut song)
+    .unwrap();
+    let original = song.clone();
+    let snare = Slot::DRUM_SEQS[1];
+    let split = |channel| {
+        Command::Topology(TopologyEdit::SplitTrack {
+            track: snare,
+            instrument: 100,
+            channel,
+        })
+    };
+    assert!(
+        split(1).apply(&mut song.clone()).is_err(),
+        "channel 2 belongs to the bass"
+    );
+    let undo = split(5).apply(&mut song).unwrap();
+    let lane = song.tracks().iter().find(|t| t.seq == snare).unwrap();
+    assert_eq!(lane.target, 100);
+    assert_eq!(song.topology().voice(100).unwrap().channel, 5);
+    assert_eq!(song.param(100, "snare_tune"), Some(220.0));
+    assert_eq!(song.param(Slot::MIXER, "ch6_eq_low"), Some(4.0));
+    assert_eq!(song.param(Slot::MIXER, "ch6_send_b"), Some(0.08));
+    assert!(
+        Command::Topology(TopologyEdit::SplitTrack {
+            track: Slot::DRUM_SEQS[0],
+            instrument: 101,
+            channel: 6,
+        })
+        .apply(&mut song.clone())
+        .is_ok(),
+        "the kick still shares the kit"
+    );
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    let mut factory = Song::factory();
+    let drums: Vec<_> = factory
+        .tracks()
+        .iter()
+        .filter(|t| matches!(t.kind, TrackKind::Drum { .. }))
+        .map(|t| t.target)
+        .collect();
+    let mut unique = drums.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(
+        unique.len(),
+        drums.len(),
+        "every factory drum has its own voice"
+    );
+    assert!(
+        Command::Topology(TopologyEdit::SplitTrack {
+            track: Slot::DRUM_SEQS[0],
+            instrument: 200,
+            channel: 9,
+        })
+        .apply(&mut factory)
+        .is_err(),
+        "a lane with its own voice cannot split"
+    );
+}
+
+#[test]
+fn a_section_gives_each_track_its_own_pattern_and_forgets_removed_tracks() {
+    use confu_doc::ArrangementRow;
+    let mut song = Song::factory();
+    let bass = Slot::BASS_SEQ;
+    let mut row = ArrangementRow::new(0, 4);
+    row.lanes.insert(bass, 3);
+    let undo = Command::SetArrangement(vec![row.clone()])
+        .apply(&mut song)
+        .unwrap();
+    // Each sequencer's first song row carries its own pattern.
+    let compiled = compile(&song);
+    for track in song.tracks() {
+        let slot = compiled.slots[&track.seq];
+        let module = compiled.modules.iter().find(|m| m.slot == slot).unwrap();
+        let (_, values) = module
+            .data
+            .iter()
+            .find(|(offset, _)| *offset == confu_doc::row_offset(0))
+            .unwrap();
+        let want = if track.seq == bass { 3.0 } else { 0.0 };
+        assert_eq!(values, &vec![want, 4.0], "track {}", track.name);
+    }
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+
+    let mut stray = row.clone();
+    stray.lanes.insert(9_999, 1);
+    assert!(
+        Command::SetArrangement(vec![stray])
+            .apply(&mut song.clone())
+            .is_err()
+    );
+
+    let before = song.clone();
+    let restore = Command::Topology(TopologyEdit::RemoveTrack(bass))
+        .apply(&mut song)
+        .unwrap();
+    assert!(song.arrangement()[0].lanes.is_empty());
+    restore.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    undo.apply(&mut song).unwrap();
+    assert!(song.arrangement().is_empty());
 }
