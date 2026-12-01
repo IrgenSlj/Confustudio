@@ -2,4 +2,5 @@
 public/*.wasm
 src/descriptors.json
 test-results/
+test-results-webkit/
 playwright-report/
