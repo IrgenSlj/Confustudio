@@ -24,6 +24,7 @@
 //! bend in pitch.
 
 use confu_dsp::{
+    bbd::Bbd,
     filter::OnePole,
     interp, math,
     noise::Rng,
@@ -43,6 +44,7 @@ const INTENSITY: usize = 2;
 const TONE: usize = 3;
 const WEAR: usize = 4;
 const ECHO: usize = 5;
+const MODE: usize = 6;
 
 /// Active heads (bit 0 = head 1) for each `heads` position.
 const HEAD_SETS: [u8; 7] = [0b001, 0b010, 0b100, 0b011, 0b110, 0b101, 0b111];
@@ -61,12 +63,16 @@ const WOW_HZ: f32 = 0.6;
 const FLUTTER_HZ: f32 = 7.1;
 /// Time glide: how fast the tape changes speed.
 const GLIDE_MS: f32 = 150.0;
+/// BBD mode: buckets between taps (head 1 is one span, head 3 three), and
+/// the top of the line's filters.
+const SPAN: usize = 4_096;
+const BBD_TOP_HZ: f32 = 9_000.0;
 /// The wow's random drift.
 const SEED: u32 = 0x7A9E;
 /// Coefficients follow the knobs every this many frames.
 const CHUNK: u64 = 16;
 
-const PARAMS: [ParamDescriptor; 6] = [
+const PARAMS: [ParamDescriptor; 7] = [
     ParamDescriptor {
         id: "time",
         name: "Time",
@@ -133,6 +139,17 @@ const PARAMS: [ParamDescriptor; 6] = [
         smoothing: Smoothing::Exponential { ms: 20.0 },
         labels: &[],
     },
+    ParamDescriptor {
+        id: "mode",
+        name: "Mode",
+        unit: Unit::None,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Stepped(2),
+        smoothing: Smoothing::None,
+        labels: &["Tape", "BBD"],
+    },
 ];
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -150,7 +167,7 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.echo",
     name: "Marsattack",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &PORTS,
@@ -159,10 +176,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         family: Family::Effect,
         input: Some(Notch::Sound),
         output: Some(Notch::Sound),
-        controls: &["time", "intensity", "wear", "echo", "heads", "tone"],
+        controls: &["time", "intensity", "wear", "echo", "heads", "tone", "mode"],
         pages: &[Page {
             name: "Tape",
-            params: &["time", "heads", "intensity", "tone", "wear", "echo"],
+            params: &["mode", "time", "heads", "intensity", "tone", "wear", "echo"],
         }],
     },
 };
@@ -174,6 +191,14 @@ pub fn bandwidth(seconds: f32, tone: f32, wear: f32) -> f32 {
     let speed = math::sqrt(0.25 / seconds.max(0.01));
     let tilt = math::exp2((tone - 0.5) * 3.0);
     (7_000.0 * speed * tilt * (1.0 - 0.5 * wear)).clamp(800.0, 16_000.0)
+}
+
+/// BBD mode's output corner: the line's filters are fixed parts in a real
+/// unit, sized for its shortest delays; here they follow the clock partway
+/// down (0.6 of it, so a slow clock still aliases a little, the grit of a
+/// long BBD echo) and Tone and Wear tilt the post filter as on tape.
+fn bbd_cutoff(clock_hz: f32) -> f32 {
+    (0.6 * clock_hz).clamp(1_000.0, BBD_TOP_HZ)
 }
 
 /// The heads on for a `heads` param value.
@@ -202,6 +227,10 @@ pub struct Echo {
     drift: f32,
     drift_target: f32,
     rng: Rng,
+    bbd: Bbd,
+    buckets: Vec<f32>,
+    /// The last wet sample (BBD mode's loop is one sample behind).
+    last_wet: f32,
 }
 
 impl Default for Echo {
@@ -231,6 +260,9 @@ impl Echo {
             drift: 0.0,
             drift_target: 0.0,
             rng: Rng::new(SEED),
+            bbd: Bbd::default(),
+            buckets: Vec::new(),
+            last_wet: 0.0,
         };
         e.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -248,8 +280,16 @@ impl Echo {
         (seconds * self.sample_rate).clamp(4.0, longest)
     }
 
-    fn tune(&mut self, travel: f32, tone: f32, wear: f32) {
-        let corner = bandwidth(travel / self.sample_rate, tone, wear);
+    fn tune(&mut self, travel: f32, tone: f32, wear: f32, bbd: bool) {
+        let seconds = travel / self.sample_rate;
+        let corner = if bbd {
+            let clock = SPAN as f32 / seconds;
+            self.bbd.set_cutoff(bbd_cutoff(clock), self.sample_rate);
+            // The tape's speed loss doesn't apply; Tone and Wear still tilt.
+            bandwidth(0.06, tone, wear)
+        } else {
+            bandwidth(seconds, tone, wear)
+        };
         self.playback.set(corner, self.sample_rate);
     }
 
@@ -278,6 +318,7 @@ impl Module for Echo {
         let sr = ctx.sample_rate;
         self.sample_rate = sr;
         self.tape = vec![0.0; (MAX_SECONDS * sr) as usize + 16];
+        self.buckets = vec![0.0; 3 * SPAN + 1];
         self.travel.set_time(GLIDE_MS, sr);
         self.intensity = Smoother::new(PARAMS[INTENSITY].smoothing, PARAMS[INTENSITY].default, sr);
         self.tone = Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, sr);
@@ -288,6 +329,9 @@ impl Module for Echo {
 
     fn reset(&mut self, params: &[f32]) {
         self.tape.fill(0.0);
+        self.buckets.fill(0.0);
+        self.bbd.reset();
+        self.last_wet = 0.0;
         self.write = 0;
         self.record.reset();
         self.playback.reset();
@@ -301,7 +345,7 @@ impl Module for Echo {
         self.tone.reset(params[TONE]);
         self.wear.reset(params[WEAR]);
         self.echo.reset(params[ECHO]);
-        self.tune(travel, params[TONE], params[WEAR]);
+        self.tune(travel, params[TONE], params[WEAR], params[MODE] >= 0.5);
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
@@ -316,6 +360,15 @@ impl Module for Echo {
         self.wear.set_target(p[WEAR]);
         self.echo.set_target(p[ECHO]);
         let on = heads(p[HEADS]);
+        let bbd = p[MODE] >= 0.5;
+        let mut taps = [0usize; 3];
+        let mut active = 0;
+        for head in 0..3 {
+            if on & (1 << head) != 0 {
+                taps[active] = (head + 1) * SPAN;
+                active += 1;
+            }
+        }
         // Summed heads are scaled so three at once play about as loud as one.
         let norm = 1.0 / math::sqrt(on.count_ones() as f32);
         let inp = ctx.inputs;
@@ -329,27 +382,41 @@ impl Module for Echo {
                 (self.intensity.tick(), self.tone.tick(), self.wear.tick());
             let echo = self.echo.tick();
             if (ctx.transport.frame + i as u64).is_multiple_of(CHUNK) {
-                self.tune(travel, tone, wear);
+                self.tune(travel, tone, wear, bbd);
             }
             let stretch = 1.0 + self.modulation(wear);
-            let mut sum = 0.0;
-            for head in 0..3 {
-                if on & (1 << head) != 0 {
-                    let delay = travel * (head + 1) as f32 * stretch;
-                    sum += interp::read_delay(&self.tape, self.write, delay);
-                }
-            }
-            let wet = self.playback.lowpass(sum * norm);
             let (l, r) = (inp[0][i], inp[1][i]);
-            let back = intensity * self.loop_hp.highpass(wet);
-            let written = TAPE_LEVEL * self.record.tick((0.5 * (l + r) + back) / TAPE_LEVEL);
-            // Below the denormal range the tape is silent.
-            self.tape[self.write] = if math::abs(written) < 1.0e-20 {
-                0.0
+            let wet = if bbd {
+                // The clock wobbles with Wear; the line ticks every
+                // `travel / SPAN` samples, so head 1 sits one Time behind.
+                let back = intensity * self.loop_hp.highpass(self.last_wet);
+                let written = TAPE_LEVEL * self.record.tick((0.5 * (l + r) + back) / TAPE_LEVEL);
+                let period = f64::from(travel * stretch) / SPAN as f64;
+                let line = self
+                    .bbd
+                    .tick(&mut self.buckets, written, period, &taps[..active], norm);
+                self.last_wet = self.playback.lowpass(line);
+                self.last_wet
             } else {
-                written
+                let mut sum = 0.0;
+                for head in 0..3 {
+                    if on & (1 << head) != 0 {
+                        let delay = travel * (head + 1) as f32 * stretch;
+                        sum += interp::read_delay(&self.tape, self.write, delay);
+                    }
+                }
+                let wet = self.playback.lowpass(sum * norm);
+                let back = intensity * self.loop_hp.highpass(wet);
+                let written = TAPE_LEVEL * self.record.tick((0.5 * (l + r) + back) / TAPE_LEVEL);
+                // Below the denormal range the tape is silent.
+                self.tape[self.write] = if math::abs(written) < 1.0e-20 {
+                    0.0
+                } else {
+                    written
+                };
+                self.write = (self.write + 1) % len;
+                wet
             };
-            self.write = (self.write + 1) % len;
             out_l[i] = l + echo * wet;
             out_r[i] = r + echo * wet;
         }
@@ -423,7 +490,7 @@ mod tests {
     #[test]
     fn heads_repeat_at_one_two_and_three_times_the_time() {
         // 1/8 at 120 BPM: 0.25 s = 12 000 samples. No wear, no feedback.
-        let params = [1.0, 6.0, 0.0, 0.5, 0.0, 1.0];
+        let params = [1.0, 6.0, 0.0, 0.5, 0.0, 1.0, 0.0];
         let out = run(&params, &impulse(48_000), 128);
         for head in 1..=3 {
             let at = 12_000 * head;
@@ -432,7 +499,7 @@ mod tests {
             assert!(level > 0.05, "head {head}: {level}");
         }
         // Head 1 alone: nothing at 2×.
-        let one = run(&[1.0, 0.0, 0.0, 0.5, 0.0, 1.0], &impulse(48_000), 128);
+        let one = run(&[1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0], &impulse(48_000), 128);
         assert!(peak(&one, 23_000..25_000).1 < 1.0e-3);
     }
 
@@ -441,7 +508,7 @@ mod tests {
         let x: Vec<f32> = (0..9_600)
             .map(|i| math::sin(i as f32 * 0.05) * 0.5)
             .collect();
-        assert_eq!(run(&[2.0, 6.0, 0.8, 0.5, 1.0, 0.0], &x, 128), x);
+        assert_eq!(run(&[2.0, 6.0, 0.8, 0.5, 1.0, 0.0, 0.0], &x, 128), x);
         let quiet = run(&PARAMS.map(|p| p.default), &vec![0.0; 9_600], 128);
         assert!(quiet.iter().all(|&y| y == 0.0));
     }
@@ -449,10 +516,43 @@ mod tests {
     #[test]
     fn self_oscillation_is_held_by_the_tape() {
         // Intensity 120%, all heads: the repeats build, then saturate.
-        let params = [0.0, 6.0, 1.2, 0.5, 0.3, 1.0];
+        let params = [0.0, 6.0, 1.2, 0.5, 0.3, 1.0, 0.0];
         let out = run(&params, &impulse(240_000), 128);
         assert!(out.iter().all(|y| y.is_finite() && y.abs() < 3.0));
         assert!(peak(&out, 200_000..240_000).1 > 0.1, "it does oscillate");
+    }
+
+    #[test]
+    fn the_bbd_taps_the_line_at_one_two_and_three_times_the_time() {
+        let params = [1.0, 6.0, 0.0, 0.5, 0.0, 1.0, 1.0];
+        let out = run(&params, &impulse(48_000), 128);
+        for head in 1..=3 {
+            let at = 12_000 * head;
+            let (where_, level) = peak(&out, at - 500..at + 500);
+            // Plus the line filters' group delay, a few samples.
+            assert!((at..at + 12).contains(&where_), "head {head} at {where_}");
+            assert!(level > 0.03, "head {head}: {level}");
+        }
+        let quiet = run(&params, &vec![0.0; 9_600], 128);
+        assert!(quiet.iter().all(|&y| y == 0.0));
+    }
+
+    #[test]
+    fn the_bbd_holds_its_oscillation_and_ignores_block_size() {
+        let params = [5.0, 6.0, 1.2, 0.5, 1.0, 1.0, 1.0];
+        let out = run(&params, &impulse(200_000), 128);
+        assert!(out.iter().all(|y| y.is_finite() && y.abs() < 3.0));
+        let x: Vec<f32> = (0..30_000)
+            .map(|i| {
+                if i % 4_000 < 200 {
+                    math::sin(i as f32 * 0.3)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let params = [2.0, 6.0, 0.7, 0.4, 1.0, 0.8, 1.0];
+        assert_eq!(run(&params, &x, 128), run(&params, &x, 37));
     }
 
     #[test]
@@ -465,7 +565,7 @@ mod tests {
 
     #[test]
     fn block_size_does_not_change_the_sound() {
-        let params = [2.0, 6.0, 0.7, 0.4, 1.0, 0.8];
+        let params = [2.0, 6.0, 0.7, 0.4, 1.0, 0.8, 0.0];
         let x: Vec<f32> = (0..30_000)
             .map(|i| {
                 if i % 4_000 < 200 {

@@ -637,10 +637,10 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-duck-handle.is-held, .cf-duck-handle:focus-visible { fill: var(--accent, #e8a33a); outline: none; }
 
 /* Marsattack: one lamp-key per playback head. */
-.cf-echo-heads { display: grid; grid-template-columns: auto repeat(3, 1fr); align-items: center; gap: 6px; padding: 0 2px 4px; }
+.cf-echo-heads { display: grid; grid-template-columns: 44px repeat(auto-fit, minmax(0, 1fr)); align-items: center; gap: 6px; padding: 0 2px 4px; }
 .cf-echo-head { min-height: 32px; border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); border-radius: 6px; background: transparent;
   color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
-.cf-echo-head[aria-pressed="true"] { background: var(--accent, #e2572b); border-color: transparent; color: #fff; box-shadow: 0 0 8px var(--accent, #e2572b); }
+.cf-echo-head[aria-pressed="true"], .cf-echo-head[aria-checked="true"] { background: var(--accent, #e2572b); border-color: transparent; color: #fff; box-shadow: 0 0 8px var(--accent, #e2572b); }
 .cf-echo-head:focus-visible { outline: var(--stroke-bold, 2px) solid var(--focus, #36f); outline-offset: 1px; }
 
 /* Fabulous EQ: the response on an LCD, a numbered node per band. */

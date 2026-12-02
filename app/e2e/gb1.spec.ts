@@ -196,6 +196,11 @@ test('Marsattack switches its tape heads', async ({ page }) => {
   await expect(head(3)).toHaveAttribute('aria-pressed', 'false');
   await head(2).click();
   await expect(head(2)).toHaveAttribute('aria-pressed', 'true');
+  // The same heads on a bucket-brigade line.
+  const bbd = board.getByRole('radio', { name: 'BBD' });
+  await bbd.click();
+  await expect(bbd).toHaveAttribute('aria-checked', 'true');
+  await expect(board.getByRole('radio', { name: 'Tape' })).toHaveAttribute('aria-checked', 'false');
 });
 
 test('pedalboard and arrangement use undoable Rust edits', async ({ page }) => {

@@ -33,7 +33,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.eq", 2.0),         // 0.39, every band on, 48 dB cuts
     ("confu.overdrive", 6.0),  // 2.09, 4x loop with an ADAA clip
     ("confu.distortion", 6.0), // 2.46, 4x boost, gain and clip, two ADAA stages
-    ("confu.echo", 1.5),       // 0.37, three Hermite heads, all on
+    ("confu.echo", 2.0),       // 0.82, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
 ];
 
@@ -52,7 +52,13 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
     MIXER_EQ_ON,
     (
         "confu.echo",
-        &[("heads", 6.0), ("intensity", 1.2), ("wear", 1.0)],
+        &[
+            ("heads", 6.0),
+            ("intensity", 1.2),
+            ("wear", 1.0),
+            ("mode", 1.0),
+            ("time", 0.0),
+        ],
     ),
     (
         "confu.eq",
