@@ -102,6 +102,32 @@ fn a_full_song_renders_without_allocating() {
 const BEAT: &str = include_str!("../../../examples/beat.json");
 
 #[test]
+fn modulation_evaluates_without_allocating() {
+    let patch = confu_engine::Patch::from_json(
+        r#"{"modules": [
+            {"slot": 0, "type": "confu.seq", "data": [[0, 0, 1, 1, 0, 0.5], [8, 5, 1, 1, 0, 0.5]]},
+            {"slot": 1, "type": "confu.synth", "modulation": [
+                {"param": "cutoff", "lane": {"span": 3840, "points": [[0, 0.1, 0], [1920, 0.9, 0.5]]},
+                 "lfos": [{"period": 960, "depth": 0.2, "retrigger": "note", "shape": [[0, -1, 0], [0.5, 1, 0]]}]}
+            ]}
+        ],
+        "cables": [{"from": [0, "events"], "to": [1, "events"]}],
+        "output": [1, "out"]}"#,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(48_000.0, DEFAULT_MAX_BLOCK, &patch);
+    engine.play();
+    let mut left = vec![0.0; 48_000];
+    let mut right = vec![0.0; 48_000];
+    let count = allocations_in(|| {
+        for _ in 0..4 {
+            engine.process(&mut left, &mut right);
+        }
+    });
+    assert_eq!(count, 0, "modulation allocated {count} times");
+}
+
+#[test]
 fn every_module_processes_without_allocating() {
     for descriptor in confu_modules::REGISTRY {
         let mut module = confu_modules::create(descriptor.id).unwrap();

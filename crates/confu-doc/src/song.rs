@@ -13,12 +13,13 @@ use confu_json::Value;
 use confu_modules::seq;
 use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
+use crate::automation::Automation;
 use crate::error::DocError;
 use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -183,6 +184,8 @@ pub struct Track {
     pub length: u32,
     /// Exactly [`PATTERNS`] patterns.
     pub patterns: Vec<Pattern>,
+    /// Lanes and LFOs on the instrument's params (v9).
+    pub automation: Automation,
 }
 
 impl Track {
@@ -197,6 +200,7 @@ impl Track {
             target_type: "confu.synth",
             length: DEFAULT_LENGTH,
             patterns: vec![Pattern::default(); PATTERNS],
+            automation: Automation::default(),
         }
     }
 
@@ -468,6 +472,7 @@ impl Song {
                 kind: TrackKind::Drum { note },
                 length: DEFAULT_LENGTH,
                 patterns,
+                automation: Automation::default(),
             }
         };
         let at = |hits: &'static [usize]| move |i| if hits.contains(&i) { 0.85 } else { 0.0 };
@@ -493,6 +498,7 @@ impl Song {
                 },
                 length: DEFAULT_LENGTH,
                 patterns,
+                automation: Automation::default(),
             }
         };
 
@@ -666,6 +672,9 @@ impl Song {
             }
             f.push(("length", int(t.length)));
             f.push(("patterns", patterns));
+            if !t.automation.is_empty() {
+                f.push(("automation", t.automation.to_value()));
+            }
             obj(f)
         };
         let param_map = |m: &BTreeMap<u32, BTreeMap<String, f64>>| {
@@ -895,7 +904,7 @@ pub(crate) fn schema(path: String, message: &str) -> DocError {
 /// A JSON value with the path that led to it, for errors that say where.
 #[derive(Clone)]
 pub(crate) struct Reader<'a> {
-    value: &'a Value,
+    pub(crate) value: &'a Value,
     path: String,
 }
 
@@ -1052,6 +1061,14 @@ impl<'a> Reader<'a> {
             .module;
         let mut track = r.empty_track()?;
         track.target_type = target_type;
+        if let Some(automation) = r.optional("automation") {
+            let parsed =
+                Automation::from_value(automation.value).map_err(|m| automation.error(&m))?;
+            parsed
+                .check(track.target_descriptor())
+                .map_err(|m| automation.error(&m))?;
+            track.automation = parsed;
+        }
         if let Some(length) = r.optional("length") {
             track.length = length.integer_in(1, STEPS as u32)?;
         }

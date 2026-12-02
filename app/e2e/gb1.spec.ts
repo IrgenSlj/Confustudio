@@ -389,31 +389,44 @@ test('pages through a longer track and preserves steps when shortening it', asyn
   await expect(fourBars).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('edits and restores per-step parameter locks from Automation', async ({ page }) => {
+test('holding a step turns sound edits into that step\'s locks', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
-  await openArea(page, 'Automation');
-  const automation = panel(page, 'Automation');
-  await automation.getByRole('combobox', { name: 'Parameter' }).selectOption('cutoff');
-  const first = automation.getByRole('button', { name: /^Step 1,/ });
-  await first.click();
-  await automation.getByRole('button', { name: 'Add lock' }).click();
-  const value = automation.getByRole('spinbutton', { name: 'Lock value' });
-  await value.fill('1200');
-  await value.press('Tab');
-  await expect(first).toHaveAccessibleName('Step 1, 1.20 kHz');
-  await automation.getByRole('button', { name: 'Remove lock' }).click();
-  await expect(first).toHaveAccessibleName('Step 1, no lock');
-  await page.keyboard.press('Control+z');
-  await expect(first).toHaveAccessibleName('Step 1, 1.20 kHz');
+  const holdFirst = async () => {
+    const first = page.getByRole('button', { name: /^Step 1,/ });
+    const box = (await first.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(500);
+    await page.mouse.up();
+  };
+  await holdFirst();
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  const cutoff = screen(page).getByRole('slider', { name: 'Cutoff', exact: true });
+  const base = await cutoff.getAttribute('aria-valuetext');
+  await cutoff.press('End');
+  await expect(screen(page).locator('.cx-touch-label').first()).toHaveText('Cut·L');
+  await expect(cutoff).toHaveAttribute('aria-valuetext', '20.0 kHz');
+  // The track's own cutoff is untouched: release the step and look.
+  await page.keyboard.press('Escape');
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await expect(cutoff).toHaveAttribute('aria-valuetext', base!);
+  // Edits to one step within the coalescing window are one undo step.
+  await page.waitForTimeout(900);
+  await holdFirst();
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await cutoff.press('Delete');
+  await expect(screen(page).locator('.cx-touch-label').first()).toHaveText('Cut');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(screen(page).locator('.cx-touch-label').first()).toHaveText('Cut·L');
 
   await openArea(page, 'Song');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await trackKey(page, 'Bass').click();
-  await openArea(page, 'Automation');
-  await automation.getByRole('combobox', { name: 'Parameter' }).selectOption('cutoff');
-  await expect(first).toHaveAccessibleName('Step 1, 1.20 kHz');
+  await holdFirst();
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await expect(screen(page).locator('.cx-touch-label').first()).toHaveText('Cut·L');
 });
 
 test('releases tape stop back to the running mix', async ({ page }) => {
@@ -758,4 +771,36 @@ test('shows output-clock waveform, meters and spectrum from the Rust engine', as
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await screen(page).getByRole('tab', { name: 'Perform bank' }).click();
   await expect(screen(page).getByRole('img', { name: /Pattern map/ })).toBeVisible();
+});
+
+test('draws an automation lane and an LFO, and undoes them', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await openArea(page, 'Automation');
+  const window = page.getByRole('region', { name: 'Automation' });
+  await expect(window.getByText(/Draw how a sound moves/)).toBeVisible();
+  await window.getByRole('combobox', { name: 'Add an automation lane' }).selectOption('cutoff');
+  await expect(window.getByRole('tab', { name: 'Cutoff', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const points = window.locator('.cx-auto-point');
+  await expect(points).toHaveCount(2);
+  const editor = window.getByRole('application');
+  const box = (await editor.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.85, box.y + box.height * 0.25);
+  await expect(points).toHaveCount(3);
+  await expect(window.locator('.cx-auto-point.is-active')).toHaveCount(0);
+  await points.last().dblclick();
+  await expect(points).toHaveCount(2);
+  await window.getByRole('button', { name: '+ LFO' }).click();
+  await expect(window.getByRole('tab', { name: /LFO 1/ })).toHaveAttribute('aria-selected', 'true');
+  await window.getByRole('button', { name: 'note', exact: true }).click();
+  await expect(window.getByRole('button', { name: 'note', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  // Undo walks back the LFO edits, the LFO, the point edits and the lane.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ControlOrMeta+z');
+  await expect(window.getByText(/Draw how a sound moves/)).toBeVisible();
+  expect(errors).toEqual([]);
 });

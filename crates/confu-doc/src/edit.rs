@@ -120,6 +120,8 @@ impl TopologyEdit {
                         for step in track.patterns.iter_mut().flatten().flatten() {
                             step.locks.clear();
                         }
+                        // Automation addresses the old instrument's params.
+                        track.automation = Default::default();
                     }
                 }
             }

@@ -10,6 +10,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::automation::Automation;
 use crate::error::DocError;
 use crate::song::{
     ArrangementRow, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step, TEMPO_RANGE,
@@ -94,6 +95,14 @@ pub enum Command {
         /// Steps.
         length: u32,
     },
+    /// A track's automation, whole (lanes and LFOs are small; drawing a
+    /// curve replaces it, and drags coalesce).
+    SetAutomation {
+        /// Stable track ID.
+        track: BlockId,
+        /// The new automation.
+        automation: Box<Automation>,
+    },
     /// The whole arrangement (it is a short list; edits replace it).
     SetArrangement(Vec<ArrangementRow>),
     /// One scene, whole (capture, clear).
@@ -156,6 +165,8 @@ pub enum Target {
     Pattern(BlockId, usize),
     /// A track's length.
     Length(BlockId),
+    /// A track's automation.
+    Automation(BlockId),
     /// The arrangement.
     Arrangement,
     /// One scene.
@@ -184,6 +195,7 @@ impl Command {
             } => Target::Step(*track, *pattern, *step),
             Self::SetPattern { track, pattern, .. } => Target::Pattern(*track, *pattern),
             Self::SetLength { track, .. } => Target::Length(*track),
+            Self::SetAutomation { track, .. } => Target::Automation(*track),
             Self::SetArrangement(_) => Target::Arrangement,
             Self::SetScene { index, .. } => Target::Scene(*index),
             Self::Batch(_) | Self::MoveNote { .. } | Self::Topology(_) | Self::RestoreSong(_) => {
@@ -404,6 +416,20 @@ impl Command {
                 Ok(Self::SetLength {
                     track,
                     length: core::mem::replace(&mut lane.length, length),
+                })
+            }
+            Self::SetAutomation { track, automation } => {
+                let lane = song
+                    .tracks
+                    .iter_mut()
+                    .find(|lane| lane.seq == track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                automation
+                    .check(lane.target_descriptor())
+                    .map_err(invalid)?;
+                Ok(Self::SetAutomation {
+                    track,
+                    automation: Box::new(core::mem::replace(&mut lane.automation, *automation)),
                 })
             }
             Self::SetArrangement(rows) => {

@@ -13,6 +13,7 @@
 //! - **Realtime.** [`Engine::process`] and every setter never allocate;
 //!   [`Engine::load`] does, and is called off the hot path.
 
+pub mod modulation;
 pub mod patch;
 pub mod protocol;
 
@@ -20,6 +21,8 @@ use confu_sdk::{
     Event, EventKind, EventQueue, Module, ModuleDescriptor, PrepareContext, ProcessContext,
     Transport,
 };
+
+use modulation::Live;
 
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
@@ -69,6 +72,12 @@ struct Slot {
     host_events: Box<EventQueue>,
     /// Peak of the first two outputs since the meters were last read.
     peak: [f32; 2],
+    /// Lanes and LFOs on this slot's params (see [`modulation`]).
+    modulation: Vec<Live>,
+    /// Tick of the last note-on this slot received, for note-retriggered LFOs.
+    note_tick: f64,
+    /// Modulation changed: evaluate at the next piece, on the grid or not.
+    stale_modulation: bool,
 }
 
 /// The engine.
@@ -187,6 +196,18 @@ impl Engine {
                     running.sources = vec![Vec::new(); d.inputs.len()];
                     running.connected_inputs = 0;
                     running.event_sources.clear();
+                    // Modulation always follows the new patch; an unchanged
+                    // spec keeps its held values, so nothing jumps off-grid.
+                    let same = running.modulation.len() == m.modulation.len()
+                        && running
+                            .modulation
+                            .iter()
+                            .zip(&m.modulation)
+                            .all(|(l, s)| l.spec == *s);
+                    if !same {
+                        running.modulation = m.modulation.iter().cloned().map(Live::new).collect();
+                        running.stale_modulation = true;
+                    }
                     running
                 }
                 None => {
@@ -212,6 +233,9 @@ impl Engine {
                         events_out: Box::default(),
                         host_events: Box::default(),
                         peak: [0.0; 2],
+                        modulation: m.modulation.iter().cloned().map(Live::new).collect(),
+                        note_tick: 0.0,
+                        stale_modulation: true,
                     }
                 }
             };
@@ -592,6 +616,9 @@ impl Engine {
                 module_events,
                 events_out,
                 peak,
+                modulation,
+                note_tick,
+                stale_modulation,
                 ..
             } = &mut slot;
             let descriptor = module.descriptor();
@@ -623,7 +650,7 @@ impl Engine {
                         _ => {}
                     }
                 }
-                let end = events
+                let mut end = events
                     .iter()
                     .filter(|e| e.kind.is_param() && e.offset as usize > start)
                     .map(|e| e.offset as usize)
@@ -635,6 +662,32 @@ impl Engine {
                         Some(v) => descriptor.params[k].clamp(v),
                         None => params[k],
                     };
+                }
+                if !modulation.is_empty() {
+                    // Evaluate on the absolute 32-sample grid only, never at
+                    // a block's edge, so any block size renders the same.
+                    let frame = transport.frame + start as u64;
+                    if let Some(note) = events.iter().rev().find(|e| {
+                        e.offset as usize <= start && matches!(e.kind, EventKind::NoteOn { .. })
+                    }) {
+                        *note_tick = modulation::tick_of(
+                            &transport,
+                            transport.frame + u64::from(note.offset),
+                        );
+                    }
+                    if frame.is_multiple_of(modulation::RATE) || *stale_modulation {
+                        let tick = modulation::tick_of(&transport, frame);
+                        for live in modulation.iter_mut() {
+                            live.evaluate(tick, *note_tick);
+                        }
+                        *stale_modulation = false;
+                    }
+                    let to_grid = (modulation::RATE - frame % modulation::RATE) as usize;
+                    end = end.min(start + to_grid);
+                    for live in modulation.iter() {
+                        let k = live.spec.param;
+                        effective[k] = live.apply(descriptor, effective[k], locks[k].is_some());
+                    }
                 }
                 module_events.clear();
                 for e in events {

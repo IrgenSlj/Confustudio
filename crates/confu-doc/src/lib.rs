@@ -20,6 +20,7 @@
 
 extern crate alloc;
 
+pub mod automation;
 mod command;
 mod compile;
 mod edit;
@@ -34,9 +35,11 @@ mod song;
 mod sync;
 mod topology;
 
+pub use automation::Automation;
 pub use command::{Command, StepEdit, Target};
 pub use compile::{
-    Compiled, CompiledModule, Endpoint, compile, encode_step, row_offset, step_offset,
+    Compiled, CompiledLfo, CompiledModulation, CompiledModule, Endpoint, compile, encode_step,
+    row_offset, step_offset,
 };
 pub use edit::TopologyEdit;
 pub use error::DocError;

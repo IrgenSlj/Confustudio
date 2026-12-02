@@ -110,6 +110,15 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             track: track()?,
             length: r.field("length")?.integer_in(1, STEPS as u32)?,
         }),
+        "setAutomation" => {
+            let field = r.field("automation")?;
+            let automation =
+                crate::Automation::from_value(field.value).map_err(|m| field.error(&m))?;
+            Ok(Command::SetAutomation {
+                track: track()?,
+                automation: Box::new(automation),
+            })
+        }
         "setArrangement" => Ok(Command::SetArrangement(r.field("rows")?.arrangement()?)),
         "setScene" => Ok(Command::SetScene {
             index: r.field("index")?.index(SCENES)? as usize,
