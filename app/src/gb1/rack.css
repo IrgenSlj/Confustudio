@@ -423,7 +423,11 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   transform: translateX(var(--dx, 0px)); transition: margin var(--dur-snap, 120ms) ease, opacity 120ms ease; }
 .cx-tkey-led { width: 24px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--cf-led) calc(25% + var(--level, 0) * 75%), var(--grey-300, #ccc)); box-shadow: 0 0 calc(var(--level, 0) * 10px) var(--cf-led); }
 .cx-tkey-num { display: inline-flex; align-items: center; gap: 4px; }
-.cx-tkey-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
+/* Whole names, never "SNA…": the name shrinks with the key and wraps to a
+   second line at a word ("BASS / MAI") before anything is cut. */
+.cx-tkey { container-type: inline-size; }
+.cx-tkey .cx-tkey-name { max-width: 100%; overflow: hidden; text-transform: uppercase; font-size: clamp(8px, 17cqi, 11px); line-height: 1.05;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .cx-tkey.is-current { background: var(--cf-cap); color: var(--milk-50); box-shadow: 0 0 0 2px var(--cf-led), var(--shadow-raise); }
 .cx-tkey.is-current img { filter: invert(1); }
 .cx-tkey.is-off { opacity: .45; }
