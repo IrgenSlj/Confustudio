@@ -725,7 +725,7 @@ member art and motion polish, the ember type stack.
 ### Remaining work in release order
 
 1. **Finish R4 capabilities.** Add real group buses and mixer chains, track
-   lights, preset persistence, ~~editable per-note lengths~~ (done 2026-12-02, song v10: drag a note's end in the roll, or Len on a held step), and ~~pedal bypass
+   lights, ~~preset persistence~~ (done 2026-12-02: user library in IndexedDB, factory set in `app/src/presets/factory.json`, Export/Import as the owner's authoring path), ~~editable per-note lengths~~ (done 2026-12-02, song v10: drag a note's end in the roll, or Len on a held step), and ~~pedal bypass
    that retains settings~~ (done 2026-12-02, song v10: footswitch per pedal). Decide how to handle invalid pedals. (Done: the
    mixer has 16 channels; `SplitTrack` gives a shared-kit lane its own voice
    and channel with exact undo; the factory song has one channel per drum,

@@ -228,6 +228,18 @@ bandmate ("Scene A stored. Hold on to that one.").
  rows are the track's scale rows; pitch = root + rows[row] semitones
 ```
 
+## 11b. Sound presets (`app/src/presets.ts`, `PresetBar.svelte`)
+
+```
+ save   : current params of a block ─► capture (only values ≠ default) ─► IndexedDB `presets` (user library)
+ load   : preset ─► presetCommand: one batch of setParam over every param (preset value clamped, or default)
+          ─► Rust validates ─► one undo step; params the module no longer has are skipped
+ factory: app/src/presets/factory.json (read-only), filled from an owner's Export file
+ files  : Export / Import  {"format": "confustudio-presets", "version": 1, "presets": [...]}, validated on read
+```
+
+Presets are a library, never part of a song (a song stores its params).
+
 ## 12. Automation and LFOs (`confu-engine/src/modulation.rs`, `confu-doc/src/automation.rs`)
 
 ```
