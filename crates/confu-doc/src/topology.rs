@@ -50,12 +50,13 @@ pub struct Voice {
 pub enum Chain {
     /// A voice, addressed by its instrument block ID.
     Voice(BlockId),
-    /// The master inserts after the returns and limiter.
+    /// The master inserts, between the master bus and the final limiter.
     Master,
 }
 
-/// Routing for the groovebox. The mixer, two shared returns, and limiter form
-/// the floor. Voice chains and master inserts can be edited independently.
+/// Routing for the groovebox. The mixer, two shared returns, the master bus
+/// and the final limiter form the floor; the limiter is always last, so its
+/// true-peak ceiling holds for everything above it. Voice chains and master inserts can be edited independently.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Topology {
     /// Voice chains feeding mixer channels.
@@ -64,7 +65,9 @@ pub struct Topology {
     pub mixer: BlockId,
     /// Delay and reverb return block identities.
     pub returns: [BlockId; 2],
-    /// Master limiter block identity.
+    /// Master bus (`confu.master`: returns and gain) block identity.
+    pub bus: BlockId,
+    /// Final limiter (`confu.limiter`) block identity.
     pub limiter: BlockId,
     /// Master inserts, in signal order.
     pub master: Vec<Block>,
@@ -88,7 +91,8 @@ impl Topology {
             .collect(),
             mixer: Slot::MIXER,
             returns: [Slot::DELAY, Slot::REVERB],
-            limiter: Slot::MASTER,
+            bus: Slot::MASTER,
+            limiter: Slot::LIMITER,
             master: vec![Block::new(Slot::PUNCH, "confu.punch")],
         }
     }
@@ -130,9 +134,10 @@ impl Topology {
                 Block::new(self.mixer, "confu.mixer"),
                 Block::new(self.returns[0], "confu.delay"),
                 Block::new(self.returns[1], "confu.reverb"),
-                Block::new(self.limiter, "confu.master"),
+                Block::new(self.bus, "confu.master"),
             ])
             .chain(self.master.iter().copied())
+            .chain([Block::new(self.limiter, "confu.limiter")])
     }
 
     pub(crate) fn check(&self, tracks: &[Track]) -> Result<(), String> {
@@ -168,7 +173,10 @@ impl Topology {
             }
             check_chain(sound, &voice.effects)?;
         }
-        check_chain(&confu_modules::master::DESCRIPTOR, &self.master)?;
+        let last = check_chain(&confu_modules::master::DESCRIPTOR, &self.master)?;
+        if !fits(last, &confu_modules::limiter::DESCRIPTOR) {
+            return Err(format!("the limiter cannot follow {}", last.id));
+        }
 
         for track in tracks {
             if self.voice(track.target).is_none() {
@@ -186,7 +194,11 @@ fn module(block: Block) -> Result<&'static ModuleDescriptor, String> {
     descriptor(block.module).ok_or_else(|| format!("unknown module {}", block.module))
 }
 
-fn check_chain(mut above: &ModuleDescriptor, effects: &[Block]) -> Result<(), String> {
+/// Checks an insert chain under `above` and returns its last module.
+fn check_chain(
+    mut above: &'static ModuleDescriptor,
+    effects: &[Block],
+) -> Result<&'static ModuleDescriptor, String> {
     for &block in effects {
         let effect = module(block)?;
         if effect.block.family != Family::Effect
@@ -201,7 +213,7 @@ fn check_chain(mut above: &ModuleDescriptor, effects: &[Block]) -> Result<(), St
         }
         above = effect;
     }
-    Ok(())
+    Ok(above)
 }
 
 pub(crate) fn audio_outputs(desc: &ModuleDescriptor) -> impl Iterator<Item = &'static str> + '_ {

@@ -67,15 +67,15 @@
 
   const [delay, reverb] = $derived(song.routing.returns);
   const returns = $derived([
-    { name: 'Delay', short: 'A', block: delay, fader: paramControl(workspace, song.routing.limiter, 'confu.master', 'return_a', 'Return', 'ink', 'Delay Return'),
+    { name: 'Delay', short: 'A', block: delay, fader: paramControl(workspace, song.routing.bus, 'confu.master', 'return_a', 'Return', 'ink', 'Delay Return'),
       a: paramControl(workspace, delay, 'confu.delay', 'time', 'Time', 'ink', 'Delay Time'),
       b: paramControl(workspace, delay, 'confu.delay', 'feedback', 'Fdbk', 'ink', 'Delay Feedback') },
-    { name: 'Reverb', short: 'B', block: reverb, fader: paramControl(workspace, song.routing.limiter, 'confu.master', 'return_b', 'Return', 'ink', 'Reverb Return'),
+    { name: 'Reverb', short: 'B', block: reverb, fader: paramControl(workspace, song.routing.bus, 'confu.master', 'return_b', 'Return', 'ink', 'Reverb Return'),
       a: paramControl(workspace, reverb, 'confu.reverb', 'size', 'Size', 'ink', 'Reverb Size'),
       b: paramControl(workspace, reverb, 'confu.reverb', 'decay', 'Decay', 'ink', 'Reverb Decay') },
   ]);
-  const master = $derived(paramControl(workspace, song.routing.limiter, 'confu.master', 'gain', 'Master', 'ink', 'Master Level'));
-  const masterId = $derived(song.routing.master.at(-1)?.id ?? song.routing.limiter);
+  const master = $derived(paramControl(workspace, song.routing.bus, 'confu.master', 'gain', 'Master', 'ink', 'Master Level'));
+  const masterId = $derived(song.routing.limiter);
 </script>
 
 {#snippet meter(value: number, name: string)}
@@ -104,7 +104,7 @@
         style:grid-column={`${strip.first + 1} / span ${strip.span}`} role="group" aria-label={`${strip.name} channel`}>
         <button type="button" class="cx-ch-screen cf-screen" aria-label={`${strip.name}: edit EQ and sends with the screen knobs`}
           aria-pressed={current} onclick={() => onSelect(current ? track!.id : strip.lanes[0]!.id)}>
-          <span class="cx-ch-head cf-doto"><b>{strip.name.toUpperCase()}</b><i>{String(strip.voice.channel + 1).padStart(2, '0')}</i></span>
+          <span class="cx-ch-head cf-doto"><b>{strip.name.toUpperCase()}</b><i title={`Mixer channel ${strip.voice.channel + 1}`}>{String(strip.first + 1).padStart(2, '0')}</i></span>
           <EqCurve {workspace} settings={strip.eq} compact />
         </button>
         {#if strip.lanes.length > 1}

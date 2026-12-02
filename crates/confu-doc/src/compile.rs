@@ -147,7 +147,7 @@ pub fn compile(song: &Song) -> Compiled {
         .map(|t| ((slots[&t.seq], "events"), (slots[&t.target], "events")))
         .collect();
     let mix = slots[&routing.mixer];
-    let limiter = slots[&routing.limiter];
+    let bus = slots[&routing.bus];
     let delay = slots[&routing.returns[0]];
     let reverb = slots[&routing.returns[1]];
     let mut voices: Vec<_> = routing.voices.iter().collect();
@@ -163,18 +163,20 @@ pub fn compile(song: &Song) -> Compiled {
         }
     }
     cables.extend([
-        ((mix, "l"), (limiter, "l")),
-        ((mix, "r"), (limiter, "r")),
+        ((mix, "l"), (bus, "l")),
+        ((mix, "r"), (bus, "r")),
         ((mix, "send_a"), (delay, "in")),
         ((mix, "send_b"), (reverb, "in")),
-        ((delay, "l"), (limiter, "return_a_l")),
-        ((delay, "r"), (limiter, "return_a_r")),
-        ((reverb, "l"), (limiter, "return_b_l")),
-        ((reverb, "r"), (limiter, "return_b_r")),
+        ((delay, "l"), (bus, "return_a_l")),
+        ((delay, "r"), (bus, "return_a_r")),
+        ((reverb, "l"), (bus, "return_b_l")),
+        ((reverb, "r"), (bus, "return_b_r")),
     ]);
 
-    let mut output = ((limiter, "l"), Some((limiter, "r")));
+    let mut output = ((bus, "l"), Some((bus, "r")));
     wire_chain(&mut cables, &mut output, &routing.master, &slots);
+    let limiter = Block::new(routing.limiter, "confu.limiter");
+    wire_chain(&mut cables, &mut output, &[limiter], &slots);
     let right = output.1.expect("master chain is always stereo");
     Compiled {
         tempo: song.tempo,

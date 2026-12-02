@@ -669,9 +669,15 @@ taken as obsolete or conflicting: the prototype's own model and fake audio
 (Rust owns both), the 96 PPQN transport (the engine uses 960), big tempo
 digits when stopped (removed by owner decision 2026-12-01), and a 16-step
 row and A/B/Keep keys on the glass (the device's pads and performance strip
-already provide them). Open for the owner: the Band characters as screen
-sprites, bandmate-voice toasts, the ember mesh and type stack (identity
-visuals), and the drum-voice envelope phase dot (needs per-voice telemetry).
+already provide them). Owner decision 2026-12-02: the Band is the playful,
+shareable layer. Done: the Band screensaver on real note-ons (hops, mouths,
+nods, glances, resting members, idle acts, section banner, calm mode), the
+selected member surfing the scope, and bandmate phrasing on the speaker.
+The screen's page keys gave way to a slider wheel (swipe between banks).
+Still open: the Band as a track picker (tapping the track name), a member
+peeking at the filter/envelope handle, the wake ripple, and the drum-voice
+envelope phase dot (needs per-voice telemetry). Next pass in Claude Design:
+member art and motion polish, the ember type stack.
 
 ### Remaining work in release order
 
@@ -862,7 +868,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 studio integrated | Rust owns the v7 song, track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab edits step locks today. Breakpoint curves and LFOs remain in §4 item 2. |
+| R4 Blocks                  | GB-1 studio integrated | Rust owns the v8 song, track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab edits step locks today. Breakpoint curves and LFOs remain in §4 item 2. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

@@ -125,10 +125,12 @@ button:disabled { cursor: default; }
 .gb-enclosure[data-panel="effects"] { min-height: 450px; }
 .st-panel-chip { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; border-radius: 4px 4px 13px 4px; padding: 10px 12px; background: var(--faceplate); box-shadow: 0 0 0 2px color-mix(in srgb, var(--edge) 22%, transparent); }
 .st-block { display: grid; gap: 12px; min-width: 0; }
-.st-knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; gap: 8px 2px; }
-.st-knobs .cf-knob { --k: clamp(34px, 4vw, 53px); min-width: 0; }
+.st-knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; gap: 10px 0; container-type: inline-size; }
+/* Knobs fill their column: sized from the panel, not the viewport, so they
+   stay as large as the layout allows inside the scaled box and on phones. */
+.st-knobs .cf-knob { --k: min(24cqi, 96px); min-width: 0; }
 .st-knobs .cf-legend-block, .cf-pedal-knobs .cf-legend-block { text-align: center; }
-.st-knobs .cf-legend { max-width: 60px; overflow: hidden; text-overflow: ellipsis; font-size: 10px; white-space: nowrap; }
+.st-knobs .cf-legend { max-width: 24cqi; overflow: hidden; text-overflow: ellipsis; font-size: 10px; white-space: nowrap; }
 .gb-knob-value { max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gb-source-wave { min-width: 0; height: 78px; }
 .st-presets { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -149,8 +151,9 @@ button:disabled { cursor: default; }
 .gb-confirmation { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 2px dashed var(--cf-unresolved); border-radius: 5px; padding: 8px; }
 .cf-board-item.gb-drop-target { box-shadow: 0 -4px 0 var(--focus); border-radius: 5px; }
 .cf-pedal { min-width: 0; }
-.cf-pedal-knobs .cf-knob--sm { --k: clamp(33px, 3.9vw, 50px); }
-.cf-pedal-knobs .cf-legend { max-width: 62px; overflow: hidden; text-overflow: ellipsis; }
+.cf-pedal-knobs { container-type: inline-size; }
+.cf-pedal-knobs .cf-knob--sm { --k: min(23cqi, 84px); }
+.cf-pedal-knobs .cf-legend { max-width: 24cqi; overflow: hidden; text-overflow: ellipsis; }
 .cf-pedal-foot .gb-text-key { touch-action: none; }
 .gb-punch-sliders { display: grid; gap: 6px; }
 .gb-punch-sliders label { display: grid; grid-template-columns: 55px minmax(0, 1fr); align-items: center; gap: 8px; }
@@ -217,7 +220,6 @@ button:disabled { cursor: default; }
 .gb-studio-phone .gb-roll-selection { grid-column: 1 / -1; }
 .gb-studio-phone .gb-piano { height: 92px; }
 .gb-studio-phone .cf-roll-body { max-height: min(295px, 38dvh); }
-.gb-studio-phone .st-knobs .cf-knob, .gb-studio-phone .cf-pedal-knobs .cf-knob--sm { --k: 49px; }
 
 .gb-studio-dock { position: fixed; inset: auto 0 0; z-index: 50; height: var(--dock-h); box-sizing: border-box; padding: 4px 8px calc(5px + env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: center; gap: clamp(4px, 2vw, 11px); background: var(--body); box-shadow: 0 -2px 0 var(--sheen), 0 -12px 26px -14px #0009; }
 .gb-studio-dock .cf-button-wrap { gap: 4px; min-width: 0; }
@@ -296,3 +298,4 @@ button:disabled { cursor: default; }
 .gb-studio-phone .gb-track-bay-keys .gb-track-column { flex-basis: 57px; }
 .gb-studio-phone .gb-tools-popover { left: auto; right: 0; transform: none; }
 .gb-studio-dock { gap: clamp(12px, 4vw, 22px); }
+.gb-octave-readout { display: grid; place-items: center; min-width: 40px; padding: 4px 6px; border-radius: 4px; }

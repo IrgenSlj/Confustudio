@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v7 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v8 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -67,7 +67,7 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
 ```
  track N:  [seq N] ─events─► [instrument] ─► [insert 1] ─► … ─► mixer ch k (mono or stereo)
                                                                      │
- mixer (16 ch) ── main L/R ──────────────────────────────────────────┼─► [master] ─► [master inserts, e.g. punch] ─► out
+ mixer (16 ch) ── main L/R ─────────────────────────────────────────┼─► [master bus] ─► [master inserts, e.g. punch] ─► [limiter] ─► out
                ── send A ─► [delay] ── L/R ─► master return A        │
                ── send B ─► [reverb] ─ L/R ─► master return B        │
 ```
@@ -146,15 +146,23 @@ The drawn curve is `EqSettings::response_db`, the exact biquad response.
 The screen's Mix page has three banks: EQ gain with the fader, EQ
 frequency and width, then the sends and pan. Tests: `mixer::tests`.
 
-## 8. Master and Punch (`master.rs`, `punch.rs`)
+## 8. Master bus, Punch and the limiter (`master.rs`, `punch.rs`, `limiter.rs`)
 
 ```
- main + return A·gainA + return B·gainB ─► gain (dB)
-   ─► lookahead limiter: 4× oversampled peak detector ─► sliding min (128) ─► 64-sample ramp
-      audio delayed 88 samples; ceiling holds for inter-sample peaks
-   ─► punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
-      bit-exact passthrough at rest; clipped at 0 dBFS while any effect is active
+ bus    : main + return A·gainA + return B·gainB ─► gain (dB)
+ inserts: punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
+          bit-exact passthrough at rest
+ limiter: 4× oversampled peak detector ─► sliding min (128) ─► 64-sample ramp
+          audio delayed 88 samples; ceiling (−1 dBTP) holds for inter-sample peaks
 ```
+
+The limiter is always the last block (song v8), so nothing above it, Punch
+included, passes the ceiling: −1 dBTP is the maximum true peak AES TD1008
+and EBU R 128 recommend. Factory gain staging: channels peak around −10 to
+−6 dBFS, the mix bus keeps ~6 dB of headroom, and the master gain makes it
+up into the limiter (about −16 LUFS integrated, ~1 dB of limiting).
+Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`),
+`punch::tests`, `migrate::tests` (v7 → v8 moves the ceiling).
 
 ## 9. Effects (`delay.rs`, `reverb.rs`)
 
@@ -170,7 +178,7 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
  engine output of a tapped slot ─► Scope ring (4096) ─► 160 min/max columns,
                                     rising zero-crossing trigger at the note's period
                                  ─► Spectrum: 2048 Hann FFT ─► 64 log bands, 4.5 dB/oct tilt
- master ─► peaks, limiter reduction
+ limiter (last block) ─► output peaks, true peak, LUFS, limiter reduction
  frame (METRICS + scope + spectrum) per tap at ~30 Hz, stamped with the output clock
    ─► worklet postMessage ─► output-telemetry.ts (aligns to currentTime − outputLatency)
    ─► MainDisplay (scope, hits, pattern score), Mix meters, Speaker kick pulse
@@ -179,9 +187,31 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
    ─► `sounds` in the telemetry message ─► the live cutoff line on the filter graphic
 ```
 
-The screen follows the workflow: playback shows the scope and track hits,
-stopped shows the pattern score, touching a sound control brings its
-graphic, the mixer shows the EQ, idle shows the attract screen.
+The screen is one surface, no pages: the display on the left, the slider
+wheel on the right under the thumb.
+
+```
+ wheel  : banks of four sliders  [held step] ─ Perform ─ Source ─ Filter ─ Envelope ─ EQ gain ─ EQ shape ─ Sends & pan ─╮
+          (Mixer tab starts on EQ gain)  ◄──────────────────── wraps ───────────────────────────────────────────────────╯
+          vertical drag = value (relative), sideways swipe or scroll = turn; the first 8 px decide the axis
+ display: the current bank's graphic (scope + hits playing, pattern map stopped, filter/envelope/voice curves,
+          EQ + spectrum + meters, held step), and a status line that follows the tab below:
+          Seq pattern and step · Mixer output, LUFS, limiting (sends on the EQ banks) · Roll note and rows ·
+          Automation locked steps · Song mode and sections
+```
+
+Touching a control shows its readout on the status line.
+
+**The Band** (`band.ts`, `BandDisplay.svelte`) is the playful layer: one dot
+character per track (drum voice, or bass/lead by register), drawn on canvas
+from the same output-clock note-ons as the hit lights. Idle (60 s playing,
+30 s stopped) brings the Band screensaver: members hop on their hits, open
+their mouths while a note sounds, nod on the beat and glance along the bar;
+muted ones rest; stopped, one member at a time blinks, looks, stretches,
+hops, yawns or waves; a section change slides in a banner. While playing,
+the selected track's member surfs the scope trace. Reduced motion keeps
+everyone still (hits light a bar instead). The speaker grille speaks like a
+bandmate ("Scene A stored. Hold on to that one.").
 
 ## 11. Piano roll and step editing (`app/src/gb1/PianoRoll.svelte`, `PadGrid.svelte`)
 

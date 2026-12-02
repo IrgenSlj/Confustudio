@@ -18,7 +18,7 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -410,19 +410,36 @@ impl Song {
     pub fn factory() -> Self {
         let mut song = Self::legacy_factory();
         song.split_kit();
-        // Each drum now saturates on its own, so quiet hits keep the drive's
-        // makeup gain. Balanced with `confu render`'s per-slot peaks: the bus
-        // keeps ~3 dB of headroom at the factory song's loudness. Hats and
+        // Gain staging follows common studio practice: channels peak around
+        // -10 to -6 dBFS, the mix bus keeps ~6 dB of headroom, and the master
+        // gain drives the final limiter only lightly (-1 dBTP ceiling).
+        // Balanced with `confu render`'s per-slot peaks. Each drum saturates
+        // on its own, so quiet hits keep the drive's makeup gain; hats and
         // clap sit a little off centre.
+        //
+        // Sends stay light and only where they flatter: the bass and lead
+        // synths and the hats. Kick, snare and clap are dry, so the low end
+        // stays tight and the returns never smear the groove.
         #[rustfmt::skip]
         let balance = [
-            ("ch4_gain", -6.0), ("ch5_gain", -7.0), ("ch5_pan", -0.08),
-            ("ch6_gain", -5.0), ("ch6_pan", 0.18), ("ch7_gain", -6.0), ("ch7_pan", -0.12),
+            ("ch1_gain", -3.0),
+            ("ch2_gain", -6.0), ("ch2_send_b", 0.05),
+            ("ch3_gain", -8.0), ("ch3_send_a", 0.15), ("ch3_send_b", 0.12),
+            ("ch4_gain", -9.0), ("ch5_gain", -10.0), ("ch5_pan", -0.08),
+            ("ch6_gain", -8.0), ("ch6_pan", 0.18), ("ch6_send_a", 0.05), ("ch6_send_b", 0.06),
+            ("ch7_gain", -9.0), ("ch7_pan", -0.12), ("ch7_send_b", 0.08),
         ];
         let mixer = song.params.entry(Slot::MIXER).or_default();
+        mixer.retain(|id, _| !id.contains("_send_"));
         for (id, value) in balance {
             mixer.insert(id.to_owned(), value);
         }
+        // The bus's 6 dB of headroom, made up before the limiter: about
+        // -16 LUFS integrated, the level AES TD1008 suggests for delivery.
+        song.params
+            .entry(Slot::MASTER)
+            .or_default()
+            .insert("gain".to_owned(), 6.0);
         song
     }
 
@@ -857,6 +874,7 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
             "returns",
             Value::Array(topology.returns.into_iter().map(id).collect()),
         ),
+        ("bus", id(topology.bus)),
         ("limiter", id(topology.limiter)),
         ("master", chain(&topology.master)),
     ])
@@ -1017,6 +1035,7 @@ impl<'a> Reader<'a> {
             voices,
             mixer: self.field("mixer")?.block_id()?,
             returns: [delay.block_id()?, reverb.block_id()?],
+            bus: self.field("bus")?.block_id()?,
             limiter: self.field("limiter")?.block_id()?,
             master: effects(self.field("master")?)?,
         })

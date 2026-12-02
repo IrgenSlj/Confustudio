@@ -421,19 +421,19 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
     let edits: Vec<(&str, Vec<Command>)> = vec![
         (
             "insert on a voice",
-            vec![insert(Chain::Voice(Slot::BASS), 15, "confu.delay")],
+            vec![insert(Chain::Voice(Slot::BASS), 16, "confu.delay")],
         ),
         (
             "split a lane off the shared kit",
             vec![Command::Topology(TopologyEdit::SplitTrack {
                 track: Slot::DRUM_SEQS[1],
-                instrument: 15,
+                instrument: 16,
                 channel: 3,
             })],
         ),
         (
             "insert on the master with params and tempo",
-            vec![insert(Chain::Master, 15, "confu.reverb"), level(0.5), tempo],
+            vec![insert(Chain::Master, 16, "confu.reverb"), level(0.5), tempo],
         ),
         (
             "remove a lane, renumbering every later slot",

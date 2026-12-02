@@ -21,9 +21,10 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
+        8.0 => Song::from_value_current(value),
         // v6 added track lengths (absent reads as 16) and longer patterns;
         // v7 per-track patterns in arrangement sections (absent: none).
-        7.0 | 6.0 | 5.0 => Song::from_value_current(value),
+        7.0 | 6.0 | 5.0 => Song::from_value_current(&v7_to_v8(value)),
         4.0 => v4(value),
         3.0 => v4(&v3_to_v4(value)),
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
@@ -80,7 +81,7 @@ fn v4(value: &Value) -> Result<Song, DocError> {
         .iter()
         .filter_map(|(key, value)| {
             let value = match key.as_str() {
-                "version" => Value::Number(5.0),
+                "version" => Value::Number(8.0),
                 "tracks" => tracks.clone(),
                 "routing" => return None,
                 _ => value.clone(),
@@ -89,7 +90,136 @@ fn v4(value: &Value) -> Result<Song, DocError> {
         })
         .collect::<Vec<_>>();
     fields.push(("routing".to_owned(), topology_value(&Topology::legacy())));
+    move_ceiling(&mut fields, Slot::MASTER, Slot::LIMITER);
     Song::from_value_current(&Value::Object(fields))
+}
+
+/// v8 split the limiter out of the master bus so master inserts run before
+/// it: the old `limiter` ID (a `confu.master`) becomes the `bus`, a new
+/// `confu.limiter` block takes the next free ID, and the master's `ceiling`
+/// moves to it in the song and in every scene.
+fn v7_to_v8(value: &Value) -> Value {
+    let Some(fields) = value.as_object() else {
+        return value.clone();
+    };
+    let Some(routing) = value.get("routing").and_then(Value::as_object) else {
+        return value.clone();
+    };
+    let bus = value
+        .get("routing")
+        .and_then(|r| r.get("limiter"))
+        .and_then(Value::as_f64);
+    let Some(bus) = bus else {
+        return value.clone();
+    };
+    let limiter = max_id(value) + 1;
+    let routing = Value::Object(
+        routing
+            .iter()
+            .flat_map(|(key, v)| {
+                if key == "limiter" {
+                    vec![
+                        ("bus".to_owned(), v.clone()),
+                        ("limiter".to_owned(), Value::Number(f64::from(limiter))),
+                    ]
+                } else {
+                    vec![(key.clone(), v.clone())]
+                }
+            })
+            .collect(),
+    );
+    let mut out: Vec<(String, Value)> = fields
+        .iter()
+        .map(|(key, v)| match key.as_str() {
+            "version" => (key.clone(), Value::Number(8.0)),
+            "routing" => (key.clone(), routing.clone()),
+            _ => (key.clone(), v.clone()),
+        })
+        .collect();
+    // Out-of-range IDs fail validation later, with a proper error.
+    if bus >= 0.0 && bus <= f64::from(u32::MAX) && bus.fract() == 0.0 {
+        move_ceiling(&mut out, bus as u32, limiter);
+    }
+    Value::Object(out)
+}
+
+/// The largest block or sequencer ID a v5–v7 document uses.
+fn max_id(value: &Value) -> u32 {
+    let mut max = 0.0_f64;
+    let mut take = |v: Option<&Value>| {
+        if let Some(n) = v.and_then(Value::as_f64) {
+            max = max.max(n);
+        }
+    };
+    fn items(v: Option<&Value>) -> &[Value] {
+        v.and_then(Value::as_array).unwrap_or(&[])
+    }
+    for track in items(value.get("tracks")) {
+        take(track.get("id"));
+    }
+    if let Some(routing) = value.get("routing") {
+        take(routing.get("mixer"));
+        take(routing.get("limiter"));
+        for id in items(routing.get("returns")) {
+            take(Some(id));
+        }
+        for voice in items(routing.get("voices")) {
+            take(voice.get("instrument").and_then(|i| i.get("id")));
+            for effect in items(voice.get("effects")) {
+                take(effect.get("id"));
+            }
+        }
+        for effect in items(routing.get("master")) {
+            take(effect.get("id"));
+        }
+    }
+    max.clamp(0.0, f64::from(u32::MAX - 1)) as u32
+}
+
+/// Moves `ceiling` from block `from`'s params to block `to`'s, in the song
+/// params and in every scene. An emptied entry is dropped.
+fn move_ceiling(fields: &mut [(String, Value)], from: u32, to: u32) {
+    fn in_params(params: &mut Value, from: &str, to: &str) {
+        let Value::Object(blocks) = params else {
+            return;
+        };
+        let mut ceiling = None;
+        for (id, block) in blocks.iter_mut() {
+            if id == from
+                && let Value::Object(values) = block
+                && let Some(at) = values.iter().position(|(k, _)| k == "ceiling")
+            {
+                ceiling = Some(values.remove(at).1);
+            }
+        }
+        blocks.retain(|(id, block)| id != from || block.as_object().is_none_or(|v| !v.is_empty()));
+        if let Some(ceiling) = ceiling {
+            blocks.push((
+                to.to_owned(),
+                Value::Object(vec![("ceiling".to_owned(), ceiling)]),
+            ));
+        }
+    }
+    let (from, to) = (from.to_string(), to.to_string());
+    for (key, value) in fields.iter_mut() {
+        match key.as_str() {
+            "params" => in_params(value, &from, &to),
+            "scenes" => {
+                if let Value::Array(scenes) = value {
+                    for scene in scenes {
+                        if let Value::Object(scene) = scene {
+                            for (k, params) in scene.iter_mut() {
+                                if k == "params" {
+                                    in_params(params, &from, &to);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// v3 had no scenes.
@@ -146,6 +276,9 @@ fn v1(value: &Value) -> Result<Song, DocError> {
     song.tempo = r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?;
     song.swing = r.field("swing")?.number_in(0.0, 1.0)?;
     song.params = r.field("params")?.params(|slot, id, value| {
+        if slot == Slot::MASTER && id == "ceiling" {
+            return check_param_value(&confu_modules::limiter::DESCRIPTOR, id, value);
+        }
         let kind = Slot::FIXED
             .iter()
             .find(|(s, _)| *s == slot)
@@ -155,6 +288,18 @@ fn v1(value: &Value) -> Result<Song, DocError> {
             .ok_or_else(|| alloc::format!("unknown legacy slot {slot}"))?;
         check_param_value(d, id, value)
     })?;
+
+    if let Some(ceiling) = song
+        .params
+        .get_mut(&Slot::MASTER)
+        .and_then(|master| master.remove("ceiling"))
+    {
+        song.params.retain(|_, values| !values.is_empty());
+        song.params
+            .entry(Slot::LIMITER)
+            .or_default()
+            .insert("ceiling".to_owned(), ceiling);
+    }
 
     let drums = r.field("drums")?.items()?;
     let mut drum_rows = Vec::new();
@@ -233,6 +378,71 @@ mod tests {
         fields.retain(|(k, _)| k != "scenes");
         fields[0].1 = Value::Number(2.0);
         assert_eq!(migrate(&v), Ok(Song::legacy_factory()));
+    }
+
+    #[test]
+    fn a_v7_master_becomes_the_bus_and_its_ceiling_moves_to_a_new_limiter() {
+        // The factory song as v7 wrote it: `limiter` named the confu.master
+        // block, which held the ceiling (here also in scene 2).
+        let song = Song::factory();
+        let mut v = song.to_value();
+        let Value::Object(fields) = &mut v else {
+            unreachable!()
+        };
+        let mut bus = 0;
+        for (key, value) in fields.iter_mut() {
+            match key.as_str() {
+                "version" => *value = Value::Number(7.0),
+                "routing" => {
+                    let Value::Object(routing) = value else {
+                        unreachable!()
+                    };
+                    routing.retain(|(k, _)| k != "limiter");
+                    for (k, id) in routing.iter_mut() {
+                        if k == "bus" {
+                            k.clear();
+                            k.push_str("limiter");
+                            bus = id.as_f64().unwrap() as u32;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let text = v.to_string().replace(
+            &alloc::format!(r#""{bus}":{{"gain":6}}"#),
+            &alloc::format!(r#""{bus}":{{"gain":6,"ceiling":-3}}"#),
+        );
+        let text = text.replacen(
+            r#"{"params":{}}"#,
+            &alloc::format!(r#"{{"params":{{"{bus}":{{"ceiling":-6}}}}}}"#),
+            2,
+        );
+        assert!(text.contains(r#""ceiling":-3"#) && text.contains(r#""ceiling":-6"#));
+
+        let migrated = Song::from_json(&text).unwrap();
+        let routing = migrated.topology();
+        assert_eq!(routing.bus, bus);
+        let max = song
+            .topology()
+            .blocks()
+            .filter(|b| b.module != "confu.limiter")
+            .map(|b| b.id)
+            .chain(song.tracks().iter().map(|t| t.seq))
+            .max()
+            .unwrap();
+        assert_eq!(routing.limiter, max + 1);
+        assert_eq!(migrated.param(routing.limiter, "ceiling"), Some(-3.0));
+        assert_eq!(migrated.param(bus, "ceiling"), None);
+        assert_eq!(migrated.param(bus, "gain"), Some(6.0));
+        assert_eq!(
+            migrated.scenes()[1]
+                .params
+                .get(&routing.limiter)
+                .and_then(|p| p.get("ceiling")),
+            Some(&-6.0)
+        );
+        assert!(!migrated.scenes()[1].params.contains_key(&bus));
     }
 
     #[test]
