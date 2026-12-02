@@ -249,9 +249,9 @@ bandmate ("Scene A stored. Hold on to that one.").
   always travels), so the engine never misses one.
 - Tests: `modulation::tests`, `engine.rs`
   (`modulation_renders_bit_identically_at_any_block_size`,
-  `a_step_lock_wins_over_a_lane_while_it_holds`), `realtime.rs`
+  `a_step_lock_wins_over_a_lane_while_it_holds`,
+  `the_engine_reports_the_live_value_of_an_automated_param`), `realtime.rs`
   (`modulation_evaluates_without_allocating`), `blocks.rs`
-  (`the_engine_reports_the_live_value_of_an_automated_param` in `engine.rs`),
   (`automation_round_trips_undoes_exactly_and_reaches_the_engine`).
 - The window (`Automation.svelte`): marine lanes and red-orange LFOs on
   black; tap adds a point, drag moves it, double-tap removes it, the
