@@ -655,6 +655,24 @@ and which controls stay on the groovebox during live use.
 | Piano roll | Adds, moves and deletes notes on existing scale rows, edits velocity, and plays the Rust synth. It shows the lane's actual gate length. | `examples/state-roll.html` |
 | Grille | Draws the supplied 5 × 7 glyphs on a canvas, announces messages, auditions the selected track, and pulses on output-clock kick events | `examples/state-speaker.html` |
 
+**Touchscreen handoff v2 (2026-12-02, `confustudio-touchscreen-handoff.zip`).**
+GB-1 already had the handoff's structure: the transport column, header,
+four marked touchpads and the workflow graph. The following parts were
+integrated on Rust data instead of the prototype's fake audio. The filter,
+envelope and drum-voice graphics use the modules' own DSP (`soundPreview`).
+The filter shows a live cutoff line from synth telemetry. The Mix page has
+the EQ gain, EQ frequency/Q and sends pad sets, built on EQ v2 in the mixer.
+The stopped view and held-step screen show a pattern map with velocity,
+chance, timing, ratchet and condition. Pad drags are relative, and the
+screensaver timing is 60 s while playing and 30 s while stopped. Parts not
+taken as obsolete or conflicting: the prototype's own model and fake audio
+(Rust owns both), the 96 PPQN transport (the engine uses 960), big tempo
+digits when stopped (removed by owner decision 2026-12-01), and a 16-step
+row and A/B/Keep keys on the glass (the device's pads and performance strip
+already provide them). Open for the owner: the Band characters as screen
+sprites, bandmate-voice toasts, the ember mesh and type stack (identity
+visuals), and the drum-voice envelope phase dot (needs per-voice telemetry).
+
 ### Remaining work in release order
 
 1. **Finish R4 capabilities.** Add real group buses and mixer chains, track
