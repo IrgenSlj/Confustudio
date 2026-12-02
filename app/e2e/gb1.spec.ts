@@ -947,3 +947,21 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await expect(functions.getByRole('button', { name: 'Octave down' })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('pads.png') });
 });
+
+test('Partizan compresses the bass and its meter shows the gain reduction', async ({ page }, info) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  // Play first: on a phone the effects drawer covers the transport.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'Partizan', exact: true }).click();
+  await expect(board.getByRole('button', { name: 'Remove Partizan' })).toBeVisible();
+  for (const name of ['Suppress', 'Output', 'Regime', 'Mix']) {
+    await expect(board.getByRole('slider', { name: new RegExp(`^${name}`) }).first()).toBeVisible();
+  }
+  const meter = board.getByRole('meter', { name: 'Partizan gain reduction' });
+  await expect(meter).toBeVisible();
+  await expect.poll(async () => Number(await meter.getAttribute('aria-valuenow')), { timeout: 10_000 }).toBeGreaterThan(0.5);
+  await page.screenshot({ path: info.outputPath('partizan.png') });
+});

@@ -13,7 +13,7 @@
   import pedalIcon from './design/icons/pedal.svg';
   import PresetBar from './PresetBar.svelte';
 
-  let { workspace, song, track, target, phone, busy, performanceValues, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -22,6 +22,8 @@
     busy: boolean;
     performanceValues: Record<string, number>;
     onTarget: (target: 'voice' | 'group' | 'master') => void;
+    /** Gain reduction in dB by block (dynamics pedals' meters). */
+    reductions?: Record<number, number>;
     /** Dissolve the current track's group. */
     onUngroup?: (group: number) => void;
     onGraph: (command: DocumentCommand) => Promise<boolean>;
@@ -35,6 +37,7 @@
 
   const captions: Record<string, string> = {
     feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
+    suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF',
   };
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
   const group = $derived(voice?.group === undefined ? undefined : song.routing.groups?.find((candidate) => candidate.strip.id === voice.group));
@@ -165,6 +168,15 @@
               <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
             {/each}
           </div>
+          {#if item.module === 'confu.compressor'}
+            {@const gr = Math.max(0, Math.min(20, reductions[item.id] ?? 0))}
+            <div class="cf-pedal-gr" role="meter" aria-label={`${definition.name} gain reduction`} aria-valuemin={0} aria-valuemax={20}
+              aria-valuenow={Math.round(gr * 10) / 10} aria-valuetext={`${gr.toFixed(1)} dB`}>
+              <span class="label-11">GR</span>
+              <span class="cf-pedal-gr-track" aria-hidden="true">{#each Array(10) as _, i (i)}<i class:is-on={gr >= (i + 1) * 2}></i>{/each}</span>
+              <span class="value-11">{gr.toFixed(1)}</span>
+            </div>
+          {/if}
           {#if punch}
             <div class="cf-pedal-foot">
               {#each ['repeat', 'tape'] as action (action)}

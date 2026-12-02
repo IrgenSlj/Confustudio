@@ -43,7 +43,7 @@ browser tab. The M3 prototype's look and sound is the seed.
 
 **Interaction model: Blocks (ADR 0004).** Playful, viral, intuitive; in the
 spirit of cubism, modernism and the Russian avant-garde, never a look-alike
-of Teenage Engineering, Minecraft or Tetris.
+of any existing product or game.
 
 - **Everything is a block.** A track is a tower: pattern block on top,
   sound block below, effect blocks under it, standing on a shared floor (the
@@ -652,7 +652,7 @@ with research and listening tests, and none ships half-done.
   - Saturator: tape, tube and transformer curves.
   - Chorus and ensemble.
 - **Lane automation for most params, on a timeline.** This extends song
-  v9's track lanes, Ableton or Cubase style, with curved segments over
+  v9's track lanes, in the style of desktop studio software, with curved segments over
   the arrangement. Lanes reach effect, mixer (volume, pan, sends) and
   master params. They can be recorded from knob moves, and clip and song
   lanes are kept apart. The engine layer is already param-generic, so most
@@ -691,19 +691,20 @@ something to copy.
 #### Phase A: finish R4
 
 **A1. Group buses** (song v11, mixer v7, new `confu.group`). **Done
-2026-12-02** in the Ableton model the owner asked for: pick tracks (⇧/⌘-click,
+2026-12-02** in the model the owner asked for, a group track as desktop studios have it: pick tracks (⇧/⌘-click,
 or hold one key and tap others), Group (⌘G), and they move together inside a
 black plastic bezel with their own key and mixer column; dragging a track
-between two members joins, away from the group leaves. Departure from
-Ableton: the members' sends follow the group fader and mute.
+between two members joins, away from the group leaves. A deliberate
+departure from common studio software: the members' sends follow the group
+fader and mute.
 
-The precedents are console subgroups, the MPC's submixes and Ableton's
-group tracks:
+The precedents are console subgroups, sampler-workstation submixes and
+software group tracks:
 - Channels sum to a bus.
 - The bus has its own inserts.
 - A group fader sits before the master.
 - Sends from member channels go straight to the returns. They don't pass
-  through the group's effects, which is also how Ableton behaves.
+  through the group's effects, as on a console.
 
 The design:
 - Each mixer channel gets an output switch, `chN_bus`, set to Main or
@@ -745,7 +746,7 @@ buffers:
 **A4. Input layer and MIDI learn**:
 - One action map serves the keyboard, pointer and MIDI, and the keyboard
   overlay is generated from it.
-- Learning works as in Ableton: arm learn, touch a control, move the
+- Learning works the common way: arm learn, touch a control, move the
   hardware control.
 - Absolute CCs use pickup (soft takeover), so a knob that doesn't match
   never jumps the sound. Relative encoders are supported, and so are
@@ -767,7 +768,12 @@ for the pedals:
 - The dry path of the Mix control is delay-aligned with the wet path.
 - Each pedal has one "character" macro and auto-gain where it helps.
 
-**B1. Compressor with side-chain:**
+**B1. Compressor (Partizan, `confu.compressor`). First version done
+2026-12-02:** the Comrade and Iron regimes, Suppress, the Ratio switch,
+attack and release with Auto, a detector HPF, Output and Mix, and a GR
+meter on the pedal. It costs 0.49% of a core in the worst case. Still to
+do: listening A/B renders, and the Claude Design pedal art. The original
+spec:
 - A feed-forward VCA design with a blend of peak and RMS detection, in
   the tradition of bus compressors.
 - Ratio 2, 4 or 10, attack 0.1–30 ms, release 0.1–1.2 s, plus an auto
@@ -844,7 +850,7 @@ bit-exact.
   with chop to pads.
 - **Zones:** key and velocity zones with round-robin.
 - **Warp:** a Beats mode first, which re-triggers slices on the grid as
-  ReCycle and Ableton's Beats mode do. It is deterministic and clean for
+  classic loop-slicing tools do. It is deterministic and clean for
   drums.
 - **Tonal stretch:** a phase-locked vocoder (Laroche–Dolson) next.
 
@@ -925,7 +931,7 @@ and ends with the owner's ear.
     open work is the document targets and the timeline view.
   - When a clip lane and a song lane drive the same param, the song lane
     wins while it has points; elsewhere the pattern's lane plays. This is
-    Ableton's arrangement-over-clip rule. Chosen 2026-12-02 and open to
+    the usual arrangement-over-clip rule. Chosen 2026-12-02 and open to
     change.
 - **D10. MIDI:**
   - **Input:** Web MIDI timestamps are mapped to output frames through
@@ -944,6 +950,32 @@ and ends with the owner's ear.
     with the audio-input design.
   - **Native:** `midir` (a new dependency, justified in its PR).
 
+#### The pedal family (owner concepts, 2026-12-02)
+
+Fun names and our own art: the graphics come from Claude Design. Each
+pedal takes a circuit principle, never a copy of a product's look or name.
+The research notes (with the reference products) live outside the repo.
+The engineering for each one is in Phases B and D. The names are working
+names, checked before release.
+
+| Pedal | Kind | Principle |
+|---|---|---|
+| **Partizan** | compressor | Two regimes. Comrade is a clean feed-forward bus glue with a soft knee. Iron is a feedback squash in the manner of the OTA pedal, where one "suppress" knob does most of the work. Themed as playful suppression. (B1) |
+| **RonaldDuck** | side-chain ducker | A trigger from any track, or the beat, and a ducking curve you draw, with a live trace of the gain. (B1b) |
+| **Fabulous EQ** | parametric EQ | Bands placed on the spectrum: tap to add, drag to move, wheel for Q. Analog-matched curves, dynamic EQ per band, and a spectrum overlay. (B2) |
+| **BadDog** | overdrive | Soft clipping in the op-amp's feedback loop, a mid hump from the ~720 Hz high-pass in that loop, and a tone low-pass after it. (D2) |
+| **BadCat** | distortion | A transistor boost, then hard diode clipping to ground, then a tilt tone stack with its mid scoop. (D2) |
+| **FireFighter** | limiter | The existing `confu.limiter` as a pedal: ceiling, release and a GR meter. It puts out fires on the master. |
+| **Marsattack** | echo | The Echo of D1: wow, flutter, saturation in the loop, and less bandwidth as the time gets longer. |
+
+**All octaves on every instrument** (owner, 2026-12-02). A melodic track
+should hold every note, and Record should write whatever the player
+chooses. Today a step stores a row index into `TrackKind::Melodic::rows`.
+The fix is to store a step's note as semitones from the root, over the
+full MIDI range, with rows kept only as a display scale. That is a
+song-format change with a migration, and it is the next format change
+after v11.
+
 #### Pads and groups, owner feedback (2026-12-02)
 
 - **Pads.** A 4×5 grid of big pads: a 4×4 page of steps and a column of
@@ -952,11 +984,11 @@ and ends with the owner's ear.
     Chromatic, and Vel 90 (Chords while Chromatic is on).
   - Steps past the track's length stay on the grid, greyed.
   - Pads have the dotted face again.
-  - **Chromatic** follows Push's chromatic mode: 16 semitones per page,
+  - **Chromatic** is a pad keyboard: 16 semitones per page,
     low notes at the bottom. The key note is brightest and notes the
     track holds are lit. Every note plays, but Record writes only the
     track's notes, and a chord writes its root.
-- **Groups.** Picking works as in Ableton: ⇧-click picks a range,
+- **Groups.** Picking: ⇧-click picks a range,
   Ctrl/⌘-click adds or removes one track, and on touch you hold one key
   and tap others. A fold tab on the group key folds the group to its own
   key and column. Fold is a view setting kept in this browser, not in the

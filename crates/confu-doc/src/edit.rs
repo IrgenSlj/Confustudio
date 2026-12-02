@@ -87,7 +87,7 @@ pub enum TopologyEdit {
         /// Free mixer channel, zero based.
         channel: usize,
     },
-    /// Group tracks, as Ableton's Group Tracks: their voices feed a new group
+    /// Group tracks: their voices feed a new group
     /// (a mixer bus, its inserts and a strip) and the tracks move together,
     /// in their current order, to where the first of them was. A voice
     /// already in a group moves to the new one.
