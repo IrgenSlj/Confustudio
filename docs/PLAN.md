@@ -624,6 +624,49 @@ metric in the golden file · allocation-free playback.
 **Accept:** quality suite and CPU budgets green · browser and CLI renders
 identical · approved by ear.
 
+### Placeholders: owner's engineering list (2026-12-02)
+
+These are planned but not scheduled. Each one gets its own session or more,
+with research and listening tests, and none ships half-done.
+
+- **MIDI in, out and thru, and MIDI tracks.** Web MIDI in the browser and
+  `midir` on native. Incoming notes and CC become engine events with their
+  sample offsets. A MIDI track sequences an external device: it has a strip
+  in the mixer with channel, program, CC lanes and latency compensation in
+  place of the audio controls. Clock out and in: 24 PPQN, derived from the
+  anchored transport. Thru is per port.
+- **Real LFOs.** Free-running LFOs that live in a module, the way a synth's
+  do, separate from the song LFOs in `modulation.rs`. Tempo sync and free
+  Hz, sample-and-hold, smooth random, fade-in, polarity, key-synced phase
+  per voice, and LFO → LFO depth. They are evaluated per sample where the
+  destination needs it (pitch, PWM).
+- **Character pedals.** Each pedal has its own voice and passes the quality
+  suite: aliasing, CPU, bit-exact bypass at rest.
+  - Echo: tape or BBD, with wow, flutter and a filtered feedback loop.
+  - Distortion: oversampled, with tone stacks.
+  - Detailed EQ: 6–8 band parametric, with RBJ and analog-matched
+    curves and a spectrum overlay.
+  - Compressor: VCA or opto, with external **side-chain** input
+    (needs a second audio notch on a pedal).
+  - Amp and cab: preamp, power amp and a short IR.
+  - Saturator: tape, tube and transformer curves.
+  - Chorus and ensemble.
+- **Lane automation for most params, on a timeline.** This extends song
+  v9's track lanes, Ableton or Cubase style, with curved segments over
+  the arrangement. Lanes reach effect, mixer (volume, pan, sends) and
+  master params. They can be recorded from knob moves, and clip and song
+  lanes are kept apart. The engine layer is already param-generic, so most
+  of the work is document targets and the timeline view.
+- **Synth family.**
+  - A monosynth: legato, glide, last- or low-note priority.
+  - A polysynth: voice allocation and unison.
+  - A bass synth: our own acid-style voice, see R6.
+  - A **drum synth generator**: a synthesised kick, snare, hat and
+    percussion voice with a "generate" control that rolls new kits
+    reproducibly from a seed.
+- **The sampler, in full.** R5 above, plus slicing, chop to pads, warp and
+  time-stretch, reverse, sample-start modulation and multi-sample zones.
+
 ### Design track (owner-led)
 
 The GB-1 v5 export supplied the studio layout, both themes, the dot-matrix
