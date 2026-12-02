@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
-  import { CONDITIONS, DocumentCore, MAX_STEPS, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
+  import { CONDITIONS, DocumentCore, GROUP_LIMITS, MAX_STEPS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { EngineHost } from '../engine';
@@ -34,6 +34,7 @@
   import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
+  import { groupAfterMove, groupName, groupOf, members } from './groups';
   import { blankStep, controls, light, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
@@ -140,7 +141,7 @@
   /** Automated params' live positions (0–1) by control id, while playing. */
   let liveValues = $state<Record<string, number>>({});
   let picker = $state<'add' | 'replace' | null>(null);
-  let chainTarget = $state<'voice' | 'master'>('voice');
+  let chainTarget = $state<'voice' | 'group' | 'master'>('voice');
   let pendingGraph = $state(false);
   let linkedControl = $state<string | null>(null);
   let confirming = $state<'delete' | 'replace' | null>(null);
@@ -1021,7 +1022,7 @@
     if (await editGraph({ type: 'batch', commands })) speakerMessage = 'KIT SPLIT. EVERY DRUM HAS ITS OWN STRIP.';
   }
 
-  function showEffects(target: 'voice' | 'master', trigger: HTMLButtonElement) {
+  function showEffects(target: 'voice' | 'group' | 'master', trigger: HTMLButtonElement) {
     chainTarget = target;
     releasePunches();
     if (!sidesInline) {
@@ -1038,7 +1039,39 @@
   }
 
   function moveTrack(id: number, index: number) {
-    void editGraph({ type: 'moveTrack', track: id, index });
+    if (!song) return;
+    const lane = song.tracks.find((candidate) => candidate.id === id);
+    const before = lane ? groupOf(song, lane)?.strip.id ?? null : null;
+    const after = groupAfterMove(song, id, index);
+    const move: DocumentCommand = { type: 'moveTrack', track: id, index };
+    void editGraph(after === before ? move
+      : { type: 'batch', commands: [move, { type: 'setTrackGroup', track: id, group: after }] });
+  }
+
+  async function groupTracks(tracks: number[]) {
+    if (!song || !tracks.length) return;
+    if ((song.routing.groups?.length ?? 0) >= GROUP_LIMITS.groups) { status = `A song has at most ${GROUP_LIMITS.groups} groups`; return; }
+    const name = groupName(song);
+    const [strip] = freshIds(song, 1);
+    if (await editGraph({ type: 'groupTracks', tracks, strip: strip!, name })) speakerMessage = `${name.toUpperCase()} GROUPED`;
+  }
+
+  async function ungroup(group: number) {
+    if (!song) return;
+    const name = song.routing.groups?.find((candidate) => candidate.strip.id === group)?.name ?? 'Group';
+    if (await editGraph({ type: 'ungroup', group })) {
+      if (chainTarget === 'group') chainTarget = 'voice';
+      speakerMessage = `${name.toUpperCase()} UNGROUPED`;
+    }
+  }
+
+  function groupKey(group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) {
+    if (!song) return;
+    const lanes = members(song, group);
+    if (gesture === 'double') { if (lanes.length) muteLanes(lanes, immediate); return; }
+    if (!lanes.length) { status = `${group.name} has no tracks: drag one in, or ungroup it from the mixer`; return; }
+    if (!lanes.some((lane) => lane.id === track?.id)) selectTrack(lanes[0]!.id);
+    showEffects('group', trigger);
   }
 
   function muteLanes(lanes: Track[], immediate: boolean) {
@@ -1527,7 +1560,8 @@
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
           canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
-          onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl} />
+          onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
+          onGroupEffects={(group, trigger) => groupKey(group, 'tap', trigger, false)} onUngroup={(group) => void ungroup(group)} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} phone={false} bind:scale={rollScale}
@@ -1585,6 +1619,7 @@
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
+        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey}
         onReturns={(bus) => void showReturn(bus)} onMaster={(trigger) => showEffects('master', trigger)} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
@@ -1624,10 +1659,11 @@
     <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" aria-label="Effects rack" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
       <header class="cf-encl-head">
-        <strong class="cf-label label-11">{chainTarget === 'master' ? 'Master effects' : `${track?.name ?? ''} effects`}</strong>
+        <strong class="cf-label label-11">{chainTarget === 'master' ? 'Master effects' : chainTarget === 'group' ? 'Group effects' : `${track?.name ?? ''} effects`}</strong>
         {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
       </header>
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
+        onUngroup={(group) => void ungroup(group)}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
     </section>
   {/if}

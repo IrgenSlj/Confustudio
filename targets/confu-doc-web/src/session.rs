@@ -403,8 +403,12 @@ impl Session {
                 .block_descriptor(block.id)
                 .expect("registered block");
             for (index, param) in descriptor.params.iter().enumerate() {
+                // Mutes and solos are performance state; a channel's output
+                // follows its group, never a scene.
                 if param.id.ends_with("_mute")
                     || param.id.ends_with("_solo")
+                    || param.id.ends_with("_bus")
+                    || (block.module == "confu.group" && param.id == "mute")
                     || (block.module == "confu.punch" && matches!(param.id, "repeat" | "tape"))
                 {
                     continue;

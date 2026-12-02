@@ -667,6 +667,274 @@ with research and listening tests, and none ships half-done.
 - **The sampler, in full.** R5 above, plus slicing, chop to pads, warp and
   time-stretch, reverse, sample-start modulation and multi-sample zones.
 
+### Engineering plan (2026-12-02)
+
+The order of work from here, with the engineering principles each part
+rests on. Shared rules for every item:
+
+- Rust first. The document and engine land with tests, and the view
+  follows in the same PR whenever it can.
+- Each new module passes the quality suite at 44.1, 48 and 96 kHz:
+  finite output, no DC, headroom, no allocations, determinism, and
+  native == WASM.
+- Each new module gets golden metrics and a CPU figure from the release
+  CPU test.
+- Effects pass the signal through bit-exact while they rest.
+- Character is designed and then measured, never guessed. Each module
+  gets an A/B render in `target/demo/` and the owner's ear decides.
+- Format changes bump `VERSION` and come with a migration and a frozen
+  fixture.
+
+Reference instruments are cited for the principle they prove, not as
+something to copy.
+
+#### Phase A: finish R4
+
+**A1. Group buses** (song v11, mixer v7, new `confu.group`). **Done
+2026-12-02** in the Ableton model the owner asked for: pick tracks (⇧/⌘-click,
+or hold one key and tap others), Group (⌘G), and they move together inside a
+black plastic bezel with their own key and mixer column; dragging a track
+between two members joins, away from the group leaves. Departure from
+Ableton: the members' sends follow the group fader and mute.
+
+The precedents are console subgroups, the MPC's submixes and Ableton's
+group tracks:
+- Channels sum to a bus.
+- The bus has its own inserts.
+- A group fader sits before the master.
+- Sends from member channels go straight to the returns. They don't pass
+  through the group's effects, which is also how Ableton behaves.
+
+The design:
+- Each mixer channel gets an output switch, `chN_bus`, set to Main or
+  A–D. The mixer gains eight outputs (`bus_a_l` … `bus_d_r`), taken
+  after the fader and pan. The main sum leaves the routed channels out,
+  so its arithmetic for unrouted channels is unchanged.
+- The topology gains `groups: Vec<Group { bus, strip, effects }>`. The
+  strip is a `confu.group` block: stereo in, then gain, balance, mute
+  and sends A/B after the fader, then out to the master bus. The group's
+  inserts are `Chain::Group(strip)`.
+- A channel routed to a bus that has no group falls through to the master
+  directly. Every value of the switch therefore sounds, and no edit can
+  silence a channel.
+- Edits are `addGroup` and `removeGroup`, with exact undo through the
+  snapshot. The mixer page shows the group strips after the channels.
+- Tests:
+  - A song with no groups renders bit-identically to v10.
+  - A group at unity gain with no inserts equals routing to Main.
+  - Undo is exact.
+  - A live edit equals a fresh load.
+
+**A2. A pedal the app doesn't know** (owner decision needed). Today a song
+with an unknown module is refused as a whole. The proposal:
+- Load the song.
+- Keep the unknown block as a pass-through placeholder that shows "missing
+  pedal" and keeps its params.
+- Write it back unchanged on save.
+
+This way, a song made in a newer build never loses work in an older one.
+
+**A3. Module readouts** (screen item 3.6). Modules publish a small state
+record, read on the worklet's ~30 Hz telemetry frame from preallocated
+buffers:
+- the loudest voice's envelope stage and level,
+- the kick's pitch sweep,
+- the delay taps and their levels,
+- gain reduction for the limiter, Punch and the compressor (Phase B).
+
+**A4. Input layer and MIDI learn**:
+- One action map serves the keyboard, pointer and MIDI, and the keyboard
+  overlay is generated from it.
+- Learning works as in Ableton: arm learn, touch a control, move the
+  hardware control.
+- Absolute CCs use pickup (soft takeover), so a knob that doesn't match
+  never jumps the sound. Relative encoders are supported, and so are
+  14-bit CC pairs.
+- The map is stored per device in IndexedDB, never in the song.
+- Web MIDI works in Chrome, Edge and Firefox, but not on Safari or iOS.
+
+**A5. R4 release check.** See item 5 under "Remaining work".
+
+#### Phase B: dynamics and colour (R6 core, recommended before R5)
+
+The compressor, EQ and saturation make every existing sound
+producer-grade. They are also what group buses exist for. Common rules
+for the pedals:
+- Oversample only around the nonlinear stage, using the existing 2× or
+  4× half-band filters.
+- Use first-order antiderivative anti-aliasing (ADAA, Parker, Zavalishin
+  and Le Bivic, DAFx 2016) on static waveshapers.
+- The dry path of the Mix control is delay-aligned with the wet path.
+- Each pedal has one "character" macro and auto-gain where it helps.
+
+**B1. Compressor with side-chain:**
+- A feed-forward VCA design with a blend of peak and RMS detection, in
+  the tradition of bus compressors.
+- Ratio 2, 4 or 10, attack 0.1–30 ms, release 0.1–1.2 s, plus an auto
+  release that depends on the programme (two time constants).
+- A soft knee, an HPF on the detector, and Mix for parallel compression.
+- An external side-chain input. This needs a second, side port in the
+  SDK's notch rules and `blocks_are_well_formed`. The doc then wires any
+  track or bus into it, giving kick-ducks-bass.
+- Gain reduction goes to telemetry.
+- Tests: the static curve within ±0.1 dB, and attack and release time
+  constants measured against the spec.
+
+**B2. EQ:**
+- Eight bands: HP, a low shelf, four peaks, a high shelf and LP.
+- Magnitude matches the analog prototype up to Nyquist, using matched
+  second-order sections (Vicanek 2016), so there is no cramping at the
+  top.
+- Changes are smoothed per sample. The SVF is the fallback for bands
+  under fast modulation.
+- The spectrum overlay comes from the existing FFT telemetry.
+- Tests: within 0.1 dB of the analog curve up to 16 kHz at 48 kHz.
+
+**B3. Saturator**, with three curves:
+- **Tape:** hysteresis in the manner of Chowdhury's physical tape model
+  (DAFx 2019), at 4× oversampling, with a CPU budget.
+- **Tube:** an asymmetric triode curve with bias shift through the
+  coupling capacitors.
+- **Transformer:** low-frequency-weighted drive.
+
+Each curve has auto-gain and a tone tilt.
+
+**B4. Synth v2 and the shared voice core** (moved up from R6):
+- A voice allocator in `confu-dsp`:
+  - Allocation by round-robin or by oldest note.
+  - A stolen voice fades out over 2–5 ms rather than clicking.
+  - Last, low or high note priority.
+  - Glide at constant time or constant rate.
+  - Unison with detune spread and a stereo spread.
+  - A seeded, deterministic per-voice analog drift.
+- Then: a sub oscillator, noise, a second envelope and declicking.
+
+#### Phase C: the sampler (R5, then the placeholder list)
+
+**C1. Playback:**
+- 4-point cubic Hermite interpolation by default.
+- A polyphase windowed-sinc HQ mode whose cutoff follows the pitch ratio,
+  so pitching up doesn't alias.
+- Start, end and loop with a crossfaded loop, reverse, and a modulatable
+  sample start.
+- Envelope, filter, velocity and choke groups.
+- Tests: the interpolation aliasing metric goes into the golden file, and
+  playback at ratio 1 is bit-exact.
+
+**C2. Assets:**
+- Samples are addressed by content hash (SHA-256 via WebCrypto on the
+  main thread) and kept in IndexedDB or OPFS.
+- They are streamed to the worklet in chunks into pools allocated at load
+  time, never in `process`.
+- Songs reference samples by hash.
+
+**C3. Resampling:** record the master or any track or bus tap into a pad
+through the existing Keep ring. A pad recorded this way plays back
+bit-exact.
+
+**C4. The full sampler:**
+- **Slicing:** by grid, by transient (spectral-flux onsets) or by hand,
+  with chop to pads.
+- **Zones:** key and velocity zones with round-robin.
+- **Warp:** a Beats mode first, which re-triggers slices on the grid as
+  ReCycle and Ableton's Beats mode do. It is deterministic and clean for
+  drums.
+- **Tonal stretch:** a phase-locked vocoder (Laroche–Dolson) next.
+
+**C5. Factory kit:** our drum synth resampled (D3), plus CC0 recordings
+that the owner confirms one by one. No recordings of other makers'
+instruments.
+
+#### Phase D: character pedals and the synth family (placeholders)
+
+One session or more for each, in this order. Each starts with research
+and ends with the owner's ear.
+
+- **D1. Echo:**
+  - **Tape mode:** a fractional delay with wow (0.5–2 Hz) and flutter
+    (5–20 Hz) plus a little noise; saturation and HP/LP filters in the
+    feedback loop; three playback heads in our own combinations; tempo
+    sync, with a tape-style pitch glide when the time changes.
+  - **BBD mode:** the bucket-brigade model of Holters and Parker
+    (DAFx 2018), including the compander and anti-imaging filters. As
+    on a real BBD, longer times mean less bandwidth.
+  - Return A then uses this same Echo engine, so there is one delay
+    engine in two places. That follows the owner's no-duplicates
+    decision.
+- **D2. Distortion:**
+  - Pre-emphasis, then a waveshaper at 2× oversampling with ADAA, then a
+    passive tone stack modelled from component values (Yeh's tone stack
+    work), then a post filter and a DC block.
+  - Three types: diode clipper, op-amp and asymmetric fuzz.
+- **D3. Drum synth generator** (`confu.drums` v2):
+  - **Models:**
+    - Kick: a sine with an exponential pitch envelope, a click and drive,
+      plus an optional bridged-T resonator mode.
+    - Snare: two tuned modes plus band-passed noise.
+    - Hats: six square oscillators into band-passes and an HP, the
+      metallic principle of the classic analog machines.
+    - Clap: three or four noise bursts plus a tail.
+  - **Generate:** rolls a whole kit from a seed within curated musical
+    ranges. A "wildness" amount sets how far a roll strays, and locked
+    parameters are kept between rolls. The same seed always makes the
+    same kit.
+- **D4. Bass synth (acid):**
+  - The principles: one oscillator into a 4-pole diode-style ladder.
+  - An accent shortens the decay and pushes a cutoff sweep that builds
+    over consecutive accents.
+  - Slide is a ~60 ms constant-time glide between overlapping notes.
+    This needs a per-step slide flag in the sequencer, which is a song
+    version bump.
+  - It is our own voice, not a copy of a specific machine.
+- **D5. Monosynth and polysynth** on the B4 voice core:
+  - Mono: three oscillators plus noise into a ladder.
+  - Poly: 8 voices, each with two oscillators and a sub into a 12/24 dB
+    multimode filter, two envelopes and an LFO.
+  - Voice counts are set from the CPU test on a mid-range phone.
+- **D6. Real LFOs** (`confu-dsp::lfo`):
+  - Shapes, sample-and-hold, smooth random, tempo sync or free Hz,
+    fade-in, polarity, and trigger modes free, trig, hold, one-shot and
+    half.
+  - Per-voice key-synced phase, and LFO-to-LFO depth.
+  - Evaluated per sample for pitch and PWM, and every 32 samples
+    elsewhere.
+  - They live inside modules, through a small modulation matrix per
+    module. They are separate from the song LFOs.
+- **D7. Amp and cab:**
+  - A triode preamp with blocking distortion, power-amp sag, and a short
+    minimum-phase cabinet IR.
+  - The IR sources need the owner's approval (CC0, or measured by us).
+- **D8. Chorus and ensemble:**
+  - A BBD-style chorus with two or three voices and triangle LFOs.
+  - Ensemble mode uses three LFO phases, as the string machines did.
+- **D9. Timeline lanes** (song v12+):
+  - Lane targets become any `(block, param)`: inserts, mixer, groups and
+    the master.
+  - There are clip lanes per pattern and song lanes on the arrangement,
+    with curved segments.
+  - Automation can be recorded from knob moves in latch, touch or write
+    mode, and the recording is thinned (Ramer–Douglas–Peucker).
+  - The engine's modulation layer is already generic over params. The
+    open work is the document targets and the timeline view.
+  - Owner decision needed: when a clip lane and a song lane drive the
+    same param, which one wins.
+- **D10. MIDI:**
+  - **Input:** Web MIDI timestamps are mapped to output frames through
+    the output-clock telemetry, plus one block of safety latency, so
+    there is no jitter. A `midi in` module emits engine events at their
+    sample offsets.
+  - **MIDI tracks:** a `confu.seq` drives a `midi out` module. The
+    worklet posts timestamped messages, and the main thread sends them
+    with `output.send(data, t)` plus a per-track latency compensation.
+  - **Clock out:** 24 PPQN from the anchored transport, with Start, Stop
+    and Song Position Pointer.
+  - **Clock in:** a PLL-smoothed tempo follower, built last.
+  - **Thru** per port.
+  - **The MIDI track's mixer strip:** channel, program, CC knobs and
+    latency instead of the audio controls. An optional audio return comes
+    with the audio-input design.
+  - **Native:** `midir` (a new dependency, justified in its PR).
+
 ### Design track (owner-led)
 
 The GB-1 v5 export supplied the studio layout, both themes, the dot-matrix
@@ -724,7 +992,7 @@ member art and motion polish, the ember type stack.
 
 ### Remaining work in release order
 
-1. **Finish R4 capabilities.** Add real group buses and mixer chains, track
+1. **Finish R4 capabilities.** ~~Add real group buses and mixer chains~~ (done 2026-12-02, song v11), track
    lights, ~~preset persistence~~ (done 2026-12-02: user library in IndexedDB, factory set in `app/src/presets/factory.json`, Export/Import as the owner's authoring path), ~~editable per-note lengths~~ (done 2026-12-02, song v10: drag a note's end in the roll, or Len on a held step), and ~~pedal bypass
    that retains settings~~ (done 2026-12-02, song v10: footswitch per pedal). Decide how to handle invalid pedals. (Done: the
    mixer has 16 channels; `SplitTrack` gives a shared-kit lane its own voice
@@ -917,7 +1185,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 studio integrated | Rust owns the v9 song, track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab draws breakpoint lanes and LFOs (engine modulation layer, song v9); step locks are made by holding a step and turning a sound control. |
+| R4 Blocks                  | GB-1 studio integrated | Rust owns the v11 song (groups, pedal bypass, note lengths), track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab draws breakpoint lanes and LFOs (engine modulation layer, song v9); step locks are made by holding a step and turning a sound control. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

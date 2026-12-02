@@ -225,6 +225,7 @@ fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
         channel: 3,
         instrument: effect(150, "confu.synth"),
         effects: Vec::new(),
+        group: None,
     };
     let lane = Track::empty(151, "New lane".into(), 150, TrackKind::Drum { note: 0 });
     edit(
@@ -454,6 +455,17 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
             vec![Command::Topology(TopologyEdit::RemoveTrack(
                 Slot::DRUM_SEQS[1],
             ))],
+        ),
+        (
+            "group the lead with the drums, with an insert on the group",
+            vec![
+                Command::Topology(TopologyEdit::GroupTracks {
+                    tracks: vec![Slot::LEAD_SEQ, Slot::DRUM_SEQS[0]],
+                    strip: 16,
+                    name: "Beat".into(),
+                }),
+                insert(Chain::Group(16), 17, "confu.delay"),
+            ],
         ),
         (
             "replace an instrument with another type",
@@ -797,4 +809,166 @@ fn a_note_keeps_its_own_length_through_save_undo_and_compile() {
         .unwrap();
     length(StepEdit::Length(None)).apply(&mut song).unwrap();
     assert_eq!(compile(&song).to_json(), compile(&before).to_json());
+}
+
+#[test]
+fn grouped_tracks_share_a_bus_strip_and_inserts_and_ungroup_exactly() {
+    let render = |song: &Song| {
+        let mut engine = Engine::with_patch(
+            48_000.0,
+            128,
+            &Patch::from_json(&compile(song).to_json()).unwrap(),
+        );
+        from_the_top(&mut engine)
+    };
+    let original = Song::legacy_factory();
+    let mut song = original.clone();
+    let tracks = |song: &Song| song.tracks().iter().map(|t| t.seq).collect::<Vec<_>>();
+    let before = tracks(&song);
+    // The lead (last) joins the kick (first): the kit's lanes share one
+    // voice, so the whole kit joins, and the lead moves up beside it.
+    let undo_group = edit(
+        &mut song,
+        TopologyEdit::GroupTracks {
+            tracks: vec![Slot::LEAD_SEQ, Slot::DRUM_SEQS[0]],
+            strip: 16,
+            name: "Beat".into(),
+        },
+    );
+    let mut order = Slot::DRUM_SEQS.to_vec();
+    order.extend([Slot::LEAD_SEQ, Slot::BASS_SEQ]);
+    assert_eq!(tracks(&song), order);
+    let routing = song.topology();
+    assert_eq!(routing.groups.len(), 1);
+    assert_eq!(routing.voice(Slot::DRUMS).unwrap().group, Some(16));
+    assert_eq!(routing.voice(Slot::LEAD).unwrap().group, Some(16));
+    assert_eq!(routing.voice(Slot::BASS).unwrap().group, None);
+
+    // At rest the group is a wire: only the summing order differs.
+    let (dry, grouped) = (render(&original), render(&song));
+    let worst = dry
+        .iter()
+        .zip(&grouped)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-6, "a resting group changes the sound by {worst}");
+    assert!(dry.iter().any(|x| x.abs() > 0.05), "the song plays");
+
+    // Its fader moves only its members; mute silences them.
+    let mut quiet = song.clone();
+    Command::SetParam {
+        block: 16,
+        id: "mute".into(),
+        value: Some(1.0),
+    }
+    .apply(&mut quiet)
+    .unwrap();
+    let mut bass_only = original.clone();
+    for (block, id) in [(Slot::MIXER, "ch1_mute"), (Slot::MIXER, "ch3_mute")] {
+        Command::SetParam {
+            block,
+            id: id.into(),
+            value: Some(1.0),
+        }
+        .apply(&mut bass_only)
+        .unwrap();
+    }
+    let (a, b) = (render(&quiet), render(&bass_only));
+    let worst = a
+        .iter()
+        .zip(&b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f32::max);
+    assert!(
+        worst < 1e-6,
+        "a muted group equals muting its channels: {worst}"
+    );
+
+    // Inserts on the group colour the whole group.
+    let mut wet = song.clone();
+    edit(
+        &mut wet,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Group(16),
+            index: 0,
+            block: effect(17, "confu.delay"),
+        },
+    );
+    assert_ne!(render(&wet), grouped);
+
+    // The routing switch belongs to the group, never to a knob.
+    assert!(
+        Command::SetParam {
+            block: Slot::MIXER,
+            id: "ch2_bus".into(),
+            value: Some(1.0),
+        }
+        .apply(&mut song.clone())
+        .is_err()
+    );
+
+    // Save, rename, move a track out, ungroup; undo walks back exactly.
+    let saved = Song::from_json(&wet.to_json()).unwrap();
+    assert_eq!(saved, wet);
+    let mut history = vec![edit(
+        &mut wet,
+        TopologyEdit::RenameGroup {
+            group: 16,
+            name: "Drums".into(),
+        },
+    )];
+    assert_eq!(wet.topology().group(16).unwrap().name, "Drums");
+    history.push(edit(
+        &mut wet,
+        TopologyEdit::SetTrackGroup {
+            track: Slot::LEAD_SEQ,
+            group: None,
+        },
+    ));
+    assert_eq!(wet.topology().voice(Slot::LEAD).unwrap().group, None);
+    history.push(edit(&mut wet, TopologyEdit::Ungroup(16)));
+    assert!(wet.topology().groups.is_empty());
+    assert!(wet.param(17, "mix").is_none());
+    for undo in history.into_iter().rev() {
+        undo.apply(&mut wet).unwrap();
+    }
+    assert_eq!(wet, saved);
+    undo_group.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+    assert_eq!(tracks(&song), before);
+
+    // A fifth group has no bus to go to; a long name is refused.
+    let mut full = original.clone();
+    for (i, track) in [Slot::DRUM_SEQS[0], Slot::BASS_SEQ, Slot::LEAD_SEQ]
+        .into_iter()
+        .enumerate()
+    {
+        edit(
+            &mut full,
+            TopologyEdit::GroupTracks {
+                tracks: vec![track],
+                strip: 20 + i as u32,
+                name: "G".into(),
+            },
+        );
+    }
+    edit(
+        &mut full,
+        TopologyEdit::GroupTracks {
+            tracks: vec![Slot::BASS_SEQ],
+            strip: 23,
+            name: "G".into(),
+        },
+    );
+    for (strip, name) in [(24, "G"), (25, "Too long a name")] {
+        assert!(
+            Command::Topology(TopologyEdit::GroupTracks {
+                tracks: vec![Slot::LEAD_SEQ],
+                strip,
+                name: name.into(),
+            })
+            .apply(&mut full.clone())
+            .is_err()
+        );
+    }
 }

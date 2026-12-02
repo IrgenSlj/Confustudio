@@ -10,7 +10,7 @@
 
 use confu_doc::{
     ArrangementRow, Command, EngineState, History, MAX_LOCKS, PATTERNS, STEPS, Slot, Song, Step,
-    StepEdit, TrackKind, compile, condition_is_valid, diff,
+    StepEdit, TopologyEdit, TrackKind, compile, condition_is_valid, diff,
 };
 use confu_engine::{Engine, Patch};
 
@@ -66,8 +66,63 @@ fn random_step(r: &mut Rng, song: &Song, track: usize) -> Step {
     s
 }
 
-/// A valid edit, as a user might make.
+/// A param a user can turn: the mixer's output switches follow the groups.
+fn knob(
+    r: &mut Rng,
+    d: &'static confu_sdk::ModuleDescriptor,
+) -> &'static confu_sdk::ParamDescriptor {
+    let turnable: Vec<_> = d
+        .params
+        .iter()
+        .filter(|p| !p.id.ends_with("_bus"))
+        .collect();
+    turnable[r.below(turnable.len())]
+}
+
+/// Group, regroup or ungroup tracks.
+fn random_group_edit(r: &mut Rng, song: &Song) -> TopologyEdit {
+    let routing = song.topology();
+    let track = song.tracks()[r.below(song.tracks().len())].seq;
+    if !routing.groups.is_empty() && r.chance(0.3) {
+        let group = routing.groups[r.below(routing.groups.len())].strip.id;
+        return TopologyEdit::Ungroup(group);
+    }
+    if !routing.groups.is_empty() && r.chance(0.5) {
+        let group = routing.groups[r.below(routing.groups.len())].strip.id;
+        return TopologyEdit::SetTrackGroup {
+            track,
+            group: r.chance(0.8).then_some(group),
+        };
+    }
+    if routing.groups.len() == confu_doc::MAX_GROUPS {
+        return TopologyEdit::Ungroup(routing.groups[0].strip.id);
+    }
+    let fresh = routing
+        .blocks()
+        .map(|b| b.id)
+        .chain(song.tracks().iter().map(|t| t.seq))
+        .max()
+        .unwrap()
+        + 1;
+    let other = song.tracks()[r.below(song.tracks().len())].seq;
+    TopologyEdit::GroupTracks {
+        tracks: vec![track, other],
+        strip: fresh,
+        name: "Grp".into(),
+    }
+}
+
+/// A valid edit, as a user might make, sometimes a graph edit (grouping).
 fn random_command(r: &mut Rng, song: &Song) -> Command {
+    if r.chance(0.08) {
+        Command::Topology(random_group_edit(r, song))
+    } else {
+        random_edit(r, song)
+    }
+}
+
+/// A valid edit that keeps the graph: what `diff` moves an engine through.
+fn random_edit(r: &mut Rng, song: &Song) -> Command {
     let track = r.below(song.tracks().len());
     let pattern = r.below(PATTERNS);
     let step = r.below(STEPS);
@@ -86,7 +141,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
                 .iter()
                 .find(|d| d.id == kind)
                 .unwrap();
-            let p = &d.params[r.below(d.params.len())];
+            let p = knob(r, d);
             let value = f64::from(p.min) + r.unit() * f64::from(p.max - p.min);
             Command::SetParam {
                 block: slot,
@@ -128,7 +183,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
                     .iter()
                     .find(|d| d.id == kind)
                     .unwrap();
-                let p = &d.params[r.below(d.params.len())];
+                let p = knob(r, d);
                 let v = f64::from(p.min) + r.unit() * f64::from(p.max - p.min);
                 scene
                     .params
@@ -164,11 +219,7 @@ fn random_command(r: &mut Rng, song: &Song) -> Command {
             track: song.tracks()[track].seq,
             length: 1 + r.below(STEPS) as u32,
         },
-        _ => Command::Batch(
-            (0..2 + r.below(3))
-                .map(|_| random_command(r, song))
-                .collect(),
-        ),
+        _ => Command::Batch((0..2 + r.below(3)).map(|_| random_edit(r, song)).collect()),
     }
 }
 
@@ -253,7 +304,7 @@ fn diff_moves_the_model_exactly() {
         for _ in 0..40 {
             let mut b = a.clone();
             for _ in 0..1 + r.below(3) {
-                random_command(&mut r, &b).apply(&mut b).unwrap();
+                random_edit(&mut r, &b).apply(&mut b).unwrap();
             }
             let (sa, sb) = (EngineState::of(&compile(&a)), EngineState::of(&compile(&b)));
             let ops = diff(&sa, &sb);
@@ -288,7 +339,7 @@ fn diff_moves_a_real_engine_to_the_same_sound() {
         }
         let mut b = a.clone();
         for _ in 0..25 {
-            random_command(&mut r, &b).apply(&mut b).unwrap();
+            random_edit(&mut r, &b).apply(&mut b).unwrap();
         }
         let load = |s: &Song| Patch::from_json(&compile(s).to_json()).unwrap();
         let mut moved = Engine::with_patch(RATE, 128, &load(&a));

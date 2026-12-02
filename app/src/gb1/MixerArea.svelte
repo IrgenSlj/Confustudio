@@ -3,7 +3,8 @@
   import EqCurve from './EqCurve.svelte';
   import { light, mixerControl, paramControl, toneOf, type ControlModel, type Track } from './controls';
   import type { BlocksWorkspace } from '../blocks/workspace';
-  import type { SongDocument } from '../document';
+  import type { Group, SongDocument } from '../document';
+  import { BUS_NAMES, columnsOf, segments } from './groups';
 
   /**
    * The mixer, in the middle of the box: one console strip directly above
@@ -14,7 +15,7 @@
    * then edit its EQ and sends. A shared kit spans its lanes until it is
    * split into one channel per drum.
    */
-  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, scroller = $bindable() }: {
+  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, scroller = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -31,26 +32,47 @@
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, held: boolean) => void;
     onSplit: (instrument: number) => void;
+    /** Open a group's inserts (its first track becomes current). */
+    onGroupEffects: (group: Group, trigger: HTMLButtonElement) => void;
+    onUngroup: (group: number) => void;
     scroller?: HTMLElement | undefined;
   } = $props();
+
+  /** Columns in rail order: a group's own column sits before its tracks. */
+  const runs = $derived(segments(song));
+  const layout = $derived(columnsOf(runs));
+  const columnOf = $derived(new Map(layout.flatMap((column, index) => column.kind === 'track' ? [[column.lane.id, index] as const] : [])));
+  const groupColumns = $derived(layout.flatMap((column, index) => column.kind === 'group' ? [{ ...column, column: index,
+    gain: paramControl(workspace, column.group.strip.id, 'confu.group', 'gain', 'Level', 'ink', `${column.group.name} Level`),
+    pan: paramControl(workspace, column.group.strip.id, 'confu.group', 'pan', 'Bal', 'ink', `${column.group.name} Balance`) }] : []));
+  /** Where each group's outline starts and how many columns it spans. */
+  const outlines = $derived.by(() => {
+    let at = 0;
+    return runs.flatMap((run) => {
+      const start = at;
+      at += run.columns.length;
+      return run.group ? [{ group: run.group, start, span: run.columns.length }] : [];
+    });
+  });
 
   const mixerValues = $derived(new Map(workspace.parameters(song.routing.mixer).map(({ id, value }) => [id, value])));
   const strips = $derived(song.routing.voices
     .map((voice) => {
       const lanes = song.tracks.filter((lane) => lane.instrument === voice.instrument.id);
-      const first = lanes.length ? song.tracks.indexOf(lanes[0]!) : -1;
+      const first = lanes.length ? columnOf.get(lanes[0]!.id) ?? -1 : -1;
+      const number = lanes.length ? song.tracks.indexOf(lanes[0]!) : -1;
       // A strip spans the contiguous run of its lanes from the first one.
       let span = 1;
-      while (song.tracks[first + span]?.instrument === voice.instrument.id) span++;
-      return { voice, lanes, first, span };
+      while (song.tracks[number + span]?.instrument === voice.instrument.id && columnOf.get(song.tracks[number + span]!.id) === first + span) span++;
+      return { voice, lanes, first, number, span };
     })
     .filter(({ lanes }) => lanes.length > 0)
-    .map(({ voice, lanes, first, span }) => {
+    .map(({ voice, lanes, first, number, span }) => {
       const tone = toneOf(lanes[0]!);
       const name = lanes.length > 1 ? 'Kit' : lanes[0]!.name;
       const control = (id: string, label: string) => mixerControl(workspace, song, voice.channel, id, label, tone, `${name} ${label}`);
       return {
-        voice, lanes, tone, name, first, span,
+        voice, lanes, tone, name, first, number, span,
         meter: voice.effects.at(-1)?.id ?? voice.instrument.id,
         gain: control('gain', 'Level'), pan: control('pan', 'Pan'),
         eq: eqSettings(voice.channel),
@@ -95,7 +117,31 @@
 
 <div class="cx-mixer-area" class:is-narrow={columns.width < 80} style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
   <div class="cx-console-rail" bind:this={scroller}>
-  <section class="cx-console" aria-label="Mixer channels" style:--lanes={song.tracks.length}>
+  <section class="cx-console" aria-label="Mixer channels" style:--lanes={layout.length}>
+    {#each outlines as outline (outline.group.strip.id)}
+      <div class="cx-group-outline" style:grid-column={`${outline.start + 1} / span ${outline.span}`} aria-hidden="true"></div>
+    {/each}
+    {#each groupColumns as column (column.group.strip.id)}
+      {@const lanes = column.members}
+      {@const isMuted = lanes.length > 0 && lanes.every((lane) => muted.has(lane.id))}
+      {@const isSolo = lanes.some((lane) => solo.has(lane.id))}
+      <div class="cx-strip-ch is-group" class:is-off={isMuted} style:grid-column={column.column + 1} role="group" aria-label={`${column.group.name} group`}>
+        <button type="button" class="cx-ch-screen cf-screen" aria-label={`${column.group.name}: open the group's effects`}
+          onclick={(event) => onGroupEffects(column.group, event.currentTarget)}>
+          <span class="cx-ch-head cf-doto"><b>{column.group.name.toUpperCase()}</b><i>GRP {BUS_NAMES[column.bus]}</i></span>
+          {@render meter(levels[column.group.strip.id] ?? 0, `${column.group.name} level`)}
+        </button>
+        <div class="cx-ch-pan">{@render knob(column.pan)}</div>
+        <div class="cx-ms">
+          <button type="button" class="is-mute" aria-pressed={isMuted} disabled={!lanes.length} aria-label={`Mute ${column.group.name} group`} onclick={(event) => onMute(lanes, event.shiftKey)}>M</button>
+          <button type="button" class="is-solo" aria-pressed={isSolo} disabled={!lanes.length} aria-label={`Solo ${column.group.name} group`} onclick={(event) => onSolo(lanes, event.shiftKey)}>S</button>
+        </div>
+        {@render fader(column.gain, levels[column.group.strip.id] ?? 0)}
+        {#if !lanes.length}
+          <button type="button" class="cx-split cx-screen-key" onclick={() => onUngroup(column.group.strip.id)}>Ungroup</button>
+        {/if}
+      </div>
+    {/each}
     {#each strips as strip (strip.voice.instrument.id)}
       {@const current = strip.lanes.some((lane) => lane.id === track?.id)}
       {@const isMuted = strip.lanes.every((lane) => muted.has(lane.id))}
@@ -104,7 +150,7 @@
         style:grid-column={`${strip.first + 1} / span ${strip.span}`} role="group" aria-label={`${strip.name} channel`}>
         <button type="button" class="cx-ch-screen cf-screen" aria-label={`${strip.name}: edit EQ and sends with the screen knobs`}
           aria-pressed={current} onclick={() => onSelect(current ? track!.id : strip.lanes[0]!.id)}>
-          <span class="cx-ch-head cf-doto"><b>{strip.name.toUpperCase()}</b><i title={`Mixer channel ${strip.voice.channel + 1}`}>{String(strip.first + 1).padStart(2, '0')}</i></span>
+          <span class="cx-ch-head cf-doto"><b>{strip.name.toUpperCase()}</b><i title={`Mixer channel ${strip.voice.channel + 1}`}>{String(strip.number + 1).padStart(2, '0')}</i></span>
           <EqCurve {workspace} settings={strip.eq} compact />
         </button>
         {#if strip.lanes.length > 1}
@@ -119,7 +165,7 @@
         {@render fader(strip.gain, levels[strip.meter] ?? 0)}
       </div>
       {#each strip.lanes.slice(strip.span) as lane (lane.id)}
-        <div class="cx-strip-ch is-shared-link" style:grid-column={song.tracks.indexOf(lane) + 1}>
+        <div class="cx-strip-ch is-shared-link" style:grid-column={(columnOf.get(lane.id) ?? 0) + 1}>
           <button type="button" class="cx-shared-link cx-screen-key" aria-label={`Select ${lane.name}, shared kit channel`} onclick={() => onSelect(lane.id)}>Kit {String(strip.voice.channel + 1).padStart(2, '0')}</button>
         </div>
       {/each}

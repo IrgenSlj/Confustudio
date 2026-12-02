@@ -876,3 +876,34 @@ test('draws an automation lane and an LFO, and undoes them', async ({ page }) =>
   await expect(window.getByText(/Draw how a sound moves/)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('groups picked tracks inside a bezel with their own mixer column, and undoes it', async ({ page }, info) => {
+  await page.goto('/');
+  const strip = panel(page, 'Tracks');
+  const names = () => strip.locator('[data-lane] .cx-tkey-name').allTextContents();
+  await trackKey(page, 'Kick').click();
+  await trackKey(page, 'Bass').click({ modifiers: ['Shift'] });
+  await expect(trackKey(page, 'Bass')).toHaveClass(/is-picked/);
+  await strip.getByRole('button', { name: 'Group 2 tracks' }).click();
+  const outline = strip.getByRole('group', { name: 'Group group' });
+  await expect(outline).toBeVisible();
+  await expect(outline.getByRole('button', { name: 'Group group, bus A' })).toBeVisible();
+  // The tracks move together, in order, where the first one was.
+  await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
+  await openArea(page, 'Mixer');
+  const column = page.getByRole('group', { name: 'Group group', exact: true }).filter({ has: page.getByRole('button', { name: 'Mute Group group' }) });
+  await expect(column).toBeVisible();
+  // Its column sits right above its own key.
+  const key = (await outline.getByRole('button', { name: 'Group group, bus A' }).boundingBox())!;
+  const strip2 = (await column.boundingBox())!;
+  expect(Math.abs(key.x - strip2.x)).toBeLessThan(2);
+  await column.getByRole('button', { name: 'Mute Group group' }).click();
+  await expect(trackKey(page, 'Bass')).toHaveClass(/is-off/);
+  await expect(trackKey(page, 'Kick')).toHaveClass(/is-off/);
+  await column.getByRole('button', { name: 'Mute Group group' }).click();
+  await page.screenshot({ path: info.outputPath('grouped.png') });
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(outline).toHaveCount(0);
+  await expect.poll(names).toEqual(['Kick', 'Snare', 'Clap', 'Hat', 'Open', 'Bass', 'Lead']);
+});

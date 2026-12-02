@@ -2,6 +2,7 @@
 
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -222,6 +223,14 @@ pub fn compile(song: &Song) -> Compiled {
     let mut modulated = modulation(song, &slots);
     modules.extend(routing.blocks().map(|block| {
         let mut params = song.params.get(&block.id).cloned().unwrap_or_default();
+        if block.id == routing.mixer {
+            // Each channel's output switch follows its voice's group.
+            for voice in &routing.voices {
+                if let Some(bus) = voice.group.and_then(|g| routing.bus_of(g)) {
+                    params.insert(format!("ch{}_bus", voice.channel + 1), (bus + 1) as f64);
+                }
+            }
+        }
         let d = descriptor(block.module).expect("validated module");
         for p in d.params {
             let default = song.parameter_default(block.id, p);
@@ -259,6 +268,22 @@ pub fn compile(song: &Song) -> Compiled {
         } else {
             cables.push((outputs.0, (mix, mono)));
         }
+    }
+    for (index, group) in routing.groups.iter().enumerate() {
+        let [left, right, send_a, send_b] = mixer::bus_ports(index).expect("groups validated");
+        let mut source = ((mix, left), Some((mix, right)));
+        wire_chain(&mut cables, &mut source, &group.effects, &slots);
+        let strip = slots[&group.strip.id];
+        cables.extend([
+            (source.0, (strip, "l")),
+            (source.1.expect("bus chains are stereo"), (strip, "r")),
+            ((mix, send_a), (strip, "send_a")),
+            ((mix, send_b), (strip, "send_b")),
+            ((strip, "l"), (bus, "l")),
+            ((strip, "r"), (bus, "r")),
+            ((strip, "send_a"), (delay, "in")),
+            ((strip, "send_b"), (reverb, "in")),
+        ]);
     }
     cables.extend([
         ((mix, "l"), (bus, "l")),

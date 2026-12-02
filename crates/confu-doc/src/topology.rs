@@ -50,6 +50,28 @@ pub struct Voice {
     pub instrument: Block,
     /// Inserts in signal order.
     pub effects: Vec<Block>,
+    /// The group this channel feeds instead of the master, by strip ID.
+    pub group: Option<BlockId>,
+}
+
+/// Most groups in a song: one per mixer bus.
+pub const MAX_GROUPS: usize = mixer::BUSES;
+
+/// Longest group name, in characters (as track names).
+pub const GROUP_NAME: usize = 8;
+
+/// A group of channels, as in a console's subgroups or Ableton's group
+/// tracks: its members sum on a mixer bus, run through its inserts and its
+/// strip (`confu.group`: gain, balance, mute, sends), and reach the master.
+/// Its position in [`Topology::groups`] picks the bus (A, B, …).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    /// The group strip; its ID addresses the group.
+    pub strip: Block,
+    /// Display name.
+    pub name: String,
+    /// Inserts in signal order, before the strip.
+    pub effects: Vec<Block>,
 }
 
 /// Effect-chain location.
@@ -59,6 +81,8 @@ pub enum Chain {
     Voice(BlockId),
     /// The master inserts, between the master bus and the final limiter.
     Master,
+    /// A group's inserts, addressed by its strip block ID.
+    Group(BlockId),
 }
 
 /// Routing for the groovebox. The mixer, two shared returns, the master bus
@@ -78,6 +102,8 @@ pub struct Topology {
     pub limiter: BlockId,
     /// Master inserts, in signal order.
     pub master: Vec<Block>,
+    /// Groups, in bus order.
+    pub groups: Vec<Group>,
 }
 
 impl Topology {
@@ -94,6 +120,7 @@ impl Topology {
                 channel,
                 instrument,
                 effects: Vec::new(),
+                group: None,
             })
             .collect(),
             mixer: Slot::MIXER,
@@ -101,7 +128,18 @@ impl Topology {
             bus: Slot::MASTER,
             limiter: Slot::LIMITER,
             master: vec![Block::new(Slot::PUNCH, "confu.punch")],
+            groups: Vec::new(),
         }
+    }
+
+    /// The group with this strip ID.
+    pub fn group(&self, strip: BlockId) -> Option<&Group> {
+        self.groups.iter().find(|g| g.strip.id == strip)
+    }
+
+    /// The zero-based mixer bus of a group.
+    pub fn bus_of(&self, strip: BlockId) -> Option<usize> {
+        self.groups.iter().position(|g| g.strip.id == strip)
     }
 
     /// The requested insert chain, if present.
@@ -109,6 +147,7 @@ impl Topology {
         match chain {
             Chain::Voice(id) => Some(&self.voice(id)?.effects),
             Chain::Master => Some(&self.master),
+            Chain::Group(id) => Some(&self.group(id)?.effects),
         }
     }
 
@@ -122,7 +161,19 @@ impl Topology {
                     .effects,
             ),
             Chain::Master => Some(&mut self.master),
+            Chain::Group(id) => {
+                Some(&mut self.groups.iter_mut().find(|g| g.strip.id == id)?.effects)
+            }
         }
+    }
+
+    /// Every insert chain, voices first, then groups, then the master.
+    pub(crate) fn chains_mut(&mut self) -> impl Iterator<Item = &mut Vec<Block>> {
+        self.voices
+            .iter_mut()
+            .map(|voice| &mut voice.effects)
+            .chain(self.groups.iter_mut().map(|group| &mut group.effects))
+            .chain(core::iter::once(&mut self.master))
     }
 
     /// The voice owning an instrument block.
@@ -143,6 +194,13 @@ impl Topology {
                 Block::new(self.returns[1], "confu.reverb"),
                 Block::new(self.bus, "confu.master"),
             ])
+            .chain(self.groups.iter().flat_map(|group| {
+                group
+                    .effects
+                    .iter()
+                    .copied()
+                    .chain(core::iter::once(group.strip))
+            }))
             .chain(self.master.iter().copied())
             .chain([Block::new(self.limiter, "confu.limiter")])
     }
@@ -179,6 +237,30 @@ impl Topology {
                 return Err(format!("{} cannot be played by a sequencer", sound.id));
             }
             check_chain(sound, &voice.effects)?;
+        }
+        if self.groups.len() > MAX_GROUPS {
+            return Err(format!("a song can contain at most {MAX_GROUPS} groups"));
+        }
+        for group in &self.groups {
+            if group.strip.module != confu_modules::group::DESCRIPTOR.id || group.strip.bypass {
+                return Err(format!("group {} needs a group strip", group.strip.id));
+            }
+            let name = group.name.chars().count();
+            if name == 0 || name > GROUP_NAME {
+                return Err(format!("group names have 1 to {GROUP_NAME} characters"));
+            }
+            // A bus sums sound, so the chain starts as an insert chain would.
+            check_chain(&confu_modules::mixer::DESCRIPTOR, &group.effects)?;
+        }
+        for voice in &self.voices {
+            if let Some(group) = voice.group
+                && self.group(group).is_none()
+            {
+                return Err(format!(
+                    "channel {} is in missing group {group}",
+                    voice.channel + 1
+                ));
+            }
         }
         let last = check_chain(&confu_modules::master::DESCRIPTOR, &self.master)?;
         if !fits(last, &confu_modules::limiter::DESCRIPTOR) {

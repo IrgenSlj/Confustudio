@@ -16,10 +16,10 @@ use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 use crate::automation::Automation;
 use crate::error::DocError;
 use crate::layout::Slot;
-use crate::topology::{Block, BlockId, Topology, Voice};
+use crate::topology::{Block, BlockId, Group, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -855,6 +855,9 @@ pub(crate) fn check_param_value(d: &ModuleDescriptor, id: &str, value: f64) -> R
     if d.param_index(id).is_none() {
         return Err(format!("{} has no param `{id}`", d.id));
     }
+    if d.id == confu_modules::mixer::DESCRIPTOR.id && id.ends_with("_bus") {
+        return Err(format!("`{id}` follows the channel's group"));
+    }
     if !(value as f32).is_finite() {
         return Err(format!("param `{id}` is not a finite audio value"));
     }
@@ -879,7 +882,7 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
         object(fields)
     };
     let chain = |effects: &[Block]| Value::Array(effects.iter().map(block).collect());
-    object(vec![
+    let mut fields = vec![
         (
             "voices",
             Value::Array(
@@ -887,11 +890,15 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
                     .voices
                     .iter()
                     .map(|voice| {
-                        object(vec![
+                        let mut fields = vec![
                             ("channel", id(voice.channel as u32)),
                             ("instrument", block(&voice.instrument)),
                             ("effects", chain(&voice.effects)),
-                        ])
+                        ];
+                        if let Some(group) = voice.group {
+                            fields.push(("group", id(group)));
+                        }
+                        object(fields)
                     })
                     .collect(),
             ),
@@ -904,7 +911,26 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
         ("bus", id(topology.bus)),
         ("limiter", id(topology.limiter)),
         ("master", chain(&topology.master)),
-    ])
+    ];
+    if !topology.groups.is_empty() {
+        fields.push((
+            "groups",
+            Value::Array(
+                topology
+                    .groups
+                    .iter()
+                    .map(|group| {
+                        object(vec![
+                            ("strip", block(&group.strip)),
+                            ("name", Value::from(group.name.as_str())),
+                            ("effects", chain(&group.effects)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ));
+    }
+    object(fields)
 }
 
 /// A registered module's descriptor.
@@ -1069,6 +1095,20 @@ impl<'a> Reader<'a> {
             bus: self.field("bus")?.block_id()?,
             limiter: self.field("limiter")?.block_id()?,
             master: effects(self.field("master")?)?,
+            groups: match self.optional("groups") {
+                None => Vec::new(),
+                Some(groups) => groups
+                    .items()?
+                    .iter()
+                    .map(|g| {
+                        Ok(Group {
+                            strip: g.field("strip")?.block()?,
+                            name: g.field("name")?.string()?.to_owned(),
+                            effects: effects(g.field("effects")?)?,
+                        })
+                    })
+                    .collect::<Result<_, DocError>>()?,
+            },
         })
     }
 
@@ -1207,6 +1247,7 @@ impl<'a> Reader<'a> {
                 .iter()
                 .map(Self::block)
                 .collect::<Result<_, _>>()?,
+            group: self.optional("group").map(|g| g.block_id()).transpose()?,
         })
     }
 
