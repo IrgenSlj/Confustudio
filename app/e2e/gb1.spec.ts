@@ -665,7 +665,9 @@ test('saves a sound preset, loads it back in one undo step, and keeps it after a
   await expect(cutoff).not.toHaveAttribute('aria-valuetext', '20.0 kHz');
   await page.reload();
   await trackKey(page, 'Bass').click();
-  await expect(picker.locator('option', { hasText: 'Open wide' })).toHaveCount(1);
+  // Once in the library; the picker's caption may also name it when the
+  // reloaded sound still matches (the undo may not have autosaved yet).
+  await expect(picker.locator('optgroup[label="Yours"] option', { hasText: 'Open wide' })).toHaveCount(1);
 });
 
 test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {

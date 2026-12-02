@@ -22,12 +22,13 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.seq", 0.25),    // 0.00
     ("confu.synth", 5.0),   // 1.02, eight voices
     ("confu.drums", 3.0),   // 0.55
-    ("confu.mixer", 3.5),   // 0.70, every EQ band on
+    ("confu.mixer", 3.5),   // 1.23, every EQ band on, bus outputs (v7)
     ("confu.master", 0.5),  // 0.03, the bus alone (2026-12-02)
     ("confu.limiter", 4.0), // 0.77, true-peak lookahead
     ("confu.delay", 0.5),   // 0.02
     ("confu.reverb", 0.5),  // 0.08
     ("confu.punch", 0.5),   // 0.11, every effect on
+    ("confu.group", 0.5),   // 0.02
 ];
 
 /// Params that put a module under its worst load where the defaults do not
