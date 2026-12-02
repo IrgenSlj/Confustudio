@@ -10,6 +10,7 @@ pub mod compressor;
 pub mod delay;
 pub mod drums;
 pub mod ducker;
+pub mod eq;
 pub mod group;
 pub mod limiter;
 pub mod master;
@@ -35,6 +36,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &group::DESCRIPTOR,
     &compressor::DESCRIPTOR,
     &ducker::DESCRIPTOR,
+    &eq::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -54,6 +56,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.group" => Some(Box::new(group::Group::new())),
         "confu.compressor" => Some(Box::new(compressor::Compressor::new())),
         "confu.ducker" => Some(Box::new(ducker::Ducker::new())),
+        "confu.eq" => Some(Box::new(eq::Eq::new())),
         _ => None,
     }
 }
