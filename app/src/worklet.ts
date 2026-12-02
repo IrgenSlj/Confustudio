@@ -25,6 +25,7 @@ interface Exports {
   confu_display_due(e: number): number;
   confu_display_frame(e: number, index: number): number;
   confu_telemetry(e: number, slot: number): number;
+  confu_modulated(e: number, slot: number): number;
 }
 
 const BLOCK = 128;
@@ -169,7 +170,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
       const sounds = this.soundTaps.map((tap) => {
         const ptr = this.x.confu_telemetry(this.engine, tap.slot);
         const count = new Float32Array(this.memory.buffer, ptr, 1)[0]!;
-        return { block: tap.block, values: Array.from(new Float32Array(this.memory.buffer, ptr + 4, count)) };
+        const values = Array.from(new Float32Array(this.memory.buffer, ptr + 4, count));
+        const live = this.x.confu_modulated(this.engine, tap.slot);
+        const pairs = new Float32Array(this.memory.buffer, live, 1)[0]!;
+        return { block: tap.block, values, modulated: Array.from(new Float32Array(this.memory.buffer, live + 4, 2 * pairs)) };
       });
       this.post({
         type: 'telemetry',

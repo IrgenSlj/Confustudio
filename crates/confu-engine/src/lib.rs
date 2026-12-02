@@ -477,6 +477,19 @@ impl Engine {
         self.slot(slot).map_or(0, |s| s.module.telemetry(out))
     }
 
+    /// The values the slot's modulated params last took, as `[param, value]`
+    /// pairs (params not yet evaluated are skipped). Returns the pair count.
+    pub fn modulated(&self, slot: usize, out: &mut [[f32; 2]]) -> usize {
+        let Some(s) = self.slot(slot) else { return 0 };
+        let mut n = 0;
+        for live in s.modulation.iter().filter(|l| !l.shown.is_nan()) {
+            let Some(o) = out.get_mut(n) else { break };
+            *o = [live.spec.param as f32, live.shown];
+            n += 1;
+        }
+        n
+    }
+
     /// Peak level of `slot`'s first two outputs since the last call, then
     /// resets it.
     pub fn take_peak(&mut self, slot: usize) -> [f32; 2] {
@@ -684,9 +697,10 @@ impl Engine {
                     }
                     let to_grid = (modulation::RATE - frame % modulation::RATE) as usize;
                     end = end.min(start + to_grid);
-                    for live in modulation.iter() {
+                    for live in modulation.iter_mut() {
                         let k = live.spec.param;
                         effective[k] = live.apply(descriptor, effective[k], locks[k].is_some());
+                        live.shown = effective[k];
                     }
                 }
                 module_events.clear();

@@ -20,6 +20,8 @@ export type ControlModel = {
   bipolar: boolean;
   disabled: boolean;
   pending?: boolean;
+  /** Where automation has the param right now (0–1), while it moves it. */
+  live?: number;
   command?: (normal: number | null) => DocumentCommand | undefined;
 };
 
@@ -45,6 +47,14 @@ function model(id: string, label: string, name: string, tone: Tone): ControlMode
   return {
     id, label, name, tone, cap: cap(tone), light: light(tone), normal: 0, increment: 0.01,
     text: 'Unavailable', segment: '--', stepped: false, bipolar: false, disabled: true,
+  };
+}
+
+/** The control with automation's live position, when automation moves it. */
+export function withLive(live: Record<string, number>) {
+  return (control: ControlModel): ControlModel => {
+    const value = live[control.id];
+    return value === undefined ? control : { ...control, live: value };
   };
 }
 

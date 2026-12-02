@@ -44,11 +44,16 @@ pub struct WebEngine {
     display_due: bool,
     /// Count, then a module's telemetry values.
     readout: [f32; 1 + READOUT],
+    /// Count, then `[param, value]` pairs of a slot's modulated params.
+    modulated: [f32; 1 + 2 * MODULATED],
     last_frames: usize,
 }
 
 /// Most telemetry values a module reports.
 const READOUT: usize = 8;
+
+/// Most modulated params reported per slot.
+const MODULATED: usize = 8;
 
 /// Creates an engine with no patch. `max_block` is clamped to `1..=4096`.
 #[unsafe(no_mangle)]
@@ -64,6 +69,7 @@ pub extern "C" fn confu_create(sample_rate: f32, max_block: u32) -> *mut WebEngi
         display: display::Display::new(sample_rate),
         display_due: false,
         readout: [0.0; 1 + READOUT],
+        modulated: [0.0; 1 + 2 * MODULATED],
         last_frames: 0,
     }))
 }
@@ -318,6 +324,26 @@ pub unsafe extern "C" fn confu_telemetry(engine: *mut WebEngine, slot: u32) -> *
     let n = e.engine.telemetry(slot as usize, &mut e.readout[1..]);
     e.readout[0] = n as f32;
     e.readout.as_ptr()
+}
+
+/// The live values of a slot's automated params, for the knobs: the pair
+/// count, then `param, value` pairs, valid until the next call.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_modulated(engine: *mut WebEngine, slot: u32) -> *const f32 {
+    // SAFETY: the caller guarantees the engine is live and uniquely accessed.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return std::ptr::null();
+    };
+    let mut pairs = [[0.0; 2]; MODULATED];
+    let n = e.engine.modulated(slot as usize, &mut pairs);
+    e.modulated[0] = n as f32;
+    for (k, pair) in pairs[..n].iter().enumerate() {
+        e.modulated[1 + 2 * k..3 + 2 * k].copy_from_slice(pair);
+    }
+    e.modulated.as_ptr()
 }
 
 /// Destroys an engine. Null is ignored.

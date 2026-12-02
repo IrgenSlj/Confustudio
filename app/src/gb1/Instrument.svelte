@@ -32,7 +32,7 @@
   import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
-  import { blankStep, controls, light, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, controls, light, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
@@ -136,6 +136,8 @@
   let heads = $state.raw<Record<number, { pattern: number; step: number; lap: number }>>({});
   /** The selected synth's cutoff as it sounds now (Rust telemetry), or 0. */
   let liveCutoff = $state(0);
+  /** Automated params' live positions (0–1) by control id, while playing. */
+  let liveValues = $state<Record<string, number>>({});
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'master'>('voice');
   let pendingGraph = $state(false);
@@ -238,7 +240,7 @@
   }
   const bank = $derived(banks[bankIndex]);
   const page = $derived<Page>(bank?.page ?? 'main');
-  const screenControls = $derived((bank?.controls ?? []).map(locked));
+  const screenControls = $derived((bank?.controls ?? []).map(locked).map(withLive(liveValues)));
   const soundOpen = $derived(soundGroups.some((group) => group.id === page));
   const previewKind = $derived.by((): SoundPreviewKind | null => {
     if (!track) return null;
@@ -666,6 +668,7 @@
       const sound = sample.sounds?.find((tap) => tap.block === track?.instrument)?.values;
       const cutoff = sound && sound.length >= 1 ? Math.round(sound[0]!) : 0;
       if (cutoff !== liveCutoff) liveCutoff = cutoff;
+      readLive(sample.sounds?.find((tap) => tap.block === track?.instrument)?.modulated ?? []);
       if (sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
       const nextHeads = sample.heads ?? [];
       if (nextHeads.length !== Object.keys(heads).length || nextHeads.some((head) => {
@@ -674,6 +677,19 @@
       })) heads = Object.fromEntries(nextHeads.map((head) => [head.block, head]));
     }
     raf = requestAnimationFrame(draw);
+  }
+
+  /** Engine pairs `[param index, value]` → control positions. Only a change
+   * of a hundredth or more re-renders. */
+  function readLive(pairs: number[]) {
+    const params = track && trackVoice && playing ? descriptor(trackVoice.instrument.module).params : [];
+    const next: Record<string, number> = {};
+    for (let k = 0; k + 1 < pairs.length; k += 2) {
+      const definition = params[pairs[k]!];
+      if (definition && track) next[`${track.instrument}:${definition.id}`] = Math.round(toNormalized(definition, pairs[k + 1]!) * 100) / 100;
+    }
+    const keys = Object.keys(next);
+    if (keys.length !== Object.keys(liveValues).length || keys.some((id) => liveValues[id] !== next[id])) liveValues = next;
   }
 
   function measureScope(canvas: HTMLCanvasElement) {
@@ -1695,7 +1711,7 @@
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
-      <InstrumentPanel {workspace} {song} {track} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
+      <InstrumentPanel {workspace} {song} {track} live={liveValues} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
         onPicker={(value) => { picker = value; confirming = null; }}
         onMachine={(machine, name) => void chooseMachine(machine, name)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}

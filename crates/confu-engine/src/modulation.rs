@@ -215,6 +215,8 @@ pub struct Live {
     lane: Option<f32>,
     /// Sum of the LFOs from the last evaluation.
     lfo: f32,
+    /// The value the module saw last, for the display.
+    pub shown: f32,
 }
 
 impl Live {
@@ -224,6 +226,7 @@ impl Live {
             spec,
             lane: None,
             lfo: 0.0,
+            shown: f32::NAN,
         }
     }
 

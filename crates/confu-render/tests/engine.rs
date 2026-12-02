@@ -449,3 +449,38 @@ fn a_step_lock_wins_over_a_lane_while_it_holds() {
         "the step lock overrides the lane"
     );
 }
+
+#[test]
+fn the_engine_reports_the_live_value_of_an_automated_param() {
+    // A level lane ramping 0 → 1 over one bar: half a bar in, the knob
+    // should read about half the range.
+    let patch = Patch::from_json(&format!(
+        r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+            {{"slot": 0, "type": "confu.osc", "params": {{"level": 0.8}},
+              "modulation": [{{"param": "level", "lane": {{"span": 7680, "points": [[0, 0, 0], [3840, 1, 0]]}}}}]}}
+        ],
+        "output": [0, "out"]}}"#
+    ))
+    .unwrap();
+    let mut e = Engine::with_patch(SR, 128, &patch);
+    let mut pairs = [[0.0; 2]; 4];
+    assert_eq!(
+        e.modulated(0, &mut pairs),
+        0,
+        "nothing before the first block"
+    );
+    e.play();
+    render_sliced(&mut e, 8 * 3840, 128); // 8 steps of 3840 frames
+    assert_eq!(e.modulated(0, &mut pairs), 1);
+    assert_eq!(pairs[0][0], 1.0, "param index of level");
+    assert!(
+        (pairs[0][1] - 0.5).abs() < 0.05,
+        "half way: {}",
+        pairs[0][1]
+    );
+    assert_eq!(
+        e.modulated(1, &mut pairs),
+        0,
+        "an empty slot reports nothing"
+    );
+}

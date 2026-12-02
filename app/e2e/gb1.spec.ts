@@ -798,7 +798,11 @@ test('draws an automation lane and an LFO, and undoes them', async ({ page }) =>
   await expect(window.getByRole('button', { name: 'note', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  // The screen's cutoff slider shows where the automation has it right now.
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await expect(screen(page).locator('.cx-touch-live')).toHaveCount(1);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(screen(page).locator('.cx-touch-live')).toHaveCount(0);
   // Undo walks back the LFO edits, the LFO, the point edits and the lane.
   for (let i = 0; i < 6; i++) await page.keyboard.press('ControlOrMeta+z');
   await expect(window.getByText(/Draw how a sound moves/)).toBeVisible();
