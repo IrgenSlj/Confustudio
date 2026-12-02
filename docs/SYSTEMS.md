@@ -187,9 +187,21 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
    ─► `sounds` in the telemetry message ─► the live cutoff line on the filter graphic
 ```
 
-The screen follows the workflow: playback shows the scope and track hits,
-stopped shows the pattern score, touching a sound control brings its
-graphic, the mixer shows the EQ, idle shows the attract screen.
+The screen is one surface, no pages: the display on the left, the slider
+wheel on the right under the thumb.
+
+```
+ wheel  : banks of four sliders  [held step] ─ Perform ─ Source ─ Filter ─ Envelope ─ EQ gain ─ EQ shape ─ Sends & pan ─╮
+          (Mixer tab starts on EQ gain)  ◄──────────────────── wraps ───────────────────────────────────────────────────╯
+          vertical drag = value (relative), sideways swipe or scroll = turn; the first 8 px decide the axis
+ display: the current bank's graphic (scope + hits playing, pattern map stopped, filter/envelope/voice curves,
+          EQ + spectrum + meters, held step), and a status line that follows the tab below:
+          Seq pattern and step · Mixer output, LUFS, limiting (sends on the EQ banks) · Roll note and rows ·
+          Automation locked steps · Song mode and sections
+```
+
+Touching a control shows its readout on the status line; idle shows the
+attract screen.
 
 ## 11. Piano roll and step editing (`app/src/gb1/PianoRoll.svelte`, `PadGrid.svelte`)
 

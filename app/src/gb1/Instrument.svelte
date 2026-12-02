@@ -158,8 +158,8 @@
   let song = $state.raw<SongDocument | null>(null);
   let wsState = $state.raw<WorkspaceState | null>(null);
   let library = $state.raw<SongEntry[]>([]);
-  let page = $state<Page>('main');
-  let sliderBank = $state(0);
+  /** The screen's slider wheel: banks of four, turned by a sideways swipe. */
+  let bankId = $state('main:0');
   const SLIDERS = 4;
   let theme = $state<'studio' | 'stage'>('studio');
   let selectedTrack = $state<number | null>(null);
@@ -206,11 +206,28 @@
     const filter = punchBlock === undefined ? volume.slice(-1) : [performanceControl('master-filter', 'M.Filt', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
     return [...sound, ...filter];
   });
-  const screenControls = $derived.by(() => {
-    if (page === 'main') return mainControls;
+  type Bank = { id: string; name: string; page: Page; controls: ControlModel[] };
+  /** Every bank the wheel turns through, in order. The held step's banks
+   * come first; the mixer tab starts on the channel EQ; the wheel wraps. */
+  const banks = $derived.by((): Bank[] => {
     if (!workspace || !song || !track) return [];
-    return controls(workspace, song, page, track, pattern, selectedStep).filter((control) => !control.pending);
+    const ws = workspace;
+    const current = song;
+    const list = (group: Page) => controls(ws, current, group, track, pattern, selectedStep).filter((control) => !control.pending);
+    const split = (group: Page, names: string[], all: ControlModel[]) => Array.from({ length: Math.ceil(all.length / SLIDERS) },
+      (_, i): Bank => ({ id: `${group}:${i}`, name: names[i] ?? names.at(-1)!, page: group, controls: all.slice(i * SLIDERS, (i + 1) * SLIDERS) }));
+    const step = heldStep === null ? [] : split('seq', ['Step', 'Note & condition'], list('seq'));
+    const perform: Bank = { id: 'main:0', name: 'Perform', page: 'main', controls: mainControls };
+    const sound = track.kind === 'drum' ? split('sound', ['Voice', 'Level'], list('sound'))
+      : [...split('sound', ['Source'], list('sound')), ...split('filter', ['Filter'], list('filter')),
+        ...split('amp', ['Envelope'], list('amp').filter((control) => !control.id.endsWith(':level')))];
+    const mix = split('mix', ['EQ gain', 'EQ shape', 'Sends & pan'], list('mix'));
+    return area === 'mixer' ? [...step, ...mix, perform, ...sound] : [...step, perform, ...sound, ...mix];
   });
+  const bankIndex = $derived(Math.max(0, banks.findIndex((bank) => bank.id === bankId)));
+  const bank = $derived(banks[bankIndex]);
+  const page = $derived<Page>(bank?.page ?? 'main');
+  const screenControls = $derived(bank?.controls ?? []);
   const soundOpen = $derived(soundGroups.some((group) => group.id === page));
   const previewKind = $derived.by((): SoundPreviewKind | null => {
     if (!track) return null;
@@ -229,13 +246,88 @@
     ? (previewKind === page ? screenControls
       : controls(workspace, song, previewKind === 'voice' ? 'sound' : previewKind, track, pattern, selectedStep))
     : []);
-  const sliderBanks = $derived(Math.ceil(screenControls.length / SLIDERS));
-  const visibleSliders = $derived(screenControls.slice(sliderBank * SLIDERS, (sliderBank + 1) * SLIDERS));
-  /** Names the bank the key moves to. */
-  const controlBankAction = $derived(page === 'mix' ? (['EQ frequency', 'Track sends', 'EQ gain'][sliderBank] ?? 'EQ gain')
-    : sliderBank ? (page === 'seq' ? 'Step timing' : 'Sound parameters')
-    : (page === 'seq' ? 'Note & condition' : 'Track level'));
-  $effect(() => { if (sliderBank >= sliderBanks) sliderBank = 0; });
+  const visibleSliders = $derived(screenControls);
+  /** The tab below decides what the screen's bottom line reports when no
+   * control is being touched, so each tab gets its own status. */
+  const areaContext = $derived.by((): string[] => {
+    if (!song || !track) return [];
+    const trig = lane[selectedStep];
+    if (area === 'mixer' && page === 'mix') {
+      const values = new Map(workspace?.parameters(song.routing.mixer).map(({ id, value }) => [id, value]) ?? []);
+      const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
+      const percent = (id: string) => `${Math.round((values.get(`ch${channel + 1}_${id}`) ?? 0) * 100)}%`;
+      return [`Delay ${percent('send_a')}`, `Reverb ${percent('send_b')}`, `Limit ${limiterReduction.toFixed(1)} dB`];
+    }
+    if (area === 'mixer') {
+      return [`Out ${toDb(masterDisplay?.truePeak ?? 0)} dBTP`, `${(masterDisplay?.lufs ?? -70) > -70 ? masterDisplay!.lufs.toFixed(1) : '−∞'} LUFS`,
+        `Limit ${limiterReduction.toFixed(1)} dB`];
+    }
+    if (area === 'roll' && track.kind === 'melodic') {
+      return [`Step ${selectedStep + 1}`, trig ? noteName(track, trig.row ?? 0) : 'No note', `${track.rows.length} rows`];
+    }
+    if (area === 'automation') {
+      const locked = lane.slice(0, track.length).filter((step) => step && Object.keys(step.locks).length).length;
+      return [`${locked} locked step${locked === 1 ? '' : 's'}`, `Step ${selectedStep + 1}`];
+    }
+    if (area === 'song') {
+      const rows = song.arrangement.length;
+      return [arrangementMode ? 'Song mode' : 'Pattern mode', rows ? `${rows} section${rows === 1 ? '' : 's'}` : 'No sections',
+        ...(songAt ? [`Section ${songAt.index + 1}`] : [])];
+    }
+    const on = lane.slice(0, track.length).filter(Boolean).length;
+    return [`${patternLabel(pattern)} · ${on}/${track.length} steps`, `Step ${selectedStep + 1}${trig ? ` · ${Math.round(trig.velocity * 100)}%` : ''}`];
+  });
+  let swipe = $state(0);
+  let settling = $state(false);
+  function turnTo(id: string) {
+    const next = banks.find((entry) => entry.id === id);
+    if (!next || next.id === bankId) return;
+    bankId = next.id;
+    readout = null;
+    linkedControl = null;
+    speakerMessage = next.name.toUpperCase();
+  }
+  function turnWheel(direction: number) {
+    if (banks.length < 2) return;
+    turnTo(banks[(bankIndex + direction + banks.length) % banks.length]!.id);
+  }
+  /** A sideways drag on a slider: the bank follows the finger, and past a
+   * third of a slider's width it turns to the next one (left) or the
+   * previous one (right), sliding in from the far side. */
+  function swipeBanks(dx: number, done: boolean) {
+    settling = false;
+    if (!done) {
+      swipe = banks.length > 1 ? dx : dx / 4;
+      return;
+    }
+    const turn = Math.abs(dx) > 36 && banks.length > 1 ? (dx < 0 ? 1 : -1) : 0;
+    if (turn) {
+      turnWheel(turn);
+      swipe = turn * 48;
+    }
+    requestAnimationFrame(() => {
+      settling = true;
+      swipe = 0;
+    });
+  }
+  /** Trackpads and mice turn the wheel with a sideways scroll. */
+  function wheelBanks(node: HTMLElement) {
+    let travel = 0;
+    let last = 0;
+    const listener = (event: WheelEvent) => {
+      if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      if (event.timeStamp - last > 400) travel = 0;
+      last = event.timeStamp;
+      travel += event.deltaX;
+      if (Math.abs(travel) < 60) return;
+      turnWheel(travel > 0 ? 1 : -1);
+      travel = 0;
+      last = event.timeStamp + 250;
+    };
+    node.addEventListener('wheel', listener, { passive: false });
+    return { destroy: () => node.removeEventListener('wheel', listener) };
+  }
   /** Track keys and mixer strips share one column width: as wide as the box
    * allows for every track, the add key and the three pinned keys, so nothing
    * hides behind a scroll until the tracks really don't fit. */
@@ -273,7 +365,7 @@
   });
   const tempoControl = $derived(song ? songTempo(song) : undefined);
   const swing = $derived(song ? swingControl(song) : undefined);
-  const liveEdits = $derived([...screenControls, ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
+  const liveEdits = $derived([...banks.flatMap((entry) => entry.controls), ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
   const masterId = $derived(song?.routing.limiter);
   const kickLanes = $derived(song?.tracks.filter((lane) => lane.kind === 'drum' && lane.note === 0).map((lane) => lane.id) ?? []);
   // Graph edits apply live; only an unacknowledged one blocks the next.
@@ -315,7 +407,7 @@
     lastInteraction = performance.now();
     if (!screensaver) return;
     screensaver = false;
-    if (restoreFocus) void tick().then(() => document.querySelector<HTMLElement>('.cx-context-toggle')?.focus({ preventScroll: true }));
+    if (restoreFocus) void tick().then(() => document.querySelector<HTMLElement>('.cx-bank-dot[aria-selected="true"]')?.focus({ preventScroll: true }));
   }
 
   onMount(() => {
@@ -615,7 +707,6 @@
   }
 
   function toggleStep(index: number) {
-    if (soundOpen) changePage('main');
     selectedStep = index;
     if (!track) return;
     if (secondLayer) {
@@ -804,17 +895,19 @@
 
   function changePage(next: Page) {
     if (next !== 'seq') heldStep = null;
-    page = next;
-    sliderBank = 0;
+    bankId = `${next}:0`;
     linkedControl = null;
     heldControl = null;
     readout = null;
   }
 
   function inspectSound(control: ControlModel, group: 'sound' | 'filter' | 'amp') {
-    if (page !== group) changePage(group);
-    const index = screenControls.findIndex((entry) => entry.id === control.id);
-    if (index >= 0) sliderBank = Math.floor(index / SLIDERS);
+    const target = banks.find((entry) => entry.page === group && entry.controls.some((item) => item.id === control.id))
+      ?? banks.find((entry) => entry.controls.some((item) => item.id === control.id));
+    if (target && target.id !== bankId) {
+      changePage(target.page);
+      bankId = target.id;
+    }
   }
 
   function holdControl(control: ControlModel, held: boolean) {
@@ -1378,43 +1471,8 @@
           <span>{Math.round(song?.tempo ?? 0)} BPM</span>
           <span class="gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
         </div>
-        <button type="button" class="cx-screen-key cx-context-toggle" onclick={() => changePage(page === 'main' ? 'sound' : 'main')}>
-          {page === 'main' ? 'Sound controls' : 'Back to playback'}
-        </button>
       </div>
       <div class="cx-screen-panel">
-        <div class="cx-screen-controls">
-          <div class="cx-screen-sliders" role="group" aria-label="Screen sliders">
-            {#each visibleSliders as control, index (control.id)}
-              <div class="cx-slide">
-                <span class="cx-slide-mark" aria-hidden="true">{controlMarks[index]}</span>
-                <Control {control} phone={false} touchscreen active={linkedControl === control.id}
-                  onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-              </div>
-            {/each}
-          </div>
-          {#if (soundOpen && track?.kind === 'melodic') || sliderBanks > 1}
-            <div class="cx-control-actions">
-              {#if soundOpen && track?.kind === 'melodic'}
-                <select class="cx-screen-key" aria-label="Sound section" value={page} onchange={(event) => {
-                  const group = soundGroups.find((item) => item.id === event.currentTarget.value);
-                  if (group) changePage(group.id);
-                }}>
-                  {#each soundGroups as group (group.id)}
-                    <option value={group.id}>{group.label}</option>
-                  {/each}
-                </select>
-              {/if}
-              {#if sliderBanks > 1}
-                <button type="button" class="cx-screen-key" onclick={() => {
-                  sliderBank = (sliderBank + 1) % sliderBanks;
-                  readout = null;
-                  linkedControl = null;
-                }}>{controlBankAction}</button>
-              {/if}
-            </div>
-          {/if}
-        </div>
         <div class="cx-screen-detail">
           <div class="cx-main-head">
             <span class="cx-position" role="group" aria-label="Transport position">
@@ -1442,7 +1500,31 @@
               {@const index = visibleSliders.findIndex((control) => control.id === readout?.id)}
               <span>{index >= 0 ? controlMarks[index] + ' ' : ''}{readout.caption}</span>
               <strong class="cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
+            {:else}
+              {#each areaContext as item (item)}<span>{item}</span>{/each}
             {/if}
+          </div>
+        </div>
+        <div class="cx-screen-controls" role="group" aria-roledescription="wheel" aria-label={`Screen sliders: ${bank?.name ?? ''}`}
+          use:wheelBanks>
+          <div class="cx-bank-head">
+            <span class="cx-bank-name" aria-live="polite">{bank?.name ?? ''}</span>
+            <span class="cx-bank-dots" role="tablist" aria-label="Slider banks">
+              {#each banks as entry, index (entry.id)}
+                <button type="button" role="tab" class="cx-bank-dot" aria-selected={index === bankIndex}
+                  aria-label={`${entry.name} bank`} onclick={() => turnTo(entry.id)}></button>
+              {/each}
+            </span>
+          </div>
+          <div class="cx-screen-sliders" class:is-settling={settling} style:transform={swipe ? `translateX(${swipe}px)` : undefined}
+            style:opacity={swipe ? Math.max(0.35, 1 - Math.abs(swipe) / 240) : undefined}>
+            {#each visibleSliders as control, index (control.id)}
+              <div class="cx-slide">
+                <span class="cx-slide-mark" aria-hidden="true">{controlMarks[index]}</span>
+                <Control {control} phone={false} touchscreen active={linkedControl === control.id} onSwipe={swipeBanks}
+                  onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
+              </div>
+            {/each}
           </div>
         </div>
       </div>

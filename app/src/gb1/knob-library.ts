@@ -5,7 +5,15 @@ const MAX_IMAGE_BYTES = 180_000;
 const MAX_SHARE_BYTES = 250_000;
 export const MAX_IMPORTED = 12;
 
-type CapRecipe = { id: string; name: string; description?: string; kind: string; author: string; value?: { mode: string } };
+type CapRecipe = {
+  id: string; name: string; description?: string; kind: string; author: string;
+  value?: { mode: string; steps?: number };
+  parts?: { cutaway?: { layers?: [number, string][] }; material?: { color?: string }; print?: { color?: string } }[];
+};
+/** How a cap shows its value: it turns, shows a die face, or opens a slice. */
+export type CapMotion =
+  | { mode: 'faces'; steps: number; body: string; pips: string }
+  | { mode: 'cutaway'; layers: [number, string][] };
 type NativeCap = { id: 'factory' | 'round' | 'wing'; name: string; kind: 'native' };
 type ArtworkCap = {
   id: string;
@@ -15,6 +23,7 @@ type ArtworkCap = {
   author?: string | undefined;
   angle?: number | undefined;
   description?: string | undefined;
+  motion?: CapMotion | undefined;
 };
 type ImportedCap = ArtworkCap & { id: `custom-${string}` };
 export type KnobCap = NativeCap | ArtworkCap;
@@ -38,8 +47,20 @@ export const factoryCaps: KnobCap[] = [
     id: recipe.id, name: recipe.name, description: recipe.description, kind: 'art', author: recipe.author,
     art: artwork[path.replace('cap.json', 'art.svg')]!,
     angle: recipe.kind !== 'button' && recipe.value?.mode === 'rotate' ? referenceAngles[recipe.id] ?? 0 : undefined,
+    motion: motionOf(recipe),
   })).sort((a, b) => a.name.localeCompare(b.name)),
 ];
+
+function motionOf(recipe: CapRecipe): CapMotion | undefined {
+  const part = recipe.parts?.[0];
+  if (recipe.value?.mode === 'faces') {
+    return { mode: 'faces', steps: Math.max(2, Math.min(6, recipe.value.steps ?? 6)),
+      body: part?.material?.color ?? '#f7f3ea', pips: part?.print?.color ?? '#26262a' };
+  }
+  const layers = part?.cutaway?.layers;
+  if (recipe.value?.mode === 'cutaway' && layers?.length) return { mode: 'cutaway', layers };
+  return undefined;
+}
 
 function text(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.trim().slice(0, limit) : '';

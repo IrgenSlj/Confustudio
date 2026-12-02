@@ -46,8 +46,11 @@
   const columnWidth = 100 / pageSize;
   const current = $derived(steps[selected]);
   const start = $derived(octave * 12);
-  const lowest = $derived(Math.min(start, ...(lane?.rows ?? []).map(Math.floor)));
-  const highest = $derived(Math.max(start + (phone ? 11 : 23), ...(lane?.rows ?? []).map(Math.ceil)));
+  // The roll spans the track's own rows: pitches the track cannot play are
+  // not worth a screen of empty lanes. Chromatic gaps inside the range stay,
+  // greyed, so the keyboard reads like a keyboard.
+  const lowest = $derived(Math.min(...(lane?.rows ?? [0]).map(Math.floor)));
+  const highest = $derived(Math.max(lowest + 11, ...(lane?.rows ?? [0]).map(Math.ceil)));
   const pitches = $derived(Array.from({ length: highest - lowest + 1 }, (_, i) => highest - i));
   const rowOf = (pitch: number) => lane?.rows.indexOf(pitch) ?? -1;
   const keys = $derived(Array.from({ length: phone ? 12 : 24 }, (_, i) => ({ i, row: rowOf(start + i) })));
@@ -55,7 +58,9 @@
   const dark = (pitch: number) => [1, 3, 6, 8, 10].includes(pitchClass(pitch));
   const inScale = (pitch: number) => scale.name !== 'Chromatic' && (SCALES[scale.name] ?? []).includes((pitchClass(pitch) - scale.key + 12) % 12);
   const isKey = (pitch: number) => scale.name !== 'Chromatic' && pitchClass(pitch) === scale.key;
-  const rowHeight = $derived(phone ? 18 : 15);
+  let bodyHeight = $state(0);
+  /** Rows share the roll's height (never thinner than a fingertip lane). */
+  const rowHeight = $derived(Math.max(phone ? 18 : 15, Math.floor(bodyHeight / Math.max(1, pitches.length))));
   let grid = $state<HTMLDivElement>();
   let scroll = $state<HTMLDivElement>();
   let drag = $state<{ pointer: number; from: number; x: number; y: number; step: number; row: number } | null>(null);
@@ -129,7 +134,7 @@
         {#if length === firstStep + pageSize}<span class="cf-roll-endmark value-11">END</span>{/if}
       </div>
     </div>
-    <div class="cf-roll-body" bind:this={scroll}>
+    <div class="cf-roll-body" bind:this={scroll} bind:clientHeight={bodyHeight}>
       <div class="cf-roll-inner">
         <div class="cf-roll-gutter">
           {#each pitches as pitch (pitch)}
@@ -138,7 +143,7 @@
               style:height={rowHeight + 'px'} aria-label={row >= 0 ? `Play ${noteName(lane, row)}` : 'Outside track scale'} tabindex="-1"
               disabled={row < 0} onclick={() => onPlay(row)}>
               <span class="value-11">{row >= 0 ? noteName(lane, row) : ''}</span>
-              <span class="cf-roll-bind value-11" aria-hidden="true">{bindings[pitch - start] ?? ''}</span>
+              {#if row >= 0}<span class="cf-roll-bind value-11" aria-hidden="true">{bindings[pitch - start] ?? ''}</span>{/if}
             </button>
           {/each}
         </div>
@@ -234,7 +239,7 @@
     </div>
     <div class="gb-octave">
       <button type="button" class="gb-text-key" aria-label="Octave down" disabled={octave <= -2} onclick={() => onOctave(octave - 1)}>−</button>
-      <Segments value={String(octave)} height={22} />
+      <span class="cf-screen gb-octave-readout" aria-label={`Keyboard octave ${octave}`}><Segments value={`${octave > 0 ? '+' : ''}${octave}`} height={22} /></span>
       <button type="button" class="gb-text-key" aria-label="Octave up" disabled={octave >= 2} onclick={() => onOctave(octave + 1)}>+</button>
     </div>
     <div class="gb-roll-selection cf-screen" aria-label="Selected note">

@@ -4,7 +4,7 @@
   import KnobArtwork from './KnobArtwork.svelte';
   import type { KnobCap } from './knob-library';
   import Segments from './Segments.svelte';
-  let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress, skin }: {
+  let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress, onSwipe, skin }: {
     control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean; touchscreen?: boolean;
     /** A fader's travel, any CSS length. */
     length?: string;
@@ -16,6 +16,9 @@
     bare?: boolean;
     hint?: string; active?: boolean;
     onPress?: () => void;
+    /** Touchscreen sliders: a sideways drag goes here (pixels from the
+     * touch, then `done` on release) instead of changing the value. */
+    onSwipe?: (dx: number, done: boolean) => void;
     skin?: KnobCap | undefined;
     onChange: (value: number | null) => void; onActive: (held: boolean) => void;
   } = $props();
@@ -77,7 +80,21 @@
 
   function move(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
-    if (touchscreen) { slide(event.clientY); return; }
+    if (touchscreen) {
+      // The first 8 px decide: up/down sets the value, sideways turns the
+      // wheel, so a swipe never nudges the sound.
+      if (!drag.axis) {
+        const x = event.clientX - drag.x;
+        const y = event.clientY - drag.y;
+        if (Math.max(Math.abs(x), Math.abs(y)) < 8) return;
+        drag.axis = onSwipe && Math.abs(x) > Math.abs(y) ? 'horizontal' : 'vertical';
+        // Only the dead zone is discounted, so a fast flick keeps its travel.
+        if (drag.axis === 'vertical') drag.y += Math.sign(y) * 8;
+      }
+      if (drag.axis === 'horizontal') onSwipe?.(event.clientX - drag.x, false);
+      else slide(event.clientY);
+      return;
+    }
     if (cell && !drag.axis) {
       const x = Math.abs(event.clientX - drag.x);
       const y = Math.abs(event.clientY - drag.y);
@@ -100,7 +117,10 @@
 
   function finish(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
-    if (touchscreen && event.type === 'pointerup') slide(event.clientY, true);
+    if (touchscreen && drag.axis === 'horizontal') {
+      onSwipe?.(event.type === 'pointerup' ? event.clientX - drag.x : 0, true);
+      drag.moved = true;
+    } else if (touchscreen && drag.axis === 'vertical' && event.type === 'pointerup') slide(event.clientY, true);
     if (slideFrame) flushSlide();
     const pressed = event.type === 'pointerup' && !drag.moved;
     drag = null;
@@ -115,6 +135,8 @@
     let lastId: string | undefined;
     const stop = on(node, 'wheel', (event) => {
       if (control.disabled || cell || fader || event.ctrlKey || event.metaKey) return;
+      // A sideways scroll over a touchscreen slider turns the wheel instead.
+      if (touchscreen && onSwipe && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       const axis = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? -event.deltaY : event.deltaX;
       if (!axis) return;
       keyEdit = null;

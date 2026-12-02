@@ -94,11 +94,17 @@
     </div>
     {@render knobs(source, 'sound', sourceCaps)}
   </section>
-  {#if filter.length || amp.length}
-    <section class="st-block" aria-label="Filter and amp">
-      {@render heading('Filter and amp')}
+  {#if filter.length}
+    <section class="st-block" aria-label="Filter">
+      {@render heading('Filter')}
       {@render knobs(filter.filter((control) => !control.disabled), 'filter')}
-      {@render knobs(amp.filter((control) => !control.disabled), 'amp')}
+    </section>
+  {/if}
+  {#if amp.length}
+    <section class="st-block" aria-label="Amp envelope">
+      {@render heading('Amp envelope')}
+      <!-- Volume lives with the oscillator; one knob per param. -->
+      {@render knobs(amp.filter((control) => !control.disabled && !control.id.endsWith(':level')), 'amp')}
     </section>
   {/if}
   {#key track.id}

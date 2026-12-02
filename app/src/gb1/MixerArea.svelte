@@ -104,7 +104,7 @@
         style:grid-column={`${strip.first + 1} / span ${strip.span}`} role="group" aria-label={`${strip.name} channel`}>
         <button type="button" class="cx-ch-screen cf-screen" aria-label={`${strip.name}: edit EQ and sends with the screen knobs`}
           aria-pressed={current} onclick={() => onSelect(current ? track!.id : strip.lanes[0]!.id)}>
-          <span class="cx-ch-head cf-doto"><b>{strip.name.toUpperCase()}</b><i>{String(strip.voice.channel + 1).padStart(2, '0')}</i></span>
+          <span class="cx-ch-head cf-doto"><b>{strip.name.toUpperCase()}</b><i title={`Mixer channel ${strip.voice.channel + 1}`}>{String(strip.first + 1).padStart(2, '0')}</i></span>
           <EqCurve {workspace} settings={strip.eq} compact />
         </button>
         {#if strip.lanes.length > 1}
