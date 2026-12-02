@@ -163,6 +163,23 @@ impl Session {
                 });
                 Ok(Response::json(Value::Array(curve.collect())))
             }
+            "blockCurve" => {
+                // A block's frequency response from its current params
+                // (Fabulous EQ), 20 Hz to 20 kHz evenly in octaves.
+                let points = (r.number("points")? as usize).clamp(2, 512);
+                let (module, values) = self.block_values(r.block_id("block")?)?;
+                if module != confu_modules::eq::DESCRIPTOR.id {
+                    return Err(format!("{module} has no curve"));
+                }
+                let params: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+                const RATE: f32 = 48_000.0;
+                let curve = (0..points).map(|i| {
+                    let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
+                    let db = confu_modules::eq::response_db(&params, f, RATE);
+                    Value::Number(f64::from((db * 100.0).round() / 100.0))
+                });
+                Ok(Response::json(Value::Array(curve.collect())))
+            }
             "soundPreview" => self.sound_preview(&r),
             other => Err(format!("unknown document request {other}")),
         }

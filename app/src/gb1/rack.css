@@ -629,3 +629,18 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-duck-key { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; padding: 0 2px 4px; }
 .cf-duck-handle { fill: var(--cf-screen, #0b0d0c); stroke: var(--accent, #e8a33a); stroke-width: 1.5; cursor: grab; }
 .cf-duck-handle.is-held, .cf-duck-handle:focus-visible { fill: var(--accent, #e8a33a); outline: none; }
+
+/* Fabulous EQ: the response on an LCD, a numbered node per band. */
+.cf-eq { display: block; width: 100%; height: auto; margin: 2px 0 4px; touch-action: none; background: var(--cf-screen, #0b0d0c); border-radius: 4px; user-select: none; }
+.cf-eq-hit { fill: transparent; }
+.cf-eq-grid { stroke: #ffffff14; }
+.cf-eq-zero { stroke: #ffffff30; stroke-dasharray: 2 3; }
+.cf-eq-fill { fill: color-mix(in srgb, var(--accent, #e8a33a) 18%, transparent); }
+.cf-eq-line { fill: none; stroke: var(--accent, #e8a33a); stroke-width: 1.5; stroke-linejoin: round; }
+.cf-eq-node { cursor: grab; outline: none; }
+.cf-eq-node circle { fill: #0b0d0c; stroke: #ffffff55; stroke-width: 1; }
+.cf-eq-node text { font: 700 6px var(--font-value); fill: #ffffff66; pointer-events: none; }
+.cf-eq-node.is-on circle { stroke: var(--accent, #e8a33a); stroke-width: 1.5; }
+.cf-eq-node.is-on text { fill: var(--milk-50, #fff); }
+.cf-eq-node.is-selected circle, .cf-eq-node:focus-visible circle { fill: var(--accent, #e8a33a); }
+.cf-eq-node.is-selected text, .cf-eq-node:focus-visible text { fill: #0b0d0c; }

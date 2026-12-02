@@ -30,6 +30,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.punch", 0.5),      // 0.11, every effect on
     ("confu.group", 0.5),      // 0.02
     ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
+    ("confu.eq", 2.0),         // 0.39, every band on, 48 dB cuts
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
 ];
 
@@ -46,6 +47,27 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     MIXER_EQ_ON,
+    (
+        "confu.eq",
+        &[
+            ("b1_on", 1.0),
+            ("b1_slope", 2.0),
+            ("b2_on", 1.0),
+            ("b2_gain", 3.0),
+            ("b3_on", 1.0),
+            ("b3_gain", -4.0),
+            ("b4_on", 1.0),
+            ("b4_gain", 5.0),
+            ("b5_on", 1.0),
+            ("b5_gain", -6.0),
+            ("b6_on", 1.0),
+            ("b6_gain", 2.0),
+            ("b7_on", 1.0),
+            ("b7_gain", -3.0),
+            ("b8_on", 1.0),
+            ("b8_slope", 2.0),
+        ],
+    ),
     ("confu.ducker", &[("rate", 0.0), ("mix", 0.5)]),
     (
         "confu.compressor",
