@@ -48,31 +48,18 @@
     });
   }
 
-  /** Dragging the carousel strip: past half a name, it turns. */
-  let rail = $state(0);
-  let railStart: number | null = null;
-  let railMoved = false;
-  function railDown(event: PointerEvent) {
-    railStart = event.clientX;
-    railMoved = false;
-  }
-  function railMove(event: PointerEvent) {
-    if (railStart === null) return;
-    const dx = event.clientX - railStart;
-    if (Math.abs(dx) > 6 && !railMoved) {
-      railMoved = true;
-      (event.currentTarget as Element).setPointerCapture(event.pointerId);
-    }
-    if (railMoved) rail = dx;
-  }
-  function railUp() {
-    if (railStart === null) return;
-    railStart = null;
-    if (railMoved && Math.abs(rail) > 30) turnWheel(Math.round(-rail / 72) || (rail < 0 ? 1 : -1));
-    rail = 0;
-    // The click that follows a drag must not jump to a bank.
-    setTimeout(() => { railMoved = false; }, 0);
-  }
+  /** The carousel strip scrolls natively (swipe or sideways scroll to
+   * browse the names, tap one to turn to it); the current bank stays centred. */
+  let rail = $state<HTMLDivElement>();
+  $effect(() => {
+    const current = index;
+    const strip = rail;
+    if (!strip) return;
+    const tab = strip.querySelectorAll<HTMLElement>('.cx-bank-tab')[current];
+    if (!tab) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    strip.scrollTo({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
+  });
 
   /** Trackpads and mice turn the wheel with a sideways scroll. */
   function wheelBanks(node: HTMLElement) {
@@ -108,13 +95,10 @@
   </div>
   <!-- The bank carousel: a thin strip under the sliders. Tap a name, or drag
        the strip sideways, to turn the wheel without touching a slider. -->
-  <div class="cx-bank-rail" role="tablist" tabindex="-1" aria-label="Slider banks" onscroll={(event) => { event.currentTarget.scrollLeft = 0; }} onpointerdown={railDown} onpointermove={railMove}
-    onpointerup={railUp} onpointercancel={railUp}>
-    <span class="cx-bank-reel" style:transform={`translateX(calc(${-index} * var(--bank-w) + ${rail}px))`}>
-      {#each banks as entry, i (entry.id)}
-        <button type="button" role="tab" class="cx-bank-tab" aria-selected={i === index} aria-label={`${entry.name} bank`}
-          onclick={() => { if (!railMoved) onTurn(entry.id); }}>{entry.name}</button>
-      {/each}
-    </span>
+  <div class="cx-bank-rail" role="tablist" tabindex="-1" aria-label="Slider banks" bind:this={rail}>
+    {#each banks as entry, i (entry.id)}
+      <button type="button" role="tab" class="cx-bank-tab" aria-selected={i === index} aria-label={`${entry.name} bank`}
+        onclick={() => onTurn(entry.id)}>{entry.name}</button>
+    {/each}
   </div>
 </div>

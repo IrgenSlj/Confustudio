@@ -497,12 +497,8 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await display.getByRole('tab', { name: 'Perform bank' }).click();
   await expect(bankName).toHaveText('Perform');
   await expect(tune).toHaveAttribute('aria-valuenow', tuneValue!);
-  // The carousel strip under the sliders turns the wheel too.
-  const rail = (await display.getByRole('tablist', { name: 'Slider banks' }).boundingBox())!;
-  await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(rail.x + rail.width / 2 - 60, rail.y + rail.height / 2, { steps: 4 });
-  await page.mouse.up();
+  // The carousel strip under the sliders turns the wheel too, by a tap.
+  await display.getByRole('tab', { name: 'Voice bank' }).click();
   await expect(bankName).toHaveText('Voice');
   await display.getByRole('tab', { name: 'Perform bank' }).click();
   if (!isMobile) {
