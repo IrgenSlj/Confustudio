@@ -25,6 +25,29 @@ export type ControlModel = {
   command?: (normal: number | null) => DocumentCommand | undefined;
 };
 
+/** A page of screen sliders on the wheel. */
+export type Bank = { id: string; name: string; page: Page; controls: ControlModel[] };
+
+/** Sliders per bank. */
+export const SLIDERS = 4;
+
+/** Every bank the screen wheel turns through, in order. A held step's banks
+ * come first; the mixer tab starts on the channel EQ; the wheel wraps. The
+ * amp envelope leaves out the track volume, which the mixer owns. */
+export function screenBanks(ws: BlocksWorkspace, song: SongDocument, track: Track, pattern: number, step: number,
+  { held, mixer, perform }: { held: boolean; mixer: boolean; perform: ControlModel[] }): Bank[] {
+  const list = (group: Page) => controls(ws, song, group, track, pattern, step).filter((control) => !control.pending);
+  const split = (group: Page, names: string[], all: ControlModel[]) => Array.from({ length: Math.ceil(all.length / SLIDERS) },
+    (_, i): Bank => ({ id: `${group}:${i}`, name: names[i] ?? names.at(-1)!, page: group, controls: all.slice(i * SLIDERS, (i + 1) * SLIDERS) }));
+  const steps = held ? split('seq', ['Step', 'Note & condition'], list('seq')) : [];
+  const main: Bank = { id: 'main:0', name: 'Perform', page: 'main', controls: perform };
+  const sound = track.kind === 'drum' ? split('sound', ['Voice', 'Level'], list('sound'))
+    : [...split('sound', ['Source'], list('sound')), ...split('filter', ['Filter'], list('filter')),
+      ...split('amp', ['Envelope'], list('amp').filter((control) => !control.id.endsWith(':level')))];
+  const mix = split('mix', ['EQ gain', 'EQ shape', 'Sends & pan'], list('mix'));
+  return mixer ? [...steps, ...mix, main, ...sound] : [...steps, main, ...sound, ...mix];
+}
+
 export const light = (tone: Tone) => tone === 'ink' ? 'var(--led)' : `var(--track-${tone}-led)`;
 export const cap = (tone: Tone) => tone === 'ink' ? 'var(--ink-900)' : `var(--track-${tone})`;
 /** Track colour: drums, or a melodic track's register (below C3 reads as bass). */
