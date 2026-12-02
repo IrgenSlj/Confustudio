@@ -18,6 +18,7 @@ fn effect(id: u32, module: &'static str) -> Block {
         id,
         module,
         bypass: false,
+        key: None,
     }
 }
 
@@ -971,4 +972,68 @@ fn grouped_tracks_share_a_bus_strip_and_inserts_and_ungroup_exactly() {
             .is_err()
         );
     }
+}
+
+#[test]
+fn a_ducker_keyed_to_the_kick_hears_its_notes_and_lets_go_when_it_is_deleted() {
+    let mut song = Song::factory();
+    let kick = song.tracks()[0].seq;
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|t| t.name == "Bass")
+        .unwrap()
+        .target;
+    edit(
+        &mut song,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(bass),
+            index: 0,
+            block: effect(9_100, "confu.ducker"),
+        },
+    );
+    // Only a ducker takes a key, and only a real track.
+    assert!(
+        Command::Topology(TopologyEdit::SetKey {
+            block: 9_100,
+            key: Some(4_242)
+        })
+        .apply(&mut song)
+        .is_err()
+    );
+    let undo = edit(
+        &mut song,
+        TopologyEdit::SetKey {
+            block: 9_100,
+            key: Some(kick),
+        },
+    );
+    let compiled = compile(&song);
+    let (seq, duck) = (compiled.slots[&kick], compiled.slots[&9_100]);
+    assert!(
+        compiled
+            .cables
+            .contains(&((seq, "events"), (duck, "events")))
+    );
+    // Saved and read back.
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+    // Deleting the kick track sends the ducker back to the beat; undo restores both.
+    let keyed = song.clone();
+    let restore = edit(&mut song, TopologyEdit::RemoveTrack(kick));
+    let voice = song
+        .topology()
+        .voices
+        .iter()
+        .find(|v| v.instrument.id == bass)
+        .unwrap();
+    assert_eq!(voice.effects[0].key, None);
+    restore.apply(&mut song).unwrap();
+    assert_eq!(song, keyed);
+    undo.apply(&mut song).unwrap();
+    assert!(
+        !compile(&song)
+            .cables
+            .iter()
+            .any(|c| c.1.0 == compile(&song).slots[&9_100] && c.1.1 == "events")
+    );
 }

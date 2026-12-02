@@ -215,6 +215,10 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - The gain is a pure function of the musical position: bit-identical at any
   block size, and the pedal screen draws the same curve (`duck.ts` mirrors
   it) with a dot riding it from the playhead.
+- Source Notes: a key track (`Block::key`, v12) gets an event cable from
+  its sequencer to the ducker; each note-on restarts the curve, which plays
+  over the Rate's length and then rests at unity. The pedal shows the live
+  gain from a display tap.
 - Stopped, at Depth 0 or Mix 0, the signal passes bit-exact.
 - Stage times are fractions of the period, so the duck ends where the next
   one starts at any tempo.

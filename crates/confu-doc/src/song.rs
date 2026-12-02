@@ -878,6 +878,9 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
         if block.bypass {
             fields.push(("bypass", Value::Bool(true)));
         }
+        if let Some(key) = block.key {
+            fields.push(("key", id(key)));
+        }
         object(fields)
     };
     let chain = |effects: &[Block]| Value::Array(effects.iter().map(block).collect());
@@ -1076,6 +1079,7 @@ impl<'a> Reader<'a> {
         if let Some(bypass) = self.optional("bypass") {
             block.bypass = bypass.boolean()?;
         }
+        block.key = self.optional("key").map(|k| k.block_id()).transpose()?;
         Ok(block)
     }
 

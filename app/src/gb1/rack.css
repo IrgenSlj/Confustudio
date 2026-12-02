@@ -626,5 +626,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-duck-fill { fill: color-mix(in srgb, var(--accent, #e8a33a) 16%, transparent); }
 .cf-duck-line { fill: none; stroke: var(--accent, #e8a33a); stroke-width: 1.5; stroke-linejoin: round; }
 .cf-duck-dot { fill: #fff; }
+.cf-duck-level { stroke: #fff; stroke-width: 1.5; opacity: .8; }
+.cf-duck-key { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; padding: 0 2px 4px; }
 .cf-duck-handle { fill: var(--cf-screen, #0b0d0c); stroke: var(--accent, #e8a33a); stroke-width: 1.5; cursor: grab; }
 .cf-duck-handle.is-held, .cf-duck-handle:focus-visible { fill: var(--accent, #e8a33a); outline: none; }

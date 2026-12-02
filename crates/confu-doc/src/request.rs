@@ -139,6 +139,14 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             block: id("block")?,
             bypass: r.field("bypass")?.boolean()?,
         }),
+        "setKey" => topology(TopologyEdit::SetKey {
+            block: id("block")?,
+            key: r
+                .field("key")?
+                .non_null()
+                .map(|k| k.block_id())
+                .transpose()?,
+        }),
         "moveBlock" => topology(TopologyEdit::MoveBlock {
             block: id("block")?,
             chain: chain()?,

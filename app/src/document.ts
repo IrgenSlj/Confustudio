@@ -40,6 +40,8 @@ export interface Block {
   module: string;
   /** An insert switched off: settings kept, signal goes around it. */
   bypass?: boolean;
+  /** A ducker's key track: its notes restart the duck (v12). */
+  key?: BlockId;
 }
 
 export interface Voice {
@@ -153,6 +155,7 @@ export type DocumentCommand =
   | { type: 'insertBlock'; chain: Chain; index: number; block: Block }
   | { type: 'removeBlock'; block: BlockId }
   | { type: 'setBypass'; block: BlockId; bypass: boolean }
+  | { type: 'setKey'; block: BlockId; key: BlockId | null }
   | { type: 'moveBlock'; block: BlockId; chain: Chain; index: number }
   | { type: 'replaceInstrument'; block: BlockId; module: string }
   | { type: 'replaceTrackMachine'; track: BlockId; machine: TrackMachine }

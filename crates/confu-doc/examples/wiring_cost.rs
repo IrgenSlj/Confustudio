@@ -67,6 +67,7 @@ fn main() {
             id: 900,
             module: "confu.delay",
             bypass: false,
+            key: None,
         },
     })
     .apply(&mut edited)

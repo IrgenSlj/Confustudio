@@ -1003,5 +1003,10 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
   await page.keyboard.press('ArrowDown');
   await expect(floor).toHaveAttribute('aria-valuenow', '62');
   await expect(board.getByRole('slider', { name: /^Depth/ }).first()).toHaveAttribute('aria-valuetext', /62/);
+  // Keyed to the kick: the duck follows its notes and the screen shows the live level.
+  await board.getByRole('combobox', { name: 'RonaldDuck trigger' }).selectOption({ label: 'Kick notes' });
+  await expect(curve.locator('.cf-duck-dot')).toHaveCount(0);
+  await expect(curve.locator('.cf-duck-level')).toHaveCount(1);
+  await expect.poll(async () => Number(await curve.locator('.cf-duck-level').getAttribute('y1')), { timeout: 10_000 }).toBeGreaterThan(10);
   await page.screenshot({ path: info.outputPath('ronaldduck.png') });
 });

@@ -30,6 +30,13 @@ pub enum TopologyEdit {
         /// Off (`true`) or on.
         bypass: bool,
     },
+    /// Give a ducker a key track (its notes restart the duck), or none.
+    SetKey {
+        /// Existing insert.
+        block: BlockId,
+        /// A track's ID, or none.
+        key: Option<BlockId>,
+    },
     /// Reorder an insert or move it to another chain.
     MoveBlock {
         /// Existing effect block.
@@ -139,6 +146,21 @@ impl TopologyEdit {
                     .ok_or_else(|| invalid(format!("no insert {block}")))?;
                 effect.bypass = *bypass;
             }
+            Self::SetKey { block, key } => {
+                if key.is_some_and(|key| !song.tracks.iter().any(|track| track.seq == key)) {
+                    return Err(invalid(format!("no track {}", key.unwrap_or_default())));
+                }
+                let effect = song
+                    .topology
+                    .chains_mut()
+                    .flat_map(|chain| chain.iter_mut())
+                    .find(|effect| effect.id == *block)
+                    .ok_or_else(|| invalid(format!("no insert {block}")))?;
+                if key.is_some() && effect.module != confu_modules::ducker::DESCRIPTOR.id {
+                    return Err(invalid(format!("{} takes no key track", effect.module)));
+                }
+                effect.key = *key;
+            }
             Self::MoveBlock {
                 block,
                 chain,
@@ -230,6 +252,16 @@ impl TopologyEdit {
             }
             Self::RemoveTrack(id) => {
                 take_track(song, *id)?;
+                // A ducker keyed to the track goes back to the beat.
+                for effect in song
+                    .topology
+                    .chains_mut()
+                    .flat_map(|chain| chain.iter_mut())
+                {
+                    if effect.key == Some(*id) {
+                        effect.key = None;
+                    }
+                }
                 for row in &mut song.arrangement {
                     row.lanes.remove(id);
                 }

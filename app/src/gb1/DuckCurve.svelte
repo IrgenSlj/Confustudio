@@ -4,10 +4,13 @@
   /** RonaldDuck's screen: the ducking curve over one period, drawn from the
    * pedal's params, with three handles to reshape it and a dot riding the
    * curve while the song plays. */
-  let { params, tick, playing, name, onDrag, onHold }: {
+  let { params, tick, playing, gain, name, onDrag, onHold }: {
     params: DuckParams;
     tick: number;
     playing: boolean;
+    /** The live gain from the engine (Notes source: the beat says nothing
+     * about where the curve is, so the screen shows the level instead). */
+    gain?: number | undefined;
     name: string;
     /** A handle moved: new param values (raw units). */
     onDrag: (values: Partial<DuckParams>) => void;
@@ -26,7 +29,8 @@
     .map((phase, i) => `${i ? 'L' : 'M'}${x(phase).toFixed(1)} ${y(duckGain(shape, Math.min(phase, 0.9999))).toFixed(1)}`).join(' '));
   const mid = $derived((shape.hold + shape.release) / 2);
   const phase = $derived(duckPhase(tick, params.rate));
-  const dot = $derived(playing ? { x: x(phase), y: y(duckGain(shape, phase) * params.mix + (1 - params.mix)) } : null);
+  const notes = $derived(params.source >= 0.5);
+  const dot = $derived(playing && !notes ? { x: x(phase), y: y(duckGain(shape, phase) * params.mix + (1 - params.mix)) } : null);
 
   let svg: SVGSVGElement;
   let dragging = $state<'floor' | 'release' | 'shape' | null>(null);
@@ -85,6 +89,7 @@
   <path class="cf-duck-fill" d={`${path} L${x(1)} ${y(0)} L${x(0)} ${y(0)} Z`} />
   <path class="cf-duck-line" d={path} />
   {#if dot}<circle class="cf-duck-dot" cx={dot.x} cy={dot.y} r="3" />{/if}
+  {#if notes && playing && gain !== undefined}<line class="cf-duck-level" x1={PAD} x2={W - PAD} y1={y(gain)} y2={y(gain)} />{/if}
   <circle class="cf-duck-handle" class:is-held={dragging === 'floor'} cx={x(shape.hold)} cy={y(shape.floor)} r="5" tabindex="0" role="slider"
     aria-label={`${name} depth and hold`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(params.depth * 100)} aria-valuetext={`Depth ${Math.round(params.depth * 100)}%, hold ${Math.round(params.hold * 100)}%`}
     onpointerdown={(event) => grab('floor', event)} onkeydown={(event) => nudge('floor', event)} />

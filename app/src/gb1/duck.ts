@@ -6,7 +6,7 @@ import { PPQ } from '../clock';
 /** Period of each Rate position, in quarter notes. */
 export const DUCK_RATES = [0.25, 0.5, 1, 2, 4];
 
-export interface DuckParams { depth: number; rate: number; attack: number; hold: number; release: number; shape: number; mix: number }
+export interface DuckParams { depth: number; rate: number; attack: number; hold: number; release: number; shape: number; mix: number; source: number }
 
 export interface DuckShape { floor: number; attack: number; hold: number; release: number; k: number }
 

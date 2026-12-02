@@ -794,9 +794,10 @@ ducking curve"):
   kick track.
 - **First version done (2026-12-02):** `confu.ducker` with the tempo-synced
   trigger (1/16 to a bar), Depth, Attack, Hold, Release, Curve and Mix, and
-  a curve on the pedal with three handles and a dot riding it. Next: the
-  trigger from a track's notes (an event cable from that track's lane to
-  the insert, a document change), then an audio key.
+  a curve on the pedal with three handles and a dot riding it. Then the
+  key track (song v12, `Block::key`): Source Notes replays the curve from
+  each note of a chosen track, through an event cable from its sequencer;
+  the pedal shows the live level. Next: an audio key.
 
 **B2. EQ:**
 - Eight bands: HP, a low shelf, four peaks, a high shelf and LP.

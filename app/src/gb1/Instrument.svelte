@@ -489,7 +489,7 @@
     // Group strips feed their column meters.
     for (const group of song.routing.groups ?? []) blocks.set(group.strip.id, { block: group.strip.id });
     const compressors = [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master]
-      .filter((effect) => effect.module === 'confu.compressor').map((effect) => effect.id);
+      .filter((effect) => effect.module === 'confu.compressor' || effect.module === 'confu.ducker').map((effect) => effect.id);
     for (const block of [song.routing.limiter, punchBlock, ...compressors]) {
       if (block !== undefined) blocks.set(block, { ...blocks.get(block), block, gainReduction: true });
     }

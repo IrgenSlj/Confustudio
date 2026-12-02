@@ -44,7 +44,13 @@
     feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
     suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF', shape: 'Curve',
   };
-  const DUCK_KEYS = ['depth', 'rate', 'attack', 'hold', 'release', 'shape', 'mix'] as const;
+  const DUCK_KEYS = ['depth', 'rate', 'attack', 'hold', 'release', 'shape', 'mix', 'source'] as const;
+  /** The ducker's trigger: the beat, or a key track's notes. */
+  async function setDuckKey(block: number, key: number | null) {
+    const name = key === null ? 'the beat' : song.tracks.find((t) => t.id === key)?.name ?? 'a track';
+    if (!(await edit({ type: 'setKey', block, key }, `RonaldDuck follows ${name}`))) return;
+    onChange(duckControl(block, 'source'), key === null ? 0 : 1);
+  }
   function duckParams(block: number): DuckParams {
     const values = Object.fromEntries(workspace.parameters(block).map((p) => [p.id, p.value]));
     return Object.fromEntries(DUCK_KEYS.map((key) => [key, values[key] ?? 0])) as unknown as DuckParams;
@@ -189,8 +195,14 @@
             {/each}
           </div>
           {#if item.module === 'confu.ducker'}
-            <DuckCurve name={definition.name} params={duckParams(item.id)} {tick} {playing}
+            <DuckCurve name={definition.name} params={duckParams(item.id)} {tick} {playing} gain={reductions[item.id] === undefined ? undefined : Math.pow(10, -reductions[item.id]! / 20)}
               onDrag={(values) => duckDrag(item.id, values)} onHold={(held) => onActive(duckControl(item.id, 'depth'), held)} />
+            <label class="cf-duck-key"><span class="label-11">Trigger</span>
+              <select value={item.key ?? ''} disabled={busy} aria-label={`${definition.name} trigger`}
+                onchange={(event) => void setDuckKey(item.id, event.currentTarget.value === '' ? null : Number(event.currentTarget.value))}>
+                <option value="">Beat</option>
+                {#each song.tracks as lane (lane.id)}<option value={lane.id}>{lane.name} notes</option>{/each}
+              </select></label>
           {/if}
           {#if item.module === 'confu.compressor'}
             {@const gr = Math.max(0, Math.min(20, reductions[item.id] ?? 0))}
