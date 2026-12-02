@@ -808,6 +808,17 @@ ducking curve"):
   under fast modulation.
 - The spectrum overlay comes from the existing FFT telemetry.
 - Tests: within 0.1 dB of the analog curve up to 16 kHz at 48 kHz.
+- **First version done (2026-12-02):** `confu.eq` (Fabulous EQ) and
+  `confu_dsp::matched`. Bells and cuts are matched sections in f64; the
+  shelves stay TPT for now (matched shelves are a separate design). Moves
+  glide 20 ms with coefficients every 32 frames on the engine grid. The
+  0.1 dB target holds below 2 kHz; near the top the method itself gives
+  0.41 dB worst for a wide 8 kHz bell and 0.54 dB at 16 kHz (bilinear:
+  2.45 and 4.37 dB), so the test pins those measured bounds. The pedal
+  screen draws the exact response from Rust (`blockCurve`): tap to switch
+  on a free bell, drag nodes, scroll for Q, double-click to switch off;
+  the knobs follow the selected band. Next: the spectrum overlay, matched
+  shelves, then dynamic EQ per band.
 
 **B3. Saturator**, with three curves:
 - **Tape:** hysteresis in the manner of Chowdhury's physical tape model

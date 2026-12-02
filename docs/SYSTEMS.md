@@ -204,6 +204,25 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - Tests: `compressor::tests` (static curve within 0.1 dB, settling, the
   regimes, Auto, Mix).
 
+## 9b2. Fabulous EQ (`eq.rs`, `confu-dsp/src/matched.rs`, `app/src/gb1/EqScreen.svelte`)
+
+```
+ in L/R ─► low cut ─► low shelf ─► bell ×4 ─► high shelf ─► high cut ─► × output ─► out L/R
+           (1/2/4 matched)  (TPT)    (matched)   (TPT)      (1/2/4 matched)
+ params ─► glide 20 ms, redesign every 32 frames on the engine grid
+ params ─► eq::response_db ─► doc-web blockCurve ─► pedal screen (nodes, curve)
+```
+
+- Matched sections: impulse-invariant poles, zeros solved from the squared
+  magnitude to match the analog prototype at DC and the centre (Vicanek
+  2016), designed and run in f64 (transposed direct form II).
+- Cuts cascade Butterworth Qs; the Q knob scales the last section.
+- An off or flat band is skipped, so every band out of the way and Output
+  at 0 dB passes bit-exact.
+- Tests: `matched::tests` (prototype match, slopes, the section plays its
+  response) and `eq::tests` (passthrough, measured = drawn within 0.1 dB,
+  slopes, block-size invariance while gliding, a clickless switch-on).
+
 ## 9c. RonaldDuck ducker (`ducker.rs`, `app/src/gb1/duck.ts`)
 
 ```

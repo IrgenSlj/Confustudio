@@ -251,6 +251,12 @@ export class DocumentCore {
     return this.request({ type: 'eqCurve', points, ...settings }).body as number[];
   }
 
+  /** A block's frequency response (Fabulous EQ) from its current params,
+   * in dB at `points` frequencies evenly in octaves from 20 Hz to 20 kHz. */
+  blockCurve(block: BlockId, points: number): number[] {
+    return this.request({ type: 'blockCurve', block, points }).body as number[];
+  }
+
   /** Curves for the screen's sound graphics, computed by the module's own
    * DSP from the block's current params (Rust `sound_preview`). */
   soundPreview(block: BlockId, kind: 'filter', points: number): { rest: number[]; peak: number[] };

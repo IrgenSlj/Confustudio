@@ -13,6 +13,7 @@
   import pedalIcon from './design/icons/pedal.svg';
   import PresetBar from './PresetBar.svelte';
   import DuckCurve from './DuckCurve.svelte';
+  import EqScreen from './EqScreen.svelte';
   import type { DuckParams } from './duck';
 
   let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, tick = 0, playing = false, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
@@ -44,6 +45,29 @@
     feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
     suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF', shape: 'Curve',
   };
+  /** Fabulous EQ: the band each pedal's knobs follow (view state). */
+  let eqBand = $state<Record<number, number>>({});
+  const EQ_CAPTIONS: Record<string, string> = { freq: 'Freq', gain: 'Gain', slope: 'Slope', q: 'Q' };
+  function eqKnobs(block: number): string[] {
+    const band = (eqBand[block] ?? 3) + 1;
+    const cut = band === 1 || band === 8;
+    return [`b${band}_freq`, cut ? `b${band}_slope` : `b${band}_gain`, `b${band}_q`, 'output'];
+  }
+  /** Params by id; reads `song` so the screen follows every edit. */
+  function eqValues(block: number, _song: unknown): Record<string, number> {
+    return Object.fromEntries(workspace.parameters(block).map((p) => [p.id, p.value]));
+  }
+  function eqCurve(block: number, _song: unknown): number[] {
+    try { return workspace.blockCurve(block, 96); } catch { return []; }
+  }
+  function eqSet(block: number, values: Record<string, number>) {
+    const params = descriptor('confu.eq').params;
+    for (const [id, value] of Object.entries(values)) {
+      const definition = params.find((p) => p.id === id);
+      const control = paramControl(workspace, block, 'confu.eq', id, id, target === 'voice' && track ? toneOf(track) : 'ink');
+      if (definition) onChange(control, toNormalized(definition, value));
+    }
+  }
   const DUCK_KEYS = ['depth', 'rate', 'attack', 'hold', 'release', 'shape', 'mix', 'source'] as const;
   /** The ducker's trigger: the beat, or a key track's notes. */
   async function setDuckKey(block: number, key: number | null) {
@@ -189,11 +213,17 @@
               onclick={() => void edit({ type: 'removeBlock', block: item.id }, `${definition.name} removed`)}>×</button>
           </header>
           <div class="cf-pedal-knobs">
-            {#each punch ? ['repeat_div', 'tape_time'] : definition.block.controls.slice(0, 4) as id (id)}
-              {@const control = paramControl(workspace, item.id, item.module, id, captions[id] ?? id.replace('_', ' '), target === 'voice' && track ? toneOf(track) : 'ink')}
+            {#each punch ? ['repeat_div', 'tape_time'] : item.module === 'confu.eq' ? eqKnobs(item.id) : definition.block.controls.slice(0, 4) as id (id)}
+              {@const caption = item.module === 'confu.eq' && id !== 'output' ? `${EQ_CAPTIONS[id.split('_')[1] ?? ''] ?? id} ${id.slice(1, 2)}` : captions[id] ?? id.replace('_', ' ')}
+              {@const control = paramControl(workspace, item.id, item.module, id, caption, target === 'voice' && track ? toneOf(track) : 'ink')}
               <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
             {/each}
           </div>
+          {#if item.module === 'confu.eq'}
+            <EqScreen name={definition.name} values={eqValues(item.id, song)} curve={eqCurve(item.id, song)} selected={eqBand[item.id] ?? 3}
+              onSelect={(band) => { eqBand = { ...eqBand, [item.id]: band }; }} onSet={(values) => eqSet(item.id, values)}
+              onHold={(held) => onActive(paramControl(workspace, item.id, 'confu.eq', 'output', 'Out', 'ink'), held)} />
+          {/if}
           {#if item.module === 'confu.ducker'}
             <DuckCurve name={definition.name} params={duckParams(item.id)} {tick} {playing} gain={reductions[item.id] === undefined ? undefined : Math.pow(10, -reductions[item.id]! / 20)}
               onDrag={(values) => duckDrag(item.id, values)} onHold={(held) => onActive(duckControl(item.id, 'depth'), held)} />

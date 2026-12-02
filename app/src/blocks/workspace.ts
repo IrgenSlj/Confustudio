@@ -96,6 +96,10 @@ export class BlocksWorkspace {
     return this.core.eqCurve(...args);
   }
 
+  blockCurve(...args: Parameters<DocumentCore['blockCurve']>) {
+    return this.core.blockCurve(...args);
+  }
+
   async attachAudio(audio: Audio): Promise<void> {
     this.connection = { audio };
     audio.monitor(this.taps);

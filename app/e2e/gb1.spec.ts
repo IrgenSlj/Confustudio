@@ -1006,3 +1006,29 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
   await expect.poll(async () => Number(await curve.locator('.cf-duck-level').getAttribute('y1')), { timeout: 10_000 }).toBeGreaterThan(10);
   await page.screenshot({ path: info.outputPath('ronaldduck.png') });
 });
+
+test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs follow the band', async ({ page }, info) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'Fabulous EQ', exact: true }).click();
+  const screen = board.getByRole('group', { name: 'Fabulous EQ curve' });
+  await expect(screen).toBeVisible();
+  const flat = await screen.locator('.cf-eq-line').getAttribute('d');
+  // Tap high on the screen at about 1 kHz: a free bell switches on there, boosted.
+  const box = (await screen.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.2);
+  const on = screen.getByRole('slider', { name: /^Fabulous EQ Bell/ }).filter({ has: page.locator('xpath=self::*[contains(@aria-valuetext, " on,")]') });
+  await expect(on).toHaveCount(1);
+  await expect.poll(async () => screen.locator('.cf-eq-line').getAttribute('d')).not.toBe(flat);
+  // The knobs follow that band; arrow keys move it.
+  const node = on.first();
+  const label = (await node.getAttribute('aria-label'))!;
+  const before = (await node.getAttribute('aria-valuetext'))!;
+  await node.focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(screen.getByRole('slider', { name: label })).not.toHaveAttribute('aria-valuetext', before);
+  await expect(board.getByRole('slider', { name: /^Band \d Gain/ }).first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('fabulous-eq.png') });
+});
