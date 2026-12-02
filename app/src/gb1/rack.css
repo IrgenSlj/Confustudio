@@ -640,6 +640,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-eq { display: block; width: 100%; height: auto; margin: 2px 0 4px; touch-action: none; background: var(--cf-screen, #0b0d0c); border-radius: 4px; user-select: none; }
 .cf-eq-hit { fill: transparent; }
 .cf-eq-grid { stroke: #ffffff14; }
+.cf-eq-spectrum { fill: color-mix(in srgb, var(--accent, #e8a33a) 30%, #ffffff 10%); opacity: .45; }
+.cf-eq-grid, .cf-eq-zero, .cf-eq-fill, .cf-eq-line, .cf-eq-spectrum { pointer-events: none; }
 .cf-eq-zero { stroke: #ffffff30; stroke-dasharray: 2 3; }
 .cf-eq-fill { fill: color-mix(in srgb, var(--accent, #e8a33a) 18%, transparent); }
 .cf-eq-line { fill: none; stroke: var(--accent, #e8a33a); stroke-width: 1.5; stroke-linejoin: round; }
