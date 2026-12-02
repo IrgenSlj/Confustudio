@@ -1628,7 +1628,7 @@
         {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
       </header>
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
-        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} />
+        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
     </section>
   {/if}
 {/snippet}

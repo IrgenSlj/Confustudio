@@ -642,6 +642,32 @@ test('drags a note end to give it its own length, and undoes it', async ({ page 
   await expect(end).toHaveAttribute('aria-valuenow', String(before));
 });
 
+test('saves a sound preset, loads it back in one undo step, and keeps it after a reload', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone-chrome', 'phones reach the panel through the drawer; the flow is the same');
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const cutoff = screen(page).getByRole('slider', { name: 'Cutoff', exact: true });
+  const presets = page.getByRole('group', { name: 'Bass sound presets' });
+  const picker = presets.getByRole('combobox', { name: 'Bass sound preset' });
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await cutoff.press('End');
+  await expect(cutoff).toHaveAttribute('aria-valuetext', '20.0 kHz');
+  await presets.getByRole('button', { name: 'Save the Bass sound as a preset' }).click();
+  await presets.getByRole('textbox', { name: 'Name for the Bass sound preset' }).fill('Open wide');
+  await presets.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(picker.locator('option:checked')).toHaveText('Open wide');
+  await cutoff.press('Home');
+  await expect(picker.locator('option:checked')).toHaveText('Custom sound');
+  await picker.selectOption({ label: 'Open wide' });
+  await expect(cutoff).toHaveAttribute('aria-valuetext', '20.0 kHz');
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cutoff).not.toHaveAttribute('aria-valuetext', '20.0 kHz');
+  await page.reload();
+  await trackKey(page, 'Bass').click();
+  await expect(picker.locator('option', { hasText: 'Open wide' })).toHaveCount(1);
+});
+
 test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {
   const legacy = await readFile(new URL('../../tests/doc/factory-song.json', import.meta.url), 'utf8');
   await page.addInitScript((song) => localStorage.setItem('confu.song.v1', song), legacy);

@@ -11,8 +11,9 @@
   import delayIcon from './design/icons/delay.svg';
   import reverbIcon from './design/icons/reverb.svg';
   import pedalIcon from './design/icons/pedal.svg';
+  import PresetBar from './PresetBar.svelte';
 
-  let { workspace, song, track, target, phone, busy, performanceValues, onTarget, onGraph, onChange, onActive, onPunch, onPerformanceParam }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, onTarget, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -26,6 +27,8 @@
     onActive: (control: ControlModel, held: boolean) => void;
     onPunch: (block: number, param: 'repeat' | 'tape', pressed: boolean, source: string) => void;
     onPerformanceParam: (block: number, param: 'filter' | 'crush', value: number) => void;
+    /** Param edits that are not graph edits (a preset's batch). */
+    onCommand: (command: DocumentCommand) => void;
   } = $props();
 
   const captions: Record<string, string> = {
@@ -49,6 +52,8 @@
   let choosing = $state(false);
   let dragged = $state<{ pointer: number; from: number; to: number } | null>(null);
   let notice = $state('');
+  /** A block's current params; reads `song` so it follows every edit. */
+  const valuesOf = (block: number) => song.params && workspace.parameters(block);
   let rejection = $state('');
   let duplicateWarning = $state('');
   let list: HTMLDivElement;
@@ -167,6 +172,10 @@
             <span class="cf-pedal-led" class:is-on={!item.bypass} aria-hidden="true"></span>
             <span class="cf-pedal-state value-11">{item.bypass ? 'BYPASSED' : 'ON'}</span>
           </div>
+          {#if !punch}
+            <PresetBar block={item.id} module={item.module} label={definition.name} compact {busy} {onCommand}
+              values={valuesOf(item.id)} onNotice={(message) => { notice = message.toLowerCase(); }} />
+          {/if}
           {#if punch}
             <div class="gb-punch-sliders">
               {#each ['filter', 'crush'] as param (param)}

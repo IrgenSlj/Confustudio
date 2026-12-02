@@ -1,4 +1,8 @@
 <script lang="ts">
+  import PresetBar from './PresetBar.svelte';
+  import { presetLibrary } from './preset-library.svelte';
+  import { presetFile, readPresets } from '../presets';
+  import { newId } from '../store';
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
@@ -31,6 +35,25 @@
     /** Automated params' live positions by control id. */
     live?: Record<string, number>;
   } = $props();
+  const instrumentValues = $derived.by(() => {
+    void song;
+    return voice ? workspace.parameters(voice.instrument.id) : [];
+  });
+  let presetNotice = $state('');
+  function exportPresets() {
+    const blob = new Blob([JSON.stringify(presetFile(presetLibrary.user), null, 2)], { type: 'application/json' });
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'CONFUstudio-presets.json' });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    presetNotice = `${presetLibrary.user.length} preset${presetLibrary.user.length === 1 ? '' : 's'} exported`;
+  }
+  async function importPresets(file: File | undefined) {
+    if (!file) return;
+    let incoming: ReturnType<typeof readPresets> = [];
+    try { incoming = readPresets(JSON.parse(await file.text())); } catch { incoming = []; }
+    for (const preset of incoming) await presetLibrary.save({ ...preset, id: newId() });
+    presetNotice = incoming.length ? `${incoming.length} preset${incoming.length === 1 ? '' : 's'} imported` : 'No presets in that file';
+  }
   const withLive = (list: ControlModel[]) => list.map(liveOf(live));
 
   const drumNames = ['Kick', 'Snare', 'Hat', 'Open', 'Clap'];
@@ -82,6 +105,17 @@
   </section>
 {:else if track && voice}
   <div class="st-panel-chip"><TrackChip {track} {song} /><span class="value-11">→ MST</span></div>
+  <section class="st-block" aria-label="Sound presets">
+    {@render heading('Preset')}
+    <PresetBar block={voice.instrument.id} module={voice.instrument.module} label={`${track.name} sound`} values={instrumentValues}
+      {busy} {onCommand} onNotice={(message) => { presetNotice = message.toLowerCase(); }} />
+    <div class="gb-panel-actions">
+      <button type="button" class="gb-text-key" disabled={!presetLibrary.user.length} onclick={exportPresets}>Export presets</button>
+      <label class="gb-text-key cx-preset-import">Import presets<input type="file" accept="application/json,.json" class="gb-sr-only"
+        onchange={(event) => { void importPresets(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
+    </div>
+    <span class="gb-sr-only" aria-live="polite">{presetNotice}</span>
+  </section>
   <section class="st-block" aria-label="Sound source">
     {@render heading(track.kind === 'drum' ? 'Drum voice' : 'Oscillator')}
     {#if track.kind === 'drum' && shared}

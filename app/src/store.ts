@@ -1,5 +1,6 @@
-// Songs in IndexedDB, plus the id of the last open song (a preference, in
-// localStorage). Older single-song saves in localStorage are imported once.
+// Songs and the user's presets in IndexedDB, plus the id of the last open
+// song (a preference, in localStorage). Older single-song saves in
+// localStorage are imported once.
 
 /** A stored song is untrusted until the document reader validates it. */
 export interface SongEntry<T = unknown> {
@@ -11,26 +12,32 @@ export interface SongEntry<T = unknown> {
 
 const DB = 'confustudio';
 const STORE = 'songs';
+/** Sound presets: a user library, never part of a song. */
+export const PRESETS = 'presets';
 const LAST = 'confu.lastSong';
 const LEGACY_KEYS = ['confu.song.v2', 'confu.song.v1'];
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => {
+      for (const name of [STORE, PRESETS]) {
+        if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
+      }
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('IndexedDB unavailable'));
   });
 }
 
-function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+export function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
   return open().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(STORE, mode);
+        const tx = db.transaction(store, mode);
         let req: IDBRequest<T>;
         try {
-          req = f(tx.objectStore(STORE));
+          req = f(tx.objectStore(store));
         } catch (error) {
           db.close();
           reject(error);
