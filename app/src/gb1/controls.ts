@@ -1,6 +1,6 @@
 import type { BlocksWorkspace } from '../blocks/workspace';
 import { CONDITIONS, type BlockId, type DocumentCommand, type SongDocument, type Step, type StepEdit } from '../document';
-import { descriptor, format, fromNormalized, toNormalized } from '../params';
+import { blockDescriptor, descriptor, format, fromNormalized, toNormalized } from '../params';
 
 export type Page = 'main' | 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'mutes' | 'song';
 export type Track = SongDocument['tracks'][number];
@@ -198,7 +198,7 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   if (page === 'fx') {
     return [0, 1, 2, 3, 0, 1, 2, 3].map((index, i) => {
       const effect = voice.effects[index];
-      const ids = effect && descriptor(effect.module).block.controls;
+      const ids = effect && blockDescriptor(effect.module).block.controls;
       const id = ids?.[i < 4 ? ids.length - 1 : 1];
       return effect && id ? paramControl(ws, effect.id, effect.module, id, `${index + 1} ${id}`, tone)
         : model(`empty-fx-${i}`, `FX ${index + 1}`, 'Empty effect slot', tone);

@@ -56,5 +56,5 @@ pub use song::{
 pub use sync::{EngineOp, EngineState, diff};
 
 pub use topology::{
-    Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, Topology, Voice,
+    Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, MISSING, Topology, Voice,
 };

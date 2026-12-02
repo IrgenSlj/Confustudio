@@ -4,7 +4,7 @@
   import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
   import { paramControl, toneOf, type ControlModel, type Track } from './controls';
-  import { descriptor, moduleDescriptors, toNormalized } from '../params';
+  import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
   import gripIcon from './design/icons/grip.svg';
@@ -181,7 +181,7 @@
   <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Master bus' : target === 'group' ? 'Group bus in' : 'Instrument out'}</div>
   <div class="cf-board-list" bind:this={list}>
     {#each items as item, index (item.id)}
-      {@const definition = descriptor(item.module)}
+      {@const definition = blockDescriptor(item.module)}
       {@const punch = item.module === 'confu.punch'}
       <article class="cf-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-pedal>
         <div class="cf-pedal" data-effect={item.module} class:is-lifted={dragged?.from === index} class:is-bypassed={item.bypass}>
@@ -212,6 +212,10 @@
             <button type="button" class="cf-pedal-x" aria-label={`Remove ${definition.name}`} disabled={busy}
               onclick={() => void edit({ type: 'removeBlock', block: item.id }, `${definition.name} removed`)}>×</button>
           </header>
+          {#if definition.missing}
+            <p class="cf-pedal-missing" role="note">Made with a newer version (<code>{item.module}</code>). The sound passes
+              through, and its settings stay saved with the song.</p>
+          {/if}
           <div class="cf-pedal-knobs">
             {#each punch ? ['repeat_div', 'tape_time'] : item.module === 'confu.eq' ? eqKnobs(item.id) : definition.block.controls.slice(0, 4) as id (id)}
               {@const caption = item.module === 'confu.eq' && id !== 'output' ? `${EQ_CAPTIONS[id.split('_')[1] ?? ''] ?? id} ${id.slice(1, 2)}` : captions[id] ?? id.replace('_', ' ')}
@@ -252,14 +256,14 @@
               {/each}
             </div>
           {/if}
-          <div class="cf-pedal-foot">
+          <div class="cf-pedal-foot" hidden={definition.missing}>
             <button type="button" class="cf-footswitch" aria-pressed={!item.bypass} aria-label={`${definition.name} on`} disabled={busy}
               onclick={() => void edit({ type: 'setBypass', block: item.id, bypass: !item.bypass },
                 `${definition.name} ${item.bypass ? 'on' : 'bypassed'}`)}></button>
             <span class="cf-pedal-led" class:is-on={!item.bypass} aria-hidden="true"></span>
             <span class="cf-pedal-state value-11">{item.bypass ? 'BYPASSED' : 'ON'}</span>
           </div>
-          {#if !punch}
+          {#if !punch && !definition.missing}
             <PresetBar block={item.id} module={item.module} label={definition.name} compact {busy} {onCommand}
               values={valuesOf(item.id)} onNotice={(message) => { notice = message.toLowerCase(); }} />
           {/if}
