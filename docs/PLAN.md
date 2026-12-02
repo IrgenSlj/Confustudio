@@ -891,6 +891,14 @@ and ends with the owner's ear.
   - Return A then uses this same Echo engine, so there is one delay
     engine in two places. That follows the owner's no-duplicates
     decision.
+  - **Tape mode, first version done (2026-12-03):** `confu.echo`
+    (Marsattack): three heads at 1×/2×/3× of a synced Time, any combination
+    (lamp keys on the pedal), record-head saturation that holds
+    self-oscillation, bandwidth falling with Time, one Wear knob for wow,
+    flutter and darkness, Echo added to an untouched dry. Hermite reads
+    (`confu_dsp::interp`, shared with the sampler later). Next: BBD mode,
+    then Return A on this engine (a song migration, since it changes the
+    return's sound).
 - **D2. Distortion:**
   - Pre-emphasis, then a waveshaper at 2× oversampling with ADAA, then a
     passive tone stack modelled from component values (Yeh's tone stack

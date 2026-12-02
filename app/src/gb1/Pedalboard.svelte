@@ -43,7 +43,7 @@
 
   const captions: Record<string, string> = {
     feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
-    suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF', shape: 'Curve',
+    suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF', shape: 'Curve', intensity: 'Intens',
   };
   /** Fabulous EQ: the band each pedal's knobs follow (view state). */
   let eqBand = $state<Record<number, number>>({});
@@ -79,6 +79,22 @@
     const values = Object.fromEntries(workspace.parameters(block).map((p) => [p.id, p.value]));
     return Object.fromEntries(DUCK_KEYS.map((key) => [key, values[key] ?? 0])) as unknown as DuckParams;
   }
+  /** Marsattack's heads: the `heads` param's positions as head bits, the
+   * same order as `HEAD_SETS` in echo.rs. */
+  const HEAD_SETS = [0b001, 0b010, 0b100, 0b011, 0b110, 0b101, 0b111];
+  function echoHeads(block: number): number {
+    const index = Math.round(workspace.parameters(block).find((p) => p.id === 'heads')?.value ?? 5);
+    return HEAD_SETS[index] ?? 0b101;
+  }
+  /** Switches one head; the last head on stays on. */
+  function toggleHead(block: number, head: number) {
+    const next = echoHeads(block) ^ (1 << head);
+    const index = HEAD_SETS.indexOf(next);
+    if (index < 0) return;
+    const definition = descriptor('confu.echo').params.find((p) => p.id === 'heads')!;
+    onChange(paramControl(workspace, block, 'confu.echo', 'heads', 'Heads', 'ink'), toNormalized(definition, index));
+  }
+
   function duckControl(block: number, id: string) {
     return paramControl(workspace, block, 'confu.ducker', id, captions[id] ?? id, target === 'voice' && track ? toneOf(track) : 'ink');
   }
@@ -233,6 +249,16 @@
                 <option value="">Beat</option>
                 {#each song.tracks as lane (lane.id)}<option value={lane.id}>{lane.name} notes</option>{/each}
               </select></label>
+          {/if}
+          {#if item.module === 'confu.echo'}
+            {@const on = echoHeads(item.id)}
+            <div class="cf-echo-heads" role="group" aria-label={`${definition.name} heads`}>
+              <span class="label-11">Heads</span>
+              {#each [0, 1, 2] as head (head)}
+                <button type="button" class="cf-echo-head" aria-pressed={(on & (1 << head)) !== 0} disabled={busy}
+                  aria-label={`Head ${head + 1}`} onclick={() => toggleHead(item.id, head)}>{head + 1}</button>
+              {/each}
+            </div>
           {/if}
           {#if item.module === 'confu.compressor'}
             {@const gr = Math.max(0, Math.min(20, reductions[item.id] ?? 0))}
