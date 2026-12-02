@@ -8,6 +8,7 @@ use confu_sdk::{Module, ModuleDescriptor};
 
 pub mod delay;
 pub mod drums;
+pub mod limiter;
 pub mod master;
 pub mod mixer;
 pub mod osc;
@@ -24,6 +25,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &drums::DESCRIPTOR,
     &mixer::DESCRIPTOR,
     &master::DESCRIPTOR,
+    &limiter::DESCRIPTOR,
     &delay::DESCRIPTOR,
     &reverb::DESCRIPTOR,
     &punch::DESCRIPTOR,
@@ -39,6 +41,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.drums" => Some(Box::new(drums::Drums::new())),
         "confu.mixer" => Some(Box::new(mixer::Mixer::new())),
         "confu.master" => Some(Box::new(master::Master::new())),
+        "confu.limiter" => Some(Box::new(limiter::Limiter::new())),
         "confu.delay" => Some(Box::new(delay::Delay::new())),
         "confu.reverb" => Some(Box::new(reverb::Reverb::new())),
         "confu.punch" => Some(Box::new(punch::Punch::new())),
@@ -185,6 +188,7 @@ mod tests {
             &mixer::DESCRIPTOR,
             &master::DESCRIPTOR,
             &punch::DESCRIPTOR,
+            &limiter::DESCRIPTOR,
         ];
         for pair in tower.windows(2) {
             assert!(fits(pair[0], pair[1]), "{} over {}", pair[0].id, pair[1].id);

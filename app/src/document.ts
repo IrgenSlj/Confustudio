@@ -79,7 +79,7 @@ export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 7;
+  version: 8;
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
@@ -88,8 +88,12 @@ export interface SongDocument {
     voices: Voice[];
     mixer: BlockId;
     returns: [BlockId, BlockId];
-    limiter: BlockId;
+    /** `confu.master`: the returns and the master gain. */
+    bus: BlockId;
+    /** Master inserts, between the bus and the limiter. */
     master: Block[];
+    /** `confu.limiter`, always the last stage. */
+    limiter: BlockId;
   };
   arrangement: ArrangementRow[];
   params: BlockParams;

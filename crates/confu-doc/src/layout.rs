@@ -26,8 +26,12 @@ impl Slot {
     /// `confu.master`.
     pub const MASTER: u32 = 13;
     /// `confu.punch`: performance effects on the whole mix, after the master
-    /// (so delay and reverb returns stop, sweep and crush with everything).
+    /// bus (so delay and reverb returns stop, sweep and crush with everything)
+    /// and before the limiter.
     pub const PUNCH: u32 = 14;
+    /// `confu.limiter`, the last stage (v8 split it out of the master; it
+    /// never had a legacy engine slot).
+    pub const LIMITER: u32 = 15;
 
     /// The fixed modules after the sequencers, in patch order.
     pub const FIXED: [(u32, &'static str); 8] = [

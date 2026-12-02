@@ -16,9 +16,9 @@
 //! 4. **Filter** (`-1..1`): one knob. Left of centre a low-pass sweeps down
 //!    to 80 Hz, right of centre a high-pass sweeps up to 8 kHz.
 //!
-//! It sits after the master's limiter, so while any effect is active the
-//! output is clipped at 0 dBFS (crushing can round past the ceiling); at
-//! rest nothing touches the signal.
+//! It sits on the master bus before `confu.limiter`, so the final true-peak
+//! ceiling holds while any effect plays (a resonant sweep or a crush can
+//! overshoot); at rest nothing touches the signal.
 //!
 //! **Returns exactly.** At rest every stage is bypassed, so the output is
 //! the input, bit for bit. Releases crossfade with ramps that land exactly
@@ -524,8 +524,7 @@ impl Module for Punch {
         let [in_l, in_r] = ctx.inputs else { return };
         let [out_l, out_r] = ctx.outputs else { return };
         for i in 0..ctx.frames {
-            let dry = [in_l[i], in_r[i]];
-            let mut x = dry;
+            let mut x = [in_l[i], in_r[i]];
             self.history.push(x);
             if self.slice_len > 0 {
                 x = self.repeat(x);
@@ -550,9 +549,6 @@ impl Module for Punch {
                 for f in &mut self.svf {
                     f.reset();
                 }
-            }
-            if x != dry {
-                x = [x[0].clamp(-1.0, 1.0), x[1].clamp(-1.0, 1.0)];
             }
             out_l[i] = x[0];
             out_r[i] = x[1];

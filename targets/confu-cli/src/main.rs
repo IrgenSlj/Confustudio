@@ -197,12 +197,11 @@ fn render(args: &[String]) -> Result<(), String> {
 
 fn schedule_performance_demo(engine: &mut Engine, patch: &Patch) -> Result<(), String> {
     let (slot, punch) = patch
-        .output
-        .and_then(|output| {
-            let descriptor = engine.descriptor(output.slot)?;
-            (descriptor.id == "confu.punch").then_some((output.slot, descriptor))
-        })
-        .ok_or("performance demo requires Punch FX on the factory song output")?;
+        .modules
+        .iter()
+        .find(|module| module.descriptor.id == "confu.punch")
+        .map(|module| (module.slot, module.descriptor))
+        .ok_or("performance demo requires Punch FX on the factory song's master")?;
 
     // Let the dry groove play for one bar. End each hold before the next one.
     for (id, value, press, release) in [

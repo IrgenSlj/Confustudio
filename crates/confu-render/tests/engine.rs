@@ -1,5 +1,5 @@
 //! Engine acceptance: sample-accurate timing at any block size, determinism,
-//! cycles, and the master limiter's true-peak ceiling.
+//! cycles, and the final limiter's true-peak ceiling.
 
 use confu_dsp::oversample::Oversampler4x;
 use confu_engine::{Engine, Patch};
@@ -151,23 +151,31 @@ fn true_peak(x: &[f32]) -> f32 {
 }
 
 #[test]
-fn the_master_limiter_holds_the_true_peak_ceiling() {
+fn the_final_limiter_holds_the_true_peak_ceiling_after_punch() {
+    // The master bus at +12 dB, then Punch crushing (which rounds past any
+    // level), then the limiter: the last stage holds for everything above.
     let patch = Patch::from_json(
         r#"{"modules": [
             {"slot": 0, "type": "confu.osc", "params": {"freq": 11025, "level": 1.0, "waveform": 3}},
             {"slot": 1, "type": "confu.osc", "params": {"freq": 55, "level": 1.0, "waveform": 0}},
             {"slot": 2, "type": "confu.drums", "params": {"drive": 1, "level": 1}},
             {"slot": 3, "type": "confu.seq", "data": [[0,0,1,1,0,0.5],[2,0.0833,1,1,0,0.5],[3,0.1667,1,1,0,0.5]]},
-            {"slot": 4, "type": "confu.master", "params": {"gain": 12, "ceiling": -1}}
+            {"slot": 4, "type": "confu.master", "params": {"gain": 12}},
+            {"slot": 5, "type": "confu.punch", "params": {"crush": 0.9}},
+            {"slot": 6, "type": "confu.limiter", "params": {"ceiling": -1}}
         ],
         "cables": [
             {"from": [3, "events"], "to": [2, "events"]},
             {"from": [0, "out"], "to": [4, "l"]},
             {"from": [1, "out"], "to": [4, "r"]},
             {"from": [2, "out"], "to": [4, "l"]},
-            {"from": [2, "out"], "to": [4, "r"]}
+            {"from": [2, "out"], "to": [4, "r"]},
+            {"from": [4, "l"], "to": [5, "l"]},
+            {"from": [4, "r"], "to": [5, "r"]},
+            {"from": [5, "l"], "to": [6, "l"]},
+            {"from": [5, "r"], "to": [6, "r"]}
         ],
-        "output": [4, "l", "r"]}"#,
+        "output": [6, "l", "r"]}"#,
     )
     .unwrap();
     let mut e = Engine::with_patch(SR, 128, &patch);

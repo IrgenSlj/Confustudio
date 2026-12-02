@@ -274,7 +274,7 @@
   const tempoControl = $derived(song ? songTempo(song) : undefined);
   const swing = $derived(song ? swingControl(song) : undefined);
   const liveEdits = $derived([...screenControls, ...(tempoControl ? [tempoControl] : []), ...(swing ? [swing] : [])]);
-  const masterId = $derived(song?.routing.master.at(-1)?.id ?? song?.routing.limiter);
+  const masterId = $derived(song?.routing.limiter);
   const kickLanes = $derived(song?.tracks.filter((lane) => lane.kind === 'drum' && lane.note === 0).map((lane) => lane.id) ?? []);
   // Graph edits apply live; only an unacknowledged one blocks the next.
   const graphBusy = $derived(starting || pendingGraph);

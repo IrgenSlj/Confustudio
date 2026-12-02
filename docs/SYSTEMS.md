@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v7 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v8 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -67,7 +67,7 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
 ```
  track N:  [seq N] ─events─► [instrument] ─► [insert 1] ─► … ─► mixer ch k (mono or stereo)
                                                                      │
- mixer (16 ch) ── main L/R ──────────────────────────────────────────┼─► [master] ─► [master inserts, e.g. punch] ─► out
+ mixer (16 ch) ── main L/R ─────────────────────────────────────────┼─► [master bus] ─► [master inserts, e.g. punch] ─► [limiter] ─► out
                ── send A ─► [delay] ── L/R ─► master return A        │
                ── send B ─► [reverb] ─ L/R ─► master return B        │
 ```
@@ -146,15 +146,23 @@ The drawn curve is `EqSettings::response_db`, the exact biquad response.
 The screen's Mix page has three banks: EQ gain with the fader, EQ
 frequency and width, then the sends and pan. Tests: `mixer::tests`.
 
-## 8. Master and Punch (`master.rs`, `punch.rs`)
+## 8. Master bus, Punch and the limiter (`master.rs`, `punch.rs`, `limiter.rs`)
 
 ```
- main + return A·gainA + return B·gainB ─► gain (dB)
-   ─► lookahead limiter: 4× oversampled peak detector ─► sliding min (128) ─► 64-sample ramp
-      audio delayed 88 samples; ceiling holds for inter-sample peaks
-   ─► punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
-      bit-exact passthrough at rest; clipped at 0 dBFS while any effect is active
+ bus    : main + return A·gainA + return B·gainB ─► gain (dB)
+ inserts: punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
+          bit-exact passthrough at rest
+ limiter: 4× oversampled peak detector ─► sliding min (128) ─► 64-sample ramp
+          audio delayed 88 samples; ceiling (−1 dBTP) holds for inter-sample peaks
 ```
+
+The limiter is always the last block (song v8), so nothing above it, Punch
+included, passes the ceiling: −1 dBTP is the maximum true peak AES TD1008
+and EBU R 128 recommend. Factory gain staging: channels peak around −10 to
+−6 dBFS, the mix bus keeps ~6 dB of headroom, and the master gain makes it
+up into the limiter (about −16 LUFS integrated, ~1 dB of limiting).
+Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`),
+`punch::tests`, `migrate::tests` (v7 → v8 moves the ceiling).
 
 ## 9. Effects (`delay.rs`, `reverb.rs`)
 
@@ -170,7 +178,7 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
  engine output of a tapped slot ─► Scope ring (4096) ─► 160 min/max columns,
                                     rising zero-crossing trigger at the note's period
                                  ─► Spectrum: 2048 Hann FFT ─► 64 log bands, 4.5 dB/oct tilt
- master ─► peaks, limiter reduction
+ limiter (last block) ─► output peaks, true peak, LUFS, limiter reduction
  frame (METRICS + scope + spectrum) per tap at ~30 Hz, stamped with the output clock
    ─► worklet postMessage ─► output-telemetry.ts (aligns to currentTime − outputLatency)
    ─► MainDisplay (scope, hits, pattern score), Mix meters, Speaker kick pulse

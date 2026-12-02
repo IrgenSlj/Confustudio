@@ -7,7 +7,7 @@ function describeBlock(block: Block) {
 
 /** Projects the actual groovebox routing into sequencer lanes, towers and floor. */
 export function describeBlocks(song: SongDocument) {
-  const { voices, mixer, returns, limiter, master } = song.routing;
+  const { voices, mixer, returns, bus, master, limiter } = song.routing;
   return {
     voices: voices.map((voice) => ({
       channel: voice.channel,
@@ -22,8 +22,9 @@ export function describeBlocks(song: SongDocument) {
         describeBlock({ id: returns[0], module: 'confu.delay' }),
         describeBlock({ id: returns[1], module: 'confu.reverb' }),
       ],
-      limiter: describeBlock({ id: limiter, module: 'confu.master' }),
+      bus: describeBlock({ id: bus, module: 'confu.master' }),
       inserts: master.map(describeBlock),
+      limiter: describeBlock({ id: limiter, module: 'confu.limiter' }),
     },
   };
 }

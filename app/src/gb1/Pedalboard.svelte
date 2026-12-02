@@ -35,7 +35,9 @@
   const chain = $derived<Chain | null>(target === 'master' ? { kind: 'master' }
     : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
   const items = $derived(target === 'master' ? song.routing.master : voice?.effects ?? []);
-  const available = moduleDescriptors.filter((module) => module.block.family === 'effect');
+  const effects = moduleDescriptors.filter((module) => module.block.family === 'effect');
+  /** One of each effect per chain: a second copy only doubles a pass. */
+  const available = $derived(effects.filter((module) => !items.some((item) => item.module === module.id)));
   const icons: Record<string, string> = { 'confu.delay': delayIcon, 'confu.reverb': reverbIcon };
 
   const duplicateReturns = $derived.by(() => {
@@ -68,12 +70,12 @@
     if (!chain) return;
     const destination = chain;
     const ids = freshIds(song, modules.length);
-    const commands = modules.map((module, i): DocumentCommand => ({
+    const commands = modules.filter((module) => available.some((entry) => entry.id === module)).map((module, i): DocumentCommand => ({
       type: 'insertBlock', chain: destination, index: items.length + i, block: { id: ids[i]!, module },
     }));
     const duplicates = modules.filter((module) => duplicateReturns.has(module)).map((module) => descriptor(module).name);
     const message = duplicates.length ? `This track already sends to ${duplicates.join(' and ')}. The insert adds another pass.`
-      : modules.length === 1 ? 'Effect added' : 'Starter chain added';
+      : 'Effect added';
     if (await edit({ type: 'batch', commands }, message)) {
       duplicateWarning = duplicates.length ? message : '';
       choosing = false;
@@ -109,7 +111,7 @@
 </div>
 
 <div class="cf-board">
-  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Limiter out' : 'Instrument out'}</div>
+  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Master bus' : 'Instrument out'}</div>
   <div class="cf-board-list" bind:this={list}>
     {#each items as item, index (item.id)}
       {@const definition = descriptor(item.module)}
@@ -149,18 +151,15 @@
               <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
             {/each}
           </div>
-          <div class="cf-pedal-foot">
-            {#if punch}
+          {#if punch}
+            <div class="cf-pedal-foot">
               {#each ['repeat', 'tape'] as action (action)}
                 {@const id = action as 'repeat' | 'tape'}
                 <HoldButton label={action === 'repeat' ? 'Repeat' : 'Tape stop'}
                   onHold={(pressed, source) => onPunch(item.id, id, pressed, source)} />
               {/each}
-            {:else}
-              <button type="button" class="cf-footswitch cf-pending-zone" disabled aria-label={`Bypass ${definition.name} (proposed)`}></button>
-              <span class="cf-pedal-state label-11">ON</span>
-            {/if}
-          </div>
+            </div>
+          {/if}
           {#if punch}
             <div class="gb-punch-sliders">
               {#each ['filter', 'crush'] as param (param)}
@@ -178,9 +177,7 @@
       </article>
     {/each}
     {#if !items.length}
-      <div class="cf-board-empty"><span class="ui-13">No inserts. The signal goes straight through.</span>
-        <button type="button" class="gb-text-key" disabled={busy || !chain} onclick={() => void add(['confu.delay', 'confu.reverb'])}>Starter chain</button>
-      </div>
+      <div class="cf-board-empty"><span class="ui-13">No inserts. The signal goes straight through{target === 'voice' ? '; the Delay and Reverb sends live on the mixer' : ''}.</span></div>
     {/if}
   </div>
   {#if duplicateWarning}<p class="ui-13">{duplicateWarning}</p>{/if}
@@ -197,6 +194,6 @@
   {/if}
   <button type="button" class="cf-board-slot is-add" disabled={busy || !chain} aria-expanded={choosing}
     onclick={() => { choosing = !choosing; rejection = ''; duplicateWarning = ''; }}>{choosing ? 'Close effect list' : '＋ Add effect'}</button>
-  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Main out' : 'To mixer'}</div>
+  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Limiter · main out' : 'To mixer'}</div>
   <span class="gb-sr-only" aria-live="polite">{notice}</span>
 </div>
