@@ -4,7 +4,7 @@
   import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
   import { paramControl, toneOf, type ControlModel, type Track } from './controls';
-  import { descriptor, moduleDescriptors } from '../params';
+  import { descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
   import gripIcon from './design/icons/grip.svg';
@@ -12,8 +12,10 @@
   import reverbIcon from './design/icons/reverb.svg';
   import pedalIcon from './design/icons/pedal.svg';
   import PresetBar from './PresetBar.svelte';
+  import DuckCurve from './DuckCurve.svelte';
+  import type { DuckParams } from './duck';
 
-  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, tick = 0, playing = false, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -24,6 +26,9 @@
     onTarget: (target: 'voice' | 'group' | 'master') => void;
     /** Gain reduction in dB by block (dynamics pedals' meters). */
     reductions?: Record<number, number>;
+    /** Transport position in ticks and play state (the ducker's riding dot). */
+    tick?: number;
+    playing?: boolean;
     /** Dissolve the current track's group. */
     onUngroup?: (group: number) => void;
     onGraph: (command: DocumentCommand) => Promise<boolean>;
@@ -37,8 +42,23 @@
 
   const captions: Record<string, string> = {
     feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
-    suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF',
+    suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF', shape: 'Curve',
   };
+  const DUCK_KEYS = ['depth', 'rate', 'attack', 'hold', 'release', 'shape', 'mix'] as const;
+  function duckParams(block: number): DuckParams {
+    const values = Object.fromEntries(workspace.parameters(block).map((p) => [p.id, p.value]));
+    return Object.fromEntries(DUCK_KEYS.map((key) => [key, values[key] ?? 0])) as unknown as DuckParams;
+  }
+  function duckControl(block: number, id: string) {
+    return paramControl(workspace, block, 'confu.ducker', id, captions[id] ?? id, target === 'voice' && track ? toneOf(track) : 'ink');
+  }
+  function duckDrag(block: number, values: Partial<DuckParams>) {
+    const params = descriptor('confu.ducker').params;
+    for (const [id, value] of Object.entries(values)) {
+      const definition = params.find((p) => p.id === id);
+      if (definition) onChange(duckControl(block, id), toNormalized(definition, value));
+    }
+  }
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
   const group = $derived(voice?.group === undefined ? undefined : song.routing.groups?.find((candidate) => candidate.strip.id === voice.group));
   const chain = $derived<Chain | null>(target === 'master' ? { kind: 'master' }
@@ -168,6 +188,10 @@
               <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
             {/each}
           </div>
+          {#if item.module === 'confu.ducker'}
+            <DuckCurve name={definition.name} params={duckParams(item.id)} {tick} {playing}
+              onDrag={(values) => duckDrag(item.id, values)} onHold={(held) => onActive(duckControl(item.id, 'depth'), held)} />
+          {/if}
           {#if item.module === 'confu.compressor'}
             {@const gr = Math.max(0, Math.min(20, reductions[item.id] ?? 0))}
             <div class="cf-pedal-gr" role="meter" aria-label={`${definition.name} gain reduction`} aria-valuemin={0} aria-valuemax={20}

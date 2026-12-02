@@ -189,6 +189,9 @@
   const silenced = $derived(new Set((song?.tracks ?? []).filter((lane) => muted.has(lane.id) || (solo.size && !solo.has(lane.id))).map((lane) => lane.id)));
   let levels = $state.raw<Record<number, number>>({});
   let displaySignals = $state.raw<BlockSignal[]>([]);
+  /** Transport ticks, only while a ducker's curve is on screen. */
+  let duckTick = $state(0);
+  const showsDucker = $derived(!!song && [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master].some((effect) => effect.module === 'confu.ducker'));
   const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
   const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
   /** Gain reduction by block, for the pedals' meters. */
@@ -604,6 +607,7 @@
     if (sample) {
       const isPlaying = sample.playing;
       if (isPlaying && !canKeep) canKeep = true;
+      if (showsDucker && isPlaying) duckTick = sample.position;
       const next = positionAt(sample.position);
       if (next.bar !== position.bar || next.beat !== position.beat) position = next;
       const section = isPlaying && arrangementMode && song ? arrangementAt(song.arrangement, sample.position) : undefined;
@@ -1709,7 +1713,7 @@
         {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
       </header>
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
-        onUngroup={(group) => void ungroup(group)} {reductions}
+        onUngroup={(group) => void ungroup(group)} {reductions} tick={duckTick} {playing}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
     </section>
   {/if}

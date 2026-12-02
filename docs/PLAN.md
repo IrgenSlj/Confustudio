@@ -792,6 +792,11 @@ ducking curve"):
   a drawn curve, with a live trace of the gain on the screen.
 - Also a tempo-synced trigger, so a duck can follow the beat without a
   kick track.
+- **First version done (2026-12-02):** `confu.ducker` with the tempo-synced
+  trigger (1/16 to a bar), Depth, Attack, Hold, Release, Curve and Mix, and
+  a curve on the pedal with three handles and a dot riding it. Next: the
+  trigger from a track's notes (an event cable from that track's lane to
+  the insert, a document change), then an audio key.
 
 **B2. EQ:**
 - Eight bands: HP, a low shelf, four peaks, a high shelf and LP.
@@ -964,7 +969,7 @@ names, checked before release.
 | **RonaldDuck** | side-chain ducker | A trigger from any track, or the beat, and a ducking curve you draw, with a live trace of the gain. (B1b) |
 | **Fabulous EQ** | parametric EQ | Bands placed on the spectrum: tap to add, drag to move, wheel for Q. Analog-matched curves, dynamic EQ per band, and a spectrum overlay. (B2) |
 | **BadDog** | overdrive | Soft clipping in the op-amp's feedback loop, a mid hump from the ~720 Hz high-pass in that loop, and a tone low-pass after it. (D2) |
-| **BadCat** | distortion | A transistor boost, then hard diode clipping to ground, then a tilt tone stack with its mid scoop. (D2) |
+| **BatCat** | distortion | A cat in a bat mask on the pedal art. A transistor boost, then hard diode clipping to ground, then a tilt tone stack with its mid scoop. (D2) |
 | **FireFighter** | limiter | The existing `confu.limiter` as a pedal: ceiling, release and a GR meter. It puts out fires on the master. |
 | **Marsattack** | echo | The Echo of D1: wow, flutter, saturation in the loop, and less bandwidth as the time gets longer. |
 

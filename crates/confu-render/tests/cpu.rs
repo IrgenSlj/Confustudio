@@ -30,6 +30,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.punch", 0.5),      // 0.11, every effect on
     ("confu.group", 0.5),      // 0.02
     ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
+    ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
 ];
 
 /// Params that put a module under its worst load where the defaults do not
@@ -45,6 +46,7 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     MIXER_EQ_ON,
+    ("confu.ducker", &[("rate", 0.0), ("mix", 0.5)]),
     (
         "confu.compressor",
         &[

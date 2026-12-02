@@ -1,0 +1,38 @@
+/** The ducker's curve (`confu.ducker`), mirrored from `ducker.rs` so the
+ * pedal draws exactly what the engine plays. */
+
+import { PPQ } from '../clock';
+
+/** Period of each Rate position, in quarter notes. */
+export const DUCK_RATES = [0.25, 0.5, 1, 2, 4];
+
+export interface DuckParams { depth: number; rate: number; attack: number; hold: number; release: number; shape: number; mix: number }
+
+export interface DuckShape { floor: number; attack: number; hold: number; release: number; k: number }
+
+export function duckShape(p: DuckParams, minAttack = 0): DuckShape {
+  const attack = Math.min(1, Math.max(p.attack, minAttack));
+  const hold = Math.min(1, attack + p.hold);
+  return { floor: 1 - p.depth, attack, hold, release: Math.min(1, hold + p.release), k: Math.pow(8, p.shape) - 1 };
+}
+
+/** Gain at a phase in [0, 1) of the period. */
+export function duckGain(s: DuckShape, phase: number): number {
+  let duck = 0;
+  if (phase < s.attack) {
+    const t = phase / s.attack;
+    duck = t * t * (3 - 2 * t);
+  } else if (phase < s.hold) {
+    duck = 1;
+  } else if (phase < s.release) {
+    const t = (phase - s.hold) / (s.release - s.hold);
+    duck = 1 - (t * (1 + s.k)) / (1 + s.k * t);
+  }
+  return 1 - (1 - s.floor) * duck;
+}
+
+/** Phase of the period at a transport position in ticks. */
+export function duckPhase(tick: number, rate: number): number {
+  const period = PPQ * (DUCK_RATES[Math.round(rate) % DUCK_RATES.length] ?? 1);
+  return ((tick % period) + period) % period / period;
+}

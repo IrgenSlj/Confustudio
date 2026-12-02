@@ -968,3 +968,24 @@ test('Partizan compresses the bass and its meter shows the gain reduction', asyn
   await expect.poll(async () => Number(await meter.getAttribute('aria-valuenow')), { timeout: 10_000 }).toBeGreaterThan(0.5);
   await page.screenshot({ path: info.outputPath('partizan.png') });
 });
+
+test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a handle', async ({ page }, info) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'RonaldDuck', exact: true }).click();
+  const curve = board.getByRole('group', { name: 'RonaldDuck curve' });
+  await expect(curve).toBeVisible();
+  // The dot rides the curve while the song plays.
+  await expect(curve.locator('.cf-duck-dot')).toBeVisible();
+  // The bottom handle sets the depth; the Depth knob follows.
+  const floor = curve.getByRole('slider', { name: 'RonaldDuck depth and hold' });
+  await expect(floor).toHaveAttribute('aria-valuenow', '60');
+  await floor.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(floor).toHaveAttribute('aria-valuenow', '62');
+  await expect(board.getByRole('slider', { name: /^Depth/ }).first()).toHaveAttribute('aria-valuetext', /62/);
+  await page.screenshot({ path: info.outputPath('ronaldduck.png') });
+});

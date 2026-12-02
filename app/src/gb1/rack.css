@@ -616,3 +616,12 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-pedal-gr-track { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; }
 .cf-pedal-gr-track i { height: 6px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .cf-pedal-gr-track i.is-on { background: var(--accent, #e2572b); box-shadow: 0 0 6px var(--accent, #e2572b); }
+
+/* RonaldDuck: the ducking curve, three handles, a dot riding it in time. */
+.cf-duck { display: block; width: 100%; height: auto; margin: 2px 0 4px; touch-action: none; background: var(--cf-screen, #0b0d0c); border-radius: 4px; }
+.cf-duck-unity { stroke: color-mix(in srgb, currentColor 25%, transparent); stroke-dasharray: 2 3; }
+.cf-duck-fill { fill: color-mix(in srgb, var(--accent, #e8a33a) 16%, transparent); }
+.cf-duck-line { fill: none; stroke: var(--accent, #e8a33a); stroke-width: 1.5; stroke-linejoin: round; }
+.cf-duck-dot { fill: #fff; }
+.cf-duck-handle { fill: var(--cf-screen, #0b0d0c); stroke: var(--accent, #e8a33a); stroke-width: 1.5; cursor: grab; }
+.cf-duck-handle.is-held, .cf-duck-handle:focus-visible { fill: var(--accent, #e8a33a); outline: none; }
