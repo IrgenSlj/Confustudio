@@ -194,9 +194,9 @@
   const showsDucker = $derived(!!song && [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master].some((effect) => effect.module === 'confu.ducker'));
   const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
   const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
-  /** Gain reduction by block, for the pedals' meters. */
   /** Spectrum (64 log bands, dB) by block, for the EQ screens. */
   const spectra = $derived(Object.fromEntries(displaySignals.filter((frame) => frame.spectrum).map((frame) => [frame.block, frame.spectrum!])) as Record<number, ArrayLike<number>>);
+  /** Gain reduction by block, for the pedals' meters. */
   const reductions = $derived(Object.fromEntries(displaySignals.map((frame) => [frame.block, frame.reduction])) as Record<number, number>);
   const punchReduction = $derived(displaySignals.find((frame) => frame.block === punchBlock)?.reduction ?? 0);
   const toDb = (gain: number) => gain > 0.0001 ? (20 * Math.log10(gain)).toFixed(1) : '−∞';
