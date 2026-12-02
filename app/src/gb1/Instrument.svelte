@@ -10,7 +10,9 @@
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
   import Automation from './Automation.svelte';
   import BandDisplay from './BandDisplay.svelte';
-  import { drawMember, hitEnergy, memberOf } from './band';
+  import ScreenWheel from './ScreenWheel.svelte';
+  import { memberOf } from './band';
+  import { drawScope, measureScope } from './scope';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
@@ -32,7 +34,7 @@
   import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
-  import { blankStep, controls, light, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, controls, light, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
@@ -70,7 +72,6 @@
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(SCOPE_VALUES);
   let latestWave: { block: number; values: Float32Array } | undefined;
-  const scopeSurfaces = new WeakMap<HTMLCanvasElement, { context: CanvasRenderingContext2D; width: number; height: number; dpr: number; colour: string }>();
   let capLibrary: { show: () => void };
   let settings: HTMLDialogElement;
   let screensaver = $state(false);
@@ -136,6 +137,8 @@
   let heads = $state.raw<Record<number, { pattern: number; step: number; lap: number }>>({});
   /** The selected synth's cutoff as it sounds now (Rust telemetry), or 0. */
   let liveCutoff = $state(0);
+  /** Automated params' live positions (0–1) by control id, while playing. */
+  let liveValues = $state<Record<string, number>>({});
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'master'>('voice');
   let pendingGraph = $state(false);
@@ -161,7 +164,6 @@
   let library = $state.raw<SongEntry[]>([]);
   /** The screen's slider wheel: banks of four, turned by a sideways swipe. */
   let bankId = $state('main:0');
-  const SLIDERS = 4;
   let theme = $state<'studio' | 'stage'>('studio');
   let selectedTrack = $state<number | null>(null);
   let lastMelodic: number | null = null;
@@ -207,24 +209,11 @@
     const filter = punchBlock === undefined ? volume.slice(-1) : [performanceControl('master-filter', 'M.Filt', 'Master Filter', performanceValues[`${punchBlock}:filter`] ?? 0, -1, 1)];
     return [...sound, ...filter];
   });
-  type Bank = { id: string; name: string; page: Page; controls: ControlModel[] };
   /** Every bank the wheel turns through, in order. The held step's banks
    * come first; the mixer tab starts on the channel EQ; the wheel wraps. */
-  const banks = $derived.by((): Bank[] => {
-    if (!workspace || !song || !track) return [];
-    const ws = workspace;
-    const current = song;
-    const list = (group: Page) => controls(ws, current, group, track, pattern, selectedStep).filter((control) => !control.pending);
-    const split = (group: Page, names: string[], all: ControlModel[]) => Array.from({ length: Math.ceil(all.length / SLIDERS) },
-      (_, i): Bank => ({ id: `${group}:${i}`, name: names[i] ?? names.at(-1)!, page: group, controls: all.slice(i * SLIDERS, (i + 1) * SLIDERS) }));
-    const step = heldStep === null ? [] : split('seq', ['Step', 'Note & condition'], list('seq'));
-    const perform: Bank = { id: 'main:0', name: 'Perform', page: 'main', controls: mainControls };
-    const sound = track.kind === 'drum' ? split('sound', ['Voice', 'Level'], list('sound'))
-      : [...split('sound', ['Source'], list('sound')), ...split('filter', ['Filter'], list('filter')),
-        ...split('amp', ['Envelope'], list('amp').filter((control) => !control.id.endsWith(':level')))];
-    const mix = split('mix', ['EQ gain', 'EQ shape', 'Sends & pan'], list('mix'));
-    return area === 'mixer' ? [...step, ...mix, perform, ...sound] : [...step, perform, ...sound, ...mix];
-  });
+  const banks = $derived(workspace && song && track
+    ? screenBanks(workspace, song, track, pattern, selectedStep, { held: heldStep !== null, mixer: area === 'mixer', perform: mainControls })
+    : []);
   const bankIndex = $derived(Math.max(0, banks.findIndex((bank) => bank.id === bankId)));
   /** While a step is held, the instrument's controls show that step's locks. */
   function locked(control: ControlModel): ControlModel {
@@ -238,7 +227,7 @@
   }
   const bank = $derived(banks[bankIndex]);
   const page = $derived<Page>(bank?.page ?? 'main');
-  const screenControls = $derived((bank?.controls ?? []).map(locked));
+  const screenControls = $derived((bank?.controls ?? []).map(locked).map(withLive(liveValues)));
   const soundOpen = $derived(soundGroups.some((group) => group.id === page));
   const previewKind = $derived.by((): SoundPreviewKind | null => {
     if (!track) return null;
@@ -288,8 +277,6 @@
     const on = lane.slice(0, track.length).filter(Boolean).length;
     return [`${patternLabel(pattern)} · ${on}/${track.length} steps`, `Step ${selectedStep + 1}${trig ? ` · ${Math.round(trig.velocity * 100)}%` : ''}`];
   });
-  let swipe = $state(0);
-  let settling = $state(false);
   function turnTo(id: string) {
     const next = banks.find((entry) => entry.id === id);
     if (!next || next.id === bankId) return;
@@ -297,47 +284,6 @@
     readout = null;
     linkedControl = null;
     speakerMessage = next.name.toUpperCase();
-  }
-  function turnWheel(direction: number) {
-    if (banks.length < 2) return;
-    turnTo(banks[(bankIndex + direction + banks.length) % banks.length]!.id);
-  }
-  /** A sideways drag on a slider: the bank follows the finger, and past a
-   * third of a slider's width it turns to the next one (left) or the
-   * previous one (right), sliding in from the far side. */
-  function swipeBanks(dx: number, done: boolean) {
-    settling = false;
-    if (!done) {
-      swipe = banks.length > 1 ? dx : dx / 4;
-      return;
-    }
-    const turn = Math.abs(dx) > 36 && banks.length > 1 ? (dx < 0 ? 1 : -1) : 0;
-    if (turn) {
-      turnWheel(turn);
-      swipe = turn * 48;
-    }
-    requestAnimationFrame(() => {
-      settling = true;
-      swipe = 0;
-    });
-  }
-  /** Trackpads and mice turn the wheel with a sideways scroll. */
-  function wheelBanks(node: HTMLElement) {
-    let travel = 0;
-    let last = 0;
-    const listener = (event: WheelEvent) => {
-      if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
-      event.preventDefault();
-      if (event.timeStamp - last > 400) travel = 0;
-      last = event.timeStamp;
-      travel += event.deltaX;
-      if (Math.abs(travel) < 60) return;
-      turnWheel(travel > 0 ? 1 : -1);
-      travel = 0;
-      last = event.timeStamp + 250;
-    };
-    node.addEventListener('wheel', listener, { passive: false });
-    return { destroy: () => node.removeEventListener('wheel', listener) };
   }
   /** Track keys and mixer strips share one column width: as wide as the box
    * allows for every track, the add key and the three pinned keys, so nothing
@@ -414,10 +360,19 @@
     screensaver = true;
   }
 
-  function wakeScreen(restoreFocus = false) {
+  /** The ember ring where a tap woke the screen. */
+  let ripple = $state<{ x: number; y: number; key: number } | null>(null);
+  function wakeScreen(restoreFocus = false, member?: number, at?: { x: number; y: number }) {
     lastInteraction = performance.now();
     if (!screensaver) return;
     screensaver = false;
+    if (at && !reduced) ripple = { ...at, key: performance.now() };
+    if (member !== undefined) {
+      selectTrack(member);
+      const name = song?.tracks.find((lane) => lane.id === member)?.name;
+      if (name) speakerMessage = `${name.toUpperCase()} UP FRONT`;
+      restoreFocus = false;
+    }
     if (restoreFocus) void tick().then(() => document.querySelector<HTMLElement>('.cx-bank-dot[aria-selected="true"]')?.focus({ preventScroll: true }));
   }
 
@@ -659,13 +614,14 @@
         const wave = sample.signals.find((signal) => signal.block === track?.instrument)?.scope;
         if (wave && track) {
           latestWave = { block: track.instrument, values: wave };
-          if (scope && !screensaver) drawScope(scope, wave, playing && !reduced ? track : undefined, time);
+          if (scope && !screensaver) drawScope(scope, wave, playing && !reduced ? { track, hitUntil: hits.get(track.id) } : undefined, time);
           if (instrumentScope) drawScope(instrumentScope, wave);
         }
       }
       const sound = sample.sounds?.find((tap) => tap.block === track?.instrument)?.values;
       const cutoff = sound && sound.length >= 1 ? Math.round(sound[0]!) : 0;
       if (cutoff !== liveCutoff) liveCutoff = cutoff;
+      readLive(sample.sounds?.find((tap) => tap.block === track?.instrument)?.modulated ?? []);
       if (sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
       const nextHeads = sample.heads ?? [];
       if (nextHeads.length !== Object.keys(heads).length || nextHeads.some((head) => {
@@ -676,51 +632,17 @@
     raf = requestAnimationFrame(draw);
   }
 
-  function measureScope(canvas: HTMLCanvasElement) {
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    const width = canvas.clientWidth, height = canvas.clientHeight, dpr = devicePixelRatio;
-    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+  /** Engine pairs `[param index, value]` → control positions. Only a change
+   * of a hundredth or more re-renders. */
+  function readLive(pairs: number[]) {
+    const params = track && trackVoice && playing ? descriptor(trackVoice.instrument.module).params : [];
+    const next: Record<string, number> = {};
+    for (let k = 0; k + 1 < pairs.length; k += 2) {
+      const definition = params[pairs[k]!];
+      if (definition && track) next[`${track.instrument}:${definition.id}`] = Math.round(toNormalized(definition, pairs[k + 1]!) * 100) / 100;
     }
-    const surface = { context, width, height, dpr, colour: getComputedStyle(canvas).color };
-    scopeSurfaces.set(canvas, surface);
-    return surface;
-  }
-
-  /** The scope trace; with a `surfer`, that track's Band member rides the
-   * wave at 70% across, tilting with its slope and hopping on its hits. */
-  function drawScope(canvas: HTMLCanvasElement, wave: Float32Array, surfer?: Track, now = 0) {
-    const cached = scopeSurfaces.get(canvas);
-    const surface = cached?.dpr === devicePixelRatio ? cached : measureScope(canvas);
-    if (!surface) return;
-    const { context, width, height, dpr, colour } = surface;
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.clearRect(0, 0, width, height);
-    context.strokeStyle = colour;
-    context.lineWidth = Math.max(1, width / (wave.length / 2) * 0.45);
-    context.lineCap = 'round';
-    const y = (value: number) => height * (0.5 - Math.max(-1, Math.min(1, value)) * 0.45);
-    context.beginPath();
-    for (let column = 0; column < wave.length / 2; column++) {
-      const x = (column + 0.5) * width / (wave.length / 2);
-      const top = y(wave[column * 2 + 1]!);
-      const bottom = y(wave[column * 2]!);
-      context.moveTo(x, top);
-      context.lineTo(x, Math.max(bottom, top + 0.5));
-    }
-    context.stroke();
-    const columns = wave.length / 2;
-    if (!surfer || columns < 4 || height < 40) return;
-    const at = Math.floor(columns * 0.7);
-    const crest = (column: number) => y(wave[column * 2 + 1]!);
-    const x = (at + 0.5) * width / columns;
-    const slope = (crest(at + 1) - crest(at - 1)) / (2 * width / columns);
-    const until = hits.get(surfer.id);
-    const k = until === undefined ? 0 : hitEnergy((now - (until - 115)) / 1000);
-    drawMember(context, memberOf(surfer), x, crest(at) - 2, Math.max(1.6, Math.min(2.6, height / 40)), colour,
-      { k, lift: k * 6, tilt: Math.max(-0.6, Math.min(0.6, Math.atan(slope))), mouth: k > 0.4, look: 1 });
+    const keys = Object.keys(next);
+    if (keys.length !== Object.keys(liveValues).length || keys.some((id) => liveValues[id] !== next[id])) liveValues = next;
   }
 
   function updateStep(index: number, value: Step | null, coalesce = false) {
@@ -1536,34 +1458,18 @@
             {/if}
           </div>
         </div>
-        <div class="cx-screen-controls" role="group" aria-roledescription="wheel" aria-label={`Screen sliders: ${bank?.name ?? ''}`}
-          use:wheelBanks>
-          <div class="cx-bank-head">
-            <span class="cx-bank-name" aria-live="polite">{bank?.name ?? ''}</span>
-            <span class="cx-bank-dots" role="tablist" aria-label="Slider banks">
-              {#each banks as entry, index (entry.id)}
-                <button type="button" role="tab" class="cx-bank-dot" aria-selected={index === bankIndex}
-                  aria-label={`${entry.name} bank`} onclick={() => turnTo(entry.id)}></button>
-              {/each}
-            </span>
-          </div>
-          <div class="cx-screen-sliders" class:is-settling={settling} style:transform={swipe ? `translateX(${swipe}px)` : undefined}
-            style:opacity={swipe ? Math.max(0.35, 1 - Math.abs(swipe) / 240) : undefined}>
-            {#each visibleSliders as control, index (control.id)}
-              <div class="cx-slide">
-                <span class="cx-slide-mark" aria-hidden="true">{controlMarks[index]}</span>
-                <Control {control} phone={false} touchscreen active={linkedControl === control.id} onSwipe={swipeBanks}
-                  onChange={(value) => applyControl(control, value)} onActive={(held) => holdControl(control, held)} />
-              </div>
-            {/each}
-          </div>
-        </div>
+        <ScreenWheel {banks} index={bankIndex} controls={visibleSliders} marks={controlMarks} {linkedControl} onTurn={turnTo}
+          onChange={applyControl} onActive={holdControl} />
       </div>
     </div>
     {#if screensaver && song}
       <BandDisplay tracks={song.tracks} {hits} {silenced} {playing} bar={position.bar} beat={position.beat} calm={reduced}
         section={songAt ? `S${songAt.index + 1} · ${patternLabel(song.arrangement[songAt.index]?.pattern ?? 0)}` : patternLabel(trackHead?.pattern ?? pattern)}
-        tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={() => wakeScreen(true)} />
+        tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={(member, at) => wakeScreen(true, member, at)} />
+    {/if}
+    {#if ripple}
+      {#key ripple.key}<span class="cx-wake-ripple" aria-hidden="true" style:left={`${ripple.x}px`} style:top={`${ripple.y}px`}
+        onanimationend={() => { ripple = null; }}></span>{/key}
     {/if}
   </div>
 {/snippet}
@@ -1695,7 +1601,7 @@
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
-      <InstrumentPanel {workspace} {song} {track} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
+      <InstrumentPanel {workspace} {song} {track} live={liveValues} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
         onPicker={(value) => { picker = value; confirming = null; }}
         onMachine={(machine, name) => void chooseMachine(machine, name)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}

@@ -29,6 +29,9 @@
     const angle = (-225 + 270 * i / (phone ? 12 : 16)) * Math.PI / 180;
     return { x: 50 + 45 * Math.cos(angle), y: 50 + 45 * Math.sin(angle), i };
   }));
+  /** The ring dot automation has the param on right now. */
+  const liveDot = $derived(control.live === undefined || control.disabled ? undefined
+    : dots[Math.round(control.live * (phone ? 12 : 16))]);
   function lit(i: number) {
     if (control.disabled) return false;
     if (control.stepped) return i === position;
@@ -201,7 +204,7 @@
       {#if control.pending}<span class="gb-cell-pending value-11">PROPOSED</span>
       {:else}<span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>{/if}
     {:else if touchscreen}
-      <span class="cx-touch-track" aria-hidden="true"><i></i></span>
+      <span class="cx-touch-track" aria-hidden="true"><i></i>{#if control.live !== undefined && !control.disabled}<b class="cx-touch-live" style:bottom={`${control.live * 100}%`}></b>{/if}</span>
     {:else if fader}
       <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       <span class="cf-fader-slot" aria-hidden="true"></span>
@@ -214,6 +217,7 @@
       <svg class="cf-knob-ring is-lit" viewBox="0 0 100 100" aria-hidden="true">
         {#each dots as { x, y, i } (i)}{#if lit(i)}<circle cx={x} cy={y} r={phone ? 3.6 : 3.1} />{/if}{/each}
       </svg>
+      {#if liveDot}<svg class="cf-knob-ring is-live" viewBox="0 0 100 100" aria-hidden="true"><circle cx={liveDot.x} cy={liveDot.y} r={phone ? 4.6 : 4.1} /></svg>{/if}
       {#if skin?.kind === 'art'}
         <KnobArtwork cap={skin} value={control.normal} />
       {:else}

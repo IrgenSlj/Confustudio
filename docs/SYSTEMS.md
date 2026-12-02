@@ -185,6 +185,8 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
  sound graphics on touch: Rust `soundPreview` (filter, envelope, drum voice) and `eqCurve`
  sound taps: Module::telemetry of the selected instrument (synth: live cutoff, amp level)
    ─► `sounds` in the telemetry message ─► the live cutoff line on the filter graphic
+            + `confu_modulated`: [param, value] the slot's automation last applied
+   ─► `sounds[].modulated` ─► a warm-white dot on the knob ring / line on the screen slider (while playing)
 ```
 
 The screen is one surface, no pages: the display on the left, the slider
@@ -209,7 +211,8 @@ from the same output-clock note-ons as the hit lights. Idle (60 s playing,
 their mouths while a note sounds, nod on the beat and glance along the bar;
 muted ones rest; stopped, one member at a time blinks, looks, stretches,
 hops, yawns or waves; a section change slides in a banner. While playing,
-the selected track's member surfs the scope trace. Reduced motion keeps
+the selected track's member surfs the scope trace. Tapping a member wakes
+the screen on that member's track, with an ember ripple from the tap. Reduced motion keeps
 everyone still (hits light a bar instead). The speaker grille speaks like a
 bandmate ("Scene A stored. Hold on to that one.").
 
@@ -234,6 +237,7 @@ bandmate ("Scene A stored. Hold on to that one.").
                         ├─► normalized = lock ? lock : lane ?? param ─► + Σ depth·shape(phase) ─► clamp
    LFOs(phase from tick, bar line or the slot's last note-on) ─┘                                  │
                                                        module params ◄── its own smoothers ◄──────┘
+                                                       Live.shown ─► Engine::modulated ─► knob markers
  step locks: hold a step, turn a sound control ─► editStep{lock} ─► Lock/Unlock at the trig sample
 ```
 
@@ -245,7 +249,8 @@ bandmate ("Scene A stored. Hold on to that one.").
   always travels), so the engine never misses one.
 - Tests: `modulation::tests`, `engine.rs`
   (`modulation_renders_bit_identically_at_any_block_size`,
-  `a_step_lock_wins_over_a_lane_while_it_holds`), `realtime.rs`
+  `a_step_lock_wins_over_a_lane_while_it_holds`,
+  `the_engine_reports_the_live_value_of_an_automated_param`), `realtime.rs`
   (`modulation_evaluates_without_allocating`), `blocks.rs`
   (`automation_round_trips_undoes_exactly_and_reaches_the_engine`).
 - The window (`Automation.svelte`): marine lanes and red-orange LFOs on

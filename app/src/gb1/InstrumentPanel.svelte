@@ -2,7 +2,7 @@
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
-  import { controls, light, toneOf, type ControlModel, type Track } from './controls';
+  import { controls, withLive as liveOf, light, toneOf, type ControlModel, type Track } from './controls';
   import { descriptor } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { DocumentCommand, SongDocument, TrackMachine } from '../document';
@@ -12,7 +12,7 @@
   import microphoneIcon from './design/icons/mic.svg';
   import midiIcon from './design/icons/midi.svg';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, sourceCaps = [], scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, sourceCaps = [], live = {}, scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -28,14 +28,17 @@
     onActive: (control: ControlModel, held: boolean, group: 'sound' | 'filter' | 'amp') => void;
     sourceCaps?: (KnobCap | undefined)[];
     scope?: HTMLCanvasElement | undefined;
+    /** Automated params' live positions by control id. */
+    live?: Record<string, number>;
   } = $props();
+  const withLive = (list: ControlModel[]) => list.map(liveOf(live));
 
   const drumNames = ['Kick', 'Snare', 'Hat', 'Open', 'Clap'];
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
   const shared = $derived(!!track && song.tracks.filter((candidate) => candidate.instrument === track?.instrument).length > 1);
-  const source = $derived(track ? controls(workspace, song, 'sound', track, 0, 0) : []);
-  const filter = $derived(track?.kind === 'melodic' ? controls(workspace, song, 'filter', track, 0, 0) : []);
-  const amp = $derived(track?.kind === 'melodic' ? controls(workspace, song, 'amp', track, 0, 0) : []);
+  const source = $derived(withLive(track ? controls(workspace, song, 'sound', track, 0, 0) : []));
+  const filter = $derived(withLive(track?.kind === 'melodic' ? controls(workspace, song, 'filter', track, 0, 0) : []));
+  const amp = $derived(withLive(track?.kind === 'melodic' ? controls(workspace, song, 'amp', track, 0, 0) : []));
   const synth: TrackMachine = { kind: 'melodic', root: -1, rows: Array.from({ length: 25 }, (_, i) => i), gate: 0.75 };
 
   function reset() {

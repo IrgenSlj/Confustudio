@@ -5,7 +5,8 @@ export interface SignalTap {
   slot: number;
   scope: boolean;
   noteOns?: boolean;
-  /** Read the module's own telemetry (a synth's live cutoff and level). */
+  /** Read the module's own telemetry (a synth's live cutoff and level) and
+   * the live values of its automated params. */
   sound?: boolean;
   master?: boolean;
   gainReduction?: boolean;
@@ -38,7 +39,7 @@ export interface Telemetry {
   heads: { block: number; pattern: number; step: number; lap: number }[];
   /** Sound taps' module telemetry, as the module writes it (see each
    * module's `TELEMETRY`). Empty for a module that is silent. */
-  sounds: { block: number; values: number[] }[];
+  sounds: { block: number; values: number[]; modulated: number[] }[];
 }
 
 export type ToWorklet =

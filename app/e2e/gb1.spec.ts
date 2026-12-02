@@ -548,6 +548,21 @@ test('screensaver teaches both stopped and playing states and wakes without stop
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
+test('tapping a Band member wakes the screen on that track', async ({ page }) => {
+  await page.goto('/');
+  await gear(page).getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview screensaver' }).click();
+  const saver = page.getByRole('button', { name: 'Wake screen' });
+  const canvas = saver.locator('canvas');
+  const box = (await canvas.boundingBox())!;
+  // Seven members stand centred on the stage: the fourth, Hat, is in the middle.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.6);
+  await expect(saver).toBeHidden();
+  await expect(trackKey(page, 'Hat')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.cx-wake-ripple')).toHaveCount(1);
+  await expect(page.locator('.cx-wake-ripple')).toHaveCount(0);
+});
+
 test('Keep downloads recent stereo output after stopping', async ({ page }) => {
   await page.goto('/');
   const keep = page.getByRole('button', { name: 'Keep', exact: true });
@@ -798,7 +813,11 @@ test('draws an automation lane and an LFO, and undoes them', async ({ page }) =>
   await expect(window.getByRole('button', { name: 'note', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  // The screen's cutoff slider shows where the automation has it right now.
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await expect(screen(page).locator('.cx-touch-live')).toHaveCount(1);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(screen(page).locator('.cx-touch-live')).toHaveCount(0);
   // Undo walks back the LFO edits, the LFO, the point edits and the lane.
   for (let i = 0; i < 6; i++) await page.keyboard.press('ControlOrMeta+z');
   await expect(window.getByText(/Draw how a sound moves/)).toBeVisible();
