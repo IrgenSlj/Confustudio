@@ -19,7 +19,7 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -51,8 +51,10 @@ pub struct Step {
     pub velocity: f64,
     /// Whether this trigger receives the GB-1 accent boost.
     pub accent: bool,
-    /// Melodic tracks: index into the track's `rows`. Absent plays row 0.
-    pub row: Option<u32>,
+    /// Melodic tracks: semitones above the track's root, any note in the
+    /// MIDI range (the track's `rows` are only its display scale). Absent
+    /// plays the root. Since v12; v11 and older stored a row index.
+    pub note: Option<i32>,
     /// Chance the step plays when its condition is met, `0..=1`.
     pub chance: f64,
     /// Trig condition code (see [`condition_is_valid`]).
@@ -75,7 +77,7 @@ impl Step {
         Self {
             velocity,
             accent: false,
-            row: None,
+            note: None,
             chance: 1.0,
             condition: 0,
             ratchet: 1,
@@ -85,10 +87,10 @@ impl Step {
         }
     }
 
-    /// A plain step on a melodic row.
-    pub fn on_row(velocity: f64, row: u32) -> Self {
+    /// A plain step on a melodic note, in semitones above the root.
+    pub fn on_note(velocity: f64, note: i32) -> Self {
         Self {
-            row: Some(row),
+            note: Some(note),
             ..Self::new(velocity)
         }
     }
@@ -234,14 +236,11 @@ impl Track {
     }
 
     /// What a fresh or reset step holds: normal velocity, and on a melodic
-    /// track the scale's root (the row at 0 semitones, else the lowest).
+    /// track the root.
     pub fn default_step(&self) -> Step {
         match &self.kind {
             TrackKind::Drum { .. } => Step::new(DEFAULT_VELOCITY),
-            TrackKind::Melodic { rows, .. } => {
-                let root = rows.iter().position(|r| *r == 0.0).unwrap_or(0);
-                Step::on_row(DEFAULT_VELOCITY, root as u32)
-            }
+            TrackKind::Melodic { .. } => Step::on_note(DEFAULT_VELOCITY, 0),
         }
     }
 
@@ -263,10 +262,7 @@ impl Track {
     pub fn pitch(&self, step: &Step) -> f64 {
         match &self.kind {
             TrackKind::Drum { note } => f64::from(*note) / 12.0,
-            TrackKind::Melodic { root, rows, .. } => {
-                let row = step.row.unwrap_or(0) as usize;
-                root + rows.get(row).copied().unwrap_or(0.0) / 12.0
-            }
+            TrackKind::Melodic { root, .. } => root + f64::from(step.note.unwrap_or(0)) / 12.0,
         }
     }
 
@@ -491,7 +487,7 @@ impl Song {
                        rows: [Option<u32>; DEFAULT_LENGTH as usize]| {
             let mut patterns = empty();
             for (step, row) in patterns[0].iter_mut().zip(rows) {
-                *step = row.map(|r| Step::on_row(0.85, r));
+                *step = row.map(|r| Step::on_note(0.85, MINOR[r as usize] as i32));
             }
             Track {
                 name: name.to_owned(),
@@ -640,8 +636,8 @@ impl Song {
             if s.accent {
                 f.push(("accent", Value::Bool(true)));
             }
-            if let Some(r) = s.row {
-                f.push(("row", int(r)));
+            if let Some(n) = s.note {
+                f.push(("note", Value::Number(f64::from(n))));
             }
             if let Some(length) = s.length {
                 f.push(("length", num(length)));
@@ -816,11 +812,14 @@ impl Song {
         if !condition_is_valid(s.condition) {
             return Err(format!("unknown condition {}", s.condition));
         }
-        match (&track.kind, s.row) {
-            (TrackKind::Melodic { rows, .. }, Some(r)) if r as usize >= rows.len() => {
-                return Err(format!("row {r} outside the track's {} rows", rows.len()));
+        match (&track.kind, s.note) {
+            (TrackKind::Melodic { root, .. }, Some(n)) => {
+                let midi = 60.0 + root * 12.0 + f64::from(n);
+                if !(0.0..=127.0).contains(&midi) {
+                    return Err(format!("note {n} leaves the MIDI range from this root"));
+                }
             }
-            (TrackKind::Drum { .. }, Some(_)) => return Err("a drum step has no row".to_owned()),
+            (TrackKind::Drum { .. }, Some(_)) => return Err("a drum step has no note".to_owned()),
             _ => {}
         }
         let d = track.target_descriptor();
@@ -1032,6 +1031,16 @@ impl<'a> Reader<'a> {
             Ok(n)
         } else {
             Err(self.error(&format!("{n} outside {min}..={max}")))
+        }
+    }
+
+    /// A whole number of semitones, `-127..=127`.
+    pub(crate) fn semitones(&self) -> Result<i32, DocError> {
+        let n = self.number()?;
+        if n.fract() == 0.0 && (-127.0..=127.0).contains(&n) {
+            Ok(n as i32)
+        } else {
+            Err(self.error(&format!("{n} is not a whole semitone in -127..=127")))
         }
     }
 
@@ -1266,10 +1275,7 @@ impl<'a> Reader<'a> {
                     _ => return Err(reader.error("expected a boolean")),
                 },
             },
-            row: self
-                .optional("row")
-                .map(|r| r.integer_in(0, u32::MAX))
-                .transpose()?,
+            note: self.optional("note").map(|r| r.semitones()).transpose()?,
             chance: self.field("chance")?.number()?,
             condition: self.field("condition")?.integer_in(0, 99)?,
             ratchet: self.field("ratchet")?.integer_in(0, 99)?,

@@ -21,18 +21,94 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
+        12.0 => Song::from_value_current(value),
         // v9 added track automation (absent: none); v10 insert bypass
-        // (absent: on); v11 groups (absent: none).
-        11.0 | 10.0 | 9.0 | 8.0 => Song::from_value_current(value),
+        // (absent: on); v11 groups (absent: none); v12 stores a melodic
+        // step's note in semitones instead of a row of the track's scale.
+        11.0 | 10.0 | 9.0 | 8.0 => Song::from_value_current(&rows_to_notes(value)),
         // v6 added track lengths (absent reads as 16) and longer patterns;
         // v7 per-track patterns in arrangement sections (absent: none).
-        7.0 | 6.0 | 5.0 => Song::from_value_current(&v7_to_v8(value)),
+        7.0 | 6.0 | 5.0 => Song::from_value_current(&rows_to_notes(&v7_to_v8(value))),
         4.0 => v4(value),
         3.0 => v4(&v3_to_v4(value)),
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
         1.0 => v1(value),
         other => Err(DocError::UnknownVersion(other.to_string())),
     }
+}
+
+/// v11 and older: a melodic step's `row` (an index into the track's
+/// `rows`) becomes its `note` in semitones. A row outside the scale reads
+/// as row 0, as those versions played it.
+fn rows_to_notes(value: &Value) -> Value {
+    fn field<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
+        fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+    let Value::Object(song) = value else {
+        return value.clone();
+    };
+    let track = |track: &Value| -> Value {
+        let Value::Object(t) = track else {
+            return track.clone();
+        };
+        let rows: Vec<f64> = match field(t, "rows") {
+            Some(Value::Array(rows)) => rows
+                .iter()
+                .map(|r| if let Value::Number(n) = r { *n } else { 0.0 })
+                .collect(),
+            _ => return track.clone(),
+        };
+        let step = |step: &Value| -> Value {
+            let Value::Object(s) = step else {
+                return step.clone();
+            };
+            Value::Object(
+                s.iter()
+                    .map(|(k, v)| match (k.as_str(), v) {
+                        ("row", Value::Number(r)) => {
+                            let semis = rows.get(*r as usize).or(rows.first()).copied();
+                            (
+                                "note".to_owned(),
+                                Value::Number(libm::round(semis.unwrap_or(0.0))),
+                            )
+                        }
+                        _ => (k.clone(), v.clone()),
+                    })
+                    .collect(),
+            )
+        };
+        Value::Object(
+            t.iter()
+                .map(|(k, v)| match (k.as_str(), v) {
+                    ("patterns", Value::Array(patterns)) => (
+                        k.clone(),
+                        Value::Array(
+                            patterns
+                                .iter()
+                                .map(|p| match p {
+                                    Value::Array(steps) => {
+                                        Value::Array(steps.iter().map(step).collect())
+                                    }
+                                    other => other.clone(),
+                                })
+                                .collect(),
+                        ),
+                    ),
+                    _ => (k.clone(), v.clone()),
+                })
+                .collect(),
+        )
+    };
+    Value::Object(
+        song.iter()
+            .map(|(k, v)| match (k.as_str(), v) {
+                ("tracks", Value::Array(tracks)) => {
+                    (k.clone(), Value::Array(tracks.iter().map(track).collect()))
+                }
+                _ => (k.clone(), v.clone()),
+            })
+            .collect(),
+    )
 }
 
 /// v4 stored engine slots. The migrated document keeps those numbers as
@@ -93,7 +169,7 @@ fn v4(value: &Value) -> Result<Song, DocError> {
         .collect::<Vec<_>>();
     fields.push(("routing".to_owned(), topology_value(&Topology::legacy())));
     move_ceiling(&mut fields, Slot::MASTER, Slot::LIMITER);
-    Song::from_value_current(&Value::Object(fields))
+    Song::from_value_current(&rows_to_notes(&Value::Object(fields)))
 }
 
 /// v8 split the limiter out of the master bus so master inserts run before
@@ -332,7 +408,10 @@ fn v1(value: &Value) -> Result<Song, DocError> {
                 let max = rows.len().saturating_sub(1) as u32;
                 for (i, slot) in steps.iter_mut().enumerate() {
                     *slot = match saved.get(i).and_then(|s| s.non_null()) {
-                        Some(s) => Some(Step::on_row(0.85, s.integer_in(0, max)?)),
+                        Some(s) => {
+                            let row = s.integer_in(0, max)? as usize;
+                            Some(Step::on_note(0.85, libm::round(rows[row]) as i32))
+                        }
                         None => None,
                     };
                 }
@@ -362,7 +441,8 @@ mod tests {
         assert_eq!(kick[0][2].as_ref().map(|s| s.velocity), Some(0.4));
         assert!(kick[1].iter().all(Option::is_none));
         let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap();
-        assert_eq!(bass.patterns[0][0].as_ref().and_then(|s| s.row), Some(3));
+        // Row 3 of the minor scale: 5 semitones above the root.
+        assert_eq!(bass.patterns[0][0].as_ref().and_then(|s| s.note), Some(5));
         // A voice v1 did not save is cleared, not left with the factory groove.
         let snare = song.tracks().iter().find(|t| t.name == "Snare").unwrap();
         assert!(snare.patterns[0].iter().all(Option::is_none));
@@ -448,10 +528,53 @@ mod tests {
     }
 
     #[test]
+    fn a_melodic_step_holds_any_note_and_v11_rows_become_notes() {
+        use crate::Command;
+        let mut song = Song::factory();
+        let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap().seq;
+        // C sharp is off the minor scale and two octaves up: both fine now.
+        Command::SetStep {
+            track: bass,
+            pattern: 0,
+            step: 3,
+            value: Some(Step::on_note(0.9, 25)),
+        }
+        .apply(&mut song)
+        .unwrap();
+        let back = Song::from_json(&song.to_json()).unwrap();
+        assert_eq!(back, song);
+        let lane = back.tracks().iter().find(|t| t.seq == bass).unwrap();
+        let step = lane.patterns[0][3].as_ref().unwrap();
+        let TrackKind::Melodic { root, .. } = lane.kind else {
+            unreachable!()
+        };
+        assert_eq!(lane.pitch(step), root + 25.0 / 12.0);
+        // Out of the MIDI range is refused.
+        assert!(
+            Command::SetStep {
+                track: bass,
+                pattern: 0,
+                step: 4,
+                value: Some(Step::on_note(0.9, 120))
+            }
+            .apply(&mut song)
+            .is_err()
+        );
+        // A v11 save: row 3 of the minor scale is 5 semitones up.
+        let v11 = song
+            .to_json()
+            .replacen("\"version\":12", "\"version\":11", 1)
+            .replace("\"note\":25", "\"row\":3");
+        let old = Song::from_json(&v11).unwrap();
+        let lane = old.tracks().iter().find(|t| t.seq == bass).unwrap();
+        assert_eq!(lane.patterns[0][3].as_ref().unwrap().note, Some(5));
+    }
+
+    #[test]
     fn unknown_versions_are_refused() {
         assert_eq!(
-            Song::from_json(r#"{"version":12}"#),
-            Err(DocError::UnknownVersion("12".to_owned()))
+            Song::from_json(r#"{"version":13}"#),
+            Err(DocError::UnknownVersion("13".to_owned()))
         );
         assert!(Song::from_json(r#"{"tempo":120}"#).is_err());
     }

@@ -65,7 +65,7 @@ test('the document ABI validates Blocks and drives the real audio WASM', async (
     expect(opened.kind).toBe('patch');
     engine.respond(opened);
     const original = doc.snapshot().song;
-    expect(original.version).toBe(11);
+    expect(original.version).toBe(12);
     expect(original.routing.voices[0]?.instrument.module).toBe('confu.drums');
 
     const chain = { kind: 'voice', instrument: 8 } as const;
@@ -192,7 +192,7 @@ test('step gestures, track length, pad lights and the EQ curve come from Rust', 
     song = doc.snapshot().song;
     expect(song.tracks[0]!.patterns[0]![0]!.locks).toEqual({});
 
-    expect(doc.trackInfo(kick.id)).toEqual({ pitchParam: 'kick_tune', defaultVelocity: 0.8, defaultRow: null });
+    expect(doc.trackInfo(kick.id)).toEqual({ pitchParam: 'kick_tune', defaultVelocity: 0.8, defaultNote: null });
     const lights = doc.stepLights(kick.id, 0, 0, false);
     expect(lights).toHaveLength(24);
     expect(lights[0]).toEqual(['plain', true]);

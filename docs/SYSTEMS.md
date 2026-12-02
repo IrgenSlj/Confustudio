@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v11 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v12 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │

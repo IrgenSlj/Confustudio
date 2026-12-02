@@ -289,7 +289,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
         pattern: 0,
         from: 0,
         to,
-        row: 1,
+        note: 2,
     };
     assert!(
         move_note(3).apply(&mut song).is_err(),
@@ -299,7 +299,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
     let restore_note = move_note(1).apply(&mut song).unwrap();
     let lane = song.tracks().iter().find(|lane| lane.seq == bass).unwrap();
     assert!(lane.patterns[0][0].is_none());
-    assert_eq!(lane.patterns[0][1].as_ref().unwrap().row, Some(1));
+    assert_eq!(lane.patterns[0][1].as_ref().unwrap().note, Some(2));
     restore_note.apply(&mut song).unwrap();
     assert_eq!(song, original);
 
@@ -342,7 +342,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
             new.as_ref().map(|s| s.velocity),
             old.as_ref().map(|s| s.velocity)
         );
-        assert!(new.as_ref().is_none_or(|step| step.row.is_none()));
+        assert!(new.as_ref().is_none_or(|step| step.note.is_none()));
     }
     let voice = song
         .topology()
@@ -369,7 +369,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
             .iter()
             .flatten()
             .flatten()
-            .all(|step| step.row == Some(1))
+            .all(|step| step.note == Some(0))
     );
     back.apply(&mut song).unwrap();
     undo.apply(&mut song).unwrap();

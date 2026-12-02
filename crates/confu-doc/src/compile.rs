@@ -548,7 +548,7 @@ mod tests {
         );
         let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap();
         assert_eq!(
-            encode_step(bass, &Step::on_row(1.0, 7))[0],
+            encode_step(bass, &Step::on_note(1.0, 12))[0],
             -2.25 + 12.0 / 12.0
         );
         assert_eq!(step_offset(2, 5), 133);

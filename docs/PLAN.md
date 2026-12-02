@@ -975,11 +975,11 @@ names, checked before release.
 
 **All octaves on every instrument** (owner, 2026-12-02). A melodic track
 should hold every note, and Record should write whatever the player
-chooses. Today a step stores a row index into `TrackKind::Melodic::rows`.
-The fix is to store a step's note as semitones from the root, over the
-full MIDI range, with rows kept only as a display scale. That is a
-song-format change with a migration, and it is the next format change
-after v11.
+chooses. **Done (song v12, 2026-12-02):** a step stores its note in
+semitones from the root (`Step::note`), any note in the MIDI range; `rows`
+is only the display scale (pad lighting, the sideways pad drag walks it).
+v11 and older rows migrate to the same pitches. The chromatic pads and the
+piano roll (two octaves down to three up) record every note.
 
 #### Pads and groups, owner feedback (2026-12-02)
 
@@ -1255,7 +1255,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 studio integrated | Rust owns the v11 song (groups, pedal bypass, note lengths), track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab draws breakpoint lanes and LFOs (engine modulation layer, song v9); step locks are made by holding a step and turning a sound control. |
+| R4 Blocks                  | GB-1 studio integrated | Rust owns the v12 song (groups, pedal bypass, note lengths), track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab draws breakpoint lanes and LFOs (engine modulation layer, song v9); step locks are made by holding a step and turning a sound control. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

@@ -133,9 +133,9 @@ impl Session {
                     ),
                     ("defaultVelocity", Value::Number(step.velocity)),
                     (
-                        "defaultRow",
-                        step.row
-                            .map_or(Value::Null, |r| Value::Number(f64::from(r))),
+                        "defaultNote",
+                        step.note
+                            .map_or(Value::Null, |n| Value::Number(f64::from(n))),
                     ),
                 ])))
             }

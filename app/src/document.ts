@@ -13,8 +13,9 @@ export const CONDITIONS: { code: number; label: string }[] = [
 export interface Step {
   velocity: number;
   accent?: boolean;
-  /** Melodic tracks: row index into the track's scale. */
-  row?: number;
+  /** Melodic tracks: semitones above the track's root, any MIDI note (v12).
+   * The track's `rows` are only its display scale. */
+  note?: number;
   chance: number;
   condition: number;
   ratchet: number;
@@ -97,7 +98,7 @@ export const MAX_STEPS = 64;
 export type StepEdit =
   | { reset: true }
   | { velocity: number }
-  | { row: number }
+  | { note: number }
   | { micro: number }
   | { chance: number }
   | { condition: number }
@@ -114,7 +115,7 @@ export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 11;
+  version: 12;
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
@@ -142,7 +143,7 @@ export type DocumentCommand =
   | { type: 'setTrackName'; track: BlockId; name: string }
   | { type: 'setParam'; block: BlockId; param: string; value: number | null }
   | { type: 'setStep'; track: BlockId; pattern: number; step: number; value: Step | null }
-  | { type: 'moveNote'; track: BlockId; pattern: number; from: number; to: number; row: number }
+  | { type: 'moveNote'; track: BlockId; pattern: number; from: number; to: number; note: number }
   | { type: 'editStep'; track: BlockId; pattern: number; step: number; edit: StepEdit }
   | { type: 'setLength'; track: BlockId; length: number }
   | { type: 'setAutomation'; track: BlockId; automation: Automation }
@@ -237,8 +238,8 @@ export class DocumentCore {
   }
 
   /** What a reset step holds, and the param a drum pitch drag locks. */
-  trackInfo(track: BlockId): { pitchParam: string | null; defaultVelocity: number; defaultRow: number | null } {
-    return this.request({ type: 'trackInfo', track }).body as { pitchParam: string | null; defaultVelocity: number; defaultRow: number | null };
+  trackInfo(track: BlockId): { pitchParam: string | null; defaultVelocity: number; defaultNote: number | null } {
+    return this.request({ type: 'trackInfo', track }).body as { pitchParam: string | null; defaultVelocity: number; defaultNote: number | null };
   }
 
   /** The exact response of a mixer channel EQ, in dB, at `points` frequencies

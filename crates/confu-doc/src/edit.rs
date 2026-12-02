@@ -181,13 +181,9 @@ impl TopologyEdit {
                     .position(|lane| lane.seq == *track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?;
                 let block = song.tracks[i].target;
-                let (module, row, drum) = match kind {
+                let (module, note, drum) = match kind {
                     TrackKind::Drum { .. } => ("confu.drums", None, true),
-                    TrackKind::Melodic { rows, .. } => (
-                        "confu.synth",
-                        Some(rows.iter().position(|row| *row == 0.0).unwrap_or(0) as u32),
-                        false,
-                    ),
+                    TrackKind::Melodic { .. } => ("confu.synth", Some(0), false),
                 };
                 let lane = &song.tracks[i];
                 let was_drum = matches!(lane.kind, TrackKind::Drum { .. });
@@ -205,7 +201,7 @@ impl TopologyEdit {
                 }
                 if was_drum != drum {
                     for step in song.tracks[i].patterns.iter_mut().flatten().flatten() {
-                        step.row = row;
+                        step.note = note;
                     }
                 }
                 song.tracks[i].kind = kind.clone();

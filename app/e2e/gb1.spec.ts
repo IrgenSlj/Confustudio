@@ -957,6 +957,14 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await functions.getByRole('button', { name: 'Octave up' }).click();
   await expect(functions.getByRole('button', { name: 'Octave down' })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('pads.png') });
+  // Any note records now, off the scale and an octave up included.
+  await page.getByRole('button', { name: 'Record' }).click();
+  const off = pads.getByRole('button', { name: /, off the scale$/ }).first();
+  const name = (await off.getAttribute('aria-label'))!.replace(/^Play /, '').replace(/, off the scale$/, '');
+  await off.dispatchEvent('pointerdown', { button: 0 });
+  await page.getByRole('button', { name: 'Record' }).click();
+  await functions.getByRole('button', { name: 'Chromatic keyboard' }).click();
+  await expect(pads.locator('.cx-pad-note', { hasText: new RegExp(`^${name.replace('#', '\\#')}$`) })).toHaveCount(1);
 });
 
 test('Partizan compresses the bass and its meter shows the gain reduction', async ({ page }, info) => {

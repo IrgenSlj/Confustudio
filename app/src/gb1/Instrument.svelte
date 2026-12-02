@@ -35,7 +35,7 @@
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
   import { groupAfterMove, groupName, groupOf, members } from './groups';
-  import { blankStep, controls, light, noteName, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, controls, light, noteName, noteRange, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
@@ -269,7 +269,7 @@
         `Limit ${limiterReduction.toFixed(1)} dB`];
     }
     if (area === 'roll' && track.kind === 'melodic') {
-      return [`Step ${selectedStep + 1}`, trig ? noteName(track, trig.row ?? 0) : 'No note', `${track.rows.length} rows`];
+      return [`Step ${selectedStep + 1}`, trig ? noteName(track, trig.note ?? 0) : 'No note', `Root ${noteName(track, 0)}`];
     }
     if (area === 'automation') {
       const locked = lane.slice(0, track.length).filter((step) => step && Object.keys(step.locks).length).length;
@@ -672,8 +672,7 @@
     }
     if (lane[index]) updateStep(index, null);
     else if (velocity !== undefined) {
-      const root = track.kind === 'melodic' ? Math.max(0, track.rows.indexOf(0)) : undefined;
-      updateStep(index, { ...blankStep(root), velocity });
+      updateStep(index, { ...blankStep(track.kind === 'melodic' ? 0 : undefined), velocity });
     } else editStep(index, { reset: true });
   }
 
@@ -906,40 +905,44 @@
     } catch (error) { report(error); }
   }
 
-  async function audition(lane: Track, row = 0, write = false, velocity = 0.8) {
-    if (lane.kind === 'melodic' && !(row in lane.rows)) return;
+  /** Plays a note (semitones above a melodic track's root) and, with
+   * `write`, records it at the playhead (Record on) or the selected step. */
+  async function audition(lane: Track, note = 0, write = false, velocity = 0.8) {
+    if (lane.kind === 'melodic') {
+      const [low, high] = noteRange(lane);
+      if (note < low || note > high) return;
+    }
     if (write && lane.id === track?.id && lane.kind === 'melodic' && (!playing || recording)) {
       const head = heads[lane.id];
       const destination = playing ? head?.step : selectedStep;
       const targetPattern = playing ? head?.pattern : pattern;
       if (destination !== undefined && destination >= 0 && destination < lane.length && targetPattern !== undefined) {
-        const value = { ...(lane.patterns[targetPattern]?.[destination] ?? { ...blankStep(), velocity }), row };
+        const value = { ...(lane.patterns[targetPattern]?.[destination] ?? { ...blankStep(), velocity }), note };
         submit({ type: 'setStep', track: lane.id, pattern: targetPattern, step: destination, value });
       }
     }
     const audio = await startAudio();
     const slot = audio.slot(lane.instrument);
     if (slot === undefined) return;
-    const pitch = lane.kind === 'melodic' ? lane.root + lane.rows[row]! / 12 : lane.note / 12;
+    const pitch = lane.kind === 'melodic' ? lane.root + note / 12 : lane.note / 12;
     audio.note(slot, true, pitch, velocity);
     if (lane.kind === 'melodic') setTimeout(() => {
       if (host === audio && audio.slot(lane.instrument) === slot) audio.note(slot, false, pitch);
     }, 160);
   }
 
-  function playPiano(row: number) {
-    if (track) void audition(track, row, true).catch(report);
+  function playPiano(note: number) {
+    if (track) void audition(track, note, true).catch(report);
   }
 
   /** Chromatic pads play any semitone. With Record on, the first note (a
-   * chord's root) is written when the track holds it; stopped, it goes to
-   * the selected step and the selection moves on (step input). */
+   * chord's root) is written; stopped, it goes to the selected step and the
+   * selection moves on (step input). */
   function playPads(semitones: number[], velocity: number) {
     if (!track || track.kind !== 'melodic') return;
     const lane = track;
-    const row = lane.rows.indexOf(semitones[0]!);
-    const write = recording && row >= 0;
-    if (write) void audition(lane, row, true, velocity).catch(report);
+    const write = recording;
+    if (write) void audition(lane, semitones[0]!, true, velocity).catch(report);
     void startAudio().then((audio) => {
       const slot = audio.slot(lane.instrument);
       if (slot === undefined) return;
@@ -949,16 +952,15 @@
         setTimeout(() => { if (host === audio) audio.note(slot, false, pitch); }, 160);
       });
     }).catch(report);
-    if (recording && row < 0) speakerMessage = 'NOT IN THIS TRACK\'S NOTES';
     if (write && !playing) selectedStep = (selectedStep + 1) % lane.length;
   }
 
 
-  function placeNote(destination: number, row: number, origin = destination) {
-    if (!workspace || track?.kind !== 'melodic' || !(row in track.rows) || !Number.isInteger(destination) || destination < 0 || destination >= track.length) return false;
+  function placeNote(destination: number, note: number, origin = destination) {
+    if (!workspace || track?.kind !== 'melodic' || !Number.isInteger(note) || !Number.isInteger(destination) || destination < 0 || destination >= track.length) return false;
     const command: DocumentCommand = lane[origin] || origin !== destination
-      ? { type: 'moveNote', track: track.id, pattern, from: origin, to: destination, row }
-      : { type: 'setStep', track: track.id, pattern, step: destination, value: blankStep(row) };
+      ? { type: 'moveNote', track: track.id, pattern, from: origin, to: destination, note }
+      : { type: 'setStep', track: track.id, pattern, step: destination, value: blankStep(note) };
     if (!submit(command)) return false;
     selectedStep = destination;
     refresh();
@@ -1353,8 +1355,7 @@
         void audition(lane).catch(report);
       }
     } else if (key.length === 1 && noteKeys.includes(key) && track?.kind === 'melodic') {
-      const row = track.rows.indexOf(noteKeys.indexOf(key) + octave * 12);
-      if (row >= 0) playPiano(row);
+      playPiano(noteKeys.indexOf(key) + octave * 12);
     }
   }
 
@@ -1458,7 +1459,7 @@
       {@const trig = lane[selectedStep]}
       <div class="cx-step-screen">
         <span class="cf-doto cf-doto--13">STEP {String(selectedStep + 1).padStart(2, '0')} / {String(track.length).padStart(2, '0')}</span>
-        <Segments value={trig ? (track.kind === 'melodic' ? noteName(track, trig.row ?? 0) : String(Math.round(trig.velocity * 100))) : 'OFF'} kind={14} height={58} digits={4} align="left" />
+        <Segments value={trig ? (track.kind === 'melodic' ? noteName(track, trig.note ?? 0) : String(Math.round(trig.velocity * 100))) : 'OFF'} kind={14} height={58} digits={4} align="left" />
         <span class="cf-doto cf-doto--13">{trig ? `${(CONDITIONS.find((c) => c.code === trig.condition)?.label ?? 'always').toUpperCase()}${trig.chance < 1 ? ` · ${Math.round(trig.chance * 100)}%` : ''}${trig.ratchet > 1 ? ` · ${trig.ratchet}X` : ''}` : 'TAP THE PAD TO ADD'}</span>
         <div class="cx-step-keys">
           <button type="button" class="cx-screen-key" aria-pressed={!!trig?.accent} onclick={() => editStep(selectedStep, { accent: !trig?.accent })}>Accent</button>
@@ -1661,7 +1662,7 @@
       <header class="gb-head cx-head">
         <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
         <Speaker message={speakerMessage} pulse={speakerPulse} idle={!playing && !starting && !recording && !readout} {reduced} phone={false} wide {theme} disabled={!track}
-          onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.row ?? 0).catch(report); }} />
+          onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.note ?? 0).catch(report); }} />
       </header>
       {@render screen()}
       {@render under()}

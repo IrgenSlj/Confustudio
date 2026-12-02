@@ -42,7 +42,7 @@ fn random_step(r: &mut Rng, song: &Song, track: usize) -> Step {
     let t = &song.tracks()[track];
     let mut s = match &t.kind {
         TrackKind::Drum { .. } => Step::new(0.05 + 0.95 * r.unit()),
-        TrackKind::Melodic { rows, .. } => Step::on_row(r.unit(), r.below(rows.len()) as u32),
+        TrackKind::Melodic { .. } => Step::on_note(r.unit(), r.below(25) as i32 - 12),
     };
     if r.chance(0.5) {
         s.chance = r.unit();

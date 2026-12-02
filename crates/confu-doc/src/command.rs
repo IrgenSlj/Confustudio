@@ -62,8 +62,8 @@ pub enum Command {
         from: usize,
         /// Destination step.
         to: usize,
-        /// Destination pitch row in the track's scale.
-        row: u32,
+        /// Destination note, in semitones above the track's root.
+        note: i32,
     },
     /// Change one property of a step, as a gesture on its pad does. An empty
     /// step starts from the track's default step. The inverse restores the
@@ -128,8 +128,8 @@ pub enum StepEdit {
     Reset,
     /// `0..=1`.
     Velocity(f64),
-    /// Melodic row in the track's scale.
-    Row(u32),
+    /// Melodic note, in semitones above the track's root.
+    Note(i32),
     /// Timing offset, `-0.5..=0.5` of a step.
     Micro(f64),
     /// Chance the step plays, `0..=1`.
@@ -307,7 +307,7 @@ impl Command {
                 pattern,
                 from,
                 to,
-                row,
+                note,
             } => {
                 let lane = song
                     .tracks
@@ -328,7 +328,7 @@ impl Command {
                     .clone()
                     .ok_or_else(|| invalid("no note at the original step".into()))?;
                 let next = Step {
-                    row: Some(row),
+                    note: Some(note),
                     ..original.clone()
                 };
                 Song::check_step(lane, &next).map_err(invalid)?;
@@ -375,7 +375,7 @@ impl Command {
                 match edit {
                     StepEdit::Reset => next = lane.default_step(),
                     StepEdit::Velocity(v) => next.velocity = v,
-                    StepEdit::Row(r) => next.row = Some(r),
+                    StepEdit::Note(n) => next.note = Some(n),
                     StepEdit::Micro(m) => next.micro = m,
                     StepEdit::Chance(c) => next.chance = c,
                     StepEdit::Condition(c) => next.condition = c,
@@ -637,7 +637,7 @@ mod tests {
         .unwrap();
         let reset = song.tracks[5].patterns[0][6].clone().unwrap();
         assert_eq!(
-            (reset.row, reset.velocity),
+            (reset.note, reset.velocity),
             (Some(0), crate::song::DEFAULT_VELOCITY)
         );
         // Out-of-range values are refused like any step.
@@ -672,7 +672,7 @@ mod tests {
             track: 0,
             pattern: 0,
             step: 0,
-            value: Some(Step::on_row(1.0, 2)),
+            value: Some(Step::on_note(1.0, 2)),
         };
         let bad = [
             Command::SetTempo(1000.0),
