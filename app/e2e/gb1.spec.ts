@@ -137,6 +137,46 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await expect.poll(now).not.toBe(first);
 });
 
+/** Reads, or rewrites, the stored songs in the app's IndexedDB. */
+function storedSongs(page: Page, change?: string) {
+  return page.evaluate((change) => new Promise<{ song: Record<string, unknown> }[]>((resolve, reject) => {
+    const open = indexedDB.open('confustudio');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const store = open.result.transaction('songs', 'readwrite').objectStore('songs');
+      const all = store.getAll();
+      all.onsuccess = () => {
+        const songs = all.result as { song: Record<string, unknown> }[];
+        if (change) for (const entry of songs) { new Function('song', change)(entry.song); store.put(entry); }
+        store.transaction.oncomplete = () => resolve(songs);
+      };
+    };
+  }), change);
+}
+
+test('keeps a pedal from a newer version and passes sound through it', async ({ page }) => {
+  await page.goto('/');
+  await expect.poll(async () => (await storedSongs(page)).length).toBeGreaterThan(0);
+  await storedSongs(page, `
+    song.routing.voices.find((voice) => voice.instrument.id === 8).effects.push({ id: 40, module: 'confu.fuzz' });
+    song.params['40'] = { fuzz: 0.7 };`);
+  await page.reload();
+  await trackKey(page, 'Bass').click();
+  const board = await openEffects(page);
+  await expect(board.getByRole('note')).toContainText('confu.fuzz');
+  await expect(board.getByRole('button', { name: 'Missing pedal on' })).toBeHidden();
+  // Other edits save the song with the pedal and its settings intact.
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'Delay', exact: true }).click();
+  await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
+  await expect.poll(async () => JSON.stringify((await storedSongs(page))[0]?.song)).toContain('"module":"confu.delay"');
+  const saved = JSON.stringify((await storedSongs(page))[0]?.song);
+  expect(saved).toContain('{"id":40,"module":"confu.fuzz"}');
+  expect(saved).toContain('"40":{"fuzz":0.7}');
+  await board.getByRole('button', { name: 'Remove Missing pedal' }).click();
+  await expect(board.getByRole('note')).toHaveCount(0);
+});
+
 test('Marsattack switches its tape heads', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Lead').click();

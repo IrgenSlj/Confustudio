@@ -735,6 +735,13 @@ with an unknown module is refused as a whole. The proposal:
 
 This way, a song made in a newer build never loses work in an older one.
 
+**Done (2026-12-03):** inserts only (an unknown instrument still refuses the
+song: its tracks, lanes and notes need the instrument's descriptor). The
+stand-in is `confu.missing`, known to the document but not the engine: no
+slot, no cables, so the song sounds exactly as without it. The pedal card
+names the module and drops its knobs, footswitch and presets; recapturing
+a scene keeps the missing pedal's stored values.
+
 **A3. Module readouts** (screen item 3.6). Modules publish a small state
 record, read on the worklet's ~30 Hz telemetry frame from preallocated
 buffers:

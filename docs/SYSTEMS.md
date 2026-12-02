@@ -89,6 +89,12 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
 - A bypassed insert (song v10, the pedal's footswitch) keeps its slot and
   settings but is left out of the cables: the signal goes around it bit for
   bit, and switching it back on is a rewire that carries its state.
+- A missing pedal (an insert whose module this build doesn't know, from a
+  newer version) loads as the doc-only `confu.missing` stand-in. It gets no
+  slot and no cables: a hole in its chain, so the song compiles exactly as if
+  it weren't there. `Topology::missing` keeps its module ID; its params and
+  scene values stay as stored and are written back unchanged. Edits can't
+  set its params or add a stand-in; removing it works and undoes.
 - Slots are assigned by `compile::slots`, so the same song always compiles
   to the same patch; `EngineState::carried` computes the live-edit carry.
 

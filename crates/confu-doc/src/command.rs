@@ -451,7 +451,18 @@ impl Command {
                 if index >= SCENES {
                     return Err(invalid(format!("no scene {index}")));
                 }
-                for (slot, m) in &scene.params {
+                // A missing pedal can't be captured: it keeps its values.
+                for id in song.topology.missing.keys() {
+                    match song.scenes[index].params.get(id) {
+                        Some(kept) => scene.params.insert(*id, kept.clone()),
+                        None => scene.params.remove(id),
+                    };
+                }
+                for (slot, m) in scene
+                    .params
+                    .iter()
+                    .filter(|(slot, _)| !song.topology.missing.contains_key(slot))
+                {
                     if m.is_empty() {
                         return Err(invalid(format!("scene {index}: empty slot {slot}")));
                     }

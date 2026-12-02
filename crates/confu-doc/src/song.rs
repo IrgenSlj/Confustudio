@@ -8,6 +8,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use confu_json::Value;
 use confu_modules::seq;
@@ -16,7 +17,7 @@ use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 use crate::automation::Automation;
 use crate::error::DocError;
 use crate::layout::Slot;
-use crate::topology::{Block, BlockId, Group, Topology, Voice};
+use crate::topology::{Block, BlockId, Group, MISSING, Topology, Voice};
 
 /// Current document version.
 pub const VERSION: u32 = 12;
@@ -763,7 +764,7 @@ impl Song {
         };
         song.params = r
             .field("params")?
-            .params(|block, id, value| song.check_param(block, id, value))?;
+            .params(|block, id, value| song.check_stored_param(block, id, value))?;
         song.scenes = r
             .field("scenes")?
             .items()?
@@ -850,6 +851,20 @@ impl Song {
     }
 }
 
+impl Song {
+    /// [`Song::check_param`] for a stored song: a missing pedal's params are
+    /// kept as they are, for the build that knows the pedal.
+    fn check_stored_param(&self, block: BlockId, id: &str, value: f64) -> Result<(), String> {
+        if !self.topology.missing.contains_key(&block) {
+            return self.check_param(block, id, value);
+        }
+        if !value.is_finite() {
+            return Err(format!("param `{id}` is not a finite number"));
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn check_param_value(d: &ModuleDescriptor, id: &str, value: f64) -> Result<(), String> {
     if d.param_index(id).is_none() {
         return Err(format!("{} has no param `{id}`", d.id));
@@ -874,7 +889,11 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
     };
     let id = |id: BlockId| Value::Number(f64::from(id));
     let block = |block: &Block| {
-        let mut fields = vec![("id", id(block.id)), ("module", Value::from(block.module))];
+        let module = topology
+            .missing
+            .get(&block.id)
+            .map_or(block.module, String::as_str);
+        let mut fields = vec![("id", id(block.id)), ("module", Value::from(module))];
         if block.bypass {
             fields.push(("bypass", Value::Bool(true)));
         }
@@ -935,8 +954,13 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
     object(fields)
 }
 
-/// A registered module's descriptor.
+/// A block's descriptor: a registered module or the [`MISSING`] stand-in.
 pub(crate) fn descriptor(id: &str) -> Option<&'static ModuleDescriptor> {
+    registered(id).or((id == MISSING.id).then_some(&MISSING))
+}
+
+/// A registered module's descriptor: what edits and requests may name.
+pub(crate) fn registered(id: &str) -> Option<&'static ModuleDescriptor> {
     confu_modules::REGISTRY.iter().copied().find(|d| d.id == id)
 }
 
@@ -1074,8 +1098,28 @@ impl<'a> Reader<'a> {
     pub(crate) fn block(&self) -> Result<Block, DocError> {
         let module = self.field("module")?;
         let desc =
-            descriptor(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
-        let mut block = Block::new(self.field("id")?.block_id()?, desc.id);
+            registered(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
+        self.block_of(desc.id)
+    }
+
+    /// An insert in a stored song: a module this build doesn't know becomes
+    /// a [`MISSING`] stand-in that remembers it.
+    fn insert(&self, missing: &RefCell<BTreeMap<BlockId, String>>) -> Result<Block, DocError> {
+        let module = self.field("module")?;
+        let id = module.string()?;
+        if registered(id).is_some() {
+            return self.block();
+        }
+        if id == MISSING.id || id.is_empty() {
+            return Err(module.error("unknown module type"));
+        }
+        let block = self.block_of(MISSING.id)?;
+        missing.borrow_mut().insert(block.id, id.to_owned());
+        Ok(block)
+    }
+
+    fn block_of(&self, module: &'static str) -> Result<Block, DocError> {
+        let mut block = Block::new(self.field("id")?.block_id()?, module);
         if let Some(bypass) = self.optional("bypass") {
             block.bypass = bypass.boolean()?;
         }
@@ -1084,10 +1128,11 @@ impl<'a> Reader<'a> {
     }
 
     fn topology(&self) -> Result<Topology, DocError> {
+        let missing = RefCell::new(BTreeMap::new());
         let effects = |r: Self| {
             r.items()?
                 .iter()
-                .map(Self::block)
+                .map(|e| e.insert(&missing))
                 .collect::<Result<Vec<_>, _>>()
         };
         let returns = self.field("returns")?;
@@ -1099,7 +1144,7 @@ impl<'a> Reader<'a> {
             .field("voices")?
             .items()?
             .iter()
-            .map(Self::voice)
+            .map(|v| v.voice_with(|e| e.insert(&missing)))
             .collect::<Result<_, _>>()?;
         Ok(Topology {
             voices,
@@ -1122,6 +1167,7 @@ impl<'a> Reader<'a> {
                     })
                     .collect::<Result<_, DocError>>()?,
             },
+            missing: missing.into_inner(),
         })
     }
 
@@ -1242,6 +1288,13 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn voice(&self) -> Result<Voice, DocError> {
+        self.voice_with(Self::block)
+    }
+
+    fn voice_with(
+        &self,
+        effect: impl Fn(&Self) -> Result<Block, DocError>,
+    ) -> Result<Voice, DocError> {
         Ok(Voice {
             channel: self
                 .field("channel")?
@@ -1258,7 +1311,7 @@ impl<'a> Reader<'a> {
                 .field("effects")?
                 .items()?
                 .iter()
-                .map(Self::block)
+                .map(effect)
                 .collect::<Result<_, _>>()?,
             group: self.optional("group").map(|g| g.block_id()).transpose()?,
         })
@@ -1296,7 +1349,7 @@ impl<'a> Reader<'a> {
         Ok(Scene {
             params: self
                 .field("params")?
-                .params(|block, id, value| song.check_param(block, id, value))?,
+                .params(|block, id, value| song.check_stored_param(block, id, value))?,
         })
     }
 

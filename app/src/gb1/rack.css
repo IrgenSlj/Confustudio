@@ -612,6 +612,12 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-fold:hover { background: #ffffff33; }
 .cx-fold:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 1px; }
 
+/* A pedal from a newer version: a dashed outline where its face would be. */
+.cf-pedal-missing { margin: 4px; padding: 8px; border: 1px dashed color-mix(in srgb, var(--ink) 40%, transparent); border-radius: 6px;
+  font-size: 12px; line-height: 1.35; color: color-mix(in srgb, var(--ink) 75%, transparent); }
+.cf-pedal-missing code { font-size: 11px; overflow-wrap: anywhere; }
+.cf-pedal-foot[hidden] { display: none; }
+
 /* A dynamics pedal's gain-reduction meter: lamps that fill from the left as
    the pedal pulls the level down (2 dB a lamp). */
 .cf-pedal-gr { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; padding: 2px 4px 4px; }

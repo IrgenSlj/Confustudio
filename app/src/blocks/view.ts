@@ -1,8 +1,8 @@
 import type { Block, SongDocument } from '../document';
-import { descriptor } from '../params';
+import { blockDescriptor } from '../params';
 
 function describeBlock(block: Block) {
-  return { ...block, definition: descriptor(block.module) };
+  return { ...block, definition: blockDescriptor(block.module) };
 }
 
 /** Projects the actual groovebox routing into sequencer lanes, towers and floor. */
