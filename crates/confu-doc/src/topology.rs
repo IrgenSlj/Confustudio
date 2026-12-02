@@ -60,7 +60,7 @@ pub const MAX_GROUPS: usize = mixer::BUSES;
 /// Longest group name, in characters (as track names).
 pub const GROUP_NAME: usize = 8;
 
-/// A group of channels, as in a console's subgroups or Ableton's group
+/// A group of channels, as in a console's subgroups or a studio's group
 /// tracks: its members sum on a mixer bus, run through its inserts and its
 /// strip (`confu.group`: gain, balance, mute, sends), and reach the master.
 /// Its position in [`Topology::groups`] picks the bus (A, B, …).

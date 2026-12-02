@@ -18,17 +18,18 @@ const SECONDS: usize = 4;
 /// Percent of one core per module, worst case.
 /// Measured on an Apple M-series laptop on 2026-11-30, then about 5×.
 const BUDGETS: &[(&str, f64)] = &[
-    ("confu.osc", 0.5),     // 0.10
-    ("confu.seq", 0.25),    // 0.00
-    ("confu.synth", 5.0),   // 1.02, eight voices
-    ("confu.drums", 3.0),   // 0.55
-    ("confu.mixer", 3.5),   // 1.23, every EQ band on, bus outputs (v7)
-    ("confu.master", 0.5),  // 0.03, the bus alone (2026-12-02)
-    ("confu.limiter", 4.0), // 0.77, true-peak lookahead
-    ("confu.delay", 0.5),   // 0.02
-    ("confu.reverb", 0.5),  // 0.08
-    ("confu.punch", 0.5),   // 0.11, every effect on
-    ("confu.group", 0.5),   // 0.02
+    ("confu.osc", 0.5),        // 0.10
+    ("confu.seq", 0.25),       // 0.00
+    ("confu.synth", 5.0),      // 1.02, eight voices
+    ("confu.drums", 3.0),      // 0.55
+    ("confu.mixer", 3.5),      // 1.23, every EQ band on, bus outputs (v7)
+    ("confu.master", 0.5),     // 0.03, the bus alone (2026-12-02)
+    ("confu.limiter", 4.0),    // 0.77, true-peak lookahead
+    ("confu.delay", 0.5),      // 0.02
+    ("confu.reverb", 0.5),     // 0.08
+    ("confu.punch", 0.5),      // 0.11, every effect on
+    ("confu.group", 0.5),      // 0.02
+    ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
 ];
 
 /// Params that put a module under its worst load where the defaults do not
@@ -44,6 +45,15 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     MIXER_EQ_ON,
+    (
+        "confu.compressor",
+        &[
+            ("sc_hpf", 120.0),
+            ("auto", 1.0),
+            ("suppress", 1.0),
+            ("mix", 0.5),
+        ],
+    ),
 ];
 
 /// Every channel's EQ working (a flat EQ is skipped).

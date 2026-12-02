@@ -74,13 +74,13 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
                ── bus A–D sends ─────────────────────► [group strip] ─ sends A/B ─► delay / reverb in
 ```
 
-- **Groups** (song v11, Ableton's Group Tracks): a voice with `group` set
+- **Groups** (song v11, group tracks): a voice with `group` set
   routes its channel (`chN_bus`, written by compile, never by a knob) to the
   group's mixer bus instead of the main sum. The bus runs through the
   group's inserts (`Chain::Group`) and its `confu.group` strip: gain,
   balance, mute and two sends, then the master bus. The members' own sends
   also pass through the strip's fader and mute, so a group acts as one
-  instrument: muted, its echoes stop too (Ableton lets them leak; we don't).
+  instrument: muted, its echoes stop too.
   At rest the strip is a wire; a song without groups compiles exactly as
   v10 did. Moving a channel between buses fades it out and in over ~5 ms.
 
@@ -186,6 +186,23 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
  reverb: mono in ─► pre-delay ─► 4 series all-pass ─► 8-line FDN (Householder), LP per line ─► L/R
          size and pre-delay glide the line lengths (60 ms) instead of jumping
 ```
+
+## 9b. Partizan compressor (`compressor.rs`)
+
+```
+ in L/R ─┬──────────────────────────────────────────── × gain ─► mix (dry/wet) ─► out L/R
+         │ Comrade (feed-forward)          ▲                        │
+         └► [HPF 20–300 Hz] ─► max|L|,|R| ─► dB ─► soft-knee curve ─► attack/release (log domain)
+            Iron (feedback): the detector reads the last output instead ──┘
+            Auto: max(fast follower 50 ms, slow follower 0.4 s / 1.5 s)
+```
+
+- The threshold goes from 0 to −40 dBFS as Suppress turns. The ratios are
+  2, 4, 10 and 30 ("Purge"), with a 6 dB soft knee. Output is make-up gain.
+- Below the knee the gain is exactly 1, so quiet material passes bit-exact.
+- `display_gain` feeds the pedal's GR meter through a display tap.
+- Tests: `compressor::tests` (static curve within 0.1 dB, settling, the
+  regimes, Auto, Mix).
 
 ## 10. Screen and telemetry (`confu-dsp/src/display.rs`, `targets/confu-web/src/display.rs`)
 

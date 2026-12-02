@@ -553,7 +553,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Room at the rail's start so a bezel on the first column is not cut. */
 .cx-studio { --bezel-room: 6px; }
 
-/* Groups (Ableton's Group Tracks in our hardware): a moulded black plastic
+/* Groups (group tracks in our hardware): a moulded black plastic
    bezel around the group's own key and its tracks, the same bezel around
    its columns in the mixer. Drawn outside the keys, in the gaps, so every
    column keeps its width and the mixer stays aligned with the rail. */
@@ -602,11 +602,17 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-pad.is-function[aria-pressed="true"] { color: var(--ink); }
 .cx-pad.is-function[aria-pressed="true"] .cx-fn-led { background: var(--cf-led); box-shadow: 0 0 10px var(--cf-led); }
 
-/* A group's key carries a fold tab, like the triangle on Ableton's group
-   header: folded, the bezel closes around the key alone. */
+/* A group's key carries a fold tab: folded, the bezel closes around the key alone. */
 .cx-group-key { position: relative; display: flex; flex: 0 0 var(--col); z-index: 1; }
 .cx-group-key > .cx-tkey { flex: 1 1 auto; }
 .cx-fold { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
   background: #ffffff1a; color: var(--milk-50); font-size: 12px; cursor: pointer; }
 .cx-fold:hover { background: #ffffff33; }
 .cx-fold:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 1px; }
+
+/* A dynamics pedal's gain-reduction meter: lamps that fill from the left as
+   the pedal pulls the level down (2 dB a lamp). */
+.cf-pedal-gr { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; padding: 2px 4px 4px; }
+.cf-pedal-gr-track { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; }
+.cf-pedal-gr-track i { height: 6px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.cf-pedal-gr-track i.is-on { background: var(--accent, #e2572b); box-shadow: 0 0 6px var(--accent, #e2572b); }

@@ -191,6 +191,8 @@
   let displaySignals = $state.raw<BlockSignal[]>([]);
   const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
   const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
+  /** Gain reduction by block, for the pedals' meters. */
+  const reductions = $derived(Object.fromEntries(displaySignals.map((frame) => [frame.block, frame.reduction])) as Record<number, number>);
   const punchReduction = $derived(displaySignals.find((frame) => frame.block === punchBlock)?.reduction ?? 0);
   const toDb = (gain: number) => gain > 0.0001 ? (20 * Math.log10(gain)).toFixed(1) : '−∞';
   let readout = $state<{ id: string; caption: string; value: string } | null>(null);
@@ -481,7 +483,11 @@
     if (track) blocks.set(track.instrument, { ...blocks.get(track.instrument), block: track.instrument, sound: true });
     for (const block of song.routing.returns) blocks.set(block, { block });
     if (masterId !== undefined) blocks.set(masterId, { block: masterId, master: true });
-    for (const block of [song.routing.limiter, punchBlock]) {
+    // Group strips feed their column meters.
+    for (const group of song.routing.groups ?? []) blocks.set(group.strip.id, { block: group.strip.id });
+    const compressors = [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master]
+      .filter((effect) => effect.module === 'confu.compressor').map((effect) => effect.id);
+    for (const block of [song.routing.limiter, punchBlock, ...compressors]) {
       if (block !== undefined) blocks.set(block, { ...blocks.get(block), block, gainReduction: true });
     }
     const taps = [...blocks.values()];
@@ -1703,7 +1709,7 @@
         {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
       </header>
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
-        onUngroup={(group) => void ungroup(group)}
+        onUngroup={(group) => void ungroup(group)} {reductions}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
     </section>
   {/if}

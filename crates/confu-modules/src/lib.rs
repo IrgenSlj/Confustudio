@@ -6,6 +6,7 @@
 
 use confu_sdk::{Module, ModuleDescriptor};
 
+pub mod compressor;
 pub mod delay;
 pub mod drums;
 pub mod group;
@@ -31,6 +32,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &reverb::DESCRIPTOR,
     &punch::DESCRIPTOR,
     &group::DESCRIPTOR,
+    &compressor::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -48,6 +50,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.reverb" => Some(Box::new(reverb::Reverb::new())),
         "confu.punch" => Some(Box::new(punch::Punch::new())),
         "confu.group" => Some(Box::new(group::Group::new())),
+        "confu.compressor" => Some(Box::new(compressor::Compressor::new())),
         _ => None,
     }
 }

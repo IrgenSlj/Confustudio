@@ -13,3 +13,6 @@ dist/
 .vscode/
 .claude/worktrees/
 *.log
+
+# Local research notes (reference products, manuals, links). Never committed.
+.research/

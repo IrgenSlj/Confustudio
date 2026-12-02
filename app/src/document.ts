@@ -49,7 +49,7 @@ export interface Voice {
   group?: BlockId;
 }
 
-/** A group of channels (Ableton's Group Track): a mixer bus, its inserts and
+/** A group of channels (a group track): a mixer bus, its inserts and
  * a `confu.group` strip (gain, balance, mute, sends) before the master. */
 export interface Group {
   strip: Block;

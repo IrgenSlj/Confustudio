@@ -24,7 +24,7 @@
     onAdd: (trigger: HTMLButtonElement) => void;
     onReturns: (bus: 'Delay' | 'Reverb') => void;
     onMaster: (trigger: HTMLButtonElement) => void;
-    /** Group these tracks (Ableton's Group Tracks). */
+    /** Group these tracks. */
     onGroup: (tracks: BlockId[]) => void;
     /** A group's own key: tap opens its effects, double tap mutes its tracks. */
     onGroupKey: (group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) => void;
@@ -34,7 +34,7 @@
   } = $props();
 
   const runs = $derived(segments(song, folded));
-  /** Tracks picked for grouping, as in Ableton: ⇧-click picks the range
+  /** Tracks picked for grouping: ⇧-click picks the range
    * from the current track, Ctrl/⌘-click adds or removes one, and on touch
    * hold one key and tap others. The current track joins the pick. */
   let picked = $state(new Set<BlockId>());

@@ -2,7 +2,7 @@ import type { BlockId, Group, SongDocument } from '../document';
 import type { Track } from './controls';
 
 /** One column of the track rail and the console above it: a track key, or a
- * group's own key (its header, before its first member, as in Ableton). */
+ * group's own key (its header, before its first member). */
 export type Column =
   | { kind: 'track'; lane: Track; index: number; group: Group | undefined }
   | { kind: 'group'; group: Group; bus: number; members: Track[] };
