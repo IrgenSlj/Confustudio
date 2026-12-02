@@ -725,8 +725,8 @@ member art and motion polish, the ember type stack.
 ### Remaining work in release order
 
 1. **Finish R4 capabilities.** Add real group buses and mixer chains, track
-   lights, preset persistence, editable per-note lengths, and pedal bypass
-   that retains settings. Decide how to handle invalid pedals. (Done: the
+   lights, preset persistence, editable per-note lengths, and ~~pedal bypass
+   that retains settings~~ (done 2026-12-02, song v10: footswitch per pedal). Decide how to handle invalid pedals. (Done: the
    mixer has 16 channels; `SplitTrack` gives a shared-kit lane its own voice
    and channel with exact undo; the factory song has one channel per drum,
    balanced with per-slot peaks, while older saves keep their shared kit
@@ -749,10 +749,10 @@ member art and motion polish, the ember type stack.
    locks stay the step tool on the pads.
    **Done 2026-12-02 (song v9):** the engine modulation layer, lanes and
    LFOs in the document with exact undo, the window, and pad locks (hold a
-   step, turn a sound control). Still open: lanes on effect and mixer params
-   (today the track's instrument only), showing the modulated value on the
-   knobs (needs per-param telemetry), and lanes per pattern rather than per
-   track.
+   step, turn a sound control). The knobs and screen sliders show the live
+   automated value (`Engine::modulated`, 2026-12-02). Still open: lanes on
+   effect and mixer params (today the track's instrument only) and lanes per
+   pattern; both fold into the timeline lanes placeholder (R6 placeholders).
 3. **The screen as the centerpiece (owner decisions 2026-12-01).** Keep
    the box proportions and screen height. Extend the screen left across the
    transport column. Play, Stop, Record and Browse keep their positions as

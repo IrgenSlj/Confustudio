@@ -14,7 +14,11 @@ fn edit(song: &mut Song, edit: TopologyEdit) -> Command {
 }
 
 fn effect(id: u32, module: &'static str) -> Block {
-    Block { id, module }
+    Block {
+        id,
+        module,
+        bypass: false,
+    }
 }
 
 fn audio(patch: &str, song_mode: bool) -> (Vec<f32>, Vec<f32>) {
@@ -424,6 +428,16 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
             vec![insert(Chain::Voice(Slot::BASS), 16, "confu.delay")],
         ),
         (
+            "insert on the master, then switch it off",
+            vec![
+                insert(Chain::Master, 16, "confu.delay"),
+                Command::Topology(TopologyEdit::SetBypass {
+                    block: 16,
+                    bypass: true,
+                }),
+            ],
+        ),
+        (
             "split a lane off the shared kit",
             vec![Command::Topology(TopologyEdit::SplitTrack {
                 track: Slot::DRUM_SEQS[1],
@@ -673,6 +687,64 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
             track: bass,
             automation: Box::new(bad)
         }
+        .apply(&mut song)
+        .is_err()
+    );
+}
+
+#[test]
+fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
+    let render = |song: &Song| {
+        let mut engine = Engine::with_patch(
+            48_000.0,
+            128,
+            &Patch::from_json(&compile(song).to_json()).unwrap(),
+        );
+        from_the_top(&mut engine)
+    };
+    let dry = Song::legacy_factory();
+    let mut wet = dry.clone();
+    edit(
+        &mut wet,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block: effect(16, "confu.delay"),
+        },
+    );
+    Command::SetParam {
+        block: 16,
+        id: "mix".into(),
+        value: Some(0.7),
+    }
+    .apply(&mut wet)
+    .unwrap();
+    let mut off = wet.clone();
+    let undo = edit(
+        &mut off,
+        TopologyEdit::SetBypass {
+            block: 16,
+            bypass: true,
+        },
+    );
+    // Off: the signal goes around the delay, bit for bit.
+    let (a, b) = (render(&dry), render(&off));
+    assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    assert_ne!(render(&wet), b, "the delay is audible when on");
+    // The setting survives a save, and undo switches it back on exactly.
+    let saved = Song::from_json(&off.to_json()).unwrap();
+    assert_eq!(saved, off);
+    assert!(off.to_json().contains(r#""bypass":true"#));
+    assert_eq!(saved.param(16, "mix"), Some(0.7));
+    undo.apply(&mut off).unwrap();
+    assert_eq!(off, wet);
+    // Instruments cannot be bypassed; unknown inserts are refused.
+    let mut song = Song::legacy_factory();
+    assert!(
+        Command::Topology(TopologyEdit::SetBypass {
+            block: Slot::BASS,
+            bypass: true,
+        })
         .apply(&mut song)
         .is_err()
     );

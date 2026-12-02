@@ -117,7 +117,7 @@
       {@const definition = descriptor(item.module)}
       {@const punch = item.module === 'confu.punch'}
       <article class="cf-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-pedal>
-        <div class="cf-pedal" data-effect={item.module} class:is-lifted={dragged?.from === index}>
+        <div class="cf-pedal" data-effect={item.module} class:is-lifted={dragged?.from === index} class:is-bypassed={item.bypass}>
           <div class="cf-pedal-jack" aria-hidden="true"></div>
           <header class="cf-pedal-head">
             <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
@@ -160,6 +160,13 @@
               {/each}
             </div>
           {/if}
+          <div class="cf-pedal-foot">
+            <button type="button" class="cf-footswitch" aria-pressed={!item.bypass} aria-label={`${definition.name} on`} disabled={busy}
+              onclick={() => void edit({ type: 'setBypass', block: item.id, bypass: !item.bypass },
+                `${definition.name} ${item.bypass ? 'on' : 'bypassed'}`)}></button>
+            <span class="cf-pedal-led" class:is-on={!item.bypass} aria-hidden="true"></span>
+            <span class="cf-pedal-state value-11">{item.bypass ? 'BYPASSED' : 'ON'}</span>
+          </div>
           {#if punch}
             <div class="gb-punch-sliders">
               {#each ['filter', 'crush'] as param (param)}

@@ -25,11 +25,18 @@ pub struct Block {
     pub id: BlockId,
     /// Registry module identifier.
     pub module: &'static str,
+    /// An insert switched off: it stays in its chain with its settings, the
+    /// signal goes around it. Only inserts can be bypassed.
+    pub bypass: bool,
 }
 
 impl Block {
     pub(crate) const fn new(id: BlockId, module: &'static str) -> Self {
-        Self { id, module }
+        Self {
+            id,
+            module,
+            bypass: false,
+        }
     }
 }
 

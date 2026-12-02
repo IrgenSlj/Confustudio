@@ -19,7 +19,7 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -855,10 +855,11 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
     };
     let id = |id: BlockId| Value::Number(f64::from(id));
     let block = |block: &Block| {
-        object(vec![
-            ("id", id(block.id)),
-            ("module", Value::from(block.module)),
-        ])
+        let mut fields = vec![("id", id(block.id)), ("module", Value::from(block.module))];
+        if block.bypass {
+            fields.push(("bypass", Value::Bool(true)));
+        }
+        object(fields)
     };
     let chain = |effects: &[Block]| Value::Array(effects.iter().map(block).collect());
     object(vec![
@@ -1019,7 +1020,11 @@ impl<'a> Reader<'a> {
         let module = self.field("module")?;
         let desc =
             descriptor(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
-        Ok(Block::new(self.field("id")?.block_id()?, desc.id))
+        let mut block = Block::new(self.field("id")?.block_id()?, desc.id);
+        if let Some(bypass) = self.optional("bypass") {
+            block.bypass = bypass.boolean()?;
+        }
+        Ok(block)
     }
 
     fn topology(&self) -> Result<Topology, DocError> {
@@ -1171,7 +1176,14 @@ impl<'a> Reader<'a> {
             channel: self
                 .field("channel")?
                 .index(confu_modules::mixer::CHANNELS)? as usize,
-            instrument: self.field("instrument")?.block()?,
+            instrument: {
+                let instrument = self.field("instrument")?;
+                let block = instrument.block()?;
+                if block.bypass {
+                    return Err(instrument.error("only inserts can be bypassed"));
+                }
+                block
+            },
             effects: self
                 .field("effects")?
                 .items()?

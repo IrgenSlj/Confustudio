@@ -66,6 +66,7 @@ fn main() {
         block: confu_doc::Block {
             id: 900,
             module: "confu.delay",
+            bypass: false,
         },
     })
     .apply(&mut edited)

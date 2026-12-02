@@ -526,3 +526,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-wake-ripple { position: absolute; z-index: 5; width: 24px; height: 24px; margin: -12px 0 0 -12px; border: 2px solid #ff4422;
   border-radius: 50%; pointer-events: none; animation: cx-wake 420ms cubic-bezier(.2, .7, .3, 1) forwards; }
 @keyframes cx-wake { from { transform: scale(.4); opacity: .9; } to { transform: scale(14); opacity: 0; border-width: .3px; } }
+
+/* Pedal on/off: a stomp switch and its LED; off, the pedal dims and keeps its settings. */
+.cf-pedal-led { width: 9px; height: 9px; border-radius: 50%; background: #3a3732; box-shadow: inset 0 1px 1px #0008; }
+.cf-pedal-led.is-on { background: #ff4422; box-shadow: 0 0 6px #ff4422, inset 0 -1px 1px #0004; }
+.cf-pedal .cf-footswitch { width: 40px; height: 40px; flex: none; }

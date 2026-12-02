@@ -35,6 +35,8 @@ export type BlockId = number;
 export interface Block {
   id: BlockId;
   module: string;
+  /** An insert switched off: settings kept, signal goes around it. */
+  bypass?: boolean;
 }
 
 export interface Voice {
@@ -97,7 +99,7 @@ export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 9;
+  version: 10;
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
@@ -132,6 +134,7 @@ export type DocumentCommand =
   | { type: 'setScene'; index: number; params: BlockParams }
   | { type: 'insertBlock'; chain: Chain; index: number; block: Block }
   | { type: 'removeBlock'; block: BlockId }
+  | { type: 'setBypass'; block: BlockId; bypass: boolean }
   | { type: 'moveBlock'; block: BlockId; chain: Chain; index: number }
   | { type: 'replaceInstrument'; block: BlockId; module: string }
   | { type: 'replaceTrackMachine'; track: BlockId; machine: TrackMachine }

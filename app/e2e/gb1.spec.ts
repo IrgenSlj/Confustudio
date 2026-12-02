@@ -117,6 +117,14 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await board.getByRole('button', { name: /Add effect/ }).click();
   await board.getByRole('button', { name: 'Delay', exact: true }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
+  // The footswitch bypasses the pedal and keeps it on the board.
+  const stomp = board.getByRole('button', { name: 'Delay on' });
+  await expect(stomp).toHaveAttribute('aria-pressed', 'true');
+  await stomp.click();
+  await expect(stomp).toHaveAttribute('aria-pressed', 'false');
+  await expect(board.locator('.cf-pedal.is-bypassed')).toHaveCount(1);
+  await stomp.click();
+  await expect(stomp).toHaveAttribute('aria-pressed', 'true');
   await board.getByRole('button', { name: 'Remove Delay' }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toHaveCount(0);
   if (await gear(page).getByRole('button', { name: 'FX' }).count()) {

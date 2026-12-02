@@ -21,8 +21,9 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        // v9 added track automation (absent: none).
-        9.0 | 8.0 => Song::from_value_current(value),
+        // v9 added track automation (absent: none); v10 insert bypass
+        // (absent: on).
+        10.0 | 9.0 | 8.0 => Song::from_value_current(value),
         // v6 added track lengths (absent reads as 16) and longer patterns;
         // v7 per-track patterns in arrangement sections (absent: none).
         7.0 | 6.0 | 5.0 => Song::from_value_current(&v7_to_v8(value)),
@@ -449,8 +450,8 @@ mod tests {
     #[test]
     fn unknown_versions_are_refused() {
         assert_eq!(
-            Song::from_json(r#"{"version":10}"#),
-            Err(DocError::UnknownVersion("10".to_owned()))
+            Song::from_json(r#"{"version":11}"#),
+            Err(DocError::UnknownVersion("11".to_owned()))
         );
         assert!(Song::from_json(r#"{"tempo":120}"#).is_err());
     }

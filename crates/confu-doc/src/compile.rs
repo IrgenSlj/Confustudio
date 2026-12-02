@@ -314,7 +314,7 @@ fn wire_chain(
     chain: &[Block],
     slots: &BTreeMap<BlockId, u32>,
 ) {
-    for &effect in chain {
+    for &effect in chain.iter().filter(|effect| !effect.bypass) {
         let d = descriptor(effect.module).expect("validated module");
         let (left, right) = stereo_input(d).expect("validated stereo insert");
         let slot = slots[&effect.id];
