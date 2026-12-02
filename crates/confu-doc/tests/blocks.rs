@@ -18,6 +18,7 @@ fn effect(id: u32, module: &'static str) -> Block {
         id,
         module,
         bypass: false,
+        key: None,
     }
 }
 
@@ -289,7 +290,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
         pattern: 0,
         from: 0,
         to,
-        row: 1,
+        note: 2,
     };
     assert!(
         move_note(3).apply(&mut song).is_err(),
@@ -299,7 +300,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
     let restore_note = move_note(1).apply(&mut song).unwrap();
     let lane = song.tracks().iter().find(|lane| lane.seq == bass).unwrap();
     assert!(lane.patterns[0][0].is_none());
-    assert_eq!(lane.patterns[0][1].as_ref().unwrap().row, Some(1));
+    assert_eq!(lane.patterns[0][1].as_ref().unwrap().note, Some(2));
     restore_note.apply(&mut song).unwrap();
     assert_eq!(song, original);
 
@@ -342,7 +343,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
             new.as_ref().map(|s| s.velocity),
             old.as_ref().map(|s| s.velocity)
         );
-        assert!(new.as_ref().is_none_or(|step| step.row.is_none()));
+        assert!(new.as_ref().is_none_or(|step| step.note.is_none()));
     }
     let voice = song
         .topology()
@@ -369,7 +370,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
             .iter()
             .flatten()
             .flatten()
-            .all(|step| step.row == Some(1))
+            .all(|step| step.note == Some(0))
     );
     back.apply(&mut song).unwrap();
     undo.apply(&mut song).unwrap();
@@ -971,4 +972,68 @@ fn grouped_tracks_share_a_bus_strip_and_inserts_and_ungroup_exactly() {
             .is_err()
         );
     }
+}
+
+#[test]
+fn a_ducker_keyed_to_the_kick_hears_its_notes_and_lets_go_when_it_is_deleted() {
+    let mut song = Song::factory();
+    let kick = song.tracks()[0].seq;
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|t| t.name == "Bass")
+        .unwrap()
+        .target;
+    edit(
+        &mut song,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(bass),
+            index: 0,
+            block: effect(9_100, "confu.ducker"),
+        },
+    );
+    // Only a ducker takes a key, and only a real track.
+    assert!(
+        Command::Topology(TopologyEdit::SetKey {
+            block: 9_100,
+            key: Some(4_242)
+        })
+        .apply(&mut song)
+        .is_err()
+    );
+    let undo = edit(
+        &mut song,
+        TopologyEdit::SetKey {
+            block: 9_100,
+            key: Some(kick),
+        },
+    );
+    let compiled = compile(&song);
+    let (seq, duck) = (compiled.slots[&kick], compiled.slots[&9_100]);
+    assert!(
+        compiled
+            .cables
+            .contains(&((seq, "events"), (duck, "events")))
+    );
+    // Saved and read back.
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+    // Deleting the kick track sends the ducker back to the beat; undo restores both.
+    let keyed = song.clone();
+    let restore = edit(&mut song, TopologyEdit::RemoveTrack(kick));
+    let voice = song
+        .topology()
+        .voices
+        .iter()
+        .find(|v| v.instrument.id == bass)
+        .unwrap();
+    assert_eq!(voice.effects[0].key, None);
+    restore.apply(&mut song).unwrap();
+    assert_eq!(song, keyed);
+    undo.apply(&mut song).unwrap();
+    assert!(
+        !compile(&song)
+            .cables
+            .iter()
+            .any(|c| c.1.0 == compile(&song).slots[&9_100] && c.1.1 == "events")
+    );
 }

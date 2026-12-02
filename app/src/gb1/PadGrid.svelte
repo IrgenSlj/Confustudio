@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { MAX_STEPS, type Step, type StepEdit, type StepLight } from '../document';
-  import { cap, light, noteName, toneOf, type Track } from './controls';
+  import { cap, light, noteName, noteRange, toneOf, type Track } from './controls';
 
   /**
    * The sequencer: one pad per step of the selected track.
@@ -71,9 +71,19 @@
   const visible = $derived(Array.from({ length: PAGE }, (_, i) => first + i));
   /** Chromatic keys: 16 semitones from the track's root plus `base`, low
    * notes at the bottom (as on a pad controller). Notes the track holds are
-   * lit, the key note brightest; the others play but are not recorded. */
+   * lit, the key note brightest; every key plays and records (v12). */
   const keys = $derived(Array.from({ length: PAGE }, (_, i) => base + (3 - Math.floor(i / 4)) * 4 + (i % 4)));
-  const inTrack = (semis: number) => track.kind === 'melodic' && track.rows.includes(semis);
+  const pc = (semis: number) => ((Math.round(semis) % 12) + 12) % 12;
+  /** In the track's scale, at any octave. */
+  const inTrack = (semis: number) => track.kind === 'melodic' && track.rows.some((row) => pc(row) === pc(semis));
+  /** The scale's notes over the whole note range, low to high: a sideways
+   * drag on a pad walks them. */
+  const scaleNotes = $derived(track.kind !== 'melodic' ? [] : (() => {
+    const [low, high] = noteRange(track);
+    const notes: number[] = [];
+    for (let n = low; n <= high; n++) if (inTrack(n)) notes.push(n);
+    return notes;
+  })());
   const pitchName = (semis: number) => {
     if (track.kind !== 'melodic') return '';
     const midi = Math.round(60 + track.root * 12 + semis);
@@ -147,9 +157,11 @@
       onEdit(index, { velocity }, true);
       onReadout('VELO', `${Math.round(velocity * 100)}%`);
     } else if (track.kind === 'melodic') {
-      const row = Math.max(0, Math.min(track.rows.length - 1, (start?.row ?? 0) + Math.round(dx / 26)));
-      onEdit(index, { row }, true);
-      onReadout('NOTE', noteName(track, row));
+      const from = start?.note ?? 0;
+      const nearest = scaleNotes.reduce((best, n, i) => Math.abs(n - from) < Math.abs(scaleNotes[best]! - from) ? i : best, 0);
+      const note = scaleNotes[Math.max(0, Math.min(scaleNotes.length - 1, nearest + Math.round(dx / 26)))] ?? from;
+      onEdit(index, { note }, true);
+      onReadout('NOTE', noteName(track, note));
     } else if (pitchParam && pitchBase) {
       const pitch = Math.max(-24, Math.min(24, semitones(start) + Math.round(dx / 18)));
       onEdit(index, { pitch }, true);
@@ -235,7 +247,7 @@
         <button type="button" class="cx-pad is-key" data-gesture
           class:is-root={((semis % 12) + 12) % 12 === 0} class:is-scale={held}
           style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}
-          aria-label={`Play ${pitchName(semis)}${chords ? ' chord' : ''}${held ? '' : ', not in the track\'s notes'}`}
+          aria-label={`Play ${pitchName(semis)}${chords ? ' chord' : ''}${held ? '' : ', off the scale'}`}
           onpointerdown={(event) => { if (event.button === 0) { event.currentTarget.classList.add('is-struck'); play(semis); } }}
           onpointerup={(event) => event.currentTarget.classList.remove('is-struck')}
           onpointerleave={(event) => event.currentTarget.classList.remove('is-struck')}
@@ -262,7 +274,7 @@
         <span class="cx-pad-glow" aria-hidden="true"></span>
         <span class="cx-pad-num value-11" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
         {#if index % 4 === 0}<span class="cx-pad-beat value-11" aria-hidden="true">{Math.floor(index / 16) + 1}.{Math.floor(index / 4) % 4 + 1}</span>{/if}
-        {#if trig && track.kind === 'melodic'}<span class="cx-pad-note value-13" aria-hidden="true">{noteName(track, trig.row ?? 0)}</span>{/if}
+        {#if trig && track.kind === 'melodic'}<span class="cx-pad-note value-13" aria-hidden="true">{noteName(track, trig.note ?? 0)}</span>{/if}
         {#if trig?.micro}<span class="cx-pad-micro" aria-hidden="true"></span>{/if}
         {#if keyHints[index - first]}<kbd class="cf-keyhint value-11" aria-hidden="true">{keyHints[index - first]?.toUpperCase()}</kbd>{/if}
       </button>

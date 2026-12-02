@@ -486,7 +486,7 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await expect(decay).toHaveAttribute('aria-valuenow', decayBefore!);
   // A sideways swipe turns the wheel to the next bank and leaves the value alone.
   const tuneValue = await tune.getAttribute('aria-valuenow');
-  const bankName = display.locator('.cx-bank-name');
+  const bankName = display.locator('.cx-bank-tab[aria-selected="true"]');
   await expect(bankName).toHaveText('Perform');
   await page.mouse.move(tuneBox.x + tuneBox.width * 0.9, tuneBox.y + tuneBox.height / 2);
   await page.mouse.down();
@@ -497,6 +497,10 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await display.getByRole('tab', { name: 'Perform bank' }).click();
   await expect(bankName).toHaveText('Perform');
   await expect(tune).toHaveAttribute('aria-valuenow', tuneValue!);
+  // The carousel strip under the sliders turns the wheel too, by a tap.
+  await display.getByRole('tab', { name: 'Voice bank' }).click();
+  await expect(bankName).toHaveText('Voice');
+  await display.getByRole('tab', { name: 'Perform bank' }).click();
   if (!isMobile) {
     await tune.hover();
     await page.mouse.wheel(0, -16);
@@ -695,7 +699,7 @@ test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ 
   await expect(page.getByRole('group', { name: 'Kick channel' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(gear(page).getByRole('button', { name: 'Seq', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(screen(page).locator('.cx-bank-name')).toHaveText('Perform');
+  await expect(screen(page).locator('.cx-bank-tab[aria-selected="true"]')).toHaveText('Perform');
 });
 
 test('records into the pattern the track plays in Song mode', async ({ page }) => {
@@ -949,6 +953,14 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await functions.getByRole('button', { name: 'Octave up' }).click();
   await expect(functions.getByRole('button', { name: 'Octave down' })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('pads.png') });
+  // Any note records now, off the scale and an octave up included.
+  await page.getByRole('button', { name: 'Record' }).click();
+  const off = pads.getByRole('button', { name: /, off the scale$/ }).first();
+  const name = (await off.getAttribute('aria-label'))!.replace(/^Play /, '').replace(/, off the scale$/, '');
+  await off.dispatchEvent('pointerdown', { button: 0 });
+  await page.getByRole('button', { name: 'Record' }).click();
+  await functions.getByRole('button', { name: 'Chromatic keyboard' }).click();
+  await expect(pads.locator('.cx-pad-note', { hasText: new RegExp(`^${name.replace('#', '\\#')}$`) })).toHaveCount(1);
 });
 
 test('Partizan compresses the bass and its meter shows the gain reduction', async ({ page }, info) => {
@@ -967,4 +979,30 @@ test('Partizan compresses the bass and its meter shows the gain reduction', asyn
   await expect(meter).toBeVisible();
   await expect.poll(async () => Number(await meter.getAttribute('aria-valuenow')), { timeout: 10_000 }).toBeGreaterThan(0.5);
   await page.screenshot({ path: info.outputPath('partizan.png') });
+});
+
+test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a handle', async ({ page }, info) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'RonaldDuck', exact: true }).click();
+  const curve = board.getByRole('group', { name: 'RonaldDuck curve' });
+  await expect(curve).toBeVisible();
+  // The dot rides the curve while the song plays.
+  await expect(curve.locator('.cf-duck-dot')).toBeVisible();
+  // The bottom handle sets the depth; the Depth knob follows.
+  const floor = curve.getByRole('slider', { name: 'RonaldDuck depth and hold' });
+  await expect(floor).toHaveAttribute('aria-valuenow', '60');
+  await floor.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(floor).toHaveAttribute('aria-valuenow', '62');
+  await expect(board.getByRole('slider', { name: /^Depth/ }).first()).toHaveAttribute('aria-valuetext', /62/);
+  // Keyed to the kick: the duck follows its notes and the screen shows the live level.
+  await board.getByRole('combobox', { name: 'RonaldDuck trigger' }).selectOption({ label: 'Kick notes' });
+  await expect(curve.locator('.cf-duck-dot')).toHaveCount(0);
+  await expect(curve.locator('.cf-duck-level')).toHaveCount(1);
+  await expect.poll(async () => Number(await curve.locator('.cf-duck-level').getAttribute('y1')), { timeout: 10_000 }).toBeGreaterThan(10);
+  await page.screenshot({ path: info.outputPath('ronaldduck.png') });
 });

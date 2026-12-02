@@ -253,6 +253,18 @@ pub fn compile(song: &Song) -> Compiled {
         .iter()
         .map(|t| ((slots[&t.seq], "events"), (slots[&t.target], "events")))
         .collect();
+    // A keyed ducker hears its key track's notes.
+    for effect in routing
+        .voices
+        .iter()
+        .flat_map(|voice| &voice.effects)
+        .chain(routing.groups.iter().flat_map(|group| &group.effects))
+        .chain(&routing.master)
+    {
+        if let Some(key) = effect.key {
+            cables.push(((slots[&key], "events"), (slots[&effect.id], "events")));
+        }
+    }
     let mix = slots[&routing.mixer];
     let bus = slots[&routing.bus];
     let delay = slots[&routing.returns[0]];
@@ -548,7 +560,7 @@ mod tests {
         );
         let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap();
         assert_eq!(
-            encode_step(bass, &Step::on_row(1.0, 7))[0],
+            encode_step(bass, &Step::on_note(1.0, 12))[0],
             -2.25 + 12.0 / 12.0
         );
         assert_eq!(step_offset(2, 5), 133);

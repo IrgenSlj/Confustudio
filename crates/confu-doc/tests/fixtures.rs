@@ -51,7 +51,7 @@ fn rich_song() -> Song {
             step: 1,
             value: Some(Step {
                 locks: vec![("cutoff".into(), 900.0)],
-                ..Step::on_row(0.7, 5)
+                ..Step::on_note(0.7, 8)
             }),
         },
         Command::SetParam {

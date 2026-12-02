@@ -34,7 +34,7 @@ fn main() {
         for pattern in 0..confu_doc::PATTERNS {
             for step in 0..confu_doc::STEPS {
                 let value = Some(if melodic {
-                    confu_doc::Step::on_row(0.8, 0)
+                    confu_doc::Step::on_note(0.8, 0)
                 } else {
                     confu_doc::Step::new(0.8)
                 });
@@ -67,6 +67,7 @@ fn main() {
             id: 900,
             module: "confu.delay",
             bypass: false,
+            key: None,
         },
     })
     .apply(&mut edited)

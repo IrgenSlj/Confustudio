@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v11 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v12 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -203,6 +203,27 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - `display_gain` feeds the pedal's GR meter through a display tap.
 - Tests: `compressor::tests` (static curve within 0.1 dB, settling, the
   regimes, Auto, Mix).
+
+## 9c. RonaldDuck ducker (`ducker.rs`, `app/src/gb1/duck.ts`)
+
+```
+ transport tick ─► phase in the Rate period (1/16 … bar) ─► curve(phase) ─► × gain ─► out L/R
+                    curve: smoothstep down (≥ 1 ms) · hold · release with tension k = 8^Curve − 1
+ Play/Stop ─► 5 ms engage fade · Depth and Mix smoothed 20 ms
+```
+
+- The gain is a pure function of the musical position: bit-identical at any
+  block size, and the pedal screen draws the same curve (`duck.ts` mirrors
+  it) with a dot riding it from the playhead.
+- Source Notes: a key track (`Block::key`, v12) gets an event cable from
+  its sequencer to the ducker; each note-on restarts the curve, which plays
+  over the Rate's length and then rests at unity. The pedal shows the live
+  gain from a display tap.
+- Stopped, at Depth 0 or Mix 0, the signal passes bit-exact.
+- Stage times are fractions of the period, so the duck ends where the next
+  one starts at any tempo.
+- Tests: `ducker::tests` (passthrough, floor and return, block-size
+  invariance, the Curve knob, no click on the fade down).
 
 ## 10. Screen and telemetry (`confu-dsp/src/display.rs`, `targets/confu-web/src/display.rs`)
 

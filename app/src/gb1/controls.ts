@@ -54,14 +54,22 @@ export const cap = (tone: Tone) => tone === 'ink' ? 'var(--ink-900)' : `var(--tr
 export const toneOf = (track: Track): Tone => track.kind === 'drum'
   ? 'drums' : track.root < -1.5 ? 'bass' : 'lead';
 
-export const blankStep = (row?: number): Step => ({
+export const blankStep = (note?: number): Step => ({
   velocity: 0.8, chance: 1, condition: 0, ratchet: 1, micro: 0, locks: {},
-  ...(row === undefined ? {} : { row }),
+  ...(note === undefined ? {} : { note }),
 });
 
-export function noteName(track: Track, row: number): string {
+/** A melodic step's note range, in semitones from the root: two octaves
+ * down to three up, inside the MIDI range. */
+export function noteRange(track: Track): [number, number] {
+  const root = track.kind === 'melodic' ? 60 + Math.round(track.root * 12) : 60;
+  return [Math.max(-24, -root), Math.min(36, 127 - root)];
+}
+
+/** Name of a note given in semitones above the track's root. */
+export function noteName(track: Track, semitones: number): string {
   if (track.kind === 'drum') return '';
-  const midi = Math.round(60 + track.root * 12 + (track.rows[row] ?? 0));
+  const midi = Math.round(60 + track.root * 12 + semitones);
   const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   return `${names[(midi % 12 + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
@@ -209,8 +217,8 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   const pitch = drum
     ? numberControl('pitch', 'Pitch', 'Step Pitch', tone, semitones, -24, 24, 0,
       (v) => `${v > 0 ? '+' : ''}${v} st`, (v) => edit({ pitch: v }))
-    : numberControl('note', 'Note', 'Step Note', tone, shown.row ?? 0, 0, Math.max(1, track.rows.length - 1), 0,
-      (v) => noteName(track, v), (row) => edit({ row: Math.min(row, track.rows.length - 1) }));
+    : numberControl('note', 'Note', 'Step Note', tone, shown.note ?? 0, noteRange(track)[0], noteRange(track)[1], 0,
+      (v) => noteName(track, v), (note) => edit({ note }));
   // A note's own gate in musical steps; the first stop plays the track's.
   const lengths = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 32, 64];
   const lengthIndex = shown.length === undefined ? 0

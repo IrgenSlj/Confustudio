@@ -30,6 +30,13 @@ pub enum TopologyEdit {
         /// Off (`true`) or on.
         bypass: bool,
     },
+    /// Give a ducker a key track (its notes restart the duck), or none.
+    SetKey {
+        /// Existing insert.
+        block: BlockId,
+        /// A track's ID, or none.
+        key: Option<BlockId>,
+    },
     /// Reorder an insert or move it to another chain.
     MoveBlock {
         /// Existing effect block.
@@ -139,6 +146,21 @@ impl TopologyEdit {
                     .ok_or_else(|| invalid(format!("no insert {block}")))?;
                 effect.bypass = *bypass;
             }
+            Self::SetKey { block, key } => {
+                if key.is_some_and(|key| !song.tracks.iter().any(|track| track.seq == key)) {
+                    return Err(invalid(format!("no track {}", key.unwrap_or_default())));
+                }
+                let effect = song
+                    .topology
+                    .chains_mut()
+                    .flat_map(|chain| chain.iter_mut())
+                    .find(|effect| effect.id == *block)
+                    .ok_or_else(|| invalid(format!("no insert {block}")))?;
+                if key.is_some() && effect.module != confu_modules::ducker::DESCRIPTOR.id {
+                    return Err(invalid(format!("{} takes no key track", effect.module)));
+                }
+                effect.key = *key;
+            }
             Self::MoveBlock {
                 block,
                 chain,
@@ -181,13 +203,9 @@ impl TopologyEdit {
                     .position(|lane| lane.seq == *track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?;
                 let block = song.tracks[i].target;
-                let (module, row, drum) = match kind {
+                let (module, note, drum) = match kind {
                     TrackKind::Drum { .. } => ("confu.drums", None, true),
-                    TrackKind::Melodic { rows, .. } => (
-                        "confu.synth",
-                        Some(rows.iter().position(|row| *row == 0.0).unwrap_or(0) as u32),
-                        false,
-                    ),
+                    TrackKind::Melodic { .. } => ("confu.synth", Some(0), false),
                 };
                 let lane = &song.tracks[i];
                 let was_drum = matches!(lane.kind, TrackKind::Drum { .. });
@@ -205,7 +223,7 @@ impl TopologyEdit {
                 }
                 if was_drum != drum {
                     for step in song.tracks[i].patterns.iter_mut().flatten().flatten() {
-                        step.row = row;
+                        step.note = note;
                     }
                 }
                 song.tracks[i].kind = kind.clone();
@@ -234,6 +252,16 @@ impl TopologyEdit {
             }
             Self::RemoveTrack(id) => {
                 take_track(song, *id)?;
+                // A ducker keyed to the track goes back to the beat.
+                for effect in song
+                    .topology
+                    .chains_mut()
+                    .flat_map(|chain| chain.iter_mut())
+                {
+                    if effect.key == Some(*id) {
+                        effect.key = None;
+                    }
+                }
                 for row in &mut song.arrangement {
                     row.lanes.remove(id);
                 }

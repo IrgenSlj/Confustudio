@@ -28,6 +28,9 @@ pub struct Block {
     /// An insert switched off: it stays in its chain with its settings, the
     /// signal goes around it. Only inserts can be bypassed.
     pub bypass: bool,
+    /// A ducker's key track: that track's notes reach the insert (an event
+    /// cable from its sequencer). Since v12.
+    pub key: Option<BlockId>,
 }
 
 impl Block {
@@ -36,6 +39,7 @@ impl Block {
             id,
             module,
             bypass: false,
+            key: None,
         }
     }
 }
@@ -217,6 +221,23 @@ impl Topology {
             }
             if ids.len() > MAX_BLOCKS {
                 return Err(format!("a song can contain at most {MAX_BLOCKS} blocks"));
+            }
+        }
+
+        for effect in self
+            .voices
+            .iter()
+            .flat_map(|voice| &voice.effects)
+            .chain(self.groups.iter().flat_map(|group| &group.effects))
+            .chain(&self.master)
+        {
+            if let Some(key) = effect.key {
+                if effect.module != confu_modules::ducker::DESCRIPTOR.id {
+                    return Err(format!("{} takes no key track", effect.module));
+                }
+                if !tracks.iter().any(|track| track.seq == key) {
+                    return Err(format!("key track {key} does not exist"));
+                }
             }
         }
 

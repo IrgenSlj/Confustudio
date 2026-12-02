@@ -61,7 +61,7 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             pattern: pattern()?,
             from: r.field("from")?.index(STEPS)? as usize,
             to: r.field("to")?.index(STEPS)? as usize,
-            row: r.field("row")?.integer_in(0, u32::MAX)?,
+            note: r.field("note")?.semitones()?,
         }),
         "setPattern" => Ok(Command::SetPattern {
             track: track()?,
@@ -75,8 +75,8 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
                 StepEdit::Reset
             } else if e.optional("velocity").is_some() {
                 StepEdit::Velocity(num("velocity")?)
-            } else if let Some(row) = e.optional("row") {
-                StepEdit::Row(row.integer_in(0, u32::MAX)?)
+            } else if let Some(note) = e.optional("note") {
+                StepEdit::Note(note.semitones()?)
             } else if e.optional("micro").is_some() {
                 StepEdit::Micro(num("micro")?)
             } else if e.optional("chance").is_some() {
@@ -138,6 +138,14 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
         "setBypass" => topology(TopologyEdit::SetBypass {
             block: id("block")?,
             bypass: r.field("bypass")?.boolean()?,
+        }),
+        "setKey" => topology(TopologyEdit::SetKey {
+            block: id("block")?,
+            key: r
+                .field("key")?
+                .non_null()
+                .map(|k| k.block_id())
+                .transpose()?,
         }),
         "moveBlock" => topology(TopologyEdit::MoveBlock {
             block: id("block")?,

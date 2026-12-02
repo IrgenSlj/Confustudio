@@ -792,6 +792,12 @@ ducking curve"):
   a drawn curve, with a live trace of the gain on the screen.
 - Also a tempo-synced trigger, so a duck can follow the beat without a
   kick track.
+- **First version done (2026-12-02):** `confu.ducker` with the tempo-synced
+  trigger (1/16 to a bar), Depth, Attack, Hold, Release, Curve and Mix, and
+  a curve on the pedal with three handles and a dot riding it. Then the
+  key track (song v12, `Block::key`): Source Notes replays the curve from
+  each note of a chosen track, through an event cable from its sequencer;
+  the pedal shows the live level. Next: an audio key.
 
 **B2. EQ:**
 - Eight bands: HP, a low shelf, four peaks, a high shelf and LP.
@@ -964,20 +970,26 @@ names, checked before release.
 | **RonaldDuck** | side-chain ducker | A trigger from any track, or the beat, and a ducking curve you draw, with a live trace of the gain. (B1b) |
 | **Fabulous EQ** | parametric EQ | Bands placed on the spectrum: tap to add, drag to move, wheel for Q. Analog-matched curves, dynamic EQ per band, and a spectrum overlay. (B2) |
 | **BadDog** | overdrive | Soft clipping in the op-amp's feedback loop, a mid hump from the ~720 Hz high-pass in that loop, and a tone low-pass after it. (D2) |
-| **BadCat** | distortion | A transistor boost, then hard diode clipping to ground, then a tilt tone stack with its mid scoop. (D2) |
+| **BatCat** | distortion | A cat in a bat mask on the pedal art. A transistor boost, then hard diode clipping to ground, then a tilt tone stack with its mid scoop. (D2) |
 | **FireFighter** | limiter | The existing `confu.limiter` as a pedal: ceiling, release and a GR meter. It puts out fires on the master. |
 | **Marsattack** | echo | The Echo of D1: wow, flutter, saturation in the loop, and less bandwidth as the time gets longer. |
 
 **All octaves on every instrument** (owner, 2026-12-02). A melodic track
 should hold every note, and Record should write whatever the player
-chooses. Today a step stores a row index into `TrackKind::Melodic::rows`.
-The fix is to store a step's note as semitones from the root, over the
-full MIDI range, with rows kept only as a display scale. That is a
-song-format change with a migration, and it is the next format change
-after v11.
+chooses. **Done (song v12, 2026-12-02):** a step stores its note in
+semitones from the root (`Step::note`), any note in the MIDI range; `rows`
+is only the display scale (pad lighting, the sideways pad drag walks it).
+v11 and older rows migrate to the same pitches. The chromatic pads and the
+piano roll (two octaves down to three up) record every note.
 
 #### Pads and groups, owner feedback (2026-12-02)
 
+- **Touch targets around the screen** (owner sketch, 2026-12-02, built):
+  the four transport keys fill the screen's height; the screen sliders
+  use the full height, with the bank name moved to a thin carousel strip
+  under them (tap a name or drag the strip; a sideways drag on a slider
+  still turns the wheel); bigger stick, square Fill/Repeat/Tape/Keep pads
+  and taller A/B scene keys and crossfader.
 - **Pads.** A 4×5 grid of big pads: a 4×4 page of steps and a column of
   four function keys.
   - The function keys are page or octave up, page or octave down,
@@ -1244,7 +1256,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 studio integrated | Rust owns the v11 song (groups, pedal bypass, note lengths), track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab draws breakpoint lanes and LFOs (engine modulation layer, song v9); step locks are made by holding a step and turning a sound control. |
+| R4 Blocks                  | GB-1 studio integrated | Rust owns the v12 song (groups, pedal bypass, note lengths), track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab draws breakpoint lanes and LFOs (engine modulation layer, song v9); step locks are made by holding a step and turning a sound control. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

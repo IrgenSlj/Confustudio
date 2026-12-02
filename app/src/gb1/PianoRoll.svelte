@@ -48,14 +48,15 @@
   const columnWidth = 100 / pageSize;
   const current = $derived(steps[selected]);
   const start = $derived(octave * 12);
-  // The roll spans the track's own rows: pitches the track cannot play are
-  // not worth a screen of empty lanes. Chromatic gaps inside the range stay,
-  // greyed, so the keyboard reads like a keyboard.
-  const lowest = $derived(Math.min(...(lane?.rows ?? [0]).map(Math.floor)));
-  const highest = $derived(Math.max(lowest + 11, ...(lane?.rows ?? [0]).map(Math.ceil)));
+  // Every note is playable (v12): the roll spans two octaves below the
+  // root to three above, inside the MIDI range, and scrolls to the notes.
+  // The track's scale only lights its lanes.
+  const midiRoot = $derived(60 + Math.round((lane?.root ?? 0) * 12));
+  const lowest = $derived(Math.max(-24, -midiRoot));
+  const highest = $derived(Math.min(36, 127 - midiRoot));
   const pitches = $derived(Array.from({ length: highest - lowest + 1 }, (_, i) => highest - i));
-  const rowOf = (pitch: number) => lane?.rows.indexOf(pitch) ?? -1;
-  const keys = $derived(Array.from({ length: phone ? 12 : 24 }, (_, i) => ({ i, row: rowOf(start + i) })));
+  const playable = (pitch: number) => pitch >= lowest && pitch <= highest;
+  const keys = $derived(Array.from({ length: phone ? 12 : 24 }, (_, i) => ({ i, row: start + i })));
   const pitchClass = (pitch: number) => ((Math.round((lane?.root ?? 0) * 12 + pitch) % 12) + 12) % 12;
   const dark = (pitch: number) => [1, 3, 6, 8, 10].includes(pitchClass(pitch));
   const inScale = (pitch: number) => scale.name !== 'Chromatic' && (SCALES[scale.name] ?? []).includes((pitchClass(pitch) - scale.key + 12) % 12);
@@ -110,14 +111,14 @@
     const bound = start;
     if (trackId === undefined || !element) return;
     untrack(() => {
-      const row = lane?.patterns[pattern]?.[selected]?.row;
-      const pitch = row === undefined ? bound + 5 : lane?.rows[row] ?? bound;
+      const note = lane?.patterns[pattern]?.[selected]?.note;
+      const pitch = note ?? bound + 5;
       element.scrollTop = Math.max(0, (highest - pitch) * rowHeight - element.clientHeight / 2);
     });
   });
 
   function selectOrMove(step: number, row: number, from?: number, focus = false) {
-    if (row < 0 || !onPlace(step, row, from) || !focus) return;
+    if (!playable(row) || !onPlace(step, row, from) || !focus) return;
     void tick().then(() => grid?.querySelector<HTMLButtonElement>(`[data-note-index="${step}"]`)?.focus());
   }
 
@@ -127,7 +128,7 @@
     drag.step = Math.max(firstStep, Math.min(length - 1, firstStep + Math.floor((event.clientX - rect.left) / rect.width * pageSize)));
     const rowPixels = rect.height / pitches.length;
     const pitch = pitches[Math.max(0, Math.min(pitches.length - 1, Math.floor((event.clientY - rect.top) / rowPixels)))];
-    if (pitch !== undefined) drag.row = rowOf(pitch);
+    if (pitch !== undefined) drag.row = pitch;
   }
 
   function key(event: KeyboardEvent, step: number, row: number) {
@@ -141,9 +142,8 @@
         break;
       case 'ArrowUp':
       case 'ArrowDown': {
-        const pitch = lane.rows[row]!;
         if (event.altKey && activeStep) onVelocity(step, activeStep.velocity + direction * 0.05);
-        else selectOrMove(step, rowOf(pitch + direction), step);
+        else selectOrMove(step, row + direction, step);
         break;
       }
       case 'Backspace':
@@ -160,7 +160,7 @@
 {#if lane}
   <div class="cf-roll" style:--cf-led={light(toneOf(lane))} style:--gb-row={rowHeight + 'px'}>
     <div class="cf-roll-top" aria-hidden="true">
-      <span class="cf-roll-corner value-11">{current ? noteName(lane, current.row ?? 0) : 'PITCH'}</span>
+      <span class="cf-roll-corner value-11">{current ? noteName(lane, current.note ?? 0) : 'PITCH'}</span>
       <div class="cf-roll-beats">
         {#each columns as step (step)}
           <span class="cf-roll-step" class:is-beat={step % 4 === 0} class:is-end={step === length - 1} class:is-now={playhead === step}>
@@ -176,21 +176,21 @@
       <div class="cf-roll-inner">
         <div class="cf-roll-gutter">
           {#each pitches as pitch (pitch)}
-            {@const row = rowOf(pitch)}
+            {@const row = pitch}
             <button type="button" class="cf-roll-key" class:is-black={dark(pitch)} class:is-white={!dark(pitch)} class:is-scale={inScale(pitch)} class:is-key={isKey(pitch)} class:is-bound={pitch >= start && pitch < start + 12}
-              style:height={rowHeight + 'px'} aria-label={row >= 0 ? `Play ${noteName(lane, row)}` : 'Outside track scale'} tabindex="-1"
-              disabled={row < 0} onclick={() => onPlay(row)}>
-              <span class="value-11">{row >= 0 ? noteName(lane, row) : ''}</span>
-              {#if row >= 0}<span class="cf-roll-bind value-11" aria-hidden="true">{bindings[pitch - start] ?? ''}</span>{/if}
+              style:height={rowHeight + 'px'} aria-label={`Play ${noteName(lane, row)}`} tabindex="-1"
+              onclick={() => onPlay(row)}>
+              <span class="value-11">{noteName(lane, row)}</span>
+              <span class="cf-roll-bind value-11" aria-hidden="true">{bindings[pitch - start] ?? ''}</span>
             </button>
           {/each}
         </div>
         <div class="cf-roll-grid gb-roll-grid" bind:this={grid}>
           {#each pitches as pitch (pitch)}
-            {@const row = rowOf(pitch)}
+            {@const row = pitch}
             <div class="gb-roll-row" class:is-black={dark(pitch)} class:is-scale={inScale(pitch)} class:is-key={isKey(pitch)}>
               {#each columns as step (step)}
-                <button type="button" tabindex="-1" disabled={row < 0 || step >= length} class:is-beat={step % 4 === 0} class:is-end={step === length - 1}
+                <button type="button" tabindex="-1" disabled={step >= length} class:is-beat={step % 4 === 0} class:is-end={step === length - 1}
                   aria-label={step >= length ? 'Outside track length' : row >= 0 ? `Add ${noteName(lane, row)} at step ${step + 1}` : 'Outside track scale'}
                   onclick={() => selectOrMove(step, row)}></button>
               {/each}
@@ -202,13 +202,13 @@
           {#each visibleSteps as step, offset (firstStep + offset)}
             {#if step}
               {@const index = firstStep + offset}
-              {@const row = step.row ?? 0}
-              {@const pitch = lane.rows[row] ?? 0}
+              {@const row = step.note ?? 0}
+              {@const pitch = row}
               {@const moving = drag?.from === index ? drag : null}
               <button type="button" class="cf-note" class:is-selected={selected === index} class:is-sounding={playhead === index} data-note-index={index}
                 aria-label={`${noteName(lane, row)}, step ${index + 1}`} aria-pressed={selected === index}
                 style:--vel={step.velocity} style:left={`${((moving?.step ?? index) - firstStep) * columnWidth}%`}
-                style:top={`${(highest - (moving && moving.row >= 0 ? lane.rows[moving.row]! : pitch)) * rowHeight + 2}px`}
+                style:top={`${(highest - (moving ? moving.row : pitch)) * rowHeight + 2}px`}
                 style:width={`min(${(Math.min(firstStep + pageSize, length) - (moving?.step ?? index)) * columnWidth}%, ${gateOf(index) * columnWidth}%)`} style:height={`${rowHeight - 4}px`}
                 onclick={() => { if (!drag) onSelect(index); }}
                 onkeydown={(event) => key(event, index, row)}
@@ -259,7 +259,7 @@
                 const rect = event.currentTarget.parentElement!.getBoundingClientRect();
                 onVelocity(index, (rect.bottom - 6 - event.clientY) / (rect.height - 12));
               }} onpointerup={() => { velocityPointer = null; }} onpointercancel={() => { velocityPointer = null; }}
-              onkeydown={(event) => key(event, index, step.row ?? 0)}></button>
+              onkeydown={(event) => key(event, index, step.note ?? 0)}></button>
           {/if}
         {/each}
       </div>
@@ -270,7 +270,7 @@
     <div class="gb-piano" style:--cf-led={light(toneOf(lane))} aria-label="Piano keyboard" role="group">
       {#each keys as { i, row } (i)}
         <button type="button" class="gb-piano-key" class:is-black={dark(start + i)}
-          disabled={row < 0} aria-label={row >= 0 ? `Keyboard ${noteName(lane, row)}` : 'Outside track scale'} onclick={() => onPlay(row)}>
+          disabled={!playable(row)} aria-label={playable(row) ? `Keyboard ${noteName(lane, row)}` : 'Outside the MIDI range'} onclick={() => onPlay(row)}>
           <kbd aria-hidden="true">{bindings[i] ?? ''}</kbd>
         </button>
       {/each}
@@ -291,14 +291,14 @@
       <button type="button" class="gb-text-key" aria-label="Octave up" disabled={octave >= 2} onclick={() => onOctave(octave + 1)}>+</button>
     </div>
     <div class="gb-roll-selection cf-screen" aria-label="Selected note">
-      <span class="cf-doto cf-doto--13">NOTE {current ? noteName(lane, current.row ?? 0) : '—'}</span>
+      <span class="cf-doto cf-doto--13">NOTE {current ? noteName(lane, current.note ?? 0) : '—'}</span>
       {#if current}
         <div class="gb-roll-fields">
-          <label>Pitch <select value={current.row ?? 0} onchange={(event) => selectOrMove(selected, Number(event.currentTarget.value), selected)}>
-            {#each lane.rows as _, row (row)}<option value={row}>{noteName(lane, row)}</option>{/each}
+          <label>Pitch <select value={current.note ?? 0} onchange={(event) => selectOrMove(selected, Number(event.currentTarget.value), selected)}>
+            {#each pitches as pitch (pitch)}<option value={pitch}>{noteName(lane, pitch)}</option>{/each}
           </select></label>
           <label>Step <input type="number" min="1" max={length} value={selected + 1}
-            onchange={(event) => selectOrMove(event.currentTarget.valueAsNumber - 1, current.row ?? 0, selected)} /></label>
+            onchange={(event) => selectOrMove(event.currentTarget.valueAsNumber - 1, current.note ?? 0, selected)} /></label>
           <label>Velocity <input type="number" min="1" max="100" value={Math.round(current.velocity * 100)}
             onchange={(event) => onVelocity(selected, event.currentTarget.valueAsNumber / 100)} /></label>
           <label>Length <input type="number" min={LENGTH_SNAP} max="64" step={LENGTH_SNAP} value={current.length ?? lane.gate}
