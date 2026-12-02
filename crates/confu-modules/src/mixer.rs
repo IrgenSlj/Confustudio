@@ -25,8 +25,12 @@ use confu_sdk::{
 pub const CHANNELS: usize = 16;
 /// Params per channel, in order: gain, pan, mute, solo, send_a, send_b,
 /// eq_low, eq_mid, eq_mid_freq, eq_high, eq_low_freq, eq_mid_q,
-/// eq_high_freq.
-pub const PER_CHANNEL: usize = 13;
+/// eq_high_freq, bus.
+pub const PER_CHANNEL: usize = 14;
+/// Group buses a channel can be routed to instead of the main sum.
+pub const BUSES: usize = 4;
+/// Display labels of the output switch: the main sum, then buses A–D.
+pub const BUS_LABELS: [&str; BUSES + 1] = ["Main", "A", "B", "C", "D"];
 
 const GAIN: usize = 0;
 const PAN: usize = 1;
@@ -41,6 +45,7 @@ const EQ_HIGH: usize = 9;
 const EQ_LOW_FREQ: usize = 10;
 const EQ_MID_Q: usize = 11;
 const EQ_HIGH_FREQ: usize = 12;
+const BUS: usize = 13;
 
 /// Default low shelf corner.
 pub const LOW_HZ: f32 = 120.0;
@@ -204,6 +209,17 @@ macro_rules! channel {
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
                 labels: &[],
             },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_bus"),
+                name: concat!("Ch ", $n, " Output"),
+                unit: Unit::None,
+                min: 0.0,
+                max: BUSES as f32,
+                default: 0.0,
+                curve: Curve::Stepped(BUSES as u16 + 1),
+                smoothing: Smoothing::None,
+                labels: &BUS_LABELS,
+            },
         ]
     };
 }
@@ -299,12 +315,35 @@ const INPUTS: [PortDescriptor; 3 * CHANNELS] = [
     port("ch16_r", "Ch 16 Right"),
 ];
 
-const OUTPUTS: [PortDescriptor; 4] = [
+const OUTPUTS: [PortDescriptor; 4 + 4 * BUSES] = [
     port("l", "Left"),
     port("r", "Right"),
     port("send_a", "Send A"),
     port("send_b", "Send B"),
+    port("bus_a_l", "Bus A Left"),
+    port("bus_a_r", "Bus A Right"),
+    port("bus_a_send_a", "Bus A Send A"),
+    port("bus_a_send_b", "Bus A Send B"),
+    port("bus_b_l", "Bus B Left"),
+    port("bus_b_r", "Bus B Right"),
+    port("bus_b_send_a", "Bus B Send A"),
+    port("bus_b_send_b", "Bus B Send B"),
+    port("bus_c_l", "Bus C Left"),
+    port("bus_c_r", "Bus C Right"),
+    port("bus_c_send_a", "Bus C Send A"),
+    port("bus_c_send_b", "Bus C Send B"),
+    port("bus_d_l", "Bus D Left"),
+    port("bus_d_r", "Bus D Right"),
+    port("bus_d_send_a", "Bus D Send A"),
+    port("bus_d_send_b", "Bus D Send B"),
 ];
+
+/// The output port IDs of a group bus, zero based (A = 0): left, right,
+/// send A, send B. Its members' sends go to the group, not the returns, so
+/// the group's fader and mute govern everything its members make.
+pub fn bus_ports(bus: usize) -> Option<[&'static str; 4]> {
+    (bus < BUSES).then(|| core::array::from_fn(|i| OUTPUTS[4 + 4 * bus + i].id))
+}
 
 macro_rules! page {
     ($n:literal) => {
@@ -324,6 +363,7 @@ macro_rules! page {
                 concat!("ch", $n, "_eq_low_freq"),
                 concat!("ch", $n, "_eq_mid_q"),
                 concat!("ch", $n, "_eq_high_freq"),
+                concat!("ch", $n, "_bus"),
             ],
         }
     };
@@ -333,7 +373,7 @@ macro_rules! page {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 6,
+    version: 7,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -372,6 +412,44 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 #[derive(Clone, Copy, Debug)]
 struct Strip {
     gains: [OnePole; 6],
+    /// Where the fader and pan go: 0 the main sum, 1.. a group bus.
+    route: usize,
+    /// The route asked for; differs from `route` while switching.
+    next: usize,
+    /// Samples into a route switch: the channel fades out over
+    /// [`SWITCH`] samples, moves, and fades back in, so it never clicks.
+    switching: Option<usize>,
+}
+
+/// Length of each half of a route switch (~5 ms at 48 kHz).
+const SWITCH: usize = 256;
+
+impl Strip {
+    const NEW: Self = Self {
+        gains: [OnePole::new(0.0); 6],
+        route: 0,
+        next: 0,
+        switching: None,
+    };
+
+    /// Gain of the route-switch fade at `pos` samples in.
+    fn fade(pos: usize) -> f32 {
+        let half = SWITCH as f32;
+        if pos < SWITCH {
+            1.0 - pos as f32 / half
+        } else {
+            ((pos - SWITCH) as f32 / half).min(1.0)
+        }
+    }
+}
+
+fn route(params: &[f32], ch: usize) -> usize {
+    let v = params[ch * PER_CHANNEL + BUS];
+    if v.is_finite() {
+        ((v.max(0.0) + 0.5) as usize).min(BUSES)
+    } else {
+        0
+    }
 }
 
 /// One channel's EQ settings: gains in dB, frequencies in Hz.
@@ -589,9 +667,7 @@ impl Mixer {
     /// A mixer at default params.
     pub fn new() -> Self {
         let mut m = Self {
-            strips: [Strip {
-                gains: [OnePole::new(0.0); 6],
-            }; CHANNELS],
+            strips: [Strip::NEW; CHANNELS],
             eqs: [ChannelEq::NEW; CHANNELS],
             sample_rate: 48_000.0,
         };
@@ -631,6 +707,9 @@ impl Module for Mixer {
             for (g, t) in s.gains.iter_mut().zip(targets(params, ch, solo)) {
                 g.reset(t);
             }
+            s.route = route(params, ch);
+            s.next = s.route;
+            s.switching = None;
         }
         for (ch, eq) in self.eqs.iter_mut().enumerate() {
             for (s, t) in eq.settings.iter_mut().zip(ChannelEq::targets(params, ch)) {
@@ -646,10 +725,13 @@ impl Module for Mixer {
         let n = ctx.frames;
         let solo = any_solo(ctx.params);
         let connected = ctx.connected_inputs;
-        let [l, r, a, b] = ctx.outputs else {
+        let [l, r, a, b, buses @ ..] = ctx.outputs else {
             return;
         };
         for out in [&mut *l, &mut *r, &mut *a, &mut *b] {
+            out[..n].fill(0.0);
+        }
+        for out in buses.iter_mut() {
             out[..n].fill(0.0);
         }
         let rate = self.sample_rate;
@@ -664,6 +746,7 @@ impl Module for Mixer {
             {
                 s.set_target(t);
             }
+            strip.next = route(ctx.params, ch);
             let stereo = CHANNELS + 2 * ch;
             if connected & ((1 << ch) | (3 << stereo)) == 0 {
                 // Nothing plugged in: silent, so only the settings move, and
@@ -674,12 +757,24 @@ impl Module for Mixer {
                 for s in &mut eq.settings {
                     s.reset(s.target());
                 }
+                strip.route = strip.next;
+                strip.switching = None;
                 continue;
             }
             let mono = connected & (3 << stereo) == 0;
             let mut start = 0;
             while start < n {
-                let end = (start + EQ_CHUNK).min(n);
+                let mut end = (start + EQ_CHUNK).min(n);
+                if strip.switching.is_none() && strip.next != strip.route {
+                    strip.switching = Some(0);
+                }
+                match strip.switching {
+                    // Faded out: move to the new route, then fade back in.
+                    Some(SWITCH) => strip.route = strip.next,
+                    // Never cross the midpoint inside one chunk.
+                    Some(pos) if pos < SWITCH => end = end.min(start + SWITCH - pos),
+                    _ => {}
+                }
                 // Settings advance per sample but are applied per chunk.
                 for s in &mut eq.settings {
                     for _ in start..end {
@@ -688,15 +783,33 @@ impl Module for Mixer {
                 }
                 eq.update(rate);
                 let flat = eq.is_flat();
+                let [dl, dr, da, db]: [&mut [f32]; 4] = match strip.route {
+                    bus if bus == 0 || buses.len() < 4 * bus => {
+                        [&mut *l, &mut *r, &mut *a, &mut *b]
+                    }
+                    bus => {
+                        let [dl, dr, da, db] = &mut buses[4 * (bus - 1)..4 * bus] else {
+                            unreachable!("four outputs per bus")
+                        };
+                        [&mut **dl, &mut **dr, &mut **da, &mut **db]
+                    }
+                };
+                let switching = strip.switching;
+                let fade = |i: usize| Strip::fade(switching.unwrap_or(0) + i - start);
                 if mono {
                     let input = &ctx.inputs[ch][start..end];
                     for (i, &x) in (start..end).zip(input) {
                         let x = if flat { x } else { eq.tick(0, x) };
-                        let [gl, gr, ga, gb, _, _] = strip.gains.each_mut().map(OnePole::tick);
-                        l[i] += x * gl;
-                        r[i] += x * gr;
-                        a[i] += x * ga;
-                        b[i] += x * gb;
+                        let [mut gl, mut gr, mut ga, mut gb, _, _] =
+                            strip.gains.each_mut().map(OnePole::tick);
+                        if switching.is_some() {
+                            let f = fade(i);
+                            [gl, gr, ga, gb] = [gl * f, gr * f, ga * f, gb * f];
+                        }
+                        dl[i] += x * gl;
+                        dr[i] += x * gr;
+                        da[i] += x * ga;
+                        db[i] += x * gb;
                     }
                 } else {
                     for i in start..end {
@@ -706,13 +819,22 @@ impl Module for Mixer {
                             left = eq.tick(0, left);
                             right = eq.tick(1, right);
                         }
-                        let [_, _, ga, gb, gl, gr] = strip.gains.each_mut().map(OnePole::tick);
-                        l[i] += left * gl;
-                        r[i] += right * gr;
+                        let [_, _, mut ga, mut gb, mut gl, mut gr] =
+                            strip.gains.each_mut().map(OnePole::tick);
+                        if switching.is_some() {
+                            let f = fade(i);
+                            [gl, gr, ga, gb] = [gl * f, gr * f, ga * f, gb * f];
+                        }
+                        dl[i] += left * gl;
+                        dr[i] += right * gr;
                         let send = (left + right) * 0.5;
-                        a[i] += send * ga;
-                        b[i] += send * gb;
+                        da[i] += send * ga;
+                        db[i] += send * gb;
                     }
+                }
+                if let Some(pos) = switching {
+                    let pos = pos + end - start;
+                    strip.switching = (pos < 2 * SWITCH).then_some(pos);
                 }
                 start = end;
             }
@@ -769,6 +891,96 @@ mod tests {
             outputs: &mut outputs,
         });
         l
+    }
+
+    /// Channel 1 (mono) through `blocks`-sized blocks with all twelve
+    /// outputs; `params_at(frame)` gives the params for each block.
+    fn render_routed(
+        n: usize,
+        block: usize,
+        params_at: impl Fn(usize) -> Vec<f32>,
+    ) -> [Vec<f32>; 4 + 4 * BUSES] {
+        let mut m = Mixer::new();
+        m.reset(&params_at(0));
+        let tone: Vec<f32> = (0..n).map(|i| math::sin(i as f32 * 0.02) * 0.5).collect();
+        let silence = vec![0.0; n];
+        let mut outs: [Vec<f32>; 4 + 4 * BUSES] = core::array::from_fn(|_| vec![0.0; n]);
+        let mut q = confu_sdk::EventQueue::new();
+        let transport = confu_sdk::Transport::default();
+        let mut start = 0;
+        while start < n {
+            let end = (start + block).min(n);
+            let params = params_at(start);
+            let mut inputs: Vec<&[f32]> = vec![&silence[start..end]; 3 * CHANNELS];
+            inputs[0] = &tone[start..end];
+            let mut outputs: Vec<&mut [f32]> =
+                outs.iter_mut().map(|o| &mut o[start..end]).collect();
+            m.process(&mut ProcessContext {
+                frames: end - start,
+                params: &params,
+                events: &[],
+                events_out: &mut q,
+                transport: &transport,
+                connected_inputs: 1,
+                inputs: &inputs,
+                outputs: &mut outputs,
+            });
+            start = end;
+        }
+        outs
+    }
+
+    fn routed_to(bus: f32) -> Vec<f32> {
+        let mut p = defaults();
+        p[BUS] = bus;
+        p
+    }
+
+    #[test]
+    fn a_routed_channel_moves_whole_from_the_main_sum_to_its_bus() {
+        let mut p = routed_to(0.0);
+        p[SEND_A] = 0.5;
+        p[SEND_B] = 0.25;
+        let main = render_routed(2_048, 128, |_| p.clone());
+        p[BUS] = 2.0;
+        let on_b = render_routed(2_048, 128, |_| p.clone());
+        // Bus B is outputs 8 to 11; the main sum and main sends stay empty.
+        for (bus, out) in (8..12).zip(0..4) {
+            assert_eq!(on_b[bus], main[out], "output {bus}");
+            assert!(
+                main[out].iter().any(|&x| x != 0.0),
+                "output {out} carries sound"
+            );
+        }
+        for other in (0..4).chain(4..8).chain(12..20) {
+            assert!(on_b[other].iter().all(|&x| x == 0.0), "output {other}");
+        }
+    }
+
+    #[test]
+    fn switching_route_fades_through_silence_at_any_block_size() {
+        let switch = |frame: usize| routed_to(if frame >= 1_000 { 1.0 } else { 0.0 });
+        let reference = render_routed(4_096, 1, switch);
+        // Any block size gives the same audio once the switch lands on a block edge.
+        for block in [8, 125, 250] {
+            let outs = render_routed(4_096, block, switch);
+            for (o, (x, y)) in outs.iter().zip(&reference).enumerate() {
+                let first = x.iter().zip(y).position(|(a, b)| a != b);
+                assert_eq!(first, None, "block {block} output {o}");
+            }
+        }
+        // Main fades out over SWITCH samples, then bus A fades in.
+        let (main, bus) = (&reference[0], &reference[4]);
+        assert!(reference[6..8].iter().all(|o| o.iter().all(|&x| x == 0.0)));
+        let total: Vec<f32> = main.iter().zip(bus).map(|(a, b)| a + b).collect();
+        let max_step = total
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(max_step < 0.02, "the switch clicks: step {max_step}");
+        assert!(main[1_000 + SWITCH..].iter().all(|&x| x == 0.0));
+        assert!(bus[..1_000 + SWITCH].iter().all(|&x| x == 0.0));
+        assert!(bus[1_000 + 2 * SWITCH..].iter().any(|&x| x.abs() > 0.1));
     }
 
     /// Feeds `left`/`right` into channel 1's stereo inputs; returns the bus.

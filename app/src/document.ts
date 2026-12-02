@@ -45,7 +45,19 @@ export interface Voice {
   channel: number;
   instrument: Block;
   effects: Block[];
+  /** The group this channel feeds instead of the master (its strip ID). */
+  group?: BlockId;
 }
+
+/** A group of channels (Ableton's Group Track): a mixer bus, its inserts and
+ * a `confu.group` strip (gain, balance, mute, sends) before the master. */
+export interface Group {
+  strip: Block;
+  name: string;
+  effects: Block[];
+}
+/** One group per mixer bus; group names are as long as track names. */
+export const GROUP_LIMITS = { groups: 4, name: 8 } as const;
 
 /** A mixer channel's EQ: gains in dB, frequencies in Hz (Rust `EqSettings`).
  * The corners and width default to the console's when left out. */
@@ -54,7 +66,7 @@ export type EqSettings = {
   lowFreq?: number; q?: number; highFreq?: number;
 };
 export type SoundPreviewKind = 'filter' | 'amp' | 'voice';
-export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'master' };
+export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'group'; group: BlockId } | { kind: 'master' };
 export type TrackMachine =
   | { kind: 'drum'; note: number }
   | { kind: 'melodic'; root: number; rows: number[]; gate: number };
@@ -102,7 +114,7 @@ export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 10;
+  version: 11;
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
@@ -117,6 +129,8 @@ export interface SongDocument {
     master: Block[];
     /** `confu.limiter`, always the last stage. */
     limiter: BlockId;
+    /** Groups in bus order (A, B, …); absent when there are none. */
+    groups?: Group[];
   };
   arrangement: ArrangementRow[];
   params: BlockParams;
@@ -147,6 +161,11 @@ export type DocumentCommand =
   | { type: 'removeVoice'; instrument: BlockId }
   /** Give a lane that shares its instrument its own voice and mixer channel. */
   | { type: 'splitTrack'; track: BlockId; instrument: BlockId; channel: number }
+  /** Group tracks: their voices feed a new group, and they move together. */
+  | { type: 'groupTracks'; tracks: BlockId[]; strip: BlockId; name: string }
+  | { type: 'ungroup'; group: BlockId }
+  | { type: 'setTrackGroup'; track: BlockId; group: BlockId | null }
+  | { type: 'renameGroup'; group: BlockId; name: string }
   | { type: 'batch'; commands: DocumentCommand[] };
 
 type UpdateBody = {

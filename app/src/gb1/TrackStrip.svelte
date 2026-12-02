@@ -1,11 +1,12 @@
 <script lang="ts">
   import { cap, light, toneOf, type Track } from './controls';
-  import type { SongDocument } from '../document';
+  import type { BlockId, Group, SongDocument } from '../document';
+  import { BUS_NAMES, segments } from './groups';
   import drumIcon from './design/icons/drum.svg';
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, muted, solo, levels, busy, columns, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster }: {
+  let { song, track, muted, solo, levels, busy, columns, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
@@ -23,16 +24,56 @@
     onAdd: (trigger: HTMLButtonElement) => void;
     onReturns: (bus: 'Delay' | 'Reverb') => void;
     onMaster: (trigger: HTMLButtonElement) => void;
+    /** Group these tracks (Ableton's Group Tracks). */
+    onGroup: (tracks: BlockId[]) => void;
+    /** A group's own key: tap opens its effects, double tap mutes its tracks. */
+    onGroupKey: (group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) => void;
   } = $props();
+
+  const runs = $derived(segments(song));
+  /** Tracks picked for grouping: shift- or ⌘-click a key, or hold one key
+   * and tap others. The current track joins the pick. */
+  let picked = $state(new Set<BlockId>());
+  const pick = $derived(picked.size ? [...song.tracks.filter((lane) => picked.has(lane.id) || lane.id === track?.id)].map((lane) => lane.id) : []);
+  function toggle(id: BlockId) {
+    const next = new Set(picked);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    picked = next;
+  }
+  function group() {
+    if (!pick.length || busy) return;
+    onGroup(pick);
+    picked = new Set();
+  }
+  let groupTap = { id: -1, at: 0 };
+  function tapGroup(event: MouseEvent, group: Group) {
+    const button = event.currentTarget as HTMLButtonElement;
+    const now = event.timeStamp;
+    if (groupTap.id === group.strip.id && now - groupTap.at < DOUBLE_MS) {
+      groupTap = { id: -1, at: 0 };
+      onGroupKey(group, 'double', button, event.shiftKey);
+    } else {
+      groupTap = { id: group.strip.id, at: now };
+      onGroupKey(group, 'tap', button, false);
+    }
+  }
 
   const HOLD_MS = 380;
   const DOUBLE_MS = 320;
   let press: { id: number; pointer: number; x: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let drag = $state<{ id: number; pointer: number; x: number; dx: number; target: number; centres: number[] } | null>(null);
   let lastTap = { id: -1, at: 0 };
+  let chord = $state(false);
 
   function down(event: PointerEvent, lane: Track) {
     if (event.button !== 0) return;
+    if (drag && drag.pointer !== event.pointerId && Math.abs(drag.dx) < 8) {
+      // A key held still, another tapped: pick both for a group.
+      picked = new Set([...picked, drag.id]);
+      toggle(lane.id);
+      chord = true;
+      return;
+    }
     const pointer = event.pointerId;
     const x = event.clientX;
     const element = event.currentTarget as HTMLElement;
@@ -67,12 +108,17 @@
     if (drag?.pointer === event.pointerId) {
       const { id, target } = drag;
       drag = null;
+      if (chord) { chord = false; return; }
       if (target !== song.tracks.findIndex((candidate) => candidate.id === id)) onMove(id, target);
       return;
     }
     if (press?.pointer !== event.pointerId) return;
     clearTimeout(press.timer);
     press = null;
+    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+      toggle(lane.id);
+      return;
+    }
     const now = event.timeStamp;
     if (lastTap.id === lane.id && now - lastTap.at < DOUBLE_MS) {
       lastTap = { id: -1, at: 0 };
@@ -91,6 +137,13 @@
 
   function keyboard(event: KeyboardEvent, lane: Track, index: number) {
     const key = event.key;
+    if (key === 'Escape' && picked.size) { event.preventDefault(); picked = new Set(); return; }
+    if (key.toLowerCase() === 'g' && (event.metaKey || event.ctrlKey) && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) { onGroup(pick.length ? pick : [lane.id]); picked = new Set(); }
+      return;
+    }
     if (key === 'Enter' || key === ' ') { event.preventDefault(); onSelect(lane.id); return; }
     if (key.toLowerCase() === 'm') { event.preventDefault(); event.stopPropagation(); onMute(lane, event.shiftKey); return; }
     const step = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
@@ -132,33 +185,64 @@
   });
 </script>
 
+{#snippet key(lane: Track, index: number)}
+  {@const tone = toneOf(lane)}
+  {@const off = muted.has(lane.id) || (solo.size > 0 && !solo.has(lane.id))}
+  {@const dragging = drag?.id === lane.id}
+  <button type="button" class="cx-tkey" data-lane={lane.id}
+    class:is-current={track?.id === lane.id} class:is-off={off} class:is-dragging={dragging} class:is-picked={pick.includes(lane.id)}
+    class:is-gap-before={!!drag && !dragging && !chord && drag.target === index - (song.tracks.findIndex((l) => l.id === drag?.id) < index ? 1 : 0)}
+    style:--cf-cap={cap(tone)} style:--cf-led={light(tone)} style:--level={levels[lane.instrument] ?? 0}
+    style:--dx={dragging && !chord ? `${drag?.dx ?? 0}px` : '0px'}
+    aria-pressed={track?.id === lane.id}
+    aria-label={lane.name} title={`${lane.name}${off ? ' (muted)' : ''}: tap to select, double tap to mute, hold to move, hold and tap others (or ⇧-click) to pick a group`}
+    onpointerdown={(event) => down(event, lane)} onpointermove={move}
+    onpointerup={(event) => up(event, lane)} onpointercancel={cancel} onlostpointercapture={() => { if (drag) cancel(); }}
+    oncontextmenu={(event) => event.preventDefault()} onkeydown={(event) => keyboard(event, lane, index)}>
+    <span class="cx-tkey-led" aria-hidden="true"></span>
+    <span class="cx-tkey-num value-11">{String(index + 1).padStart(2, '0')}
+      <img src={lane.kind === 'drum' ? drumIcon : synthIcon} alt="" width="12" height="12" draggable="false" /></span>
+    <span class="cx-tkey-name label-11">{lane.name}</span>
+  </button>
+{/snippet}
+
+{#snippet groupKey(group: Group, bus: number, lanes: Track[])}
+  {@const off = lanes.length > 0 && lanes.every((lane) => muted.has(lane.id))}
+  <button type="button" class="cx-tkey is-group-key" class:is-off={off} data-group={group.strip.id}
+    style:--level={levels[group.strip.id] ?? 0}
+    aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap for its effects, double tap to mute its tracks`}
+    onclick={(event) => tapGroup(event, group)}>
+    <span class="cx-tkey-led" aria-hidden="true"></span>
+    <span class="cx-tkey-num value-11">GRP {BUS_NAMES[bus]}</span>
+    <span class="cx-tkey-name label-11">{group.name}</span>
+  </button>
+{/snippet}
+
 <section class="cx-strip" aria-label="Tracks" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
   <div class="cx-strip-rail" bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
-    {#each song.tracks as lane, index (lane.id)}
-      {@const tone = toneOf(lane)}
-      {@const off = muted.has(lane.id) || (solo.size > 0 && !solo.has(lane.id))}
-      {@const dragging = drag?.id === lane.id}
-      <button type="button" class="cx-tkey" data-lane={lane.id}
-        class:is-current={track?.id === lane.id} class:is-off={off} class:is-dragging={dragging}
-        class:is-gap-before={!!drag && !dragging && drag.target === index - (song.tracks.findIndex((l) => l.id === drag?.id) < index ? 1 : 0)}
-        style:--cf-cap={cap(tone)} style:--cf-led={light(tone)} style:--level={levels[lane.instrument] ?? 0}
-        style:--dx={dragging ? `${drag?.dx ?? 0}px` : '0px'}
-        aria-pressed={track?.id === lane.id}
-        aria-label={lane.name} title={`${lane.name}${off ? ' (muted)' : ''}: tap to select, double tap to mute, hold to move`}
-        onpointerdown={(event) => down(event, lane)} onpointermove={move}
-        onpointerup={(event) => up(event, lane)} onpointercancel={cancel} onlostpointercapture={() => { if (drag) cancel(); }}
-        oncontextmenu={(event) => event.preventDefault()} onkeydown={(event) => keyboard(event, lane, index)}>
-        <span class="cx-tkey-led" aria-hidden="true"></span>
-        <span class="cx-tkey-num value-11">{String(index + 1).padStart(2, '0')}
-          <img src={lane.kind === 'drum' ? drumIcon : synthIcon} alt="" width="12" height="12" draggable="false" /></span>
-        <span class="cx-tkey-name label-11">{lane.name}</span>
-      </button>
+    {#each runs as run, r (run.group ? `g${run.group.strip.id}` : `t${run.columns[0]?.kind === 'track' ? run.columns[0].lane.id : r}`)}
+      {#if run.group}
+        <div class="cx-group" role="group" aria-label={`${run.group.name} group`}>
+          {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}
+            {#if column.kind === 'group'}{@render groupKey(column.group, column.bus, column.members)}{:else}{@render key(column.lane, column.index)}{/if}
+          {/each}
+        </div>
+      {:else}
+        {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}
+          {#if column.kind === 'track'}{@render key(column.lane, column.index)}{/if}
+        {/each}
+      {/if}
     {/each}
     <button type="button" class="cx-tkey is-add" aria-label="Add track" disabled={busy} onclick={(event) => onAdd(event.currentTarget)}>
       <img src={plusIcon} alt="" width="18" height="18" />
     </button>
   </div>
   <div class="cx-strip-pinned" role="group" aria-label="Sends and master">
+    {#if pick.length}
+      <button type="button" class="cx-tkey is-group-action" disabled={busy || (song.routing.groups?.length ?? 0) >= 4}
+        aria-label={`Group ${pick.length} track${pick.length === 1 ? '' : 's'}`} title="Group the picked tracks (⌘G); Esc clears the pick"
+        onclick={group}><span class="cx-tkey-num value-11">⌘G</span><span class="cx-tkey-name label-11">Group {pick.length}</span></button>
+    {/if}
     <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Delay')} aria-label="Delay return"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
     <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Reverb')} aria-label="Reverb return"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
     <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>

@@ -13,15 +13,17 @@
   import pedalIcon from './design/icons/pedal.svg';
   import PresetBar from './PresetBar.svelte';
 
-  let { workspace, song, track, target, phone, busy, performanceValues, onTarget, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
-    target: 'voice' | 'master';
+    target: 'voice' | 'group' | 'master';
     phone: boolean;
     busy: boolean;
     performanceValues: Record<string, number>;
-    onTarget: (target: 'voice' | 'master') => void;
+    onTarget: (target: 'voice' | 'group' | 'master') => void;
+    /** Dissolve the current track's group. */
+    onUngroup?: (group: number) => void;
     onGraph: (command: DocumentCommand) => Promise<boolean>;
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, held: boolean) => void;
@@ -35,9 +37,11 @@
     feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
   };
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
+  const group = $derived(voice?.group === undefined ? undefined : song.routing.groups?.find((candidate) => candidate.strip.id === voice.group));
   const chain = $derived<Chain | null>(target === 'master' ? { kind: 'master' }
+    : target === 'group' ? (group ? { kind: 'group', group: group.strip.id } : null)
     : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
-  const items = $derived(target === 'master' ? song.routing.master : voice?.effects ?? []);
+  const items = $derived(target === 'master' ? song.routing.master : target === 'group' ? group?.effects ?? [] : voice?.effects ?? []);
   const effects = moduleDescriptors.filter((module) => module.block.family === 'effect');
   /** One of each effect per chain: a second copy only doubles a pass. */
   const available = $derived(effects.filter((module) => !items.some((item) => item.module === module.id)));
@@ -103,11 +107,16 @@
 
 <div class="st-fx-targets" role="group" aria-label="Pedalboard target">
   <button type="button" class="gb-text-key" aria-pressed={target === 'voice'} onclick={() => { onTarget('voice'); choosing = false; rejection = ''; }}>Track</button>
+  {#if group}
+    <button type="button" class="gb-text-key" aria-pressed={target === 'group'} onclick={() => { onTarget('group'); choosing = false; rejection = ''; }}>Group</button>
+  {/if}
   <button type="button" class="gb-text-key" aria-pressed={target === 'master'} onclick={() => { onTarget('master'); choosing = false; rejection = ''; }}>Master</button>
 </div>
 
 <div class="st-panel-chip">
   {#if target === 'master'}<strong>Master inserts</strong>
+  {:else if target === 'group' && group}<strong>{group.name} group inserts</strong>
+    {#if onUngroup}<button type="button" class="gb-text-key" disabled={busy} onclick={() => onUngroup?.(group.strip.id)}>Ungroup</button>{/if}
   {:else if track}<TrackChip {track} {song} />
     {#if song.tracks.filter((candidate) => candidate.instrument === track?.instrument).length > 1}
       <span class="value-11">SHARED</span>
@@ -116,7 +125,7 @@
 </div>
 
 <div class="cf-board">
-  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Master bus' : 'Instrument out'}</div>
+  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Master bus' : target === 'group' ? 'Group bus in' : 'Instrument out'}</div>
   <div class="cf-board-list" bind:this={list}>
     {#each items as item, index (item.id)}
       {@const definition = descriptor(item.module)}
@@ -210,6 +219,6 @@
   {/if}
   <button type="button" class="cf-board-slot is-add" disabled={busy || !chain} aria-expanded={choosing}
     onclick={() => { choosing = !choosing; rejection = ''; duplicateWarning = ''; }}>{choosing ? 'Close effect list' : '＋ Add effect'}</button>
-  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Limiter · main out' : 'To mixer'}</div>
+  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Limiter · main out' : target === 'group' ? 'Group fader · master' : 'To mixer'}</div>
   <span class="gb-sr-only" aria-live="polite">{notice}</span>
 </div>

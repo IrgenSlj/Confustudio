@@ -2,7 +2,9 @@ use alloc::format;
 use alloc::string::String;
 
 use crate::song::{Song, Track, TrackKind, descriptor};
-use crate::{Block, BlockId, Chain, DocError, Voice};
+use alloc::vec::Vec;
+
+use crate::{Block, BlockId, Chain, DocError, Group, Voice};
 
 /// Structural edits. Each is validated against the resulting routing before
 /// the document changes. Move destinations are indices after removal.
@@ -85,6 +87,35 @@ pub enum TopologyEdit {
         /// Free mixer channel, zero based.
         channel: usize,
     },
+    /// Group tracks, as Ableton's Group Tracks: their voices feed a new group
+    /// (a mixer bus, its inserts and a strip) and the tracks move together,
+    /// in their current order, to where the first of them was. A voice
+    /// already in a group moves to the new one.
+    GroupTracks {
+        /// Stable track IDs; their voices join the group.
+        tracks: Vec<BlockId>,
+        /// ID for the new group strip block.
+        strip: BlockId,
+        /// Display name.
+        name: String,
+    },
+    /// Dissolve a group: its members feed the master again; its inserts and
+    /// strip settings are removed.
+    Ungroup(BlockId),
+    /// Move a track's voice into a group, or out of any (`None`).
+    SetTrackGroup {
+        /// Stable track ID.
+        track: BlockId,
+        /// Group strip ID.
+        group: Option<BlockId>,
+    },
+    /// Rename a group.
+    RenameGroup {
+        /// Group strip ID.
+        group: BlockId,
+        /// New name.
+        name: String,
+    },
 }
 
 impl TopologyEdit {
@@ -100,12 +131,10 @@ impl TopologyEdit {
                 forget_params(song, *id);
             }
             Self::SetBypass { block, bypass } => {
-                let topology = &mut song.topology;
-                let effect = topology
-                    .voices
-                    .iter_mut()
-                    .flat_map(|voice| voice.effects.iter_mut())
-                    .chain(topology.master.iter_mut())
+                let effect = song
+                    .topology
+                    .chains_mut()
+                    .flat_map(|chain| chain.iter_mut())
                     .find(|effect| effect.id == *block)
                     .ok_or_else(|| invalid(format!("no insert {block}")))?;
                 effect.bypass = *bypass;
@@ -256,20 +285,116 @@ impl TopologyEdit {
                     .topology
                     .voice(shared)
                     .ok_or_else(|| invalid(format!("no instrument block {shared}")))?;
-                let (module, from_channel) = (from.instrument.module, from.channel);
+                let (module, from_channel, group) =
+                    (from.instrument.module, from.channel, from.group);
                 song.topology.voices.push(Voice {
                     channel: *channel,
                     instrument: Block::new(*instrument, module),
                     effects: alloc::vec::Vec::new(),
+                    group,
                 });
                 song.topology.check(&song.tracks).map_err(invalid)?;
                 copy_params(song, shared, *instrument);
                 copy_channel(song, from_channel, *channel);
                 song.tracks[i].target = *instrument;
             }
+            Self::GroupTracks {
+                tracks,
+                strip,
+                name,
+            } => {
+                if tracks.is_empty() {
+                    return Err(invalid("a group needs at least one track".into()));
+                }
+                let mut voices = Vec::new();
+                for &id in tracks {
+                    let track = song
+                        .tracks
+                        .iter()
+                        .find(|track| track.seq == id)
+                        .ok_or_else(|| invalid(format!("no track {id}")))?;
+                    voices.push(track.target);
+                }
+                song.topology.groups.push(Group {
+                    strip: Block::new(*strip, confu_modules::group::DESCRIPTOR.id),
+                    name: name.clone(),
+                    effects: Vec::new(),
+                });
+                for voice in &mut song.topology.voices {
+                    if voices.contains(&voice.instrument.id) {
+                        voice.group = Some(*strip);
+                    }
+                }
+                gather(song, *strip);
+            }
+            Self::Ungroup(strip) => {
+                let index = song
+                    .topology
+                    .bus_of(*strip)
+                    .ok_or_else(|| invalid(format!("no group {strip}")))?;
+                let group = song.topology.groups.remove(index);
+                for voice in &mut song.topology.voices {
+                    if voice.group == Some(*strip) {
+                        voice.group = None;
+                    }
+                }
+                forget_params(song, *strip);
+                for effect in group.effects {
+                    forget_params(song, effect.id);
+                }
+            }
+            Self::SetTrackGroup { track, group } => {
+                let target = song
+                    .tracks
+                    .iter()
+                    .find(|lane| lane.seq == *track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?
+                    .target;
+                if let Some(group) = group
+                    && song.topology.group(*group).is_none()
+                {
+                    return Err(invalid(format!("no group {group}")));
+                }
+                let voice = song
+                    .topology
+                    .voices
+                    .iter_mut()
+                    .find(|voice| voice.instrument.id == target)
+                    .ok_or_else(|| invalid(format!("no instrument block {target}")))?;
+                voice.group = *group;
+            }
+            Self::RenameGroup { group, name } => {
+                song.topology
+                    .groups
+                    .iter_mut()
+                    .find(|g| g.strip.id == *group)
+                    .ok_or_else(|| invalid(format!("no group {group}")))?
+                    .name
+                    .clone_from(name);
+            }
         }
         song.topology.check(&song.tracks).map_err(invalid)
     }
+}
+
+/// Moves every track of a group next to the first of them, keeping order.
+fn gather(song: &mut Song, strip: BlockId) {
+    let member = |song: &Song, track: &Track| {
+        song.topology
+            .voice(track.target)
+            .is_some_and(|voice| voice.group == Some(strip))
+    };
+    let Some(first) = song.tracks.iter().position(|t| member(song, t)) else {
+        return;
+    };
+    let (members, rest): (Vec<_>, Vec<_>) = core::mem::take(&mut song.tracks)
+        .into_iter()
+        .enumerate()
+        .partition(|(_, t)| member(song, t));
+    let before = rest.iter().filter(|(i, _)| *i < first).count();
+    let mut rest: Vec<Track> = rest.into_iter().map(|(_, t)| t).collect();
+    rest.splice(before..before, members.into_iter().map(|(_, t)| t));
+    song.tracks = rest;
 }
 
 fn invalid(message: String) -> DocError {
@@ -289,13 +414,7 @@ fn insert(song: &mut Song, chain: Chain, index: usize, effect: Block) -> Result<
 }
 
 fn take(song: &mut Song, id: BlockId) -> Result<Block, DocError> {
-    let lists = song
-        .topology
-        .voices
-        .iter_mut()
-        .map(|voice| &mut voice.effects)
-        .chain(core::iter::once(&mut song.topology.master));
-    for list in lists {
+    for list in song.topology.chains_mut() {
         if let Some(index) = list.iter().position(|effect| effect.id == id) {
             return Ok(list.remove(index));
         }

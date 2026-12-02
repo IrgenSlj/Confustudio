@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { columnsOf, segments } from './groups';
   import Segments from './Segments.svelte';
   import { light, toneOf } from './controls';
   import { sectionPattern } from '../clock';
@@ -135,6 +136,8 @@
       Math.floor(i * track.length / columns), Math.floor((i + 1) * track.length / columns),
     ).some(Boolean));
   }
+  // Group keys take a column in the rail; keep the tiles under their tracks.
+  const layout = $derived(columnsOf(segments(song)));
 </script>
 
 <div class="cx-song-area" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
@@ -177,8 +180,10 @@
 
   {#if row}
     <div class="cx-song-grid">
-      <section class="cx-song-lanes" bind:this={scroller} aria-label={`Section ${index + 1} patterns`} style:--lanes={song.tracks.length}>
-        {#each song.tracks as track (track.id)}
+      <section class="cx-song-lanes" bind:this={scroller} aria-label={`Section ${index + 1} patterns`} style:--lanes={layout.length}>
+        {#each layout as column (column.kind === 'group' ? `g${column.group.strip.id}` : column.lane.id)}
+          {#if column.kind === 'group'}<div class="cx-tile is-group-gap" aria-hidden="true"></div>{:else}
+          {@const track = column.lane}
           {@const p = sectionPattern(row, track.id)}
           {@const own = p !== row.pattern}
           <div class="cx-tile" class:is-own={own} style:--cf-led={light(toneOf(track))}>
@@ -194,6 +199,7 @@
             </div>
             <button type="button" class="cx-tile-step" aria-label={`${track.name}: previous pattern`} disabled={p <= 0} onclick={() => setLane(track.id, p - 1)}>▼</button>
           </div>
+          {/if}
         {/each}
       </section>
       <section class="cx-section-edit" aria-label={`Section ${index + 1}`}>

@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v10 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v11 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -68,9 +68,21 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
  track N:  [seq N] ─events─► [instrument] ─► [insert 1] ─► … ─► mixer ch k (mono or stereo)
                                                                      │
  mixer (16 ch) ── main L/R ─────────────────────────────────────────┼─► [master bus] ─► [master inserts, e.g. punch] ─► [limiter] ─► out
-               ── send A ─► [delay] ── L/R ─► master return A        │
-               ── send B ─► [reverb] ─ L/R ─► master return B        │
+               ── send A ─► [delay] ── L/R ─► master return A        │        ▲
+               ── send B ─► [reverb] ─ L/R ─► master return B        │        │
+               ── bus A–D L/R ─► [group inserts] ─► [group strip] ───────────┘ (sums with main L/R)
+               ── bus A–D sends ─────────────────────► [group strip] ─ sends A/B ─► delay / reverb in
 ```
+
+- **Groups** (song v11, Ableton's Group Tracks): a voice with `group` set
+  routes its channel (`chN_bus`, written by compile, never by a knob) to the
+  group's mixer bus instead of the main sum. The bus runs through the
+  group's inserts (`Chain::Group`) and its `confu.group` strip: gain,
+  balance, mute and two sends, then the master bus. The members' own sends
+  also pass through the strip's fader and mute, so a group acts as one
+  instrument: muted, its echoes stop too (Ableton lets them leak; we don't).
+  At rest the strip is a wire; a song without groups compiles exactly as
+  v10 did. Moving a channel between buses fades it out and in over ~5 ms.
 
 - Drum lanes may share one `confu.drums` voice (older saves) or own one
   each (`SplitTrack`, factory song). Notes pick the drum voice by semitone.
@@ -138,7 +150,7 @@ Display: `voice_curve` renders the voice at full velocity over
  ch input (mono port, or stereo pair) ─► EQ: low shelf (30–450 Hz) ─► bell (200 Hz–6 kHz, Q 0.3–6)
                                               ─► high shelf (1.5–16 kHz), each ±15 dB
                                               (bands at 0 dB are skipped: bit-exact when flat)
-   ─► fader (dB) × pan ─► main L/R
+   ─► fader (dB) × pan ─► main L/R, or group bus A–D (with its sends)
         mono  : constant power (−3 dB per side at centre)
         stereo: balance (unity at centre, the far side only falls)
    ─► post-fader sends A, B (stereo summed to mono)

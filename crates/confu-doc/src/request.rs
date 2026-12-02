@@ -29,7 +29,8 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
         match r.field("kind")?.string()? {
             "voice" => Ok(Chain::Voice(r.field("instrument")?.block_id()?)),
             "master" => Ok(Chain::Master),
-            _ => Err(r.error("expected a voice or master chain")),
+            "group" => Ok(Chain::Group(r.field("group")?.block_id()?)),
+            _ => Err(r.error("expected a voice, group or master chain")),
         }
     };
     let topology = |edit| Ok(Command::Topology(edit));
@@ -171,6 +172,29 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             track: track()?,
             instrument: id("instrument")?,
             channel: r.field("channel")?.index(confu_modules::mixer::CHANNELS)? as usize,
+        }),
+        "groupTracks" => topology(TopologyEdit::GroupTracks {
+            tracks: r
+                .field("tracks")?
+                .items()?
+                .iter()
+                .map(|t| t.block_id())
+                .collect::<Result<_, _>>()?,
+            strip: id("strip")?,
+            name: r.field("name")?.string()?.to_owned(),
+        }),
+        "ungroup" => topology(TopologyEdit::Ungroup(id("group")?)),
+        "setTrackGroup" => topology(TopologyEdit::SetTrackGroup {
+            track: track()?,
+            group: r
+                .field("group")?
+                .non_null()
+                .map(|g| g.block_id())
+                .transpose()?,
+        }),
+        "renameGroup" => topology(TopologyEdit::RenameGroup {
+            group: id("group")?,
+            name: r.field("name")?.string()?.to_owned(),
         }),
         "batch" if depth < 8 => Ok(Command::Batch(
             r.field("commands")?
