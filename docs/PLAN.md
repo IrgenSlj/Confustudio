@@ -674,8 +674,8 @@ shareable layer. Done: the Band screensaver on real note-ons (hops, mouths,
 nods, glances, resting members, idle acts, section banner, calm mode), the
 selected member surfing the scope, and bandmate phrasing on the speaker.
 The screen's page keys gave way to a slider wheel (swipe between banks).
-Still open: the Band as a track picker (tapping the track name), a member
-peeking at the filter/envelope handle, the wake ripple, and the drum-voice
+A member peeks over the filter, envelope and voice graphics. Still open:
+the Band as a track picker (tapping the track name), the wake ripple, and the drum-voice
 envelope phase dot (needs per-voice telemetry). Next pass in Claude Design:
 member art and motion polish, the ember type stack.
 

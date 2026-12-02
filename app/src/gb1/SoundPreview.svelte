@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { BlockId, SoundPreviewKind } from '../document';
+  import { drawMember } from './band';
   import type { ControlModel } from './controls';
 
   /** The sound graphic for a touched control, drawn from curves the Rust
    * modules compute from the block's current params: the synth filter at
    * rest and at its envelope peak, the amplifier envelope of a held note,
    * or one drum voice's decay. `controls` only re-triggers the request. */
-  let { workspace, block, kind, voice = 0, live = 0, controls }: {
+  let { workspace, block, kind, voice = 0, live = 0, controls, member, light = '#fff3e0', calm = false }: {
     workspace: BlocksWorkspace;
     block: BlockId;
     kind: SoundPreviewKind;
@@ -15,7 +16,31 @@
     /** The filter's cutoff as it sounds now, envelope included (0 = silent). */
     live?: number;
     controls: ControlModel[];
+    /** The track's Band member, who peeks up from under the graph. */
+    member?: number | undefined;
+    light?: string;
+    calm?: boolean;
   } = $props();
+
+  let peek = $state<HTMLCanvasElement>();
+  /** Where the curve is busiest: the member looks that way. */
+  const lookAt = $derived(kind === 'filter' && live >= 20 ? (Math.log10(live / 20) / 3) * 2 - 1 : kind === 'filter' ? 0 : -1);
+  $effect(() => {
+    const canvas = peek;
+    if (!canvas || member === undefined) return;
+    const look = lookAt;
+    const dpr = devicePixelRatio || 1;
+    const width = 64;
+    const height = 30;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    // Only the top of the head clears the graph's edge.
+    drawMember(ctx, member, width / 2, height + 12, 3, light, { look, still: calm }, calm);
+  });
 
   const W = 320;
   const H = 100;
@@ -63,4 +88,5 @@
     {/if}
     {#if liveX !== null}<line x1={liveX} x2={liveX} y1="0" y2={H} class="cx-preview-live" />{/if}
   </svg>
+  {#if member !== undefined}<canvas bind:this={peek} class="cx-preview-peek" class:is-left={kind === 'filter'} aria-hidden="true"></canvas>{/if}
 </figure>

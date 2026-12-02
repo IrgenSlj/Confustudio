@@ -1438,7 +1438,8 @@
     {#if page === 'main'}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
         {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
-          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls} />{/if}
+          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls}
+          member={memberOf(track)} light={light(toneOf(track))} calm={reduced} />{/if}
         <MainDisplay {track} tracks={song.tracks} {lane} {selectedStep} {playing} {hits} bind:scope />
       </div>
     {:else if page === 'seq'}
@@ -1481,7 +1482,8 @@
     {:else}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
         {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
-          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls} />{/if}
+          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls}
+          member={memberOf(track)} light={light(toneOf(track))} calm={reduced} />{/if}
         <div class="gb-scr-wave cx-main-wave">
           <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
         </div>
