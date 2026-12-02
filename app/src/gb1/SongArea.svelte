@@ -15,8 +15,10 @@
    * Every change is one Rust `setArrangement`, so undo is exact.
    */
   let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canUndo, canRedo, busy, theme, hints,
-    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onHistory, onTheme, onHints, onSelectTrack, scroller = $bindable() }: {
+    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
     song: SongDocument;
+    /** Folded groups: their tracks' tiles are hidden with their keys. */
+    folded: ReadonlySet<number>;
     /** The pattern being edited: what a new section starts on. */
     pattern: number;
     columns: { width: number; gap: number };
@@ -137,7 +139,7 @@
     ).some(Boolean));
   }
   // Group keys take a column in the rail; keep the tiles under their tracks.
-  const layout = $derived(columnsOf(segments(song)));
+  const layout = $derived(columnsOf(segments(song, folded)));
 </script>
 
 <div class="cx-song-area" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>

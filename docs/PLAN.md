@@ -725,7 +725,7 @@ The design:
   - Undo is exact.
   - A live edit equals a fresh load.
 
-**A2. A pedal the app doesn't know** (owner decision needed). Today a song
+**A2. A pedal the app doesn't know** (approved by the owner 2026-12-02). Today a song
 with an unknown module is refused as a whole. The proposal:
 - Load the song.
 - Keep the unknown block as a pass-through placeholder that shows "missing
@@ -773,12 +773,19 @@ for the pedals:
 - Ratio 2, 4 or 10, attack 0.1–30 ms, release 0.1–1.2 s, plus an auto
   release that depends on the programme (two time constants).
 - A soft knee, an HPF on the detector, and Mix for parallel compression.
-- An external side-chain input. This needs a second, side port in the
-  SDK's notch rules and `blocks_are_well_formed`. The doc then wires any
-  track or bus into it, giving kick-ducks-bass.
+- External side-chain is its own item, B1b (owner 2026-12-02).
 - Gain reduction goes to telemetry.
 - Tests: the static curve within ±0.1 dB, and attack and release time
   constants measured against the spec.
+
+**B1b. Side-chain ducking** (owner: "mostly choosing and adjusting the
+ducking curve"):
+- A side-chain source picked from any track or group, through a second
+  audio port on the SDK's notch rules and `blocks_are_well_formed`.
+- The ducking shape is the instrument: depth, attack, hold, release, and
+  a drawn curve, with a live trace of the gain on the screen.
+- Also a tempo-synced trigger, so a duck can follow the beat without a
+  kick track.
 
 **B2. EQ:**
 - Eight bands: HP, a low shelf, four peaks, a high shelf and LP.
@@ -916,8 +923,10 @@ and ends with the owner's ear.
     mode, and the recording is thinned (Ramer–Douglas–Peucker).
   - The engine's modulation layer is already generic over params. The
     open work is the document targets and the timeline view.
-  - Owner decision needed: when a clip lane and a song lane drive the
-    same param, which one wins.
+  - When a clip lane and a song lane drive the same param, the song lane
+    wins while it has points; elsewhere the pattern's lane plays. This is
+    Ableton's arrangement-over-clip rule. Chosen 2026-12-02 and open to
+    change.
 - **D10. MIDI:**
   - **Input:** Web MIDI timestamps are mapped to output frames through
     the output-clock telemetry, plus one block of safety latency, so
@@ -934,6 +943,24 @@ and ends with the owner's ear.
     latency instead of the audio controls. An optional audio return comes
     with the audio-input design.
   - **Native:** `midir` (a new dependency, justified in its PR).
+
+#### Pads and groups, owner feedback (2026-12-02)
+
+- **Pads.** A 4×5 grid of big pads: a 4×4 page of steps and a column of
+  four function keys.
+  - The function keys are page or octave up, page or octave down,
+    Chromatic, and Vel 90 (Chords while Chromatic is on).
+  - Steps past the track's length stay on the grid, greyed.
+  - Pads have the dotted face again.
+  - **Chromatic** follows Push's chromatic mode: 16 semitones per page,
+    low notes at the bottom. The key note is brightest and notes the
+    track holds are lit. Every note plays, but Record writes only the
+    track's notes, and a chord writes its root.
+- **Groups.** Picking works as in Ableton: ⇧-click picks a range,
+  Ctrl/⌘-click adds or removes one track, and on touch you hold one key
+  and tap others. A fold tab on the group key folds the group to its own
+  key and column. Fold is a view setting kept in this browser, not in the
+  song.
 
 ### Design track (owner-led)
 

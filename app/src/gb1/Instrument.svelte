@@ -652,7 +652,7 @@
     changed();
   }
 
-  function toggleStep(index: number) {
+  function toggleStep(index: number, velocity?: number) {
     selectedStep = index;
     if (!track) return;
     if (secondLayer) {
@@ -661,7 +661,10 @@
       return;
     }
     if (lane[index]) updateStep(index, null);
-    else editStep(index, { reset: true });
+    else if (velocity !== undefined) {
+      const root = track.kind === 'melodic' ? Math.max(0, track.rows.indexOf(0)) : undefined;
+      updateStep(index, { ...blankStep(root), velocity });
+    } else editStep(index, { reset: true });
   }
 
   /** One property of a step, as Rust's `StepEdit` (reset is the track's
@@ -893,14 +896,14 @@
     } catch (error) { report(error); }
   }
 
-  async function audition(lane: Track, row = 0, write = false) {
+  async function audition(lane: Track, row = 0, write = false, velocity = 0.8) {
     if (lane.kind === 'melodic' && !(row in lane.rows)) return;
     if (write && lane.id === track?.id && lane.kind === 'melodic' && (!playing || recording)) {
       const head = heads[lane.id];
       const destination = playing ? head?.step : selectedStep;
       const targetPattern = playing ? head?.pattern : pattern;
       if (destination !== undefined && destination >= 0 && destination < lane.length && targetPattern !== undefined) {
-        const value = { ...(lane.patterns[targetPattern]?.[destination] ?? blankStep()), row };
+        const value = { ...(lane.patterns[targetPattern]?.[destination] ?? { ...blankStep(), velocity }), row };
         submit({ type: 'setStep', track: lane.id, pattern: targetPattern, step: destination, value });
       }
     }
@@ -908,7 +911,7 @@
     const slot = audio.slot(lane.instrument);
     if (slot === undefined) return;
     const pitch = lane.kind === 'melodic' ? lane.root + lane.rows[row]! / 12 : lane.note / 12;
-    audio.note(slot, true, pitch);
+    audio.note(slot, true, pitch, velocity);
     if (lane.kind === 'melodic') setTimeout(() => {
       if (host === audio && audio.slot(lane.instrument) === slot) audio.note(slot, false, pitch);
     }, 160);
@@ -917,6 +920,29 @@
   function playPiano(row: number) {
     if (track) void audition(track, row, true).catch(report);
   }
+
+  /** Chromatic pads play any semitone. With Record on, the first note (a
+   * chord's root) is written when the track holds it; stopped, it goes to
+   * the selected step and the selection moves on (step input). */
+  function playPads(semitones: number[], velocity: number) {
+    if (!track || track.kind !== 'melodic') return;
+    const lane = track;
+    const row = lane.rows.indexOf(semitones[0]!);
+    const write = recording && row >= 0;
+    if (write) void audition(lane, row, true, velocity).catch(report);
+    void startAudio().then((audio) => {
+      const slot = audio.slot(lane.instrument);
+      if (slot === undefined) return;
+      semitones.slice(write ? 1 : 0).forEach((semis) => {
+        const pitch = lane.root + semis / 12;
+        audio.note(slot, true, pitch, velocity);
+        setTimeout(() => { if (host === audio) audio.note(slot, false, pitch); }, 160);
+      });
+    }).catch(report);
+    if (recording && row < 0) speakerMessage = 'NOT IN THIS TRACK\'S NOTES';
+    if (write && !playing) selectedStep = (selectedStep + 1) % lane.length;
+  }
+
 
   function placeNote(destination: number, row: number, origin = destination) {
     if (!workspace || track?.kind !== 'melodic' || !(row in track.rows) || !Number.isInteger(destination) || destination < 0 || destination >= track.length) return false;
@@ -1046,6 +1072,20 @@
     const move: DocumentCommand = { type: 'moveTrack', track: id, index };
     void editGraph(after === before ? move
       : { type: 'batch', commands: [move, { type: 'setTrackGroup', track: id, group: after }] });
+  }
+
+  /** Groups folded to their own key: a view setting per song, kept in this
+   * browser, never in the song. */
+  let folded = $state(new Set<number>());
+  const foldKey = $derived(`confu.folded.${wsState?.song?.id ?? ''}`);
+  $effect(() => {
+    try { folded = new Set(JSON.parse(localStorage.getItem(foldKey) ?? '[]') as number[]); } catch { folded = new Set(); }
+  });
+  function fold(group: number) {
+    const next = new Set(folded);
+    if (next.has(group)) next.delete(group); else next.add(group);
+    folded = next;
+    try { localStorage.setItem(foldKey, JSON.stringify([...next])); } catch { /* private window: this session only */ }
   }
 
   async function groupTracks(tracks: number[]) {
@@ -1555,13 +1595,13 @@
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {playhead}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
           onPage={(first) => { seqOffset = first; }}
-          onToggle={toggleStep} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
+          onToggle={toggleStep} onNotes={playPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
           canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
           onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
-          onGroupEffects={(group, trigger) => groupKey(group, 'tap', trigger, false)} onUngroup={(group) => void ungroup(group)} />
+          onGroupEffects={(group, trigger) => groupKey(group, 'tap', trigger, false)} onUngroup={(group) => void ungroup(group)} {folded} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} phone={false} bind:scale={rollScale}
@@ -1580,7 +1620,7 @@
           onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
           onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
           onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
-          onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} bind:scroller={mixerScroll} />
+          onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} {folded} bind:scroller={mixerScroll} />
       {/if}
     </div>
   {/if}
@@ -1619,7 +1659,7 @@
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
-        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey}
+        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded} onFold={fold}
         onReturns={(bus) => void showReturn(bus)} onMaster={(trigger) => showEffects('master', trigger)} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}

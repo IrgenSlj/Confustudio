@@ -40,7 +40,8 @@ test('fits the fixed device and returns it to fit after zooming', async ({ page,
   await expect(device).toBeInViewport({ ratio: 1 });
   const fitted = (await device.boundingBox())!;
   await expect(screen(page).getByRole('group', { name: 'Screen sliders' }).getByRole('slider')).toHaveCount(4);
-  await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button')).toHaveCount(16);
+  await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button', { name: /^Step / })).toHaveCount(16);
+  await expect(page.getByRole('group', { name: 'Pad functions' }).getByRole('button')).toHaveCount(4);
   await expect(page.getByRole('group', { name: 'Transport' }).getByRole('button', { name: 'Play' })).toBeInViewport();
 
   if (isMobile) await page.getByRole('button', { name: 'Zoom in', exact: true }).tap();
@@ -386,7 +387,8 @@ test('pages through a longer track and preserves steps when shortening it', asyn
   await pad(page, 64).click();
 
   await length.getByRole('button', { name: 'One step shorter' }).click();
-  await expect(pad(page, 64)).toHaveCount(0);
+  // Past the length the pad stays, greyed and out of play.
+  await expect(pad(page, 64)).toBeDisabled();
   await length.getByRole('button', { name: 'One step longer' }).click();
   await expect(pad(page, 64)).toHaveAttribute('aria-pressed', 'true');
 
@@ -884,7 +886,12 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   const strip = panel(page, 'Tracks');
   const names = () => strip.locator('[data-lane] .cx-tkey-name').allTextContents();
   await trackKey(page, 'Kick').click();
-  await trackKey(page, 'Bass').click({ modifiers: ['Shift'] });
+  // ⇧-click picks a range; Ctrl/⌘-click adds or removes one.
+  await trackKey(page, 'Clap').click({ modifiers: ['Shift'] });
+  await expect(strip.getByRole('button', { name: 'Group 3 tracks' })).toBeVisible();
+  await trackKey(page, 'Snare').click({ modifiers: ['ControlOrMeta'] });
+  await trackKey(page, 'Clap').click({ modifiers: ['ControlOrMeta'] });
+  await trackKey(page, 'Bass').click({ modifiers: ['ControlOrMeta'] });
   await expect(trackKey(page, 'Bass')).toHaveClass(/is-picked/);
   await strip.getByRole('button', { name: 'Group 2 tracks' }).click();
   const outline = strip.getByRole('group', { name: 'Group group' });
@@ -904,8 +911,39 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   await expect(trackKey(page, 'Kick')).toHaveClass(/is-off/);
   await column.getByRole('button', { name: 'Mute Group group' }).click();
   await page.screenshot({ path: info.outputPath('grouped.png') });
+  // Folding shows only the group's key and column; the tracks keep playing.
+  await strip.getByRole('button', { name: 'Fold Group' }).click();
+  await expect(trackKey(page, 'Bass')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Bass channel' })).toHaveCount(0);
+  await expect(column).toBeVisible();
+  await strip.getByRole('button', { name: 'Unfold Group' }).click();
+  await expect(trackKey(page, 'Bass')).toBeVisible();
   await page.locator('.cx-studio').focus();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(outline).toHaveCount(0);
   await expect.poll(names).toEqual(['Kick', 'Snare', 'Clap', 'Hat', 'Open', 'Bass', 'Lead']);
+});
+
+test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', async ({ page }, info) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const pads = page.getByRole('group', { name: 'Pads' });
+  const functions = pads.getByRole('group', { name: 'Pad functions' });
+  await expect(pads.getByRole('button', { name: /^Step \d+/ })).toHaveCount(16);
+  // A shorter track keeps every pad, greyed past its length.
+  await page.getByRole('button', { name: 'One step shorter' }).click();
+  await expect(pads.getByRole('button', { name: 'Step 16, past the track length' })).toBeDisabled();
+  await page.getByRole('button', { name: 'One step longer' }).click();
+  // Vel 90: a new step lands at 90%.
+  await functions.getByRole('button', { name: 'Fixed velocity 90%' }).click();
+  await pads.getByRole('button', { name: /^Step 2, off/ }).click();
+  await expect(pads.getByRole('button', { name: /^Step 2, on, velocity 90%/ })).toBeVisible();
+  // Chromatic: the pads become keys, the root brighter, octaves on the arrows.
+  await functions.getByRole('button', { name: 'Chromatic keyboard' }).click();
+  await expect(pads.locator('.cx-pad.is-key')).toHaveCount(16);
+  await expect(pads.locator('.cx-pad.is-key.is-root')).toHaveCount(2);
+  await expect(functions.getByRole('button', { name: 'Chords' })).toBeVisible();
+  await functions.getByRole('button', { name: 'Octave up' }).click();
+  await expect(functions.getByRole('button', { name: 'Octave down' })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('pads.png') });
 });

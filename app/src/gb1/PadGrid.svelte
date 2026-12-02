@@ -13,7 +13,7 @@
    * conditional steps flash in their own rhythm and go solid on loops where
    * they play.
    */
-  let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onReset, onEdit, onHold, onLength, onReadout, onPage }: {
+  let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes }: {
     /** Pattern keys (copy, paste…) at the end of the length bar. */
     actions?: Snippet;
     track: Track;
@@ -29,7 +29,11 @@
     /** Its current value, the reference for semitones. */
     pitchBase: number | null;
     keyHints: string;
-    onToggle: (index: number) => void;
+    /** Toggle a step; `velocity` is the fixed level for a new one. */
+    onToggle: (index: number, velocity?: number) => void;
+    /** Chromatic mode: play these semitones from the track's root (and
+     * record the first, if the track holds that note). */
+    onNotes: (semitones: number[], velocity: number) => void;
     onReset: (index: number) => void;
     onEdit: (index: number, edit: StepEdit, coalesce: boolean) => void;
     onHold: (index: number) => void;
@@ -43,9 +47,17 @@
   const SLOP = 8;
   const PAGE = 16;
   const bars = [1, 2, 3, 4];
+  /** The fixed level the Vel 90 key gives new steps and played notes. */
+  const FIXED = 0.9;
   let page = $state(0);
   let pinnedPage = $state(false);
-  const paged = $derived(length > 32);
+  /** Pads as a keyboard: 16 semitones from `base`, low notes at the bottom. */
+  let chromatic = $state(false);
+  let chords = $state(false);
+  let fixed = $state(false);
+  let base = $state(0);
+  $effect(() => { if (track.kind !== 'melodic') chromatic = false; });
+  const paged = $derived(length > PAGE);
   const pages = $derived(paged ? Math.ceil(length / PAGE) : 1);
   $effect(() => {
     // Follow the playhead across pages unless the player picked one.
@@ -55,8 +67,44 @@
   $effect(() => { if (playhead < 0) pinnedPage = false; });
   const first = $derived(paged ? page * PAGE : 0);
   $effect(() => onPage(first));
-  const visible = $derived(Array.from({ length: paged ? Math.min(PAGE, length - first) : length }, (_, i) => first + i));
-  const rows = $derived(Math.ceil(visible.length / 8));
+  /** Always a full 4×4: steps past the track's length stay, greyed. */
+  const visible = $derived(Array.from({ length: PAGE }, (_, i) => first + i));
+  /** Chromatic keys: 16 semitones from the track's root plus `base`, low
+   * notes at the bottom (as on a pad controller). Notes the track holds are
+   * lit, the key note brightest; the others play but are not recorded. */
+  const keys = $derived(Array.from({ length: PAGE }, (_, i) => base + (3 - Math.floor(i / 4)) * 4 + (i % 4)));
+  const inTrack = (semis: number) => track.kind === 'melodic' && track.rows.includes(semis);
+  const pitchName = (semis: number) => {
+    if (track.kind !== 'melodic') return '';
+    const midi = Math.round(60 + track.root * 12 + semis);
+    return `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][(midi % 12 + 12) % 12]}${Math.floor(midi / 12) - 1}`;
+  };
+  function octave(direction: 1 | -1) {
+    base = Math.max(-24, Math.min(24, base + 12 * direction));
+    onReadout('OCT', pitchName(base));
+  }
+  function flip(direction: 1 | -1) {
+    if (chromatic) { octave(direction); return; }
+    if (!paged) return;
+    page = Math.max(0, Math.min(pages - 1, page - direction));
+    pinnedPage = true;
+  }
+  /** A diatonic triad of the track's key (major) on `semis`; off the key, a
+   * power chord. A step holds one note, so the root is what records. */
+  function chord(semis: number): number[] {
+    const scale = [0, 2, 4, 5, 7, 9, 11];
+    const pc = ((semis % 12) + 12) % 12;
+    const degree = scale.indexOf(pc);
+    if (degree < 0) return [semis, semis + 7];
+    const up = (steps: number) => scale[(degree + steps) % 7]! - pc + (degree + steps >= 7 ? 12 : 0);
+    return [semis, semis + up(2), semis + up(4)];
+  }
+  function play(semis: number) {
+    if (track.kind !== 'melodic') return;
+    onNotes(chords ? chord(semis) : [semis], fixed ? FIXED : 0.8);
+    onReadout(chords ? 'CHORD' : 'NOTE', pitchName(semis));
+  }
+
   const tone = $derived(toneOf(track));
 
   type Press = { index: number; pointer: number; x: number; y: number; axis: 'x' | 'y' | null; held: boolean; timer: ReturnType<typeof setTimeout>; start: Step | null };
@@ -124,12 +172,12 @@
       onReset(index);
     } else {
       lastTap = { index, at: event.timeStamp };
-      onToggle(index);
+      onToggle(index, fixed ? FIXED : undefined);
     }
   }
 
   function key(event: KeyboardEvent, index: number) {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggle(index); }
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggle(index, fixed ? FIXED : undefined); }
     else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); onReset(index); }
     else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
@@ -180,16 +228,35 @@
       </div>
     {/if}
   </div>
-  <div class="cx-pads" style:--rows={rows} role="group" aria-label="Pads">
-    {#each visible as index (index)}
-      {@const trig = lane[index] ?? null}
+  <div class="cx-pads" class:is-chromatic={chromatic} role="group" aria-label="Pads">
+    {#if chromatic}
+      {#each keys as semis, i (i)}
+        {@const held = inTrack(semis)}
+        <button type="button" class="cx-pad is-key" data-gesture
+          class:is-root={((semis % 12) + 12) % 12 === 0} class:is-scale={held}
+          style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}
+          aria-label={`Play ${pitchName(semis)}${chords ? ' chord' : ''}${held ? '' : ', not in the track\'s notes'}`}
+          onpointerdown={(event) => { if (event.button === 0) { event.currentTarget.classList.add('is-struck'); play(semis); } }}
+          onpointerup={(event) => event.currentTarget.classList.remove('is-struck')}
+          onpointerleave={(event) => event.currentTarget.classList.remove('is-struck')}
+          onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); play(semis); } }}
+          oncontextmenu={(event) => event.preventDefault()}>
+          <span class="cx-pad-glow" aria-hidden="true"></span>
+          <span class="cx-pad-note value-13" aria-hidden="true">{pitchName(semis)}</span>
+        </button>
+      {/each}
+    {:else}
+    {#each visible as index, i (index)}
+      {@const out = index >= length}
+      {@const trig = out ? null : lane[index] ?? null}
       {@const [kind, plays] = lights[index] ?? ['empty', false]}
-      <button type="button" class="cx-pad" data-gesture data-kind={kind} class:is-on={!!trig} class:is-plays={plays}
-        class:is-selected={index === selected} class:is-held={index === held} class:is-now={index === playhead}
+      <button type="button" class="cx-pad" data-gesture data-kind={kind} class:is-on={!!trig} class:is-plays={plays} class:is-out={out} disabled={out}
+        class:is-selected={!out && index === selected} class:is-held={index === held} class:is-now={index === playhead}
         class:is-beat={index % 4 === 0} class:is-accent={!!trig?.accent}
+        style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}
         style:--vel={trig?.velocity ?? 0} style:--micro={trig?.micro ?? 0}
         aria-pressed={!!trig}
-        aria-label={`Step ${index + 1}${trig ? `, on, velocity ${Math.round(trig.velocity * 100)}%${kind !== 'plain' ? `, ${kind} condition` : ''}` : ', off'}`}
+        aria-label={out ? `Step ${index + 1}, past the track length` : `Step ${index + 1}${trig ? `, on, velocity ${Math.round(trig.velocity * 100)}%${kind !== 'plain' ? `, ${kind} condition` : ''}` : ', off'}`}
         onpointerdown={(event) => down(event, index)} onpointermove={move} onpointerup={up} onpointercancel={up}
         onkeydown={(event) => key(event, index)} oncontextmenu={(event) => event.preventDefault()}>
         <span class="cx-pad-glow" aria-hidden="true"></span>
@@ -200,5 +267,27 @@
         {#if keyHints[index - first]}<kbd class="cf-keyhint value-11" aria-hidden="true">{keyHints[index - first]?.toUpperCase()}</kbd>{/if}
       </button>
     {/each}
+    {/if}
+    <div class="cx-pad-functions" role="group" aria-label="Pad functions">
+      <button type="button" class="cx-pad is-function" disabled={chromatic ? base >= 24 : !paged || page === 0}
+        aria-label={chromatic ? 'Octave up' : 'Previous step page'} onclick={() => flip(1)}>
+        <span class="cx-fn-icon" aria-hidden="true">▲</span><span class="label-11">{chromatic ? 'Oct up' : 'Page up'}</span></button>
+      <button type="button" class="cx-pad is-function" disabled={chromatic ? base <= -24 : !paged || page >= pages - 1}
+        aria-label={chromatic ? 'Octave down' : 'Next step page'} onclick={() => flip(-1)}>
+        <span class="cx-fn-icon" aria-hidden="true">▼</span><span class="label-11">{chromatic ? 'Oct down' : 'Page down'}</span></button>
+      <button type="button" class="cx-pad is-function" aria-pressed={chromatic} disabled={track.kind !== 'melodic'}
+        aria-label="Chromatic keyboard" title={track.kind === 'melodic' ? 'Play the pads as a keyboard' : 'Drum tracks have no keyboard'}
+        onclick={() => { chromatic = !chromatic; }}>
+        <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Chromatic</span></button>
+      {#if chromatic}
+        <button type="button" class="cx-pad is-function" aria-pressed={chords} aria-label="Chords"
+          title="Play diatonic triads in the track's key; steps record the root" onclick={() => { chords = !chords; }}>
+          <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Chords</span></button>
+      {:else}
+        <button type="button" class="cx-pad is-function" aria-pressed={fixed} aria-label="Fixed velocity 90%"
+          title="New steps and played notes at 90% velocity" onclick={() => { fixed = !fixed; }}>
+          <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Vel 90</span></button>
+      {/if}
+    </div>
   </div>
 </section>

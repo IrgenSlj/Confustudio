@@ -6,7 +6,7 @@
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, muted, solo, levels, busy, columns, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey }: {
+  let { song, track, muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onFold }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
@@ -28,11 +28,15 @@
     onGroup: (tracks: BlockId[]) => void;
     /** A group's own key: tap opens its effects, double tap mutes its tracks. */
     onGroupKey: (group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) => void;
+    /** Groups shown folded to their own key (a view setting, not the song). */
+    folded: ReadonlySet<BlockId>;
+    onFold: (group: BlockId) => void;
   } = $props();
 
-  const runs = $derived(segments(song));
-  /** Tracks picked for grouping: shift- or ⌘-click a key, or hold one key
-   * and tap others. The current track joins the pick. */
+  const runs = $derived(segments(song, folded));
+  /** Tracks picked for grouping, as in Ableton: ⇧-click picks the range
+   * from the current track, Ctrl/⌘-click adds or removes one, and on touch
+   * hold one key and tap others. The current track joins the pick. */
   let picked = $state(new Set<BlockId>());
   const pick = $derived(picked.size ? [...song.tracks.filter((lane) => picked.has(lane.id) || lane.id === track?.id)].map((lane) => lane.id) : []);
   function toggle(id: BlockId) {
@@ -115,9 +119,18 @@
     if (press?.pointer !== event.pointerId) return;
     clearTimeout(press.timer);
     press = null;
-    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+    if (event.metaKey || event.ctrlKey) {
       toggle(lane.id);
       return;
+    }
+    if (event.shiftKey) {
+      const from = song.tracks.findIndex((candidate) => candidate.id === track?.id);
+      const to = song.tracks.indexOf(lane);
+      if (from >= 0 && to >= 0) {
+        const [a, b] = from < to ? [from, to] : [to, from];
+        picked = new Set([...picked, ...song.tracks.slice(a, b + 1).map((candidate) => candidate.id)]);
+        return;
+      }
     }
     const now = event.timeStamp;
     if (lastTap.id === lane.id && now - lastTap.at < DOUBLE_MS) {
@@ -195,7 +208,7 @@
     style:--cf-cap={cap(tone)} style:--cf-led={light(tone)} style:--level={levels[lane.instrument] ?? 0}
     style:--dx={dragging && !chord ? `${drag?.dx ?? 0}px` : '0px'}
     aria-pressed={track?.id === lane.id}
-    aria-label={lane.name} title={`${lane.name}${off ? ' (muted)' : ''}: tap to select, double tap to mute, hold to move, hold and tap others (or ⇧-click) to pick a group`}
+    aria-label={lane.name} title={`${lane.name}${off ? ' (muted)' : ''}: tap to select, double tap to mute, hold to move; ⇧-click picks a range, Ctrl/⌘-click adds one (touch: hold and tap others)`}
     onpointerdown={(event) => down(event, lane)} onpointermove={move}
     onpointerup={(event) => up(event, lane)} onpointercancel={cancel} onlostpointercapture={() => { if (drag) cancel(); }}
     oncontextmenu={(event) => event.preventDefault()} onkeydown={(event) => keyboard(event, lane, index)}>
@@ -208,14 +221,20 @@
 
 {#snippet groupKey(group: Group, bus: number, lanes: Track[])}
   {@const off = lanes.length > 0 && lanes.every((lane) => muted.has(lane.id))}
-  <button type="button" class="cx-tkey is-group-key" class:is-off={off} data-group={group.strip.id}
-    style:--level={levels[group.strip.id] ?? 0}
-    aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap for its effects, double tap to mute its tracks`}
-    onclick={(event) => tapGroup(event, group)}>
-    <span class="cx-tkey-led" aria-hidden="true"></span>
-    <span class="cx-tkey-num value-11">GRP {BUS_NAMES[bus]}</span>
-    <span class="cx-tkey-name label-11">{group.name}</span>
-  </button>
+  {@const shut = folded.has(group.strip.id)}
+  <div class="cx-group-key" class:is-folded={shut}>
+    <button type="button" class="cx-tkey is-group-key" class:is-off={off} data-group={group.strip.id}
+      style:--level={levels[group.strip.id] ?? 0}
+      aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap for its effects, double tap to mute its tracks`}
+      onclick={(event) => tapGroup(event, group)}>
+      <span class="cx-tkey-led" aria-hidden="true"></span>
+      <span class="cx-tkey-num value-11">GRP {BUS_NAMES[bus]}{#if shut} · {lanes.length}{/if}</span>
+      <span class="cx-tkey-name label-11">{group.name}</span>
+    </button>
+    <button type="button" class="cx-fold" aria-expanded={!shut} aria-label={`${shut ? 'Unfold' : 'Fold'} ${group.name}`}
+      title={shut ? 'Show the group\'s tracks' : 'Fold the group to its own key'} onclick={() => onFold(group.strip.id)}>
+      <span aria-hidden="true">{shut ? '▸' : '◂'}</span></button>
+  </div>
 {/snippet}
 
 <section class="cx-strip" aria-label="Tracks" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>

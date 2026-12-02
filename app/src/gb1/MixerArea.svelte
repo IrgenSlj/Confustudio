@@ -15,7 +15,7 @@
    * then edit its EQ and sends. A shared kit spans its lanes until it is
    * split into one channel per drum.
    */
-  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, scroller = $bindable() }: {
+  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, folded, scroller = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -35,11 +35,13 @@
     /** Open a group's inserts (its first track becomes current). */
     onGroupEffects: (group: Group, trigger: HTMLButtonElement) => void;
     onUngroup: (group: number) => void;
+    /** Folded groups show only their own column. */
+    folded: ReadonlySet<number>;
     scroller?: HTMLElement | undefined;
   } = $props();
 
   /** Columns in rail order: a group's own column sits before its tracks. */
-  const runs = $derived(segments(song));
+  const runs = $derived(segments(song, folded));
   const layout = $derived(columnsOf(runs));
   const columnOf = $derived(new Map(layout.flatMap((column, index) => column.kind === 'track' ? [[column.lane.id, index] as const] : [])));
   const groupColumns = $derived(layout.flatMap((column, index) => column.kind === 'group' ? [{ ...column, column: index,
@@ -66,7 +68,7 @@
       while (song.tracks[number + span]?.instrument === voice.instrument.id && columnOf.get(song.tracks[number + span]!.id) === first + span) span++;
       return { voice, lanes, first, number, span };
     })
-    .filter(({ lanes }) => lanes.length > 0)
+    .filter(({ lanes, first }) => lanes.length > 0 && first >= 0)
     .map(({ voice, lanes, first, number, span }) => {
       const tone = toneOf(lanes[0]!);
       const name = lanes.length > 1 ? 'Kit' : lanes[0]!.name;
@@ -164,7 +166,7 @@
         </div>
         {@render fader(strip.gain, levels[strip.meter] ?? 0)}
       </div>
-      {#each strip.lanes.slice(strip.span) as lane (lane.id)}
+      {#each strip.lanes.slice(strip.span).filter((lane) => columnOf.has(lane.id)) as lane (lane.id)}
         <div class="cx-strip-ch is-shared-link" style:grid-column={(columnOf.get(lane.id) ?? 0) + 1}>
           <button type="button" class="cx-shared-link cx-screen-key" aria-label={`Select ${lane.name}, shared kit channel`} onclick={() => onSelect(lane.id)}>Kit {String(strip.voice.channel + 1).padStart(2, '0')}</button>
         </div>
