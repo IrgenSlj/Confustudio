@@ -214,7 +214,7 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 
 ```
  in L/R ─► low cut ─► low shelf ─► bell ×4 ─► high shelf ─► high cut ─► × output ─► out L/R
-           (1/2/4 matched)  (TPT)    (matched)   (TPT)      (1/2/4 matched)
+           (1/2/4 matched) (matched) (matched)  (matched)   (1/2/4 matched)
  params ─► glide 20 ms, redesign every 32 frames on the engine grid
  params ─► eq::response_db ─► doc-web blockCurve ─► pedal screen (nodes, curve)
 ```
@@ -222,6 +222,11 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - Matched sections: impulse-invariant poles, zeros solved from the squared
   magnitude to match the analog prototype at DC and the centre (Vicanek
   2016), designed and run in f64 (transposed direct form II).
+- Shelves (`low_shelf`, `high_shelf`): impulse-invariant poles at the
+  prototype's (corner moved by √A, damping 1/(2Q)); the squared numerator
+  matches the analog curve at DC, Nyquist and the corner. 0.07 dB from the
+  prototype at 8 kHz (bilinear 0.62); near Nyquist the three terms run
+  out (16 kHz: 0.83 vs 1.45 dB).
 - Cuts cascade Butterworth Qs; the Q knob scales the last section.
 - An off or flat band is skipped, so every band out of the way and Output
   at 0 dB passes bit-exact.
