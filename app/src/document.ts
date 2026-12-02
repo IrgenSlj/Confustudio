@@ -56,6 +56,24 @@ export type TrackMachine =
   | { kind: 'melodic'; root: number; rows: number[]; gate: number };
 type TrackSettings = { id: BlockId; name: string; instrument: BlockId } & TrackMachine;
 type Pattern = (Step | null)[];
+/** `[at, value, tension]`: a lane point in steps with a normalized value, or
+ * an LFO shape point at a phase (0..1) with a value in -1..1. Tension bends
+ * the segment that starts here (-1..1, 0 straight). */
+export type Breakpoint = [number, number, number];
+export type AutomationLane = { param: string; points: Breakpoint[] };
+export type Lfo = {
+  param: string;
+  /** One cycle, in steps (16 = a bar). */
+  rate: number;
+  /** Normalized amount, -1..1. */
+  depth: number;
+  phase: number;
+  retrigger: 'free' | 'bar' | 'note';
+  shape: Breakpoint[];
+};
+/** A track's automation (Rust `Automation`): up to 4 lanes and 2 LFOs. */
+export type Automation = { lanes: AutomationLane[]; lfos: Lfo[] };
+export const AUTOMATION_LIMITS = { lanes: 4, lfos: 2, points: 32 } as const;
 /** Steps a pattern holds; a track plays the first `length`. */
 export const MAX_STEPS = 64;
 
@@ -79,11 +97,11 @@ export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 8;
+  version: 9;
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
-  tracks: (TrackSettings & { length: number; patterns: Pattern[] })[];
+  tracks: (TrackSettings & { length: number; patterns: Pattern[]; automation?: Automation })[];
   routing: {
     voices: Voice[];
     mixer: BlockId;
@@ -108,6 +126,7 @@ export type DocumentCommand =
   | { type: 'moveNote'; track: BlockId; pattern: number; from: number; to: number; row: number }
   | { type: 'editStep'; track: BlockId; pattern: number; step: number; edit: StepEdit }
   | { type: 'setLength'; track: BlockId; length: number }
+  | { type: 'setAutomation'; track: BlockId; automation: Automation }
   | { type: 'setPattern'; track: BlockId; pattern: number; steps: Pattern }
   | { type: 'setArrangement'; rows: ArrangementRow[] }
   | { type: 'setScene'; index: number; params: BlockParams }

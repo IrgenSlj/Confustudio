@@ -41,6 +41,101 @@ pub struct CompiledModule {
     pub params: BTreeMap<String, f64>,
     /// Data writes, each `(offset, values)`.
     pub data: Vec<(u32, Vec<f64>)>,
+    /// Lanes and LFOs on this module's params, one entry per param.
+    pub modulation: Vec<CompiledModulation>,
+}
+
+/// The engine's modulation of one param (`confu_engine::modulation`), in
+/// ticks: points are `[at, value, tension]`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompiledModulation {
+    /// Param id.
+    pub param: String,
+    /// `(span in ticks, points)`.
+    pub lane: Option<(f64, Vec<[f64; 3]>)>,
+    /// LFOs added to the value.
+    pub lfos: Vec<CompiledLfo>,
+}
+
+/// An LFO in ticks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompiledLfo {
+    /// One cycle, in ticks.
+    pub period: f64,
+    /// Normalized amount.
+    pub depth: f64,
+    /// Start phase.
+    pub phase: f64,
+    /// `free`, `bar` or `note`.
+    pub retrigger: &'static str,
+    /// `[phase, value, tension]` points.
+    pub shape: Vec<[f64; 3]>,
+}
+
+/// Ticks per sequencer step at the default rate (sixteenths).
+const STEP_TICKS: f64 = confu_sdk::PPQ / 4.0;
+
+/// Each track's automation as modulation of its instrument, by slot. A
+/// param automated by two tracks of a shared kit keeps the first track's.
+fn modulation(
+    song: &Song,
+    slots: &BTreeMap<BlockId, u32>,
+) -> BTreeMap<u32, Vec<CompiledModulation>> {
+    let mut out: BTreeMap<u32, Vec<CompiledModulation>> = BTreeMap::new();
+    let point = |p: &crate::automation::Breakpoint, scale: f64| [p.at * scale, p.value, p.tension];
+    for t in &song.tracks {
+        let entries = out.entry(slots[&t.target]).or_default();
+        let mut mine: Vec<CompiledModulation> = Vec::new();
+        /// This track's entry for `param`, unless another track owns it.
+        fn entry(
+            taken: &[CompiledModulation],
+            mine: &mut Vec<CompiledModulation>,
+            param: &str,
+        ) -> Option<usize> {
+            if taken.iter().any(|m| m.param == param) {
+                return None;
+            }
+            Some(match mine.iter().position(|m| m.param == param) {
+                Some(i) => i,
+                None => {
+                    mine.push(CompiledModulation {
+                        param: param.to_owned(),
+                        lane: None,
+                        lfos: Vec::new(),
+                    });
+                    mine.len() - 1
+                }
+            })
+        }
+        let span = f64::from(t.length) * STEP_TICKS;
+        for lane in &t.automation.lanes {
+            // Points past the track's length never play.
+            let points: Vec<_> = lane
+                .points
+                .iter()
+                .filter(|p| p.at < f64::from(t.length))
+                .map(|p| point(p, STEP_TICKS))
+                .collect();
+            if let (false, Some(i)) = (points.is_empty(), entry(entries, &mut mine, &lane.param)) {
+                mine[i].lane = Some((span, points));
+            }
+        }
+        for lfo in &t.automation.lfos {
+            if let Some(i) = entry(entries, &mut mine, &lfo.param) {
+                let shape = lfo.shape.iter().map(|p| point(p, 1.0)).collect();
+                mine[i].lfos.push(CompiledLfo {
+                    period: lfo.rate * STEP_TICKS,
+                    depth: lfo.depth,
+                    phase: lfo.phase,
+                    retrigger: lfo.retrigger.name(),
+                    shape,
+                });
+            }
+        }
+        entries.extend(mine);
+    }
+    out.retain(|_, entries| !entries.is_empty());
+    out
 }
 
 impl CompiledModule {
@@ -119,10 +214,12 @@ pub fn compile(song: &Song) -> Compiled {
                     ("length".to_owned(), f64::from(t.length)),
                 ]),
                 data: steps.chain(rows).collect(),
+                modulation: Vec::new(),
             }
         })
         .collect();
     let routing = song.topology();
+    let mut modulated = modulation(song, &slots);
     modules.extend(routing.blocks().map(|block| {
         let mut params = song.params.get(&block.id).cloned().unwrap_or_default();
         let d = descriptor(block.module).expect("validated module");
@@ -137,6 +234,7 @@ pub fn compile(song: &Song) -> Compiled {
             kind: block.module,
             params,
             data: Vec::new(),
+            modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
         }
     }));
     modules[song.tracks.len()..].sort_by_key(|module| module.slot);
@@ -228,6 +326,49 @@ fn wire_chain(
     }
 }
 
+fn modulation_value(list: &[CompiledModulation]) -> Value {
+    let points = |points: &[[f64; 3]]| {
+        Value::Array(
+            points
+                .iter()
+                .map(|p| Value::Array(p.iter().map(|&x| Value::Number(x)).collect()))
+                .collect(),
+        )
+    };
+    let object = |fields: Vec<(&str, Value)>| {
+        Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+    };
+    Value::Array(
+        list.iter()
+            .map(|m| {
+                let mut fields = vec![("param", Value::from(m.param.as_str()))];
+                if let Some((span, lane)) = &m.lane {
+                    fields.push((
+                        "lane",
+                        object(vec![
+                            ("span", Value::Number(*span)),
+                            ("points", points(lane)),
+                        ]),
+                    ));
+                }
+                if !m.lfos.is_empty() {
+                    let lfos = m.lfos.iter().map(|lfo| {
+                        object(vec![
+                            ("period", Value::Number(lfo.period)),
+                            ("depth", Value::Number(lfo.depth)),
+                            ("phase", Value::Number(lfo.phase)),
+                            ("retrigger", Value::from(lfo.retrigger)),
+                            ("shape", points(&lfo.shape)),
+                        ])
+                    });
+                    fields.push(("lfos", Value::Array(lfos.collect())));
+                }
+                object(fields)
+            })
+            .collect(),
+    )
+}
+
 impl Compiled {
     /// The modules a running engine can keep when it moves from this patch
     /// to `next`: `(old slot, new slot)` for every block present in both
@@ -260,8 +401,11 @@ impl Compiled {
             && self
                 .modules
                 .iter()
-                .map(|m| (m.slot, m.kind))
-                .eq(other.modules.iter().map(|m| (m.slot, m.kind)))
+                .map(|m| (m.slot, m.kind, &m.modulation))
+                .eq(other
+                    .modules
+                    .iter()
+                    .map(|m| (m.slot, m.kind, &m.modulation)))
     }
 
     /// The patch as a JSON value.
@@ -289,8 +433,14 @@ impl Compiled {
             .modules
             .iter()
             .map(|m| {
+                // Modulation always travels: carried modules take it from
+                // the new patch.
+                let modulation = (!m.modulation.is_empty())
+                    .then(|| ("modulation", modulation_value(&m.modulation)));
                 if carried(m.slot) {
-                    return obj(vec![("slot", n(m.slot)), ("type", Value::from(m.kind))]);
+                    let mut fields = vec![("slot", n(m.slot)), ("type", Value::from(m.kind))];
+                    fields.extend(modulation);
+                    return obj(fields);
                 }
                 let params = m
                     .params
@@ -311,6 +461,7 @@ impl Compiled {
                     });
                     fields.push(("data", Value::Array(writes.collect())));
                 }
+                fields.extend(modulation);
                 obj(fields)
             })
             .collect();

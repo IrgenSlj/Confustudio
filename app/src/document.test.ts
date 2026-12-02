@@ -65,7 +65,7 @@ test('the document ABI validates Blocks and drives the real audio WASM', async (
     expect(opened.kind).toBe('patch');
     engine.respond(opened);
     const original = doc.snapshot().song;
-    expect(original.version).toBe(8);
+    expect(original.version).toBe(9);
     expect(original.routing.voices[0]?.instrument.module).toBe('confu.drums');
 
     const chain = { kind: 'voice', instrument: 8 } as const;
@@ -219,6 +219,33 @@ test('step gestures, track length, pad lights and the EQ curve come from Rust', 
     expect(voice.levels[0]!).toBeGreaterThan(voice.levels[47]!);
     expect(() => doc.soundPreview(kick.instrument, 'filter', 48)).toThrow();
   } finally {
+    doc.close();
+  }
+});
+
+test('automation lanes and LFOs travel through Rust to the engine and undo exactly', async () => {
+  const doc = await DocumentCore.instantiate(await artifact('confu_doc_web'));
+  const engine = await makeEngine();
+  try {
+    engine.respond(doc.factory());
+    const bass = doc.snapshot().song.tracks.find((lane) => lane.name === 'Bass')!;
+    const automation = {
+      lanes: [{ param: 'cutoff', points: [[0, 0.1, 0], [8, 0.9, 0.5]] as [number, number, number][] }],
+      lfos: [{ param: 'resonance', rate: 4, depth: 0.3, phase: 0, retrigger: 'note' as const, shape: [[0, -1, 0], [0.5, 1, 0]] as [number, number, number][] }],
+    };
+    const update = doc.apply({ type: 'setAutomation', track: bass.id, automation });
+    // A live patch carries every module and brings the modulation along.
+    expect(update.kind).toBe('patch');
+    expect(update.kind === 'patch' && JSON.stringify(update.patch)).toContain('"modulation"');
+    engine.respond(update);
+    engine.render();
+    expect(doc.snapshot().song.tracks.find((lane) => lane.id === bass.id)?.automation).toEqual(automation);
+    expect(() => doc.apply({ type: 'setAutomation', track: bass.id, automation: { lanes: [{ param: 'nope', points: [[0, 0.5, 0]] }], lfos: [] } }))
+      .toThrow('no param');
+    doc.undo();
+    expect(doc.snapshot().song.tracks.find((lane) => lane.id === bass.id)?.automation).toBeUndefined();
+  } finally {
+    engine.close();
     doc.close();
   }
 });

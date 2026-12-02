@@ -24,6 +24,11 @@
 //!   module's `write_data` (for `confu.seq`, offset is a step index).
 //! - The port name `events` connects event streams (sequencer → instrument);
 //!   every other port name must exist on the module's descriptor.
+//! - Optional `modulation` on a module: `[{ "param": "cutoff", "lane": {
+//!   "span": ticks, "points": [[tick, normalized, tension], ...] }, "lfos": [{
+//!   "period": ticks, "depth": -1..1, "phase": 0..1, "retrigger": "free" |
+//!   "bar" | "note", "shape": [[phase, -1..1, tension], ...] }] }]` (see
+//!   [`crate::modulation`]). It always comes from the new patch, carried or not.
 //! - `output` names a slot and one or two output ports (one is copied to both
 //!   channels).
 //! - Optional `carry`, `[[old slot, new slot], ...]`, makes loading a live
@@ -35,6 +40,7 @@
 use confu_sdk::ModuleDescriptor;
 
 use crate::json::{self, Value};
+use crate::modulation::{Lane, Lfo, MAX_LFOS, MAX_POINTS, Modulation, Point, Retrigger};
 
 /// Highest slot count a patch may use.
 pub const MAX_SLOTS: usize = 256;
@@ -53,6 +59,8 @@ pub struct PatchModule {
     pub params: Vec<f32>,
     /// Data writes: `(offset, values)`.
     pub data: Vec<(usize, Vec<f32>)>,
+    /// Lanes and LFOs on this module's params, at most one entry per param.
+    pub modulation: Vec<Modulation>,
 }
 
 /// A connection.
@@ -296,10 +304,99 @@ fn parse_module(m: &Value, existing: &[PatchModule]) -> Result<PatchModule, Stri
         }
     }
 
+    let mut modulation: Vec<Modulation> = Vec::new();
+    if let Some(entries) = m.get("modulation") {
+        let entries = entries
+            .as_array()
+            .ok_or_else(|| format!("slot {slot}: `modulation` must be an array"))?;
+        for entry in entries {
+            let spec = parse_modulation(entry, descriptor)
+                .map_err(|e| format!("slot {slot}: modulation: {e}"))?;
+            if modulation.iter().any(|other| other.param == spec.param) {
+                return Err(format!("slot {slot}: a param is modulated twice"));
+            }
+            spec.check(descriptor)
+                .map_err(|e| format!("slot {slot}: {e}"))?;
+            modulation.push(spec);
+        }
+    }
+
     Ok(PatchModule {
         slot,
         descriptor,
         params,
         data,
+        modulation,
     })
+}
+
+fn number(v: &Value, field: &str) -> Result<f64, String> {
+    v.get(field)
+        .and_then(Value::as_f64)
+        .ok_or_else(|| format!("`{field}` must be a number"))
+}
+
+fn points(v: Option<&Value>) -> Result<Vec<Point>, String> {
+    let items = v
+        .and_then(Value::as_array)
+        .ok_or("points must be an array of [at, value, tension]")?;
+    if items.len() > MAX_POINTS {
+        return Err(format!("at most {MAX_POINTS} points"));
+    }
+    items
+        .iter()
+        .map(|p| {
+            match p
+                .as_array()
+                .map(|a| a.iter().map(Value::as_f64).collect::<Option<Vec<_>>>())
+            {
+                Some(Some(n)) if n.len() == 3 => Ok(Point {
+                    at: n[0],
+                    value: n[1] as f32,
+                    tension: n[2] as f32,
+                }),
+                _ => Err("each point must be [at, value, tension]".to_owned()),
+            }
+        })
+        .collect()
+}
+
+fn parse_modulation(v: &Value, descriptor: &ModuleDescriptor) -> Result<Modulation, String> {
+    let id = v
+        .get("param")
+        .and_then(Value::as_str)
+        .ok_or("`param` must be a param id")?;
+    let param = descriptor
+        .param_index(id)
+        .ok_or_else(|| format!("{} has no param `{id}`", descriptor.id))?;
+    let lane = match v.get("lane") {
+        None | Some(Value::Null) => None,
+        Some(lane) => Some(Lane {
+            span: number(lane, "span")?,
+            points: points(lane.get("points"))?,
+        }),
+    };
+    let mut lfos = Vec::new();
+    if let Some(list) = v.get("lfos") {
+        let list = list.as_array().ok_or("`lfos` must be an array")?;
+        if list.len() > MAX_LFOS {
+            return Err(format!("at most {MAX_LFOS} LFOs"));
+        }
+        for lfo in list {
+            let retrigger = match lfo.get("retrigger").and_then(Value::as_str) {
+                None | Some("free") => Retrigger::Free,
+                Some("bar") => Retrigger::Bar,
+                Some("note") => Retrigger::Note,
+                Some(other) => return Err(format!("unknown retrigger `{other}`")),
+            };
+            lfos.push(Lfo {
+                period: number(lfo, "period")?,
+                depth: number(lfo, "depth")? as f32,
+                phase: lfo.get("phase").and_then(Value::as_f64).unwrap_or(0.0),
+                retrigger,
+                shape: points(lfo.get("shape"))?,
+            });
+        }
+    }
+    Ok(Modulation { param, lane, lfos })
 }

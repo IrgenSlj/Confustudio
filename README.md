@@ -23,7 +23,7 @@ the git tag `prototype-final`) to the architecture in
   sample-accurate sequencing, a 16-channel console mixer with a per-strip
   three-band EQ (sweepable shelves, adjustable mid width) and two sends, a true-peak limiter and Punch performance effects. Native
   and WASM renders are bit-identical.
-- **Document (`confu-doc`):** song v8 in Rust, with stable block IDs,
+- **Document (`confu-doc`):** song v9 in Rust, with stable block IDs,
   editable effect chains, exact undo and redo, migrations from every earlier
   save, and song mode (sections where each track plays its own pattern).
 - **GB-1 in the browser (R1–R4):** a fixed retro device. It has transport, a

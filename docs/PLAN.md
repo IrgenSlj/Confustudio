@@ -674,8 +674,8 @@ shareable layer. Done: the Band screensaver on real note-ons (hops, mouths,
 nods, glances, resting members, idle acts, section banner, calm mode), the
 selected member surfing the scope, and bandmate phrasing on the speaker.
 The screen's page keys gave way to a slider wheel (swipe between banks).
-Still open: the Band as a track picker (tapping the track name), a member
-peeking at the filter/envelope handle, the wake ripple, and the drum-voice
+A member peeks over the filter, envelope and voice graphics. Still open:
+the Band as a track picker (tapping the track name), the wake ripple, and the drum-voice
 envelope phase dot (needs per-voice telemetry). Next pass in Claude Design:
 member art and motion polish, the ember type stack.
 
@@ -704,6 +704,12 @@ member art and motion polish, the ember type stack.
    native/WASM. Store it in the song (v8 with migration); compile it to the
    engine; prove a render with automation matches at any block size. Step
    locks stay the step tool on the pads.
+   **Done 2026-12-02 (song v9):** the engine modulation layer, lanes and
+   LFOs in the document with exact undo, the window, and pad locks (hold a
+   step, turn a sound control). Still open: lanes on effect and mixer params
+   (today the track's instrument only), showing the modulated value on the
+   knobs (needs per-param telemetry), and lanes per pattern rather than per
+   track.
 3. **The screen as the centerpiece (owner decisions 2026-12-01).** Keep
    the box proportions and screen height. Extend the screen left across the
    transport column. Play, Stop, Record and Browse keep their positions as
@@ -868,7 +874,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 studio integrated | Rust owns the v8 song, track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab edits step locks today. Breakpoint curves and LFOs remain in §4 item 2. |
+| R4 Blocks                  | GB-1 studio integrated | Rust owns the v9 song, track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab draws breakpoint lanes and LFOs (engine modulation layer, song v9); step locks are made by holding a step and turning a sound control. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

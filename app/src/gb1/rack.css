@@ -98,7 +98,11 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-performance-graphic.has-preview { grid-template-rows: minmax(0, 2fr) minmax(0, 1fr); }
 .cx-sound-preview { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 5px; min-height: 0; margin: 0; color: var(--screen-track); }
 .cx-sound-preview figcaption { font: 700 12px var(--font-value); }
+.cx-sound-preview { position: relative; }
 .cx-sound-preview svg { width: 100%; height: 100%; }
+/* The Band member peeking over the bottom edge, out of the curve's way. */
+.cx-preview-peek { position: absolute; right: 8px; bottom: 0; width: 64px; height: 30px; pointer-events: none; }
+.cx-preview-peek.is-left { right: auto; left: 8px; }
 .cx-preview-trace, .cx-preview-grid { vector-effect: non-scaling-stroke; stroke: currentColor; fill: none; }
 .cx-preview-trace { stroke-width: 2; }
 .cx-preview-grid { opacity: .18; }
@@ -207,14 +211,40 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-roll-area .gb-roll-selection { min-height: 76px; }
 .cx-roll-pages { display: flex; gap: 6px; }
 .cx-roll-pages .gb-text-key[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--focus); }
-.cx-automation { display: grid; align-content: start; gap: 12px; }
-.cx-automation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.cx-automation-controls label { display: flex; align-items: center; gap: 6px; }
-.cx-automation-controls input { width: 7em; }
-.cx-automation-steps { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
-.cx-automation-steps .gb-text-key { display: flex; justify-content: space-between; align-items: center; min-height: 36px; gap: 4px; }
-.cx-automation-steps .is-locked { border-color: var(--focus); }
-.cx-automation-steps .is-now { box-shadow: inset 0 -3px 0 var(--playhead); }
+/* The automation window: a retrofuturistic vector display. Marine blue for
+   lanes, red-orange for LFOs, on black (owner decision 2026-12-01). */
+.cx-automation { --marine: #4d8dff; --ember: #ff5a2a; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px;
+  height: 100%; min-height: 0; padding: 10px; border-radius: 8px; background: #05070b; color: #cfe0ff;
+  box-shadow: inset 0 0 0 1px #1b2a44, inset 0 0 40px #0b1a3a; font: 600 12px var(--font-value); }
+.cx-auto-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cx-auto-tab, .cx-auto-add, .cx-auto-seg button { min-height: 32px; padding: 0 10px; border-radius: 3px; border: 1px solid #2a3b5c;
+  background: transparent; color: #9fb6dd; font: inherit; text-transform: uppercase; letter-spacing: .05em; cursor: pointer; }
+.cx-auto-tab.is-lane[aria-selected="true"] { color: #05070b; background: var(--marine); border-color: var(--marine); box-shadow: 0 0 10px #4d8dff80; }
+.cx-auto-tab.is-lfo { color: var(--ember); border-color: #5c2a1b; }
+.cx-auto-tab.is-lfo[aria-selected="true"] { color: #05070b; background: var(--ember); border-color: var(--ember); box-shadow: 0 0 10px #ff5a2a80; }
+.cx-auto-add { position: relative; display: inline-flex; align-items: center; border-style: dashed; }
+.cx-auto-add select { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.cx-auto-stage { position: relative; min-height: 0; --line: var(--marine); }
+.cx-auto-stage.is-lfo { --line: var(--ember); }
+.cx-auto-stage svg { display: block; width: 100%; height: 100%; min-height: 160px; touch-action: none; cursor: crosshair; }
+.cx-auto-grid { stroke: #14213a; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.cx-auto-grid.is-beat { stroke: #22375e; }
+.cx-auto-head { fill: #4d8dff14; }
+.cx-auto-curve { fill: none; stroke: var(--line); stroke-width: 2.5; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px var(--line)); }
+.cx-auto-point { fill: #05070b; stroke: var(--ember); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
+.cx-auto-stage.is-lfo .cx-auto-point { stroke: #ffd2c2; }
+.cx-auto-point.is-active { fill: var(--ember); }
+.cx-auto-bend { fill: #05070b; stroke: #6d84ad; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: ns-resize; }
+.cx-auto-readout { position: absolute; top: 4px; right: 8px; color: var(--ember); pointer-events: none; }
+.cx-auto-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cx-auto-tools label { display: inline-flex; align-items: center; gap: 6px; color: #9fb6dd; text-transform: uppercase; }
+.cx-auto-tools select, .cx-auto-tools input { accent-color: var(--ember); background: #0b1322; color: #cfe0ff; border: 1px solid #2a3b5c; border-radius: 3px; min-height: 30px; }
+.cx-auto-tools output { min-width: 3.5em; color: var(--ember); }
+.cx-auto-seg { display: inline-flex; gap: 2px; }
+.cx-auto-seg button[aria-pressed="true"] { background: var(--ember); color: #05070b; border-color: var(--ember); }
+.cx-auto-tools .gb-text-key { margin-left: auto; }
+.cx-auto-note { color: #6d84ad; }
+.cx-auto-empty { display: grid; align-content: center; justify-items: center; gap: 6px; text-align: center; color: #9fb6dd; padding: 24px; }
 
 /* Sequencer */
 .cx-seq { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; min-height: 0; }
@@ -397,7 +427,11 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   transform: translateX(var(--dx, 0px)); transition: margin var(--dur-snap, 120ms) ease, opacity 120ms ease; }
 .cx-tkey-led { width: 24px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--cf-led) calc(25% + var(--level, 0) * 75%), var(--grey-300, #ccc)); box-shadow: 0 0 calc(var(--level, 0) * 10px) var(--cf-led); }
 .cx-tkey-num { display: inline-flex; align-items: center; gap: 4px; }
-.cx-tkey-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
+/* Whole names, never "SNA…": the name shrinks with the key and wraps to a
+   second line at a word ("BASS / MAI") before anything is cut. */
+.cx-tkey { container-type: inline-size; }
+.cx-tkey .cx-tkey-name { max-width: 100%; overflow: hidden; text-transform: uppercase; font-size: clamp(8px, 17cqi, 11px); line-height: 1.05;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .cx-tkey.is-current { background: var(--cf-cap); color: var(--milk-50); box-shadow: 0 0 0 2px var(--cf-led), var(--shadow-raise); }
 .cx-tkey.is-current img { filter: invert(1); }
 .cx-tkey.is-off { opacity: .45; }

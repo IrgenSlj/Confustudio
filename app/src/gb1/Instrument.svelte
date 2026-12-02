@@ -6,7 +6,7 @@
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { EngineHost } from '../engine';
-  import { descriptor } from '../params';
+  import { descriptor, format, toNormalized } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
   import Automation from './Automation.svelte';
   import BandDisplay from './BandDisplay.svelte';
@@ -226,9 +226,19 @@
     return area === 'mixer' ? [...step, ...mix, perform, ...sound] : [...step, perform, ...sound, ...mix];
   });
   const bankIndex = $derived(Math.max(0, banks.findIndex((bank) => bank.id === bankId)));
+  /** While a step is held, the instrument's controls show that step's locks. */
+  function locked(control: ControlModel): ControlModel {
+    if (heldStep === null || !track || !control.id.startsWith(`${track.instrument}:`)) return control;
+    const param = control.id.slice(String(track.instrument).length + 1);
+    const value = lane[heldStep]?.locks[param];
+    const definition = trackVoice ? descriptor(trackVoice.instrument.module).params.find((p) => p.id === param) : undefined;
+    if (value === undefined || !definition) return control;
+    const text = format(definition, value);
+    return { ...control, normal: toNormalized(definition, value), text, segment: `${text}`, label: `${control.label}·L` };
+  }
   const bank = $derived(banks[bankIndex]);
   const page = $derived<Page>(bank?.page ?? 'main');
-  const screenControls = $derived(bank?.controls ?? []);
+  const screenControls = $derived((bank?.controls ?? []).map(locked));
   const soundOpen = $derived(soundGroups.some((group) => group.id === page));
   const previewKind = $derived.by((): SoundPreviewKind | null => {
     if (!track) return null;
@@ -943,8 +953,13 @@
       activity({ ...control, segment: (value === null ? 0 : value * 2 - 1).toFixed(2) }, heldControl === control.id);
       return;
     }
-    const command = control.command?.(value);
+    let command = control.command?.(value);
     if (!command || !workspace) return;
+    // Holding a step turns sound edits into that step's locks (parameter
+    // locks): the change plays only on that step; double-tap removes it.
+    if (heldStep !== null && track && command.type === 'setParam' && command.block === track.instrument) {
+      command = { type: 'editStep', track: track.id, pattern, step: heldStep, edit: { lock: command.param, value: command.value } };
+    }
     try {
       void workspace.apply(command, { coalesce: true }).catch(report);
       if (liveEdits.some((item) => item.id === control.id)) {
@@ -1423,7 +1438,8 @@
     {#if page === 'main'}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
         {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
-          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls} />{/if}
+          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls}
+          member={memberOf(track)} light={light(toneOf(track))} calm={reduced} />{/if}
         <MainDisplay {track} tracks={song.tracks} {lane} {selectedStep} {playing} {hits} bind:scope />
       </div>
     {:else if page === 'seq'}
@@ -1466,7 +1482,8 @@
     {:else}
       <div class="cx-performance-graphic" class:has-preview={!!previewKind}>
         {#if previewKind && workspace && track}<SoundPreview {workspace} block={track.instrument} kind={previewKind}
-          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls} />{/if}
+          voice={track.kind === 'drum' ? track.note : 0} live={liveCutoff} controls={previewControls}
+          member={memberOf(track)} light={light(toneOf(track))} calm={reduced} />{/if}
         <div class="gb-scr-wave cx-main-wave">
           <canvas bind:this={scope} aria-label="Instrument output waveform"></canvas>
         </div>
@@ -1605,10 +1622,11 @@
           onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
         </section>
       {:else if area === 'automation' && trackVoice}
-        <Automation trackName={track.name} {lane} length={track.length}
-          parameters={descriptor(trackVoice.instrument.module).params} values={workspace.parameters(track.instrument)}
-          selected={selectedStep} {playhead}
-          onSelect={(index) => { selectedStep = index; }} onLock={(index, lock, value) => editStep(index, { lock, value })} />
+        {#key track.id}
+          <Automation trackName={track.name} automation={track.automation ?? { lanes: [], lfos: [] }} length={track.length}
+            parameters={descriptor(trackVoice.instrument.module).params} values={workspace.parameters(track.instrument)} {playhead}
+            onCommit={(automation) => { if (track) submit({ type: 'setAutomation', track: track.id, automation }); }} />
+        {/key}
       {:else}
         <SongArea {song} {pattern} columns={COLUMNS} {playing} {arrangementMode} at={songAt} {library} songId={wsState?.song?.id ?? ''}
           saveStatus={wsState?.saveStatus ?? ''} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={graphBusy} {theme} {hints}

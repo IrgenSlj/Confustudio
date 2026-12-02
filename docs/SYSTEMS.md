@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v8 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v9 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -221,14 +221,36 @@ bandmate ("Scene A stored. Hold on to that one.").
  rows are the track's scale rows; pitch = root + rows[row] semitones
 ```
 
-## 12. Automation and LFOs (planned, PLAN §4 item 2)
+## 12. Automation and LFOs (`confu-engine/src/modulation.rs`, `confu-doc/src/automation.rs`)
 
 ```
- today : step locks (≤ 4 per step) ─► Lock/Unlock events at the trig sample
- planned: lanes (breakpoints with tension) + 2 LFOs per track
-          evaluated from transport ticks every 32 samples ─► param smoothers
-          stored in song v8, compiled to the engine, block-size invariant
+ song v9, per track: ≤ 4 lanes (breakpoints [step, normalized, tension]) + ≤ 2 LFOs
+                     (drawn cycle [phase, -1..1, tension], rate in steps, depth, phase,
+                      retrigger free / bar / note), on the track instrument's params
+        │ compile: steps → ticks (240 per step), one entry per param, `modulation` on the module
+        ▼
+ engine slot: every 32 samples on the absolute frame grid (and when loaded):
+   lane(tick mod span) ─┐
+                        ├─► normalized = lock ? lock : lane ?? param ─► + Σ depth·shape(phase) ─► clamp
+   LFOs(phase from tick, bar line or the slot's last note-on) ─┘                                  │
+                                                       module params ◄── its own smoothers ◄──────┘
+ step locks: hold a step, turn a sound control ─► editStep{lock} ─► Lock/Unlock at the trig sample
 ```
+
+- A step lock wins over a lane while it holds; LFOs add on top of both.
+- Evaluation points never depend on block edges, so renders are identical
+  at any block size; only arithmetic (Schlick bias for tension), so native
+  and WASM agree bit for bit. Unmodulated params pass through untouched.
+- A modulation change is a live patch (every module carried; modulation
+  always travels), so the engine never misses one.
+- Tests: `modulation::tests`, `engine.rs`
+  (`modulation_renders_bit_identically_at_any_block_size`,
+  `a_step_lock_wins_over_a_lane_while_it_holds`), `realtime.rs`
+  (`modulation_evaluates_without_allocating`), `blocks.rs`
+  (`automation_round_trips_undoes_exactly_and_reaches_the_engine`).
+- The window (`Automation.svelte`): marine lanes and red-orange LFOs on
+  black; tap adds a point, drag moves it, double-tap removes it, the
+  diamond bends the segment; a drag commits once on release.
 
 ## 13. Sampler (planned, R5)
 

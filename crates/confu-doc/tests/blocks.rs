@@ -610,3 +610,70 @@ fn a_section_gives_each_track_its_own_pattern_and_forgets_removed_tracks() {
     undo.apply(&mut song).unwrap();
     assert!(song.arrangement().is_empty());
 }
+
+#[test]
+fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
+    use confu_doc::automation::{Automation, Breakpoint, Lane, Lfo, Retrigger};
+    let mut song = Song::factory();
+    let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap().seq;
+    let point = |at, value, tension| Breakpoint { at, value, tension };
+    let automation = Automation {
+        lanes: vec![Lane {
+            param: "cutoff".into(),
+            points: vec![point(0.0, 0.1, 0.0), point(8.0, 0.8, 0.5)],
+        }],
+        lfos: vec![Lfo {
+            param: "resonance".into(),
+            rate: 4.0,
+            depth: 0.3,
+            phase: 0.0,
+            retrigger: Retrigger::Note,
+            shape: vec![point(0.0, -1.0, 0.0), point(0.5, 1.0, 0.0)],
+        }],
+    };
+    let before = song.clone();
+    let undo = Command::SetAutomation {
+        track: bass,
+        automation: Box::new(automation.clone()),
+    }
+    .apply(&mut song)
+    .unwrap();
+    // Saved and read back unchanged.
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+    // The patch carries it, and the engine accepts it.
+    let compiled = compile(&song);
+    let synth = compiled
+        .modules
+        .iter()
+        .find(|m| m.slot == compiled.slots[&Slot::BASS])
+        .unwrap();
+    assert_eq!(synth.modulation.len(), 2);
+    assert_eq!(
+        synth.modulation[0].lane.as_ref().unwrap().0,
+        16.0 * 240.0,
+        "the lane spans the track's loop"
+    );
+    let patch = Patch::from_json(&compiled.to_json()).unwrap();
+    assert!(patch.modules.iter().any(|m| m.modulation.len() == 2));
+    // A modulation change is a live edit (carry), not a param record.
+    assert!(!compile(&before).same_graph(&compiled));
+    // Exact undo.
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    // A param the instrument lacks is refused.
+    let bad = Automation {
+        lanes: vec![Lane {
+            param: "kick_tune".into(),
+            points: vec![point(0.0, 0.5, 0.0)],
+        }],
+        lfos: vec![],
+    };
+    assert!(
+        Command::SetAutomation {
+            track: bass,
+            automation: Box::new(bad)
+        }
+        .apply(&mut song)
+        .is_err()
+    );
+}

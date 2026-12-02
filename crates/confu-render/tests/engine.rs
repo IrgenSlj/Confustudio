@@ -357,3 +357,95 @@ fn a_live_replacement_rebuilds_modules_it_does_not_carry() {
     assert!(!e.playing());
     assert_eq!(e.position(), 0.0);
 }
+
+/// A synth playing four notes a bar, with a cutoff lane over the bar, a
+/// note-retriggered LFO on resonance and a free LFO on level.
+fn modulated_synth(modulation: bool) -> Patch {
+    let modulation = if modulation {
+        r#", "modulation": [
+            {"param": "cutoff", "lane": {"span": 3840, "points": [[0, 0.2, 0], [1920, 0.9, 0.6], [3600, 0.4, -0.5]]}},
+            {"param": "resonance", "lfos": [{"period": 480, "depth": 0.5, "phase": 0.25, "retrigger": "note",
+                "shape": [[0, -1, 0], [0.5, 1, 0.3]]}]},
+            {"param": "level", "lfos": [{"period": 1920, "depth": -0.3, "retrigger": "free",
+                "shape": [[0, 0, 0], [0.25, 1, 0], [0.75, -1, 0]]}]}
+        ]"#
+    } else {
+        ""
+    };
+    Patch::from_json(&format!(
+        r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+            {{"slot": 0, "type": "confu.seq", "data": [[0, 0, 1, 1, 0, 0.5], [4, 3, 1, 1, 0, 0.5], [8, 7, 1, 1, 0, 0.5], [12, 5, 1, 1, 0, 0.5]]}},
+            {{"slot": 1, "type": "confu.synth", "params": {{"cutoff": 800}}{modulation}}}
+        ],
+        "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
+        "output": [1, "out"]}}"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn modulation_renders_bit_identically_at_any_block_size() {
+    let render = |patch: &Patch, max_block: usize, host_block: usize| {
+        let mut e = Engine::with_patch(SR, max_block, patch);
+        e.play();
+        render_sliced(&mut e, 2 * 48_000, host_block)
+    };
+    let patch = modulated_synth(true);
+    let reference = render(&patch, 128, 128);
+    for (max_block, host_block) in [(128, 1), (64, 7), (128, 300), (37, 37)] {
+        let other = render(&patch, max_block, host_block);
+        assert!(
+            reference
+                .iter()
+                .zip(&other)
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "blocks {max_block}/{host_block}"
+        );
+    }
+    let dry = render(&modulated_synth(false), 128, 128);
+    let differs = reference.iter().zip(&dry).filter(|(a, b)| a != b).count();
+    assert!(
+        differs > 48_000,
+        "modulation changes the sound ({differs} samples)"
+    );
+}
+
+#[test]
+fn a_step_lock_wins_over_a_lane_while_it_holds() {
+    // An oscillator whose level lane sits at zero; step 0 locks the level
+    // (param 1) up, so only the lock makes sound.
+    let patch = |lock: bool| {
+        let data = if lock {
+            "[[0, 0, 1, 1, 0, 0.5, 0, 1, 1, 0.8]]"
+        } else {
+            "[[0, 0, 1, 1, 0, 0.5]]"
+        };
+        Patch::from_json(&format!(
+            r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+                {{"slot": 0, "type": "confu.seq", "data": {data}}},
+                {{"slot": 1, "type": "confu.osc", "params": {{"level": 0.8}},
+                  "modulation": [{{"param": "level", "lane": {{"span": 3840, "points": [[0, 0, 0]]}}}}]}}
+            ],
+            "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
+            "output": [1, "out"]}}"#
+        ))
+        .unwrap()
+    };
+    // The level smooths over ~10 ms; the trig's lock lasts half a step
+    // (1920 frames at this tempo).
+    let peak = |p: &Patch, from: usize, to: usize| {
+        let mut e = Engine::with_patch(SR, 128, p);
+        e.play();
+        render_sliced(&mut e, to, 128)[from..]
+            .iter()
+            .fold(0.0_f32, |m, x| m.max(x.abs()))
+    };
+    assert!(
+        peak(&patch(false), 2_400, 3_800) < 0.01,
+        "the lane holds the level at zero"
+    );
+    assert!(
+        peak(&patch(true), 800, 1_800) > 0.3,
+        "the step lock overrides the lane"
+    );
+}
