@@ -159,7 +159,7 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
         },
         step.chance,
         step.micro,
-        track.gate(),
+        step.length.unwrap_or_else(|| track.gate()),
         f64::from(step.condition),
         f64::from(step.ratchet),
     ];

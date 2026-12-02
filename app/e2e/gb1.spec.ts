@@ -623,6 +623,25 @@ test('edits the last page of a long piano roll without hiding the note controls'
   expect(fields.y + fields.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
 });
 
+test('drags a note end to give it its own length, and undoes it', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await openArea(page, 'Roll');
+  const roll = panel(page, 'Piano roll');
+  const end = roll.getByRole('slider', { name: /^Length of / }).first();
+  const before = Number(await end.getAttribute('aria-valuenow'));
+  const box = (await end.boundingBox())!;
+  const column = (await roll.locator('.cf-roll-step').first().boundingBox())!.width;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + column * 2, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await end.getAttribute('aria-valuenow'))).toBeGreaterThan(before + 1.5);
+  await expect(roll.getByRole('spinbutton', { name: 'Note length in steps' })).not.toHaveValue(String(before));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(end).toHaveAttribute('aria-valuenow', String(before));
+});
+
 test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {
   const legacy = await readFile(new URL('../../tests/doc/factory-song.json', import.meta.url), 'utf8');
   await page.addInitScript((song) => localStorage.setItem('confu.song.v1', song), legacy);

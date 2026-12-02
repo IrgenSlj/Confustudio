@@ -223,6 +223,7 @@ bandmate ("Scene A stored. Hold on to that one.").
 
 ```
  pad / roll gesture ─► setStep, editStep (StepEdit), moveNote ─► DocumentCore.apply
+ note end drag / held-step Len ─► editStep{length} (steps, 0.05–64; absent = track gate) ─► seq field 4
    ─► Rust validates, records the inverse for undo ─► encode_step ─► seq write_data record
  rows are the track's scale rows; pitch = root + rows[row] semitones
 ```

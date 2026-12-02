@@ -138,6 +138,8 @@ pub enum StepEdit {
     Condition(u32),
     /// Hits in the step.
     Ratchet(u32),
+    /// The note's own gate in steps; `None` plays the track's gate.
+    Length(Option<f64>),
     /// Accent.
     Accent(bool),
     /// Pitch in semitones from the voice's current tuning, as a lock on the
@@ -378,6 +380,7 @@ impl Command {
                     StepEdit::Chance(c) => next.chance = c,
                     StepEdit::Condition(c) => next.condition = c,
                     StepEdit::Ratchet(r) => next.ratchet = r,
+                    StepEdit::Length(l) => next.length = l,
                     StepEdit::Accent(a) => next.accent = a,
                     StepEdit::Pitch(semitones) => {
                         let id = lane

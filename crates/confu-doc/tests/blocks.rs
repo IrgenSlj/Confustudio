@@ -749,3 +749,52 @@ fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
         .is_err()
     );
 }
+
+#[test]
+fn a_note_keeps_its_own_length_through_save_undo_and_compile() {
+    use confu_doc::{StepEdit, encode_step};
+    let mut song = Song::factory();
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|t| t.name == "Bass")
+        .unwrap()
+        .clone();
+    let step = (0..16)
+        .find(|&i| bass.patterns[0][i].is_some())
+        .expect("the factory bass plays");
+    let length = |edit| Command::EditStep {
+        track: bass.seq,
+        pattern: 0,
+        step,
+        edit,
+    };
+    let before = song.clone();
+    let undo = length(StepEdit::Length(Some(3.0)))
+        .apply(&mut song)
+        .unwrap();
+    let lane = song.tracks().iter().find(|t| t.seq == bass.seq).unwrap();
+    let note = lane.patterns[0][step].as_ref().unwrap();
+    assert_eq!(note.length, Some(3.0));
+    assert_eq!(
+        encode_step(lane, note)[4],
+        3.0,
+        "the sequencer gets the note's gate"
+    );
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+    assert_ne!(compile(&song).to_json(), compile(&before).to_json());
+    // Out of range is refused; None goes back to the track's gate.
+    assert!(
+        length(StepEdit::Length(Some(100.0)))
+            .apply(&mut song)
+            .is_err()
+    );
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    length(StepEdit::Length(Some(2.0)))
+        .apply(&mut song)
+        .unwrap();
+    length(StepEdit::Length(None)).apply(&mut song).unwrap();
+    assert_eq!(compile(&song).to_json(), compile(&before).to_json());
+}

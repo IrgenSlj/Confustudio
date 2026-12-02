@@ -18,7 +18,7 @@
   import Segments from './Segments.svelte';
   import { light, noteName, toneOf, type Track } from './controls';
 
-  let { track, pattern, selected, playhead, octave, phone, scale = $bindable({ key: 0, name: 'Chromatic' }), onSelect, onPlace, onRemove, onVelocity, onPlay, onOctave }: {
+  let { track, pattern, selected, playhead, octave, phone, scale = $bindable({ key: 0, name: 'Chromatic' }), onSelect, onPlace, onRemove, onVelocity, onLength, onPlay, onOctave }: {
     track: Track | undefined;
     pattern: number;
     selected: number;
@@ -31,6 +31,8 @@
     onPlace: (step: number, row: number, from?: number) => boolean;
     onRemove: (step: number) => void;
     onVelocity: (step: number, velocity: number) => void;
+    /** A note's own gate in steps; `null` goes back to the track's. */
+    onLength: (step: number, length: number | null) => void;
     onPlay: (row: number) => void;
     onOctave: (octave: number) => void;
   } = $props();
@@ -65,6 +67,42 @@
   let scroll = $state<HTMLDivElement>();
   let drag = $state<{ pointer: number; from: number; x: number; y: number; step: number; row: number } | null>(null);
   let velocityPointer: number | null = null;
+  /** Dragging a note's end: its gate follows the finger in quarter steps. */
+  let resize = $state<{ pointer: number; step: number; left: number; column: number; length: number } | null>(null);
+  const LENGTH_SNAP = 0.25;
+  const gateOf = (index: number) => resize?.step === index ? resize.length : steps[index]?.length ?? lane?.gate ?? 1;
+  const fmtLength = (steps: number) => `${+steps.toFixed(2)} step${steps === 1 ? '' : 's'}`;
+
+  function resizeStart(event: PointerEvent, index: number) {
+    if (event.button !== 0 || !grid) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const rect = grid.getBoundingClientRect();
+    const column = rect.width / pageSize;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    resize = { pointer: event.pointerId, step: index, left: rect.left + (index - firstStep) * column, column, length: gateOf(index) };
+    onSelect(index);
+  }
+  function resizeMove(event: PointerEvent) {
+    if (resize?.pointer !== event.pointerId) return;
+    const raw = (event.clientX - resize.left) / resize.column;
+    resize.length = Math.max(LENGTH_SNAP, Math.min(64, Math.round(raw / LENGTH_SNAP) * LENGTH_SNAP));
+  }
+  function resizeEnd(event: PointerEvent) {
+    if (resize?.pointer !== event.pointerId) return;
+    const done = resize;
+    resize = null;
+    if (done.length !== (steps[done.step]?.length ?? lane?.gate)) onLength(done.step, done.length);
+  }
+  function resizeKey(event: KeyboardEvent, index: number) {
+    const delta = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? LENGTH_SNAP
+      : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -LENGTH_SNAP : 0;
+    if (event.key === 'Delete' || event.key === 'Backspace') onLength(index, null);
+    else if (delta) onLength(index, Math.max(LENGTH_SNAP, Math.min(64, gateOf(index) + delta)));
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
 
   $effect(() => {
     const trackId = lane?.id;
@@ -171,7 +209,7 @@
                 aria-label={`${noteName(lane, row)}, step ${index + 1}`} aria-pressed={selected === index}
                 style:--vel={step.velocity} style:left={`${((moving?.step ?? index) - firstStep) * columnWidth}%`}
                 style:top={`${(highest - (moving && moving.row >= 0 ? lane.rows[moving.row]! : pitch)) * rowHeight + 2}px`}
-                style:width={`min(${(Math.min(firstStep + pageSize, length) - (moving?.step ?? index)) * columnWidth}%, ${lane.gate * columnWidth}%)`} style:height={`${rowHeight - 4}px`}
+                style:width={`min(${(Math.min(firstStep + pageSize, length) - (moving?.step ?? index)) * columnWidth}%, ${gateOf(index) * columnWidth}%)`} style:height={`${rowHeight - 4}px`}
                 onclick={() => { if (!drag) onSelect(index); }}
                 onkeydown={(event) => key(event, index, row)}
                 onpointerdown={(event) => {
@@ -187,6 +225,16 @@
                   if (Math.hypot(event.clientX - dragEnd.x, event.clientY - dragEnd.y) > 5) selectOrMove(dragEnd.step, dragEnd.row, index);
                   if (dragEnd.step !== index) event.preventDefault();
                 }}></button>
+              {#if !moving}
+                <span class="cf-note-end" role="slider" tabindex="-1" data-gesture
+                  aria-label={`Length of ${noteName(lane, row)}, step ${index + 1}`} aria-valuemin={LENGTH_SNAP} aria-valuemax={64}
+                  aria-valuenow={gateOf(index)} aria-valuetext={fmtLength(gateOf(index))}
+                  style:left={`calc(${(index - firstStep + Math.min(gateOf(index), Math.min(firstStep + pageSize, length) - index)) * columnWidth}% - 7px)`}
+                  style:top={`${(highest - pitch) * rowHeight + 2}px`} style:height={`${rowHeight - 4}px`}
+                  onpointerdown={(event) => resizeStart(event, index)} onpointermove={resizeMove}
+                  onpointerup={resizeEnd} onpointercancel={() => { resize = null; }}
+                  onkeydown={(event) => resizeKey(event, index)}></span>
+              {/if}
             {/if}
           {/each}
         </div>
@@ -253,7 +301,11 @@
             onchange={(event) => selectOrMove(event.currentTarget.valueAsNumber - 1, current.row ?? 0, selected)} /></label>
           <label>Velocity <input type="number" min="1" max="100" value={Math.round(current.velocity * 100)}
             onchange={(event) => onVelocity(selected, event.currentTarget.valueAsNumber / 100)} /></label>
-          <span class="gb-roll-length" title="Length is shared by the track"><span>Length</span><strong>{lane.gate.toFixed(2)}</strong></span>
+          <label>Length <input type="number" min={LENGTH_SNAP} max="64" step={LENGTH_SNAP} value={current.length ?? lane.gate}
+            aria-label="Note length in steps"
+            onchange={(event) => { const v = event.currentTarget.valueAsNumber; if (Number.isFinite(v)) onLength(selected, Math.max(0.05, Math.min(64, v))); }} /></label>
+          {#if current.length !== undefined}<button type="button" class="gb-text-key" onclick={() => onLength(selected, null)}
+            title={`Back to the track's ${fmtLength(lane.gate)}`}>Track length</button>{/if}
         </div>
       {/if}
     </div>

@@ -20,6 +20,8 @@ export interface Step {
   ratchet: number;
   /** Fraction of a step, -0.5..0.5. */
   micro: number;
+  /** This note's gate in steps (0.05–64); absent plays the track's gate. */
+  length?: number;
   /** Param id of the track's instrument → value, held for this trig. */
   locks: Record<string, number>;
 }
@@ -88,6 +90,7 @@ export type StepEdit =
   | { chance: number }
   | { condition: number }
   | { ratchet: number }
+  | { length: number | null }
   | { accent: boolean }
   /** Semitones from the voice's tuning, as a lock; 0 removes it. */
   | { pitch: number }
