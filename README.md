@@ -21,7 +21,7 @@ the git tag `prototype-final`) to the architecture in
 
 - **Engine (M0–M2, done):** measured DSP foundations, a slot graph with
   sample-accurate sequencing, a 16-channel console mixer with a per-strip
-  EQ and two sends, a true-peak limiter and Punch performance effects. Native
+  three-band EQ (sweepable shelves, adjustable mid width) and two sends, a true-peak limiter and Punch performance effects. Native
   and WASM renders are bit-identical.
 - **Document (`confu-doc`):** song v7 in Rust, with stable block IDs,
   editable effect chains, exact undo and redo, migrations from every earlier
@@ -34,7 +34,8 @@ the git tag `prototype-final`) to the architecture in
   arranger. Instrument and effect panels sit at the sides (drawers on phones).
   Live Rust telemetry drives the Main screen's bar and beat, playing and queued
   patterns, track activity, instrument scope, channel spectrum, and master
-  meters. New songs have separate drum channels, and older shared kits
+  meters. Touching a sound control draws its filter, envelope or drum voice
+  from the engine's own DSP, with the synth's live cutoff sweeping over it. New songs have separate drum channels, and older shared kits
   retain their routing until split from the mixer.
 
 **Next** (PLAN §4): the automation window with breakpoint curves and Rust
@@ -67,6 +68,7 @@ cargo run -p confu-render --release --example m1_demo                     # A/B 
 
 | Path                   | What                                                        |
 | ---------------------- | ----------------------------------------------------------- |
+| `docs/SYSTEMS.md`      | Signal and data flow of every subsystem                     |
 | `crates/confu-dsp`     | `no_std` DSP: oscillators, filters, EQ, envelopes, oversampling |
 | `crates/confu-sdk`     | The module contract: `Module` trait, descriptors, contexts  |
 | `crates/confu-modules` | First-party modules, one file each, plus the registry       |
