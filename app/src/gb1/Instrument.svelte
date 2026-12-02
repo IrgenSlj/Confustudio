@@ -416,10 +416,19 @@
     screensaver = true;
   }
 
-  function wakeScreen(restoreFocus = false) {
+  /** The ember ring where a tap woke the screen. */
+  let ripple = $state<{ x: number; y: number; key: number } | null>(null);
+  function wakeScreen(restoreFocus = false, member?: number, at?: { x: number; y: number }) {
     lastInteraction = performance.now();
     if (!screensaver) return;
     screensaver = false;
+    if (at && !reduced) ripple = { ...at, key: performance.now() };
+    if (member !== undefined) {
+      selectTrack(member);
+      const name = song?.tracks.find((lane) => lane.id === member)?.name;
+      if (name) speakerMessage = `${name.toUpperCase()} UP FRONT`;
+      restoreFocus = false;
+    }
     if (restoreFocus) void tick().then(() => document.querySelector<HTMLElement>('.cx-bank-dot[aria-selected="true"]')?.focus({ preventScroll: true }));
   }
 
@@ -1579,7 +1588,11 @@
     {#if screensaver && song}
       <BandDisplay tracks={song.tracks} {hits} {silenced} {playing} bar={position.bar} beat={position.beat} calm={reduced}
         section={songAt ? `S${songAt.index + 1} · ${patternLabel(song.arrangement[songAt.index]?.pattern ?? 0)}` : patternLabel(trackHead?.pattern ?? pattern)}
-        tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={() => wakeScreen(true)} />
+        tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={(member, at) => wakeScreen(true, member, at)} />
+    {/if}
+    {#if ripple}
+      {#key ripple.key}<span class="cx-wake-ripple" aria-hidden="true" style:left={`${ripple.x}px`} style:top={`${ripple.y}px`}
+        onanimationend={() => { ripple = null; }}></span>{/key}
     {/if}
   </div>
 {/snippet}

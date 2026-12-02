@@ -7,7 +7,8 @@
    * opens its mouth while the note sounds, nods on the beat and glances along
    * the bar; muted members rest. Stopped, one member at a time blinks, looks,
    * stretches, hops, yawns or waves. A section change slides in a banner.
-   * Calm (reduced motion) keeps everyone still and lights a bar per hit. */
+   * Calm (reduced motion) keeps everyone still and lights a bar per hit.
+   * Tapping a member wakes the screen on that member's track. */
   let { tracks, hits, silenced, playing, bar, beat, section, tip, calm, onWake }: {
     tracks: Track[];
     /** Track id → when its current hit light ends (performance time). */
@@ -20,8 +21,30 @@
     section: string;
     tip: string;
     calm: boolean;
-    onWake: () => void;
+    /** `track` when a member was tapped; `at` is the tap in the display's
+     * box (for the wake ripple). */
+    onWake: (track?: number, at?: { x: number; y: number }) => void;
   } = $props();
+  /** Where the members stand, from the last paint: canvas offset, first
+   * member's centre, spacing and the top of the stage. */
+  let stage = { x0: 0, span: 0, top: 0, ground: 0 };
+
+  function tap(event: MouseEvent) {
+    // The device may be scaled: map screen pixels back to CSS pixels.
+    const target = event.currentTarget as HTMLElement;
+    const box = target.getBoundingClientRect();
+    const zoom = box.width / (target.offsetWidth || box.width);
+    const at = { x: (event.clientX - box.left) / zoom, y: (event.clientY - box.top) / zoom };
+    // Keyboard activation (detail 0) just wakes.
+    if (event.detail === 0 || !canvas) { onWake(); return; }
+    const area = canvas.getBoundingClientRect();
+    const x = (event.clientX - area.left) / zoom, y = (event.clientY - area.top) / zoom;
+    const index = Math.round((x - stage.x0) / (stage.span || 1));
+    const member = tracks[index];
+    const near = member && Math.abs(x - (stage.x0 + index * stage.span)) <= stage.span / 2
+      && y >= stage.top && y <= stage.ground + 48;
+    onWake(near ? member.id : undefined, at);
+  }
 
   /** How long a hit light lasts in the host (see `draw` in Instrument). */
   const HIT_LIGHT_MS = 115;
@@ -75,6 +98,7 @@
     const c = Math.max(2.5, Math.min(5, span / 17));
     const ground = height * 0.66;
     const x0 = width / 2 - (span * (n - 1)) / 2;
+    stage = { x0, span, top: ground - 16 * c - 20, ground };
 
     // Four beat lights, beat one larger, with an ember ring as it lands.
     for (let i = 0; i < 4; i++) {
@@ -177,7 +201,7 @@
   }
 </script>
 
-<button type="button" class="cx-attract cx-band" class:is-playing={playing} onclick={onWake} aria-label="Wake screen" aria-describedby="gb-attract-tip"
+<button type="button" class="cx-attract cx-band" class:is-playing={playing} onclick={tap} aria-label="Wake screen" aria-describedby="gb-attract-tip"
   data-beat={playing ? beat : 0} data-hits={playing ? hits.size : 0}>
   <span class="cx-band-head" aria-hidden="true">
     <span>{playing ? `▶ ${section || 'PLAYING'}` : `■ ${section || 'STOPPED'}`}</span>
