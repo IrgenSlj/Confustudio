@@ -528,8 +528,9 @@ test('screensaver teaches both stopped and playing states and wakes without stop
   await settings.click();
   await preview.click();
   await expect(saver).toContainText('Keep saves the last two bars to WAV.');
-  await expect(saver.locator('.cx-attract-clock .is-beat')).toHaveCount(1);
-  await expect(saver.locator('.cx-band-member.is-hit').first()).toBeVisible();
+  // The Band draws on a canvas; the button reports the beat and live hits.
+  await expect(saver).toHaveAttribute('data-beat', /^[1-4]$/);
+  await expect.poll(async () => Number(await saver.getAttribute('data-hits'))).toBeGreaterThan(0);
   await saver.click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });

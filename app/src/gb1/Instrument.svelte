@@ -9,7 +9,8 @@
   import { descriptor } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
   import Automation from './Automation.svelte';
-  import AttractDisplay from './AttractDisplay.svelte';
+  import BandDisplay from './BandDisplay.svelte';
+  import { drawMember, hitEnergy, memberOf } from './band';
   import Control from './Control.svelte';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
@@ -648,7 +649,7 @@
         const wave = sample.signals.find((signal) => signal.block === track?.instrument)?.scope;
         if (wave && track) {
           latestWave = { block: track.instrument, values: wave };
-          if (scope && !screensaver) drawScope(scope, wave);
+          if (scope && !screensaver) drawScope(scope, wave, playing && !reduced ? track : undefined, time);
           if (instrumentScope) drawScope(instrumentScope, wave);
         }
       }
@@ -678,7 +679,9 @@
     return surface;
   }
 
-  function drawScope(canvas: HTMLCanvasElement, wave: Float32Array) {
+  /** The scope trace; with a `surfer`, that track's Band member rides the
+   * wave at 70% across, tilting with its slope and hopping on its hits. */
+  function drawScope(canvas: HTMLCanvasElement, wave: Float32Array, surfer?: Track, now = 0) {
     const cached = scopeSurfaces.get(canvas);
     const surface = cached?.dpr === devicePixelRatio ? cached : measureScope(canvas);
     if (!surface) return;
@@ -698,6 +701,16 @@
       context.lineTo(x, Math.max(bottom, top + 0.5));
     }
     context.stroke();
+    const columns = wave.length / 2;
+    if (!surfer || columns < 4 || height < 40) return;
+    const at = Math.floor(columns * 0.7);
+    const crest = (column: number) => y(wave[column * 2 + 1]!);
+    const x = (at + 0.5) * width / columns;
+    const slope = (crest(at + 1) - crest(at - 1)) / (2 * width / columns);
+    const until = hits.get(surfer.id);
+    const k = until === undefined ? 0 : hitEnergy((now - (until - 115)) / 1000);
+    drawMember(context, memberOf(surfer), x, crest(at) - 2, Math.max(1.6, Math.min(2.6, height / 40)), colour,
+      { k, lift: k * 6, tilt: Math.max(-0.6, Math.min(0.6, Math.atan(slope))), mouth: k > 0.4, look: 1 });
   }
 
   function updateStep(index: number, value: Step | null, coalesce = false) {
@@ -874,7 +887,7 @@
       download.download = 'CONFUstudio-keep.wav';
       download.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      speakerMessage = 'KEEP SAVED';
+      speakerMessage = 'KEPT THE LAST 2 BARS. IT IS IN YOUR DOWNLOADS.';
     } catch (error) { report(error); }
     finally { keeping = false; }
   }
@@ -891,6 +904,7 @@
     }
     const bpm = 60_000 * (tapTimes.length - 1) / (now - tapTimes[0]!);
     applyControl(tempoControl, Math.max(0, Math.min(1, (bpm - 40) / 200)));
+    speakerMessage = `TEMPO ${Math.round(Math.max(40, Math.min(240, bpm)))}. GOT IT.`;
   }
 
   function changePage(next: Page) {
@@ -1060,7 +1074,7 @@
     if (!commands) { status = 'Not enough free mixer channels to split the kit'; return; }
     if (song.routing.voices.some((voice) => voice.instrument.id === instrument && voice.effects.length)
       && !window.confirm('The first drum keeps the shared inserts. The other drums get their own channels with empty insert chains. Split this kit?')) return;
-    if (await editGraph({ type: 'batch', commands })) speakerMessage = 'KIT SPLIT';
+    if (await editGraph({ type: 'batch', commands })) speakerMessage = 'KIT SPLIT. EVERY DRUM HAS ITS OWN STRIP.';
   }
 
   function showEffects(target: 'voice' | 'master', trigger: HTMLButtonElement) {
@@ -1530,7 +1544,8 @@
       </div>
     </div>
     {#if screensaver && song}
-      <AttractDisplay tracks={song.tracks} {hits} {silenced} {playing} beat={position.beat}
+      <BandDisplay tracks={song.tracks} {hits} {silenced} {playing} bar={position.bar} beat={position.beat} calm={reduced}
+        section={songAt ? `S${songAt.index + 1} · ${patternLabel(song.arrangement[songAt.index]?.pattern ?? 0)}` : patternLabel(trackHead?.pattern ?? pattern)}
         tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={() => wakeScreen(true)} />
     {/if}
   </div>
@@ -1558,7 +1573,7 @@
       onHold={(pressed, source) => performanceActions.dispatch('tape', source, pressed ? 'press' : 'release')} />
     <button type="button" class="gb-text-key" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>
     <Crossfader position={sceneMix} storedA={Object.keys(song?.scenes[0]?.params ?? {}).length > 0} storedB={Object.keys(song?.scenes[1]?.params ?? {}).length > 0}
-      onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED`; }} />
+      onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED. HOLD ON TO THAT ONE.`; }} />
   </div>
 {/snippet}
 

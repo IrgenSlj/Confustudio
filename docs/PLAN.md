@@ -669,9 +669,15 @@ taken as obsolete or conflicting: the prototype's own model and fake audio
 (Rust owns both), the 96 PPQN transport (the engine uses 960), big tempo
 digits when stopped (removed by owner decision 2026-12-01), and a 16-step
 row and A/B/Keep keys on the glass (the device's pads and performance strip
-already provide them). Open for the owner: the Band characters as screen
-sprites, bandmate-voice toasts, the ember mesh and type stack (identity
-visuals), and the drum-voice envelope phase dot (needs per-voice telemetry).
+already provide them). Owner decision 2026-12-02: the Band is the playful,
+shareable layer. Done: the Band screensaver on real note-ons (hops, mouths,
+nods, glances, resting members, idle acts, section banner, calm mode), the
+selected member surfing the scope, and bandmate phrasing on the speaker.
+The screen's page keys gave way to a slider wheel (swipe between banks).
+Still open: the Band as a track picker (tapping the track name), a member
+peeking at the filter/envelope handle, the wake ripple, and the drum-voice
+envelope phase dot (needs per-voice telemetry). Next pass in Claude Design:
+member art and motion polish, the ember type stack.
 
 ### Remaining work in release order
 

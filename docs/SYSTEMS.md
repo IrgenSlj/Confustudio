@@ -200,8 +200,18 @@ wheel on the right under the thumb.
           Automation locked steps · Song mode and sections
 ```
 
-Touching a control shows its readout on the status line; idle shows the
-attract screen.
+Touching a control shows its readout on the status line.
+
+**The Band** (`band.ts`, `BandDisplay.svelte`) is the playful layer: one dot
+character per track (drum voice, or bass/lead by register), drawn on canvas
+from the same output-clock note-ons as the hit lights. Idle (60 s playing,
+30 s stopped) brings the Band screensaver: members hop on their hits, open
+their mouths while a note sounds, nod on the beat and glance along the bar;
+muted ones rest; stopped, one member at a time blinks, looks, stretches,
+hops, yawns or waves; a section change slides in a banner. While playing,
+the selected track's member surfs the scope trace. Reduced motion keeps
+everyone still (hits light a bar instead). The speaker grille speaks like a
+bandmate ("Scene A stored. Hold on to that one.").
 
 ## 11. Piano roll and step editing (`app/src/gb1/PianoRoll.svelte`, `PadGrid.svelte`)
 
