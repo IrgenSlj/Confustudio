@@ -14,7 +14,11 @@ fn edit(song: &mut Song, edit: TopologyEdit) -> Command {
 }
 
 fn effect(id: u32, module: &'static str) -> Block {
-    Block { id, module }
+    Block {
+        id,
+        module,
+        bypass: false,
+    }
 }
 
 fn audio(patch: &str, song_mode: bool) -> (Vec<f32>, Vec<f32>) {
@@ -424,6 +428,16 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
             vec![insert(Chain::Voice(Slot::BASS), 16, "confu.delay")],
         ),
         (
+            "insert on the master, then switch it off",
+            vec![
+                insert(Chain::Master, 16, "confu.delay"),
+                Command::Topology(TopologyEdit::SetBypass {
+                    block: 16,
+                    bypass: true,
+                }),
+            ],
+        ),
+        (
             "split a lane off the shared kit",
             vec![Command::Topology(TopologyEdit::SplitTrack {
                 track: Slot::DRUM_SEQS[1],
@@ -676,4 +690,111 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         .apply(&mut song)
         .is_err()
     );
+}
+
+#[test]
+fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
+    let render = |song: &Song| {
+        let mut engine = Engine::with_patch(
+            48_000.0,
+            128,
+            &Patch::from_json(&compile(song).to_json()).unwrap(),
+        );
+        from_the_top(&mut engine)
+    };
+    let dry = Song::legacy_factory();
+    let mut wet = dry.clone();
+    edit(
+        &mut wet,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block: effect(16, "confu.delay"),
+        },
+    );
+    Command::SetParam {
+        block: 16,
+        id: "mix".into(),
+        value: Some(0.7),
+    }
+    .apply(&mut wet)
+    .unwrap();
+    let mut off = wet.clone();
+    let undo = edit(
+        &mut off,
+        TopologyEdit::SetBypass {
+            block: 16,
+            bypass: true,
+        },
+    );
+    // Off: the signal goes around the delay, bit for bit.
+    let (a, b) = (render(&dry), render(&off));
+    assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    assert_ne!(render(&wet), b, "the delay is audible when on");
+    // The setting survives a save, and undo switches it back on exactly.
+    let saved = Song::from_json(&off.to_json()).unwrap();
+    assert_eq!(saved, off);
+    assert!(off.to_json().contains(r#""bypass":true"#));
+    assert_eq!(saved.param(16, "mix"), Some(0.7));
+    undo.apply(&mut off).unwrap();
+    assert_eq!(off, wet);
+    // Instruments cannot be bypassed; unknown inserts are refused.
+    let mut song = Song::legacy_factory();
+    assert!(
+        Command::Topology(TopologyEdit::SetBypass {
+            block: Slot::BASS,
+            bypass: true,
+        })
+        .apply(&mut song)
+        .is_err()
+    );
+}
+
+#[test]
+fn a_note_keeps_its_own_length_through_save_undo_and_compile() {
+    use confu_doc::{StepEdit, encode_step};
+    let mut song = Song::factory();
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|t| t.name == "Bass")
+        .unwrap()
+        .clone();
+    let step = (0..16)
+        .find(|&i| bass.patterns[0][i].is_some())
+        .expect("the factory bass plays");
+    let length = |edit| Command::EditStep {
+        track: bass.seq,
+        pattern: 0,
+        step,
+        edit,
+    };
+    let before = song.clone();
+    let undo = length(StepEdit::Length(Some(3.0)))
+        .apply(&mut song)
+        .unwrap();
+    let lane = song.tracks().iter().find(|t| t.seq == bass.seq).unwrap();
+    let note = lane.patterns[0][step].as_ref().unwrap();
+    assert_eq!(note.length, Some(3.0));
+    assert_eq!(
+        encode_step(lane, note)[4],
+        3.0,
+        "the sequencer gets the note's gate"
+    );
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+    assert_ne!(compile(&song).to_json(), compile(&before).to_json());
+    // Out of range is refused; None goes back to the track's gate.
+    assert!(
+        length(StepEdit::Length(Some(100.0)))
+            .apply(&mut song)
+            .is_err()
+    );
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    length(StepEdit::Length(Some(2.0)))
+        .apply(&mut song)
+        .unwrap();
+    length(StepEdit::Length(None)).apply(&mut song).unwrap();
+    assert_eq!(compile(&song).to_json(), compile(&before).to_json());
 }

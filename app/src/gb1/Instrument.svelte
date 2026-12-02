@@ -933,6 +933,13 @@
     if (current && Number.isFinite(velocity)) updateStep(index, { ...current, velocity: Math.max(.01, Math.min(1, velocity)) }, true);
   }
 
+  /** A note's own gate (`null`: back to the track's), one Rust step edit. */
+  function setNoteLength(index: number, length: number | null) {
+    if (!track || !lane[index]) return;
+    submit({ type: 'editStep', track: track.id, pattern, step: index, edit: { length } });
+    speakerMessage = length === null ? 'TRACK LENGTH' : `LEN ${+length.toFixed(2)}`;
+  }
+
   function submit(command: DocumentCommand) {
     status = '';
     if (!workspace) return false;
@@ -1525,7 +1532,7 @@
         <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} phone={false} bind:scale={rollScale}
           onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
-          onVelocity={setNoteVelocity} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
+          onVelocity={setNoteVelocity} onLength={setNoteLength} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
         </section>
       {:else if area === 'automation' && trackVoice}
         {#key track.id}
@@ -1621,7 +1628,7 @@
         {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
       </header>
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
-        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} />
+        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
     </section>
   {/if}
 {/snippet}

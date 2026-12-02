@@ -19,7 +19,7 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -32,6 +32,9 @@ pub const DEFAULT_LENGTH: u32 = 16;
 pub const PATTERNS: usize = seq::PATTERNS;
 /// Locks per step.
 pub const MAX_LOCKS: usize = seq::LOCKS;
+/// Range of a note's own gate, in steps (the sequencer's `length` field).
+pub const NOTE_LENGTH: (f64, f64) = (0.05, 64.0);
+
 /// Most hits in a ratcheted step.
 pub const MAX_RATCHET: u32 = seq::MAX_RATCHET;
 /// Arrangement rows.
@@ -58,6 +61,9 @@ pub struct Step {
     pub ratchet: u32,
     /// Timing offset as a fraction of a step, `-0.5..=0.5`.
     pub micro: f64,
+    /// This note's gate in steps ([`NOTE_LENGTH`]); absent plays the track's
+    /// gate. Since v10.
+    pub length: Option<f64>,
     /// Param id of the track's instrument → value, held for this trig.
     /// Ordered; at most [`MAX_LOCKS`] reach the engine.
     pub locks: Vec<(String, f64)>,
@@ -74,6 +80,7 @@ impl Step {
             condition: 0,
             ratchet: 1,
             micro: 0.0,
+            length: None,
             locks: Vec::new(),
         }
     }
@@ -636,6 +643,9 @@ impl Song {
             if let Some(r) = s.row {
                 f.push(("row", int(r)));
             }
+            if let Some(length) = s.length {
+                f.push(("length", num(length)));
+            }
             obj(f)
         };
         let track = |t: &Track| {
@@ -793,6 +803,13 @@ impl Song {
         if !(-0.5..=0.5).contains(&s.micro) {
             return Err(format!("micro {} outside -0.5..=0.5", s.micro));
         }
+        if let Some(length) = s.length
+            && !(NOTE_LENGTH.0..=NOTE_LENGTH.1).contains(&length)
+        {
+            return Err(format!(
+                "note length {length} outside {NOTE_LENGTH:?} steps"
+            ));
+        }
         if !(1..=MAX_RATCHET).contains(&s.ratchet) {
             return Err(format!("ratchet {} outside 1..={MAX_RATCHET}", s.ratchet));
         }
@@ -855,10 +872,11 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
     };
     let id = |id: BlockId| Value::Number(f64::from(id));
     let block = |block: &Block| {
-        object(vec![
-            ("id", id(block.id)),
-            ("module", Value::from(block.module)),
-        ])
+        let mut fields = vec![("id", id(block.id)), ("module", Value::from(block.module))];
+        if block.bypass {
+            fields.push(("bypass", Value::Bool(true)));
+        }
+        object(fields)
     };
     let chain = |effects: &[Block]| Value::Array(effects.iter().map(block).collect());
     object(vec![
@@ -1019,7 +1037,11 @@ impl<'a> Reader<'a> {
         let module = self.field("module")?;
         let desc =
             descriptor(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
-        Ok(Block::new(self.field("id")?.block_id()?, desc.id))
+        let mut block = Block::new(self.field("id")?.block_id()?, desc.id);
+        if let Some(bypass) = self.optional("bypass") {
+            block.bypass = bypass.boolean()?;
+        }
+        Ok(block)
     }
 
     fn topology(&self) -> Result<Topology, DocError> {
@@ -1171,7 +1193,14 @@ impl<'a> Reader<'a> {
             channel: self
                 .field("channel")?
                 .index(confu_modules::mixer::CHANNELS)? as usize,
-            instrument: self.field("instrument")?.block()?,
+            instrument: {
+                let instrument = self.field("instrument")?;
+                let block = instrument.block()?;
+                if block.bypass {
+                    return Err(instrument.error("only inserts can be bypassed"));
+                }
+                block
+            },
             effects: self
                 .field("effects")?
                 .items()?
@@ -1204,6 +1233,7 @@ impl<'a> Reader<'a> {
             condition: self.field("condition")?.integer_in(0, 99)?,
             ratchet: self.field("ratchet")?.integer_in(0, 99)?,
             micro: self.field("micro")?.number()?,
+            length: self.optional("length").map(|r| r.number()).transpose()?,
             locks: fields
                 .iter()
                 .map(|(k, v)| Ok((k.clone(), locks.child(k, v).number()?)))

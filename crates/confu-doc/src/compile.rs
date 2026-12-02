@@ -159,7 +159,7 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
         },
         step.chance,
         step.micro,
-        track.gate(),
+        step.length.unwrap_or_else(|| track.gate()),
         f64::from(step.condition),
         f64::from(step.ratchet),
     ];
@@ -314,7 +314,7 @@ fn wire_chain(
     chain: &[Block],
     slots: &BTreeMap<BlockId, u32>,
 ) {
-    for &effect in chain {
+    for &effect in chain.iter().filter(|effect| !effect.bypass) {
         let d = descriptor(effect.module).expect("validated module");
         let (left, right) = stereo_input(d).expect("validated stereo insert");
         let slot = slots[&effect.id];

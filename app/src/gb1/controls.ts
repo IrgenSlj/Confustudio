@@ -211,12 +211,20 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
       (v) => `${v > 0 ? '+' : ''}${v} st`, (v) => edit({ pitch: v }))
     : numberControl('note', 'Note', 'Step Note', tone, shown.row ?? 0, 0, Math.max(1, track.rows.length - 1), 0,
       (v) => noteName(track, v), (row) => edit({ row: Math.min(row, track.rows.length - 1) }));
+  // A note's own gate in musical steps; the first stop plays the track's.
+  const lengths = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 32, 64];
+  const lengthIndex = shown.length === undefined ? 0
+    : lengths.reduce((best, v, i) => i && Math.abs(v - shown.length!) < Math.abs(lengths[best]! - shown.length!) ? i : best, 1);
+  const melodic = track.kind === 'melodic' ? track : undefined;
+  const noteLength = melodic ? [{ ...numberControl('length', 'Len', 'Note Length', tone, lengthIndex, 0, lengths.length - 1, 0,
+    (i) => i ? `${lengths[i]} st` : `Trk ${+melodic.gate.toFixed(2)}`, (i) => edit({ length: i ? lengths[i]! : null })), stepped: true }] : [];
   return [
     numberControl('velocity', 'Velo', 'Step Velocity', tone, shown.velocity * 100, 1, 100, 80, (v) => `${v}%`, (v) => edit({ velocity: v / 100 })),
     numberControl('micro', 'Micro', 'Step Timing', tone, shown.micro * 100, -50, 50, 0, (v) => `${v > 0 ? '+' : ''}${v}%`, (v) => edit({ micro: v / 100 })),
     numberControl('chance', 'Prob', 'Step Chance', tone, shown.chance * 100, 0, 100, 100, (v) => `${v}%`, (v) => edit({ chance: v / 100 })),
     { ...numberControl('ratchet', 'Ratch', 'Step Ratchet', tone, shown.ratchet, 1, 8, 1, (v) => `${v}X`, (v) => edit({ ratchet: v })), stepped: true },
     pitchParam || !drum ? pitch : { ...pitch, disabled: true, text: 'No pitch', segment: '--' },
+    ...noteLength,
     { ...numberControl('condition', 'Cond', 'Step Condition', tone, conditionIndex, 0, conditions.length - 1, 0,
       (i) => (CONDITIONS[i]?.label ?? 'always').toUpperCase(), (i) => edit({ condition: conditions[i] ?? 0 })), stepped: true },
   ];

@@ -526,3 +526,20 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-wake-ripple { position: absolute; z-index: 5; width: 24px; height: 24px; margin: -12px 0 0 -12px; border: 2px solid #ff4422;
   border-radius: 50%; pointer-events: none; animation: cx-wake 420ms cubic-bezier(.2, .7, .3, 1) forwards; }
 @keyframes cx-wake { from { transform: scale(.4); opacity: .9; } to { transform: scale(14); opacity: 0; border-width: .3px; } }
+
+/* Pedal on/off: a stomp switch and its LED; off, the pedal dims and keeps its settings. */
+.cf-pedal-led { width: 9px; height: 9px; border-radius: 50%; background: #3a3732; box-shadow: inset 0 1px 1px #0008; }
+.cf-pedal-led.is-on { background: #ff4422; box-shadow: 0 0 6px #ff4422, inset 0 -1px 1px #0004; }
+.cf-pedal .cf-footswitch { width: 40px; height: 40px; flex: none; }
+
+/* A piano-roll note's end: drag it to set the note's own length. */
+.cf-note-end { position: absolute; z-index: 3; width: 14px; cursor: ew-resize; touch-action: none; }
+.cf-note-end::after { content: ''; position: absolute; top: 20%; bottom: 20%; left: 5px; width: 3px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity 120ms; }
+.cf-note-end:hover::after, .cf-note-end:active::after, .cf-note.is-selected + .cf-note-end::after { opacity: .7; }
+
+/* Sound presets: a native picker plus Save, beside the sound they shape. */
+.cx-presets { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cx-preset-select, .cx-preset-name { flex: 1; min-width: 0; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 4px; font: 600 12px var(--font-value);
+  color: var(--ink); background: var(--raised, #f4efe6); box-shadow: var(--shadow-press, inset 0 1px 2px #0003); }
+.cx-presets.is-compact .cx-preset-select { min-height: 28px; font-size: 11px; }
+.cx-presets .gb-text-key { flex: none; }

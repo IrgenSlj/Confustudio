@@ -20,6 +20,8 @@ export interface Step {
   ratchet: number;
   /** Fraction of a step, -0.5..0.5. */
   micro: number;
+  /** This note's gate in steps (0.05–64); absent plays the track's gate. */
+  length?: number;
   /** Param id of the track's instrument → value, held for this trig. */
   locks: Record<string, number>;
 }
@@ -35,6 +37,8 @@ export type BlockId = number;
 export interface Block {
   id: BlockId;
   module: string;
+  /** An insert switched off: settings kept, signal goes around it. */
+  bypass?: boolean;
 }
 
 export interface Voice {
@@ -86,6 +90,7 @@ export type StepEdit =
   | { chance: number }
   | { condition: number }
   | { ratchet: number }
+  | { length: number | null }
   | { accent: boolean }
   /** Semitones from the voice's tuning, as a lock; 0 removes it. */
   | { pitch: number }
@@ -97,7 +102,7 @@ export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 9;
+  version: 10;
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
@@ -132,6 +137,7 @@ export type DocumentCommand =
   | { type: 'setScene'; index: number; params: BlockParams }
   | { type: 'insertBlock'; chain: Chain; index: number; block: Block }
   | { type: 'removeBlock'; block: BlockId }
+  | { type: 'setBypass'; block: BlockId; bypass: boolean }
   | { type: 'moveBlock'; block: BlockId; chain: Chain; index: number }
   | { type: 'replaceInstrument'; block: BlockId; module: string }
   | { type: 'replaceTrackMachine'; track: BlockId; machine: TrackMachine }

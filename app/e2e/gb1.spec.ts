@@ -117,6 +117,14 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await board.getByRole('button', { name: /Add effect/ }).click();
   await board.getByRole('button', { name: 'Delay', exact: true }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
+  // The footswitch bypasses the pedal and keeps it on the board.
+  const stomp = board.getByRole('button', { name: 'Delay on' });
+  await expect(stomp).toHaveAttribute('aria-pressed', 'true');
+  await stomp.click();
+  await expect(stomp).toHaveAttribute('aria-pressed', 'false');
+  await expect(board.locator('.cf-pedal.is-bypassed')).toHaveCount(1);
+  await stomp.click();
+  await expect(stomp).toHaveAttribute('aria-pressed', 'true');
   await board.getByRole('button', { name: 'Remove Delay' }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toHaveCount(0);
   if (await gear(page).getByRole('button', { name: 'FX' }).count()) {
@@ -613,6 +621,51 @@ test('edits the last page of a long piano roll without hiding the note controls'
   const panelBox = (await roll.boundingBox())!;
   const fields = (await roll.getByRole('spinbutton', { name: 'Velocity' }).boundingBox())!;
   expect(fields.y + fields.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
+});
+
+test('drags a note end to give it its own length, and undoes it', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await openArea(page, 'Roll');
+  const roll = panel(page, 'Piano roll');
+  const end = roll.getByRole('slider', { name: /^Length of / }).first();
+  const before = Number(await end.getAttribute('aria-valuenow'));
+  const box = (await end.boundingBox())!;
+  const column = (await roll.locator('.cf-roll-step').first().boundingBox())!.width;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + column * 2, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await end.getAttribute('aria-valuenow'))).toBeGreaterThan(before + 1.5);
+  await expect(roll.getByRole('spinbutton', { name: 'Note length in steps' })).not.toHaveValue(String(before));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(end).toHaveAttribute('aria-valuenow', String(before));
+});
+
+test('saves a sound preset, loads it back in one undo step, and keeps it after a reload', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone-chrome', 'phones reach the panel through the drawer; the flow is the same');
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const cutoff = screen(page).getByRole('slider', { name: 'Cutoff', exact: true });
+  const presets = page.getByRole('group', { name: 'Bass sound presets' });
+  const picker = presets.getByRole('combobox', { name: 'Bass sound preset' });
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await cutoff.press('End');
+  await expect(cutoff).toHaveAttribute('aria-valuetext', '20.0 kHz');
+  await presets.getByRole('button', { name: 'Save the Bass sound as a preset' }).click();
+  await presets.getByRole('textbox', { name: 'Name for the Bass sound preset' }).fill('Open wide');
+  await presets.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(picker.locator('option:checked')).toHaveText('Open wide');
+  await cutoff.press('Home');
+  await expect(picker.locator('option:checked')).toHaveText('Custom sound');
+  await picker.selectOption({ label: 'Open wide' });
+  await expect(cutoff).toHaveAttribute('aria-valuetext', '20.0 kHz');
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cutoff).not.toHaveAttribute('aria-valuetext', '20.0 kHz');
+  await page.reload();
+  await trackKey(page, 'Bass').click();
+  await expect(picker.locator('option', { hasText: 'Open wide' })).toHaveCount(1);
 });
 
 test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {

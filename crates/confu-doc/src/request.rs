@@ -84,6 +84,8 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
                 StepEdit::Condition(c.integer_in(0, 99)?)
             } else if let Some(c) = e.optional("ratchet") {
                 StepEdit::Ratchet(c.integer_in(0, 99)?)
+            } else if let Some(l) = e.optional("length") {
+                StepEdit::Length(l.non_null().map(|v| v.number()).transpose()?)
             } else if let Some(a) = e.optional("accent") {
                 StepEdit::Accent(a.boolean()?)
             } else if e.optional("pitch").is_some() {
@@ -132,6 +134,10 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             block: r.field("block")?.block()?,
         }),
         "removeBlock" => topology(TopologyEdit::RemoveBlock(id("block")?)),
+        "setBypass" => topology(TopologyEdit::SetBypass {
+            block: id("block")?,
+            bypass: r.field("bypass")?.boolean()?,
+        }),
         "moveBlock" => topology(TopologyEdit::MoveBlock {
             block: id("block")?,
             chain: chain()?,

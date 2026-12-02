@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v9 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v10 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -74,6 +74,9 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
 
 - Drum lanes may share one `confu.drums` voice (older saves) or own one
   each (`SplitTrack`, factory song). Notes pick the drum voice by semitone.
+- A bypassed insert (song v10, the pedal's footswitch) keeps its slot and
+  settings but is left out of the cables: the signal goes around it bit for
+  bit, and switching it back on is a rewire that carries its state.
 - Slots are assigned by `compile::slots`, so the same song always compiles
   to the same patch; `EngineState::carried` computes the live-edit carry.
 
@@ -220,9 +223,22 @@ bandmate ("Scene A stored. Hold on to that one.").
 
 ```
  pad / roll gesture ─► setStep, editStep (StepEdit), moveNote ─► DocumentCore.apply
+ note end drag / held-step Len ─► editStep{length} (steps, 0.05–64; absent = track gate) ─► seq field 4
    ─► Rust validates, records the inverse for undo ─► encode_step ─► seq write_data record
  rows are the track's scale rows; pitch = root + rows[row] semitones
 ```
+
+## 11b. Sound presets (`app/src/presets.ts`, `PresetBar.svelte`)
+
+```
+ save   : current params of a block ─► capture (only values ≠ default) ─► IndexedDB `presets` (user library)
+ load   : preset ─► presetCommand: one batch of setParam over every param (preset value clamped, or default)
+          ─► Rust validates ─► one undo step; params the module no longer has are skipped
+ factory: app/src/presets/factory.json (read-only), filled from an owner's Export file
+ files  : Export / Import  {"format": "confustudio-presets", "version": 1, "presets": [...]}, validated on read
+```
+
+Presets are a library, never part of a song (a song stores its params).
 
 ## 12. Automation and LFOs (`confu-engine/src/modulation.rs`, `confu-doc/src/automation.rs`)
 

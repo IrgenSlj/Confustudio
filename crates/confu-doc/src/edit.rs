@@ -19,6 +19,15 @@ pub enum TopologyEdit {
     },
     /// Remove an insert and its parameters and scene values.
     RemoveBlock(BlockId),
+    /// Switch an insert off or on. Off, the signal goes around it and its
+    /// settings stay; the engine keeps running it, so switching back on is a
+    /// rewire and its state (a delay's tail) carries over.
+    SetBypass {
+        /// Existing insert.
+        block: BlockId,
+        /// Off (`true`) or on.
+        bypass: bool,
+    },
     /// Reorder an insert or move it to another chain.
     MoveBlock {
         /// Existing effect block.
@@ -89,6 +98,17 @@ impl TopologyEdit {
             Self::RemoveBlock(id) => {
                 take(song, *id)?;
                 forget_params(song, *id);
+            }
+            Self::SetBypass { block, bypass } => {
+                let topology = &mut song.topology;
+                let effect = topology
+                    .voices
+                    .iter_mut()
+                    .flat_map(|voice| voice.effects.iter_mut())
+                    .chain(topology.master.iter_mut())
+                    .find(|effect| effect.id == *block)
+                    .ok_or_else(|| invalid(format!("no insert {block}")))?;
+                effect.bypass = *bypass;
             }
             Self::MoveBlock {
                 block,
