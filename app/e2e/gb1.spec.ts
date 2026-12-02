@@ -18,7 +18,7 @@ function pad(page: Page, number: number) {
 }
 
 function screen(page: Page) {
-  return page.getByRole('tabpanel', { name: 'Screen' });
+  return page.getByRole('region', { name: 'Screen', exact: true });
 }
 
 async function openArea(page: Page, name: string) {
@@ -34,7 +34,7 @@ async function openEffects(page: Page) {
   return rack;
 }
 
-test('fits the fixed device and returns it to fit after zooming', async ({ page }) => {
+test('fits the fixed device and returns it to fit after zooming', async ({ page, isMobile }) => {
   await page.goto('/');
   const device = page.locator('.gb-device');
   await expect(device).toBeInViewport({ ratio: 1 });
@@ -43,7 +43,8 @@ test('fits the fixed device and returns it to fit after zooming', async ({ page 
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button')).toHaveCount(16);
   await expect(page.getByRole('group', { name: 'Transport' }).getByRole('button', { name: 'Play' })).toBeInViewport();
 
-  await page.keyboard.press('Control+=');
+  if (isMobile) await page.getByRole('button', { name: 'Zoom in', exact: true }).tap();
+  else await page.keyboard.press('Control+=');
   const fit = page.getByRole('button', { name: 'Fit', exact: true });
   await expect(fit).toBeVisible();
   expect((await device.boundingBox())!.width).toBeGreaterThan(fitted.width);
@@ -85,8 +86,8 @@ test('edits and saves a real song through the designed controls', async ({ page 
   await expect(step).toHaveClass(/is-accent/);
   await expect(tempo).toHaveAttribute('aria-valuetext', '123');
   await trackKey(page, 'Bass').click();
-  await page.getByRole('tab', { name: 'Src', exact: true }).click();
-  await page.getByRole('tab', { name: 'Fltr', exact: true }).click();
+  await screen(page).getByRole('button', { name: 'Sound controls' }).click();
+  await screen(page).getByRole('combobox', { name: 'Sound section' }).selectOption('filter');
   await expect(screen(page).getByRole('slider', { name: 'Cutoff', exact: true })).toBeVisible();
   await openArea(page, 'Song');
   await page.getByRole('button', { name: 'Stage', exact: true }).click();
@@ -185,20 +186,21 @@ test('grille pulses for the actual hits of a conditional ratcheted kick', async 
     };
   });
   await page.goto('/');
-  // Hold step 1 and open the bank with its condition and ratchet.
+  // Hold step 1 and edit the condition and ratchet.
   const first = page.getByRole('button', { name: /^Step 1,/ });
   const box = (await first.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(500);
   await page.mouse.up();
-  await screen(page).getByRole('button', { name: '5–6' }).click();
+  await screen(page).getByRole('button', { name: 'Note & condition' }).click();
   const condition = screen(page).getByRole('slider', { name: 'Step Condition', exact: true });
   await condition.focus();
   for (const label of ['FIRST', 'NOT FIRST', 'FILL', 'NOT FILL']) {
     await page.keyboard.press('ArrowRight');
     await expect(condition).toHaveAttribute('aria-valuetext', label);
   }
+  await screen(page).getByRole('button', { name: 'Step timing' }).click();
   const ratchet = screen(page).getByRole('slider', { name: 'Step Ratchet', exact: true });
   await ratchet.focus();
   for (const label of ['2X', '3X']) {
@@ -434,13 +436,13 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
   const display = screen(page);
-  await expect(display.getByRole('img', { name: /Pattern score/ })).toBeVisible();
+  await expect(display.getByRole('img', { name: /Pattern map/ })).toBeVisible();
   await expect(display.getByText('122 BPM')).toBeVisible();
   const patternKey = (await display.getByRole('button', { name: 'Next pattern' }).boundingBox())!;
   expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
   expect(patternKey.height).toBeGreaterThanOrEqual(31.5);
   const sliders = display.getByRole('group', { name: 'Screen sliders' });
-  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['①', '②', '③', '④']);
+  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['●', '■', '▲', '◆']);
   await expect(sliders.getByRole('slider').first()).toHaveAttribute('aria-orientation', 'vertical');
   const tune = sliders.getByRole('slider').first();
   const tuneBox = (await tune.boundingBox())!;
@@ -449,14 +451,19 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await page.mouse.move(tuneBox.x + tuneBox.width / 2, tuneBox.y + 0.25 * tuneBox.height);
   await page.mouse.up();
   await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(70);
+  // Drags are relative: touching the top of a slider does not jump it there.
+  const decay = sliders.getByRole('slider').nth(1);
+  const decayBefore = await decay.getAttribute('aria-valuenow');
+  const decayBox = (await decay.boundingBox())!;
+  await page.mouse.move(decayBox.x + decayBox.width / 2, decayBox.y + 4);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(decay).toHaveAttribute('aria-valuenow', decayBefore!);
   if (!isMobile) {
     await tune.hover();
     await page.mouse.wheel(0, -16);
     await expect.poll(async () => Number(await tune.getAttribute('aria-valuenow'))).toBeGreaterThan(76);
   }
-  await display.getByRole('button', { name: '5–6' }).click();
-  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['⑤', '⑥']);
-  await display.getByRole('button', { name: '1–4' }).click();
   await expect(display.locator('.cx-touch-value').first()).toContainText('Hz');
   await expect(pad(page, 5).locator('.cx-pad-beat')).toHaveText('1.2');
   const strip = page.getByRole('group', { name: 'Performance' });
@@ -465,11 +472,19 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await trackKey(page, 'Bass').click();
   await expect(page.getByRole('slider', { name: /Expression: Pitch and Vibrato/ })).toBeVisible();
 
-  const tabs = page.getByRole('tablist', { name: 'Screen page' });
-  await expect(tabs).toBeVisible();
-  await tabs.getByRole('tab', { name: 'Main' }).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(tabs.getByRole('tab', { name: 'Src' })).toHaveAttribute('aria-selected', 'true');
+  await expect(display.getByRole('tablist')).toHaveCount(0);
+  const cutoff = sliders.getByRole('slider', { name: 'Cutoff', exact: true });
+  await cutoff.press('ArrowRight');
+  await expect(display.getByRole('figure', { name: 'Filter preview' })).toBeVisible();
+  await expect(display.getByRole('button', { name: 'Next pattern' })).toBeVisible();
+  await display.getByRole('button', { name: 'Sound controls' }).click();
+  await display.getByRole('combobox', { name: 'Sound section' }).selectOption('amp');
+  await expect(display.getByRole('figure', { name: 'Envelope preview' })).toBeVisible();
+  const envelope = display.locator('.cx-preview-trace');
+  const before = await envelope.getAttribute('d');
+  expect(before).toBeTruthy();
+  await sliders.getByRole('slider', { name: 'Attack', exact: true }).press('End');
+  await expect(envelope).not.toHaveAttribute('d', before!);
 
   for (const name of ['Fill', 'Repeat', 'Tape', 'Keep']) {
     await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();
@@ -486,6 +501,27 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await tempo.press('Enter');
   await expect(display.locator('.cx-focus-value')).toContainText('BPM');
   expect(errors).toEqual([]);
+});
+
+test('screensaver teaches both stopped and playing states and wakes without stopping playback', async ({ page }) => {
+  await page.goto('/');
+  const settings = gear(page).getByRole('button', { name: 'Settings', exact: true });
+  const preview = page.getByRole('button', { name: 'Preview screensaver' });
+  const saver = page.getByRole('button', { name: 'Wake screen' });
+  await settings.click();
+  await preview.click();
+  await expect(saver).toContainText('Tap a pad to start a beat.');
+  await saver.press('Escape');
+  await expect(screen(page).getByRole('button', { name: 'Sound controls' })).toBeFocused();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await settings.click();
+  await preview.click();
+  await expect(saver).toContainText('Keep saves the last two bars to WAV.');
+  await expect(saver.locator('.cx-attract-clock .is-beat')).toHaveCount(1);
+  await expect(saver.locator('.cx-band-member.is-hit').first()).toBeVisible();
+  await saver.click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
 test('Keep downloads recent stereo output after stopping', async ({ page }) => {
@@ -521,6 +557,92 @@ test('keeps Roll in the same gear slot across track kinds', async ({ page }) => 
   await expect(panel(page, 'Piano roll')).toBeVisible();
 });
 
+test('edits the last page of a long piano roll without hiding the note controls', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: '4 bar' }).click();
+  await page.getByRole('button', { name: 'Steps 49 to 64' }).click();
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('i');
+  await expect(pad(page, 64)).toHaveAttribute('aria-pressed', 'true');
+  await openArea(page, 'Roll');
+  const roll = panel(page, 'Piano roll');
+  const last = roll.getByRole('button', { name: /, step 64$/ });
+  await last.press('ArrowLeft');
+  await expect(roll.getByRole('button', { name: /, step 63$/ })).toBeFocused();
+  await expect(last).toHaveCount(0);
+  const panelBox = (await roll.boundingBox())!;
+  const fields = (await roll.getByRole('spinbutton', { name: 'Velocity' }).boundingBox())!;
+  expect(fields.y + fields.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
+});
+
+test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {
+  const legacy = await readFile(new URL('../../tests/doc/factory-song.json', import.meta.url), 'utf8');
+  await page.addInitScript((song) => localStorage.setItem('confu.song.v1', song), legacy);
+  await page.goto('/');
+  for (let index = 4; index >= 1; index--) {
+    await trackKey(page, 'Bass').press('Alt+ArrowLeft');
+    await expect(panel(page, 'Tracks').locator('[data-lane]').nth(index)).toHaveAccessibleName('Bass');
+  }
+  await page.getByRole('button', { name: 'Delay return' }).click();
+  await page.getByRole('slider', { name: 'Delay Return', exact: true }).press('ArrowDown');
+  await page.getByRole('button', { name: 'Reverb return' }).click();
+  await expect(page.getByRole('slider', { name: 'Reverb Return', exact: true })).toBeFocused();
+  await expect(gear(page).getByRole('button', { name: 'Mixer', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Select Hat, shared kit channel' }).click();
+  await expect(trackKey(page, 'Hat')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Split kit' }).click();
+  await expect(page.getByRole('group', { name: 'Hat channel' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Kick channel' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(gear(page).getByRole('button', { name: 'Seq', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(screen(page).getByRole('button', { name: 'Sound controls' })).toBeVisible();
+});
+
+test('records into the pattern the track plays in Song mode', async ({ page }) => {
+  await page.goto('/');
+  await openArea(page, 'Song');
+  await page.getByRole('button', { name: 'Start with A01' }).click();
+  await page.getByRole('button', { name: 'Bass: next pattern' }).click();
+  await page.getByRole('button', { name: 'Song mode', exact: true }).click();
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('option', { name: /Section 1/ })).toHaveClass(/is-now/);
+  const playback = screen(page).getByRole('group', { name: 'Playback' });
+  await expect(playback).toContainText('Section 1');
+  await expect(playback).toContainText('Playing A02');
+  await expect(playback).not.toContainText('Queued');
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('z');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await openArea(page, 'Seq');
+  await screen(page).getByRole('button', { name: 'Next pattern' }).click();
+  await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button', { pressed: true })).toHaveCount(1);
+});
+
+test('Main shows the playing pattern until the selected track really switches', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '2 bar' }).click();
+  const display = screen(page);
+  const position = display.getByRole('group', { name: 'Transport position' });
+  const playback = display.getByRole('group', { name: 'Playback' });
+  await expect(position).toContainText('1.1');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(playback).toContainText('Playing A01');
+  await expect(display.locator('.cx-track-hits .is-hit').first()).toBeVisible();
+  await display.getByRole('button', { name: 'Next pattern' }).click();
+  await expect(playback).toContainText('Queued A02');
+  await expect(position).toContainText(/2\.[1-4]/);
+  await expect(playback).toContainText('Playing A01');
+  await expect(page.locator('.cx-pads .is-now')).toHaveCount(0);
+  await expect(playback).toContainText('Playing A02', { timeout: 8000 });
+  await expect(playback).not.toContainText('Queued');
+  await expect(page.locator('.cx-pads .is-now')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(position).toContainText('1.1');
+});
+
 test('cycles musical prompts on the idle speaker', async ({ page }) => {
   await page.clock.install();
   await page.goto('/');
@@ -544,13 +666,21 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   const second = strip.locator('.cf-knob').nth(1);
   const tempo = await first.getByRole('slider').getAttribute('aria-valuetext');
   const dialog = page.getByRole('dialog', { name: 'Knob library' });
-  const open = page.getByRole('button', { name: 'Swap knobs', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const settingsKey = gear(page).getByRole('button', { name: 'Settings', exact: true });
+  const open = settings.getByRole('button', { name: 'Swap knobs', exact: true });
+  await expect(gear(page).locator('button:has-text("Song") + button')).toHaveText('Settings');
+  await expect(page.locator('.cx-screen').getByRole('button', { name: 'Swap knobs' })).toHaveCount(0);
+  await settingsKey.click();
   await open.click();
   await expect(dialog.getByRole('group', { name: 'Cap designs' }).getByRole('button')).toHaveCount(18);
   await dialog.getByRole('button', { name: 'Glazed Donut', exact: true }).click();
   await dialog.getByRole('button', { name: /^Knob 2,/ }).click();
   await dialog.getByRole('button', { name: 'Studio Wing' }).click();
   await dialog.getByRole('button', { name: 'Close knob library' }).click();
+  await expect(open).toBeFocused();
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(settingsKey).toBeFocused();
   await expect(first.getByRole('slider')).toHaveAttribute('aria-valuetext', tempo!);
   await expect(first.locator('.cx-knob-art img')).toBeVisible();
   await expect(second.locator('.cf-knob-wing')).toBeVisible();
@@ -559,6 +689,7 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   await expect(first.locator('.cx-knob-art img')).toBeVisible();
   await expect(second.locator('.cf-knob-wing')).toBeVisible();
 
+  await settingsKey.click();
   await open.click();
   const data = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -584,9 +715,26 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
 
 test('shows output-clock waveform, meters and spectrum from the Rust engine', async ({ page }) => {
   await page.goto('/');
+  await trackKey(page, 'Bass').click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
-  await expect(screen(page).getByLabel('Instrument output waveform')).toBeVisible();
+  const waveform = screen(page).getByLabel('Instrument output waveform');
+  await expect(waveform).toBeVisible();
+  await waveform.evaluate((canvas) => { canvas.setAttribute('data-test-original', ''); });
+  const cutoff = screen(page).getByRole('slider', { name: 'Cutoff', exact: true });
+  const box = (await cutoff.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.6);
+  await page.mouse.down();
+  await expect(screen(page).getByRole('figure', { name: 'Filter preview' })).toBeVisible();
+  // While notes sound, the synth's live cutoff (Rust telemetry) rides the curve.
+  // (A vertical SVG line has no width, so check presence and motion, not visibility.)
+  const live = screen(page).locator('.cx-preview-live');
+  await expect(live).toHaveCount(1, { timeout: 4000 });
+  const firstX = await live.getAttribute('x1');
+  await expect.poll(() => live.getAttribute('x1'), { timeout: 4000 }).not.toBe(firstX);
+  expect(await cutoff.boundingBox()).toEqual(box);
+  await expect(waveform).toHaveAttribute('data-test-original', '');
+  await page.mouse.up();
   await openArea(page, 'Mixer');
   const meters = screen(page).getByRole('group', { name: 'Mix meters' });
   await expect(meters.getByText(/Master -[\d.]+ dBTP/)).toBeVisible();
@@ -597,6 +745,6 @@ test('shows output-clock waveform, meters and spectrum from the Rust engine', as
     (bins) => bins.some((bin) => Number(bin.getAttribute('height')) > 5),
   )).toBe(true);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
-  await page.getByRole('tab', { name: 'Main', exact: true }).click();
-  await expect(screen(page).getByRole('img', { name: /Pattern score/ })).toBeVisible();
+  await screen(page).getByRole('button', { name: 'Back to playback' }).click();
+  await expect(screen(page).getByRole('img', { name: /Pattern map/ })).toBeVisible();
 });

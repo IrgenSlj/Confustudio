@@ -5,6 +5,8 @@ export interface SignalTap {
   slot: number;
   scope: boolean;
   noteOns?: boolean;
+  /** Read the module's own telemetry (a synth's live cutoff and level). */
+  sound?: boolean;
   master?: boolean;
   gainReduction?: boolean;
 }
@@ -34,6 +36,9 @@ export interface Telemetry {
    * the pattern has completed (what trig conditions count). Empty while
    * stopped. Each lane loops on its own length. */
   heads: { block: number; pattern: number; step: number; lap: number }[];
+  /** Sound taps' module telemetry, as the module writes it (see each
+   * module's `TELEMETRY`). Empty for a module that is silent. */
+  sounds: { block: number; values: number[] }[];
 }
 
 export type ToWorklet =

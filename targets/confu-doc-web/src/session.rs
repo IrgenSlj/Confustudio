@@ -141,18 +141,29 @@ impl Session {
             }
             "eqCurve" => {
                 let points = (r.number("points")? as usize).clamp(2, 512);
-                let gain = |key| r.number(key).map(|v| v as f32);
-                let (low, mid, freq, high) =
-                    (gain("low")?, gain("mid")?, gain("freq")?, gain("high")?);
+                let value = |key| r.number(key).map(|v| v as f32);
+                // Frequencies and width are optional; older callers send gains only.
+                let or = |key, default: f32| value(key).unwrap_or(default);
+                let flat = confu_modules::mixer::EqSettings::FLAT;
+                let settings = confu_modules::mixer::EqSettings {
+                    low: value("low")?,
+                    mid: value("mid")?,
+                    mid_freq: value("freq")?,
+                    high: value("high")?,
+                    low_freq: or("lowFreq", flat.low_freq),
+                    mid_q: or("q", flat.mid_q),
+                    high_freq: or("highFreq", flat.high_freq),
+                };
                 const RATE: f32 = 48_000.0;
                 let curve = (0..points).map(|i| {
                     // 20 Hz to 20 kHz, evenly in octaves.
                     let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
-                    let db = confu_modules::mixer::eq_response_db(low, mid, freq, high, f, RATE);
+                    let db = settings.response_db(f, RATE);
                     Value::Number(f64::from((db * 100.0).round() / 100.0))
                 });
                 Ok(Response::json(Value::Array(curve.collect())))
             }
+            "soundPreview" => self.sound_preview(&r),
             other => Err(format!("unknown document request {other}")),
         }
     }
@@ -296,6 +307,31 @@ impl Session {
     }
 
     fn parameters(&self, block: u32) -> Result<Response, String> {
+        let (_, values) = self.block_values(block)?;
+        let d = self
+            .song
+            .block_descriptor(block)
+            .expect("checked by block_values");
+        let params = d
+            .params
+            .iter()
+            .zip(values)
+            .map(|(p, value)| {
+                object([
+                    ("id", Value::from(p.id)),
+                    (
+                        "default",
+                        Value::Number(self.song.parameter_default(block, p)),
+                    ),
+                    ("value", Value::Number(value)),
+                ])
+            })
+            .collect();
+        Ok(Response::json(Value::Array(params)))
+    }
+
+    /// A block's module id and compiled param values in descriptor order.
+    fn block_values(&self, block: u32) -> Result<(&'static str, Vec<f64>), String> {
         let d = self
             .song
             .block_descriptor(block)
@@ -307,20 +343,56 @@ impl Session {
             .iter()
             .find(|module| module.slot == slot)
             .expect("compiled block");
-        let params = d
+        let values = d
             .params
             .iter()
             .map(|p| {
-                let default = self.song.parameter_default(block, p);
-                let value = compiled.params.get(p.id).copied().unwrap_or(default);
-                object([
-                    ("id", Value::from(p.id)),
-                    ("default", Value::Number(default)),
-                    ("value", Value::Number(value)),
-                ])
+                let value = compiled.params.get(p.id).copied();
+                value.unwrap_or_else(|| self.song.parameter_default(block, p))
             })
             .collect();
-        Ok(Response::json(Value::Array(params)))
+        Ok((d.id, values))
+    }
+
+    /// Curves for the screen's sound graphics, computed by the modules'
+    /// own DSP from the block's current params. `filter` (synth): dB from
+    /// 20 Hz to 20 kHz at rest and at the filter envelope's peak. `amp`
+    /// (synth): the envelope of a note held for half a second. `voice`
+    /// (drums): the peak level of the `voice` note over time.
+    fn sound_preview(&self, r: &Request) -> Result<Response, String> {
+        const RATE: f32 = 48_000.0;
+        let (module, values) = self.block_values(r.block_id("block")?)?;
+        let params: Vec<f32> = values.iter().map(|v| *v as f32).collect();
+        let points = (r.number("points")? as usize).clamp(2, 512);
+        let round = |v: f32| Value::Number(f64::from((v * 1_000.0).round() / 1_000.0));
+        let array = |values: &[f32]| Value::Array(values.iter().map(|v| round(*v)).collect());
+        let curve = |env: f32| -> Vec<f32> {
+            (0..points)
+                .map(|i| {
+                    let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
+                    confu_modules::synth::filter_response_db(&params, env, f, RATE)
+                })
+                .collect()
+        };
+        let mut levels = vec![0.0; points];
+        let body = match (r.string("kind")?, module) {
+            ("filter", "confu.synth") => {
+                object([("rest", array(&curve(0.0))), ("peak", array(&curve(1.0)))])
+            }
+            ("amp", "confu.synth") => {
+                let seconds = 1.5;
+                confu_modules::synth::amp_curve(&params, 500.0, seconds, &mut levels);
+                object([("seconds", round(seconds)), ("levels", array(&levels))])
+            }
+            ("voice", "confu.drums") => {
+                let voice = r.number("voice")? as i32;
+                let seconds = confu_modules::drums::voice_seconds(&params, voice);
+                confu_modules::drums::voice_curve(&params, voice, seconds, &mut levels);
+                object([("seconds", round(seconds)), ("levels", array(&levels))])
+            }
+            (kind, module) => return Err(format!("no {kind} preview for {module}")),
+        };
+        Ok(Response::json(body))
     }
 
     fn capture_scene(&self) -> Scene {

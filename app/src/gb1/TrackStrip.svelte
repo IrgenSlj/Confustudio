@@ -21,7 +21,7 @@
     onMute: (lane: Track, immediate: boolean) => void;
     onMove: (id: number, index: number) => void;
     onAdd: (trigger: HTMLButtonElement) => void;
-    onReturns: () => void;
+    onReturns: (bus: 'Delay' | 'Reverb') => void;
     onMaster: (trigger: HTMLButtonElement) => void;
   } = $props();
 
@@ -159,8 +159,8 @@
     </button>
   </div>
   <div class="cx-strip-pinned" role="group" aria-label="Sends and master">
-    <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Delay send"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
-    <button type="button" class="cx-tkey is-bus" onclick={onReturns} aria-label="Reverb send"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
+    <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Delay')} aria-label="Delay return"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
+    <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Reverb')} aria-label="Reverb return"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
     <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
   </div>
 </section>

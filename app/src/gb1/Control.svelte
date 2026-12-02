@@ -33,16 +33,33 @@
     return control.bipolar ? i >= Math.min(center, position) && i <= Math.max(center, position) : i <= position;
   }
 
-  let drag: { pointer: number; x: number; y: number; value: number; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
+  let drag: { pointer: number; x: number; y: number; value: number; start?: number; rect?: DOMRect; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
+  let slideFrame = 0;
+  let keyEdit: { id: string; at: number; value: number } | null = null;
   let lastTap = 0;
-  function slide(event: PointerEvent) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const normal = (rect.bottom - event.clientY) / rect.height;
-    onChange(Math.max(0, Math.min(1, normal)));
+  function flushSlide() {
+    if (slideFrame) cancelAnimationFrame(slideFrame);
+    slideFrame = 0;
+    if (drag) onChange(drag.value);
   }
 
+  /** Touchscreen sliders move relative to where the finger lands, so
+   * touching one never jumps the sound: 90% of its height is the full range. */
+  function slide(y: number, immediate = false) {
+    if (!drag?.rect || drag.start === undefined) return;
+    const travel = (drag.y - y) / (0.9 * drag.rect.height);
+    const value = Math.max(0, Math.min(1, drag.start + travel));
+    if (value === drag.value) return;
+    drag.value = value;
+    if (immediate) flushSlide();
+    else if (!slideFrame) slideFrame = requestAnimationFrame(flushSlide);
+  }
+
+  $effect(() => () => { if (slideFrame) cancelAnimationFrame(slideFrame); });
+
   function down(event: PointerEvent) {
-    if (event.button !== 0 || control.disabled) return;
+    if (event.button !== 0 || control.disabled || drag) return;
+    keyEdit = null;
     const target = event.currentTarget as HTMLElement;
     if (!cell) event.preventDefault();
     target.focus({ preventScroll: true });
@@ -53,14 +70,14 @@
     }
     lastTap = event.timeStamp;
     target.setPointerCapture(event.pointerId);
-    drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal };
+    drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal,
+      ...(touchscreen ? { rect: target.getBoundingClientRect(), start: control.normal } : {}) };
     onActive(true);
-    if (touchscreen) slide(event);
   }
 
   function move(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
-    if (touchscreen) { slide(event); return; }
+    if (touchscreen) { slide(event.clientY); return; }
     if (cell && !drag.axis) {
       const x = Math.abs(event.clientX - drag.x);
       const y = Math.abs(event.clientY - drag.y);
@@ -83,6 +100,8 @@
 
   function finish(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
+    if (touchscreen && event.type === 'pointerup') slide(event.clientY, true);
+    if (slideFrame) flushSlide();
     const pressed = event.type === 'pointerup' && !drag.moved;
     drag = null;
     onActive(false);
@@ -98,6 +117,7 @@
       if (control.disabled || cell || fader || event.ctrlKey || event.metaKey) return;
       const axis = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? -event.deltaY : event.deltaX;
       if (!axis) return;
+      keyEdit = null;
       event.preventDefault();
       event.stopPropagation();
       if (event.timeStamp - last > 180 || lastId !== control.id) {
@@ -132,7 +152,16 @@
     if (delta === undefined && !['Home', 'End', 'Delete', 'Backspace'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!control.disabled) onChange(event.key === 'Delete' || event.key === 'Backspace' ? null : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Math.max(0, Math.min(1, control.normal + (delta ?? 0))));
+    if (control.disabled) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      keyEdit = null;
+      onChange(null);
+      return;
+    }
+    const previous = keyEdit?.id === control.id && event.timeStamp - keyEdit.at < 180 ? keyEdit.value : control.normal;
+    const value = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Math.max(0, Math.min(1, previous + (delta ?? 0)));
+    keyEdit = { id: control.id, at: event.timeStamp, value };
+    onChange(value);
   }
 </script>
 
@@ -141,7 +170,7 @@
     aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader || touchscreen ? 'vertical' : 'horizontal'} data-gesture
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(control.normal * 100)}
     aria-valuetext={control.text} aria-disabled={control.disabled} use:wheelControl
-    onfocus={() => { if (!control.disabled) onActive(false); }}
+    onfocus={() => { if (!control.disabled) onActive(false); }} onblur={() => { keyEdit = null; }}
     onpointerdown={down} onpointermove={move} onpointerup={finish}
     onpointercancel={finish} onlostpointercapture={finish} onkeydown={key}>
     {#if cell}
@@ -151,7 +180,6 @@
       {:else}<span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>{/if}
     {:else if touchscreen}
       <span class="cx-touch-track" aria-hidden="true"><i></i></span>
-      <span class="cx-touch-thumb" aria-hidden="true"></span>
     {:else if fader}
       <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       <span class="cf-fader-slot" aria-hidden="true"></span>
@@ -181,8 +209,9 @@
     {@render surface('gb-cell-body')}
   </div>
 {:else if touchscreen}
-  <div class="cx-touch-slider" class:is-active={active} style:--slide-colour={control.light}
-    style:--slide-value={`${control.normal * 100}%`}>
+  <div class="cx-touch-slider" class:is-active={active} class:is-bipolar={control.bipolar} style:--slide-colour={control.light}
+    style:--slide-start={`${control.bipolar ? Math.min(control.normal, 0.5) * 100 : 0}%`}
+    style:--slide-length={`${(control.bipolar ? Math.abs(control.normal - 0.5) : control.normal) * 100}%`}>
     <span class="cx-touch-label">{control.label}</span>
     {@render surface('cx-touch-surface')}
     <span class="cx-touch-value">{control.disabled ? '—' : control.segment}</span>

@@ -29,6 +29,7 @@ export class BlocksWorkspace {
   private connection: { audio: Audio } | null = null;
   private audioQueue = Promise.resolve();
   private taps: Monitor = [];
+  private readonly parameterCache = new Map<BlockId, ReturnType<DocumentCore['parameters']>>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly saves: Autosave<SongEntry<SongDocument>>;
   private readonly local = new Map<string, SongEntry<SongDocument>>();
@@ -65,7 +66,11 @@ export class BlocksWorkspace {
   }
 
   parameters(block: BlockId) {
-    return this.core.parameters(block);
+    const cached = this.parameterCache.get(block);
+    if (cached) return cached;
+    const parameters = this.core.parameters(block);
+    this.parameterCache.set(block, parameters);
+    return parameters;
   }
 
   preview(command: DocumentCommand) {
@@ -79,6 +84,11 @@ export class BlocksWorkspace {
 
   trackInfo(track: BlockId) {
     return this.core.trackInfo(track);
+  }
+
+  /** Exact sound graphics for the screen (see `DocumentCore.soundPreview`). */
+  get soundPreview(): DocumentCore['soundPreview'] {
+    return this.core.soundPreview.bind(this.core);
   }
 
   /** Exact mixer EQ response in dB, 20 Hz to 20 kHz. */
@@ -97,6 +107,11 @@ export class BlocksWorkspace {
   }
 
   monitor(blocks: Monitor): void {
+    if (blocks.length === this.taps.length && blocks.every((tap, index) => {
+      const current = this.taps[index]!;
+      return tap.block === current.block && tap.scope === current.scope && tap.noteOns === current.noteOns
+        && tap.master === current.master && tap.gainReduction === current.gainReduction;
+    })) return;
     this.taps = blocks.map((block) => ({ ...block }));
     this.connection?.audio.monitor(this.taps);
   }
@@ -154,6 +169,7 @@ export class BlocksWorkspace {
   }
 
   private accept(update: DocumentUpdate, persist = update.changed): Promise<void> {
+    this.parameterCache.clear();
     this.update = update;
     if (persist && this.song) {
       this.song.updated = Date.now();

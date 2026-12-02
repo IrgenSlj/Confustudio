@@ -145,6 +145,9 @@ const LINE_MS: [f32; LINES] = [43.1, 51.7, 59.3, 67.9, 74.3, 83.9, 91.1, 101.3];
 const DIFFUSER_MS: [f32; 4] = [4.77, 3.59, 2.73, 1.73];
 const DIFFUSION: f32 = 0.6;
 const MAX_PREDELAY_MS: f32 = 200.0;
+/// Size and pre-delay glide over this time constant: turning them while the
+/// tail rings bends its pitch slightly, like tape, instead of clicking.
+const GLIDE_MS: f32 = 60.0;
 
 #[derive(Debug, Default)]
 struct Line {
@@ -179,12 +182,75 @@ impl Line {
     }
 }
 
+/// A delay line whose length glides: written every sample, read with linear
+/// interpolation `delay` samples behind the write head.
+#[derive(Debug, Default)]
+struct Glide {
+    buf: Vec<f32>,
+    write: usize,
+    delay: OnePole,
+}
+
+impl Glide {
+    fn with_capacity(samples: usize, sample_rate: f32) -> Self {
+        let mut delay = OnePole::new(1.0);
+        delay.set_time(GLIDE_MS, sample_rate);
+        Self {
+            buf: vec![0.0; samples.max(3)],
+            write: 0,
+            delay,
+        }
+    }
+
+    /// Sets the length to glide to, clamped to what the buffer holds.
+    fn set_length(&mut self, samples: f32) {
+        let max = (self.buf.len() - 2) as f32;
+        self.delay.set_target(samples.clamp(1.0, max));
+    }
+
+    /// Jumps to the target length.
+    fn settle(&mut self) {
+        self.delay.reset(self.delay.target());
+    }
+
+    /// The target length in samples.
+    fn length(&self) -> f32 {
+        self.delay.target()
+    }
+
+    /// Reads the line's output and advances its length by one sample.
+    #[inline]
+    fn read(&mut self) -> f32 {
+        let delay = self.delay.tick();
+        let len = self.buf.len();
+        let whole = delay as usize;
+        let frac = delay - whole as f32;
+        let newer = self.buf[(self.write + len - whole) % len];
+        let older = self.buf[(self.write + 2 * len - whole - 1) % len];
+        newer + (older - newer) * frac
+    }
+
+    #[inline]
+    fn write(&mut self, x: f32) {
+        self.buf[self.write] = x;
+        self.write += 1;
+        if self.write == self.buf.len() {
+            self.write = 0;
+        }
+    }
+
+    fn clear(&mut self) {
+        self.buf.fill(0.0);
+        self.write = 0;
+    }
+}
+
 /// The reverb.
 #[derive(Debug, Default)]
 pub struct Reverb {
-    predelay: Line,
+    predelay: Glide,
     diffusers: [Line; 4],
-    lines: [Line; LINES],
+    lines: [Glide; LINES],
     gains: [f32; LINES],
     damp_state: [f32; LINES],
     damp: f32,
@@ -204,16 +270,16 @@ impl Reverb {
         let sr = self.sample_rate;
         let scale = 0.35 + 0.65 * p[SIZE];
         for (line, ms) in self.lines.iter_mut().zip(LINE_MS) {
-            line.len = ((ms * scale * 0.001 * sr) as usize).clamp(1, line.buf.len());
-            line.pos %= line.len;
+            // Whole samples keep the lines mutually prime once settled.
+            line.set_length(libm::floorf(ms * scale * 0.001 * sr));
         }
         for (g, line) in self.gains.iter_mut().zip(&self.lines) {
             // -60 dB after `decay` seconds.
-            *g = math::pow(10.0, -3.0 * line.len as f32 / (p[DECAY] * sr));
+            *g = math::pow(10.0, -3.0 * line.length() / (p[DECAY] * sr));
         }
         self.damp = 1.0 - math::exp(-math::TAU * p[DAMPING] / sr);
-        self.predelay.len = ((p[PREDELAY] * 0.001 * sr) as usize).clamp(1, self.predelay.buf.len());
-        self.predelay.pos %= self.predelay.len;
+        self.predelay
+            .set_length(libm::floorf(p[PREDELAY] * 0.001 * sr));
         self.applied = [p[SIZE], p[DECAY], p[DAMPING], p[PREDELAY]];
     }
 }
@@ -227,17 +293,24 @@ impl Module for Reverb {
         let sr = ctx.sample_rate;
         self.sample_rate = sr;
         let samples = |ms: f32| (ms * 0.001 * sr) as usize + 2;
-        self.predelay = Line::with_capacity(samples(MAX_PREDELAY_MS));
+        self.predelay = Glide::with_capacity(samples(MAX_PREDELAY_MS), sr);
         self.diffusers = DIFFUSER_MS.map(|ms| Line::with_capacity(samples(ms)));
-        self.lines = LINE_MS.map(|ms| Line::with_capacity(samples(ms)));
+        self.lines = LINE_MS.map(|ms| Glide::with_capacity(samples(ms), sr));
         self.dry.set_time(20.0, ctx.sample_rate);
         self.mix.set_time(20.0, sr);
         self.configure(&PARAMS.map(|p| p.default));
+        self.predelay.settle();
+        for l in &mut self.lines {
+            l.settle();
+        }
     }
 
     fn reset(&mut self, params: &[f32]) {
         self.predelay.clear();
-        for l in self.diffusers.iter_mut().chain(self.lines.iter_mut()) {
+        for l in &mut self.diffusers {
+            l.clear();
+        }
+        for l in &mut self.lines {
             l.clear();
         }
         self.damp_state = [0.0; LINES];
@@ -245,6 +318,10 @@ impl Module for Reverb {
         self.dry.reset(params[DRY]);
         if self.sample_rate > 0.0 {
             self.configure(params);
+            self.predelay.settle();
+            for l in &mut self.lines {
+                l.settle();
+            }
         }
     }
 
@@ -272,7 +349,7 @@ impl Module for Reverb {
             } else {
                 send[i]
             };
-            self.predelay.write_advance(input);
+            self.predelay.write(input);
             for d in &mut self.diffusers {
                 // Schroeder all-pass.
                 let delayed = d.read();
@@ -282,7 +359,7 @@ impl Module for Reverb {
             }
 
             let mut taps = [0.0_f32; LINES];
-            for (t, line) in taps.iter_mut().zip(&self.lines) {
+            for (t, line) in taps.iter_mut().zip(&mut self.lines) {
                 *t = line.read();
             }
             let (mut l, mut r) = (0.0, 0.0);
@@ -308,7 +385,7 @@ impl Module for Reverb {
                     *s = 0.0;
                 }
                 let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-                line.write_advance(*s + sign * 0.35 * x);
+                line.write(*s + sign * 0.35 * x);
             }
             let wet = self.mix.tick() * 0.5;
             let dry = self.dry.tick();
@@ -320,5 +397,79 @@ impl Module for Reverb {
                 out_r[i] = wet * r;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::vec;
+    use std::vec::Vec;
+
+    /// Renders a sine through the reverb, switching `size` and
+    /// `predelay` halfway; returns the left output.
+    fn render(change: bool) -> Vec<f32> {
+        const N: usize = 48_000;
+        let mut reverb = Reverb::new();
+        reverb.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block: N,
+        });
+        let mut params: Vec<f32> = PARAMS.iter().map(|p| p.default).collect();
+        params[MIX] = 1.0;
+        params[DRY] = 0.0;
+        reverb.reset(&params);
+        // A steady low sine: its reverb is smooth, so a jump in a read
+        // position shows as a step.
+        let input: Vec<f32> = (0..N)
+            .map(|i| 0.5 * math::sin(math::TAU * ((i as f64 * 80.0 / 48_000.0).fract() as f32)))
+            .collect();
+        let silence = vec![0.0; N];
+        let mut out = vec![0.0; N];
+        let mut right = vec![0.0; N];
+        let mut q = confu_sdk::EventQueue::new();
+        let transport = confu_sdk::Transport::default();
+        for (start, end) in [(0, N / 2), (N / 2, N)] {
+            if start > 0 && change {
+                params[SIZE] = 0.1;
+                params[PREDELAY] = 150.0;
+            }
+            let inputs: [&[f32]; 3] = [
+                &input[start..end],
+                &silence[start..end],
+                &silence[start..end],
+            ];
+            let mut outputs: [&mut [f32]; 2] = [&mut out[start..end], &mut right[start..end]];
+            reverb.process(&mut ProcessContext {
+                frames: end - start,
+                params: &params,
+                events: &[],
+                events_out: &mut q,
+                transport: &transport,
+                connected_inputs: 1,
+                inputs: &inputs,
+                outputs: &mut outputs,
+            });
+        }
+        out
+    }
+
+    fn largest_step(x: &[f32]) -> f32 {
+        x.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn moving_size_and_predelay_during_the_tail_does_not_click() {
+        let still = render(false);
+        let moved = render(true);
+        let tail = 24_000..27_000;
+        let (a, b) = (
+            largest_step(&still[tail.clone()]),
+            largest_step(&moved[tail]),
+        );
+        assert!(b < 2.0 * a, "step {b} after the change vs {a} without");
     }
 }

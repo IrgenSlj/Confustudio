@@ -13,7 +13,7 @@
    * conditional steps flash in their own rhythm and go solid on loops where
    * they play.
    */
-  let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onReset, onEdit, onHold, onLength, onReadout }: {
+  let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onReset, onEdit, onHold, onLength, onReadout, onPage }: {
     /** Pattern keys (copy, paste…) at the end of the length bar. */
     actions?: Snippet;
     track: Track;
@@ -34,6 +34,7 @@
     onEdit: (index: number, edit: StepEdit, coalesce: boolean) => void;
     onHold: (index: number) => void;
     onLength: (length: number, everyTrack: boolean) => void;
+    onPage: (first: number) => void;
     onReadout: (caption: string, value: string) => void;
   } = $props();
 
@@ -53,6 +54,7 @@
   });
   $effect(() => { if (playhead < 0) pinnedPage = false; });
   const first = $derived(paged ? page * PAGE : 0);
+  $effect(() => onPage(first));
   const visible = $derived(Array.from({ length: paged ? Math.min(PAGE, length - first) : length }, (_, i) => first + i));
   const rows = $derived(Math.ceil(visible.length / 8));
   const tone = $derived(toneOf(track));

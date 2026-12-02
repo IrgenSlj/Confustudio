@@ -226,6 +226,8 @@ struct Voice {
     filter_env: Adsr,
     pitch: f32,
     display_hz: f32,
+    /// The filter cutoff in force, envelope included (for displays).
+    cutoff_hz: f32,
     velocity: f32,
     held: bool,
     age: u32,
@@ -240,6 +242,7 @@ impl Voice {
             filter_env: Adsr::default(),
             pitch: 0.0,
             display_hz: 0.0,
+            cutoff_hz: 0.0,
             velocity: 0.0,
             held: false,
             age: 0,
@@ -256,7 +259,7 @@ impl Voice {
 pub struct Synth {
     voices: [Voice; VOICES],
     smoothers: [Smoother; 6], // pulse width, cutoff, resonance, level, bend, vibrato
-    /// Vibrato phase in cycles, advanced at control rate.
+    /// Vibrato phase in cycles, advanced every sample.
     vibrato_phase: f32,
     params: [f32; PARAMS.len()],
     sample_rate: f32,
@@ -328,8 +331,12 @@ impl Synth {
             });
         let v = &mut self.voices[pick];
         if !v.active() {
-            for (o, phase) in v.osc.iter_mut().zip([0.0, 0.5]) {
-                o.reset(phase);
+            // Both oscillators start in phase, so every note opens with the
+            // same full-strength transient and detune then spreads them. Half
+            // a cycle apart, two saws at zero detune sound an octave up and
+            // two squares cancel.
+            for o in &mut v.osc {
+                o.reset(0.0);
             }
             v.ladder.reset();
         }
@@ -381,18 +388,22 @@ impl Synth {
                 self.smoothers.each_mut().map(Smoother::tick);
             let update = self.control == 0;
             self.control = (self.control + 1) % CONTROL_RATE;
+            // The vibrato phase advances every sample, so a note-on that
+            // forces an early control update never speeds the wobble up.
+            if vibrato > 0.0 {
+                self.vibrato_phase += VIBRATO_HZ / sr;
+                if self.vibrato_phase >= 1.0 {
+                    self.vibrato_phase -= 1.0;
+                }
+            } else {
+                self.vibrato_phase = 0.0;
+            }
             // Expression, in octaves; exactly 0.0 at rest.
             let mut expression = 0.0;
             if update {
                 if vibrato > 0.0 {
-                    self.vibrato_phase += VIBRATO_HZ * CONTROL_RATE as f32 / sr;
-                    if self.vibrato_phase >= 1.0 {
-                        self.vibrato_phase -= 1.0;
-                    }
                     let wobble = math::sin(core::f32::consts::TAU * self.vibrato_phase);
                     expression += vibrato * VIBRATO_DEPTH * wobble / 12.0;
-                } else {
-                    self.vibrato_phase = 0.0;
                 }
                 expression += bend / 12.0;
             }
@@ -402,8 +413,8 @@ impl Synth {
             for v in self.voices.iter_mut().filter(|v| v.active()) {
                 if update {
                     let f = v.filter_env.value() * env_amount * v.velocity;
-                    v.ladder
-                        .set((cutoff * math::exp2(f)).min(20_000.0), resonance, sr);
+                    v.cutoff_hz = (cutoff * math::exp2(f)).min(20_000.0);
+                    v.ladder.set(v.cutoff_hz, resonance, sr);
                     let hz = math::pitch_to_hz(v.pitch + expression);
                     v.display_hz = hz;
                     v.osc[0].set_frequency(hz * math::exp2(-detune / 12.0), sr);
@@ -419,6 +430,60 @@ impl Synth {
             }
             *sample = self.dc.tick(0.6 * level * sum);
         }
+    }
+}
+
+/// Gain in dB at `freq_hz` of a voice's filter with the filter envelope at
+/// `env` (`0` resting, `1` at its peak), including the resonance makeup:
+/// what the synth's filter display draws. `params` are the synth's values.
+pub fn filter_response_db(params: &[f32], env: f32, freq_hz: f32, sample_rate: f32) -> f32 {
+    let resonance = params[RESONANCE];
+    let cutoff = (params[CUTOFF] * math::exp2(env * params[ENV_AMOUNT])).min(20_000.0);
+    let makeup = 1.0 + 0.5 * resonance * Ladder::MAX_FEEDBACK;
+    Ladder::response_db(cutoff, resonance, freq_hz, sample_rate) + math::gain_to_db(makeup)
+}
+
+/// The amplifier envelope of a note held for `hold_ms`, then released,
+/// sampled evenly over `seconds` into `out` (levels `0..=1`). Runs the
+/// synth's own [`Adsr`], so the drawn shape is the heard one.
+pub fn amp_curve(params: &[f32], hold_ms: f32, seconds: f32, out: &mut [f32]) {
+    const RATE: f32 = 48_000.0;
+    let mut env = Adsr::default();
+    env.set(
+        params[ATTACK],
+        params[DECAY],
+        params[SUSTAIN],
+        params[RELEASE],
+        RATE,
+    );
+    env.gate_on();
+    let total = (seconds * RATE) as usize;
+    let release_at = (hold_ms * 0.001 * RATE) as usize;
+    let columns = out.len().max(1);
+    let mut sample = 0;
+    for (column, level) in out.iter_mut().enumerate() {
+        let end = (column + 1) * total / columns;
+        let mut peak = 0.0_f32;
+        while sample < end {
+            if sample == release_at {
+                env.gate_off();
+            }
+            peak = peak.max(env.tick());
+            sample += 1;
+        }
+        *level = peak;
+    }
+}
+
+/// Values [`Synth`] writes from [`Module::telemetry`].
+pub const TELEMETRY: usize = 2;
+
+impl Synth {
+    fn loudest(&self) -> Option<&Voice> {
+        self.voices
+            .iter()
+            .filter(|v| v.active())
+            .max_by(|a, b| a.amp.value().total_cmp(&b.amp.value()))
     }
 }
 
@@ -450,11 +515,17 @@ impl Module for Synth {
     }
 
     fn display_pitch(&self) -> f32 {
-        self.voices
-            .iter()
-            .filter(|v| v.active())
-            .max_by(|a, b| a.amp.value().total_cmp(&b.amp.value()))
-            .map_or(0.0, |v| v.display_hz)
+        self.loudest().map_or(0.0, |v| v.display_hz)
+    }
+
+    /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz, envelope
+    /// included, and its amplifier level (`0..=1`). Nothing while silent.
+    fn telemetry(&self, out: &mut [f32]) -> usize {
+        let Some(v) = self.loudest() else { return 0 };
+        let values = [v.cutoff_hz, v.amp.value()];
+        let n = values.len().min(out.len());
+        out[..n].copy_from_slice(&values[..n]);
+        n
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
@@ -471,5 +542,55 @@ impl Module for Synth {
             Segment::Render { start, end } => self.render(&mut out[start..end]),
             Segment::Event(e) => self.event(e),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn telemetry_reports_the_swept_cutoff_while_a_note_sounds() {
+        let mut synth = Synth::new();
+        let mut out = [0.0; 4];
+        assert_eq!(synth.telemetry(&mut out), 0, "silent");
+        synth.params[CUTOFF] = 500.0;
+        synth.params[ENV_AMOUNT] = 2.0;
+        synth.smoothers[1].reset(500.0);
+        synth.apply_params();
+        synth.note_on(0.0, 1.0);
+        let mut buffer = [0.0; 64];
+        synth.render(&mut buffer);
+        assert_eq!(synth.telemetry(&mut out), TELEMETRY);
+        assert!(
+            out[0] > 1_000.0 && out[0] <= 2_000.0,
+            "envelope opens it: {}",
+            out[0]
+        );
+        assert!(out[1] > 0.0 && out[1] <= 1.0);
+    }
+
+    #[test]
+    fn previews_follow_the_params() {
+        let mut p = PARAMS.map(|p| p.default);
+        p[CUTOFF] = 1_000.0;
+        p[RESONANCE] = 0.0;
+        p[ENV_AMOUNT] = 2.0;
+        // Passband at unity, -24 dB per octave well above the cutoff, and the
+        // envelope peak moves the corner up by `env_amount` octaves.
+        assert!(filter_response_db(&p, 0.0, 30.0, 48_000.0).abs() < 0.1);
+        let above = filter_response_db(&p, 0.0, 8_000.0, 48_000.0);
+        assert!((-80.0..-60.0).contains(&above), "{above}");
+        assert!(filter_response_db(&p, 0.0, 1_000.0, 48_000.0) < -2.0);
+        assert!(filter_response_db(&p, 1.0, 1_000.0, 48_000.0) > -1.5);
+
+        p[ATTACK] = 100.0;
+        p[SUSTAIN] = 0.5;
+        p[RELEASE] = 100.0;
+        let mut curve = [0.0; 100];
+        amp_curve(&p, 500.0, 1.0, &mut curve);
+        assert!(curve[5] > 0.5 && curve[9] > 0.95, "attack reaches the peak");
+        assert!((curve[40] - 0.5).abs() < 0.01, "holds the sustain");
+        assert!(curve[70] < 0.001, "released");
     }
 }

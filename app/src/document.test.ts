@@ -204,6 +204,20 @@ test('step gestures, track length, pad lights and the EQ curve come from Rust', 
     const bass = doc.eqCurve({ low: 9, mid: 0, freq: 1000, high: 0 }, 32);
     expect(bass[0]).toBeGreaterThan(8.5);
     expect(bass[31]).toBeCloseTo(0, 1);
+    const shelf = doc.eqCurve({ low: 9, mid: 0, freq: 1000, high: 0, lowFreq: 400 }, 32);
+    expect(shelf[12]!).toBeGreaterThan(bass[12]!);
+
+    // Sound graphics come from the modules' own DSP.
+    const melodic = song.tracks.find((lane) => lane.kind === 'melodic')!;
+    const filter = doc.soundPreview(melodic.instrument, 'filter', 48);
+    expect(filter.rest).toHaveLength(48);
+    expect(filter.rest[0]!).toBeCloseTo(filter.peak[0]!, 0);
+    expect(filter.rest[47]!).toBeLessThan(-40);
+    const amp = doc.soundPreview(melodic.instrument, 'amp', 48);
+    expect(Math.max(...amp.levels)).toBeGreaterThan(0.9);
+    const voice = doc.soundPreview(kick.instrument, 'voice', 48, kick.kind === 'drum' ? kick.note : 0);
+    expect(voice.levels[0]!).toBeGreaterThan(voice.levels[47]!);
+    expect(() => doc.soundPreview(kick.instrument, 'filter', 48)).toThrow();
   } finally {
     doc.close();
   }

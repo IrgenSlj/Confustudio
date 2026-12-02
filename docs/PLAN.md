@@ -655,6 +655,24 @@ and which controls stay on the groovebox during live use.
 | Piano roll | Adds, moves and deletes notes on existing scale rows, edits velocity, and plays the Rust synth. It shows the lane's actual gate length. | `examples/state-roll.html` |
 | Grille | Draws the supplied 5 × 7 glyphs on a canvas, announces messages, auditions the selected track, and pulses on output-clock kick events | `examples/state-speaker.html` |
 
+**Touchscreen handoff v2 (2026-12-02, `confustudio-touchscreen-handoff.zip`).**
+GB-1 already had the handoff's structure: the transport column, header,
+four marked touchpads and the workflow graph. The following parts were
+integrated on Rust data instead of the prototype's fake audio. The filter,
+envelope and drum-voice graphics use the modules' own DSP (`soundPreview`).
+The filter shows a live cutoff line from synth telemetry. The Mix page has
+the EQ gain, EQ frequency/Q and sends pad sets, built on EQ v2 in the mixer.
+The stopped view and held-step screen show a pattern map with velocity,
+chance, timing, ratchet and condition. Pad drags are relative, and the
+screensaver timing is 60 s while playing and 30 s while stopped. Parts not
+taken as obsolete or conflicting: the prototype's own model and fake audio
+(Rust owns both), the 96 PPQN transport (the engine uses 960), big tempo
+digits when stopped (removed by owner decision 2026-12-01), and a 16-step
+row and A/B/Keep keys on the glass (the device's pads and performance strip
+already provide them). Open for the owner: the Band characters as screen
+sprites, bandmate-voice toasts, the ember mesh and type stack (identity
+visuals), and the drum-voice envelope phase dot (needs per-voice telemetry).
+
 ### Remaining work in release order
 
 1. **Finish R4 capabilities.** Add real group buses and mixer chains, track
@@ -705,14 +723,22 @@ and which controls stay on the groovebox during live use.
      tab. Make `‹ A01 ›` a 32 px touch target. Warn against duplicate
      delay/reverb inserts on a track that already sends to the returns.
    - **Performance strip.** Joystick · BPM (press = tap tempo) · Swing · Fill · Repeat ·
-     Tape · Keep (save the last two bars of output at the current tempo as a stereo WAV) · A↔B scene fader. The screen pages
-     move to tabs on the screen's status line.
-   - **Pages.** Main (the groove: a glyph per track flashing on its hits,
-     bar.beat, section, queued pattern, a triggered scope of the selected
-     track; the pattern as a dot score when stopped). Sound (pages come from
-     the descriptor's `pages`, not hardcoded Src/Fltr/Amp; tapping the tab
-     again cycles sub-pages; graphics: morphing single cycle, filter curve
-     with resonance, ADSR with a running dot, kick pitch sweep). Mod (LFO
+     Tape · Keep (save the last two bars of output at the current tempo as a stereo WAV) · A↔B scene fader.
+   - **Screen contexts.** Track, transport, bar and beat, and editable pattern
+     stay in place as the main graphic changes. Playback shows the selected
+     track's scope and note hits. When stopped it shows the pattern as a dot
+     score. Holding a pad opens step controls with a small scope. Mixer opens
+     the selected channel's EQ and spectrum. Touching a sound control can
+     bring forward a filter or envelope preview while keeping the drag target
+     steady. Up to four segmented touchpads sit to the left of the graphic.
+     Sound controls and named actions expose the detailed parameters.
+     After 60 seconds without input while playing (30 stopped), a screensaver fills the glass with
+     track characters and short tips. It uses note hits and beats during
+     playback and slow ambient motion while stopped. Settings can preview
+     it. Waking restores the current context without changing transport.
+     Scope and playheads use output-clock telemetry. Filter and envelope previews use
+     parameter values. Add descriptor-driven controls and live sound graphics
+     as module telemetry becomes available. Mod (LFO
      shape with a beat-locked phase dot, drawable segments). FX (the chain as
      blocks, the selected pedal's graphic, gain reduction). Mix (EQ curve over
      a live spectrum, meter, pan, sends). Step (hold a pad: condition blink
@@ -728,10 +754,11 @@ and which controls stay on the groovebox during live use.
      LUFS, limiter and Punch gain reduction. (4) Spectrum: `no_std` 2048-point
      FFT, Hann window, 64 log bands, 4.5 dB/oct tilt, peak hold. (5) The
      modulation layer and LFOs (item 2); modules report the modulated value
-     so rings and graphics show what is heard. (6) Module state telemetry:
-     envelope stage and level, actual cutoff, kick sweep, delay taps.
-     (7) Optional EQ v2: mid Q plus HP/LP filters (the response is already
-     exact via `eq_response_db`).
+     so rings and graphics show what is heard. (6) Module state telemetry: the synth reports its loudest
+     voice's actual cutoff and amp level, drawn live on the filter graphic;
+     envelope stage, kick sweep and delay taps remain.
+     (7) EQ v2: sweepable shelf corners and mid Q are done
+     (`EqSettings`, mixer v6); HP/LP filters remain optional.
    - **Front end.** One `ScreenCanvas`: a dot-grid renderer (~160×112 dots
      at 2 px on the stage), palette tokens, an animation clock driven by
      transport ticks, reduced motion and a text mirror. Scenes are small pure
@@ -747,12 +774,12 @@ and which controls stay on the groovebox during live use.
      independent caps for BPM, Swing and the first four Instrument source knobs. It ships the Claude Design portraits and
      imports and shares community artwork. See [Make your own knob](KNOB-DESIGN.md).
 4. **Finish the GB-1 performance workflows.** Move scenes and step locks
-   into designed surfaces and finish repeat echoes and capture.
+   into designed surfaces and finish repeat echoes. Keep already captures
+   the last two bars to a stereo WAV.
    Wire the shared action map and keyboard overlay and expose Web MIDI learn.
    Use the existing Rust history for undo and decide a separate speaker
-   routing policy alongside the audio input design. Known gap: holding an
-   arrow key on a knob can drop presses while the document round-trip is in
-   flight (Control.svelte reads `control.normal`, which lags the edit).
+   routing policy alongside the audio input design. Repeated arrow presses
+   on a knob now accumulate locally while the document update is in flight.
 5. **Verify and release R4.** Build and rearrange a beat by touch and keyboard,
    exercise a rejected placement and undo, build a two-minute arrangement,
    verify reload never starts playback, and test MIDI learn on a supported
@@ -835,7 +862,7 @@ Read with `git show prototype-final:<path>`.
 | R1 Live and on phones      | deployed | PR #53; https://irgenslj.github.io/Confustudio/. Physical iPhone acceptance remains open. |
 | R2 Sequencer you can feel  | implemented | The default GB-1 editor uses `confu-doc` via the bridge delivered in R4. The two-minute arrangement workflow is part of R4 acceptance. |
 | R3 Performance             | Engine and GB-1 controls delivered | Punch FX (#57), quantized mutes/solos (#58, #59), scenes and morph (#60), and scripted CLI performance render. Remaining performance design is tracked under R4. |
-| R4 Blocks                  | GB-1 v5 studio integrated | Rust owns the v5 song, track edits, effect chains, playback and output-clock telemetry. 16-channel console: every track has a strip above its key, kits split per drum, the screen knobs edit the current strip's EQ and sends. Song v7: sections of interlocking blocks, each giving every track (or one track) a pattern, edited on tiles above the track keys. Capability gaps and release checks are listed in §4. The expanded touchscreen, banked sliders and performance strip are implemented, including tap tempo and stereo Keep capture. Output-clock telemetry now drives the triggered scope and Mix spectrum and meters (§4 item 3). Automation and LFOs remain in §4 item 2. |
+| R4 Blocks                  | GB-1 studio integrated | Rust owns the v7 song, track edits, effect chains, playback and output-clock telemetry. The 16-channel console aligns with the track keys. New drums get their own channels, and older shared kits remain intact until split. Channel meters and spectrum read after the inserts and before the channel EQ and fader. Song sections assign patterns by track. The expanded touchscreen, banked sliders, tap tempo, stereo Keep capture, triggered scope and Mix meters are implemented. The Automation tab edits step locks today. Breakpoint curves and LFOs remain in §4 item 2. |
 | R5 Sampler and resampling  | not started | |
 | R6 Sound and character     | not started | |
 | Design track               | GB-1 v5 export integrated | The default surface is the standalone performance instrument. Producer panels appear from Tools or track-edit shortcuts. |

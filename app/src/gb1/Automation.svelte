@@ -46,7 +46,7 @@
           {#each parameters as param (param.id)}<option value={param.id}>{param.name}</option>{/each}
         </select>
       </label>
-      <span>{trackName} · Step {index + 1}</span>
+      <span>Step locks · {trackName} · Step {index + 1}</span>
       {#if locked !== undefined}
         <label>Lock value
           <input type="number" step="any" min={parameter.min} max={parameter.max} value={locked} onchange={(event) => {
