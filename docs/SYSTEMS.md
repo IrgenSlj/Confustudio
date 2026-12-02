@@ -223,6 +223,21 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
   response) and `eq::tests` (passthrough, measured = drawn within 0.1 dB,
   slopes, block-size invariance while gliding, a clickless switch-on).
 
+## 9b3. Drive pedals (`overdrive.rs`, `distortion.rs`, `confu-dsp/src/saturate.rs`)
+
+```
+ BadDog: x ─┬───────────────────────────────────────────────(+)─► tone LP ─► DC ─► level
+            └► [4×: HP 720 Hz ─► gain 21–41 dB ─► LP 60→5.7 kHz ─► ADAA tanh] ┘
+ BatCat: x ─► [4×: ADAA tanh(boost + bias) ─► gain 1–22× ─► LP ─► ADAA cubic clip]
+              ─► (1−t)·LP 723 Hz + t·HP 1.06 kHz ─► DC ─► level
+```
+
+- First-order ADAA (Parker, Zavalishin and Le Bivic 2016) on every
+  waveshaper, in f64; `reset_at` starts a biased stage at its rest point so
+  silence stays exactly silent.
+- Corners retune every 16 frames on the engine grid (block-size invariant).
+- Metrics: `pedal.*.audible_aliasing_db` (report.rs, golden ratchet).
+
 ## 9c. RonaldDuck ducker (`ducker.rs`, `app/src/gb1/duck.ts`)
 
 ```

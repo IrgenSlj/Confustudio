@@ -8,6 +8,7 @@ use confu_sdk::{Module, ModuleDescriptor};
 
 pub mod compressor;
 pub mod delay;
+pub mod distortion;
 pub mod drums;
 pub mod ducker;
 pub mod eq;
@@ -16,6 +17,7 @@ pub mod limiter;
 pub mod master;
 pub mod mixer;
 pub mod osc;
+pub mod overdrive;
 pub mod punch;
 pub mod reverb;
 pub mod seq;
@@ -37,6 +39,8 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &compressor::DESCRIPTOR,
     &ducker::DESCRIPTOR,
     &eq::DESCRIPTOR,
+    &overdrive::DESCRIPTOR,
+    &distortion::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -57,6 +61,8 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.compressor" => Some(Box::new(compressor::Compressor::new())),
         "confu.ducker" => Some(Box::new(ducker::Ducker::new())),
         "confu.eq" => Some(Box::new(eq::Eq::new())),
+        "confu.overdrive" => Some(Box::new(overdrive::Overdrive::new())),
+        "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
         _ => None,
     }
 }

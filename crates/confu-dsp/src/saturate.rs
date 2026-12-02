@@ -19,6 +19,89 @@ pub fn asymmetric_curve(x: f32, bias: f32) -> f32 {
     math::tanh(x + bias) - math::tanh(bias)
 }
 
+/// A memoryless curve with its antiderivative, for [`Adaa`].
+pub trait Antiderivative {
+    /// The curve.
+    fn f(x: f64) -> f64;
+    /// Its antiderivative.
+    fn big_f(x: f64) -> f64;
+}
+
+/// `tanh`, whose antiderivative is `ln cosh`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tanh;
+
+impl Antiderivative for Tanh {
+    fn f(x: f64) -> f64 {
+        libm::tanh(x)
+    }
+    fn big_f(x: f64) -> f64 {
+        // ln cosh x = |x| + ln(1 + e^{-2|x|}) − ln 2, stable for large |x|.
+        let a = x.abs();
+        a + libm::log1p(libm::exp(-2.0 * a)) - core::f64::consts::LN_2
+    }
+}
+
+/// A hard clip with a cubic knee: `u − 4u³/27` up to `|u| = 1.5`, then flat
+/// at ±1.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CubicClip;
+
+impl Antiderivative for CubicClip {
+    fn f(x: f64) -> f64 {
+        let u = x.clamp(-1.5, 1.5);
+        u - 4.0 / 27.0 * u * u * u
+    }
+    fn big_f(x: f64) -> f64 {
+        let u = x.clamp(-1.5, 1.5);
+        // ∫ (u − 4u³/27) du, then the flat part beyond the knee.
+        u * u / 2.0 - u * u * u * u / 27.0 + (x.abs() - 1.5).max(0.0)
+    }
+}
+
+/// First-order antiderivative anti-aliasing (Parker, Zavalishin and Le
+/// Bivic, DAFx 2016): the output is the curve's mean over the segment from
+/// the last input to this one, `(F(x) − F(x₁)) / (x − x₁)`, which damps the
+/// harmonics a waveshaper creates above Nyquist by about 6 dB per octave
+/// more. It delays by half a sample. Runs in `f64`: the difference of two
+/// large, nearly equal antiderivatives would cancel in `f32`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Adaa<C> {
+    x1: f64,
+    big_f1: f64,
+    curve: core::marker::PhantomData<C>,
+}
+
+impl<C: Antiderivative> Adaa<C> {
+    /// Clears the history.
+    pub fn reset(&mut self) {
+        self.reset_at(0.0);
+    }
+
+    /// Clears the history as if the input had rested at `x` (a biased
+    /// stage), so a steady input gives a steady output from the first sample.
+    pub fn reset_at(&mut self, x: f32) {
+        self.x1 = f64::from(x);
+        self.big_f1 = C::big_f(self.x1);
+    }
+
+    /// One sample.
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let x = f64::from(x);
+        let big_f = C::big_f(x);
+        let dx = x - self.x1;
+        let y = if dx.abs() < 1e-6 {
+            C::f(0.5 * (x + self.x1))
+        } else {
+            (big_f - self.big_f1) / dx
+        };
+        self.x1 = x;
+        self.big_f1 = big_f;
+        y as f32
+    }
+}
+
 /// First-order DC blocker (high-pass) with a configurable corner.
 #[derive(Clone, Copy, Debug)]
 pub struct DcBlocker {
@@ -180,5 +263,29 @@ mod tests {
             y = d.tick(0.5);
         }
         assert!(y.abs() < 1e-3, "{y}");
+    }
+
+    #[test]
+    fn antiderivatives_differentiate_back_to_their_curves() {
+        for x in [-3.0, -1.4, -0.3, 0.0, 0.7, 1.49, 2.5] {
+            let h = 1e-5;
+            let tanh = (Tanh::big_f(x + h) - Tanh::big_f(x - h)) / (2.0 * h);
+            let clip = (CubicClip::big_f(x + h) - CubicClip::big_f(x - h)) / (2.0 * h);
+            assert!((tanh - Tanh::f(x)).abs() < 1e-6, "tanh at {x}");
+            assert!((clip - CubicClip::f(x)).abs() < 1e-6, "clip at {x}");
+        }
+        // The clip: unity slope at 0, flat at ±1 beyond the knee, monotonic.
+        assert!((CubicClip::f(1e-4) / 1e-4 - 1.0).abs() < 1e-6);
+        assert_eq!(CubicClip::f(9.0), 1.0);
+        assert_eq!(CubicClip::f(-9.0), -1.0);
+    }
+
+    #[test]
+    fn adaa_holds_a_steady_input_on_the_curve() {
+        let mut a = Adaa::<Tanh>::default();
+        a.reset_at(0.4);
+        for _ in 0..4 {
+            assert_eq!(a.tick(0.4), Tanh::f(f64::from(0.4f32)) as f32);
+        }
     }
 }

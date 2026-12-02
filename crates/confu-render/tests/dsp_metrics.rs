@@ -7,7 +7,7 @@ use confu_dsp::filter::{Ladder, Svf, SvfMode};
 use confu_dsp::osc::Waveform;
 use confu_render::report::{
     N, OSC_BINS, SR, bin, decimation_gain_db, hz, naive_oscillator, oscillator_aliasing,
-    pink_slope, saturation_aliasing,
+    pedal_aliasing, pink_slope, saturation_aliasing,
 };
 use confu_render::spectrum::{bin_amplitude, harmonic_analysis};
 
@@ -257,5 +257,22 @@ fn synth_oscillators_reinforce_each_other_at_zero_detune() {
             "waveform {waveform} sounds at {hz} Hz"
         );
         assert!(rms > 0.1, "waveform {waveform} RMS {rms}");
+    }
+}
+
+#[test]
+fn drive_pedals_keep_their_aliases_far_below_the_tone() {
+    // Measured after each pedal's tone stage, as the player hears it. 4x
+    // alone left the overdrive at -31 dB; with antiderivative anti-aliasing
+    // it is -65 dB. The hard clipper at 220x gain is -53 dB, partly because
+    // its mid-scoop stack dips the 5 kHz tone about 15 dB more than the low
+    // aliases (next: second-order ADAA or 8x for it). The golden file ratchets both.
+    for (module, drive, bound) in [
+        ("confu.overdrive", "drive", -60.0),
+        ("confu.distortion", "dist", -50.0),
+    ] {
+        let aliasing = pedal_aliasing(module, drive);
+        println!("{module} flat out at 5 kHz: audible aliasing {aliasing:.1} dB");
+        assert!(aliasing < bound, "{module}: {aliasing:.1} dB");
     }
 }
