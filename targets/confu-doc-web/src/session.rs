@@ -307,26 +307,22 @@ impl Session {
     }
 
     fn parameters(&self, block: u32) -> Result<Response, String> {
+        let (_, values) = self.block_values(block)?;
         let d = self
             .song
             .block_descriptor(block)
-            .ok_or_else(|| format!("no block {block}"))?;
-        let slot = self.patch.slots[&block];
-        let compiled = self
-            .patch
-            .modules
-            .iter()
-            .find(|module| module.slot == slot)
-            .expect("compiled block");
+            .expect("checked by block_values");
         let params = d
             .params
             .iter()
-            .map(|p| {
-                let default = self.song.parameter_default(block, p);
-                let value = compiled.params.get(p.id).copied().unwrap_or(default);
+            .zip(values)
+            .map(|(p, value)| {
                 object([
                     ("id", Value::from(p.id)),
-                    ("default", Value::Number(default)),
+                    (
+                        "default",
+                        Value::Number(self.song.parameter_default(block, p)),
+                    ),
                     ("value", Value::Number(value)),
                 ])
             })
@@ -334,8 +330,8 @@ impl Session {
         Ok(Response::json(Value::Array(params)))
     }
 
-    /// A block's compiled param values in descriptor order.
-    fn block_values(&self, block: u32) -> Result<(&'static str, Vec<f32>), String> {
+    /// A block's module id and compiled param values in descriptor order.
+    fn block_values(&self, block: u32) -> Result<(&'static str, Vec<f64>), String> {
         let d = self
             .song
             .block_descriptor(block)
@@ -352,7 +348,7 @@ impl Session {
             .iter()
             .map(|p| {
                 let value = compiled.params.get(p.id).copied();
-                value.unwrap_or_else(|| self.song.parameter_default(block, p)) as f32
+                value.unwrap_or_else(|| self.song.parameter_default(block, p))
             })
             .collect();
         Ok((d.id, values))
@@ -365,7 +361,8 @@ impl Session {
     /// (drums): the peak level of the `voice` note over time.
     fn sound_preview(&self, r: &Request) -> Result<Response, String> {
         const RATE: f32 = 48_000.0;
-        let (module, params) = self.block_values(r.block_id("block")?)?;
+        let (module, values) = self.block_values(r.block_id("block")?)?;
+        let params: Vec<f32> = values.iter().map(|v| *v as f32).collect();
         let points = (r.number("points")? as usize).clamp(2, 512);
         let round = |v: f32| Value::Number(f64::from((v * 1_000.0).round() / 1_000.0));
         let array = |values: &[f32]| Value::Array(values.iter().map(|v| round(*v)).collect());
