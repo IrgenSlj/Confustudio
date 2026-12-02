@@ -486,7 +486,7 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await expect(decay).toHaveAttribute('aria-valuenow', decayBefore!);
   // A sideways swipe turns the wheel to the next bank and leaves the value alone.
   const tuneValue = await tune.getAttribute('aria-valuenow');
-  const bankName = display.locator('.cx-bank-name');
+  const bankName = display.locator('.cx-bank-tab[aria-selected="true"]');
   await expect(bankName).toHaveText('Perform');
   await page.mouse.move(tuneBox.x + tuneBox.width * 0.9, tuneBox.y + tuneBox.height / 2);
   await page.mouse.down();
@@ -497,6 +497,14 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await display.getByRole('tab', { name: 'Perform bank' }).click();
   await expect(bankName).toHaveText('Perform');
   await expect(tune).toHaveAttribute('aria-valuenow', tuneValue!);
+  // The carousel strip under the sliders turns the wheel too.
+  const rail = (await display.getByRole('tablist', { name: 'Slider banks' }).boundingBox())!;
+  await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rail.x + rail.width / 2 - 60, rail.y + rail.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(bankName).toHaveText('Voice');
+  await display.getByRole('tab', { name: 'Perform bank' }).click();
   if (!isMobile) {
     await tune.hover();
     await page.mouse.wheel(0, -16);
@@ -695,7 +703,7 @@ test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ 
   await expect(page.getByRole('group', { name: 'Kick channel' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(gear(page).getByRole('button', { name: 'Seq', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(screen(page).locator('.cx-bank-name')).toHaveText('Perform');
+  await expect(screen(page).locator('.cx-bank-tab[aria-selected="true"]')).toHaveText('Perform');
 });
 
 test('records into the pattern the track plays in Song mode', async ({ page }) => {

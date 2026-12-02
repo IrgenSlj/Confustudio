@@ -379,7 +379,7 @@
       if (name) speakerMessage = `${name.toUpperCase()} UP FRONT`;
       restoreFocus = false;
     }
-    if (restoreFocus) void tick().then(() => document.querySelector<HTMLElement>('.cx-bank-dot[aria-selected="true"]')?.focus({ preventScroll: true }));
+    if (restoreFocus) void tick().then(() => document.querySelector<HTMLElement>('.cx-bank-tab[aria-selected="true"]')?.focus({ preventScroll: true }));
   }
 
   onMount(() => {

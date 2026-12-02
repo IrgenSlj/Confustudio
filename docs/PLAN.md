@@ -983,6 +983,12 @@ after v11.
 
 #### Pads and groups, owner feedback (2026-12-02)
 
+- **Touch targets around the screen** (owner sketch, 2026-12-02, built):
+  the four transport keys fill the screen's height; the screen sliders
+  use the full height, with the bank name moved to a thin carousel strip
+  under them (tap a name or drag the strip; a sideways drag on a slider
+  still turns the wheel); bigger stick, square Fill/Repeat/Tape/Keep pads
+  and taller A/B scene keys and crossfader.
 - **Pads.** A 4×5 grid of big pads: a 4×4 page of steps and a column of
   four function keys.
   - The function keys are page or octave up, page or octave down,
