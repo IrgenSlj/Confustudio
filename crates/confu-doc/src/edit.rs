@@ -1,7 +1,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use crate::song::{Song, Track, TrackKind, descriptor};
+use crate::song::{Song, Track, TrackKind, registered};
 use alloc::vec::Vec;
 
 use crate::{Block, BlockId, Chain, DocError, Group, Voice};
@@ -136,6 +136,7 @@ impl TopologyEdit {
             Self::RemoveBlock(id) => {
                 take(song, *id)?;
                 forget_params(song, *id);
+                song.topology.missing.remove(id);
             }
             Self::SetBypass { block, bypass } => {
                 let effect = song
@@ -177,7 +178,7 @@ impl TopologyEdit {
                     .find(|v| v.instrument.id == *block)
                     .ok_or_else(|| invalid(format!("no instrument block {block}")))?;
                 if voice.instrument.module != *module {
-                    if descriptor(module).is_none() {
+                    if registered(module).is_none() {
                         return Err(invalid(format!("unknown module {module}")));
                     }
                     voice.instrument.module = module;
@@ -244,7 +245,7 @@ impl TopologyEdit {
                     .ok_or_else(|| invalid(format!("no instrument block {}", track.target)))?
                     .instrument
                     .module;
-                if descriptor(track.target_type).is_none() {
+                if registered(track.target_type).is_none() {
                     return Err(invalid(format!("unknown module {}", track.target_type)));
                 }
                 track.validate().map_err(invalid)?;

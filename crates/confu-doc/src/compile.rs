@@ -221,7 +221,8 @@ pub fn compile(song: &Song) -> Compiled {
         .collect();
     let routing = song.topology();
     let mut modulated = modulation(song, &slots);
-    modules.extend(routing.blocks().map(|block| {
+    // A missing pedal is a hole in its chain: no slot, no module.
+    modules.extend(routing.blocks().filter(|b| !b.is_missing()).map(|block| {
         let mut params = song.params.get(&block.id).cloned().unwrap_or_default();
         if block.id == routing.mixer {
             // Each channel's output switch follows its voice's group.
@@ -261,7 +262,7 @@ pub fn compile(song: &Song) -> Compiled {
         .chain(routing.groups.iter().flat_map(|group| &group.effects))
         .chain(&routing.master)
     {
-        if let Some(key) = effect.key {
+        if let Some(key) = effect.key.filter(|_| !effect.is_missing()) {
             cables.push(((slots[&key], "events"), (slots[&effect.id], "events")));
         }
     }
@@ -326,6 +327,7 @@ pub(crate) fn slots(song: &Song) -> BTreeMap<BlockId, u32> {
     let mut ids: Vec<_> = song
         .topology()
         .blocks()
+        .filter(|block| !block.is_missing())
         .map(|block| block.id)
         .chain(song.tracks().iter().map(|track| track.seq))
         .collect();
@@ -351,7 +353,10 @@ fn wire_chain(
     chain: &[Block],
     slots: &BTreeMap<BlockId, u32>,
 ) {
-    for &effect in chain.iter().filter(|effect| !effect.bypass) {
+    for &effect in chain
+        .iter()
+        .filter(|effect| !effect.bypass && !effect.is_missing())
+    {
         let d = descriptor(effect.module).expect("validated module");
         let (left, right) = stereo_input(d).expect("validated stereo insert");
         let slot = slots[&effect.id];

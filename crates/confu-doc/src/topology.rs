@@ -1,13 +1,15 @@
 //! Stable block identities and the groovebox's editable audio routing.
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::mixer;
-use confu_sdk::{Family, ModuleDescriptor, PortKind, fits};
+use confu_sdk::{
+    Block as Shape, Family, ModuleDescriptor, ModuleKind, Notch, PortDescriptor, PortKind, fits,
+};
 
 use crate::layout::Slot;
 use crate::song::{Track, descriptor};
@@ -34,6 +36,11 @@ pub struct Block {
 }
 
 impl Block {
+    /// A placeholder for a pedal this build doesn't know (see [`MISSING`]).
+    pub fn is_missing(&self) -> bool {
+        self.module == MISSING.id
+    }
+
     pub(crate) const fn new(id: BlockId, module: &'static str) -> Self {
         Self {
             id,
@@ -43,6 +50,39 @@ impl Block {
         }
     }
 }
+
+const fn stereo(id: &'static str, name: &'static str) -> PortDescriptor {
+    PortDescriptor {
+        id,
+        name,
+        kind: PortKind::Audio,
+        channels: 1,
+    }
+}
+
+const STEREO: [PortDescriptor; 2] = [stereo("l", "Left"), stereo("r", "Right")];
+
+/// The stand-in for an insert this build doesn't know, say a pedal from a
+/// newer version. The song still loads: the block keeps its place, its
+/// original module ID ([`Topology::missing`]) and its params, and writes them
+/// back unchanged; the signal goes around it. It never reaches the engine
+/// and can't be added by hand.
+pub static MISSING: ModuleDescriptor = ModuleDescriptor {
+    id: "confu.missing",
+    name: "Missing pedal",
+    version: 1,
+    kind: ModuleKind::Effect,
+    params: &[],
+    inputs: &STEREO,
+    outputs: &STEREO,
+    block: Shape {
+        family: Family::Effect,
+        input: Some(Notch::Sound),
+        output: Some(Notch::Sound),
+        controls: &[],
+        pages: &[],
+    },
+};
 
 /// A mixer channel with one instrument and an ordered chain of insert effects.
 /// Multiple sequencer lanes may play the same instrument, as in the drum kit.
@@ -108,6 +148,8 @@ pub struct Topology {
     pub master: Vec<Block>,
     /// Groups, in bus order.
     pub groups: Vec<Group>,
+    /// The original module ID of each [`MISSING`] insert.
+    pub missing: BTreeMap<BlockId, String>,
 }
 
 impl Topology {
@@ -133,6 +175,7 @@ impl Topology {
             limiter: Slot::LIMITER,
             master: vec![Block::new(Slot::PUNCH, "confu.punch")],
             groups: Vec::new(),
+            missing: BTreeMap::new(),
         }
     }
 
@@ -231,14 +274,25 @@ impl Topology {
             .chain(self.groups.iter().flat_map(|group| &group.effects))
             .chain(&self.master)
         {
+            if effect.is_missing() != self.missing.contains_key(&effect.id) {
+                return Err(format!(
+                    "insert {} disagrees with its missing record",
+                    effect.id
+                ));
+            }
             if let Some(key) = effect.key {
-                if effect.module != confu_modules::ducker::DESCRIPTOR.id {
+                // A missing pedal keeps its key for the build that knows it.
+                if effect.module != confu_modules::ducker::DESCRIPTOR.id && !effect.is_missing() {
                     return Err(format!("{} takes no key track", effect.module));
                 }
                 if !tracks.iter().any(|track| track.seq == key) {
                     return Err(format!("key track {key} does not exist"));
                 }
             }
+        }
+
+        if self.missing.len() != self.blocks().filter(Block::is_missing).count() {
+            return Err("a missing record names no insert".into());
         }
 
         let mut channels = BTreeSet::new();

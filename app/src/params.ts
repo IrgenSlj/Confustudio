@@ -46,6 +46,16 @@ export function descriptor(id: string): ModuleDescriptor {
   return d;
 }
 
+/** A block's descriptor. An insert this build doesn't know (a pedal from a
+ * newer version, which the Rust document keeps as a pass-through and saves
+ * unchanged) gets a stand-in with no params, marked `missing`. */
+export function blockDescriptor(id: string): ModuleDescriptor & { missing?: true } {
+  return moduleDescriptors.find((m) => m.id === id) ?? {
+    id, name: 'Missing pedal', version: 0, kind: 'effect', params: [], missing: true,
+    block: { family: 'effect', input: 'sound', output: 'sound', controls: [], pages: [] },
+  };
+}
+
 export function clamp(p: Param, v: number): number {
   return Number.isNaN(v) ? p.default : Math.min(p.max, Math.max(p.min, v));
 }

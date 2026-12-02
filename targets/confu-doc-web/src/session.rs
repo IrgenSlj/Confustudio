@@ -353,7 +353,11 @@ impl Session {
             .song
             .block_descriptor(block)
             .ok_or_else(|| format!("no block {block}"))?;
-        let slot = self.patch.slots[&block];
+        let slot = *self
+            .patch
+            .slots
+            .get(&block)
+            .ok_or_else(|| format!("block {block} is not compiled"))?;
         let compiled = self
             .patch
             .modules

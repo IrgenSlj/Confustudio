@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 
 use confu_json::Value;
 
-use crate::song::{Reader, descriptor};
+use crate::song::{Reader, registered};
 use crate::{
     Chain, Command, DocError, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, StepEdit, TopologyEdit,
 };
@@ -155,7 +155,7 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
         "replaceInstrument" => {
             let module = r.field("module")?;
             let d =
-                descriptor(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
+                registered(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
             topology(TopologyEdit::ReplaceInstrument {
                 block: id("block")?,
                 module: d.id,
