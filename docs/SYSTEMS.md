@@ -234,13 +234,15 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 ```
  BadDog: x ─┬───────────────────────────────────────────────(+)─► tone LP ─► DC ─► level
             └► [4×: HP 720 Hz ─► gain 21–41 dB ─► LP 60→5.7 kHz ─► ADAA tanh] ┘
- BatCat: x ─► [4×: ADAA tanh(boost + bias) ─► gain 1–22× ─► LP ─► ADAA cubic clip]
+ BatCat: x ─► [4×: ADAA tanh(boost + bias) ─► gain 1–22× ─► LP ─► ADAA2 cubic clip]
               ─► (1−t)·LP 723 Hz + t·HP 1.06 kHz ─► DC ─► level
 ```
 
 - First-order ADAA (Parker, Zavalishin and Le Bivic 2016) on every
   waveshaper, in f64; `reset_at` starts a biased stage at its rest point so
-  silence stays exactly silent.
+  silence stays exactly silent. BatCat's hard clip uses second-order ADAA
+  (`Adaa2`, Bilbao et al. 2017; one sample of delay): −75 dB flat out at
+  5 kHz, where first order gave −53 dB and 8× −66 dB.
 - Corners retune every 16 frames on the engine grid (block-size invariant).
 - Metrics: `pedal.*.audible_aliasing_db` (report.rs, golden ratchet).
 

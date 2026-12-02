@@ -910,9 +910,9 @@ and ends with the owner's ear.
     cubic knee, 723 Hz / 1.06 kHz blend stack). Nonlinear stages run at 4×
     with first-order ADAA (`saturate::Adaa`, f64). Audible aliasing flat
     out on a 5 kHz tone, after the tone stage: −65 dB (4× alone: −31 dB)
-    and −53 dB; both ratcheted in the golden file. Next: second-order
-    ADAA or 8× for the hard clipper, the fuzz, then a component-value tone
-    stack.
+    and −53 dB; both ratcheted in the golden file. Second-order ADAA on
+    the hard clip (2026-12-03) brings BatCat to −75 dB at 4× (8× alone
+    measured −66 dB). Next: the fuzz, then a component-value tone stack.
 - **D3. Drum synth generator** (`confu.drums` v2):
   - **Models:**
     - Kick: a sine with an exponential pitch envelope, a click and drive,

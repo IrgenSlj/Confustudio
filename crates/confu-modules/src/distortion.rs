@@ -13,15 +13,17 @@
 //!   high-pass: in between, the mids dip (the "scoop"); Tone tilts from
 //!   dark to bright.
 //!
-//! The boost, gain and clip run at 4× ([`Oversampler4x`]), the clip
-//! antiderivative anti-aliased ([`Adaa`]); the tone stack,
-//! a DC blocker and Level at the base rate.
+//! The boost, gain and clip run at 4× ([`Oversampler4x`]). The boost is
+//! anti-aliased to first order ([`Adaa`]) and the clip, whose harmonics
+//! decay slowly, to second order ([`Adaa2`]): −75 dB of audible aliasing flat
+//! out on a 5 kHz tone, against −53 dB first-order and −66 dB at 8×. The tone
+//! stack, a DC blocker and Level run at the base rate.
 
 use confu_dsp::{
     filter::OnePole,
     math,
     oversample::Oversampler4x,
-    saturate::{Adaa, Antiderivative, CubicClip, DcBlocker, Tanh},
+    saturate::{Adaa, Adaa2, Antiderivative, CubicClip, DcBlocker, Tanh},
     smooth::Smoother,
 };
 use confu_sdk::{
@@ -128,7 +130,7 @@ struct Channel {
     oversampler: Oversampler4x,
     feedback: OnePole,
     transistor: Adaa<Tanh>,
-    diodes: Adaa<CubicClip>,
+    diodes: Adaa2<CubicClip>,
     stack_lp: OnePole,
     stack_hp: OnePole,
     dc: DcBlocker,

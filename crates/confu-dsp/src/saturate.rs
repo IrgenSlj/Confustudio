@@ -59,6 +59,90 @@ impl Antiderivative for CubicClip {
     }
 }
 
+/// A curve with its second antiderivative too, for [`Adaa2`].
+pub trait Antiderivative2: Antiderivative {
+    /// The antiderivative of [`Antiderivative::big_f`].
+    fn big_f2(x: f64) -> f64;
+}
+
+impl Antiderivative2 for CubicClip {
+    fn big_f2(x: f64) -> f64 {
+        // Odd: the first antiderivative is even.
+        let (sign, a) = (x.signum(), x.abs());
+        let u = a.min(1.5);
+        // ∫ (u²/2 − u⁴/27), then beyond the knee the integral of
+        // F(1.5) + (a − 1.5) = 0.9375 + (a − 1.5).
+        let beyond = (a - 1.5).max(0.0);
+        sign * (u * u * u / 6.0 - u * u * u * u * u / 135.0
+            + 0.9375 * beyond
+            + beyond * beyond / 2.0)
+    }
+}
+
+/// Second-order antiderivative anti-aliasing (Bilbao, Esqueda, Parker and
+/// Välimäki, IEEE SPL 2017): the curve averaged twice over the last three
+/// inputs, from its second antiderivative. Aliased harmonics fall about 12 dB
+/// per octave faster than with no anti-aliasing (6 more than [`Adaa`]),
+/// which matters for a hard clip whose harmonics decay slowly. It delays by
+/// one sample. `f64` throughout; nearly equal inputs fall back to the
+/// limits of the divided differences.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Adaa2<C> {
+    x1: f64,
+    x2: f64,
+    /// The first divided difference of the last two inputs.
+    d1: f64,
+    curve: core::marker::PhantomData<C>,
+}
+
+impl<C: Antiderivative2> Adaa2<C> {
+    const EPS: f64 = 1e-5;
+
+    /// Clears the history as if the input had rested at `x`.
+    pub fn reset_at(&mut self, x: f32) {
+        let x = f64::from(x);
+        (self.x1, self.x2) = (x, x);
+        self.d1 = C::big_f(x);
+    }
+
+    /// Clears the history.
+    pub fn reset(&mut self) {
+        self.reset_at(0.0);
+    }
+
+    /// `(F₂(a) − F₂(b)) / (a − b)`, or `F₁` at the midpoint when they meet.
+    fn divided(a: f64, b: f64) -> f64 {
+        let d = a - b;
+        if d.abs() < Self::EPS {
+            C::big_f(0.5 * (a + b))
+        } else {
+            (C::big_f2(a) - C::big_f2(b)) / d
+        }
+    }
+
+    /// One sample.
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let x = f64::from(x);
+        let d0 = Self::divided(x, self.x1);
+        let span = x - self.x2;
+        let y = if span.abs() >= Self::EPS {
+            2.0 * (d0 - self.d1) / span
+        } else {
+            // x ≈ x₂: average the first-order mean around their midpoint.
+            let mid = 0.5 * (x + self.x2);
+            let delta = mid - self.x1;
+            if delta.abs() < Self::EPS {
+                C::f(0.5 * (mid + self.x1))
+            } else {
+                2.0 / delta * (C::big_f(mid) + (C::big_f2(self.x1) - C::big_f2(mid)) / delta)
+            }
+        };
+        (self.x2, self.x1, self.d1) = (self.x1, x, d0);
+        y as f32
+    }
+}
+
 /// First-order antiderivative anti-aliasing (Parker, Zavalishin and Le
 /// Bivic, DAFx 2016): the output is the curve's mean over the segment from
 /// the last input to this one, `(F(x) − F(x₁)) / (x − x₁)`, which damps the
@@ -287,5 +371,51 @@ mod tests {
         for _ in 0..4 {
             assert_eq!(a.tick(0.4), Tanh::f(f64::from(0.4f32)) as f32);
         }
+    }
+
+    #[test]
+    fn the_second_antiderivative_differentiates_back() {
+        let h = 1e-5;
+        for i in -40..=40 {
+            let x = f64::from(i) * 0.1 + 0.013;
+            let d = (CubicClip::big_f2(x + h) - CubicClip::big_f2(x - h)) / (2.0 * h);
+            assert!((d - CubicClip::big_f(x)).abs() < 1e-6, "at {x}: {d}");
+        }
+    }
+
+    #[test]
+    fn adaa2_follows_slow_inputs_a_sample_late_and_holds_steady_ones() {
+        let mut a = Adaa2::<CubicClip>::default();
+        a.reset_at(0.7);
+        for _ in 0..4 {
+            assert!((a.tick(0.7) - CubicClip::f(f64::from(0.7f32)) as f32).abs() < 1e-6);
+        }
+        a.reset();
+        let x = |n: i32| 2.5 * libm::sin(f64::from(n) * 0.002);
+        let mut errors = 0.0f64;
+        for n in 0..4_000 {
+            let y = f64::from(a.tick(x(n) as f32));
+            if n > 2 {
+                errors = errors.max((y - CubicClip::f(x(n - 1))).abs());
+            }
+        }
+        assert!(errors < 1e-4, "{errors}");
+    }
+
+    #[test]
+    fn adaa2_is_continuous_where_it_falls_back() {
+        // x ≈ x₂ (a turning point) just above and below the threshold.
+        let run = |gap: f32| {
+            let mut a = Adaa2::<CubicClip>::default();
+            a.reset_at(1.2);
+            a.tick(1.4);
+            a.tick(1.2 + gap)
+        };
+        assert!(
+            (run(2e-5) - run(5e-6)).abs() < 1e-4,
+            "{} {}",
+            run(2e-5),
+            run(5e-6)
+        );
     }
 }
