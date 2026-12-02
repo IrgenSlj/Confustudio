@@ -240,6 +240,12 @@ bandmate ("Scene A stored. Hold on to that one.").
  rows are the track's scale rows; pitch = root + rows[row] semitones
 ```
 
+Pads (`PadGrid.svelte`): a 4×4 page of steps and four function keys:
+page or octave up and down, Chromatic, and Vel 90 (Chords in Chromatic).
+In Chromatic the keys are semitones from the track's root. Only notes in
+`TrackKind::Melodic::rows` can be recorded, because a step stores a row
+index.
+
 ## 11b. Sound presets (`app/src/presets.ts`, `PresetBar.svelte`)
 
 ```

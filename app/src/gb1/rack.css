@@ -268,14 +268,20 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-page[aria-pressed="true"] i { background: var(--cf-led); box-shadow: 0 0 6px var(--cf-led); }
 .cx-page.is-playing:not([aria-pressed="true"]) i { background: color-mix(in srgb, var(--cf-led) 50%, transparent); }
 
-.cx-pads { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); gap: 10px; min-height: 0; height: 100%; max-height: calc(var(--rows) * 160px + (var(--rows) - 1) * 10px); align-self: center; }
+.cx-pads { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 10px; min-height: 0; height: 100%; }
 .cx-pad { position: relative; overflow: hidden; border: 0; border-radius: 8px 8px 20px 8px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-  background: var(--raised); color: var(--ink); box-shadow: inset 0 -3px 0 #0000001c, 0 2px 0 #00000026, 0 6px 10px -6px #0006; transition: transform 60ms ease; }
+  --cf-dot: #3a373214;
+  background-color: var(--raised); color: var(--ink);
+  /* The dotted pad face: a moulded dot grid under a soft sheen. */
+  background-image: radial-gradient(ellipse 90% 70% at 30% 14%, var(--sheen, #ffffff40), transparent 70%), radial-gradient(circle, var(--cf-dot) 0 1.1px, transparent 1.6px);
+  background-size: 100% 100%, 7px 7px; background-position: 0 0, 3px 3px;
+  box-shadow: inset 0 -3px 0 #0000001c, 0 2px 0 #00000026, 0 6px 10px -6px #0006; transition: transform 60ms ease; }
 .cx-pad:active { transform: translateY(1px); }
 .cx-pad.is-beat { box-shadow: inset 0 3px 0 color-mix(in srgb, var(--ink) 30%, transparent), inset 0 -3px 0 #0000001c, 0 2px 0 #00000026, 0 6px 10px -6px #0006; }
 /* The light: off pads are milk; on pads glow in the track colour, as bright as their velocity */
 .cx-pad-glow { position: absolute; inset: 0; border-radius: inherit; opacity: 0; pointer-events: none;
-  background: radial-gradient(circle at 50% 58%, color-mix(in srgb, var(--cf-led) 85%, #fff 15%), var(--cf-cap) 78%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--cf-led) 70%, #fff 30%) 0 1.1px, transparent 1.6px) 3px 3px / 7px 7px,
+    radial-gradient(circle at 50% 58%, color-mix(in srgb, var(--cf-led) 85%, #fff 15%), var(--cf-cap) 78%);
   box-shadow: inset 0 0 18px color-mix(in srgb, var(--cf-led) 70%, transparent); }
 .cx-pad.is-on .cx-pad-glow { opacity: calc(0.22 + var(--vel) * 0.78); }
 .cx-pad.is-on { color: var(--milk-50); }
@@ -573,3 +579,34 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   grid-template-rows: 62px auto auto minmax(0, 1fr) auto; }
 .cx-strip-ch.is-group .cf-legend, .cx-strip-ch.is-group .value-11 { color: var(--milk-50); }
 .cx-tile.is-group-gap { visibility: hidden; }
+
+/* Pads past the track's length: present, greyed, not playable. */
+.cx-pad.is-out { opacity: .38; filter: grayscale(1); cursor: default; box-shadow: inset 0 -2px 0 #00000014; }
+.cx-pad.is-out:active { transform: none; }
+/* The keyboard: every key lit softly in the track colour, the key note
+   (the track's root, each octave) brighter, a struck key at full. */
+.cx-pad.is-key .cx-pad-glow { opacity: 0; transition: opacity 90ms ease; }
+.cx-pad.is-key.is-scale .cx-pad-glow { opacity: .3; }
+.cx-pad.is-key.is-root .cx-pad-glow { opacity: .55; }
+.cx-pad.is-key.is-root.is-scale .cx-pad-glow { opacity: .85; }
+.cx-pad.is-key.is-struck .cx-pad-glow { opacity: 1; transition: none; }
+.cx-pad.is-key.is-scale, .cx-pad.is-key.is-root { color: var(--milk-50); }
+.cx-pad.is-key.is-root::before { content: ''; position: absolute; top: 8px; left: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--milk-50); box-shadow: 0 0 8px var(--cf-led); }
+.cx-pad-functions { display: contents; }
+.cx-pad.is-function { grid-column: 5; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--ink-muted);
+  --cf-dot: #3a37321c; background-color: color-mix(in srgb, var(--raised) 88%, var(--ink-900) 6%); }
+.cx-pad.is-function:disabled { opacity: .45; cursor: default; }
+.cx-pad.is-function .label-11 { text-transform: uppercase; }
+.cx-fn-icon { font-size: 18px; line-height: 1; color: var(--ink); }
+.cx-fn-led { width: 22px; height: 5px; border-radius: 3px; background: var(--grey-300, #ccc); }
+.cx-pad.is-function[aria-pressed="true"] { color: var(--ink); }
+.cx-pad.is-function[aria-pressed="true"] .cx-fn-led { background: var(--cf-led); box-shadow: 0 0 10px var(--cf-led); }
+
+/* A group's key carries a fold tab, like the triangle on Ableton's group
+   header: folded, the bezel closes around the key alone. */
+.cx-group-key { position: relative; display: flex; flex: 0 0 var(--col); z-index: 1; }
+.cx-group-key > .cx-tkey { flex: 1 1 auto; }
+.cx-fold { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
+  background: #ffffff1a; color: var(--milk-50); font-size: 12px; cursor: pointer; }
+.cx-fold:hover { background: #ffffff33; }
+.cx-fold:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 1px; }

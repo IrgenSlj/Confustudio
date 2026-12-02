@@ -24,7 +24,7 @@ export function members(song: SongDocument, group: Group): Track[] {
 
 /** The rail in display order. Grouping moves a group's tracks together, so
  * each group is normally one run; a group left empty sits at the end. */
-export function segments(song: SongDocument): Segment[] {
+export function segments(song: SongDocument, folded: ReadonlySet<BlockId> = new Set()): Segment[] {
   const groups = song.routing.groups ?? [];
   const placed = new Set<BlockId>();
   const out: Segment[] = [];
@@ -32,8 +32,10 @@ export function segments(song: SongDocument): Segment[] {
     const group = groupOf(song, lane);
     const last = out.at(-1);
     const column: Column = { kind: 'track', lane, index, group };
+    // A folded group shows only its own key; its tracks keep playing.
+    const hidden = !!group && folded.has(group.strip.id);
     if (last && last.group?.strip.id === group?.strip.id) {
-      last.columns.push(column);
+      if (!hidden) last.columns.push(column);
       return;
     }
     const head: Column[] = [];
@@ -41,7 +43,7 @@ export function segments(song: SongDocument): Segment[] {
       placed.add(group.strip.id);
       head.push({ kind: 'group', group, bus: groups.indexOf(group), members: members(song, group) });
     }
-    out.push({ group, columns: [...head, column] });
+    out.push({ group, columns: hidden ? head : [...head, column] });
   });
   for (const group of groups) {
     if (!placed.has(group.strip.id)) {
