@@ -27,6 +27,43 @@ fn flush(x: f32) -> f32 {
     if math::abs(x) < 1.0e-20 { 0.0 } else { x }
 }
 
+/// First-order TPT filter: one integrator, low-pass and high-pass outputs
+/// that sum back to the input (`lp + hp = x`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OnePole {
+    /// `g / (1 + g)`.
+    k: f32,
+    s: f32,
+}
+
+impl OnePole {
+    /// Sets the corner.
+    pub fn set(&mut self, cutoff_hz: f32, sample_rate: f32) {
+        let g = prewarp(cutoff_hz, sample_rate);
+        self.k = g / (1.0 + g);
+    }
+
+    /// Clears the state.
+    pub fn reset(&mut self) {
+        self.s = 0.0;
+    }
+
+    /// One sample; returns the low-pass output.
+    #[inline]
+    pub fn lowpass(&mut self, x: f32) -> f32 {
+        let v = self.k * (x - self.s);
+        let y = v + self.s;
+        self.s = flush(y + v);
+        y
+    }
+
+    /// One sample; returns the high-pass output.
+    #[inline]
+    pub fn highpass(&mut self, x: f32) -> f32 {
+        x - self.lowpass(x)
+    }
+}
+
 /// State-variable filter response.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SvfMode {
@@ -388,5 +425,24 @@ mod tests {
         assert_eq!(SvfMode::from_index(1.0), SvfMode::Bandpass);
         assert_eq!(SvfMode::from_index(2.0), SvfMode::Highpass);
         assert_eq!(SvfMode::from_index(7.0), SvfMode::Notch);
+    }
+
+    #[test]
+    fn a_one_pole_is_3_db_down_at_its_corner() {
+        let mut f = OnePole::default();
+        f.set(1_000.0, 48_000.0);
+        let mut peak = 0.0f32;
+        for i in 0..48_000 {
+            let x = math::sin(core::f32::consts::TAU * 1_000.0 * i as f32 / 48_000.0);
+            let y = f.lowpass(x);
+            if i > 24_000 {
+                peak = peak.max(y.abs());
+            }
+        }
+        assert!(
+            (math::gain_to_db(peak) + 3.01).abs() < 0.05,
+            "{}",
+            math::gain_to_db(peak)
+        );
     }
 }

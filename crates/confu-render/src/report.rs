@@ -123,6 +123,42 @@ pub fn saturation_aliasing(drive: f32) -> (f64, f64) {
     )
 }
 
+/// Audible aliasing (dB relative to the fundamental, below 16 kHz) of a drive
+/// pedal flat out on a 5 kHz tone at -2 dBFS: the worst realistic case for a
+/// waveshaper, whose harmonics above Nyquist fold back as inharmonic tones.
+pub fn pedal_aliasing(module: &str, drive_param: &str) -> f64 {
+    use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};
+    let bin = 6_827;
+    let d = confu_modules::REGISTRY
+        .iter()
+        .find(|d| d.id == module)
+        .expect("registered");
+    let mut m = confu_modules::create(module).expect("registered");
+    m.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: N,
+    });
+    let mut params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    params[d.param_index(drive_param).expect("drive param")] = 1.0;
+    m.reset(&params);
+    let tone: Vec<f32> = (0..24_000 + N)
+        .map(|i| (0.8 * (std::f64::consts::TAU * bin as f64 * i as f64 / N as f64).sin()) as f32)
+        .collect();
+    let (mut l, mut r) = (vec![0.0; tone.len()], vec![0.0; tone.len()]);
+    let mut events = EventQueue::new();
+    m.process(&mut ProcessContext {
+        frames: tone.len(),
+        params: &params,
+        events: &[],
+        events_out: &mut events,
+        transport: &Transport::default(),
+        connected_inputs: 0b11,
+        inputs: &[&tone, &tone],
+        outputs: &mut [&mut l, &mut r],
+    });
+    aliasing_below_db(&l[24_000..], bin, AUDIBLE_BIN)
+}
+
 /// Spectral slope of the pink noise generator in dB per octave.
 pub fn pink_slope() -> f64 {
     let mut noise = PinkNoise::new(1_234);
@@ -181,6 +217,14 @@ pub fn dsp_metrics() -> Vec<Metric> {
     m.push(metric(
         "saturation.tanh_x10_5khz.audible_aliasing_db",
         saturation_aliasing(10.0).1,
+    ));
+    m.push(metric(
+        "pedal.overdrive.full_drive_5khz.audible_aliasing_db",
+        pedal_aliasing("confu.overdrive", "drive"),
+    ));
+    m.push(metric(
+        "pedal.distortion.full_dist_5khz.audible_aliasing_db",
+        pedal_aliasing("confu.distortion", "dist"),
     ));
     m.push(metric(
         "noise.pink.slope_error_db",

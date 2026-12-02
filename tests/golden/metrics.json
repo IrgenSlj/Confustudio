@@ -26,5 +26,7 @@
   "halfband.passband_deviation_db": 0.0013,
   "halfband.stopband_rejection_db": -76.3439,
   "saturation.tanh_x10_5khz.audible_aliasing_db": -69.1230,
+  "pedal.overdrive.full_drive_5khz.audible_aliasing_db": -65.2462,
+  "pedal.distortion.full_dist_5khz.audible_aliasing_db": -52.7451,
   "noise.pink.slope_error_db": 0.1099
 }

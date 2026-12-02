@@ -896,6 +896,16 @@ and ends with the owner's ear.
     passive tone stack modelled from component values (Yeh's tone stack
     work), then a post filter and a DC block.
   - Three types: diode clipper, op-amp and asymmetric fuzz.
+  - **First two done (2026-12-03):** `confu.overdrive` (BadDog: op-amp
+    soft clip added to the clean signal, 720 Hz loop high-pass, feedback
+    low-pass falling with Drive, tone low-pass) and `confu.distortion`
+    (BatCat: asymmetric transistor boost, op-amp gain, hard clip with a
+    cubic knee, 723 Hz / 1.06 kHz blend stack). Nonlinear stages run at 4×
+    with first-order ADAA (`saturate::Adaa`, f64). Audible aliasing flat
+    out on a 5 kHz tone, after the tone stage: −65 dB (4× alone: −31 dB)
+    and −53 dB; both ratcheted in the golden file. Next: second-order
+    ADAA or 8× for the hard clipper, the fuzz, then a component-value tone
+    stack.
 - **D3. Drum synth generator** (`confu.drums` v2):
   - **Models:**
     - Kick: a sine with an exponential pitch envelope, a click and drive,
