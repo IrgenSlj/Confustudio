@@ -91,6 +91,46 @@ impl Coefs {
         }
     }
 
+    /// Low shelf: `db` below `freq_hz`, unity above, the slope's resonance
+    /// set by `q`. Prototype (normalised by the corner, `A = 10^(db/40)`)
+    /// `A·(s² + s·√A/Q + A) / (A·s² + s·√A/Q + 1)`: `A` at the corner,
+    /// the same curve as the TPT band's but without bilinear cramping.
+    pub fn low_shelf(freq_hz: f64, q: f64, db: f64, sample_rate: f64) -> Self {
+        Self::shelf(freq_hz, q, db, sample_rate, false)
+    }
+
+    /// High shelf: `db` above `freq_hz`, unity below; the mirror of
+    /// [`Coefs::low_shelf`].
+    pub fn high_shelf(freq_hz: f64, q: f64, db: f64, sample_rate: f64) -> Self {
+        Self::shelf(freq_hz, q, db, sample_rate, true)
+    }
+
+    fn shelf(freq_hz: f64, q: f64, db: f64, sample_rate: f64, high: bool) -> Self {
+        if db == 0.0 {
+            return Self::FLAT;
+        }
+        let q = q.max(0.05);
+        let root = libm::pow(10.0, db / 80.0);
+        let w0 = omega(freq_hz, sample_rate);
+        // Impulse-invariant poles at the prototype's: the corner moved by
+        // √A (down for a low shelf, up for a high one), damping 1/(2Q).
+        let wp = if high { w0 * root } else { w0 / root };
+        let a = poles(wp.min(0.999 * core::f64::consts::PI), 1.0 / (2.0 * q));
+        let [a0, a1, a2] = big_a(a);
+        // The squared numerator matches the prototype at DC, at Nyquist and
+        // at a third point: the corner, kept clear of Nyquist where φ2 → 0.
+        let analog = |w: f64| analog_shelf_power(w / w0, q, db, high);
+        let big_b0 = a0 * analog(0.0);
+        let big_b1 = a1 * analog(core::f64::consts::PI);
+        let wm = w0.min(0.75 * core::f64::consts::PI);
+        let (p0, p1, p2) = phis(wm);
+        let big_b2 = ((a0 * p0 + a1 * p1 + a2 * p2) * analog(wm) - big_b0 * p0 - big_b1 * p1) / p2;
+        Self {
+            b: numerator(big_b0, big_b1, big_b2),
+            a,
+        }
+    }
+
     /// Magnitude in dB at `freq_hz`, of exactly this digital section.
     pub fn response_db(&self, freq_hz: f64, sample_rate: f64) -> f64 {
         let (p0, p1, p2) = phis(omega(freq_hz, sample_rate));
@@ -103,6 +143,24 @@ impl Coefs {
         };
         10.0 * libm::log10((num / den).max(1e-30))
     }
+}
+
+/// Squared magnitude of the analog shelf at `w` (corner-normalised).
+pub fn analog_shelf_power(w: f64, q: f64, db: f64, high: bool) -> f64 {
+    let a = libm::pow(10.0, db / 40.0);
+    let sa = libm::sqrt(a);
+    // (re + j·im) for c2·s² + c1·s + c0 at s = j·w.
+    let power = |c2: f64, c1: f64, c0: f64| {
+        let re = c0 - c2 * w * w;
+        let im = c1 * w;
+        re * re + im * im
+    };
+    let (num, den) = if high {
+        (power(a, sa / q, 1.0), power(1.0, sa / q, a))
+    } else {
+        (power(1.0, sa / q, a), power(a, sa / q, 1.0))
+    };
+    a * a * num / den
 }
 
 /// Angular frequency in radians per sample, kept just under Nyquist.
@@ -255,6 +313,52 @@ mod tests {
             );
             std::println!(
                 "{f0:>6} Hz Q {q} {db:>5} dB: matched {worst:.3} dB, bilinear {blt_worst:.3} dB"
+            );
+        }
+    }
+
+    #[test]
+    fn shelves_match_their_analog_prototype_up_to_nyquist() {
+        let db = |power: f64| 10.0 * libm::log10(power);
+        for (f0, q, gain, high) in [
+            (100.0, 0.707, 9.0, false),
+            (300.0, 1.2, -12.0, false),
+            (2_000.0, 0.707, 6.0, true),
+            (8_000.0, 0.707, 9.0, true),
+            (12_000.0, 2.0, -9.0, true),
+            (16_000.0, 0.707, 6.0, true),
+        ] {
+            let c = if high {
+                Coefs::high_shelf(f0, q, gain, SR)
+            } else {
+                Coefs::low_shelf(f0, q, gain, SR)
+            };
+            let shape = if high {
+                crate::eq::Shape::HighShelf
+            } else {
+                crate::eq::Shape::LowShelf
+            };
+            let blt = crate::eq::Coefs::new(shape, f0 as f32, q as f32, gain as f32, SR as f32);
+            let (mut worst, mut blt_worst): (f64, f64) = (0.0, 0.0);
+            let mut f = 20.0;
+            while f < 20_000.0 {
+                let want = db(analog_shelf_power(f / f0, q, gain, high));
+                worst = worst.max((c.response_db(f, SR) - want).abs());
+                blt_worst =
+                    blt_worst.max((f64::from(blt.response_db(f as f32, SR as f32)) - want).abs());
+                f *= 1.05;
+            }
+            std::println!(
+                "{f0:>6} Hz Q {q} {gain:>5} dB: matched {worst:.3} dB, bilinear {blt_worst:.3} dB"
+            );
+            // Measured: 0.07 vs 0.62 dB at 8 kHz. Close to Nyquist three
+            // numerator terms can't follow the whole curve: a resonant (Q 2)
+            // cut at 12 kHz gives 1.2 vs 2.7 dB, a 16 kHz shelf 0.83 vs 1.45.
+            let bound = if f0 < 2_000.0 { 0.05 } else { 1.25 };
+            assert!(worst < bound, "{f0} Hz {gain} dB: worst {worst:.3} dB");
+            assert!(
+                worst <= 0.6 * blt_worst || worst < 0.05,
+                "{f0} Hz: matched {worst:.3} vs bilinear {blt_worst:.3}"
             );
         }
     }
