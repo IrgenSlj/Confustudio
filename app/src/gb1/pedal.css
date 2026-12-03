@@ -25,9 +25,11 @@
   --led-socket: #aaa498; --sheen: #ffffff66;
   --shadow-raise: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #3a37320f, 0 4px 0 #d3cbbb, 0 5px 0 #3a373229, 0 14px 20px -9px #3a373273;
   --shadow-well: inset 0 3px 5px -1px #3a37324d, inset 0 -2px 0 #ffffffa6;
-  --cf-pedal-knob: clamp(36px, calc((100cqi - 72px) / 4 - 12px), 56px);
+  /* knobs: three to a row across the face, up to 80 px; a stack is narrower */
+  --cf-pedal-knob: clamp(44px, calc((100cqi - 44px) / 3), 80px);
+  --cf-pedal-title-ink: #131314; --cf-pedal-title-halo: #f6f0e2;
   position: relative; box-sizing: border-box; overflow: hidden;
-  display: flex; flex-direction: column; gap: var(--cf-pedal-gap); padding: var(--cf-pedal-pad);
+  display: flex; flex-direction: column; gap: var(--cf-pedal-gap); padding: 8px 10px 10px;
   border-radius: calc(var(--cf-pedal-radius) - var(--cf-pedal-rim)) calc(var(--cf-pedal-radius) - var(--cf-pedal-rim)) calc(var(--cf-pedal-fillet) - var(--cf-pedal-rim)) calc(var(--cf-pedal-radius) - var(--cf-pedal-rim));
   background: var(--cf-pedal-metal); color: var(--ink);
 }
@@ -38,6 +40,9 @@
 }
 /* The open part of the print: it takes the slack, so the foot stays at the bottom. */
 .cf-pedal-face > .cf-pedal-window { flex: 1 0 auto; min-height: 96px; display: grid; align-content: end; }
+.cf-pedal-face > .cf-pedal-window.is-stacked { align-content: center; justify-content: end; }
+/* A print with a dark top: the title prints light. */
+.cf-pedal-face.is-dark { --cf-pedal-title-ink: #f6f0e2; --cf-pedal-title-halo: #000000b3; }
 
 /* On a track, the screen light takes the track's colour (the knobs do too);
    the print keeps its own inks, so every pedal stays itself. */
@@ -57,13 +62,17 @@
 .cf-pedal-decal { box-sizing: border-box; background: var(--cf-pedal-decal); color: var(--ink); border-radius: 6px; box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); }
 
 /* ---------- Art ---------- */
-.cf-pedal-art { position: absolute; inset: 0; z-index: 0; margin: 0; transition: filter var(--dur-led) linear; }
+.cf-pedal-art { position: absolute; inset: var(--cf-art-top, 0px) 0 0; z-index: 0; margin: 0; transition: filter var(--dur-led) linear; }
+.cf-pedal-face:has(.cf-pedal-art) { background-color: var(--cf-art-sky, var(--cf-pedal-metal)); }
+/* Marsattack: the print sits a little lower, so its cockpit clears the title. */
+.cf-pedal[data-pedal="marsecho"] { --cf-art-top: 40px; --cf-art-sky: #3f0b3a; --cf-pedal-hero-cap: #a3c20c; }
 .cf-pedal-art > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
 
 /* ---------- Head ---------- */
+/* Grip, presets, slot and remove on top; the title under them. */
 .cf-pedal-head {
-  display: grid; align-items: center; column-gap: var(--space-2); height: var(--cf-pedal-head-h); padding: 0 4px;
-  grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "grip name slot remove";
+  display: grid; align-items: center; column-gap: 6px; row-gap: 4px; padding: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "grip presets slot remove" "title title title title";
 }
 .cf-pedal-grip, .cf-pedal-remove {
   position: relative; width: var(--cf-pedal-hit); height: var(--cf-pedal-hit); padding: 0; border: 0; border-radius: 50%;
@@ -78,50 +87,70 @@
 .cf-pedal-grip:focus-visible, .cf-pedal-remove:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
 .cf-pedal-grip svg, .cf-pedal-remove svg { width: 14px; height: 14px; display: block; }
 .cf-pedal-slot {
-  grid-area: slot; justify-self: end; padding: 3px 7px; border-radius: 4px;
+  grid-area: slot; justify-self: end; padding: 3px 6px; border-radius: 4px;
   background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); color: var(--ink);
   font-family: var(--font-value); font-weight: 500; font-size: var(--text-11); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-/* In the rack (narrower than a full pedal), the name plate takes its own line. */
-@container (max-width: 299px) {
-  .cf-pedal-head { height: auto; row-gap: 6px; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "grip . slot remove" "name name name name"; }
-}
-/* The name plate: a small raised plate, riveted. */
-.cf-pedal-nameplate {
-  grid-area: name; justify-self: start; position: relative; box-sizing: border-box; max-width: 100%;
-  display: inline-flex; align-items: center; height: 26px; padding: 0 12px;
-  background-color: var(--raised); color: var(--ink); border-radius: var(--radius-edge);
-  box-shadow: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #3a373214, 0 2px 0 var(--raised-side), 0 3px 4px -1px #3a373259;
-}
-.cf-pedal-nameplate::before, .cf-pedal-nameplate::after { /* rivets */
-  content: ""; position: absolute; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%;
-  background: var(--raised-side); box-shadow: inset 0 1px 1px #3a373266, 0 1px 0 #ffffffb3;
-}
-.cf-pedal-nameplate::before { left: 5px; } .cf-pedal-nameplate::after { right: 5px; }
-.cf-pedal-name {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--font-label); font-weight: 800; font-variation-settings: "wdth" 125;
-  font-size: clamp(11px, 5.6cqi, 13px); letter-spacing: clamp(0.02em, 0.3cqi, 0.06em); text-transform: uppercase; line-height: 1;
-}
-
-/* ---------- Presets ---------- */
-.cf-pedal-presets { filter: drop-shadow(0 2px 0 var(--cf-pedal-decal-shade)); }
+.cf-pedal-presets { grid-area: presets; min-width: 0; filter: drop-shadow(0 2px 0 var(--cf-pedal-decal-shade)); }
 .cf-pedal-presets .cx-presets { margin: 0; }
+.cf-pedal-presets .cx-preset-select { min-height: 28px; padding: 2px 4px 2px 6px; }
+/* Naming a preset takes the whole top row. */
+.cf-pedal-presets:has(.is-naming) { grid-column: 1 / -1; grid-row: 1; z-index: 2; }
+/* The title floats on the print: the name in Confu, filled; what it does in Confu's outline. */
+.cf-pedal-title {
+  grid-area: title; min-width: 0; display: grid; justify-items: start; row-gap: 3px; padding: 2px 2px 0;
+  color: var(--cf-pedal-title-ink); text-transform: uppercase; line-height: 1;
+  text-shadow: 0 0 1px var(--cf-pedal-title-halo), 0 0 2px var(--cf-pedal-title-halo), 0 0 3px var(--cf-pedal-title-halo), 0 0 6px var(--cf-pedal-title-halo), 0 0 10px var(--cf-pedal-title-halo);
+}
+.cf-pedal-name, .cf-pedal-kind { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-pedal-name { font-family: var(--font-brand); font-weight: 700; font-size: clamp(11px, 5.6cqi, 13px); letter-spacing: 0.04em; }
+.cf-pedal-kind { font-family: var(--font-brand); font-weight: 400; font-size: clamp(11px, 5.2cqi, 13px); letter-spacing: 0.04em; }
 
 /* ---------- Knobs ---------- */
-.cf-pedal-knobs { display: flex; justify-content: center; gap: 6px; }
-/* Four to a row; a pedal with fewer keeps them centred at the same size. */
-.cf-pedal-knob { flex: 0 0 calc((100% - 18px) / 4); display: grid; justify-items: center; align-content: center; padding: 4px 0 3px; min-width: 0; }
-.cf-pedal-knobs .cf-knob { gap: 2px; }
-.cf-pedal-knobs .cf-knob--sm { --k: var(--cf-pedal-knob); }
-.cf-pedal-knobs .cf-legend-block { grid-auto-rows: 16px; min-width: 0; max-width: 100%; text-align: center; }
-.cf-pedal-knobs .cf-label { font-size: var(--text-11); letter-spacing: 0.04em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cf-pedal-knobs .gb-knob-value { font-size: var(--text-11); color: var(--ink-muted); white-space: nowrap; }
+/* No cards: the print shows between the knobs, and only the legends sit on
+   a small decal. Three to a row, as big as the face allows. */
+.cf-pedal-knobs { display: flex; justify-content: center; gap: 4px; }
+.cf-pedal-knob { flex: 0 1 auto; display: grid; justify-items: center; min-width: 0; }
+.cf-pedal-knob .cf-knob { gap: 3px; }
+.cf-pedal-knob .cf-knob--sm { --k: var(--cf-pedal-knob); }
+.cf-pedal-knob .cf-knob-body { border-radius: 50%; background: radial-gradient(circle, #0000002e 52%, transparent 71%); }
+.cf-pedal-knob .cf-legend-block {
+  grid-auto-rows: 14px; min-width: 0; max-width: calc(var(--k) + 12px); padding: 2px 6px 1px; text-align: center;
+  background: var(--cf-pedal-decal); border-radius: 5px; box-shadow: 0 2px 0 var(--cf-pedal-decal-shade);
+}
+.cf-pedal-knob .cf-label { font-size: var(--text-11); letter-spacing: 0.04em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-pedal-knob .gb-knob-value { font-size: var(--text-11); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Stacked down the print's right side, each legend to the left of its knob. */
+.cf-pedal-knobs.is-stack { flex-direction: column; align-items: end; gap: 8px; --cf-pedal-knob: clamp(48px, calc(26cqi), 76px); }
+.cf-pedal-knobs.is-stack .cf-knob { grid-template-columns: auto auto; align-items: center; column-gap: 6px; }
+.cf-pedal-knobs.is-stack .cf-knob-body { order: 2; }
+.cf-pedal-knobs.is-stack .cf-legend-block { order: 1; justify-items: end; text-align: right; max-width: none; }
+/* One big knob on the print itself (Marsattack's cockpit, Punch's target). */
+.cf-pedal-hero {
+  position: absolute; z-index: 2; --cf-pedal-knob: var(--cf-pedal-knob-hero, 72px);
+  left: calc(var(--cf-art-x, 0px) + var(--cf-at-x) * var(--cf-art-s, 1px));
+  top: calc(var(--cf-art-y, 0px) + var(--cf-at-y) * var(--cf-art-s, 1px) - var(--cf-pedal-knob) / 2);
+  transform: translateX(-50%);
+}
+.cf-pedal-hero .cf-knob { --cf-cap: var(--cf-pedal-hero-cap, var(--ink-900)) !important; }
+/* The window under a hero keeps clear of it and its legend. */
+.cf-pedal-face:has(.cf-pedal-hero) > .cf-pedal-window { min-height: calc(var(--cf-art-y, 0px) + var(--cf-hero-bottom) * var(--cf-art-s, 1px) + var(--cf-pedal-knob-hero, 72px) / 2 - 36px); }
+.cf-pedal[data-pedal="marsecho"] { --cf-hero-bottom: 64; --cf-pedal-knob-hero: clamp(60px, 34cqi, 96px); }
+.cf-pedal[data-pedal="punch"] { --cf-hero-bottom: 120; --cf-pedal-knob-hero: clamp(52px, 24cqi, 72px); }
+/* The blend knob (every pedal's mix, by the footswitch): an aluminium cap
+   with a face split dry | wet along its pointer, turning with it. */
+.cf-pedal-knob.is-blend { --cf-pedal-blend-cap: #c9c6bf; }
+.cf-pedal-knob.is-blend .cf-knob-ptr { top: 20%; height: 60%; width: 2px; margin-left: -1px; background: #131314; }
+.cf-pedal-knob.is-blend .cf-knob-turn::before {
+  content: ""; position: absolute; inset: 23%; border-radius: 50%;
+  background: linear-gradient(90deg, #f6f0e2 0 50%, var(--cf-led) 50% 100%);
+  box-shadow: inset 0 1px 2px #00000059, 0 1px 0 #ffffff80;
+}
 
-/* ---------- Function strip ---------- */
+/* ---------- Function strip ---------- *//* ---------- Function strip ---------- */
 /* A screen (EQ, ducker): a dark window with the pedal's light. */
 .cf-pedal-screen {
-  position: relative; box-sizing: border-box; padding: 4px; overflow: hidden;
+  position: relative; box-sizing: border-box; padding: 4px; overflow: hidden; margin-inline: -4px;
   border-radius: var(--radius-sm); background: var(--screen); box-shadow: var(--shadow-screen);
   --accent: var(--cf-pedal-light); --cf-screen: transparent;
 }
@@ -137,13 +166,34 @@
 .cf-pedal-trigger select option { color: initial; }
 .cf-pedal-trigger select:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
 /* Keys on a decal (Marsattack's mode and heads, Punch's holds). */
-.cf-pedal-keys { display: grid; gap: 4px; padding: 6px; }
-.cf-pedal-keys .cf-echo-heads { padding: 0; grid-template-columns: 6.5ch repeat(auto-fit, minmax(0, 1fr)); gap: 4px; }
-.cf-pedal-keys .cf-echo-head { min-height: 30px; }
+.cf-pedal-keys { display: grid; gap: 6px; }
+.cf-pedal-keys .cf-echo-heads { padding: 0; grid-template-columns: 7ch repeat(auto-fit, minmax(0, 1fr)); gap: 4px; align-items: center; }
+.cf-pedal-keys .cf-echo-heads > .label-11 { justify-self: start; padding: 3px 5px 2px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); }
+.cf-pedal-keys .cf-echo-head { min-height: 36px; }
 .cf-pedal-holds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.cf-pedal-holds .gb-text-key { touch-action: none; }
-.cf-pedal-keys .gb-punch-sliders label { font-family: var(--font-label); font-weight: 700; font-size: var(--text-11); letter-spacing: var(--tracking-label); text-transform: uppercase; }
-.cf-pedal-keys input[type="range"] { accent-color: var(--cf-pedal-light); }
+.cf-pedal-holds .gb-text-key { touch-action: none; min-height: 44px; }
+/* Punch's sliders: the face's full width, thick enough for a thumb. */
+.cf-pedal-keys .gb-punch-sliders { display: grid; gap: 6px; }
+.cf-pedal-keys .gb-punch-sliders label { display: grid; gap: 3px; justify-items: start; font-family: var(--font-label); font-weight: 700; font-size: var(--text-11); letter-spacing: var(--tracking-label); text-transform: uppercase; }
+.cf-pedal-keys .gb-punch-sliders label > span { padding: 3px 5px 2px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); }
+.cf-pedal-keys input[type="range"] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 36px; margin: 0; background: transparent; cursor: pointer; touch-action: none;
+  --fill: color-mix(in srgb, var(--cf-pedal-light) 85%, #fff);
+}
+.cf-pedal-keys input[type="range"]::-webkit-slider-runnable-track { height: 18px; border-radius: 9px; background: #131314cc; box-shadow: inset 0 2px 3px #000000a6, 0 1px 0 #ffffff59; }
+.cf-pedal-keys input[type="range"]::-moz-range-track { height: 18px; border-radius: 9px; background: #131314cc; box-shadow: inset 0 2px 3px #000000a6, 0 1px 0 #ffffff59; }
+.cf-pedal-keys input[type="range"]::-moz-range-progress { height: 18px; border-radius: 9px; background: var(--fill); }
+.cf-pedal-keys input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 34px; height: 34px; margin-top: -8px; border-radius: 50%; border: 0;
+  background: radial-gradient(circle at 38% 30%, var(--cf-pedal-chrome-hi) 0 12%, var(--cf-pedal-chrome) 45%, var(--cf-pedal-chrome-lo) 100%);
+  box-shadow: 0 0 0 2px var(--cf-pedal-chrome-edge), 0 3px 4px #00000073;
+}
+.cf-pedal-keys input[type="range"]::-moz-range-thumb {
+  width: 34px; height: 34px; border-radius: 50%; border: 0;
+  background: radial-gradient(circle at 38% 30%, var(--cf-pedal-chrome-hi) 0 12%, var(--cf-pedal-chrome) 45%, var(--cf-pedal-chrome-lo) 100%);
+  box-shadow: 0 0 0 2px var(--cf-pedal-chrome-edge), 0 3px 4px #00000073;
+}
+.cf-pedal-keys input[type="range"]:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; border-radius: 18px; }
 /* Partizan: gain-reduction lamps in a recessed well, 2 dB a lamp. */
 .cf-pedal-lamps {
   box-sizing: border-box; padding: 7px 10px 6px; border-radius: var(--radius-sm);
@@ -159,17 +209,23 @@
   box-shadow: inset 0 -1px 1px #00000080, 0 1px 0 #ffffff80;
   transition: background-color var(--dur-led) linear, box-shadow var(--dur-led) linear;
 }
-.cf-pedal-led { --cf-led: var(--on-led); }
+.cf-pedal-led { --cf-led: color-mix(in srgb, var(--on-led) 80%, #fff); --led-size: 14px; }
+.cf-pedal-led.is-on { box-shadow: 0 0 0 2px #00000059, 0 0 8px var(--cf-led), 0 0 20px var(--cf-led), 0 0 36px color-mix(in srgb, var(--cf-led) 60%, transparent) !important; }
 .cf-pedal-lamp.is-on, .cf-pedal-led.is-on {
   background: radial-gradient(circle at 36% 30%, #ffffffcc 0 20%, transparent 48%), var(--cf-led);
   box-shadow: 0 0 6px var(--cf-led), 0 0 16px color-mix(in srgb, var(--cf-led) 55%, transparent), 0 1px 0 #ffffff80;
 }
 
 /* ---------- Footswitch ---------- */
-.cf-pedal-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--space-2); height: var(--cf-pedal-foot-h); }
+/* The LED on the left, the footswitch, and the pedal's foot knob (the blend) on the right. */
+.cf-pedal-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--space-2); min-height: var(--cf-pedal-foot-h); }
 .cf-pedal-foot[hidden] { display: none; }
-.cf-pedal-state { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; }
-.cf-pedal-state .cf-label { color: var(--ink); font-size: var(--text-11); }
+.cf-pedal-foot > .cf-pedal-knob { justify-self: end; --cf-pedal-knob: clamp(48px, 22cqi, 64px); }
+.cf-pedal-state { justify-self: start; display: inline-grid; justify-items: center; gap: 4px; }
+.cf-pedal-legend {
+  padding: 2px 5px 1px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade);
+  font-family: var(--font-label); font-weight: 700; font-size: var(--text-11); letter-spacing: var(--tracking-label); line-height: 1.2;
+}
 .cf-pedal-footswitch {
   position: relative; width: var(--cf-pedal-foot); height: var(--cf-pedal-foot); padding: 0; border: 0; background: transparent; cursor: pointer;
   filter: drop-shadow(0 3px 2px #00000059);
@@ -198,13 +254,13 @@
   background: var(--cf-pedal-nut); box-shadow: inset 0 2px 0 #ffffff59, inset 0 -2px 0 #0000004d, 0 2px 2px #3a373259;
 }
 .cf-pedal-jack::before { content: ""; position: absolute; top: 5px; width: 4px; height: 10px; border-radius: 2px; background: var(--cf-pedal-socket); }
-.cf-pedal-jack--in { left: -8px; top: calc(var(--cf-pedal-jack-y) - 10px); }
-.cf-pedal-jack--in::before { left: 0; }
-.cf-pedal-jack--out { right: -8px; bottom: calc(var(--cf-pedal-jack-y) - 10px); }
-.cf-pedal-jack--out::before { right: 0; }
+/* Both jacks on the right side: in near the top, out near the bottom. */
+.cf-pedal-jack--in, .cf-pedal-jack--out { right: -8px; }
+.cf-pedal-jack--in { top: calc(var(--cf-pedal-jack-y) - 10px); }
+.cf-pedal-jack--out { bottom: calc(var(--cf-pedal-jack-y) - 10px); }
+.cf-pedal-jack::before { right: 0; }
 .cf-pedal-jack.is-plugged::after { content: ""; position: absolute; top: 3px; width: 12px; height: 14px; border-radius: 4px; background: var(--cf-pedal-cable); box-shadow: inset 0 2px 0 var(--cf-pedal-cable-sheen); }
-.cf-pedal-jack--in.is-plugged::after { right: 100%; margin-right: -2px; }
-.cf-pedal-jack--out.is-plugged::after { left: 100%; margin-left: -2px; }
+.cf-pedal-jack.is-plugged::after { left: 100%; margin-left: -2px; }
 
 /* ---------- States ---------- */
 .cf-pedal.is-bypassed .cf-pedal-art { filter: saturate(var(--cf-pedal-bypass-saturation)); }
@@ -221,8 +277,9 @@
 /* ---------- Board ---------- */
 /* A tray between the input and output ports; the side margins hold the cords. */
 .cf-pedal-board {
-  --cf-pedal-board-side: 22px; --cf-pedal-board-gap: 32px; --cf-pedal-jack-y: 64px;
-  position: relative; box-sizing: border-box; width: 100%; max-width: calc(var(--cf-pedal-w) + 2 * var(--cf-pedal-board-side)); justify-self: center; padding: 14px var(--cf-pedal-board-side) 18px;
+  --cf-pedal-board-side: 30px; --cf-pedal-board-left: 10px; --cf-pedal-board-gap: 32px; --cf-pedal-jack-y: 48px;
+  position: relative; box-sizing: border-box; width: 100%; max-width: calc(var(--cf-pedal-w) + var(--cf-pedal-board-left) + var(--cf-pedal-board-side)); justify-self: center;
+  padding: 14px var(--cf-pedal-board-side) 18px var(--cf-pedal-board-left);
   display: grid; justify-items: center;
   border-radius: var(--radius-edge) var(--radius-edge) var(--radius-fillet) var(--radius-edge);
   background-color: var(--cf-pedal-tray); box-shadow: var(--shadow-well);
@@ -235,14 +292,11 @@
   background: var(--body); box-shadow: var(--shadow-raise); color: var(--ink);
 }
 .cf-pedal-board-port .cf-pedal-jack { top: 12px; bottom: auto; }
-.cf-pedal-board-port--in .cf-pedal-jack { left: auto; right: -8px; } .cf-pedal-board-port--in .cf-pedal-jack::before { left: auto; right: 0; }
-.cf-pedal-board-port--in .cf-pedal-jack.is-plugged::after { right: auto; left: 100%; margin: 0 0 0 -2px; }
-.cf-pedal-board-port--out .cf-pedal-jack { right: auto; left: -8px; } .cf-pedal-board-port--out .cf-pedal-jack::before { right: auto; left: 0; }
-.cf-pedal-board-port--out .cf-pedal-jack.is-plugged::after { left: auto; right: 100%; margin: 0 -2px 0 0; }
+
 .cf-pedal-board-port-name { font-family: var(--font-label); font-weight: 700; font-variation-settings: "wdth" 125; font-size: var(--text-11); letter-spacing: var(--tracking-label); text-transform: uppercase; }
 .cf-pedal-board-port-sub { margin-left: auto; color: var(--ink-muted); font-family: var(--font-value); font-size: var(--text-11); }
 .cf-pedal-board-gap { position: relative; width: 100%; height: var(--cf-pedal-board-gap); }
-.cf-pedal-board-cord { position: absolute; left: calc(-1 * var(--cf-pedal-board-side)); overflow: visible; pointer-events: none; z-index: 0; }
+.cf-pedal-board-cord { position: absolute; left: calc(-1 * var(--cf-pedal-board-left)); overflow: visible; pointer-events: none; z-index: 0; }
 .cf-pedal-board-cord path { fill: none; stroke-linecap: round; }
 .cf-pedal-board-cord .cord { stroke: var(--cf-pedal-cable); stroke-width: var(--cf-pedal-cable-w); }
 .cf-pedal-board-cord .sheen { stroke: var(--cf-pedal-cable-sheen); stroke-width: 2; transform: translate(-1px, -1.5px); }
@@ -283,3 +337,4 @@
 .cf-pedal-card-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-label); font-weight: 800; font-variation-settings: "wdth" 125; font-size: var(--text-13); letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.2; }
 .cf-pedal-card-type { color: var(--ink-muted); font-family: var(--font-label); font-weight: 600; font-variation-settings: "wdth" 125; font-size: var(--text-11); letter-spacing: var(--tracking-label); text-transform: uppercase; line-height: 1.2; }
 @media (prefers-reduced-motion: reduce) { .cf-pedal-card { transition: none; } }
+.cf-pedal-screen .cf-duck-hit { fill: transparent; cursor: grab; }

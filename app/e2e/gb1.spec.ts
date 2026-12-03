@@ -1081,6 +1081,22 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
   await expect(curve.locator('.cf-duck-dot')).toHaveCount(0);
   await expect(curve.locator('.cf-duck-level')).toHaveCount(1);
   await expect.poll(async () => Number(await curve.locator('.cf-duck-level').getAttribute('y1')), { timeout: 10_000 }).toBeGreaterThan(10);
+  // Dragging the trigger upward steps to the next choice without opening the list.
+  const trigger = board.getByRole('combobox', { name: 'RonaldDuck trigger' });
+  const before = await trigger.evaluate((select: HTMLSelectElement) => select.selectedIndex);
+  const box = (await trigger.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 20, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => trigger.evaluate((select: HTMLSelectElement) => select.selectedIndex)).toBe(before + 1);
+  // The curve's middle handle moves sideways too: it stretches the release.
+  const middle = curve.getByRole('slider', { name: 'RonaldDuck curve' });
+  await middle.focus();
+  const release = curve.getByRole('slider', { name: 'RonaldDuck release' });
+  const was = Number(await release.getAttribute('aria-valuenow'));
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => Number(await release.getAttribute('aria-valuenow'))).toBe(was + 2);
   await page.screenshot({ path: info.outputPath('ronaldduck.png') });
 });
 

@@ -22,6 +22,12 @@
   const sets = $derived(presetLibrary.of(module));
   const current = $derived([...sets.user, ...sets.factory].find((preset) => matches(preset, values)));
   let naming = $state(false);
+  const SAVE = '\u0000save';
+  const focus = (node: HTMLElement) => { node.focus(); };
+  function startNaming() {
+    naming = true;
+    name = current && !current.factory ? current.name : '';
+  }
   let confirmDelete = $state(false);
   let name = $state('');
 
@@ -44,9 +50,9 @@
   }
 </script>
 
-<div class="cx-presets" class:is-compact={compact} role="group" aria-label={`${label} presets`}>
+<div class="cx-presets" class:is-compact={compact} class:is-naming={naming} role="group" aria-label={`${label} presets`}>
   {#if naming}
-    <input class="cx-preset-name" maxlength="40" placeholder="Preset name" aria-label={`Name for the ${label} preset`} bind:value={name}
+    <input class="cx-preset-name" maxlength="40" use:focus placeholder="Preset name" aria-label={`Name for the ${label} preset`} bind:value={name}
       onkeydown={(event) => {
         event.stopPropagation();
         if (event.key === 'Enter') void save();
@@ -56,13 +62,19 @@
     <button type="button" class="gb-text-key" onclick={() => { naming = false; }}>Cancel</button>
   {:else}
     <select class="cx-preset-select" aria-label={`${label} preset`} disabled={busy} value={current?.id ?? ''}
-      onchange={(event) => choose(event.currentTarget.value)}>
+      onchange={(event) => {
+        const id = event.currentTarget.value;
+        // Compact: saving is the list's last entry (no room for a button).
+        if (id === SAVE) { event.currentTarget.value = current?.id ?? ''; startNaming(); } else choose(id);
+      }}>
       <option value="" disabled>{current ? current.name : 'Custom sound'}</option>
       {#if sets.factory.length}<optgroup label="Factory">{#each sets.factory as preset (preset.id)}<option value={preset.id}>{preset.name}</option>{/each}</optgroup>{/if}
       {#if sets.user.length}<optgroup label="Yours">{#each sets.user as preset (preset.id)}<option value={preset.id}>{preset.name}</option>{/each}</optgroup>{/if}
+      {#if compact}<option value={SAVE}>Save as preset…</option>{/if}
     </select>
-    <button type="button" class="gb-text-key" aria-label={`Save the ${label} as a preset`} disabled={busy}
-      onclick={() => { naming = true; name = current && !current.factory ? current.name : ''; }}>{compact ? '＋' : 'Save'}</button>
+    {#if !compact}
+      <button type="button" class="gb-text-key" aria-label={`Save the ${label} as a preset`} disabled={busy} onclick={startNaming}>Save</button>
+    {/if}
     {#if current && !current.factory && !compact}
       <button type="button" class="gb-text-key" aria-label={confirmDelete ? `Confirm: delete the ${current.name} preset` : `Delete the ${current.name} preset`}
         onblur={() => { confirmDelete = false; }}

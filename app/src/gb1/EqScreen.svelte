@@ -8,7 +8,7 @@
   const KIND = ['cut', 'shelf', 'bell', 'bell', 'bell', 'bell', 'shelf', 'cut'] as const;
   const RANGE = 24;
   const W = 200;
-  const H = 80;
+  const H = 112;
   const PAD = 6;
 
   type Values = Record<string, number>;
