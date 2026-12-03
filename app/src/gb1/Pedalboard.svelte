@@ -16,7 +16,7 @@
   import EqScreen from './EqScreen.svelte';
   import type { DuckParams } from './duck';
 
-  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, tick = 0, playing = false, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, spectra = {}, tick = 0, playing = false, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -27,6 +27,8 @@
     onTarget: (target: 'voice' | 'group' | 'master') => void;
     /** Gain reduction in dB by block (dynamics pedals' meters). */
     reductions?: Record<number, number>;
+    /** Output spectrum by block (64 log bands, dB), behind the EQ curve. */
+    spectra?: Record<number, ArrayLike<number>>;
     /** Transport position in ticks and play state (the ducker's riding dot). */
     tick?: number;
     playing?: boolean;
@@ -240,7 +242,7 @@
             {/each}
           </div>
           {#if item.module === 'confu.eq'}
-            <EqScreen name={definition.name} values={eqValues(item.id, song)} curve={eqCurve(item.id, song)} selected={eqBand[item.id] ?? 3}
+            <EqScreen name={definition.name} spectrum={spectra[item.id]} values={eqValues(item.id, song)} curve={eqCurve(item.id, song)} selected={eqBand[item.id] ?? 3}
               onSelect={(band) => { eqBand = { ...eqBand, [item.id]: band }; }} onSet={(values) => eqSet(item.id, values)}
               onHold={(held) => onActive(paramControl(workspace, item.id, 'confu.eq', 'output', 'Out', 'ink'), held)} />
           {/if}

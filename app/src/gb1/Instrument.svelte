@@ -194,6 +194,8 @@
   const showsDucker = $derived(!!song && [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master].some((effect) => effect.module === 'confu.ducker'));
   const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
   const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
+  /** Spectrum (64 log bands, dB) by block, for the EQ screens. */
+  const spectra = $derived(Object.fromEntries(displaySignals.filter((frame) => frame.spectrum).map((frame) => [frame.block, frame.spectrum!])) as Record<number, ArrayLike<number>>);
   /** Gain reduction by block, for the pedals' meters. */
   const reductions = $derived(Object.fromEntries(displaySignals.map((frame) => [frame.block, frame.reduction])) as Record<number, number>);
   const punchReduction = $derived(displaySignals.find((frame) => frame.block === punchBlock)?.reduction ?? 0);
@@ -490,6 +492,10 @@
     for (const group of song.routing.groups ?? []) blocks.set(group.strip.id, { block: group.strip.id });
     const compressors = [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master]
       .filter((effect) => effect.module === 'confu.compressor' || effect.module === 'confu.ducker').map((effect) => effect.id);
+    // Each EQ's output spectrum sits behind its curve.
+    const eqs = [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master]
+      .filter((effect) => effect.module === 'confu.eq' && !effect.bypass).map((effect) => effect.id);
+    if (!screensaver) for (const block of eqs) blocks.set(block, { ...blocks.get(block), block, scope: true });
     for (const block of [song.routing.limiter, punchBlock, ...compressors]) {
       if (block !== undefined) blocks.set(block, { ...blocks.get(block), block, gainReduction: true });
     }
@@ -1714,7 +1720,7 @@
         {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
       </header>
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
-        onUngroup={(group) => void ungroup(group)} {reductions} tick={duckTick} {playing}
+        onUngroup={(group) => void ungroup(group)} {reductions} {spectra} tick={duckTick} {playing}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
     </section>
   {/if}

@@ -1071,6 +1071,8 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
 test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs follow the band', async ({ page }, info) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
+  // Play first: on a phone the effects drawer covers the transport.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   const board = await openEffects(page);
   await board.getByRole('button', { name: /Add effect/ }).click();
   await board.getByRole('button', { name: 'Fabulous EQ', exact: true }).click();
@@ -1091,5 +1093,7 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await page.keyboard.press('Shift+ArrowUp');
   await expect(screen.getByRole('slider', { name: label })).not.toHaveAttribute('aria-valuetext', before);
   await expect(board.getByRole('slider', { name: /^Band \d Gain/ }).first()).toBeVisible();
+  // Playing, the EQ's output spectrum rises behind the curve.
+  await expect(screen.locator('.cf-eq-spectrum').first()).toBeAttached({ timeout: 10_000 });
   await page.screenshot({ path: info.outputPath('fabulous-eq.png') });
 });
