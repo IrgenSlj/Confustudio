@@ -461,7 +461,7 @@ in order.
    - **The FireFighter pedal:** the limiter shown on the master board as a
      locked last pedal.
    - **A demo song and factory sounds** that say who we are in seconds.
-3. **R5, the sampler.**
+3. **R5, the sampler.** Scheme, critique and phases S1–S7: `docs/SAMPLER.md`.
    - **Playback:** Hermite by default, plus a polyphase windowed-sinc HQ
      mode whose cutoff follows the pitch ratio. Start, end and a crossfaded
      loop, reverse, a modulatable start. Envelope, filter, velocity and
@@ -576,5 +576,5 @@ prototype is either ported or superseded.
 | R2 Sequencer | done | |
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
-| R5 Sampler | not started | |
+| R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide; next: echo return, fuzz, saturator, voice core |

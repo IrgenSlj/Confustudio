@@ -417,5 +417,7 @@ Presets are a library, never part of a song (a song stores its params).
 ## 13. Sampler (planned, R5)
 
 Sample playback, resampling of tracks and master, asset storage and a
-factory kit. Nothing exists yet; samples will reach the engine as module
-data written off the audio thread, like sequencer steps.
+factory kit. Nothing exists yet. The planned circuits (an engine-level
+sample pool of fixed pages, engine capture, the sampler voice and the
+asset pipeline) are drawn in `docs/SAMPLER.md` §4 and move here as each
+phase lands.
