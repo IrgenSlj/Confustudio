@@ -177,6 +177,27 @@ test('keeps a pedal from a newer version and passes sound through it', async ({ 
   await expect(board.getByRole('note')).toHaveCount(0);
 });
 
+test('Marsattack switches its tape heads', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Lead').click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'Marsattack', exact: true }).click();
+  const heads = board.getByRole('group', { name: 'Marsattack heads' });
+  const head = (n: number) => heads.getByRole('button', { name: `Head ${n}` });
+  // Heads 1 and 3 by default; 2 joins, then 1 and 3 leave, and the last
+  // head on stays on.
+  await expect(head(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(head(2)).toHaveAttribute('aria-pressed', 'false');
+  await head(2).click();
+  await expect(head(2)).toHaveAttribute('aria-pressed', 'true');
+  await head(1).click();
+  await head(3).click();
+  await expect(head(3)).toHaveAttribute('aria-pressed', 'false');
+  await head(2).click();
+  await expect(head(2)).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
@@ -1050,6 +1071,8 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
 test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs follow the band', async ({ page }, info) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
+  // Play first: on a phone the effects drawer covers the transport.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   const board = await openEffects(page);
   await board.getByRole('button', { name: /Add effect/ }).click();
   await board.getByRole('button', { name: 'Fabulous EQ', exact: true }).click();
@@ -1070,5 +1093,7 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await page.keyboard.press('Shift+ArrowUp');
   await expect(screen.getByRole('slider', { name: label })).not.toHaveAttribute('aria-valuetext', before);
   await expect(board.getByRole('slider', { name: /^Band \d Gain/ }).first()).toBeVisible();
+  // Playing, the EQ's output spectrum rises behind the curve.
+  await expect(screen.locator('.cf-eq-spectrum').first()).toBeAttached({ timeout: 10_000 });
   await page.screenshot({ path: info.outputPath('fabulous-eq.png') });
 });

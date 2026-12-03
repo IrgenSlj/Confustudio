@@ -11,6 +11,7 @@ pub mod delay;
 pub mod distortion;
 pub mod drums;
 pub mod ducker;
+pub mod echo;
 pub mod eq;
 pub mod group;
 pub mod limiter;
@@ -41,6 +42,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &eq::DESCRIPTOR,
     &overdrive::DESCRIPTOR,
     &distortion::DESCRIPTOR,
+    &echo::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -63,6 +65,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.eq" => Some(Box::new(eq::Eq::new())),
         "confu.overdrive" => Some(Box::new(overdrive::Overdrive::new())),
         "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
+        "confu.echo" => Some(Box::new(echo::Echo::new())),
         _ => None,
     }
 }
