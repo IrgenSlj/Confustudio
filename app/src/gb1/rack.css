@@ -153,7 +153,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-attract-tip b { color: #ff4422; font: 700 11px var(--font-value); letter-spacing: .08em; margin-right: 8px; vertical-align: middle; }
 .cx-attract-wake { color: #b8ad9f; font: 600 max(12px, calc(8px / var(--cx-scale, 1))) var(--font-value); text-align: center; }
 
-
 /* Step page and EQ page on the screen */
 .cx-step-screen, .cx-eq-screen { --led: var(--screen-track); display: grid; align-content: start; gap: 8px; color: var(--screen-track); min-height: 0; }
 .cx-step-screen { grid-template-rows: auto auto auto auto auto minmax(24px, 1fr); }
@@ -361,7 +360,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-strip-ch .cf-fader-body { width: 56px; }
 .cx-strip-ch .cf-fader .cf-legend-block { min-width: 0; }
 .cx-strip-ch .cf-fader .cf-legend-block .value-11 { font-size: 11px; }
-.cx-channel-name { border: 0; background: none; padding: 2px 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-transform: uppercase; font-size: 10px; }
 
 /* Joystick */
 .cx-stick { display: grid; justify-items: center; gap: 6px; --pad: 84px; }
@@ -518,7 +516,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   border-radius: 50%; pointer-events: none; animation: cx-wake 420ms cubic-bezier(.2, .7, .3, 1) forwards; }
 @keyframes cx-wake { from { transform: scale(.4); opacity: .9; } to { transform: scale(14); opacity: 0; border-width: .3px; } }
 
-
 /* A piano-roll note's end: drag it to set the note's own length. */
 .cf-note-end { position: absolute; z-index: 3; width: 14px; cursor: ew-resize; touch-action: none; }
 .cf-note-end::after { content: ''; position: absolute; top: 20%; bottom: 20%; left: 5px; width: 3px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity 120ms; }
@@ -596,7 +593,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   font-size: 12px; line-height: 1.35; color: color-mix(in srgb, var(--ink) 75%, transparent); }
 .cf-pedal-missing code { font-size: 11px; overflow-wrap: anywhere; }
 .cf-pedal-foot[hidden] { display: none; }
-
 
 /* RonaldDuck: the ducking curve, three handles, a dot riding it in time. */
 .cf-duck { display: block; width: 100%; height: auto; margin: 2px 0 4px; touch-action: none; background: var(--cf-screen, #0b0d0c); border-radius: 4px; }

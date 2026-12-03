@@ -15,32 +15,24 @@ allocate, and the native and WASM builds produce bit-identical audio.
 
 Early, and playable: **https://irgenslj.github.io/Confustudio/**
 
-The repository was reset on 2026-11-29 from a JavaScript prototype (kept at
-the git tag `prototype-final`) to the architecture in
-[`docs/PLAN.md`](./docs/PLAN.md), whose status table is the source of truth.
-
-- **Engine (M0–M2, done):** measured DSP foundations, a slot graph with
-  sample-accurate sequencing, a 16-channel console mixer with a per-strip
-  three-band EQ (sweepable shelves, adjustable mid width) and two sends, a true-peak limiter and Punch performance effects. Native
-  and WASM renders are bit-identical.
+- **Engine:** measured DSP foundations, a slot graph with sample-accurate
+  sequencing and automation, a 16-channel console with group buses, a
+  true-peak limiter and Punch performance effects. Native and WASM renders
+  are bit-identical.
 - **Document (`confu-doc`):** song v12 in Rust, with stable block IDs,
-  editable effect chains, track groups, exact undo and redo, migrations from every earlier
-  save, and song mode (sections where each track plays its own pattern).
-- **GB-1 in the browser (R1–R4):** a fixed retro device. It has transport, a
-  joystick, a touchscreen with banked sliders, and a performance strip with
-  tap tempo, swing, Fill, Repeat, Tape, Keep (recent stereo WAV capture), and
-  an A↔B scene fader. The sequencer and piano roll support up to 64 steps per
-  track. The middle area also houses the mixer, step-lock editor, and song
-  arranger. Instrument and effect panels sit at the sides (drawers on phones).
-  Live Rust telemetry drives the Main screen's bar and beat, playing and queued
-  patterns, track activity, instrument scope, channel spectrum, and master
-  meters. Touching a sound control draws its filter, envelope or drum voice
-  from the engine's own DSP, with the synth's live cutoff sweeping over it. New songs have separate drum channels, and older shared kits
-  retain their routing until split from the mixer.
+  effect chains, groups, exact undo and redo, migrations from every earlier
+  save, and song mode.
+- **GB-1 in the browser:** a fixed groovebox with a touchscreen, pads, a
+  performance strip (Fill, Repeat, Tape, Keep, an A↔B scene fader), a piano
+  roll, an automation window, a mixer and a pedalboard. Live Rust telemetry
+  draws the scope, meters and spectrum; sound graphics come from the
+  engine's own DSP.
+- **Pedals:** a compressor, a side-chain ducker, an eight-band matched EQ,
+  an overdrive, a distortion and a tape/BBD echo, each measured for
+  aliasing, CPU and bit-exact bypass.
 
-**Next** (PLAN §4): the automation window with breakpoint curves and Rust
-LFOs, plus the remaining touchscreen pages and their live graphics. After
-that come the sampler (R5) and sound and character (R6).
+[`docs/PLAN.md`](./docs/PLAN.md) has the roadmap and the status table. The old
+JavaScript prototype is kept only at the git tag `prototype-final`.
 
 ## Quick start
 
@@ -69,7 +61,7 @@ cargo run -p confu-render --release --example m1_demo                     # A/B 
 | Path                   | What                                                        |
 | ---------------------- | ----------------------------------------------------------- |
 | `docs/SYSTEMS.md`      | Signal and data flow of every subsystem                     |
-| `crates/confu-dsp`     | `no_std` DSP: oscillators, filters, EQ, envelopes, oversampling |
+| `crates/confu-dsp`     | `no_std` DSP: oscillators, filters, matched EQ, envelopes, oversampling, saturation, BBD |
 | `crates/confu-sdk`     | The module contract: `Module` trait, descriptors, contexts  |
 | `crates/confu-modules` | First-party modules, one file each, plus the registry       |
 | `crates/confu-doc`     | Versioned songs, editable chains, commands, undo and compile |

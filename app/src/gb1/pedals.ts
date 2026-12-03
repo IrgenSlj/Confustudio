@@ -31,6 +31,69 @@ export const KINDS: Record<string, string> = {
   'confu.punch': 'Performance FX',
 };
 
+/** Where each pedal's knobs sit. `knobs` run in a row under the print, or
+ * stacked down its right side; `foot` is the knob beside the footswitch
+ * (the blend knob when it is the mix); `hero` is one big knob placed on the
+ * print itself, at a point in print units (240 × 360). Ids are params. */
+export interface PedalLayout {
+  knobs: string[];
+  stack?: boolean;
+  foot?: string;
+  hero?: { id: string; at: [number, number] };
+}
+
+const LAYOUTS: Record<string, PedalLayout> = {
+  'confu.compressor': { knobs: ['suppress', 'output', 'regime'], foot: 'mix' },
+  'confu.ducker': { knobs: ['depth', 'rate', 'shape'], foot: 'mix' },
+  // The band knobs follow the selected band (see `eqKnobs`).
+  'confu.eq': { knobs: [], stack: true, foot: 'output' },
+  'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },
+  'confu.distortion': { knobs: ['dist', 'tone', 'level'] },
+  // Intensity is the knob a dub engineer rides: it sits on the cockpit.
+  'confu.echo': { knobs: ['time', 'wear'], foot: 'echo', hero: { id: 'intensity', at: [120, 64] } },
+  'confu.delay': { knobs: ['time', 'feedback', 'tone'], foot: 'mix' },
+  'confu.reverb': { knobs: ['size', 'decay', 'damping'], foot: 'mix' },
+  'confu.punch': { knobs: [], foot: 'tape_time', hero: { id: 'repeat_div', at: [120, 120] } },
+};
+
+/** A pedal's layout; an effect without one shows its first four controls. */
+export function layoutOf(module: string, controls: readonly string[]): PedalLayout {
+  return LAYOUTS[module] ?? { knobs: controls.slice(0, 4) };
+}
+
+/** The params that wear the blend knob (dry/wet). */
+export const BLENDS = new Set(['mix', 'echo']);
+
+/** Where each print's subject is, across (0 left, 1 right): when the face is
+ * taller than the print, the sides crop around it. */
+const FOCUS: Record<string, number> = { ronaldduck: 0.85, 'fabulous-eq': 0.6, batcat: 0.3 };
+export function focusOf(module: string): number {
+  return FOCUS[PRINTS[module] ?? ''] ?? 0.5;
+}
+
+/** Prints whose top is dark: their title prints light. */
+export const DARK_PRINTS = new Set(['batcat', 'fabulous-eq', 'marsecho']);
+
+/** Keeps the print's box (the `cover`ed print in the art frame `node`) in
+ * CSS variables on the face, so a knob can sit on a point of the print:
+ * `--cf-art-s` px per print unit, `--cf-art-x`/`--cf-art-y` its top left. */
+export function printBox(node: HTMLElement, focus: number) {
+  let f = focus;
+  const face = node.parentElement!;
+  const set = () => {
+    const s = Math.max(node.clientWidth / 240, node.clientHeight / 360);
+    face.style.setProperty('--cf-art-s', `${s}px`);
+    face.style.setProperty('--cf-art-x', `${(node.clientWidth - 240 * s) * f}px`);
+    face.style.setProperty('--cf-art-y', `${node.offsetTop}px`);
+  };
+  const observer = new ResizeObserver(set);
+  observer.observe(node);
+  return {
+    update(next: number) { f = next; set(); },
+    destroy() { observer.disconnect(); },
+  };
+}
+
 const faces = import.meta.glob<string>(['./design/pedals/*.svg', '!./design/pedals/*-mini.svg'], { eager: true, query: '?url', import: 'default' });
 const minis = import.meta.glob<string>('./design/pedals/*-mini.svg', { eager: true, query: '?url', import: 'default' });
 
@@ -46,17 +109,13 @@ export function miniOf(module: string): string | undefined {
   return print ? minis[`./design/pedals/${print}-mini.svg`] : undefined;
 }
 
-/** A patch cord from the upper pedal's out jack (right edge, `from` px above
- * the gap) down to the lower pedal's in jack (left edge, `to` px below it),
- * sagging across the gap. `width` is the board's; `side` the margin the cord
- * loops through. */
-export function cordPath(width: number, side: number, from: number, gap: number, to: number): string {
-  // The plugs stick out about 16 px past each pedal edge.
-  const right = width - side + 16;
-  const left = side - 16;
-  const mid = from + gap / 2;
+/** A patch cord down the board's right side, from the upper jack (`from`
+ * px above the gap) to the lower one (`to` px below it), looping out into
+ * the margin. `edge` is the pedals' right edge across the board. */
+export function cordPath(edge: number, from: number, gap: number, to: number): string {
+  // The plugs stick out about 14 px past the pedal edge.
+  const x = edge + 14;
   const end = from + gap + to;
-  return `M${right} 0C${right + 6} 6 ${right + 6} ${mid - 12} ${width - side - 12} ${mid}`
-    + `C${width * 0.7} ${mid + 8} ${width * 0.3} ${mid - 6} ${side + 12} ${mid + 2}`
-    + `C${left - 6} ${mid + 8} ${left - 6} ${end - 6} ${left} ${end}`;
+  const out = Math.min(26, 10 + end / 10);
+  return `M${x} 0C${x + out} ${end * 0.12} ${x + out} ${end * 0.88} ${x} ${end}`;
 }
