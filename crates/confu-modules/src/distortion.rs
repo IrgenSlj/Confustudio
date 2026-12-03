@@ -221,6 +221,9 @@ impl Module for Distortion {
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
+        // The stage's resting output, on the same path the ADAA takes for a
+        // steady input, so silence stays exactly silent.
+        let rest = Tanh::f(f64::from(BIAS)) as f32;
         for i in 0..ctx.frames {
             let dist = self.dist.tick();
             if (ctx.transport.frame + i as u64).is_multiple_of(16) {
@@ -239,9 +242,6 @@ impl Module for Distortion {
                     diodes,
                     ..
                 } = c;
-                // The stage's resting output, on the same path the ADAA takes
-                // for a steady input, so silence stays exactly silent.
-                let rest = Tanh::f(f64::from(BIAS)) as f32;
                 let clipped = oversampler.process(x[side], |v| {
                     // tanh(x + bias) − tanh(bias): even and odd harmonics.
                     let boosted = (transistor.tick(v * BOOST * 0.25 + BIAS) - rest) * 4.0;
