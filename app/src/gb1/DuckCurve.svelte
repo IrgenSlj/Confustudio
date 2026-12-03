@@ -84,12 +84,12 @@
   }
 </script>
 
+<div class="cf-duck-box">
 <svg bind:this={svg} class="cf-duck" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${name} curve`}
   onpointermove={move} onpointerup={drop} onpointercancel={drop}>
   <line class="cf-duck-unity" x1={PAD} x2={W - PAD} y1={y(1)} y2={y(1)} />
   <path class="cf-duck-fill" d={`${path} L${x(1)} ${y(0)} L${x(0)} ${y(0)} Z`} />
   <path class="cf-duck-line" d={path} />
-  {#if dot}<circle class="cf-duck-dot" cx={dot.x} cy={dot.y} r="3" />{/if}
   {#if notes && playing && gain !== undefined}<line class="cf-duck-level" x1={PAD} x2={W - PAD} y1={y(gain)} y2={y(gain)} />{/if}
   <circle class="cf-duck-hit" cx={x(shape.hold)} cy={y(shape.floor)} r="16" aria-hidden="true" onpointerdown={(event) => grab('floor', event)} />
   <circle class="cf-duck-handle" class:is-held={dragging === 'floor'} cx={x(shape.hold)} cy={y(shape.floor)} r="6" tabindex="0" role="slider"
@@ -104,3 +104,7 @@
     aria-label={`${name} release`} aria-valuemin={5} aria-valuemax={100} aria-valuenow={Math.round(params.release * 100)} aria-valuetext={`Release ${Math.round(params.release * 100)}% of the beat`}
     onpointerdown={(event) => grab('release', event)} onkeydown={(event) => nudge('release', event)} />
 </svg>
+<!-- The riding dot moves every frame: a composited transform, so it never
+     lays out or repaints the screen. -->
+{#if dot}<span class="cf-duck-dot" aria-hidden="true" style:transform={`translate(${(dot.x / W * 100).toFixed(2)}%, ${(dot.y / H * 100).toFixed(2)}%)`}></span>{/if}
+</div>

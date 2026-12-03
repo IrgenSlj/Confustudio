@@ -920,10 +920,10 @@ test('shows output-clock waveform, meters and spectrum from the Rust engine', as
   await expect(meters.getByText(/Master -[\d.]+ dBTP/)).toBeVisible();
   await expect(meters.getByText(/-\d+\.\d LUFS/)).toBeVisible();
   const spectrum = screen(page).getByRole('img', { name: 'Track spectrum' });
-  await expect(spectrum.locator('.cx-spectrum-hold')).toHaveCount(64);
-  await expect.poll(() => spectrum.locator('rect:not(.cx-spectrum-hold)').evaluateAll(
-    (bins) => bins.some((bin) => Number(bin.getAttribute('height')) > 5),
-  )).toBe(true);
+  // Bars and peak holds are two paths, one subpath per band.
+  await expect.poll(async () => ((await spectrum.locator('.cx-spectrum-hold').getAttribute('d')) ?? '').split('M').length - 1).toBe(64);
+  await expect.poll(async () => ((await spectrum.locator('path:not(.cx-spectrum-hold)').getAttribute('d')) ?? '')
+    .split('M').slice(1).some((bar) => 96 - Number(/V([\d.]+)/.exec(bar)?.[1] ?? 96) > 5)).toBe(true);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await screen(page).getByRole('tab', { name: 'Perform bank' }).click();
   await expect(screen(page).getByRole('img', { name: /Pattern map/ })).toBeVisible();
@@ -1068,7 +1068,7 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
   const curve = board.getByRole('group', { name: 'RonaldDuck curve' });
   await expect(curve).toBeVisible();
   // The dot rides the curve while the song plays.
-  await expect(curve.locator('.cf-duck-dot')).toBeVisible();
+  await expect(board.locator('.cf-duck-box .cf-duck-dot')).toBeVisible();
   // The bottom handle sets the depth; the Depth knob follows.
   const floor = curve.getByRole('slider', { name: 'RonaldDuck depth and hold' });
   await expect(floor).toHaveAttribute('aria-valuenow', '60');
@@ -1078,7 +1078,7 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
   await expect(board.getByRole('slider', { name: /^Depth/ }).first()).toHaveAttribute('aria-valuetext', /62/);
   // Keyed to the kick: the duck follows its notes and the screen shows the live level.
   await board.getByRole('combobox', { name: 'RonaldDuck trigger' }).selectOption({ label: 'Kick notes' });
-  await expect(curve.locator('.cf-duck-dot')).toHaveCount(0);
+  await expect(board.locator('.cf-duck-box .cf-duck-dot')).toHaveCount(0);
   await expect(curve.locator('.cf-duck-level')).toHaveCount(1);
   await expect.poll(async () => Number(await curve.locator('.cf-duck-level').getAttribute('y1')), { timeout: 10_000 }).toBeGreaterThan(10);
   // Dragging the trigger upward steps to the next choice without opening the list.

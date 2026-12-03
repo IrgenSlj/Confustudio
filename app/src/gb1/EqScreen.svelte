@@ -48,6 +48,18 @@
     return { band, x: xOf(freq), y: yOf(db), on: on(band), freq, db };
   }));
 
+  /** The analyser's bands as bars, one path. */
+  const bars = $derived.by(() => {
+    if (!spectrum?.length) return '';
+    const bw = (W - 2 * PAD) / spectrum.length;
+    let d = '';
+    for (let band = 0; band < spectrum.length; band++) {
+      const top = PAD + Math.min(1, Math.max(0, -spectrum[band]! / 72)) * (H - 2 * PAD);
+      d += `M${(PAD + band * bw).toFixed(1)} ${(H - PAD).toFixed(1)}V${top.toFixed(1)}h${(bw * 0.85).toFixed(2)}V${H - PAD}Z`;
+    }
+    return d;
+  });
+
   let svg: SVGSVGElement;
   let dragging = $state<number | null>(null);
   let moved = false;
@@ -126,13 +138,8 @@
   onpointerdown={add} onpointermove={move} onpointerup={drop} onpointercancel={drop}>
   <rect class="cf-eq-hit" x="0" y="0" width={W} height={H} />
   {#each [100, 1000, 10000] as f (f)}<line class="cf-eq-grid" x1={xOf(f)} x2={xOf(f)} y1={PAD} y2={H - PAD} />{/each}
-  {#if spectrum}
-    {@const bw = (W - 2 * PAD) / spectrum.length}
-    {#each Array.from(spectrum) as db, band (band)}
-      {@const top = PAD + Math.min(1, Math.max(0, -db / 72)) * (H - 2 * PAD)}
-      <rect class="cf-eq-spectrum" x={PAD + band * bw} width={bw * 0.85} y={top} height={H - PAD - top} />
-    {/each}
-  {/if}
+  <!-- One path for all the bars: a single attribute changes per frame. -->
+  {#if bars}<path class="cf-eq-spectrum" d={bars} />{/if}
   <line class="cf-eq-zero" x1={PAD} x2={W - PAD} y1={yOf(0)} y2={yOf(0)} />
   <path class="cf-eq-fill" d={`${path} L${W - PAD} ${yOf(0)} L${PAD} ${yOf(0)} Z`} />
   <path class="cf-eq-line" d={path} />

@@ -223,6 +223,11 @@ impl DcBlocker {
         self.y1 = 0.0;
     }
 
+    /// At rest: its last input and output are both exactly zero.
+    pub fn is_silent(&self) -> bool {
+        self.x1 == 0.0 && self.y1 == 0.0
+    }
+
     /// Processes one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
@@ -246,6 +251,8 @@ pub struct Saturator {
     drive: f32,
     bias: f32,
     makeup: f32,
+    /// Zero inputs in a row, up to [`Self::SETTLE`].
+    zeros: u32,
 }
 
 impl Default for Saturator {
@@ -256,6 +263,7 @@ impl Default for Saturator {
             drive: 1.0,
             bias: 0.0,
             makeup: 1.0,
+            zeros: 0,
         };
         s.set(1.0, 0.0, 48_000.0);
         s
@@ -265,6 +273,9 @@ impl Default for Saturator {
 impl Saturator {
     /// Largest bias, reached at `asymmetry = 1`.
     const MAX_BIAS: f32 = 0.5;
+    /// Zero inputs after which the oversampler holds only zeros (its four
+    /// half-band stages are far shorter).
+    const SETTLE: u32 = 256;
 
     /// Sets drive (clamped to `1..=100`), asymmetry (`0..=1`) and sample rate.
     pub fn set(&mut self, drive: f32, asymmetry: f32, sample_rate: f32) {
@@ -280,11 +291,24 @@ impl Saturator {
     pub fn reset(&mut self) {
         self.oversampler.reset();
         self.dc.reset();
+        self.zeros = 0;
     }
 
     /// Processes one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
+        // Silence in, silence out: the curve maps 0 to exactly 0, so after
+        // enough zeros the oversampler holds only zeros, and once the DC
+        // blocker's tail has flushed every tick returns exactly 0.0 again.
+        // Skip the 4× filters then (a drum kit rests most of the time).
+        if x == 0.0 {
+            if self.zeros >= Self::SETTLE && self.dc.is_silent() {
+                return 0.0;
+            }
+            self.zeros = self.zeros.saturating_add(1);
+        } else {
+            self.zeros = 0;
+        }
         let (drive, bias) = (self.drive, self.bias);
         let y = self
             .oversampler
@@ -299,6 +323,27 @@ mod tests {
     use std::vec::Vec;
 
     const SR: f32 = 48_000.0;
+
+    #[test]
+    fn saturator_rest_is_exact() {
+        // Bursts with long silences between: the skipping saturator must
+        // match one that never skips (its filters fed every zero) bit for bit.
+        let mut fast = Saturator::default();
+        fast.set(6.0, 0.15, SR);
+        let mut slow = fast;
+        let mut rng = crate::noise::Rng::new(7);
+        for n in 0..400_000 {
+            let x = if (n / 20_000) % 3 == 0 {
+                rng.next_bipolar()
+            } else {
+                0.0
+            };
+            let a = fast.tick(x);
+            slow.zeros = 0; // never settles: always runs the filters
+            let b = slow.tick(x);
+            assert_eq!(a.to_bits(), b.to_bits(), "sample {n}");
+        }
+    }
 
     #[test]
     fn ln_cosh_early_out_is_exact() {

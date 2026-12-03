@@ -81,8 +81,6 @@
     const dpr = devicePixelRatio;
     const width = cols * pitch;
     const height = rows * pitch;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const data = [...displayMessage.toUpperCase()].map((char) => {
@@ -90,31 +88,72 @@
       return Array.from({ length: 7 }, (_, row) => Number.parseInt(glyph.slice(row * 2, row * 2 + 2), 16));
     });
     const textWidth = Math.max(0, data.length * 6 - 1);
-    const style = getComputedStyle(canvas);
-    const colors = {
-      hole: style.getPropertyValue('--cf-hole').trim(),
-      lip: style.getPropertyValue('--cf-lip').trim(),
-      rim: style.getPropertyValue('--cf-rim').trim(),
-      led: theme === 'stage' ? '#ff321f' : '#ff2117',
-      core: '#fff2df',
-    };
-    const grille = document.createElement('canvas');
-    grille.width = canvas.width;
-    grille.height = canvas.height;
-    const background = grille.getContext('2d');
-    if (!background) return;
-    background.setTransform(dpr, 0, 0, dpr, 0, 0);
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        const px = x * pitch + pitch / 2;
-        const py = y * pitch + pitch / 2;
-        for (const [color, offset, size] of [[colors.rim, 1, 2.7], [colors.lip, 0.5, 2.5], [colors.hole, -0.3, 1.9]] as const) {
-          background.fillStyle = color;
-          background.beginPath();
-          background.arc(px, py + offset, size, 0, 2 * Math.PI);
-          background.fill();
+    // The grille, its colours and the LED sprites depend only on the size,
+    // the pixel ratio and the theme: built once per surface, not per message
+    // (a knob turn changes the message every step).
+    const key = `${cols}:${rows}:${dpr}:${theme}`;
+    if (surface?.key !== key || surface.canvas !== canvas) {
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const style = getComputedStyle(canvas);
+      const colors = {
+        hole: style.getPropertyValue('--cf-hole').trim(),
+        lip: style.getPropertyValue('--cf-lip').trim(),
+        rim: style.getPropertyValue('--cf-rim').trim(),
+        led: theme === 'stage' ? '#ff321f' : '#ff2117',
+        core: '#fff2df',
+      };
+      const grille = document.createElement('canvas');
+      grille.width = canvas.width;
+      grille.height = canvas.height;
+      const background = grille.getContext('2d');
+      if (!background) return;
+      background.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const px = x * pitch + pitch / 2;
+          const py = y * pitch + pitch / 2;
+          for (const [color, offset, size] of [[colors.rim, 1, 2.7], [colors.lip, 0.5, 2.5], [colors.hole, -0.3, 1.9]] as const) {
+            background.fillStyle = color;
+            background.beginPath();
+            background.arc(px, py + offset, size, 0, 2 * Math.PI);
+            background.fill();
+          }
         }
       }
+      surface = { key, canvas, colors, grille, sprites: new Map() };
+    }
+    const { colors, grille, sprites } = surface;
+    /** LED sprites by kind and sub-pixel phase, so a stamp lands on the
+     * same device pixels the drawn LED did. */
+    function led(on: boolean, px: number, py: number) {
+      const fx = Math.round(((px * dpr) % 1) * 4) / 4;
+      const fy = Math.round(((py * dpr) % 1) * 4) / 4;
+      const id = `${on}:${fx}:${fy}`;
+      let image = sprites.get(id);
+      if (!image) {
+        image = document.createElement('canvas');
+        image.width = image.height = SPRITE * dpr;
+        const c = image.getContext('2d')!;
+        c.setTransform(dpr, 0, 0, dpr, fx, fy);
+        const mid = SPRITE / 2;
+        c.shadowColor = colors.led;
+        c.shadowBlur = on ? 9 : 5;
+        c.fillStyle = colors.led;
+        c.beginPath();
+        c.arc(mid, mid, 2.25, 0, 2 * Math.PI);
+        c.fill();
+        c.shadowBlur = 0;
+        if (on) {
+          c.fillStyle = colors.core;
+          c.beginPath();
+          c.arc(mid - 0.3, mid - 0.3, 0.9, 0, 2 * Math.PI);
+          c.fill();
+        }
+        sprites.set(id, image);
+      }
+      return { image, x: Math.floor(px * dpr) / dpr - SPRITE / 2, y: Math.floor(py * dpr) / dpr - SPRITE / 2 };
     }
 
     const now = performance.now();
@@ -150,21 +189,11 @@
             ? (1 - age) * Math.exp(-(((Math.hypot(px - width / 2, py - height / 2) - radius) / 16) ** 2))
             : 0;
           if (on || glow > 0.08) {
-            // A vivid LED: a bloom, the lens, then a hot core.
+            // A vivid LED (bloom, lens, hot core), stamped from a sprite drawn
+            // once: a shadow blur per LED per frame was the cost.
             context!.globalAlpha = on ? 1 : glow;
-            context!.shadowColor = colors.led;
-            context!.shadowBlur = on ? 9 : 5;
-            context!.fillStyle = colors.led;
-            context!.beginPath();
-            context!.arc(px, py, 2.25, 0, 2 * Math.PI);
-            context!.fill();
-            context!.shadowBlur = 0;
-            if (on) {
-              context!.fillStyle = colors.core;
-              context!.beginPath();
-              context!.arc(px - 0.3, py - 0.3, 0.9, 0, 2 * Math.PI);
-              context!.fill();
-            }
+            const sprite = led(on, px, py);
+            context!.drawImage(sprite.image, sprite.x, sprite.y, SPRITE, SPRITE);
             context!.globalAlpha = 1;
           }
         }
@@ -176,6 +205,9 @@
   });
 
   let paintedPulse = 0;
+  let surface: { key: string; canvas: HTMLCanvasElement; colors: { hole: string; lip: string; rim: string; led: string; core: string }; grille: HTMLCanvasElement; sprites: Map<string, HTMLCanvasElement> } | null = null;
+  /** An LED sprite's size in CSS px: the lens and its widest bloom. */
+  const SPRITE = 32;
 </script>
 
 <button type="button" class="cf-speaker gb-v5-speaker" aria-label="Audition selected track" title="Audition selected track" {disabled} onclick={onAudition}>
