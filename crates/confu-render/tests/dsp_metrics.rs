@@ -264,12 +264,13 @@ fn synth_oscillators_reinforce_each_other_at_zero_detune() {
 fn drive_pedals_keep_their_aliases_far_below_the_tone() {
     // Measured after each pedal's tone stage, as the player hears it. 4x
     // alone left the overdrive at -31 dB; with antiderivative anti-aliasing
-    // it is -65 dB. The hard clipper at 220x gain is -53 dB, partly because
-    // its mid-scoop stack dips the 5 kHz tone about 15 dB more than the low
-    // aliases (next: second-order ADAA or 8x for it). The golden file ratchets both.
+    // it is -65 dB. The hard clipper at 220x gain was -53 dB with first-order
+    // ADAA (its mid-scoop stack dips the 5 kHz tone below the low aliases);
+    // second-order ADAA on the clip makes it -75 dB, better than 8x (-66 dB).
+    // The golden file ratchets both.
     for (module, drive, bound) in [
         ("confu.overdrive", "drive", -60.0),
-        ("confu.distortion", "dist", -50.0),
+        ("confu.distortion", "dist", -70.0),
     ] {
         let aliasing = pedal_aliasing(module, drive);
         println!("{module} flat out at 5 kHz: audible aliasing {aliasing:.1} dB");
