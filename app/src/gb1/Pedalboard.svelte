@@ -88,6 +88,13 @@
     const index = Math.round(workspace.parameters(block).find((p) => p.id === 'heads')?.value ?? 5);
     return HEAD_SETS[index] ?? 0b101;
   }
+  function echoMode(block: number): number {
+    return Math.round(workspace.parameters(block).find((p) => p.id === 'mode')?.value ?? 0);
+  }
+  function setEchoMode(block: number, mode: number) {
+    const definition = descriptor('confu.echo').params.find((p) => p.id === 'mode')!;
+    onChange(paramControl(workspace, block, 'confu.echo', 'mode', 'Mode', 'ink'), toNormalized(definition, mode));
+  }
   /** Switches one head; the last head on stays on. */
   function toggleHead(block: number, head: number) {
     const next = echoHeads(block) ^ (1 << head);
@@ -258,6 +265,13 @@
           {/if}
           {#if item.module === 'confu.echo'}
             {@const on = echoHeads(item.id)}
+            <div class="cf-echo-heads" role="radiogroup" aria-label={`${definition.name} mode`}>
+              <span class="label-11">Mode</span>
+              {#each ['Tape', 'BBD'] as mode, index (mode)}
+                <button type="button" class="cf-echo-head" role="radio" aria-checked={echoMode(item.id) === index} disabled={busy}
+                  onclick={() => setEchoMode(item.id, index)}>{mode}</button>
+              {/each}
+            </div>
             <div class="cf-echo-heads" role="group" aria-label={`${definition.name} heads`}>
               <span class="label-11">Heads</span>
               {#each [0, 1, 2] as head (head)}

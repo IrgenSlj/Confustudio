@@ -908,9 +908,12 @@ and ends with the owner's ear.
     (lamp keys on the pedal), record-head saturation that holds
     self-oscillation, bandwidth falling with Time, one Wear knob for wow,
     flutter and darkness, Echo added to an untouched dry. Hermite reads
-    (`confu_dsp::interp`, shared with the sampler later). Next: BBD mode,
-    then Return A on this engine (a song migration, since it changes the
-    return's sound).
+    (`confu_dsp::interp`, shared with the sampler later).
+  - **BBD mode done (2026-12-03):** `confu_dsp::bbd` (clocked buckets,
+    modal Butterworth input and output filters read between samples);
+    Mode switch on the pedal, heads become taps. Next: Return A on this
+    engine (a song migration, since it changes the return's sound; owner
+    call), a compander and its noise (needs a decision on hiss).
 - **D2. Distortion:**
   - Pre-emphasis, then a waveshaper at 2× oversampling with ADAA, then a
     passive tone stack modelled from component values (Yeh's tone stack

@@ -277,8 +277,17 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - Wow (0.6 Hz sine plus a seeded drift) and flutter (7.1 Hz) scale the
   travel time, so longer echoes warble more. Silence stays exactly silent;
   Echo at 0 is bit-exact dry.
-- Tests: head positions, wire at Echo 0, bounded self-oscillation, darker
-  with time, block-size invariance. CPU: 0.37% of a core, all heads on.
+- **BBD mode** (`confu-dsp/src/bbd.rs`, Holters and Parker 2018): the same
+  loop through a clocked bucket line instead of tape. 3 × 4 096 buckets,
+  heads are taps at 4 096, 8 192 and 12 288; the clock is 4 096 / Time and
+  wobbles with Wear. Input and output filters are 4th-order Butterworth
+  modes (zero-order-hold input read at each tick, step-exact output),
+  cut at 0.6 × clock up to 9 kHz, so long times lose top and alias a
+  little, as a long BBD echo does.
+- Tests: head positions (tape and BBD), wire at Echo 0, bounded
+  self-oscillation, darker with time, block-size invariance; `bbd::tests`
+  (unity at DC, delay = taps / clock, aliasing of a slow clock, silence).
+  CPU: 0.37% of a core on tape, 0.82% BBD at 1/16 with every tap.
 
 ## 9c. RonaldDuck ducker (`ducker.rs`, `app/src/gb1/duck.ts`)
 
