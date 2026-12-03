@@ -817,15 +817,17 @@ ducking curve"):
 - Tests: within 0.1 dB of the analog curve up to 16 kHz at 48 kHz.
 - **First version done (2026-12-02):** `confu.eq` (Fabulous EQ) and
   `confu_dsp::matched`. Bells and cuts are matched sections in f64; the
-  shelves stay TPT for now (matched shelves are a separate design). Moves
+  shelves were TPT at first (see below). Moves
   glide 20 ms with coefficients every 32 frames on the engine grid. The
   0.1 dB target holds below 2 kHz; near the top the method itself gives
   0.41 dB worst for a wide 8 kHz bell and 0.54 dB at 16 kHz (bilinear:
   2.45 and 4.37 dB), so the test pins those measured bounds. The pedal
   screen draws the exact response from Rust (`blockCurve`): tap to switch
   on a free bell, drag nodes, scroll for Q, double-click to switch off;
-  the knobs follow the selected band. Next: the spectrum overlay, matched
-  shelves, then dynamic EQ per band.
+  the knobs follow the selected band. The EQ's output spectrum (a scope
+  tap per unbypassed EQ, 64 log bands) sits behind the curve. Matched
+  shelves done (2026-12-03): every band is now one matched path. Next:
+  dynamic EQ per band.
 
 **B3. Saturator**, with three curves:
 - **Tape:** hysteresis in the manner of Chowdhury's physical tape model
@@ -845,6 +847,9 @@ Each curve has auto-gain and a tone tilt.
   - Unison with detune spread and a stereo spread.
   - A seeded, deterministic per-voice analog drift.
 - Then: a sub oscillator, noise, a second envelope and declicking.
+- **Glide done (2026-12-03):** `confu.synth` v4, constant time (0–1 s),
+  from the last note played; a knob on the instrument panel's envelope
+  row. Constant rate, priorities and unison follow.
 
 #### Phase C: the sampler (R5, then the placeholder list)
 
@@ -921,9 +926,9 @@ and ends with the owner's ear.
     cubic knee, 723 Hz / 1.06 kHz blend stack). Nonlinear stages run at 4×
     with first-order ADAA (`saturate::Adaa`, f64). Audible aliasing flat
     out on a 5 kHz tone, after the tone stage: −65 dB (4× alone: −31 dB)
-    and −53 dB; both ratcheted in the golden file. Next: second-order
-    ADAA or 8× for the hard clipper, the fuzz, then a component-value tone
-    stack.
+    and −53 dB; both ratcheted in the golden file. Second-order ADAA on
+    the hard clip (2026-12-03) brings BatCat to −75 dB at 4× (8× alone
+    measured −66 dB). Next: the fuzz, then a component-value tone stack.
 - **D3. Drum synth generator** (`confu.drums` v2):
   - **Models:**
     - Kick: a sine with an exponential pitch envelope, a click and drive,

@@ -1,11 +1,10 @@
 //! `confu.eq`: Fabulous EQ, an eight-band parametric equalizer.
 //!
 //! Fixed slots, each with its own On switch: a low cut, a low shelf, four
-//! bells, a high shelf and a high cut. The bells and the cuts are matched
-//! second-order sections (`confu_dsp::matched`), so a bell at 12 kHz has
-//! the width it was set to instead of the bilinear transform's narrower
-//! one; the cuts cascade Butterworth sections for 12, 24 or 48 dB/octave.
-//! The shelves are the console's TPT shelves (`confu_dsp::eq`).
+//! bells, a high shelf and a high cut. Every band is matched second-order
+//! sections (`confu_dsp::matched`), so a bell or a shelf at 12 kHz has the
+//! shape it was set to instead of the bilinear transform's cramped one; the
+//! cuts cascade Butterworth sections for 12, 24 or 48 dB/octave.
 //!
 //! Parameter moves glide over 20 ms. Coefficients are recomputed every
 //! [`CHUNK`] frames on the engine's frame grid (not the host's blocks), so a
@@ -13,7 +12,7 @@
 //! skipped; with every band out of the way and Output at 0 dB the signal
 //! passes bit-exact.
 
-use confu_dsp::{eq as tpt, matched, math, smooth::Smoother};
+use confu_dsp::{matched, math, smooth::Smoother};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
@@ -234,15 +233,6 @@ struct Setting {
     sections: usize,
 }
 
-/// One band's filters, both channels. Kept inline (no box): the slots
-/// are a fixed array walked every sample.
-#[derive(Clone, Copy, Debug)]
-#[allow(clippy::large_enum_variant)]
-enum Filter {
-    Matched([matched::Coefs; 4], [[matched::Section; 4]; 2]),
-    Shelf(tpt::Coefs, [tpt::Band; 2]),
-}
-
 /// Target values of band `b` from params, with the On switch as `fade`.
 fn target(p: &[f32], b: usize) -> (Setting, f32) {
     let base = b * PER_BAND;
@@ -270,11 +260,11 @@ impl Setting {
     }
 }
 
-/// The band's coefficients for a setting.
-fn design(kind: Kind, s: &Setting, sample_rate: f32) -> ([matched::Coefs; 4], tpt::Coefs) {
+/// The band's sections for a setting.
+fn design(kind: Kind, s: &Setting, sample_rate: f32) -> [matched::Coefs; 4] {
     let sr = f64::from(sample_rate);
     let mut sections = [matched::Coefs::FLAT; 4];
-    let mut shelf = tpt::Coefs::FLAT;
+    let (freq, q, amount) = (f64::from(s.freq), f64::from(s.q), f64::from(s.amount));
     match kind {
         Kind::Bell => {
             sections[0] =
@@ -294,16 +284,20 @@ fn design(kind: Kind, s: &Setting, sample_rate: f32) -> ([matched::Coefs; 4], tp
                 };
             }
         }
-        Kind::LowShelf | Kind::HighShelf => {
-            let shape = if kind == Kind::LowShelf {
-                tpt::Shape::LowShelf
-            } else {
-                tpt::Shape::HighShelf
-            };
-            shelf = tpt::Coefs::new(shape, s.freq, s.q, s.amount, sample_rate);
+        Kind::LowShelf => sections[0] = matched::Coefs::low_shelf(freq, q, amount, sr),
+        Kind::HighShelf => sections[0] = matched::Coefs::high_shelf(freq, q, amount, sr),
+    }
+    sections
+}
+
+impl Kind {
+    /// Sections a band plays at a setting: one, or the cut's slope.
+    fn sections(self, s: &Setting) -> usize {
+        match self {
+            Kind::LowCut | Kind::HighCut => s.sections,
+            _ => 1,
         }
     }
-    (sections, shelf)
 }
 
 /// Gain in dB of the whole EQ at `freq_hz`, from params (the curve the
@@ -315,19 +309,15 @@ pub fn response_db(params: &[f32], freq_hz: f32, sample_rate: f32) -> f32 {
         if on == 0.0 || !s.active() {
             continue;
         }
-        let (sections, shelf) = design(*kind, &s, sample_rate);
-        db += match kind {
-            Kind::LowShelf | Kind::HighShelf => shelf.response_db(freq_hz, sample_rate),
-            _ => sections[..if *kind == Kind::Bell { 1 } else { s.sections }]
-                .iter()
-                .map(|c| c.response_db(f64::from(freq_hz), f64::from(sample_rate)) as f32)
-                .sum(),
-        };
+        db += design(*kind, &s, sample_rate)[..kind.sections(&s)]
+            .iter()
+            .map(|c| c.response_db(f64::from(freq_hz), f64::from(sample_rate)) as f32)
+            .sum::<f32>();
     }
     db
 }
 
-/// One slot: what it plays now, where it glides to, and its filter.
+/// One slot: what it plays now, where it glides to, and its sections.
 #[derive(Clone, Copy, Debug)]
 struct Slot {
     kind: Kind,
@@ -335,7 +325,9 @@ struct Slot {
     /// On fade, `0..=1`.
     fade: f32,
     designed: Option<Setting>,
-    filter: Filter,
+    coefs: [matched::Coefs; 4],
+    /// Per channel.
+    state: [[matched::Section; 4]; 2],
 }
 
 impl Slot {
@@ -351,15 +343,8 @@ impl Slot {
             now,
             fade: 0.0,
             designed: None,
-            filter: match kind {
-                Kind::LowShelf | Kind::HighShelf => {
-                    Filter::Shelf(tpt::Coefs::FLAT, [tpt::Band::ZERO; 2])
-                }
-                _ => Filter::Matched(
-                    [matched::Coefs::FLAT; 4],
-                    [[matched::Section::default(); 4]; 2],
-                ),
-            },
+            coefs: [matched::Coefs::FLAT; 4],
+            state: [[matched::Section::default(); 4]; 2],
         }
     }
 
@@ -404,21 +389,15 @@ impl Slot {
         if !playing.active() {
             self.clear();
         }
-        let (sections, shelf) = design(self.kind, &playing, sample_rate);
-        match &mut self.filter {
-            Filter::Matched(c, _) => *c = sections,
-            Filter::Shelf(c, _) => *c = shelf,
-        }
+        self.coefs = design(self.kind, &playing, sample_rate);
         self.designed = Some(playing);
     }
 
     fn clear(&mut self) {
-        match &mut self.filter {
-            Filter::Matched(_, state) => {
-                state.iter_mut().flatten().for_each(matched::Section::reset)
-            }
-            Filter::Shelf(_, state) => state.iter_mut().for_each(tpt::Band::reset),
-        }
+        self.state
+            .iter_mut()
+            .flatten()
+            .for_each(matched::Section::reset);
     }
 
     #[inline]
@@ -426,28 +405,19 @@ impl Slot {
         let Some(playing) = self.designed.filter(Setting::active) else {
             return x;
         };
-        match &mut self.filter {
-            Filter::Shelf(c, state) => [state[0].tick(x[0], c), state[1].tick(x[1], c)],
-            Filter::Matched(c, state) => {
-                let n = if self.kind == Kind::Bell {
-                    1
-                } else {
-                    playing.sections
-                };
-                let mut y = x;
-                for (ch, side) in y.iter_mut().enumerate() {
-                    for (section, coefs) in state[ch][..n].iter_mut().zip(&c[..n]) {
-                        *side = section.tick(*side, coefs);
-                    }
-                }
-                if matches!(self.kind, Kind::LowCut | Kind::HighCut) && playing.amount < 1.0 {
-                    // Fading a cut in or out: blend with the dry signal.
-                    let m = playing.amount;
-                    y = [x[0] + m * (y[0] - x[0]), x[1] + m * (y[1] - x[1])];
-                }
-                y
+        let n = self.kind.sections(&playing);
+        let mut y = x;
+        for (side, state) in y.iter_mut().zip(&mut self.state) {
+            for (section, coefs) in state[..n].iter_mut().zip(&self.coefs[..n]) {
+                *side = section.tick(*side, coefs);
             }
         }
+        if matches!(self.kind, Kind::LowCut | Kind::HighCut) && playing.amount < 1.0 {
+            // Fading a cut in or out: blend with the dry signal.
+            let m = playing.amount;
+            y = [x[0] + m * (y[0] - x[0]), x[1] + m * (y[1] - x[1])];
+        }
+        y
     }
 }
 

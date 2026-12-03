@@ -30,9 +30,9 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.punch", 0.5),      // 0.11, every effect on
     ("confu.group", 0.5),      // 0.02
     ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
-    ("confu.eq", 2.0),         // 0.39, every band on, 48 dB cuts
+    ("confu.eq", 2.0),         // 0.32, every band on, 48 dB cuts
     ("confu.overdrive", 6.0),  // 2.09, 4x loop with an ADAA clip
-    ("confu.distortion", 6.0), // 2.46, 4x boost, gain and clip, two ADAA stages
+    ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
     ("confu.echo", 2.0),       // 0.82, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
 ];

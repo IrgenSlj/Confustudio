@@ -130,6 +130,11 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
  Σ voices ─► ×(1 + ½·k) resonance makeup ─► ×0.6·level ─► DC blocker (10 Hz) ─► out
 ```
 
+- Glide (v4): constant time. A note starts from the last note played (or
+  from where its voice still sounds) and moves linearly in pitch to the
+  new one over Glide ms, at the control rate. At 0 the pitch is the note's
+  exactly, so older songs render bit-identically.
+
 - Displays: `filter_response_db` (exact ladder response, rest and envelope
   peak) and `amp_curve` (the real `Adsr`), served to the screen as
   `soundPreview`. Tests: `synth::tests`, `dsp_metrics.rs` (bend, vibrato,
@@ -214,7 +219,7 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 
 ```
  in L/R ─► low cut ─► low shelf ─► bell ×4 ─► high shelf ─► high cut ─► × output ─► out L/R
-           (1/2/4 matched)  (TPT)    (matched)   (TPT)      (1/2/4 matched)
+           (1/2/4 matched) (matched) (matched)  (matched)   (1/2/4 matched)
  params ─► glide 20 ms, redesign every 32 frames on the engine grid
  params ─► eq::response_db ─► doc-web blockCurve ─► pedal screen (nodes, curve)
 ```
@@ -222,6 +227,11 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - Matched sections: impulse-invariant poles, zeros solved from the squared
   magnitude to match the analog prototype at DC and the centre (Vicanek
   2016), designed and run in f64 (transposed direct form II).
+- Shelves (`low_shelf`, `high_shelf`): impulse-invariant poles at the
+  prototype's (corner moved by √A, damping 1/(2Q)); the squared numerator
+  matches the analog curve at DC, Nyquist and the corner. 0.07 dB from the
+  prototype at 8 kHz (bilinear 0.62); near Nyquist the three terms run
+  out (16 kHz: 0.83 vs 1.45 dB).
 - Cuts cascade Butterworth Qs; the Q knob scales the last section.
 - An off or flat band is skipped, so every band out of the way and Output
   at 0 dB passes bit-exact.
@@ -234,13 +244,15 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 ```
  BadDog: x ─┬───────────────────────────────────────────────(+)─► tone LP ─► DC ─► level
             └► [4×: HP 720 Hz ─► gain 21–41 dB ─► LP 60→5.7 kHz ─► ADAA tanh] ┘
- BatCat: x ─► [4×: ADAA tanh(boost + bias) ─► gain 1–22× ─► LP ─► ADAA cubic clip]
+ BatCat: x ─► [4×: ADAA tanh(boost + bias) ─► gain 1–22× ─► LP ─► ADAA2 cubic clip]
               ─► (1−t)·LP 723 Hz + t·HP 1.06 kHz ─► DC ─► level
 ```
 
 - First-order ADAA (Parker, Zavalishin and Le Bivic 2016) on every
   waveshaper, in f64; `reset_at` starts a biased stage at its rest point so
-  silence stays exactly silent.
+  silence stays exactly silent. BatCat's hard clip uses second-order ADAA
+  (`Adaa2`, Bilbao et al. 2017; one sample of delay): −75 dB flat out at
+  5 kHz, where first order gave −53 dB and 8× −66 dB.
 - Corners retune every 16 frames on the engine grid (block-size invariant).
 - Metrics: `pedal.*.audible_aliasing_db` (report.rs, golden ratchet).
 

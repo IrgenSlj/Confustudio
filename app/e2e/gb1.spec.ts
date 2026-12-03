@@ -177,6 +177,17 @@ test('keeps a pedal from a newer version and passes sound through it', async ({ 
   await expect(board.getByRole('note')).toHaveCount(0);
 });
 
+test('the synth glides between notes when Glide is up', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the instrument panel is a drawer on phones');
+  await page.goto('/');
+  await trackKey(page, 'Lead').click();
+  const glide = page.getByRole('slider', { name: /Glide/ }).first();
+  await expect(glide).toBeVisible();
+  await glide.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(glide).not.toHaveAttribute('aria-valuetext', /^0(\.0)? ?ms/);
+});
+
 test('Marsattack switches its tape heads', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Lead').click();
@@ -1076,6 +1087,8 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
 test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs follow the band', async ({ page }, info) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
+  // Play first: on a phone the effects drawer covers the transport.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   const board = await openEffects(page);
   await board.getByRole('button', { name: /Add effect/ }).click();
   await board.getByRole('button', { name: 'Fabulous EQ', exact: true }).click();
@@ -1096,5 +1109,7 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await page.keyboard.press('Shift+ArrowUp');
   await expect(screen.getByRole('slider', { name: label })).not.toHaveAttribute('aria-valuetext', before);
   await expect(board.getByRole('slider', { name: /^Band \d Gain/ }).first()).toBeVisible();
+  // Playing, the EQ's output spectrum rises behind the curve.
+  await expect(screen.locator('.cf-eq-spectrum').first()).toBeAttached({ timeout: 10_000 });
   await page.screenshot({ path: info.outputPath('fabulous-eq.png') });
 });
