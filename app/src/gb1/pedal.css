@@ -17,6 +17,7 @@
   border-radius: var(--cf-pedal-radius) var(--cf-pedal-radius) var(--cf-pedal-fillet) var(--cf-pedal-radius);
   box-shadow: var(--cf-pedal-shadow);
   isolation: isolate;
+  contain: layout style; /* an edit inside a pedal lays out only that pedal */
   transition: transform var(--dur-snap) var(--ease-snap), box-shadow var(--dur-snap) var(--ease-snap);
 }
 .cf-pedal-face {
@@ -62,7 +63,8 @@
 .cf-pedal-decal { box-sizing: border-box; background: var(--cf-pedal-decal); color: var(--ink); border-radius: 6px; box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); }
 
 /* ---------- Art ---------- */
-.cf-pedal-art { position: absolute; inset: var(--cf-art-top, 0px) 0 0; z-index: 0; margin: 0; transition: filter var(--dur-led) linear; }
+.cf-pedal-art { position: absolute; inset: var(--cf-art-top, 0px) 0 0; z-index: 0; margin: 0; transition: filter var(--dur-led) linear;
+  transform: translateZ(0); /* own layer: the print rasterises once, a knob turn never redraws it (re-rasters on zoom, unlike will-change) */ }
 .cf-pedal-face:has(.cf-pedal-art) { background-color: var(--cf-art-sky, var(--cf-pedal-metal)); }
 /* Marsattack: the print sits a little lower, so its cockpit clears the title. */
 .cf-pedal[data-pedal="marsecho"] { --cf-art-top: 40px; --cf-art-sky: #3f0b3a; --cf-pedal-hero-cap: #a3c20c; }
@@ -151,6 +153,9 @@
 /* A screen (EQ, ducker): a dark window with the pedal's light. */
 .cf-pedal-screen {
   position: relative; box-sizing: border-box; padding: 4px; overflow: hidden; margin-inline: -4px;
+  /* Own layer and containment: the live curve repaints and lays out only
+     the screen, never the rack. */
+  transform: translateZ(0); contain: layout style paint;
   border-radius: var(--radius-sm); background: var(--screen); box-shadow: var(--shadow-screen);
   --accent: var(--cf-pedal-light); --cf-screen: transparent;
 }

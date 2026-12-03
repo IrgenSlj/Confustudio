@@ -103,7 +103,7 @@
 </script>
 
 {#snippet meter(value: number, name: string)}
-  <span class="cx-meter" role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={1} aria-valuenow={value}>
+  <span class="cx-meter" role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={1} aria-valuenow={Math.round(value * 16) / 16}>
     {#each Array(16) as _, i (i)}<i class:is-on={16 - i <= value * 16} class:is-hot={i < 3}></i>{/each}
   </span>
 {/snippet}

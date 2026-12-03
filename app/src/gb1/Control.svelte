@@ -113,7 +113,10 @@
     if (onPress && !drag.moved && Math.abs(travel) < 4) return;
     if (Math.abs(delta) > 0) { lastTap = 0; drag.moved = true; }
     drag.value = Math.max(0, Math.min(1, drag.value + delta * (event.shiftKey ? 0.1 : 1)));
-    onChange(drag.value);
+    // One edit a frame: a fast drag sends several moves per frame, and each
+    // edit runs the document, the engine and the readout. The last value
+    // lands with the frame (and on release, see `finish`).
+    if (!slideFrame) slideFrame = requestAnimationFrame(flushSlide);
     drag.x = event.clientX;
     drag.y = event.clientY;
   }
@@ -136,6 +139,7 @@
     let pending = 0;
     let remainder = 0;
     let lastId: string | undefined;
+    let wheelFrame = 0;
     const stop = on(node, 'wheel', (event) => {
       if (control.disabled || cell || fader || event.ctrlKey || event.metaKey) return;
       // A sideways scroll over a touchscreen slider turns the wheel instead.
@@ -159,9 +163,10 @@
       if (!ticks) return;
       remainder -= ticks * unit;
       pending = Math.max(0, Math.min(1, pending + ticks * control.increment));
-      onChange(pending);
+      // A trackpad scrolls many events a frame: one edit a frame.
+      if (!wheelFrame) wheelFrame = requestAnimationFrame(() => { wheelFrame = 0; onChange(pending); });
     }, { passive: false });
-    return { destroy: stop };
+    return { destroy: () => { stop(); if (wheelFrame) cancelAnimationFrame(wheelFrame); } };
   }
 
   function key(event: KeyboardEvent) {

@@ -584,8 +584,11 @@
   }
 
   // Paint newly mounted scopes from the last frame for this instrument.
+  /** The selected instrument's block: a primitive, so effects keyed on it
+   * rerun on selection, not on every edit (each makes a new `track`). */
+  const instrumentBlock = $derived(track?.instrument);
   $effect(() => {
-    const block = track?.instrument;
+    const block = instrumentBlock;
     void theme;
     const canvases = [scope, instrumentScope].filter((canvas) => canvas != null);
     if (!canvases.length) return;
@@ -602,6 +605,22 @@
     }
     return () => observer.disconnect();
   });
+
+  /** The track spectrum's bars (dB per band, 0 to −96) as one path. */
+  function spectrumBars(spectrum: ArrayLike<number>): string {
+    let d = '';
+    for (let band = 0; band < spectrum.length; band++) {
+      const top = Math.max(0, -spectrum[band]!);
+      if (top < 96) d += `M${band} 96V${top.toFixed(1)}h.9V96Z`;
+    }
+    return d;
+  }
+  /** The peak holds: a 1-unit tick per band. */
+  function spectrumHolds(peaks: ArrayLike<number>): string {
+    let d = '';
+    for (let band = 0; band < peaks.length; band++) d += `M${band} ${Math.max(0, Math.min(95, -peaks[band]!)).toFixed(1)}h.9v1h-.9Z`;
+    return d;
+  }
 
   function draw(time: number) {
     const sample = host?.readOutputTelemetry();
@@ -1479,11 +1498,10 @@
       <div class="cx-eq-screen">
         <div class="cx-spectrum-graph">
           {#if channelDisplay?.spectrum && channelDisplay.spectrumPeak}
+            <!-- Bars and peak holds as two paths: two attributes change a frame, not 128 rects. -->
             <svg class="cx-spectrum" viewBox="0 0 64 96" preserveAspectRatio="none" role="img" aria-label="Track spectrum">
-              {#each channelDisplay.spectrum as db, band (band)}
-                <rect x={band} width=".9" y={Math.max(0, -db)} height={Math.max(0, 96 + Math.min(db, 0))} />
-                <rect class="cx-spectrum-hold" x={band} width=".9" height="1" y={Math.max(0, Math.min(95, -channelDisplay.spectrumPeak[band]!))} />
-              {/each}
+              <path d={spectrumBars(channelDisplay.spectrum)} />
+              <path class="cx-spectrum-hold" d={spectrumHolds(channelDisplay.spectrumPeak)} />
             </svg>
           {/if}
           <EqCurve {workspace} settings={channelEq} />

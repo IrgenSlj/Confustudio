@@ -55,8 +55,29 @@
   const dbY = (db: number) => 4 + ((TOP_DB - Math.max(FLOOR_DB, Math.min(TOP_DB, db))) / (TOP_DB - FLOOR_DB)) * (H - 8);
   const levelY = (level: number) => H - 4 - Math.max(0, Math.min(1, level)) * (H - 10);
 
-  const curves = $derived.by(() => {
-    void controls.map((control) => control.normal).join();
+  /** The curves render the voice through the module's own DSP, so they
+   * rerun only when this block's params (or the view) change, and at most
+   * every 80 ms while a knob moves; the last change always lands. */
+  type Curves = { main: string; ghost: string; seconds: number } | null;
+  let memo: { key: string; value: Curves } | null = null;
+  let curves = $state.raw<Curves>(null);
+  let lastRun = -Infinity;
+  $effect(() => {
+    void controls;
+    const key = `${block}:${kind}:${voice}:${workspace.parameters(block).map((p) => p.value).join()}`;
+    if (memo?.key === key) { curves = memo.value; return; }
+    const run = () => {
+      lastRun = performance.now();
+      const value = compute();
+      memo = { key, value };
+      curves = value;
+    };
+    const wait = 80 - (performance.now() - lastRun);
+    if (wait <= 0) { run(); return; }
+    const timer = setTimeout(run, wait);
+    return () => clearTimeout(timer);
+  });
+  function compute(): Curves {
     try {
       if (kind === 'filter') {
         const { rest, peak } = workspace.soundPreview(block, 'filter', POINTS);
@@ -67,7 +88,7 @@
     } catch {
       return null;
     }
-  });
+  }
   const liveX = $derived(kind === 'filter' && live >= 20 ? (Math.log10(live / 20) / 3) * W : null);
   const title = $derived(kind === 'filter' ? 'Filter' : kind === 'amp' ? 'Envelope' : 'Voice');
   /** Gridlines: 100 Hz, 1 kHz, 10 kHz for the filter; quarters of the span otherwise. */

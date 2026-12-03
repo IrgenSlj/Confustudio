@@ -177,8 +177,11 @@
   }
 
   // Keep the current track in view by scrolling the strip only, never the page.
+  // Keyed on the id alone: every edit makes a new `track` object, and
+  // measuring the strip on each knob step forced a layout per frame.
+  const currentId = $derived(track?.id);
   $effect(() => {
-    const id = track?.id;
+    const id = currentId;
     const element = rail;
     if (!element || id === undefined) return;
     const key = element.querySelector<HTMLElement>(`[data-lane="${id}"]`);
@@ -205,14 +208,14 @@
   <button type="button" class="cx-tkey" data-lane={lane.id}
     class:is-current={track?.id === lane.id} class:is-off={off} class:is-dragging={dragging} class:is-picked={pick.includes(lane.id)}
     class:is-gap-before={!!drag && !dragging && !chord && drag.target === index - (song.tracks.findIndex((l) => l.id === drag?.id) < index ? 1 : 0)}
-    style:--cf-cap={cap(tone)} style:--cf-led={light(tone)} style:--level={levels[lane.instrument] ?? 0}
+    style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}
     style:--dx={dragging && !chord ? `${drag?.dx ?? 0}px` : '0px'}
     aria-pressed={track?.id === lane.id}
     aria-label={lane.name} title={`${lane.name}${off ? ' (muted)' : ''}: tap to select, double tap to mute, hold to move; ⇧-click picks a range, Ctrl/⌘-click adds one (touch: hold and tap others)`}
     onpointerdown={(event) => down(event, lane)} onpointermove={move}
     onpointerup={(event) => up(event, lane)} onpointercancel={cancel} onlostpointercapture={() => { if (drag) cancel(); }}
     oncontextmenu={(event) => event.preventDefault()} onkeydown={(event) => keyboard(event, lane, index)}>
-    <span class="cx-tkey-led" aria-hidden="true"></span>
+    <span class="cx-tkey-led" aria-hidden="true" style:--level={levels[lane.instrument] ?? 0}></span>
     <span class="cx-tkey-num value-11">{String(index + 1).padStart(2, '0')}
       <img src={lane.kind === 'drum' ? drumIcon : synthIcon} alt="" width="12" height="12" draggable="false" /></span>
     <span class="cx-tkey-name label-11">{lane.name}</span>
@@ -224,10 +227,9 @@
   {@const shut = folded.has(group.strip.id)}
   <div class="cx-group-key" class:is-folded={shut}>
     <button type="button" class="cx-tkey is-group-key" class:is-off={off} data-group={group.strip.id}
-      style:--level={levels[group.strip.id] ?? 0}
       aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap for its effects, double tap to mute its tracks`}
       onclick={(event) => tapGroup(event, group)}>
-      <span class="cx-tkey-led" aria-hidden="true"></span>
+      <span class="cx-tkey-led" aria-hidden="true" style:--level={levels[group.strip.id] ?? 0}></span>
       <span class="cx-tkey-num value-11">GRP {BUS_NAMES[bus]}{#if shut} · {lanes.length}{/if}</span>
       <span class="cx-tkey-name label-11">{group.name}</span>
     </button>
