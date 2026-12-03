@@ -244,6 +244,30 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - Corners retune every 16 frames on the engine grid (block-size invariant).
 - Metrics: `pedal.*.audible_aliasing_db` (report.rs, golden ratchet).
 
+## 9b4. Marsattack tape echo (`echo.rs`, `confu-dsp/src/interp.rs`)
+
+```
+ l,r ─┬─────────────────────────────────────────────────────────────(+)─► l, r
+      └► ½(l+r) ─(+)─► record: ADAA tanh ─► [tape loop, ≤ 4 s]               │
+                  ▲                          heads 1×,2×,3× Time (Hermite)   │
+                  │                          × (1 + wear·(wow + flutter))    │
+                  │                                  │ Σ on / √n             │
+                  │                                  ▼                       │
+                  └── intensity · HP 90 Hz ◄── playback LP (bandwidth) ──► × echo
+```
+
+- Time is tempo-synced (head 1, the delay's divisions); heads 2 and 3 sit at
+  2× and 3×. Any combination of heads plays and feeds back. Time changes
+  glide over ~150 ms, so the repeats bend in pitch as tape would.
+- `bandwidth(seconds, tone, wear)`: ~10 kHz at 0.125 s, ~3.5 kHz at 1 s
+  (gap loss on slower tape), ±1.5 octaves with Tone, halved at full Wear.
+- Record saturation holds Intensity above 100% at a steady self-oscillation.
+- Wow (0.6 Hz sine plus a seeded drift) and flutter (7.1 Hz) scale the
+  travel time, so longer echoes warble more. Silence stays exactly silent;
+  Echo at 0 is bit-exact dry.
+- Tests: head positions, wire at Echo 0, bounded self-oscillation, darker
+  with time, block-size invariance. CPU: 0.37% of a core, all heads on.
+
 ## 9c. RonaldDuck ducker (`ducker.rs`, `app/src/gb1/duck.ts`)
 
 ```

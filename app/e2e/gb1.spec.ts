@@ -177,6 +177,27 @@ test('keeps a pedal from a newer version and passes sound through it', async ({ 
   await expect(board.getByRole('note')).toHaveCount(0);
 });
 
+test('Marsattack switches its tape heads', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Lead').click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'Marsattack', exact: true }).click();
+  const heads = board.getByRole('group', { name: 'Marsattack heads' });
+  const head = (n: number) => heads.getByRole('button', { name: `Head ${n}` });
+  // Heads 1 and 3 by default; 2 joins, then 1 and 3 leave, and the last
+  // head on stays on.
+  await expect(head(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(head(2)).toHaveAttribute('aria-pressed', 'false');
+  await head(2).click();
+  await expect(head(2)).toHaveAttribute('aria-pressed', 'true');
+  await head(1).click();
+  await head(3).click();
+  await expect(head(3)).toHaveAttribute('aria-pressed', 'false');
+  await head(2).click();
+  await expect(head(2)).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
