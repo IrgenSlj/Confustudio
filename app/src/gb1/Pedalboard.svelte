@@ -7,10 +7,7 @@
   import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
-  import gripIcon from './design/icons/grip.svg';
-  import delayIcon from './design/icons/delay.svg';
-  import reverbIcon from './design/icons/reverb.svg';
-  import pedalIcon from './design/icons/pedal.svg';
+  import { KINDS, PRINTS, cordPath, faceOf, miniOf } from './pedals';
   import PresetBar from './PresetBar.svelte';
   import DuckCurve from './DuckCurve.svelte';
   import EqScreen from './EqScreen.svelte';
@@ -123,7 +120,25 @@
   const effects = moduleDescriptors.filter((module) => module.block.family === 'effect');
   /** One of each effect per chain: a second copy only doubles a pass. */
   const available = $derived(effects.filter((module) => !items.some((item) => item.module === module.id)));
-  const icons: Record<string, string> = { 'confu.delay': delayIcon, 'confu.reverb': reverbIcon };
+  /** Face prints by module, loaded as pedals appear. */
+  let faces = $state<Record<string, string>>({});
+  $effect(() => {
+    for (const item of items) {
+      if (item.module in faces) continue;
+      const module = item.module;
+      void faceOf(module).then((svg) => { faces = { ...faces, [module]: svg }; });
+    }
+  });
+  /** Screw slot angles, fixed per corner so they don't all line up. */
+  const SCREWS = [['tl', '24deg'], ['tr', '62deg'], ['bl', '108deg'], ['br', '151deg']] as const;
+  /** Cord geometry: the board's side margin, the gap between pedals and the
+   * jacks' distance from the pedal (and port) edges, as in the CSS. */
+  const SIDE = 22;
+  const GAP = 32;
+  const PEDAL_JACK = 64;
+  const PORT_JACK = 22;
+  let boardWidth = $state(0);
+  let tailHeight = $state(0);
 
   const duplicateReturns = $derived.by(() => {
     if (target !== 'voice' || !voice) return new Set<string>();
@@ -177,7 +192,7 @@
 
   function movePointer(event: PointerEvent) {
     if (dragged?.pointer !== event.pointerId) return;
-    const targets = Array.from(list.querySelectorAll<HTMLElement>('[data-pedal]'));
+    const targets = Array.from(list.querySelectorAll<HTMLElement>('[data-board-slot]'));
     const index = targets.findIndex((element) => event.clientY < element.getBoundingClientRect().bottom);
     dragged.to = index < 0 ? items.length - 1 : index;
   }
@@ -202,147 +217,195 @@
   {/if}
 </div>
 
-<div class="cf-board">
-  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Master bus' : target === 'group' ? 'Group bus in' : 'Instrument out'}</div>
-  <div class="cf-board-list" bind:this={list}>
+<div class="cf-pedal-board" bind:clientWidth={boardWidth}>
+  <div class="cf-pedal-board-port cf-pedal-board-port--in">
+    <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
+    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Master bus' : target === 'group' ? 'Group bus in' : 'Instrument out'}</span>
+    {#if target === 'voice' && track}<span class="cf-pedal-board-port-sub">{track.name}</span>{/if}
+  </div>
+  <div class="cf-pedal-board-list" bind:this={list}>
     {#each items as item, index (item.id)}
       {@const definition = blockDescriptor(item.module)}
       {@const punch = item.module === 'confu.punch'}
-      <article class="cf-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-pedal>
-        <div class="cf-pedal" data-effect={item.module} class:is-lifted={dragged?.from === index} class:is-bypassed={item.bypass}>
-          <div class="cf-pedal-jack" aria-hidden="true"></div>
-          <header class="cf-pedal-head">
-            <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
-              onpointerdown={(event) => {
-                if (event.button !== 0) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                dragged = { pointer: event.pointerId, from: index, to: index };
-              }} onpointermove={movePointer} onpointercancel={() => { dragged = null; }}
-              onpointerup={(event) => {
-                if (dragged?.pointer !== event.pointerId) return;
-                const to = dragged.to;
-                dragged = null;
-                move(index, to);
-              }}
-              onkeydown={(event) => {
-                if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  move(index, index + (event.key === 'ArrowUp' ? -1 : 1));
-                }
-              }}><img src={gripIcon} alt="" width="16" height="16" /></button>
-            <img class="cf-pedal-glyph" src={icons[item.module] ?? pedalIcon} width="16" height="16" alt="" />
-            <strong class="cf-pedal-name">{definition.name}</strong>
-            <span class="cf-pedal-pos value-11" aria-label={`Slot ${index + 1}`}>#{index + 1}</span>
-            <button type="button" class="cf-pedal-x" aria-label={`Remove ${definition.name}`} disabled={busy}
-              onclick={() => void edit({ type: 'removeBlock', block: item.id }, `${definition.name} removed`)}>×</button>
-          </header>
-          {#if definition.missing}
-            <p class="cf-pedal-missing" role="note">Made with a newer version (<code>{item.module}</code>). The sound passes
-              through, and its settings stay saved with the song.</p>
-          {/if}
-          <div class="cf-pedal-knobs">
-            {#each punch ? ['repeat_div', 'tape_time'] : item.module === 'confu.eq' ? eqKnobs(item.id) : definition.block.controls.slice(0, 4) as id (id)}
-              {@const caption = item.module === 'confu.eq' && id !== 'output' ? `${EQ_CAPTIONS[id.split('_')[1] ?? ''] ?? id} ${id.slice(1, 2)}` : captions[id] ?? id.replace('_', ' ')}
-              {@const control = paramControl(workspace, item.id, item.module, id, caption, target === 'voice' && track ? toneOf(track) : 'ink')}
-              <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
-            {/each}
+      {@const tone = target === 'voice' && track ? toneOf(track) : 'ink'}
+      {@render cord(index === 0 ? PORT_JACK : PEDAL_JACK, PEDAL_JACK)}
+      <div class="cf-pedal-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-board-slot>
+        <article class="cf-pedal" data-effect={item.module} data-pedal={PRINTS[item.module]} data-track={tone === 'ink' ? undefined : tone}
+          class:is-lifted={dragged?.from === index} class:is-bypassed={item.bypass} class:is-missing={definition.missing}
+          aria-label={`${definition.name}, slot ${index + 1}, ${item.bypass ? 'bypassed' : 'on'}`}>
+          <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
+          <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
+          <div class="cf-pedal-face">
+            <figure class="cf-pedal-art" aria-hidden="true">{#if faces[item.module]}{@html faces[item.module]}{/if}</figure>
+            {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
+            <header class="cf-pedal-head">
+              <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
+                onpointerdown={(event) => {
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  dragged = { pointer: event.pointerId, from: index, to: index };
+                }} onpointermove={movePointer} onpointercancel={() => { dragged = null; }}
+                onpointerup={(event) => {
+                  if (dragged?.pointer !== event.pointerId) return;
+                  const to = dragged.to;
+                  dragged = null;
+                  move(index, to);
+                }}
+                onkeydown={(event) => {
+                  if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    move(index, index + (event.key === 'ArrowUp' ? -1 : 1));
+                  }
+                }}><svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor">{#each [3.5, 8, 12.5] as y (y)}<circle cx="5.5" cy={y} r="1.5" /><circle cx="10.5" cy={y} r="1.5" />{/each}</g></svg></button>
+              <span class="cf-pedal-nameplate"><strong class="cf-pedal-name">{definition.name}</strong></span>
+              <span class="cf-pedal-slot" aria-label={`Slot ${index + 1}`}>#{index + 1}</span>
+              <button type="button" class="cf-pedal-remove" aria-label={`Remove ${definition.name}`} disabled={busy}
+                onclick={() => void edit({ type: 'removeBlock', block: item.id }, `${definition.name} removed`)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></button>
+            </header>
+            <div class="cf-pedal-window">
+              {#if definition.missing}
+                <p class="cf-pedal-missing cf-pedal-decal" role="note">Made with a newer version (<code>{item.module}</code>). The sound passes
+                  through, and its settings stay saved with the song.</p>
+              {/if}
+            </div>
+            {#if !punch && !definition.missing}
+              <div class="cf-pedal-decal cf-pedal-presets">
+                <PresetBar block={item.id} module={item.module} label={definition.name} compact {busy} {onCommand}
+                  values={valuesOf(item.id)} onNotice={(message) => { notice = message.toLowerCase(); }} />
+              </div>
+            {/if}
+            {#if !definition.missing}
+              <div class="cf-pedal-knobs">
+                {#each punch ? ['repeat_div', 'tape_time'] : item.module === 'confu.eq' ? eqKnobs(item.id) : definition.block.controls.slice(0, 4) as id (id)}
+                  {@const caption = item.module === 'confu.eq' && id !== 'output' ? `${EQ_CAPTIONS[id.split('_')[1] ?? ''] ?? id} ${id.slice(1, 2)}` : captions[id] ?? id.replace('_', ' ')}
+                  {@const control = paramControl(workspace, item.id, item.module, id, caption, tone)}
+                  <div class="cf-pedal-decal cf-pedal-knob">
+                    <Control {control} {phone} compact onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            {#if item.module === 'confu.eq'}
+              <div class="cf-pedal-fn cf-pedal-screen">
+                <EqScreen name={definition.name} spectrum={spectra[item.id]} values={eqValues(item.id, song)} curve={eqCurve(item.id, song)} selected={eqBand[item.id] ?? 3}
+                  onSelect={(band) => { eqBand = { ...eqBand, [item.id]: band }; }} onSet={(values) => eqSet(item.id, values)}
+                  onHold={(held) => onActive(paramControl(workspace, item.id, 'confu.eq', 'output', 'Out', 'ink'), held)} />
+              </div>
+            {/if}
+            {#if item.module === 'confu.ducker'}
+              <div class="cf-pedal-fn cf-pedal-screen">
+                <DuckCurve name={definition.name} params={duckParams(item.id)} {tick} {playing} gain={reductions[item.id] === undefined ? undefined : Math.pow(10, -reductions[item.id]! / 20)}
+                  onDrag={(values) => duckDrag(item.id, values)} onHold={(held) => onActive(duckControl(item.id, 'depth'), held)} />
+                <label class="cf-pedal-trigger"><span>Trigger</span>
+                  <select value={item.key ?? ''} disabled={busy} aria-label={`${definition.name} trigger`}
+                    onchange={(event) => void setDuckKey(item.id, event.currentTarget.value === '' ? null : Number(event.currentTarget.value))}>
+                    <option value="">Beat</option>
+                    {#each song.tracks as lane (lane.id)}<option value={lane.id}>{lane.name} notes</option>{/each}
+                  </select></label>
+              </div>
+            {/if}
+            {#if item.module === 'confu.echo'}
+              {@const on = echoHeads(item.id)}
+              <div class="cf-pedal-fn cf-pedal-decal cf-pedal-keys">
+                <div class="cf-echo-heads" role="radiogroup" aria-label={`${definition.name} mode`}>
+                  <span class="label-11">Mode</span>
+                  {#each ['Tape', 'BBD'] as mode, index (mode)}
+                    <button type="button" class="cf-echo-head" role="radio" aria-checked={echoMode(item.id) === index} disabled={busy}
+                      onclick={() => setEchoMode(item.id, index)}>{mode}</button>
+                  {/each}
+                </div>
+                <div class="cf-echo-heads" role="group" aria-label={`${definition.name} heads`}>
+                  <span class="label-11">Heads</span>
+                  {#each [0, 1, 2] as head (head)}
+                    <button type="button" class="cf-echo-head" aria-pressed={(on & (1 << head)) !== 0} disabled={busy}
+                      aria-label={`Head ${head + 1}`} onclick={() => toggleHead(item.id, head)}>{head + 1}</button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+            {#if item.module === 'confu.compressor'}
+              {@const gr = Math.max(0, Math.min(20, reductions[item.id] ?? 0))}
+              <div class="cf-pedal-fn cf-pedal-lamps" role="meter" aria-label={`${definition.name} gain reduction`} aria-valuemin={0} aria-valuemax={20}
+                aria-valuenow={Math.round(gr * 10) / 10} aria-valuetext={`${gr.toFixed(1)} dB`}>
+                <span class="cf-pedal-lamps-title label-11">Gain reduction <span class="value-11">{gr.toFixed(1)} dB</span></span>
+                <span class="cf-pedal-lamps-row" aria-hidden="true">{#each Array(10) as _, i (i)}<i class="cf-pedal-lamp" class:is-on={gr >= (i + 1) * 2}></i>{/each}</span>
+                <span class="cf-pedal-lamps-scale" aria-hidden="true">{#each [2, 4, 6, 8, 10, 12, 14, 16, 18, 20] as db (db)}<span>{db % 4 === 0 ? db : ''}</span>{/each}</span>
+              </div>
+            {/if}
+            {#if punch}
+              <div class="cf-pedal-fn cf-pedal-decal cf-pedal-keys">
+                <div class="cf-pedal-holds">
+                  {#each ['repeat', 'tape'] as action (action)}
+                    {@const id = action as 'repeat' | 'tape'}
+                    <HoldButton label={action === 'repeat' ? 'Repeat' : 'Tape stop'}
+                      onHold={(pressed, source) => onPunch(item.id, id, pressed, source)} />
+                  {/each}
+                </div>
+                <div class="gb-punch-sliders">
+                  {#each ['filter', 'crush'] as param (param)}
+                    {@const id = param as 'filter' | 'crush'}
+                    {@const def = definition.params.find((entry) => entry.id === id)!}
+                    <label>{def.name}
+                      <input type="range" min={def.min} max={def.max} step=".01"
+                        value={performanceValues[`${item.id}:${id}`] ?? song.params[item.id]?.[id] ?? def.default}
+                        oninput={(event) => onPerformanceParam(item.id, id, event.currentTarget.valueAsNumber)} />
+                    </label>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+            <div class="cf-pedal-foot" hidden={definition.missing}>
+              <span class="cf-pedal-state cf-pedal-decal">
+                <span class="cf-pedal-led" class:is-on={!item.bypass} aria-hidden="true"></span>
+                <span class="cf-label label-11">{item.bypass ? 'OFF' : 'ON'}</span>
+              </span>
+              <button type="button" class="cf-pedal-footswitch" aria-pressed={!item.bypass} aria-label={`${definition.name} on`} disabled={busy}
+                onclick={() => void edit({ type: 'setBypass', block: item.id, bypass: !item.bypass },
+                  `${definition.name} ${item.bypass ? 'on' : 'bypassed'}`)}><span class="cf-pedal-footswitch-cap" aria-hidden="true"></span></button>
+            </div>
           </div>
-          {#if item.module === 'confu.eq'}
-            <EqScreen name={definition.name} spectrum={spectra[item.id]} values={eqValues(item.id, song)} curve={eqCurve(item.id, song)} selected={eqBand[item.id] ?? 3}
-              onSelect={(band) => { eqBand = { ...eqBand, [item.id]: band }; }} onSet={(values) => eqSet(item.id, values)}
-              onHold={(held) => onActive(paramControl(workspace, item.id, 'confu.eq', 'output', 'Out', 'ink'), held)} />
-          {/if}
-          {#if item.module === 'confu.ducker'}
-            <DuckCurve name={definition.name} params={duckParams(item.id)} {tick} {playing} gain={reductions[item.id] === undefined ? undefined : Math.pow(10, -reductions[item.id]! / 20)}
-              onDrag={(values) => duckDrag(item.id, values)} onHold={(held) => onActive(duckControl(item.id, 'depth'), held)} />
-            <label class="cf-duck-key"><span class="label-11">Trigger</span>
-              <select value={item.key ?? ''} disabled={busy} aria-label={`${definition.name} trigger`}
-                onchange={(event) => void setDuckKey(item.id, event.currentTarget.value === '' ? null : Number(event.currentTarget.value))}>
-                <option value="">Beat</option>
-                {#each song.tracks as lane (lane.id)}<option value={lane.id}>{lane.name} notes</option>{/each}
-              </select></label>
-          {/if}
-          {#if item.module === 'confu.echo'}
-            {@const on = echoHeads(item.id)}
-            <div class="cf-echo-heads" role="radiogroup" aria-label={`${definition.name} mode`}>
-              <span class="label-11">Mode</span>
-              {#each ['Tape', 'BBD'] as mode, index (mode)}
-                <button type="button" class="cf-echo-head" role="radio" aria-checked={echoMode(item.id) === index} disabled={busy}
-                  onclick={() => setEchoMode(item.id, index)}>{mode}</button>
-              {/each}
-            </div>
-            <div class="cf-echo-heads" role="group" aria-label={`${definition.name} heads`}>
-              <span class="label-11">Heads</span>
-              {#each [0, 1, 2] as head (head)}
-                <button type="button" class="cf-echo-head" aria-pressed={(on & (1 << head)) !== 0} disabled={busy}
-                  aria-label={`Head ${head + 1}`} onclick={() => toggleHead(item.id, head)}>{head + 1}</button>
-              {/each}
-            </div>
-          {/if}
-          {#if item.module === 'confu.compressor'}
-            {@const gr = Math.max(0, Math.min(20, reductions[item.id] ?? 0))}
-            <div class="cf-pedal-gr" role="meter" aria-label={`${definition.name} gain reduction`} aria-valuemin={0} aria-valuemax={20}
-              aria-valuenow={Math.round(gr * 10) / 10} aria-valuetext={`${gr.toFixed(1)} dB`}>
-              <span class="label-11">GR</span>
-              <span class="cf-pedal-gr-track" aria-hidden="true">{#each Array(10) as _, i (i)}<i class:is-on={gr >= (i + 1) * 2}></i>{/each}</span>
-              <span class="value-11">{gr.toFixed(1)}</span>
-            </div>
-          {/if}
-          {#if punch}
-            <div class="cf-pedal-foot">
-              {#each ['repeat', 'tape'] as action (action)}
-                {@const id = action as 'repeat' | 'tape'}
-                <HoldButton label={action === 'repeat' ? 'Repeat' : 'Tape stop'}
-                  onHold={(pressed, source) => onPunch(item.id, id, pressed, source)} />
-              {/each}
-            </div>
-          {/if}
-          <div class="cf-pedal-foot" hidden={definition.missing}>
-            <button type="button" class="cf-footswitch" aria-pressed={!item.bypass} aria-label={`${definition.name} on`} disabled={busy}
-              onclick={() => void edit({ type: 'setBypass', block: item.id, bypass: !item.bypass },
-                `${definition.name} ${item.bypass ? 'on' : 'bypassed'}`)}></button>
-            <span class="cf-pedal-led" class:is-on={!item.bypass} aria-hidden="true"></span>
-            <span class="cf-pedal-state value-11">{item.bypass ? 'BYPASSED' : 'ON'}</span>
-          </div>
-          {#if !punch && !definition.missing}
-            <PresetBar block={item.id} module={item.module} label={definition.name} compact {busy} {onCommand}
-              values={valuesOf(item.id)} onNotice={(message) => { notice = message.toLowerCase(); }} />
-          {/if}
-          {#if punch}
-            <div class="gb-punch-sliders">
-              {#each ['filter', 'crush'] as param (param)}
-                {@const id = param as 'filter' | 'crush'}
-                {@const def = definition.params.find((entry) => entry.id === id)!}
-                <label>{def.name}
-                  <input type="range" min={def.min} max={def.max} step=".01"
-                    value={performanceValues[`${item.id}:${id}`] ?? song.params[item.id]?.[id] ?? def.default}
-                    oninput={(event) => onPerformanceParam(item.id, id, event.currentTarget.valueAsNumber)} />
-                </label>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      </article>
+        </article>
+      </div>
     {/each}
     {#if !items.length}
       <div class="cf-board-empty"><span class="ui-13">No inserts. The signal goes straight through{target === 'voice' ? '; the Delay and Reverb sends live on the mixer' : ''}.</span></div>
     {/if}
   </div>
+  {#if items.length}{@render cord(PEDAL_JACK, tailHeight + PORT_JACK)}{/if}
+  <div class="cf-pedal-board-tail" bind:clientHeight={tailHeight}>
   {#if duplicateWarning}<p class="ui-13">{duplicateWarning}</p>{/if}
   {#if rejection}<div class="cf-board-slot is-incompatible" role="alert">Won’t fit · {rejection}</div>{/if}
   {#if choosing}
-    <div class="gb-machine-list" aria-label="Available pedals">
+    <div class="cf-pedal-picker" aria-label="Available pedals">
       {#each available as module (module.id)}
-        <button type="button" class="gb-text-key" disabled={busy} onclick={() => void add([module.id])}>{module.name}</button>
-      {/each}
-      {#each ['EQ', 'Filter', 'Comp', 'Drive', 'Arp', 'Chord'] as label (label)}
-        <button type="button" class="gb-text-key cf-pending-zone" disabled>{label} <small>Proposed</small></button>
+        {@const mini = miniOf(module.id)}
+        <button type="button" class="cf-pedal-card" disabled={busy} aria-label={module.name} onclick={() => void add([module.id])}>
+          <span class="cf-pedal-card-art">{#if mini}<img src={mini} alt="" width="120" height="80" />{/if}</span>
+          <span class="cf-pedal-card-name">{module.name}</span>
+          <span class="cf-pedal-card-type">{KINDS[module.id] ?? 'Effect'}</span>
+        </button>
       {/each}
     </div>
   {/if}
-  <button type="button" class="cf-board-slot is-add" disabled={busy || !chain} aria-expanded={choosing}
-    onclick={() => { choosing = !choosing; rejection = ''; duplicateWarning = ''; }}>{choosing ? 'Close effect list' : '＋ Add effect'}</button>
-  <div class="cf-board-jack cf-label label-11">{target === 'master' ? 'Limiter · main out' : target === 'group' ? 'Group fader · master' : 'To mixer'}</div>
+  <button type="button" class="cf-pedal-board-add" disabled={busy || !chain} aria-expanded={choosing}
+    onclick={() => { choosing = !choosing; rejection = ''; duplicateWarning = ''; }}>
+    <span class="cf-pedal-board-add-plus" aria-hidden="true"><svg viewBox="0 0 16 16"><path d={choosing ? 'M4 4L12 12M12 4L4 12' : 'M8 3V13M3 8H13'} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></span>
+    <span class="cf-pedal-board-add-label">{choosing ? 'Close effect list' : 'Add effect'}</span>
+  </button>
+  </div>
+  <div class="cf-pedal-board-port cf-pedal-board-port--out">
+    <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
+    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Limiter · main out' : target === 'group' ? 'Group fader · master' : 'To mixer'}</span>
+  </div>
   <span class="gb-sr-only" aria-live="polite">{notice}</span>
 </div>
+
+{#snippet cord(from: number, to: number)}
+  <div class="cf-pedal-board-gap" aria-hidden="true">
+    {#if boardWidth}
+      {@const d = cordPath(boardWidth, SIDE, from, GAP, to)}
+      <svg class="cf-pedal-board-cord" width={boardWidth} height={from + GAP + to} style:top={`${-from}px`}><path class="cord" {d} /><path class="sheen" {d} /></svg>
+    {/if}
+  </div>
+{/snippet}

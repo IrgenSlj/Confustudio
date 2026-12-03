@@ -400,23 +400,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Side gear */
 .cx-side { display: grid; align-content: start; gap: 12px; }
 .cx-rack { background-image: repeating-linear-gradient(180deg, transparent 0 118px, #00000012 118px 120px); }
-.cx-rack .cf-pedal[data-effect="confu.delay"] {
-  --pedal-accent: #218caa;
-  --pedal-print: repeating-linear-gradient(90deg, transparent 0 12px, color-mix(in srgb, var(--pedal-accent) 20%, transparent) 12px 14px);
-}
-.cx-rack .cf-pedal[data-effect="confu.reverb"] {
-  --pedal-accent: #7856a8;
-  --pedal-print: repeating-radial-gradient(ellipse at 100% 100%, transparent 0 7px, color-mix(in srgb, var(--pedal-accent) 20%, transparent) 8px 9px);
-}
-.cx-rack .cf-pedal[data-effect="confu.punch"] {
-  --pedal-accent: #c85527;
-  --pedal-print: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--pedal-accent) 24%, transparent) 7px 10px);
-}
-.cx-rack .cf-pedal[data-effect] {
-  border-inline-start: 4px solid var(--pedal-accent, var(--edge));
-  background-color: color-mix(in srgb, var(--pedal-accent, var(--faceplate)) 16%, var(--faceplate));
-}
-.cx-rack .cf-pedal-foot { background-image: var(--pedal-print, none); }
 
 /* Piano roll scale */
 .gb-roll-scale { display: flex; gap: 8px; align-items: center; }
@@ -535,10 +518,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   border-radius: 50%; pointer-events: none; animation: cx-wake 420ms cubic-bezier(.2, .7, .3, 1) forwards; }
 @keyframes cx-wake { from { transform: scale(.4); opacity: .9; } to { transform: scale(14); opacity: 0; border-width: .3px; } }
 
-/* Pedal on/off: a stomp switch and its LED; off, the pedal dims and keeps its settings. */
-.cf-pedal-led { width: 9px; height: 9px; border-radius: 50%; background: #3a3732; box-shadow: inset 0 1px 1px #0008; }
-.cf-pedal-led.is-on { background: #ff4422; box-shadow: 0 0 6px #ff4422, inset 0 -1px 1px #0004; }
-.cf-pedal .cf-footswitch { width: 40px; height: 40px; flex: none; }
 
 /* A piano-roll note's end: drag it to set the note's own length. */
 .cf-note-end { position: absolute; z-index: 3; width: 14px; cursor: ew-resize; touch-action: none; }
@@ -618,12 +597,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-pedal-missing code { font-size: 11px; overflow-wrap: anywhere; }
 .cf-pedal-foot[hidden] { display: none; }
 
-/* A dynamics pedal's gain-reduction meter: lamps that fill from the left as
-   the pedal pulls the level down (2 dB a lamp). */
-.cf-pedal-gr { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; padding: 2px 4px 4px; }
-.cf-pedal-gr-track { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; }
-.cf-pedal-gr-track i { height: 6px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
-.cf-pedal-gr-track i.is-on { background: var(--accent, #e2572b); box-shadow: 0 0 6px var(--accent, #e2572b); }
 
 /* RonaldDuck: the ducking curve, three handles, a dot riding it in time. */
 .cf-duck { display: block; width: 100%; height: auto; margin: 2px 0 4px; touch-action: none; background: var(--cf-screen, #0b0d0c); border-radius: 4px; }
@@ -632,7 +605,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-duck-line { fill: none; stroke: var(--accent, #e8a33a); stroke-width: 1.5; stroke-linejoin: round; }
 .cf-duck-dot { fill: #fff; }
 .cf-duck-level { stroke: #fff; stroke-width: 1.5; opacity: .8; }
-.cf-duck-key { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; padding: 0 2px 4px; }
 .cf-duck-handle { fill: var(--cf-screen, #0b0d0c); stroke: var(--accent, #e8a33a); stroke-width: 1.5; cursor: grab; }
 .cf-duck-handle.is-held, .cf-duck-handle:focus-visible { fill: var(--accent, #e8a33a); outline: none; }
 

@@ -1,0 +1,57 @@
+/* Pedal tokens: the enclosure, board, cords and print inks (the GB-1 tokens they read live in tokens.css). */
+:root, [data-theme="studio"] {
+  --cf-pedal-shadow: inset 0 2px 0 #ffffff99, inset 0 -4px 0 #3a37321f, 0 3px 0 #b9b2a4, 0 4px 0 #3a373229, 0 10px 14px -7px #3a373280;
+  --cf-pedal-shadow-lift: inset 0 2px 0 #ffffff99, inset 0 -4px 0 #3a37321f, 0 3px 0 #b9b2a4, 0 4px 0 #3a373229, 0 34px 44px -14px #3a3732b3, 0 12px 18px -8px #3a373266;
+  --cf-pedal-light-top: #ffffff59;      /* the soft top light on the enclosure rim */
+  --cf-pedal-nut: #8f897d;              /* jack nut */
+  --cf-pedal-socket: #1a1714;           /* jack hole, cable plug */
+  --cf-pedal-cable: #161412;            /* patch cords */
+  --cf-pedal-cable-sheen: #ffffff3d;
+  --cf-pedal-tray: #bdb6a9;             /* the board the pedals sit on */
+  --cf-pedal-dash: #6f6a60;             /* empty-slot outline, drop gap */
+}
+[data-theme="stage"] {
+  --cf-pedal-shadow: inset 0 2px 0 #ffffff1a, inset 0 -4px 0 #00000073, 0 3px 0 #000000, 0 4px 0 #000000, 0 10px 14px -7px #000000;
+  --cf-pedal-shadow-lift: inset 0 2px 0 #ffffff1a, inset 0 -4px 0 #00000073, 0 3px 0 #000000, 0 34px 44px -14px #000000, 0 12px 18px -8px #000000b3;
+  --cf-pedal-light-top: #ffffff14;
+  --cf-pedal-nut: #5a5a60;
+  --cf-pedal-socket: #000000;
+  --cf-pedal-cable: #050505;
+  --cf-pedal-cable-sheen: #ffffff24;
+  --cf-pedal-tray: #1c1c1e;
+  --cf-pedal-dash: #8f897d;
+}
+:root {
+  /* size: desktop rack (320 x 480); .cf-pedal--phone overrides these for the drawer (160 x 288) */
+  --cf-pedal-w: 320px;
+  --cf-pedal-h: 480px;
+  --cf-pedal-rim: 6px;             /* die-cast edge around the printed face */
+  --cf-pedal-radius: 10px;         /* three die-cast corners */
+  --cf-pedal-fillet: 36px;         /* the one round corner, bottom right, as on the GB-1 */
+  --cf-pedal-pad: 10px 14px 14px;  /* face padding: top, sides, bottom */
+  --cf-pedal-gap: 8px;
+  --cf-pedal-head-h: 32px;
+  --cf-pedal-hit: 28px;            /* grip and remove: drawn size; hit area grows to 44 */
+  --cf-pedal-knob: 56px;
+  --cf-pedal-knobs-h: 98px;
+  --cf-pedal-screen-h: 76px;
+  --cf-pedal-foot-h: 56px;
+  --cf-pedal-foot: 56px;           /* footswitch nut, across the corners */
+  --cf-pedal-screw: 8px;
+  --cf-pedal-screw-inset: 4px;
+  --cf-pedal-jack-y: 76px;         /* jack centre from the top (in) and the bottom (out) */
+  --cf-pedal-cable-w: 6px;
+  --cf-pedal-board-gap: 40px;      /* room for a patch cord between pedals */
+  --cf-pedal-bypass-saturation: 0.4;
+  /* the printed face: the same on both racks, because it is printed */
+  --paper: #f7e0b5;                /* the print's paper, shared by the whole line */
+  --cf-pedal-metal: #aaa69d;       /* bare metal under the print, where the print is worn */
+  --cf-pedal-decal: #f6f0e2;       /* printed label blocks for legends, values, LED, slot */
+  --cf-pedal-decal-shade: #3a373240;
+  --cf-pedal-light: var(--led);    /* screen light; a track swaps it for its own */
+  /* the footswitch: a chrome stomp cap on a hex nut */
+  --cf-pedal-chrome-hi: #ffffff;
+  --cf-pedal-chrome: #c8ccd0;
+  --cf-pedal-chrome-lo: #6b7076;
+  --cf-pedal-chrome-edge: #4c5157;
+}
