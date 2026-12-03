@@ -177,6 +177,17 @@ test('keeps a pedal from a newer version and passes sound through it', async ({ 
   await expect(board.getByRole('note')).toHaveCount(0);
 });
 
+test('the synth glides between notes when Glide is up', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the instrument panel is a drawer on phones');
+  await page.goto('/');
+  await trackKey(page, 'Lead').click();
+  const glide = page.getByRole('slider', { name: /Glide/ }).first();
+  await expect(glide).toBeVisible();
+  await glide.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(glide).not.toHaveAttribute('aria-valuetext', /^0(\.0)? ?ms/);
+});
+
 test('pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();

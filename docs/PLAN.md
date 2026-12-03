@@ -845,6 +845,9 @@ Each curve has auto-gain and a tone tilt.
   - Unison with detune spread and a stereo spread.
   - A seeded, deterministic per-voice analog drift.
 - Then: a sub oscillator, noise, a second envelope and declicking.
+- **Glide done (2026-12-03):** `confu.synth` v4, constant time (0–1 s),
+  from the last note played; a knob on the instrument panel's envelope
+  row. Constant rate, priorities and unison follow.
 
 #### Phase C: the sampler (R5, then the placeholder list)
 

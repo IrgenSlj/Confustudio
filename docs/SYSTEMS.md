@@ -130,6 +130,11 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
  Σ voices ─► ×(1 + ½·k) resonance makeup ─► ×0.6·level ─► DC blocker (10 Hz) ─► out
 ```
 
+- Glide (v4): constant time. A note starts from the last note played (or
+  from where its voice still sounds) and moves linearly in pitch to the
+  new one over Glide ms, at the control rate. At 0 the pitch is the note's
+  exactly, so older songs render bit-identically.
+
 - Displays: `filter_response_db` (exact ladder response, rest and envelope
   peak) and `amp_curve` (the real `Adsr`), served to the screen as
   `soundPreview`. Tests: `synth::tests`, `dsp_metrics.rs` (bend, vibrato,
