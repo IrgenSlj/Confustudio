@@ -19,6 +19,8 @@ export interface Preset {
   params: Record<string, number>;
   /** Shipped with the app; read-only. */
   factory?: boolean;
+  /** A user preset's place among its module's presets (lowest first). */
+  order?: number;
 }
 
 /** The file Export writes and Import reads. */
@@ -92,11 +94,12 @@ export const factoryPresets: readonly Preset[] = readPresets(factoryJson)
 export const listUserPresets = (): Promise<Preset[]> =>
   run('readonly', (s) => s.getAll() as IDBRequest<unknown[]>, PRESETS)
     .then((all) => all.flatMap((entry) => {
-      const id = (entry as { id?: unknown }).id;
+      const { id, order } = entry as { id?: unknown; order?: unknown };
       const [preset] = readPresets([entry]);
-      return typeof id === 'string' && preset ? [{ ...preset, id }] : [];
+      return typeof id === 'string' && preset ? [{ ...preset, id, ...(typeof order === 'number' ? { order } : {}) }] : [];
     }))
-    .then((all) => all.sort((a, b) => a.name.localeCompare(b.name)));
+    // The player's order; presets saved before ordering existed follow, by name.
+    .then((all) => all.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)));
 
 export const putPreset = (preset: Preset): Promise<unknown> => run('readwrite', (s) => s.put(preset), PRESETS);
 

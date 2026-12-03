@@ -28,7 +28,7 @@
   --shadow-well: inset 0 3px 5px -1px #3a37324d, inset 0 -2px 0 #ffffffa6;
   /* knobs: three to a row across the face, up to 80 px; a stack is narrower */
   --cf-pedal-knob: clamp(44px, calc((100cqi - 44px) / 3), 80px);
-  --cf-pedal-title-ink: #131314; --cf-pedal-title-halo: #f6f0e2;
+  --cf-pedal-title-ink: #131314;
   position: relative; box-sizing: border-box; overflow: hidden;
   display: flex; flex-direction: column; gap: var(--cf-pedal-gap); padding: 8px 10px 10px;
   border-radius: calc(var(--cf-pedal-radius) - var(--cf-pedal-rim)) calc(var(--cf-pedal-radius) - var(--cf-pedal-rim)) calc(var(--cf-pedal-fillet) - var(--cf-pedal-rim)) calc(var(--cf-pedal-radius) - var(--cf-pedal-rim));
@@ -43,7 +43,11 @@
 .cf-pedal-face > .cf-pedal-window { flex: 1 0 auto; min-height: 96px; display: grid; align-content: end; }
 .cf-pedal-face > .cf-pedal-window.is-stacked { align-content: center; justify-content: end; }
 /* A print with a dark top: the title prints light. */
-.cf-pedal-face.is-dark { --cf-pedal-title-ink: #f6f0e2; --cf-pedal-title-halo: #000000b3; }
+.cf-pedal-face.is-dark { --cf-pedal-title-ink: #f6f0e2; }
+/* Each print's paper, under its title. */
+.cf-pedal[data-pedal="batcat"] { --cf-pedal-paper: #4a1458; }
+.cf-pedal[data-pedal="fabulous-eq"] { --cf-pedal-paper: #0a182c; }
+.cf-pedal[data-pedal="marsecho"] { --cf-pedal-paper: #3f0b3a; }
 
 /* On a track, the screen light takes the track's colour (the knobs do too);
    the print keeps its own inks, so every pedal stays itself. */
@@ -93,18 +97,26 @@
   background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); color: var(--ink);
   font-family: var(--font-value); font-weight: 500; font-size: var(--text-11); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.cf-pedal-presets { grid-area: presets; min-width: 0; filter: drop-shadow(0 2px 0 var(--cf-pedal-decal-shade)); }
-.cf-pedal-presets .cx-presets { margin: 0; }
+.cf-pedal-presets { grid-area: presets; min-width: 0; }
+.cf-pedal-presets .cx-presets { margin: 0; filter: drop-shadow(0 2px 0 var(--cf-pedal-decal-shade)); }
+/* The manage list drops over the print, the pedal's width, above its knobs. */
+.cf-pedal-head { position: relative; }
+.cf-pedal-head:has(.cx-preset-manage) { z-index: 4; }
+.cf-pedal-presets .cx-preset-manage { position: absolute; left: 0; right: 0; top: 100%; z-index: 4; }
 .cf-pedal-presets .cx-preset-select { min-height: 28px; padding: 2px 4px 2px 6px; }
 /* Naming a preset takes the whole top row. */
 .cf-pedal-presets:has(.is-naming) { grid-column: 1 / -1; grid-row: 1; z-index: 2; }
-/* The title floats on the print: the name in Confu, filled; what it does in Confu's outline. */
+/* The title: the name in Confu, filled; what it does in Confu's outline.
+   Each sits on a decal in the print's own paper colour, so it reads on
+   any part of the art and still looks printed. */
 .cf-pedal-title {
-  grid-area: title; min-width: 0; display: grid; justify-items: start; row-gap: 3px; padding: 2px 2px 0;
+  grid-area: title; min-width: 0; display: grid; justify-items: start; row-gap: 3px; padding: 2px 0 0;
   color: var(--cf-pedal-title-ink); text-transform: uppercase; line-height: 1;
-  text-shadow: 0 0 1px var(--cf-pedal-title-halo), 0 0 2px var(--cf-pedal-title-halo), 0 0 3px var(--cf-pedal-title-halo), 0 0 6px var(--cf-pedal-title-halo), 0 0 10px var(--cf-pedal-title-halo);
 }
-.cf-pedal-name, .cf-pedal-kind { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-pedal-name, .cf-pedal-kind {
+  box-sizing: border-box; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 4px 7px 3px; border-radius: 5px; background: var(--cf-pedal-paper, #f7e0b5); box-shadow: 0 2px 0 #00000033;
+}
 .cf-pedal-name { font-family: var(--font-brand); font-weight: 700; font-size: clamp(11px, 5.6cqi, 13px); letter-spacing: 0.04em; }
 .cf-pedal-kind { font-family: var(--font-brand); font-weight: 400; font-size: clamp(11px, 5.2cqi, 13px); letter-spacing: 0.04em; }
 

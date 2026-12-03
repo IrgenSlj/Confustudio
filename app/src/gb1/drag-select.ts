@@ -1,5 +1,5 @@
 /** A select that also steps through its options with a vertical drag (up for
- * the next one), like a stepped knob, so a finger can scroll it without
+ * the next one), like a stepped knob or a wheel, so a finger can scroll it without
  * opening the list. A click or tap still opens it. A drag lands once, on
  * release, as one `change` event. */
 export function dragSelect(node: HTMLSelectElement) {
@@ -21,7 +21,8 @@ export function dragSelect(node: HTMLSelectElement) {
     const steps = Math.trunc((drag.y - event.clientY) / STEP);
     if (!drag.moved && !steps) return;
     drag.moved = true;
-    const open = Array.from(node.options).flatMap((option, i) => option.disabled ? [] : [i]);
+    // Disabled entries and actions (`data-action`, e.g. "Save as preset…") are not stops.
+    const open = Array.from(node.options).flatMap((option, i) => option.disabled || 'action' in option.dataset ? [] : [i]);
     const from = Math.max(0, open.indexOf(drag.start));
     node.selectedIndex = open[Math.max(0, Math.min(open.length - 1, from + steps))] ?? drag.start;
   }

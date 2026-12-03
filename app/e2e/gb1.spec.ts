@@ -754,6 +754,25 @@ test('saves a sound preset, loads it back in one undo step, and keeps it after a
   // Once in the library; the picker's caption may also name it when the
   // reloaded sound still matches (the undo may not have autosaved yet).
   await expect(picker.locator('optgroup[label="Yours"] option', { hasText: 'Open wide' })).toHaveCount(1);
+  // Manage: a second preset, then rename, reorder and delete (twice to confirm).
+  await presets.getByRole('button', { name: 'Save the Bass sound as a preset' }).click();
+  await presets.getByRole('textbox', { name: 'Name for the Bass sound preset' }).fill('Bright');
+  await presets.getByRole('button', { name: 'Save', exact: true }).click();
+  await picker.selectOption({ label: 'Manage presets…' });
+  const manage = page.getByRole('group', { name: 'Manage Bass sound presets' });
+  const yours = () => picker.locator('optgroup[label="Yours"] option').allTextContents();
+  await expect.poll(yours).toEqual(['Open wide', 'Bright']);
+  await manage.getByRole('button', { name: 'Move Bright up' }).click();
+  await expect.poll(yours).toEqual(['Bright', 'Open wide']);
+  await manage.getByRole('button', { name: 'Rename Open wide' }).click();
+  await manage.getByRole('textbox', { name: 'New name for Open wide' }).fill('Wide open');
+  await page.keyboard.press('Enter');
+  await expect.poll(yours).toEqual(['Bright', 'Wide open']);
+  await manage.getByRole('button', { name: 'Delete Bright' }).click();
+  await manage.getByRole('button', { name: 'Confirm: delete Bright' }).click();
+  await expect.poll(yours).toEqual(['Wide open']);
+  await manage.getByRole('button', { name: 'Done' }).click();
+  await expect(manage).toHaveCount(0);
 });
 
 test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {
