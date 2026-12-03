@@ -636,10 +636,19 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-duck-handle { fill: var(--cf-screen, #0b0d0c); stroke: var(--accent, #e8a33a); stroke-width: 1.5; cursor: grab; }
 .cf-duck-handle.is-held, .cf-duck-handle:focus-visible { fill: var(--accent, #e8a33a); outline: none; }
 
+/* Marsattack: one lamp-key per playback head. */
+.cf-echo-heads { display: grid; grid-template-columns: auto repeat(3, 1fr); align-items: center; gap: 6px; padding: 0 2px 4px; }
+.cf-echo-head { min-height: 32px; border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); border-radius: 6px; background: transparent;
+  color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.cf-echo-head[aria-pressed="true"] { background: var(--accent, #e2572b); border-color: transparent; color: #fff; box-shadow: 0 0 8px var(--accent, #e2572b); }
+.cf-echo-head:focus-visible { outline: var(--stroke-bold, 2px) solid var(--focus, #36f); outline-offset: 1px; }
+
 /* Fabulous EQ: the response on an LCD, a numbered node per band. */
 .cf-eq { display: block; width: 100%; height: auto; margin: 2px 0 4px; touch-action: none; background: var(--cf-screen, #0b0d0c); border-radius: 4px; user-select: none; }
 .cf-eq-hit { fill: transparent; }
 .cf-eq-grid { stroke: #ffffff14; }
+.cf-eq-spectrum { fill: color-mix(in srgb, var(--accent, #e8a33a) 30%, #ffffff 10%); opacity: .45; }
+.cf-eq-grid, .cf-eq-zero, .cf-eq-fill, .cf-eq-line, .cf-eq-spectrum { pointer-events: none; }
 .cf-eq-zero { stroke: #ffffff30; stroke-dasharray: 2 3; }
 .cf-eq-fill { fill: color-mix(in srgb, var(--accent, #e8a33a) 18%, transparent); }
 .cf-eq-line { fill: none; stroke: var(--accent, #e8a33a); stroke-width: 1.5; stroke-linejoin: round; }

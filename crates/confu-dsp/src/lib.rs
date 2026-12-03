@@ -12,6 +12,7 @@ pub mod display;
 pub mod env;
 pub mod eq;
 pub mod filter;
+pub mod interp;
 pub mod loudness;
 pub mod matched;
 pub mod math;
