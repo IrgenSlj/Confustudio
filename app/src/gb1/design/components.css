@@ -450,58 +450,7 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-modes-edge.is-left { left: -2px; } .cf-modes-edge.is-right { right: -2px; }
 .cf-modes-more { position: absolute; top: -8px; right: -4px; min-width: 20px; height: 16px; padding: 0 3px; box-sizing: border-box; display: grid; place-items: center; border-radius: 8px; background: var(--ink); color: var(--faceplate); font-size: 11px; }
 
-/* ---------- Pedal ---------- */
-.cf-pedal {
-  position: relative; box-sizing: border-box; display: grid; gap: 10px; padding: 12px 12px 12px; margin-top: 8px;
-  border-radius: 5px 5px 18px 5px; color: var(--ink);
-  background-color: var(--faceplate); background-image: radial-gradient(ellipse 90% 40% at 30% 0%, var(--sheen), transparent 70%);
-  box-shadow: inset 0 2px 0 #ffffffb3, inset 0 -3px 0 #3a37321f, 0 4px 0 color-mix(in srgb, var(--faceplate) 70%, #3a3732), 0 5px 0 #3a373229, 0 14px 18px -10px #3a373280;
-  transition: transform var(--dur-snap) var(--ease-snap), box-shadow var(--dur-snap) var(--ease-snap), opacity var(--dur-led) linear;
-}
-[data-theme="stage"] .cf-pedal { box-shadow: inset 0 2px 0 #ffffff14, inset 0 -3px 0 #00000059, 0 4px 0 #0d0d0e, 0 5px 0 #000, 0 14px 18px -10px #000; }
-.cf-pedal-jack { position: absolute; left: 50%; top: -10px; width: 4px; height: 10px; margin-left: -2px; background: var(--edge); border-radius: 2px; }
-.cf-board-item:first-child .cf-pedal-jack { display: none; }
-.cf-pedal-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.cf-pedal-grip { width: 28px; height: 32px; margin-left: -4px; border: 0; padding: 0; display: grid; place-items: center; cursor: grab; color: var(--ink-muted); background: transparent; border-radius: 4px; touch-action: none; }
-.cf-pedal-grip:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 1px; }
-.cf-pedal-glyph { display: inline-flex; color: var(--ink); }
-.cf-pedal-name { font-family: var(--font-label); font-weight: 800; font-variation-settings: "wdth" 125; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
-.cf-pedal-pos { margin-left: auto; color: var(--ink-muted); }
-.cf-pedal-x { width: 28px; height: 28px; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer; border-radius: 4px; background: transparent; color: var(--ink-muted); }
-.cf-pedal-x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.cf-pedal-x:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 1px; }
-.cf-pedal-knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; gap: 2px; }
-.cf-pedal-knobs .cf-knob--sm { --k: 50px; }
-.cf-pedal-knobs .cf-readout { font-size: 11px; white-space: nowrap; }
-.cf-pedal-foot { display: flex; align-items: center; gap: 10px; padding-top: 4px; border-top: 2px dotted color-mix(in srgb, var(--edge) 55%, transparent); }
-.cf-pedal-state { color: var(--ink-muted); margin-left: auto; }
-.cf-footswitch {
-  width: 44px; height: 44px; border: 0; border-radius: 50%; cursor: pointer; position: relative;
-  background: radial-gradient(circle at 36% 30%, #ffffffd9 0 14%, transparent 40%), var(--grey-300);
-  box-shadow: inset 0 0 0 5px var(--grey-400), inset 0 -3px 3px #3a373259, 0 4px 0 var(--grey-600), 0 6px 8px -2px #3a373273;
-  transition: transform var(--dur-press) var(--ease-press), box-shadow var(--dur-press) var(--ease-press);
-}
-[data-theme="stage"] .cf-footswitch { background: radial-gradient(circle at 36% 30%, #ffffff40 0 14%, transparent 40%), var(--ink-600); box-shadow: inset 0 0 0 5px var(--ink-700), inset 0 -3px 3px #000, 0 4px 0 #000, 0 6px 8px -2px #000; }
-.cf-footswitch:active:not(:disabled) { transform: translateY(3px); box-shadow: inset 0 0 0 5px var(--grey-400), 0 1px 0 var(--grey-600); }
-.cf-footswitch:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 3px; }
-.cf-footswitch:disabled { opacity: 0.45; cursor: default; }
-.cf-pedal.is-bypassed { opacity: 0.72; }
-.cf-pedal.is-bypassed .cf-pedal-knobs { filter: saturate(0.4); }
-.cf-pedal.is-bypassed .cf-pedal-name { text-decoration: line-through 2px; text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent); }
-.cf-pedal.is-selected { box-shadow: inset 0 2px 0 #ffffffb3, 0 4px 0 color-mix(in srgb, var(--faceplate) 70%, #3a3732), 0 0 0 3px var(--focus), 0 14px 18px -10px #3a373280; }
-.cf-pedal.is-lifted { z-index: 5; transform: scale(1.02) rotate(-0.6deg); box-shadow: 0 0 0 3px var(--focus), 0 26px 34px -12px #000000a6; cursor: grabbing; }
-.cf-board-item.is-dragging { position: relative; z-index: 5; transition: none; }
-.cf-pedal.is-proposed { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--cf-proposed) 8%, transparent) 0 4px, transparent 4px 9px); }
-.cf-pedal.is-blocked .cf-pedal-knobs, .cf-pedal.is-blocked .cf-pedal-foot { opacity: 0.35; }
-.cf-pedal-block { position: absolute; left: 12px; right: 12px; top: 50%; transform: translateY(-30%); z-index: 4; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 4px 4px 10px 4px;
-  font-size: 13px; line-height: 1.35; color: var(--milk-50); background: color-mix(in srgb, var(--orange-deep) 92%, #000); box-shadow: 0 6px 14px -6px #000000a6; }
-
 /* ---------- Pedalboard ---------- */
-.cf-board { display: grid; gap: 10px; }
-.cf-board-list { display: grid; gap: 10px; }
-.cf-board-jack { display: flex; align-items: center; gap: 8px; padding: 0 4px; color: var(--ink-muted); }
-.cf-board-jack::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: #14110f; box-shadow: inset 0 0 0 3px var(--grey-500), 0 1px 0 #ffffff80; }
-[data-theme="stage"] .cf-board-jack::before { background: #000; box-shadow: inset 0 0 0 3px var(--ink-600); }
 .cf-board-note { color: var(--ink-muted); margin-left: auto; }
 .cf-board-insert { height: 4px; margin: -7px 10px; border-radius: 2px; background: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .cf-board-empty { display: grid; justify-items: start; gap: 8px; padding: 16px 14px; border-radius: 5px 5px 18px 5px; border: 2px dashed var(--edge); color: var(--ink-muted); }
