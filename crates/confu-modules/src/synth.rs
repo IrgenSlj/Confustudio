@@ -40,6 +40,7 @@ const RELEASE: usize = 10;
 const LEVEL: usize = 11;
 const BEND: usize = 12;
 const VIBRATO: usize = 13;
+const GLIDE: usize = 14;
 /// Vibrato rate in Hz.
 const VIBRATO_HZ: f32 = 5.5;
 /// Vibrato depth at full modulation, in semitones.
@@ -77,7 +78,7 @@ const fn time(id: &'static str, name: &'static str, min: f32, default: f32) -> P
     )
 }
 
-const PARAMS: [ParamDescriptor; 14] = [
+const PARAMS: [ParamDescriptor; 15] = [
     ParamDescriptor {
         labels: &crate::osc::WAVEFORMS,
         ..param(
@@ -165,6 +166,14 @@ const PARAMS: [ParamDescriptor; 14] = [
         Curve::Linear,
         Smoothing::Exponential { ms: 30.0 },
     ),
+    param(
+        "glide",
+        "Glide",
+        Unit::Ms,
+        (0.0, 1_000.0, 0.0),
+        Curve::Linear,
+        Smoothing::None,
+    ),
 ];
 
 const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
@@ -178,7 +187,7 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.synth",
     name: "Synth",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
@@ -212,7 +221,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             },
             Page {
                 name: "Expression",
-                params: &["bend", "vibrato"],
+                params: &["bend", "vibrato", "glide"],
             },
         ],
     },
@@ -231,6 +240,10 @@ struct Voice {
     velocity: f32,
     held: bool,
     age: u32,
+    /// The pitch sounding, gliding to `pitch` by `glide_step` semitones a
+    /// control tick; equal to `pitch` when nothing glides.
+    sounding: f32,
+    glide_step: f32,
 }
 
 impl Voice {
@@ -246,6 +259,8 @@ impl Voice {
             velocity: 0.0,
             held: false,
             age: 0,
+            sounding: 0.0,
+            glide_step: 0.0,
         }
     }
 
@@ -265,6 +280,8 @@ pub struct Synth {
     sample_rate: f32,
     control: u32,
     clock: u32,
+    /// The last note played: where the next one glides from.
+    last_pitch: Option<f32>,
     /// AC coupling: pulse waves away from 50% carry DC.
     dc: DcBlocker,
 }
@@ -288,6 +305,7 @@ impl Synth {
             sample_rate: 48_000.0,
             control: 0,
             clock: 0,
+            last_pitch: None,
             dc: DcBlocker::default(),
             vibrato_phase: 0.0,
         };
@@ -340,6 +358,24 @@ impl Synth {
             }
             v.ladder.reset();
         }
+        // Glide, at constant time: from the last note played (or from where
+        // this voice still sounds) to the new one over the Glide time.
+        let glide_ms = self.params[GLIDE];
+        let from = if glide_ms <= 0.0 {
+            pitch
+        } else if v.active() {
+            v.sounding
+        } else {
+            self.last_pitch.unwrap_or(pitch)
+        };
+        let ticks = glide_ms * 0.001 * self.sample_rate / CONTROL_RATE as f32;
+        v.sounding = from;
+        v.glide_step = if ticks > 0.0 {
+            (pitch - from).abs() / ticks
+        } else {
+            0.0
+        };
+        self.last_pitch = Some(pitch);
         v.pitch = pitch;
         v.velocity = velocity;
         v.held = true;
@@ -415,7 +451,15 @@ impl Synth {
                     let f = v.filter_env.value() * env_amount * v.velocity;
                     v.cutoff_hz = (cutoff * math::exp2(f)).min(20_000.0);
                     v.ladder.set(v.cutoff_hz, resonance, sr);
-                    let hz = math::pitch_to_hz(v.pitch + expression);
+                    if v.sounding != v.pitch {
+                        let gap = v.pitch - v.sounding;
+                        v.sounding = if gap.abs() <= v.glide_step {
+                            v.pitch
+                        } else {
+                            v.sounding + v.glide_step.copysign(gap)
+                        };
+                    }
+                    let hz = math::pitch_to_hz(v.sounding + expression);
                     v.display_hz = hz;
                     v.osc[0].set_frequency(hz * math::exp2(-detune / 12.0), sr);
                     v.osc[1].set_frequency(hz * math::exp2(detune / 12.0), sr);
@@ -510,6 +554,7 @@ impl Module for Synth {
         }
         self.control = 0;
         self.vibrato_phase = 0.0;
+        self.last_pitch = None;
         self.dc.reset();
         self.apply_params();
     }
@@ -568,6 +613,45 @@ mod tests {
             out[0]
         );
         assert!(out[1] > 0.0 && out[1] <= 1.0);
+    }
+
+    #[test]
+    fn glide_reaches_the_new_note_in_the_glide_time() {
+        let mut synth = Synth::new();
+        synth.params[GLIDE] = 100.0;
+        let mut buffer = [0.0; 480]; // 10 ms
+        synth.note_on(0.0, 1.0);
+        synth.render(&mut buffer);
+        let start = synth.display_pitch();
+        synth.note_off(0.0);
+        synth.note_on(1.0, 1.0); // pitch is in octaves
+        let semitones = |s: &Synth| 12.0 * libm::log2f(s.display_pitch() / start);
+        for _ in 0..5 {
+            synth.render(&mut buffer);
+        }
+        assert!(
+            (semitones(&synth) - 6.0).abs() < 0.3,
+            "halfway: {}",
+            semitones(&synth)
+        );
+        for _ in 0..6 {
+            synth.render(&mut buffer);
+        }
+        assert!(
+            (semitones(&synth) - 12.0).abs() < 1e-3,
+            "{}",
+            semitones(&synth)
+        );
+        // Glide 0: the new note sounds at once.
+        synth.params[GLIDE] = 0.0;
+        synth.note_on(0.0, 1.0);
+        synth.render(&mut buffer[..32]);
+        let zero = synth
+            .voices
+            .iter()
+            .find(|v| v.pitch == 0.0 && v.held)
+            .unwrap();
+        assert_eq!(zero.sounding, 0.0);
     }
 
     #[test]

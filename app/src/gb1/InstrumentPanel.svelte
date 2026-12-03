@@ -6,7 +6,7 @@
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
-  import { controls, withLive as liveOf, light, toneOf, type ControlModel, type Track } from './controls';
+  import { controls, paramControl, withLive as liveOf, light, toneOf, type ControlModel, type Track } from './controls';
   import { descriptor } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { DocumentCommand, SongDocument, TrackMachine } from '../document';
@@ -62,6 +62,9 @@
   const source = $derived(withLive(track ? controls(workspace, song, 'sound', track, 0, 0) : []));
   const filter = $derived(withLive(track?.kind === 'melodic' ? controls(workspace, song, 'filter', track, 0, 0) : []));
   const amp = $derived(withLive(track?.kind === 'melodic' ? controls(workspace, song, 'amp', track, 0, 0) : []));
+  /** Glide sits with the envelope on the panel only (the screen's banks stay as they are). */
+  const glide = $derived(withLive(track?.kind === 'melodic' && voice && descriptor(voice.instrument.module).params.some((p) => p.id === 'glide')
+    ? [paramControl(workspace, voice.instrument.id, voice.instrument.module, 'glide', 'Glide', toneOf(track))] : []));
   const synth: TrackMachine = { kind: 'melodic', root: -1, rows: Array.from({ length: 25 }, (_, i) => i), gate: 0.75 };
 
   function reset() {
@@ -141,7 +144,7 @@
     <section class="st-block" aria-label="Amp envelope">
       {@render heading('Amp envelope')}
       <!-- Volume lives with the oscillator; one knob per param. -->
-      {@render knobs(amp.filter((control) => !control.disabled && !control.id.endsWith(':level')), 'amp')}
+      {@render knobs([...amp.filter((control) => !control.disabled && !control.id.endsWith(':level')), ...glide], 'amp')}
     </section>
   {/if}
   {#key track.id}
