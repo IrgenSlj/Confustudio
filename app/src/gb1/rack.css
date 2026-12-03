@@ -527,6 +527,15 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   color: var(--ink); background: var(--raised, #f4efe6); box-shadow: var(--shadow-press, inset 0 1px 2px #0003); }
 .cx-presets.is-compact .cx-preset-select { min-height: 28px; font-size: 11px; }
 .cx-presets .gb-text-key { flex: none; }
+/* Manage presets: rename (tap the name), reorder, delete (tap twice). */
+.cx-preset-manage { display: grid; gap: 6px; margin-top: 6px; padding: 8px; border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); }
+.cx-preset-manage ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 240px; overflow: auto; }
+.cx-preset-manage li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px; align-items: center; }
+.cx-preset-manage .gb-text-key { min-width: 32px; min-height: 32px; }
+.cx-preset-row { min-width: 0; min-height: 32px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: inherit; text-align: left; cursor: text;
+  font: 600 12px var(--font-value); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-preset-row:hover { background: var(--well); }
+.cx-preset-none { color: var(--ink-muted); font: 600 12px var(--font-value); padding: 6px; }
 
 /* Room at the rail's start so a bezel on the first column is not cut. */
 .cx-studio { --bezel-room: 6px; }
