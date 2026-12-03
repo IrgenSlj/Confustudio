@@ -120,15 +120,6 @@
   const effects = moduleDescriptors.filter((module) => module.block.family === 'effect');
   /** One of each effect per chain: a second copy only doubles a pass. */
   const available = $derived(effects.filter((module) => !items.some((item) => item.module === module.id)));
-  /** Face prints by module, loaded as pedals appear. */
-  let faces = $state<Record<string, string>>({});
-  $effect(() => {
-    for (const item of items) {
-      if (item.module in faces) continue;
-      const module = item.module;
-      void faceOf(module).then((svg) => { faces = { ...faces, [module]: svg }; });
-    }
-  });
   /** Screw slot angles, fixed per corner so they don't all line up. */
   const SCREWS = [['tl', '24deg'], ['tr', '62deg'], ['bl', '108deg'], ['br', '151deg']] as const;
   /** Cord geometry: the board's side margin, the gap between pedals and the
@@ -227,6 +218,7 @@
     {#each items as item, index (item.id)}
       {@const definition = blockDescriptor(item.module)}
       {@const punch = item.module === 'confu.punch'}
+      {@const face = faceOf(item.module)}
       {@const tone = target === 'voice' && track ? toneOf(track) : 'ink'}
       {@render cord(index === 0 ? PORT_JACK : PEDAL_JACK, PEDAL_JACK)}
       <div class="cf-pedal-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-board-slot>
@@ -236,7 +228,7 @@
           <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
           <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
           <div class="cf-pedal-face">
-            <figure class="cf-pedal-art" aria-hidden="true">{#if faces[item.module]}{@html faces[item.module]}{/if}</figure>
+            <figure class="cf-pedal-art" aria-hidden="true">{#if face}<img src={face} alt="" loading="lazy" decoding="async" />{/if}</figure>
             {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
             <header class="cf-pedal-head">
               <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
@@ -270,7 +262,7 @@
               {/if}
             </div>
             {#if !punch && !definition.missing}
-              <div class="cf-pedal-decal cf-pedal-presets">
+              <div class="cf-pedal-presets">
                 <PresetBar block={item.id} module={item.module} label={definition.name} compact {busy} {onCommand}
                   values={valuesOf(item.id)} onNotice={(message) => { notice = message.toLowerCase(); }} />
               </div>
