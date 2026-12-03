@@ -17,8 +17,8 @@
     onHold: (held: boolean) => void;
   } = $props();
 
-  const W = 160;
-  const H = 56;
+  const W = 200;
+  const H = 96;
   const PAD = 6;
   const x = (phase: number) => PAD + phase * (W - 2 * PAD);
   const y = (gain: number) => PAD + (1 - gain) * (H - 2 * PAD);
@@ -58,10 +58,11 @@
     } else if (dragging === 'release') {
       onDrag({ release: clamp(p.phase - shape.hold, 0.05, 1) });
     } else {
-      // Middle of the release: above the straight line snaps back, below swells.
+      // Middle of the release: sideways stretches the release so the handle
+      // stays under the finger; above the straight line snaps back, below swells.
       const straight = shape.floor + (1 - shape.floor) * 0.5;
       const span = Math.max(0.05, 1 - shape.floor) / 2;
-      onDrag({ shape: clamp((p.gain - straight) / span, -1, 1) });
+      onDrag({ release: clamp(2 * (p.phase - shape.hold), 0.05, 1), shape: clamp((p.gain - straight) / span, -1, 1) });
     }
   }
 
@@ -79,7 +80,7 @@
     const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
     if (handle === 'floor') onDrag(vertical ? { depth: clamp(params.depth - d, 0, 1) } : { hold: clamp(params.hold + d, 0, 0.5) });
     else if (handle === 'release') onDrag({ release: clamp(params.release + d, 0.05, 1) });
-    else onDrag({ shape: clamp(params.shape + d * 2, -1, 1) });
+    else onDrag(vertical ? { shape: clamp(params.shape + d * 2, -1, 1) } : { release: clamp(params.release + d, 0.05, 1) });
   }
 </script>
 
@@ -90,13 +91,16 @@
   <path class="cf-duck-line" d={path} />
   {#if dot}<circle class="cf-duck-dot" cx={dot.x} cy={dot.y} r="3" />{/if}
   {#if notes && playing && gain !== undefined}<line class="cf-duck-level" x1={PAD} x2={W - PAD} y1={y(gain)} y2={y(gain)} />{/if}
-  <circle class="cf-duck-handle" class:is-held={dragging === 'floor'} cx={x(shape.hold)} cy={y(shape.floor)} r="5" tabindex="0" role="slider"
+  <circle class="cf-duck-hit" cx={x(shape.hold)} cy={y(shape.floor)} r="16" aria-hidden="true" onpointerdown={(event) => grab('floor', event)} />
+  <circle class="cf-duck-handle" class:is-held={dragging === 'floor'} cx={x(shape.hold)} cy={y(shape.floor)} r="6" tabindex="0" role="slider"
     aria-label={`${name} depth and hold`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(params.depth * 100)} aria-valuetext={`Depth ${Math.round(params.depth * 100)}%, hold ${Math.round(params.hold * 100)}%`}
     onpointerdown={(event) => grab('floor', event)} onkeydown={(event) => nudge('floor', event)} />
-  <circle class="cf-duck-handle" class:is-held={dragging === 'shape'} cx={x(mid)} cy={y(duckGain(shape, mid))} r="5" tabindex="0" role="slider"
+  <circle class="cf-duck-hit" cx={x(mid)} cy={y(duckGain(shape, mid))} r="16" aria-hidden="true" onpointerdown={(event) => grab('shape', event)} />
+  <circle class="cf-duck-handle" class:is-held={dragging === 'shape'} cx={x(mid)} cy={y(duckGain(shape, mid))} r="6" tabindex="0" role="slider"
     aria-label={`${name} curve`} aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(params.shape * 100)}
     onpointerdown={(event) => grab('shape', event)} onkeydown={(event) => nudge('shape', event)} />
-  <circle class="cf-duck-handle" class:is-held={dragging === 'release'} cx={x(shape.release)} cy={y(1)} r="5" tabindex="0" role="slider"
+  <circle class="cf-duck-hit" cx={x(shape.release)} cy={y(1)} r="16" aria-hidden="true" onpointerdown={(event) => grab('release', event)} />
+  <circle class="cf-duck-handle" class:is-held={dragging === 'release'} cx={x(shape.release)} cy={y(1)} r="6" tabindex="0" role="slider"
     aria-label={`${name} release`} aria-valuemin={5} aria-valuemax={100} aria-valuenow={Math.round(params.release * 100)} aria-valuetext={`Release ${Math.round(params.release * 100)}% of the beat`}
     onpointerdown={(event) => grab('release', event)} onkeydown={(event) => nudge('release', event)} />
 </svg>
