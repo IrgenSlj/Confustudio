@@ -19,7 +19,6 @@ export type ControlModel = {
   stepped: boolean;
   bipolar: boolean;
   disabled: boolean;
-  pending?: boolean;
   /** Where automation has the param right now (0–1), while it moves it. */
   live?: number;
   command?: (normal: number | null) => DocumentCommand | undefined;
@@ -36,7 +35,7 @@ export const SLIDERS = 4;
  * amp envelope leaves out the track volume, which the mixer owns. */
 export function screenBanks(ws: BlocksWorkspace, song: SongDocument, track: Track, pattern: number, step: number,
   { held, mixer, perform }: { held: boolean; mixer: boolean; perform: ControlModel[] }): Bank[] {
-  const list = (group: Page) => controls(ws, song, group, track, pattern, step).filter((control) => !control.pending);
+  const list = (group: Page) => controls(ws, song, group, track, pattern, step);
   const split = (group: Page, names: string[], all: ControlModel[]) => Array.from({ length: Math.ceil(all.length / SLIDERS) },
     (_, i): Bank => ({ id: `${group}:${i}`, name: names[i] ?? names.at(-1)!, page: group, controls: all.slice(i * SLIDERS, (i + 1) * SLIDERS) }));
   const steps = held ? split('seq', ['Step', 'Note & condition'], list('seq')) : [];
@@ -87,10 +86,6 @@ export function withLive(live: Record<string, number>) {
     const value = live[control.id];
     return value === undefined ? control : { ...control, live: value };
   };
-}
-
-export function pendingControl(label: string, tone: Tone): ControlModel {
-  return { ...model(label, label, label, tone), pending: true, text: 'Proposed' };
 }
 
 export function paramControl(

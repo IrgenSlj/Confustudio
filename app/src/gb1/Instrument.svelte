@@ -209,7 +209,7 @@
   /** Main opens on the track sound and master filter, with the sends in the next bank. */
   const mainControls = $derived.by(() => {
     if (!workspace || !song || !track) return [];
-    const usable = (list: ControlModel[]) => list.filter((control) => !control.pending && !control.disabled);
+    const usable = (list: ControlModel[]) => list.filter((control) => !control.disabled);
     const sound = usable(controls(workspace, song, track.kind === 'drum' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
     // The master filter gesture; a song without Punch FX gets the
     // track's volume there instead of an empty knob.

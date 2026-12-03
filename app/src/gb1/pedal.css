@@ -116,7 +116,7 @@
 .cf-pedal-knobs .cf-knob--sm { --k: var(--cf-pedal-knob); }
 .cf-pedal-knobs .cf-legend-block { grid-auto-rows: 16px; min-width: 0; max-width: 100%; text-align: center; }
 .cf-pedal-knobs .cf-label { font-size: var(--text-11); letter-spacing: 0.04em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cf-pedal-knobs .cf-readout { font-size: var(--text-11); color: var(--ink-muted); white-space: nowrap; }
+.cf-pedal-knobs .gb-knob-value { font-size: var(--text-11); color: var(--ink-muted); white-space: nowrap; }
 
 /* ---------- Function strip ---------- */
 /* A screen (EQ, ducker): a dark window with the pedal's light. */

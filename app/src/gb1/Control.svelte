@@ -201,8 +201,7 @@
     {#if cell}
       <span class="gb-cell-label cf-doto cf-doto--13"><span>{control.label.toUpperCase()}</span><span>{hint}</span></span>
       <Segments value={control.segment} kind={14} height={phone ? 17 : 19} digits={5} align="left" />
-      {#if control.pending}<span class="gb-cell-pending value-11">PROPOSED</span>
-      {:else}<span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>{/if}
+      <span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>
     {:else if touchscreen}
       <span class="cx-touch-track" aria-hidden="true"><i></i>{#if control.live !== undefined && !control.disabled}<b class="cx-touch-live" style:bottom={`${control.live * 100}%`}></b>{/if}</span>
     {:else if fader}
@@ -231,7 +230,7 @@
 {/snippet}
 
 {#if cell}
-  <div class="gb-cell" class:is-active={active} class:is-pending={control.pending} style:--cf-led={control.light}>
+  <div class="gb-cell" class:is-active={active} style:--cf-led={control.light}>
     {@render surface('gb-cell-body')}
   </div>
 {:else if touchscreen}
