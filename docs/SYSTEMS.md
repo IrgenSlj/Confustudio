@@ -127,7 +127,7 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
 ## 5. Synth voice (`confu-modules/src/synth.rs`)
 
 ```
-           ┌────────── per voice (8, steal quietest releasing, then oldest) ──────────┐
+           ┌────────── per voice (8; confu_dsp::voice: steal quietest release, then oldest, 3 ms fade-out) ──────────┐
  note ─►   │ osc A (BLEP saw/pulse/tri/sine, −detune/2) ─┐                              │
  pitch     │ osc B (same, +detune/2)  both start at 0 ───┴─ ×0.5 ─► ladder LP 24 dB ─► ×amp ADSR ×vel ─┐
  bend/vib  │ filter env (attack, filter_decay, sus 0) ─► cutoff·2^(env·amount·vel)  (every 16 samples)   │
