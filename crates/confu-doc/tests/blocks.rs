@@ -757,6 +757,10 @@ fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
     );
     let (a, b) = (render(&other), render(&off));
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    // And like no pedal at all: the mono voice keeps its pan law when its
+    // chain turns stereo, so adding a pedal never changes the level.
+    let none = render(&dry);
+    assert!(none.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
     assert_ne!(render(&wet), b, "the delay is audible when on");
     // The setting survives a save, and undo switches it back on exactly.
     let saved = Song::from_json(&off.to_json()).unwrap();

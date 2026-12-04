@@ -290,9 +290,15 @@ pub fn compile(song: &Song) -> Compiled {
     let reverb = slots[&routing.returns[1]];
     let mut voices: Vec<_> = routing.voices.iter().collect();
     voices.sort_by_key(|voice| voice.channel);
+    // Mono voices that their inserts made stereo keep the mono pan law.
+    let mut origin = [0.0; mixer::CHANNELS];
     for voice in voices {
         let mut outputs = outputs(voice.instrument, &slots);
+        let mono = outputs.1.is_none();
         wire_chain(&mut cables, &mut outputs, &voice.effects, &slots);
+        if mono && outputs.1.is_some() {
+            origin[voice.channel] = 1.0;
+        }
         let (mono, left, right) = mixer::channel_ports(voice.channel).expect("channel validated");
         if let Some(r) = outputs.1 {
             cables.extend([(outputs.0, (mix, left)), (r, (mix, right))]);
@@ -331,6 +337,13 @@ pub fn compile(song: &Song) -> Compiled {
     wire_chain(&mut cables, &mut output, &routing.master, &slots);
     let limiter = Block::new(routing.limiter, "confu.limiter");
     wire_chain(&mut cables, &mut output, &[limiter], &slots);
+    if let Some(last) = origin.iter().rposition(|&o| o != 0.0) {
+        let mixer = modules
+            .iter_mut()
+            .find(|m| m.slot == mix)
+            .expect("the mixer");
+        mixer.data.push((0, origin[..=last].to_vec()));
+    }
     let right = output.1.expect("master chain is always stereo");
     Compiled {
         tempo: song.tempo,
