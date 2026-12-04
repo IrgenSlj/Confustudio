@@ -261,12 +261,39 @@ principles are in the local, gitignored research notes, not here.
 - **SDK churn:** `samples` is the only contract change. Capture stays inside
   the engine.
 
-## 9. Owner decisions needed
+## 9. Owner decisions (2026-12-04)
 
-1. The track model: one sample per track with per-step sample and slice
-   locks (recommended), or a 16-pad kit per track.
-2. Pads on a sampler track: the chromatic pad cycles Chromatic → Slices
-   (recommended), or a separate pad.
-3. Build order: start S1 now, or finish the R6 character items first.
-4. The sampler's face: a printed face designed by the owner, or the plain
-   metal face plus the waveform screen until then.
+1. **Track model:** one sample per track, with sample and slice locks per
+   step (§3).
+2. **Pads:** on a sampler track the chromatic function pad cycles
+   Chromatic → Slices (§5).
+3. **Order:** the sampler is fully planned now and built after R6 and the
+   open R4 items are finished. That work includes a wiring and signal-chain
+   quality audit.
+4. **No sampler device:** the sampler is not another box or pedal. It is a
+   track source, built into the instrument:
+   - It is edited on the main screen and played and programmed on the pads,
+     like every other track.
+   - Every track's source is one of **Empty, Sampler, Synth or MIDI out**.
+     The drum synth and the planned synths are Synth models.
+   - Choosing a source swaps the track's instrument block. The sequencer,
+     the locks that still apply and the pedals all stay.
+
+## 10. Track sources (follows from decision 4)
+
+```
+ track ── seq ──► source ──► inserts (pedals) ──► mixer channel
+                  ├─ Empty     no block; steps are kept, nothing sounds
+                  ├─ Sampler   confu.sampler (this file)
+                  ├─ Synth     confu.synth / confu.drums / later models
+                  └─ MIDI out  confu.midi_out (R4 MIDI work), no audio
+```
+
+- **A source change is one undoable command.** It replaces the target block
+  through the topology's existing block swap, so the engine carries
+  everything else live. Locks on params the new source lacks are kept in
+  the document and ignored by compile, so switching back restores them.
+- **Empty** is the default for a new track. The screen offers the three
+  sources as large buttons.
+- The MIDI out source arrives with the R4 MIDI work. The `Empty` and
+  `Sampler` sources land in S1.
