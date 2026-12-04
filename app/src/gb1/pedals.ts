@@ -60,7 +60,7 @@ const LAYOUTS: Record<string, PedalLayout> = {
   'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },
   'confu.distortion': { knobs: ['dist', 'tone', 'level'] },
   // Intensity is the knob a dub engineer rides: it sits on the cockpit.
-  'confu.echo': { knobs: ['time', 'wear'], foot: 'echo', hero: { id: 'intensity', at: [120, 64] } },
+  'confu.echo': { knobs: ['time', 'wear'], foot: 'echo', hero: { id: 'intensity', at: [120, 150] } },
   'confu.delay': { knobs: ['time', 'feedback', 'tone'], foot: 'mix' },
   'confu.reverb': { knobs: ['size', 'decay', 'damping'], foot: 'mix' },
   'confu.punch': { knobs: [], foot: 'tape_time', hero: { id: 'repeat_div', at: [120, 120] } },
