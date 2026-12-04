@@ -13,15 +13,18 @@
 //! - **Realtime.** [`Engine::process`] and every setter never allocate;
 //!   [`Engine::load`] does, and is called off the hot path.
 
+pub mod bypass;
 pub mod modulation;
 pub mod patch;
 pub mod protocol;
 
 use confu_sdk::{
-    Event, EventKind, EventQueue, Module, ModuleDescriptor, PrepareContext, ProcessContext,
-    Transport,
+    Event, EventKind, EventQueue, Module, ModuleDescriptor, ModuleKind, PrepareContext,
+    ProcessContext, Transport,
 };
 
+use bypass::Bypass;
+pub use bypass::Mode as BypassMode;
 use modulation::Live;
 
 /// The JSON reader patches are parsed with.
@@ -78,6 +81,8 @@ struct Slot {
     note_tick: f64,
     /// Modulation changed: evaluate at the next piece, on the grid or not.
     stale_modulation: bool,
+    /// Footswitch state of an insert (effects only).
+    bypass: Option<Bypass>,
 }
 
 /// The engine.
@@ -208,6 +213,11 @@ impl Engine {
                         running.modulation = m.modulation.iter().cloned().map(Live::new).collect();
                         running.stale_modulation = true;
                     }
+                    // The footswitch follows the new patch, fading from
+                    // where it is.
+                    if running.bypass.as_mut().is_some_and(|b| b.set(m.bypass)) {
+                        running.module.reset(&running.effective);
+                    }
                     running
                 }
                 None => {
@@ -236,6 +246,9 @@ impl Engine {
                         modulation: m.modulation.iter().cloned().map(Live::new).collect(),
                         note_tick: 0.0,
                         stale_modulation: true,
+                        bypass: (d.kind == ModuleKind::Effect)
+                            .then(|| Bypass::new(d, m.bypass, self.sample_rate, self.max_block))
+                            .flatten(),
                     }
                 }
             };
@@ -291,6 +304,22 @@ impl Engine {
 
     fn slot_mut(&mut self, slot: usize) -> Option<&mut Slot> {
         self.slots.get_mut(slot).and_then(Option::as_mut)
+    }
+
+    /// Steps on an insert's footswitch: the effect fades in or out over
+    /// [`bypass::FADE_MS`] (see [`bypass`]). Returns false if `slot` holds no
+    /// bypassable effect.
+    pub fn set_bypass(&mut self, slot: usize, mode: BypassMode) -> bool {
+        let Some(s) = self.slot_mut(slot) else {
+            return false;
+        };
+        let Some(b) = s.bypass.as_mut() else {
+            return false;
+        };
+        if b.set(mode) {
+            s.module.reset(&s.effective);
+        }
+        true
     }
 
     /// Sets a param immediately, clamping the value to its range and replacing
@@ -616,6 +645,10 @@ impl Engine {
             }
             slot.events_in.sort();
             slot.events_out.clear();
+            if let Some(b) = slot.bypass.as_mut() {
+                b.before(&mut slot.inputs, n);
+            }
+            let run = slot.bypass.as_ref().is_none_or(Bypass::runs);
 
             let Slot {
                 module,
@@ -632,6 +665,7 @@ impl Engine {
                 modulation,
                 note_tick,
                 stale_modulation,
+                bypass,
                 ..
             } = &mut slot;
             let descriptor = module.descriptor();
@@ -729,16 +763,18 @@ impl Engine {
                     restarted: transport.restarted && start == 0,
                     ..transport
                 };
-                module.process(&mut ProcessContext {
-                    frames: end - start,
-                    params: effective,
-                    events: module_events.as_slice(),
-                    events_out,
-                    transport: &piece,
-                    connected_inputs: *connected_inputs,
-                    inputs: &in_refs[..n_in],
-                    outputs: &mut out_refs[..n_out],
-                });
+                if run {
+                    module.process(&mut ProcessContext {
+                        frames: end - start,
+                        params: effective,
+                        events: module_events.as_slice(),
+                        events_out,
+                        transport: &piece,
+                        connected_inputs: *connected_inputs,
+                        inputs: &in_refs[..n_in],
+                        outputs: &mut out_refs[..n_out],
+                    });
+                }
                 events_out.shift(emitted, start as u32);
                 if end >= n {
                     break;
@@ -746,6 +782,9 @@ impl Engine {
                 start = end;
             }
             events_out.sort();
+            if let Some(b) = bypass.as_mut() {
+                b.after(inputs, outputs, n, transport.frame);
+            }
             for (p, out) in peak.iter_mut().zip(outputs.iter()) {
                 for s in &out[..n] {
                     *p = p.max(s.abs());

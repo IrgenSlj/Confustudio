@@ -16,6 +16,7 @@
 //! | 6    | `Tempo`     | `f64 bpm`                                        |
 //! | 7    | `WriteData` | `u16 slot, u16 0, u32 offset, f32 values…`       |
 //! | 8    | `SetParamAt`| `u16 slot, u16 param, f32 value, f64 tick`       |
+//! | 9    | `Bypass`    | `u16 slot, u16 mode` (0 on, 1 cut, 2 trails)     |
 //!
 //! [`Encoder`] is the reference encoder; the web host's TypeScript encoder
 //! mirrors it.
@@ -71,6 +72,13 @@ pub enum Op<'a> {
         /// Musical position, in ticks.
         tick: f64,
     },
+    /// Step on an insert's footswitch ([`Engine::set_bypass`]).
+    Bypass {
+        /// Slot.
+        slot: u16,
+        /// 0 on, 1 bypassed (cut), 2 bypassed with trails.
+        mode: u16,
+    },
     /// Write module data.
     WriteData {
         /// Slot.
@@ -100,6 +108,8 @@ pub mod code {
     pub const WRITE_DATA: u16 = 7;
     /// `SetParamAt`.
     pub const SET_PARAM_AT: u16 = 8;
+    /// `Bypass`.
+    pub const BYPASS: u16 = 9;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -173,7 +183,11 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     value: f32_at(p, 4),
                     tick: f64_at(p, 8),
                 },
-                (code::SET_PARAM..=code::SET_PARAM_AT, _) => {
+                (code::BYPASS, 4) => Op::Bypass {
+                    slot: u16_at(p, 0),
+                    mode: u16_at(p, 2),
+                },
+                (code::SET_PARAM..=code::BYPASS, _) => {
                     failed = true;
                     return Some(Err(start));
                 }
@@ -213,6 +227,13 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 tick,
             } => {
                 engine.schedule(slot.into(), param.into(), value, tick);
+            }
+            Op::Bypass { slot, mode } => {
+                // An unknown mode from a newer host is ignored, like an
+                // unknown record.
+                if let Some(mode) = crate::BypassMode::from_code(mode) {
+                    engine.set_bypass(slot.into(), mode);
+                }
             }
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
@@ -280,6 +301,14 @@ impl Encoder {
         self
     }
 
+    /// Appends a `Bypass`.
+    pub fn bypass(&mut self, slot: u16, mode: u16) -> &mut Self {
+        self.header(code::BYPASS, 4);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&mode.to_le_bytes());
+        self
+    }
+
     /// Appends a `Play`.
     pub fn play(&mut self) -> &mut Self {
         self.header(code::PLAY, 0);
@@ -333,9 +362,11 @@ mod tests {
             .seek(1920.0)
             .tempo(133.0)
             .write_data(0, 4, &[1.0, 2.0])
-            .set_param_at(5, 8, 1.0, 3840.0);
+            .set_param_at(5, 8, 1.0, 3840.0)
+            .bypass(6, 2);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 8);
+        assert_eq!(ops.len(), 9);
+        assert_eq!(ops[8], Op::Bypass { slot: 6, mode: 2 });
         assert_eq!(
             ops[7],
             Op::SetParamAt {
@@ -387,7 +418,8 @@ mod tests {
             .seek(1920.0)
             .tempo(133.0)
             .write_data(0, 4, &[1.0, 2.0])
-            .set_param_at(5, 8, 1.0, 3840.0);
+            .set_param_at(5, 8, 1.0, 3840.0)
+            .bypass(6, 2);
         e
     }
 

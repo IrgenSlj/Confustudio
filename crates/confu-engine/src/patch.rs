@@ -36,9 +36,12 @@
 //!   transport keeps playing (`Engine::replace`). Carried modules keep their
 //!   own params and data, so their entries may be just `{slot, type}`.
 //!   Without `carry`, loading starts fresh and stops the transport.
+//! - Optional `bypass` on an effect: `"cut"` or `"trails"` (see
+//!   [`crate::bypass`]). The slot stays wired; the engine crossfades.
 
 use confu_sdk::ModuleDescriptor;
 
+use crate::BypassMode;
 use crate::json::{self, Value};
 use crate::modulation::{Lane, Lfo, MAX_LFOS, MAX_POINTS, Modulation, Point, Retrigger};
 
@@ -61,6 +64,9 @@ pub struct PatchModule {
     pub data: Vec<(usize, Vec<f32>)>,
     /// Lanes and LFOs on this module's params, at most one entry per param.
     pub modulation: Vec<Modulation>,
+    /// Footswitch of an insert (`"bypass": "cut" | "trails"`; absent: on).
+    /// It always comes from the new patch, carried or not.
+    pub bypass: BypassMode,
 }
 
 /// A connection.
@@ -321,12 +327,31 @@ fn parse_module(m: &Value, existing: &[PatchModule]) -> Result<PatchModule, Stri
         }
     }
 
+    let bypass = match m.get("bypass") {
+        None | Some(Value::Null) => BypassMode::Active,
+        Some(v) => {
+            if descriptor.kind != confu_sdk::ModuleKind::Effect {
+                return Err(format!("slot {slot}: only effects can be bypassed"));
+            }
+            match v.as_str() {
+                Some("cut") => BypassMode::Cut,
+                Some("trails") => BypassMode::Trails,
+                _ => {
+                    return Err(format!(
+                        "slot {slot}: `bypass` must be \"cut\" or \"trails\""
+                    ));
+                }
+            }
+        }
+    };
+
     Ok(PatchModule {
         slot,
         descriptor,
         params,
         data,
         modulation,
+        bypass,
     })
 }
 
