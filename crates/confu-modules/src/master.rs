@@ -3,7 +3,7 @@
 //! Sums the main input and the two stereo returns and applies master gain.
 //! The master inserts follow it, then `confu.limiter` as the last stage.
 
-use confu_dsp::{math, smooth::Smoother};
+use confu_dsp::smooth::Smoother;
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
