@@ -55,7 +55,8 @@ Update a schematic in the same change that alters the circuit it draws.
      effective params = params ⊕ locks (clamped)
      effect slots: footswitch (bypass.rs) around process:
        on ─► module │ cut ─► 10 ms fade to dry, then idle: dry copied, module skipped
-                    │ trails (delay/reverb/echo) ─► input fades, tail rings over dry,
+                    │ trails (the Trails switch on delay/reverb/echo; cut is the default)
+                    │   ─► input fades, tail rings over dry,
                     │   idle once silent 50 ms on the 1024-frame grid; waking resets
      peaks of outputs 0/1 for meters
      put slot back
