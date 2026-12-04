@@ -17,7 +17,9 @@
   border-radius: var(--cf-pedal-radius) var(--cf-pedal-radius) var(--cf-pedal-fillet) var(--cf-pedal-radius);
   box-shadow: var(--cf-pedal-shadow);
   isolation: isolate;
-  contain: layout style; /* an edit inside a pedal lays out only that pedal */
+  /* An edit inside a pedal lays out and paints only that pedal, and a pedal
+     off screen is not rendered at all (its last size holds its place). */
+  content-visibility: auto; contain-intrinsic-size: auto 420px;
   transition: transform var(--dur-snap) var(--ease-snap), box-shadow var(--dur-snap) var(--ease-snap);
 }
 .cf-pedal-face {
@@ -98,7 +100,8 @@
   font-family: var(--font-value); font-weight: 500; font-size: var(--text-11); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .cf-pedal-presets { grid-area: presets; min-width: 0; }
-.cf-pedal-presets .cx-presets { margin: 0; filter: drop-shadow(0 2px 0 var(--cf-pedal-decal-shade)); }
+.cf-pedal-presets .cx-presets { margin: 0; }
+.cf-pedal-presets .cx-presets select { box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); }
 /* The manage list drops over the print, the pedal's width, above its knobs. */
 .cf-pedal-head { position: relative; }
 .cf-pedal-head:has(.cx-preset-manage) { z-index: 4; }

@@ -38,6 +38,11 @@
     const center = phone ? 6 : 8;
     return control.bipolar ? i >= Math.min(center, position) && i <= Math.max(center, position) : i <= position;
   }
+  /** The lit dots as one path (a turn redraws one element, not a dozen). */
+  const litPath = $derived.by(() => {
+    const r = phone ? 3.6 : 3.1;
+    return dots.filter(({ i }) => lit(i)).map(({ x, y }) => `M${(x - r).toFixed(2)} ${y.toFixed(2)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`).join('');
+  });
 
   let drag: { pointer: number; x: number; y: number; value: number; start?: number; rect?: DOMRect; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
   let slideFrame = 0;
@@ -219,7 +224,7 @@
         {#each dots as { x, y, i } (i)}<circle cx={x} cy={y} r={phone ? 3.6 : 3.1} />{/each}
       </svg>
       <svg class="cf-knob-ring is-lit" viewBox="0 0 100 100" aria-hidden="true">
-        {#each dots as { x, y, i } (i)}{#if lit(i)}<circle cx={x} cy={y} r={phone ? 3.6 : 3.1} />{/if}{/each}
+        <path class="cf-knob-halo" d={litPath} /><path d={litPath} />
       </svg>
       {#if liveDot}<svg class="cf-knob-ring is-live" viewBox="0 0 100 100" aria-hidden="true"><circle cx={liveDot.x} cy={liveDot.y} r={phone ? 4.6 : 4.1} /></svg>{/if}
       {#if skin?.kind === 'art'}

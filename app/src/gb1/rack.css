@@ -414,7 +414,10 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-tkey { position: relative; flex: 0 0 var(--col); min-height: 0; display: grid; align-content: space-between; justify-items: start; gap: 4px; padding: 9px 9px 8px; border: 0; border-radius: 6px 6px 14px 6px;
   background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer; touch-action: pan-x; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   transform: translateX(var(--dx, 0px)); transition: margin var(--dur-snap, 120ms) ease, opacity 120ms ease; }
-.cx-tkey-led { width: 24px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--cf-led) calc(25% + var(--level, 0) * 75%), var(--grey-300, #ccc)); box-shadow: 0 0 calc(var(--level, 0) * 10px) var(--cf-led); }
+/* The level lights a composited overlay: only its opacity changes per frame,
+   so the key never repaints while the track plays. */
+.cx-tkey-led { position: relative; width: 24px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--cf-led) 25%, var(--grey-300, #ccc)); }
+.cx-tkey-led::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--cf-led); box-shadow: 0 0 10px var(--cf-led); opacity: var(--level, 0); transform: translateZ(0); }
 .cx-tkey-num { display: inline-flex; align-items: center; gap: 4px; }
 /* Whole names, never "SNA…": the name shrinks with the key and wraps to a
    second line at a word ("BASS / MAI") before anything is cut. */
@@ -424,7 +427,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-tkey.is-current { background: var(--cf-cap); color: var(--milk-50); box-shadow: 0 0 0 2px var(--cf-led), var(--shadow-raise); }
 .cx-tkey.is-current img { filter: invert(1); }
 .cx-tkey.is-off { opacity: .45; }
-.cx-tkey.is-off .cx-tkey-led { background: var(--grey-300, #ccc); box-shadow: none; }
+.cx-tkey.is-off .cx-tkey-led { background: var(--grey-300, #ccc); }
+.cx-tkey.is-off .cx-tkey-led::after { display: none; }
 .cx-tkey.is-dragging { z-index: 3; transition: none; box-shadow: 0 10px 22px -8px #0008, 0 0 0 2px var(--cf-led); cursor: grabbing; }
 .cx-tkey.is-gap-before { margin-left: 40px; }
 .cx-tkey.is-add { flex-basis: 52px; align-content: center; justify-items: center; background: transparent; box-shadow: inset 0 0 0 2px var(--grey-300, #0002); }
