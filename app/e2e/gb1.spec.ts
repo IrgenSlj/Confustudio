@@ -1151,3 +1151,14 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await expect(screen.locator('.cf-eq-spectrum').first()).toBeAttached({ timeout: 10_000 });
   await page.screenshot({ path: info.outputPath('fabulous-eq.png') });
 });
+
+test('the master board ends on the FireFighter limiter, bolted on and always on', async ({ page }) => {
+  await page.goto('/');
+  const board = await openEffects(page);
+  await page.getByRole('button', { name: 'Master', exact: true }).first().click();
+  const limiter = board.getByRole('article', { name: /FireFighter limiter/ });
+  await expect(limiter).toBeVisible();
+  await expect(limiter.getByRole('button', { name: /Remove|Reorder/ })).toHaveCount(0);
+  await expect(limiter.getByRole('slider', { name: /Ceiling/ })).toBeVisible();
+  await expect(limiter.getByRole('meter', { name: /gain reduction/ })).toBeVisible();
+});
