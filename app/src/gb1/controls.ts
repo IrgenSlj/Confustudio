@@ -1,6 +1,11 @@
 import type { BlocksWorkspace } from '../blocks/workspace';
 import { CONDITIONS, type BlockId, type DocumentCommand, type SongDocument, type Step, type StepEdit } from '../document';
-import { blockDescriptor, descriptor, format, fromNormalized, toNormalized } from '../params';
+import { blockDescriptor, descriptor, faderTravel, format, fromNormalized, toNormalized } from '../params';
+
+/** A console fader's printed scale: +12, +6, unity, then every 10 dB down to off. */
+const FADER_MARKS = [12, 6, 0, -10, -20, -30, -40, -60].map((db) => ({ at: faderTravel(db), major: db === 0 }));
+/** The same scale on a linear-gain fader, whose top is unity. */
+const GAIN_MARKS = [0, -10, -20, -30, -40, -60].map((db) => ({ at: faderTravel(db) / 0.75, major: db === 0 }));
 
 export type Page = 'main' | 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'mutes' | 'song';
 export type Track = SongDocument['tracks'][number];
@@ -21,6 +26,8 @@ export type ControlModel = {
   disabled: boolean;
   /** Where automation has the param right now (0–1), while it moves it. */
   live?: number;
+  /** Scale marks along the travel (0–1); the major one is unity. */
+  marks?: { at: number; major: boolean }[];
   command?: (normal: number | null) => DocumentCommand | undefined;
 };
 
@@ -100,6 +107,7 @@ export function paramControl(
     ...control, disabled: false, normal: toNormalized(definition, param.value),
     increment: definition.curve.type === 'stepped' ? 1 / (definition.curve.steps - 1) : 0.01,
     text: format(definition, param.value), segment: format(definition, param.value),
+    ...(definition.curve.type === 'fader' ? { marks: definition.unit === 'db' ? FADER_MARKS : GAIN_MARKS } : {}),
     stepped: definition.labels.length > 0, // Symmetric dB ranges (EQ boost/cut) light from the centre; gain does not.
     bipolar: definition.min < 0 && definition.max > 0 && (definition.unit !== 'db' || definition.min === -definition.max),
     command: (normal) => ({

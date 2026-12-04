@@ -60,6 +60,7 @@ fn param(p: &ParamDescriptor) -> String {
     let curve = match p.curve {
         Curve::Linear => "{\"type\":\"linear\"}".to_owned(),
         Curve::Exponential => "{\"type\":\"exponential\"}".to_owned(),
+        Curve::Fader => "{\"type\":\"fader\"}".to_owned(),
         Curve::Stepped(n) => format!("{{\"type\":\"stepped\",\"steps\":{n}}}"),
     };
     let smoothing = match p.smoothing {

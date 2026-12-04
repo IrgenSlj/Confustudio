@@ -147,6 +147,7 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-fader-ticks { position: absolute; left: 0; width: 14px; top: 13px; bottom: 13px; display: flex; flex-direction: column; justify-content: space-between; }
 .cf-fader-ticks i { display: block; width: 6px; height: 2px; margin-left: 8px; border-radius: 1px; background: var(--edge); }
 .cf-fader-ticks i.is-major { width: 12px; margin-left: 2px; }
+.cf-fader-ticks.is-scale i { position: absolute; margin-bottom: -1px; }
 .cf-fader-ladder { transform: translateZ(0); /* own layer: a live meter repaints only itself */ position: absolute; left: 41px; top: 10px; bottom: 10px; width: var(--led-size); display: flex; flex-direction: column; justify-content: space-between; }
 .cf-fader-ladder i { display: block; width: var(--led-size); height: var(--led-size); border-radius: 50%; background: var(--cf-socket); box-shadow: inset 0 1px 1px #00000040; }
 .cf-fader-ladder i.is-on { background: var(--cf-led); box-shadow: 0 0 5px var(--cf-led), 0 0 11px color-mix(in srgb, var(--cf-led) 55%, transparent); }

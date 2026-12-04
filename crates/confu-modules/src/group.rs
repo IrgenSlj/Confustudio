@@ -32,7 +32,7 @@ const PARAMS: [ParamDescriptor; 5] = [
         min: -60.0,
         max: 12.0,
         default: 0.0,
-        curve: Curve::Linear,
+        curve: Curve::Fader,
         smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
         labels: &[],
     },
@@ -108,7 +108,7 @@ const OUTPUTS: [PortDescriptor; 4] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.group",
     name: "Group",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -129,7 +129,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 /// gain that carries the members' own sends.
 fn targets(p: &[f32]) -> [f32; 5] {
     let gain = if p[MUTE] < 0.5 {
-        math::db_to_gain(p[GAIN])
+        confu_sdk::fader_gain(p[GAIN])
     } else {
         0.0
     };
