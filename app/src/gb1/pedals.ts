@@ -17,6 +17,16 @@ export const PRINTS: Record<string, string> = {
   'confu.punch': 'punch',
 };
 
+/** The picker's order: tone shaping first, then space, colour, the
+ * performance and dynamics tools; effects not listed follow by name. */
+export const ORDER = ['confu.eq', 'confu.compressor', 'confu.delay', 'confu.reverb', 'confu.echo', 'confu.punch', 'confu.overdrive', 'confu.distortion', 'confu.ducker', 'confu.limiter'];
+
+/** Sort rank of an effect module in the picker. */
+export function rankOf(module: string): number {
+  const i = ORDER.indexOf(module);
+  return i < 0 ? ORDER.length : i;
+}
+
 /** What each pedal does, under its name in the picker. */
 export const KINDS: Record<string, string> = {
   'confu.compressor': 'Compressor',

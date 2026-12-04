@@ -116,6 +116,9 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
   const board = await openEffects(page);
   await board.getByRole('button', { name: /Add effect/ }).click();
+  // The picker lists tone, space, colour, then performance and dynamics.
+  const kinds = await board.locator('.cf-pedal-card-type').allTextContents();
+  expect(kinds.slice(0, 9)).toEqual(['Eight-band EQ', 'Compressor', 'House delay', 'House reverb', 'Tape echo', 'Performance FX', 'Overdrive', 'Distortion', 'Ducker']);
   await board.getByRole('button', { name: 'Delay', exact: true }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
   // The footswitch bypasses the pedal and keeps it on the board.
