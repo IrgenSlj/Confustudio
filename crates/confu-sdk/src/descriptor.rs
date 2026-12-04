@@ -76,6 +76,10 @@ pub enum Curve {
     /// travel; a linear-gain param (`min` 0) uses the law below unity, so
     /// `max` sits at the top.
     Fader,
+    /// `min + (max - min) · travel³`: fine near `min`, for amounts that
+    /// start at zero and matter most when small (glide, pre-delay, detune,
+    /// vibrato). Half travel is an eighth of the range.
+    Cubic,
 }
 
 /// The fader law as `(travel, dB)` breakpoints, linear in dB between them:
@@ -202,6 +206,7 @@ impl ParamDescriptor {
         let n = match self.curve {
             Curve::Linear | Curve::Stepped(_) => (v - self.min) / (self.max - self.min),
             Curve::Exponential => libm::logf(v / self.min) / libm::logf(self.max / self.min),
+            Curve::Cubic => libm::cbrtf((v - self.min) / (self.max - self.min)),
             Curve::Fader if self.unit == Unit::Db => fader_travel(v),
             Curve::Fader if v <= 0.0 => 0.0,
             Curve::Fader => fader_travel(confu_dsp::math::gain_to_db(v / self.max)) / FADER_UNITY,
@@ -215,6 +220,7 @@ impl ParamDescriptor {
         let v = match self.curve {
             Curve::Linear => self.min + n * (self.max - self.min),
             Curve::Exponential => self.min * libm::powf(self.max / self.min, n),
+            Curve::Cubic => self.min + n * n * n * (self.max - self.min),
             Curve::Fader if self.unit == Unit::Db => fader_db(n),
             Curve::Fader if n <= 0.0 => 0.0,
             Curve::Fader => self.max * fader_gain(fader_db(n * FADER_UNITY)),

@@ -1137,3 +1137,74 @@ fn a_missing_pedal_can_be_removed_and_restored_but_not_edited_or_added() {
         .replacen("confu.drums", "confu.sampler", 1);
     assert!(Song::from_json(&unknown_voice).is_err());
 }
+
+#[test]
+fn every_knob_reaches_the_engine_live_without_a_graph_rebuild() {
+    use confu_doc::{EngineOp, EngineState, diff};
+    // The factory song with one of every effect on the bass voice.
+    let mut song = Song::factory();
+    let effects = confu_modules::REGISTRY
+        .iter()
+        .filter(|d| d.kind == confu_sdk::ModuleKind::Effect);
+    for (i, d) in effects.enumerate() {
+        let block = effect(500 + i as u32, d.id);
+        let insert = TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block,
+        };
+        // Some effects belong elsewhere (the master limiter); skip those.
+        let _ = Command::Topology(insert).apply(&mut song);
+    }
+    let base = compile(&song);
+    let state = EngineState::of(&base);
+    let mut checked = 0;
+    let mut indirect = Vec::new();
+    for block in 0..1_000 {
+        let Some(d) = song.block_descriptor(block) else {
+            continue;
+        };
+        for p in d.params {
+            let now = song.param(block, p.id).unwrap_or(f64::from(p.default)) as f32;
+            let travel = p.to_normalized(now);
+            let next = p.from_normalized(if travel < 0.5 {
+                travel + 0.4
+            } else {
+                travel - 0.4
+            });
+            if next == now {
+                continue;
+            }
+            let mut edited = song.clone();
+            let set = Command::SetParam {
+                block,
+                id: p.id.into(),
+                value: Some(f64::from(next)),
+            };
+            if set.apply(&mut edited).is_err() {
+                continue; // owned by another control (sequencer steps, routing)
+            }
+            let compiled = compile(&edited);
+            let at = format!("{}.{}", d.id, p.id);
+            assert!(base.same_graph(&compiled), "{at} rebuilds the graph");
+            // The record the UI sends while dragging (the block's slot, the
+            // param's index, the value) is exactly what the commit sends.
+            let ops = diff(&state, &EngineState::of(&compiled));
+            let slot = compiled.slots[&block];
+            let index = d.params.iter().position(|q| q.id == p.id).unwrap() as u32;
+            let live = EngineOp::Param {
+                slot,
+                index,
+                value: f64::from(next),
+            };
+            if !ops.contains(&live) {
+                // A value the compiler moves elsewhere (a drum split, a
+                // track's level) is not a plain knob: list it.
+                indirect.push(format!("{at}: {ops:?}"));
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 150, "only {checked} knobs checked");
+    assert!(indirect.is_empty(), "{}", indirect.join("\n"));
+}

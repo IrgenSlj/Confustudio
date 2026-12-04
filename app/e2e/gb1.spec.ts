@@ -187,7 +187,8 @@ test('the synth glides between notes when Glide is up', async ({ page, isMobile 
   const glide = page.getByRole('slider', { name: /Glide/ }).first();
   await expect(glide).toBeVisible();
   await glide.focus();
-  await page.keyboard.press('ArrowUp');
+  // Glide is fine near zero (cubic): a page step is about a millisecond.
+  await page.keyboard.press('PageUp');
   await expect(glide).not.toHaveAttribute('aria-valuetext', /^0(\.0)? ?ms/);
 });
 
