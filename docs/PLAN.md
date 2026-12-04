@@ -450,9 +450,9 @@ in order.
      - Tube: an asymmetric triode curve with bias shift.
      - Transformer: low-frequency-weighted drive.
      - Each with auto-gain and a tone tilt.
-   - **Voice core** in `confu-dsp`:
-     - Allocation by round-robin or oldest note.
-     - A 2–5 ms fade on a stolen voice.
+   - **Voice core** in `confu-dsp` (`voice.rs`: allocation and a 3 ms
+     steal fade are done and drive the synth):
+     - Round-robin allocation (once voices drift apart).
      - Last, low or high note priority.
      - Constant-rate glide.
      - Unison with detune and stereo spread.

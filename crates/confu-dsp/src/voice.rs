@@ -1,0 +1,257 @@
+//! Voice allocation shared by the instruments (the synth now, the sampler
+//! next): which voice a note gets, and a click-free steal.
+//!
+//! A note-on takes, in order:
+//! 1. the voice already sounding that pitch (it retriggers from where its
+//!    envelope is, so a repeated note never doubles up);
+//! 2. a free voice;
+//! 3. the quietest voice in its release;
+//! 4. the oldest held voice.
+//!
+//! Taking a sounding voice (3 or 4) *steals* it: the old note fades out over
+//! [`STEAL_MS`] and the new one starts on the next sample after the fade, from
+//! a reset voice, so a full chord never clicks or bends the old note's pitch.
+//! Everything counts samples from integer state, so renders stay
+//! bit-identical at any block size.
+
+/// How long a stolen voice fades out before its new note starts.
+pub const STEAL_MS: f32 = 3.0;
+
+/// What [`Voices::note_on`] decided for a voice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Start {
+    /// Start the note on this voice now, from a reset voice.
+    Fresh(usize),
+    /// The voice already plays this pitch: retrigger its envelopes now and
+    /// keep its oscillators running.
+    Retrigger(usize),
+    /// The voice is fading out for a steal; [`Voices::fade`] starts the
+    /// note when the fade ends.
+    Stealing(usize),
+}
+
+/// Allocation state for `N` voices. The instrument owns the sound; this
+/// owns who plays what, and the steal fades.
+#[derive(Clone, Copy, Debug)]
+pub struct Voices<const N: usize> {
+    pitch: [f32; N],
+    held: [bool; N],
+    age: [u32; N],
+    clock: u32,
+    /// Samples left in a steal fade (0: none).
+    fade: [u32; N],
+    fade_len: u32,
+    /// The note waiting for a stolen voice: `(pitch, velocity)`.
+    pending: [Option<(f32, f32)>; N],
+}
+
+impl<const N: usize> Default for Voices<N> {
+    fn default() -> Self {
+        Self::new(48_000.0)
+    }
+}
+
+impl<const N: usize> Voices<N> {
+    /// No notes, steal fades sized for `sample_rate`.
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            pitch: [0.0; N],
+            held: [false; N],
+            age: [0; N],
+            clock: 0,
+            fade: [0; N],
+            fade_len: Self::fade_len(sample_rate),
+            pending: [None; N],
+        }
+    }
+
+    fn fade_len(sample_rate: f32) -> u32 {
+        ((sample_rate * STEAL_MS / 1000.0) as u32).max(1)
+    }
+
+    /// Resizes the steal fade for `sample_rate`.
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        self.fade_len = Self::fade_len(sample_rate);
+    }
+
+    /// Forgets every note (the voices are reset by the caller).
+    pub fn reset(&mut self) {
+        let rate = self.fade_len;
+        *self = Self {
+            fade_len: rate,
+            ..Self::new(48_000.0)
+        };
+    }
+
+    /// The pitch voice `i` plays (or will play, after a steal).
+    pub fn pitch(&self, i: usize) -> f32 {
+        self.pending[i].map_or(self.pitch[i], |(p, _)| p)
+    }
+
+    /// Whether voice `i`'s key is down.
+    pub fn held(&self, i: usize) -> bool {
+        self.held[i]
+    }
+
+    /// Picks a voice for a note. `active(i)` says whether voice `i` still
+    /// sounds; `level(i)` is its envelope level (to find the quietest
+    /// release).
+    pub fn note_on(
+        &mut self,
+        pitch: f32,
+        velocity: f32,
+        active: impl Fn(usize) -> bool,
+        level: impl Fn(usize) -> f32,
+    ) -> Start {
+        self.clock = self.clock.wrapping_add(1);
+        let busy = |i: usize| active(i) || self.fade[i] > 0;
+        let start = if let Some(i) =
+            (0..N).find(|&i| active(i) && self.fade[i] == 0 && self.pitch[i] == pitch)
+        {
+            Start::Retrigger(i)
+        } else if let Some(i) = (0..N).find(|&i| !busy(i)) {
+            Start::Fresh(i)
+        } else {
+            let releasing = (0..N).filter(|&i| !self.held[i] && self.fade[i] == 0);
+            let i = releasing
+                .min_by(|&a, &b| level(a).total_cmp(&level(b)))
+                .unwrap_or_else(|| {
+                    let clock = self.clock;
+                    (0..N)
+                        .max_by_key(|&i| clock.wrapping_sub(self.age[i]))
+                        .unwrap_or(0)
+                });
+            if self.fade[i] == 0 {
+                self.fade[i] = self.fade_len;
+            }
+            self.pending[i] = Some((pitch, velocity));
+            Start::Stealing(i)
+        };
+        let i = match start {
+            Start::Fresh(i) | Start::Retrigger(i) | Start::Stealing(i) => i,
+        };
+        if !matches!(start, Start::Stealing(_)) {
+            self.pitch[i] = pitch;
+            self.pending[i] = None;
+        }
+        self.held[i] = true;
+        self.age[i] = self.clock;
+        start
+    }
+
+    /// Releases every voice holding `pitch`; calls `release(i)` for each
+    /// sounding one. A note released while its steal still fades never
+    /// starts.
+    pub fn note_off(&mut self, pitch: f32, mut release: impl FnMut(usize)) {
+        for i in 0..N {
+            if !self.held[i] {
+                continue;
+            }
+            if let Some((p, _)) = self.pending[i] {
+                if p == pitch {
+                    self.pending[i] = None;
+                    self.held[i] = false;
+                }
+            } else if self.pitch[i] == pitch {
+                self.held[i] = false;
+                release(i);
+            }
+        }
+    }
+
+    /// Releases everything; calls `release(i)` for each voice.
+    pub fn all_off(&mut self, mut release: impl FnMut(usize)) {
+        for i in 0..N {
+            self.held[i] = false;
+            self.pending[i] = None;
+            release(i);
+        }
+    }
+
+    /// One sample of voice `i`'s steal fade: the gain to apply to its
+    /// output, and the note to start (from a reset voice) once the fade has
+    /// ended. `(1.0, None)` when the voice isn't being stolen.
+    pub fn fade(&mut self, i: usize) -> (f32, Option<(f32, f32)>) {
+        let left = self.fade[i];
+        if left == 0 {
+            return (1.0, None);
+        }
+        self.fade[i] = left - 1;
+        let gain = (left - 1) as f32 / self.fade_len as f32;
+        if left > 1 {
+            return (gain, None);
+        }
+        let next = self.pending[i].take();
+        if let Some((pitch, _)) = next {
+            self.pitch[i] = pitch;
+        }
+        (0.0, next)
+    }
+
+    /// Whether voice `i` is fading out for a steal.
+    pub fn stealing(&self, i: usize) -> bool {
+        self.fade[i] > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repeated_pitch_retriggers_its_own_voice() {
+        let mut v = Voices::<4>::new(48_000.0);
+        assert_eq!(v.note_on(60.0, 1.0, |_| false, |_| 0.0), Start::Fresh(0));
+        assert_eq!(
+            v.note_on(60.0, 1.0, |i| i == 0, |_| 1.0),
+            Start::Retrigger(0)
+        );
+        assert_eq!(v.note_on(62.0, 1.0, |i| i == 0, |_| 1.0), Start::Fresh(1));
+    }
+
+    #[test]
+    fn a_full_chord_steals_the_quietest_release_then_the_oldest() {
+        let mut v = Voices::<2>::new(48_000.0);
+        v.note_on(60.0, 1.0, |_| false, |_| 0.0);
+        v.note_on(62.0, 1.0, |i| i == 0, |_| 1.0);
+        // Both held: the oldest (voice 0) goes.
+        assert_eq!(v.note_on(64.0, 1.0, |_| true, |_| 1.0), Start::Stealing(0));
+        // Voice 1 released: it is the quietest release.
+        v.note_off(62.0, |_| {});
+        let mut w = v;
+        assert_eq!(w.note_on(65.0, 1.0, |_| true, |_| 0.5), Start::Stealing(1));
+    }
+
+    #[test]
+    fn a_steal_fades_out_then_starts_the_new_note() {
+        let mut v = Voices::<1>::new(48_000.0);
+        v.note_on(60.0, 1.0, |_| false, |_| 0.0);
+        assert_eq!(v.note_on(67.0, 0.5, |_| true, |_| 1.0), Start::Stealing(0));
+        assert_eq!(v.pitch(0), 67.0);
+        let len = (48_000.0 * STEAL_MS / 1000.0) as usize;
+        let mut last = 1.0;
+        for k in 0..len {
+            let (g, next) = v.fade(0);
+            assert!(g < last, "falls every sample");
+            last = g;
+            assert_eq!(next.is_some(), k == len - 1);
+            if let Some(note) = next {
+                assert_eq!((g, note), (0.0, (67.0, 0.5)));
+            }
+        }
+        assert_eq!(v.fade(0), (1.0, None));
+        assert!(!v.stealing(0));
+    }
+
+    #[test]
+    fn a_note_released_during_its_steal_never_starts() {
+        let mut v = Voices::<1>::new(48_000.0);
+        v.note_on(60.0, 1.0, |_| false, |_| 0.0);
+        v.note_on(67.0, 1.0, |_| true, |_| 1.0);
+        let mut released = false;
+        v.note_off(67.0, |_| released = true);
+        assert!(!released, "the old note is already fading");
+        let started = (0..1000).filter_map(|_| v.fade(0).1).count();
+        assert_eq!(started, 0);
+    }
+}

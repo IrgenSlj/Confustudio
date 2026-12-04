@@ -22,3 +22,4 @@ pub mod osc;
 pub mod oversample;
 pub mod saturate;
 pub mod smooth;
+pub mod voice;

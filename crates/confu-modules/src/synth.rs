@@ -14,6 +14,7 @@ use confu_dsp::{
     osc::{Oscillator, Waveform},
     saturate::DcBlocker,
     smooth::Smoother,
+    voice::{Start, Voices},
 };
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
@@ -238,8 +239,6 @@ struct Voice {
     /// The filter cutoff in force, envelope included (for displays).
     cutoff_hz: f32,
     velocity: f32,
-    held: bool,
-    age: u32,
     /// The pitch sounding, gliding to `pitch` by `glide_step` semitones a
     /// control tick; equal to `pitch` when nothing glides.
     sounding: f32,
@@ -257,8 +256,6 @@ impl Voice {
             display_hz: 0.0,
             cutoff_hz: 0.0,
             velocity: 0.0,
-            held: false,
-            age: 0,
             sounding: 0.0,
             glide_step: 0.0,
         }
@@ -279,7 +276,8 @@ pub struct Synth {
     params: [f32; PARAMS.len()],
     sample_rate: f32,
     control: u32,
-    clock: u32,
+    /// Who plays what, and the steal fades.
+    alloc: Voices<VOICES>,
     /// The last note played: where the next one glides from.
     last_pitch: Option<f32>,
     /// AC coupling: pulse waves away from 50% carry DC.
@@ -304,7 +302,7 @@ impl Synth {
             params: PARAMS.map(|p| p.default),
             sample_rate: 48_000.0,
             control: 0,
-            clock: 0,
+            alloc: Voices::new(48_000.0),
             last_pitch: None,
             dc: DcBlocker::default(),
             vibrato_phase: 0.0,
@@ -328,26 +326,22 @@ impl Synth {
     }
 
     fn note_on(&mut self, pitch: f32, velocity: f32) {
-        self.clock = self.clock.wrapping_add(1);
-        let pick = self
-            .voices
-            .iter()
-            .position(|v| v.active() && v.pitch == pitch)
-            .or_else(|| self.voices.iter().position(|v| !v.active()))
-            .or_else(|| {
-                // Quietest releasing voice, else the oldest.
-                let releasing = self.voices.iter().enumerate().filter(|(_, v)| !v.held);
-                releasing
-                    .min_by(|a, b| a.1.amp.value().total_cmp(&b.1.amp.value()))
-                    .map(|(i, _)| i)
-            })
-            .unwrap_or_else(|| {
-                let clock = self.clock;
-                (0..VOICES)
-                    .max_by_key(|&i| clock.wrapping_sub(self.voices[i].age))
-                    .unwrap_or(0)
-            });
-        let v = &mut self.voices[pick];
+        let voices = &self.voices;
+        match self.alloc.note_on(
+            pitch,
+            velocity,
+            |i| voices[i].active(),
+            |i| voices[i].amp.value(),
+        ) {
+            Start::Fresh(i) | Start::Retrigger(i) => self.start(i, pitch, velocity),
+            // The note starts when the old one has faded (see `render`).
+            Start::Stealing(_) => {}
+        }
+    }
+
+    /// Starts a note on voice `i` (fresh, retriggered, or after a steal).
+    fn start(&mut self, i: usize, pitch: f32, velocity: f32) {
+        let v = &mut self.voices[i];
         if !v.active() {
             // Both oscillators start in phase, so every note opens with the
             // same full-strength transient and detune then spreads them. Half
@@ -378,23 +372,17 @@ impl Synth {
         self.last_pitch = Some(pitch);
         v.pitch = pitch;
         v.velocity = velocity;
-        v.held = true;
-        v.age = self.clock;
         v.amp.gate_on();
         v.filter_env.gate_on();
         self.control = 0; // update the filter on the note's first sample
     }
 
     fn note_off(&mut self, pitch: f32) {
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.held && v.pitch == pitch)
-        {
-            v.held = false;
-            v.amp.gate_off();
-            v.filter_env.gate_off();
-        }
+        let voices = &mut self.voices;
+        self.alloc.note_off(pitch, |i| {
+            voices[i].amp.gate_off();
+            voices[i].filter_env.gate_off();
+        });
     }
 
     fn event(&mut self, e: &Event) {
@@ -404,11 +392,11 @@ impl Synth {
             }
             EventKind::NoteOn { pitch, .. } | EventKind::NoteOff { pitch } => self.note_off(pitch),
             EventKind::AllNotesOff => {
-                for v in &mut self.voices {
-                    v.held = false;
-                    v.amp.gate_off();
-                    v.filter_env.gate_off();
-                }
+                let voices = &mut self.voices;
+                self.alloc.all_off(|i| {
+                    voices[i].amp.gate_off();
+                    voices[i].filter_env.gate_off();
+                });
             }
             // Locks are applied by the host.
             EventKind::Lock { .. } | EventKind::Unlock { .. } | EventKind::Set { .. } => {}
@@ -446,7 +434,24 @@ impl Synth {
             // The ladder's passband drops by 1/(1+k); restore about half.
             let makeup = 1.0 + 0.5 * resonance * Ladder::MAX_FEEDBACK;
             let mut sum = 0.0;
-            for v in self.voices.iter_mut().filter(|v| v.active()) {
+            for i in 0..VOICES {
+                if !self.voices[i].active() && !self.alloc.stealing(i) {
+                    continue;
+                }
+                let (fade, next) = self.alloc.fade(i);
+                if let Some((pitch, velocity)) = next {
+                    // The stolen voice has faded out: it starts the new note
+                    // from scratch on the next sample.
+                    let v = &mut self.voices[i];
+                    v.amp.reset();
+                    v.filter_env.reset();
+                    self.start(i, pitch, velocity);
+                    continue;
+                }
+                let v = &mut self.voices[i];
+                if !v.active() {
+                    continue;
+                }
                 if update {
                     let f = v.filter_env.value() * env_amount * v.velocity;
                     v.cutoff_hz = (cutoff * math::exp2(f)).min(20_000.0);
@@ -469,7 +474,7 @@ impl Synth {
                 }
                 v.filter_env.tick();
                 let x = 0.5 * (v.osc[0].tick() + v.osc[1].tick());
-                let gain = v.amp.tick() * (0.3 + 0.7 * v.velocity);
+                let gain = v.amp.tick() * (0.3 + 0.7 * v.velocity) * fade;
                 sum += v.ladder.tick(x) * makeup * gain;
             }
             *sample = self.dc.tick(0.6 * level * sum);
@@ -538,6 +543,7 @@ impl Module for Synth {
 
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
+        self.alloc.set_sample_rate(ctx.sample_rate);
         self.dc.set(10.0, ctx.sample_rate);
         self.smoothers =
             SMOOTHED.map(|i| Smoother::new(PARAMS[i].smoothing, self.params[i], ctx.sample_rate));
@@ -552,6 +558,7 @@ impl Module for Synth {
         for v in &mut self.voices {
             *v = Voice::new();
         }
+        self.alloc.reset();
         self.control = 0;
         self.vibrato_phase = 0.0;
         self.last_pitch = None;
@@ -649,9 +656,34 @@ mod tests {
         let zero = synth
             .voices
             .iter()
-            .find(|v| v.pitch == 0.0 && v.held)
+            .find(|v| v.pitch == 0.0 && v.active())
             .unwrap();
         assert_eq!(zero.sounding, 0.0);
+    }
+
+    #[test]
+    fn a_ninth_note_steals_without_a_click() {
+        let mut synth = Synth::new();
+        synth.params[ATTACK] = 0.5;
+        synth.apply_params();
+        let mut buffer = [0.0; 4_800];
+        for k in 0..VOICES {
+            synth.note_on(k as f32 * 3.0 - 12.0, 1.0);
+        }
+        synth.render(&mut buffer);
+        let step = |x: &[f32]| {
+            x.windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f32::max)
+        };
+        let steady = step(&buffer[2_400..]);
+        synth.note_on(30.0, 1.0);
+        let mut after = [0.0; 4_800];
+        synth.render(&mut after);
+        // The oldest voice fades out over 3 ms, then the new note starts.
+        assert!(step(&after) <= steady * 1.5, "{} vs {steady}", step(&after));
+        assert!(synth.voices.iter().any(|v| v.pitch == 30.0 && v.active()));
+        assert!(!synth.voices.iter().any(|v| v.pitch == -12.0 && v.active()));
     }
 
     #[test]
