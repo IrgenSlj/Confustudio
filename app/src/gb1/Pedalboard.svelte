@@ -331,15 +331,7 @@
                 </div>
               </div>
             {/if}
-            {#if item.module === 'confu.compressor'}
-              {@const gr = Math.max(0, Math.min(20, reductions[item.id] ?? 0))}
-              <div class="cf-pedal-fn cf-pedal-lamps" role="meter" aria-label={`${definition.name} gain reduction`} aria-valuemin={0} aria-valuemax={20}
-                aria-valuenow={Math.round(gr * 10) / 10} aria-valuetext={`${gr.toFixed(1)} dB`}>
-                <span class="cf-pedal-lamps-title label-11">Gain reduction <span class="value-11">{gr.toFixed(1)} dB</span></span>
-                <span class="cf-pedal-lamps-row" aria-hidden="true">{#each Array(10) as _, i (i)}<i class="cf-pedal-lamp" class:is-on={gr >= (i + 1) * 2}></i>{/each}</span>
-                <span class="cf-pedal-lamps-scale" aria-hidden="true">{#each [2, 4, 6, 8, 10, 12, 14, 16, 18, 20] as db (db)}<span>{db % 4 === 0 ? db : ''}</span>{/each}</span>
-              </div>
-            {/if}
+            {#if item.module === 'confu.compressor'}{@render lamps(item.id, definition.name, 2)}{/if}
             {#if punch}
               <div class="cf-pedal-fn cf-pedal-decal cf-pedal-keys">
                 <div class="cf-pedal-holds">
@@ -389,7 +381,8 @@
       <div class="cf-board-empty"><span class="ui-13">No inserts. The signal goes straight through{target === 'voice' ? '; the Delay and Reverb sends live on the mixer' : ''}.</span></div>
     {/if}
   </div>
-  {#if items.length}{@render cord(PEDAL_JACK, tailHeight + PORT_JACK)}{/if}
+  <!-- On the master the cord runs past the tail into the limiter's input. -->
+  {#if items.length || target === 'master'}{@render cord(items.length ? PEDAL_JACK : PORT_JACK, tailHeight + (target === 'master' ? GAP + PEDAL_JACK : PORT_JACK))}{/if}
   <div class="cf-pedal-board-tail" bind:clientHeight={tailHeight}>
   {#if duplicateWarning}<p class="ui-13">{duplicateWarning}</p>{/if}
   {#if rejection}<div class="cf-board-slot is-incompatible" role="alert">Won’t fit · {rejection}</div>{/if}
@@ -411,12 +404,64 @@
     <span class="cf-pedal-board-add-label">{choosing ? 'Close effect list' : 'Add effect'}</span>
   </button>
   </div>
+  {#if target === 'master'}
+    <!-- The final limiter: always last and always on, so it sits after the
+         inserts, bolted to the board (no grip, no remove, no footswitch). -->
+    {@const block = song.routing.limiter}
+    {@const definition = blockDescriptor('confu.limiter')}
+    {@const face = faceOf('confu.limiter')}
+    <div class="cf-pedal-board-gap" aria-hidden="true"></div>
+    <div class="cf-pedal-board-item is-locked">
+      <article class="cf-pedal is-locked" data-effect="confu.limiter" data-pedal={PRINTS['confu.limiter']} aria-label="FireFighter limiter, the last stage, always on">
+        <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
+        <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
+        <div class="cf-pedal-face" class:is-dark={DARK_PRINTS.has(PRINTS['confu.limiter'] ?? '')}>
+          <figure class="cf-pedal-art" aria-hidden="true" use:printBox={focusOf('confu.limiter')}>{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focusOf('confu.limiter') * 100}% 0`} />{/if}</figure>
+          {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
+          <header class="cf-pedal-head">
+            <div class="cf-pedal-presets">
+              <PresetBar {block} module="confu.limiter" label={definition.name} compact {busy} {onCommand}
+                values={valuesOf(block)} onNotice={(message) => { notice = message.toLowerCase(); }} />
+            </div>
+            <span class="cf-pedal-slot">Last</span>
+            <div class="cf-pedal-title"><strong class="cf-pedal-name">FireFighter</strong><span class="cf-pedal-kind">{KINDS['confu.limiter'] ?? 'Limiter'}</span></div>
+          </header>
+          <div class="cf-pedal-window"></div>
+          <div class="cf-pedal-knobs">
+            {#each layoutOf('confu.limiter', definition.block.controls).knobs as id (id)}
+              {@render knob(paramControl(workspace, block, 'confu.limiter', id, captionOf('confu.limiter', id), 'ink'), false)}
+            {/each}
+          </div>
+          {@render lamps(block, definition.name, 1)}
+          <div class="cf-pedal-foot">
+            <span class="cf-pedal-state">
+              <span class="cf-pedal-led is-on" aria-hidden="true"></span>
+              <span class="cf-pedal-legend">ALWAYS ON</span>
+            </span>
+          </div>
+        </div>
+      </article>
+    </div>
+    {@render cord(PEDAL_JACK, PORT_JACK)}
+  {/if}
   <div class="cf-pedal-board-port cf-pedal-board-port--out">
     <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
-    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Limiter · main out' : target === 'group' ? 'Group fader · master' : 'To mixer'}</span>
+    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Main out' : target === 'group' ? 'Group fader · master' : 'To mixer'}</span>
   </div>
   <span class="gb-sr-only" aria-live="polite">{notice}</span>
 </div>
+
+{#snippet lamps(block: number, name: string, step: number)}
+  <!-- Ten gain-reduction lamps, `step` dB each. -->
+  {@const max = 10 * step}
+  {@const gr = Math.max(0, Math.min(max, reductions[block] ?? 0))}
+  <div class="cf-pedal-fn cf-pedal-lamps" role="meter" aria-label={`${name} gain reduction`} aria-valuemin={0} aria-valuemax={max}
+    aria-valuenow={Math.round(gr * 10) / 10} aria-valuetext={`${gr.toFixed(1)} dB`}>
+    <span class="cf-pedal-lamps-title label-11">Gain reduction <span class="value-11">{gr.toFixed(1)} dB</span></span>
+    <span class="cf-pedal-lamps-row" aria-hidden="true">{#each Array(10) as _, i (i)}<i class="cf-pedal-lamp" class:is-on={gr >= (i + 1) * step}></i>{/each}</span>
+    <span class="cf-pedal-lamps-scale" aria-hidden="true">{#each Array(10) as _, i (i)}<span>{i % 2 ? (i + 1) * step : ''}</span>{/each}</span>
+  </div>
+{/snippet}
 
 {#snippet knob(control: ControlModel, blend: boolean)}
   <div class="cf-pedal-knob" class:is-blend={blend}>
