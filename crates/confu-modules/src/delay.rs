@@ -75,7 +75,7 @@ const PARAMS: [ParamDescriptor; 5] = [
         min: 0.0,
         max: 1.0,
         default: 0.0,
-        curve: Curve::Linear,
+        curve: Curve::Fader,
         smoothing: Smoothing::Exponential { ms: 20.0 },
         labels: &[],
     },
@@ -115,7 +115,7 @@ const OUTPUTS: [PortDescriptor; 2] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.delay",
     name: "Delay",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &INPUTS,

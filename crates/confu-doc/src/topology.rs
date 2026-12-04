@@ -30,6 +30,10 @@ pub struct Block {
     /// An insert switched off: it stays in its chain with its settings, the
     /// signal goes around it. Only inserts can be bypassed.
     pub bypass: bool,
+    /// Bypassing lets the effect's tail ring out instead of cutting it
+    /// (delays and reverbs, see [`crate::compile::has_trails`]). Off by
+    /// default: a bypass is as transparent as it can be.
+    pub trails: bool,
     /// A ducker's key track: that track's notes reach the insert (an event
     /// cable from its sequencer). Since v12.
     pub key: Option<BlockId>,
@@ -46,6 +50,7 @@ impl Block {
             id,
             module,
             bypass: false,
+            trails: false,
             key: None,
         }
     }

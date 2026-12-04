@@ -24,7 +24,15 @@
   } = $props();
 
   const wing = $derived(skin?.id === 'wing' || ((!skin || skin.id === 'factory') && control.stepped));
-  const position = $derived(Math.round(control.normal * (phone ? 12 : 16)));
+  /** Where a drag has the control right now: it shows this, and the host
+   * plays it live, until the release commits it to the document. */
+  let live = $state<number | null>(null);
+  const view = $derived.by((): ControlModel => {
+    if (live === null) return control;
+    const text = control.param?.display(live) ?? control.text;
+    return { ...control, normal: live, text, segment: text };
+  });
+  const position = $derived(Math.round(view.normal * (phone ? 12 : 16)));
   const dots = $derived(Array.from({ length: phone ? 13 : 17 }, (_, i) => {
     const angle = (-225 + 270 * i / (phone ? 12 : 16)) * Math.PI / 180;
     return { x: 50 + 45 * Math.cos(angle), y: 50 + 45 * Math.sin(angle), i };
@@ -51,7 +59,10 @@
   function flushSlide() {
     if (slideFrame) cancelAnimationFrame(slideFrame);
     slideFrame = 0;
-    if (drag) onChange(drag.value);
+    if (drag) {
+      if (control.param) live = drag.value;
+      onChange(drag.value);
+    }
   }
 
   /** Touchscreen sliders move relative to where the finger lands, so
@@ -136,6 +147,7 @@
     const pressed = event.type === 'pointerup' && !drag.moved;
     drag = null;
     onActive(false);
+    live = null;
     if (pressed) onPress?.();
   }
 
@@ -203,15 +215,15 @@
 {#snippet surface(className: string)}
   <div class={className} role="slider" tabindex={control.disabled ? -1 : 0}
     aria-label={cell ? `${control.name} screen cell` : control.name} aria-orientation={fader || touchscreen ? 'vertical' : 'horizontal'} data-gesture
-    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(control.normal * 100)}
-    aria-valuetext={control.text} aria-disabled={control.disabled} use:wheelControl
+    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(view.normal * 100)}
+    aria-valuetext={view.text} aria-disabled={control.disabled} use:wheelControl
     onfocus={() => { if (!control.disabled) onActive(false); }} onblur={() => { keyEdit = null; }}
     onpointerdown={down} onpointermove={move} onpointerup={finish}
     onpointercancel={finish} onlostpointercapture={finish} onkeydown={key}>
     {#if cell}
       <span class="gb-cell-label cf-doto cf-doto--13"><span>{control.label.toUpperCase()}</span><span>{hint}</span></span>
-      <Segments value={control.segment} kind={14} height={phone ? 17 : 19} digits={5} align="left" />
-      <span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${control.normal * 100}%`}></i></span>
+      <Segments value={view.segment} kind={14} height={phone ? 17 : 19} digits={5} align="left" />
+      <span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${view.normal * 100}%`}></i></span>
     {:else if touchscreen}
       <span class="cx-touch-track" aria-hidden="true"><i></i>{#if control.live !== undefined && !control.disabled}<b class="cx-touch-live" style:bottom={`${control.live * 100}%`}></b>{/if}</span>
     {:else if fader}
@@ -221,8 +233,8 @@
         <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       {/if}
       <span class="cf-fader-slot" aria-hidden="true"></span>
-      <span class="cf-fader-ladder" aria-hidden="true">{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= (meter ?? control.normal) * 12} class:is-hot={i < (meter === undefined ? 3 : 2)}></i>{/each}</span>
-      <span class="cf-fader-cap" aria-hidden="true" style:bottom={`calc((100% - 26px) * ${control.normal})`}></span>
+      <span class="cf-fader-ladder" aria-hidden="true">{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= (meter ?? view.normal) * 12} class:is-hot={i < (meter === undefined ? 3 : 2)}></i>{/each}</span>
+      <span class="cf-fader-cap" aria-hidden="true" style:bottom={`calc((100% - 26px) * ${view.normal})`}></span>
     {:else}
       <svg class="cf-knob-ring" viewBox="0 0 100 100" aria-hidden="true">
         {#each dots as { x, y, i } (i)}<circle cx={x} cy={y} r={phone ? 3.6 : 3.1} />{/each}
@@ -232,7 +244,7 @@
       </svg>
       {#if liveDot}<svg class="cf-knob-ring is-live" viewBox="0 0 100 100" aria-hidden="true"><circle cx={liveDot.x} cy={liveDot.y} r={phone ? 4.6 : 4.1} /></svg>{/if}
       {#if skin?.kind === 'art'}
-        <KnobArtwork cap={skin} value={control.normal} />
+        <KnobArtwork cap={skin} value={view.normal} />
       {:else}
         <div class="cf-knob-cap" aria-hidden="true">
           <span class={wing ? 'cf-knob-wing' : 'cf-knob-turn'}><span class="cf-knob-ptr"></span></span>
@@ -249,22 +261,22 @@
   </div>
 {:else if touchscreen}
   <div class="cx-touch-slider" class:is-active={active} class:is-bipolar={control.bipolar} style:--slide-colour={control.light}
-    style:--slide-start={`${control.bipolar ? Math.min(control.normal, 0.5) * 100 : 0}%`}
-    style:--slide-length={`${(control.bipolar ? Math.abs(control.normal - 0.5) : control.normal) * 100}%`}>
+    style:--slide-start={`${control.bipolar ? Math.min(view.normal, 0.5) * 100 : 0}%`}
+    style:--slide-length={`${(control.bipolar ? Math.abs(view.normal - 0.5) : view.normal) * 100}%`}>
     <span class="cx-touch-label">{control.label}</span>
     {@render surface('cx-touch-surface')}
-    <span class="cx-touch-value">{control.disabled ? '—' : control.segment}</span>
+    <span class="cx-touch-value">{control.disabled ? '—' : view.segment}</span>
   </div>
 {:else if fader}
   <div class="cf-fader" class:is-active={active} style:--cf-len={length ?? (compact ? (phone ? '72px' : '96px') : (phone ? '176px' : '196px'))} style:--cf-led={control.light}>
     {@render surface('cf-fader-body')}
-    <div class="cf-legend-block"><span class="value-11">{control.text}</span>{#if !compact}<span class="label-11 cf-label cf-legend">{control.label}</span>{/if}</div>
+    <div class="cf-legend-block"><span class="value-11">{view.text}</span>{#if !compact}<span class="label-11 cf-label cf-legend">{control.label}</span>{/if}</div>
   </div>
 {:else}
   <div class={`cf-knob cf-knob--${large ? 'lg' : phone || compact ? 'sm' : 'md'} cf-cap--${control.tone} cf-show--never`}
     class:is-active={active} class:is-disabled={control.disabled} class:cf-knob--stepped={wing}
-    style:--cf-angle={`${-135 + 270 * control.normal}deg`} style:--cf-led={control.light} style:--cf-cap={control.cap}>
+    style:--cf-angle={`${-135 + 270 * view.normal}deg`} style:--cf-led={control.light} style:--cf-cap={control.cap}>
     {@render surface('cf-knob-body')}
-    {#if !bare}<div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !control.disabled}<span class="gb-knob-value value-11">{control.text}</span>{/if}</div>{/if}
+    {#if !bare}<div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !control.disabled}<span class="gb-knob-value value-11">{view.text}</span>{/if}</div>{/if}
   </div>
 {/if}

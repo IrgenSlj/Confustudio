@@ -55,7 +55,8 @@ Update a schematic in the same change that alters the circuit it draws.
      effective params = params ⊕ locks (clamped)
      effect slots: footswitch (bypass.rs) around process:
        on ─► module │ cut ─► 10 ms fade to dry, then idle: dry copied, module skipped
-                    │ trails (delay/reverb/echo) ─► input fades, tail rings over dry,
+                    │ trails (the Trails switch on delay/reverb/echo; cut is the default)
+                    │   ─► input fades, tail rings over dry,
                     │   idle once silent 50 ms on the 1024-frame grid; waking resets
      peaks of outputs 0/1 for meters
      put slot back
@@ -165,9 +166,13 @@ Display: `voice_curve` renders the voice at full velocity over
  ch input (mono port, or stereo pair) ─► EQ: low shelf (30–450 Hz) ─► bell (200 Hz–6 kHz, Q 0.3–6)
                                               ─► high shelf (1.5–16 kHz), each ±15 dB
                                               (bands at 0 dB are skipped: bit-exact when flat)
-   ─► fader (dB) × pan ─► main L/R, or group bus A–D (with its sends)
+   ─► fader (console law: unity at 75 %, off at the bottom) × pan ─► main L/R, or group bus A–D
         mono  : constant power (−3 dB per side at centre)
         stereo: balance (unity at centre, the far side only falls)
+        mono-origin stereo (a mono voice its pedals made stereo; compile
+          writes the flags as mixer data at offset 0): the mono law, the far
+          side folding into the near one as it pans; dual mono is bit-exact
+          with the mono port, so adding a pedal never changes the level
    ─► post-fader sends A, B (stereo summed to mono)
  mute/solo/gain/pan/sends: one-pole 8 ms; EQ settings smoothed, coefficients every 16 samples
 ```

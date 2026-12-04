@@ -103,7 +103,7 @@ const PARAMS: [ParamDescriptor; 15] = [
         "Detune",
         Unit::Semitones,
         (0.0, 1.0, 0.12),
-        Curve::Linear,
+        Curve::Cubic,
         Smoothing::None,
     ),
     param(
@@ -147,7 +147,7 @@ const PARAMS: [ParamDescriptor; 15] = [
         "Level",
         Unit::Percent,
         (0.0, 1.0, 0.7),
-        Curve::Linear,
+        Curve::Fader,
         Smoothing::Linear { ms: 10.0 },
     ),
     param(
@@ -163,7 +163,7 @@ const PARAMS: [ParamDescriptor; 15] = [
         "Vibrato",
         Unit::Percent,
         (0.0, 1.0, 0.0),
-        Curve::Linear,
+        Curve::Cubic,
         Smoothing::Exponential { ms: 30.0 },
     ),
     param(
@@ -171,7 +171,7 @@ const PARAMS: [ParamDescriptor; 15] = [
         "Glide",
         Unit::Ms,
         (0.0, 1_000.0, 0.0),
-        Curve::Linear,
+        Curve::Cubic,
         Smoothing::None,
     ),
 ];
@@ -187,7 +187,7 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.synth",
     name: "Synth",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],

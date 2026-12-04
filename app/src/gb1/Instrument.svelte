@@ -894,7 +894,16 @@
     }
   }
 
+  /** The control a pointer is dragging, and the edit its release commits. */
+  let gesture: { id: string; command?: DocumentCommand } | null = null;
+
   function holdControl(control: ControlModel, held: boolean) {
+    const pending = gesture?.id === control.id ? gesture.command : undefined;
+    gesture = held ? { id: control.id } : null;
+    // One document edit (and one undo step) per gesture.
+    if (pending && workspace) {
+      try { void workspace.apply(pending, { coalesce: true }).catch(report); changed(); } catch (error) { report(error); }
+    }
     if (!liveEdits.some((item) => item.id === control.id)) return;
     linkedControl = control.id;
     heldControl = held ? control.id : null;
@@ -919,6 +928,21 @@
     // locks): the change plays only on that step; double-tap removes it.
     if (heldStep !== null && track && command.type === 'setParam' && command.block === track.instrument) {
       command = { type: 'editStep', track: track.id, pattern, step: heldStep, edit: { lock: command.param, value: command.value } };
+    }
+    // While a drag holds a param, play it live: an engine record a frame,
+    // the document untouched until the release commits the last value.
+    const param = control.param;
+    if (gesture?.id === control.id && param && value !== null && command.type === 'setParam') {
+      gesture.command = command;
+      const sound = param.value(value);
+      const slot = host?.slot(param.block);
+      if (host && slot !== undefined) host.setParam(slot, param.index, sound);
+      if (liveEdits.some((item) => item.id === control.id)) {
+        const text = param.display(value);
+        linkedControl = control.id;
+        activity({ ...control, normal: value, text, segment: text }, true);
+      }
+      return;
     }
     try {
       void workspace.apply(command, { coalesce: true }).catch(report);

@@ -26,6 +26,9 @@ export type ControlModel = {
   disabled: boolean;
   /** Where automation has the param right now (0–1), while it moves it. */
   live?: number;
+  /** A document param this control sets: lets a drag play it live (an
+   * engine record per frame) and commit once on release. */
+  param?: { block: BlockId; index: number; value: (normal: number) => number; display: (normal: number) => string };
   /** Scale marks along the travel (0–1); the major one is unity. */
   marks?: { at: number; major: boolean }[];
   command?: (normal: number | null) => DocumentCommand | undefined;
@@ -107,6 +110,11 @@ export function paramControl(
     ...control, disabled: false, normal: toNormalized(definition, param.value),
     increment: definition.curve.type === 'stepped' ? 1 / (definition.curve.steps - 1) : 0.01,
     text: format(definition, param.value), segment: format(definition, param.value),
+    param: {
+      block, index: descriptor(module).params.indexOf(definition),
+      value: (normal) => fromNormalized(definition, normal),
+      display: (normal) => format(definition, fromNormalized(definition, normal)),
+    },
     ...(definition.curve.type === 'fader' ? { marks: definition.unit === 'db' ? FADER_MARKS : GAIN_MARKS } : {}),
     stepped: definition.labels.length > 0, // Symmetric dB ranges (EQ boost/cut) light from the centre; gain does not.
     bipolar: definition.min < 0 && definition.max > 0 && (definition.unit !== 'db' || definition.min === -definition.max),

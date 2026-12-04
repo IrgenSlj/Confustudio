@@ -18,6 +18,7 @@ fn effect(id: u32, module: &'static str) -> Block {
         id,
         module,
         bypass: false,
+        trails: false,
         key: None,
     }
 }
@@ -757,6 +758,10 @@ fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
     );
     let (a, b) = (render(&other), render(&off));
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    // And like no pedal at all: the mono voice keeps its pan law when its
+    // chain turns stereo, so adding a pedal never changes the level.
+    let none = render(&dry);
+    assert!(none.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
     assert_ne!(render(&wet), b, "the delay is audible when on");
     // The setting survives a save, and undo switches it back on exactly.
     let saved = Song::from_json(&off.to_json()).unwrap();
@@ -1136,4 +1141,117 @@ fn a_missing_pedal_can_be_removed_and_restored_but_not_edited_or_added() {
         .to_json()
         .replacen("confu.drums", "confu.sampler", 1);
     assert!(Song::from_json(&unknown_voice).is_err());
+}
+
+#[test]
+fn every_knob_reaches_the_engine_live_without_a_graph_rebuild() {
+    use confu_doc::{EngineOp, EngineState, diff};
+    // The factory song with one of every effect on the bass voice.
+    let mut song = Song::factory();
+    let effects = confu_modules::REGISTRY
+        .iter()
+        .filter(|d| d.kind == confu_sdk::ModuleKind::Effect);
+    for (i, d) in effects.enumerate() {
+        let block = effect(500 + i as u32, d.id);
+        let insert = TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block,
+        };
+        // Some effects belong elsewhere (the master limiter); skip those.
+        let _ = Command::Topology(insert).apply(&mut song);
+    }
+    let base = compile(&song);
+    let state = EngineState::of(&base);
+    let mut checked = 0;
+    let mut indirect = Vec::new();
+    for block in 0..1_000 {
+        let Some(d) = song.block_descriptor(block) else {
+            continue;
+        };
+        for p in d.params {
+            let now = song.param(block, p.id).unwrap_or(f64::from(p.default)) as f32;
+            let travel = p.to_normalized(now);
+            let next = p.from_normalized(if travel < 0.5 {
+                travel + 0.4
+            } else {
+                travel - 0.4
+            });
+            if next == now {
+                continue;
+            }
+            let mut edited = song.clone();
+            let set = Command::SetParam {
+                block,
+                id: p.id.into(),
+                value: Some(f64::from(next)),
+            };
+            if set.apply(&mut edited).is_err() {
+                continue; // owned by another control (sequencer steps, routing)
+            }
+            let compiled = compile(&edited);
+            let at = format!("{}.{}", d.id, p.id);
+            assert!(base.same_graph(&compiled), "{at} rebuilds the graph");
+            // The record the UI sends while dragging (the block's slot, the
+            // param's index, the value) is exactly what the commit sends.
+            let ops = diff(&state, &EngineState::of(&compiled));
+            let slot = compiled.slots[&block];
+            let index = d.params.iter().position(|q| q.id == p.id).unwrap() as u32;
+            let live = EngineOp::Param {
+                slot,
+                index,
+                value: f64::from(next),
+            };
+            if !ops.contains(&live) {
+                // A value the compiler moves elsewhere (a drum split, a
+                // track's level) is not a plain knob: list it.
+                indirect.push(format!("{at}: {ops:?}"));
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 150, "only {checked} knobs checked");
+    assert!(indirect.is_empty(), "{}", indirect.join("\n"));
+}
+
+#[test]
+fn a_bypass_cuts_by_default_and_time_pedals_can_ring_out() {
+    let mut song = Song::legacy_factory();
+    for (id, module) in [(16, "confu.delay"), (17, "confu.distortion")] {
+        edit(
+            &mut song,
+            TopologyEdit::InsertBlock {
+                chain: Chain::Voice(Slot::BASS),
+                index: 0,
+                block: Block {
+                    bypass: true,
+                    ..effect(id, module)
+                },
+            },
+        );
+    }
+    let code = |song: &Song, id| {
+        let compiled = compile(song);
+        let slot = compiled.slots[&id];
+        compiled
+            .modules
+            .iter()
+            .find(|m| m.slot == slot)
+            .unwrap()
+            .bypass
+    };
+    // Transparent by default: both cut.
+    assert_eq!((code(&song, 16), code(&song, 17)), (1, 1));
+    let set = |block, trails| TopologyEdit::SetTrails { block, trails };
+    let undo = edit(&mut song, set(16, true));
+    assert_eq!(code(&song, 16), 2, "the delay rings out");
+    assert!(
+        Command::Topology(set(17, true)).apply(&mut song).is_err(),
+        "a distortion has no tail"
+    );
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+    assert!(song.to_json().contains(r#""trails":true"#));
+    undo.apply(&mut song).unwrap();
+    assert_eq!(code(&song, 16), 1);
 }

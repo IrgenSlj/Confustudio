@@ -246,6 +246,12 @@
   padding: 2px 5px 1px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade);
   font-family: var(--font-label); font-weight: 700; font-size: var(--text-11); letter-spacing: var(--tracking-label); line-height: 1.2;
 }
+.cf-pedal-trails { /* the trails slide: a small printed toggle under the legend */
+  min-height: 28px; padding: 0 8px; border: 1px solid var(--cf-pedal-decal-shade); border-radius: 14px; background: transparent; cursor: pointer;
+  font-family: var(--font-label); font-weight: 700; font-size: var(--text-10, 10px); letter-spacing: var(--tracking-label); text-transform: uppercase;
+  color: inherit; opacity: .62;
+}
+.cf-pedal-trails[aria-pressed="true"] { opacity: 1; background: var(--cf-pedal-decal); box-shadow: inset 0 0 0 1px var(--cf-led); }
 .cf-pedal-footswitch {
   position: relative; width: var(--cf-pedal-foot); height: var(--cf-pedal-foot); padding: 0; border: 0; background: transparent; cursor: pointer;
   filter: drop-shadow(0 3px 2px #00000059);

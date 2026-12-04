@@ -146,7 +146,7 @@ const PARAMS: [ParamDescriptor; 12] = [
     p("drive", "Drive", Unit::Percent, 0.0, 1.0, 0.25, LIN),
     ParamDescriptor {
         smoothing: Smoothing::Linear { ms: 10.0 },
-        ..p("level", "Level", Unit::Percent, 0.0, 1.0, 0.8, LIN)
+        ..p("level", "Level", Unit::Percent, 0.0, 1.0, 0.8, Curve::Fader)
     },
 ];
 
@@ -161,7 +161,7 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.drums",
     name: "Drums",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],

@@ -39,7 +39,7 @@ pub use automation::Automation;
 pub use command::{Command, StepEdit, Target};
 pub use compile::{
     Compiled, CompiledLfo, CompiledModulation, CompiledModule, Endpoint, compile, encode_step,
-    row_offset, step_offset,
+    has_trails, row_offset, step_offset,
 };
 pub use edit::TopologyEdit;
 pub use error::DocError;

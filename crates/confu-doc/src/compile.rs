@@ -53,9 +53,15 @@ pub struct CompiledModule {
 /// Time-based effects whose tails ring on when bypassed.
 const TRAILS: [&str; 3] = ["confu.delay", "confu.reverb", "confu.echo"];
 
-/// The engine bypass code for a block (see [`CompiledModule::bypass`]).
-pub fn bypass_code(module: &str, bypass: bool) -> u16 {
-    match (bypass, TRAILS.contains(&module)) {
+/// Whether bypassing `module` can let its tail ring out (time effects).
+pub fn has_trails(module: &str) -> bool {
+    TRAILS.contains(&module)
+}
+
+/// The engine bypass code for a block (see [`CompiledModule::bypass`]):
+/// 0 on, 1 cut, 2 trails (only where the effect has a tail to keep).
+pub fn bypass_code(module: &str, bypass: bool, trails: bool) -> u16 {
+    match (bypass, trails && has_trails(module)) {
         (false, _) => 0,
         (true, false) => 1,
         (true, true) => 2,
@@ -262,7 +268,7 @@ pub fn compile(song: &Song) -> Compiled {
             params,
             data: Vec::new(),
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
-            bypass: bypass_code(block.module, block.bypass),
+            bypass: bypass_code(block.module, block.bypass, block.trails),
         }
     }));
     modules[song.tracks.len()..].sort_by_key(|module| module.slot);
@@ -290,9 +296,15 @@ pub fn compile(song: &Song) -> Compiled {
     let reverb = slots[&routing.returns[1]];
     let mut voices: Vec<_> = routing.voices.iter().collect();
     voices.sort_by_key(|voice| voice.channel);
+    // Mono voices that their inserts made stereo keep the mono pan law.
+    let mut origin = [0.0; mixer::CHANNELS];
     for voice in voices {
         let mut outputs = outputs(voice.instrument, &slots);
+        let mono = outputs.1.is_none();
         wire_chain(&mut cables, &mut outputs, &voice.effects, &slots);
+        if mono && outputs.1.is_some() {
+            origin[voice.channel] = 1.0;
+        }
         let (mono, left, right) = mixer::channel_ports(voice.channel).expect("channel validated");
         if let Some(r) = outputs.1 {
             cables.extend([(outputs.0, (mix, left)), (r, (mix, right))]);
@@ -331,6 +343,13 @@ pub fn compile(song: &Song) -> Compiled {
     wire_chain(&mut cables, &mut output, &routing.master, &slots);
     let limiter = Block::new(routing.limiter, "confu.limiter");
     wire_chain(&mut cables, &mut output, &[limiter], &slots);
+    if let Some(last) = origin.iter().rposition(|&o| o != 0.0) {
+        let mixer = modules
+            .iter_mut()
+            .find(|m| m.slot == mix)
+            .expect("the mixer");
+        mixer.data.push((0, origin[..=last].to_vec()));
+    }
     let right = output.1.expect("master chain is always stereo");
     Compiled {
         tempo: song.tempo,

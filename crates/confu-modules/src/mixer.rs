@@ -10,6 +10,13 @@
 //! Pan is constant power on a mono channel (−3 dB per side at centre) and a
 //! balance on a stereo channel: centre passes both sides at unity, and
 //! turning the knob only lowers the opposite side, never boosts.
+//!
+//! A stereo channel can be marked *mono-origin* (module data, see
+//! [`Mixer::write_data`]): a mono voice that became stereo through its
+//! inserts. It keeps the mono pan law, so adding a pedal never changes the
+//! level, and panning folds the far side into the near one, so hard left
+//! carries the whole signal (a dual-mono input is bit-exact with the mono
+//! channel).
 
 use confu_dsp::{
     eq::{Band, Coefs, Shape},
@@ -117,7 +124,7 @@ macro_rules! channel {
                 min: 0.0,
                 max: 1.0,
                 default: 0.0,
-                curve: Curve::Linear,
+                curve: Curve::Fader,
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
                 labels: &[],
             },
@@ -128,7 +135,7 @@ macro_rules! channel {
                 min: 0.0,
                 max: 1.0,
                 default: 0.0,
-                curve: Curve::Linear,
+                curve: Curve::Fader,
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
                 labels: &[],
             },
@@ -408,10 +415,11 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 };
 
 /// Smoothed linear gains of one channel: mono left, mono right, send A,
-/// send B, stereo left, stereo right.
+/// send B, stereo left, stereo right; then how much of the right side a
+/// mono-origin channel folds into the left, and the left into the right.
 #[derive(Clone, Copy, Debug)]
 struct Strip {
-    gains: [OnePole; 6],
+    gains: [OnePole; 8],
     /// Where the fader and pan go: 0 the main sum, 1.. a group bus.
     route: usize,
     /// The route asked for; differs from `route` while switching.
@@ -426,7 +434,7 @@ const SWITCH: usize = 256;
 
 impl Strip {
     const NEW: Self = Self {
-        gains: [OnePole::new(0.0); 6],
+        gains: [OnePole::new(0.0); 8],
         route: 0,
         next: 0,
         switching: None,
@@ -624,6 +632,8 @@ pub struct Mixer {
     strips: [Strip; CHANNELS],
     eqs: [ChannelEq; CHANNELS],
     sample_rate: f32,
+    /// Mono-origin stereo channels, one bit per channel.
+    origin: u32,
 }
 
 impl Default for Mixer {
@@ -633,7 +643,7 @@ impl Default for Mixer {
 }
 
 /// Target gains for one channel, in [`Strip`] order.
-fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 6] {
+fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 8] {
     let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
     let audible = p[MUTE] < 0.5 && (!any_solo || p[SOLO] >= 0.5);
     let gain = if audible {
@@ -656,6 +666,10 @@ fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 6] {
         gain * p[SEND_B],
         gain * balance_left,
         gain * balance_right,
+        // Fold: half of the far side at the hard pan, so a dual-mono
+        // input stays whole.
+        (-p[PAN]).max(0.0) * 0.5,
+        p[PAN].max(0.0) * 0.5,
     ]
 }
 
@@ -670,6 +684,7 @@ impl Mixer {
             strips: [Strip::NEW; CHANNELS],
             eqs: [ChannelEq::NEW; CHANNELS],
             sample_rate: 48_000.0,
+            origin: 0,
         };
         m.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -699,6 +714,21 @@ impl Module for Mixer {
             eq.computed = [f32::NAN; 7];
             eq.update(ctx.sample_rate);
         }
+    }
+
+    /// Offset 0: the mono-origin flags, one value per channel from
+    /// channel 1 (non-zero marks it); channels past the data are plain
+    /// stereo, so a short write clears the rest.
+    fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
+        if offset != 0 || data.len() > CHANNELS {
+            return false;
+        }
+        self.origin = data
+            .iter()
+            .enumerate()
+            .filter(|&(_, &v)| v != 0.0)
+            .fold(0, |bits, (ch, _)| bits | 1 << ch);
+        true
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -735,6 +765,7 @@ impl Module for Mixer {
             out[..n].fill(0.0);
         }
         let rate = self.sample_rate;
+        let origin = self.origin;
         for (ch, (strip, eq)) in self.strips.iter_mut().zip(&mut self.eqs).enumerate() {
             for (g, t) in strip.gains.iter_mut().zip(targets(ctx.params, ch, solo)) {
                 g.set_target(t);
@@ -800,7 +831,7 @@ impl Module for Mixer {
                     let input = &ctx.inputs[ch][start..end];
                     for (i, &x) in (start..end).zip(input) {
                         let x = if flat { x } else { eq.tick(0, x) };
-                        let [mut gl, mut gr, mut ga, mut gb, _, _] =
+                        let [mut gl, mut gr, mut ga, mut gb, ..] =
                             strip.gains.each_mut().map(OnePole::tick);
                         if switching.is_some() {
                             let f = fade(i);
@@ -812,6 +843,7 @@ impl Module for Mixer {
                         db[i] += x * gb;
                     }
                 } else {
+                    let folded = origin & (1 << ch) != 0;
                     for i in start..end {
                         let (mut left, mut right) =
                             (ctx.inputs[stereo][i], ctx.inputs[stereo + 1][i]);
@@ -819,8 +851,21 @@ impl Module for Mixer {
                             left = eq.tick(0, left);
                             right = eq.tick(1, right);
                         }
-                        let [_, _, mut ga, mut gb, mut gl, mut gr] =
+                        let [ml, mr, mut ga, mut gb, sl, sr, fl, fr] =
                             strip.gains.each_mut().map(OnePole::tick);
+                        let (mut gl, mut gr) = if folded {
+                            // Fold the far side in; centre (both 0) leaves
+                            // the sides untouched, bit for bit.
+                            if fl != 0.0 {
+                                left += fl * (right - left);
+                            }
+                            if fr != 0.0 {
+                                right += fr * (left - right);
+                            }
+                            (ml, mr)
+                        } else {
+                            (sl, sr)
+                        };
                         if switching.is_some() {
                             let f = fade(i);
                             [gl, gr, ga, gb] = [gl * f, gr * f, ga * f, gb * f];
@@ -985,8 +1030,21 @@ mod tests {
 
     /// Feeds `left`/`right` into channel 1's stereo inputs; returns the bus.
     fn render_stereo(params: &[f32], left: &[f32], right: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        render_origin(params, left, right, false)
+    }
+
+    /// [`render_stereo`], with channel 1 marked mono-origin or not.
+    fn render_origin(
+        params: &[f32],
+        left: &[f32],
+        right: &[f32],
+        origin: bool,
+    ) -> (Vec<f32>, Vec<f32>) {
         let mut m = Mixer::new();
         m.reset(params);
+        if origin {
+            assert!(m.write_data(0, &[1.0]));
+        }
         let n = left.len();
         let silence = vec![0.0; n];
         let mut inputs: Vec<&[f32]> = vec![&silence[..]; 3 * CHANNELS];
@@ -1031,6 +1089,57 @@ mod tests {
                 r[63]
             );
         }
+    }
+
+    #[test]
+    fn a_mono_origin_channel_keeps_the_mono_pan_law_and_folds_when_panned() {
+        let x: Vec<f32> = (0..256).map(|i| math::sin(i as f32 * 0.05) * 0.5).collect();
+        let pan = DESCRIPTOR.param_index("ch1_pan").unwrap();
+        let mut p = defaults();
+        for value in [0.0, -0.4, 1.0] {
+            p[pan] = value;
+            // Dual mono into a mono-origin stereo channel is the mono channel.
+            let mono = {
+                let mut m = Mixer::new();
+                m.reset(&p);
+                let silence = vec![0.0; x.len()];
+                let mut inputs: Vec<&[f32]> = vec![&silence[..]; 3 * CHANNELS];
+                inputs[0] = &x;
+                let n = x.len();
+                let (mut l, mut r, mut a, mut b) =
+                    (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+                let mut outputs: [&mut [f32]; 4] = [&mut l, &mut r, &mut a, &mut b];
+                let mut q = confu_sdk::EventQueue::new();
+                m.process(&mut ProcessContext {
+                    frames: n,
+                    params: &p,
+                    events: &[],
+                    events_out: &mut q,
+                    transport: &confu_sdk::Transport::default(),
+                    connected_inputs: 1,
+                    inputs: &inputs,
+                    outputs: &mut outputs,
+                });
+                (l, r)
+            };
+            assert_eq!(render_origin(&p, &x, &x, true), mono, "pan {value}");
+        }
+        // Hard left carries both sides of a real stereo signal.
+        p[pan] = -1.0;
+        let (l, r) = render_origin(&p, &[0.5; 64], &[-0.25; 64], true);
+        assert!(
+            (l[63] - 0.125).abs() < 1e-6 && r[63].abs() < 1e-6,
+            "{} {}",
+            l[63],
+            r[63]
+        );
+        // A short write clears the flags past it.
+        let mut m = Mixer::new();
+        assert!(m.write_data(0, &[0.0, 1.0, 1.0]));
+        assert_eq!(m.origin, 0b110);
+        assert!(m.write_data(0, &[0.0, 0.0]));
+        assert_eq!(m.origin, 0);
+        assert!(!m.write_data(1, &[1.0]));
     }
 
     fn defaults() -> Vec<f32> {

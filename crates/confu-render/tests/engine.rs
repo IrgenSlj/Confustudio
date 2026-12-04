@@ -453,7 +453,8 @@ fn a_step_lock_wins_over_a_lane_while_it_holds() {
 #[test]
 fn the_engine_reports_the_live_value_of_an_automated_param() {
     // A level lane ramping 0 → 1 over one bar: half a bar in, the knob
-    // should read about half the range.
+    // sits half way and the engine reports the value there (the level
+    // follows the fader law, so that is about -20 dB).
     let patch = Patch::from_json(&format!(
         r#"{{"tempo": {EXACT_TEMPO}, "modules": [
             {{"slot": 0, "type": "confu.osc", "params": {{"level": 0.8}},
@@ -473,11 +474,13 @@ fn the_engine_reports_the_live_value_of_an_automated_param() {
     render_sliced(&mut e, 8 * 3840, 128); // 8 steps of 3840 frames
     assert_eq!(e.modulated(0, &mut pairs), 1);
     assert_eq!(pairs[0][0], 1.0, "param index of level");
-    assert!(
-        (pairs[0][1] - 0.5).abs() < 0.05,
-        "half way: {}",
-        pairs[0][1]
-    );
+    let osc = confu_modules::REGISTRY
+        .iter()
+        .find(|d| d.id == "confu.osc")
+        .unwrap();
+    let level = &osc.params[1];
+    let travel = level.to_normalized(pairs[0][1]);
+    assert!((travel - 0.5).abs() < 0.05, "half way: {travel}");
     assert_eq!(
         e.modulated(1, &mut pairs),
         0,

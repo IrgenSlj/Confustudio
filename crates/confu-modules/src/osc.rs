@@ -44,7 +44,7 @@ const PARAMS: [ParamDescriptor; 4] = [
         min: 0.0,
         max: 1.0,
         default: 0.5,
-        curve: Curve::Linear,
+        curve: Curve::Fader,
         smoothing: Smoothing::Linear { ms: 10.0 },
         labels: &[],
     },
@@ -83,7 +83,7 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.osc",
     name: "Oscillator",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],

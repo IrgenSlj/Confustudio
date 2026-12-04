@@ -3,7 +3,7 @@
 
 import descriptorsJson from './descriptors.json';
 
-export type Curve = { type: 'linear' } | { type: 'exponential' } | { type: 'fader' } | { type: 'stepped'; steps: number };
+export type Curve = { type: 'linear' } | { type: 'exponential' } | { type: 'fader' } | { type: 'cubic' } | { type: 'stepped'; steps: number };
 
 /** The console fader law, `(travel, dB)` breakpoints: mirrors confu-sdk's FADER_LAW. */
 export const FADER_LAW: readonly (readonly [number, number])[] = [
@@ -89,6 +89,7 @@ export function clamp(p: Param, v: number): number {
 export function toNormalized(p: Param, value: number): number {
   const v = clamp(p, value);
   const n = p.curve.type === 'exponential' ? Math.log(v / p.min) / Math.log(p.max / p.min)
+    : p.curve.type === 'cubic' ? Math.cbrt((v - p.min) / (p.max - p.min))
     : p.curve.type === 'fader' ? (p.unit === 'db' ? faderTravel(v) : v <= 0 ? 0 : faderTravel(20 * Math.log10(v / p.max)) / FADER_UNITY)
       : (v - p.min) / (p.max - p.min);
   return Math.min(1, Math.max(0, n));
@@ -101,6 +102,8 @@ export function fromNormalized(p: Param, normalized: number): number {
       return clamp(p, p.min + n * (p.max - p.min));
     case 'exponential':
       return clamp(p, p.min * Math.pow(p.max / p.min, n));
+    case 'cubic':
+      return clamp(p, p.min + n * n * n * (p.max - p.min));
     case 'fader': {
       if (p.unit === 'db') return clamp(p, faderDb(n));
       const db = faderDb(n * FADER_UNITY);
