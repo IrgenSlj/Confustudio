@@ -1168,3 +1168,14 @@ test('a time pedal bypass cuts by default and its trails switch lets it ring out
   await board.locator('button:has(.cf-pedal-card-type)', { hasText: 'Distortion' }).first().click();
   await expect(board.getByRole('button', { name: /trails$/ })).toHaveCount(1);
 });
+
+test('the master board ends on the FireFighter limiter, bolted on and always on', async ({ page }) => {
+  await page.goto('/');
+  const board = await openEffects(page);
+  await page.getByRole('button', { name: 'Master', exact: true }).first().click();
+  const limiter = board.getByRole('article', { name: /FireFighter limiter/ });
+  await expect(limiter).toBeVisible();
+  await expect(limiter.getByRole('button', { name: /Remove|Reorder/ })).toHaveCount(0);
+  await expect(limiter.getByRole('slider', { name: /Ceiling/ })).toBeVisible();
+  await expect(limiter.getByRole('meter', { name: /gain reduction/ })).toBeVisible();
+});
