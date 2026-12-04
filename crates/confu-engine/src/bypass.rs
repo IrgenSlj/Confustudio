@@ -1,0 +1,233 @@
+//! Insert bypass, as a footswitch: a click-free crossfade between an effect
+//! and its dry input, decided by the engine so the graph never changes.
+//!
+//! - **Cut** crossfades the effect's output to the dry signal over
+//!   [`FADE_MS`]; once faded the module stops running and the slot passes its
+//!   input through bit-exactly.
+//! - **Trails** fades the effect's *input* instead and keeps its output on
+//!   top of the dry signal, so a delay or reverb tail rings out naturally.
+//!   When the tail has been below [`QUIET`] for [`QUIET_MS`], the module
+//!   stops at the next [`GRID`] frame and the slot passes through.
+//!
+//! Everything is counted in samples from integer state and decided on an
+//! absolute frame grid, so a render is bit-identical at any block size.
+//! Waking a stopped module resets it (its state is silence by then) and
+//! fades it back in.
+
+use std::vec;
+use std::vec::Vec;
+
+use confu_sdk::ModuleDescriptor;
+
+/// Crossfade length.
+pub const FADE_MS: f32 = 10.0;
+/// Tail level below which a trailing effect counts as silent (−100 dBFS).
+pub const QUIET: f32 = 1e-5;
+/// How long a tail must stay silent before the module stops.
+pub const QUIET_MS: f32 = 50.0;
+/// Frames between the points where a silent tail may stop its module.
+pub const GRID: u64 = 1024;
+
+/// How an insert is bypassed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The effect runs.
+    #[default]
+    Active,
+    /// Bypassed; the effect's output fades out at once.
+    Cut,
+    /// Bypassed; the effect's input fades out and its tail rings on.
+    Trails,
+}
+
+impl Mode {
+    /// The protocol code: 0 active, 1 cut, 2 trails.
+    pub fn code(self) -> u16 {
+        match self {
+            Self::Active => 0,
+            Self::Cut => 1,
+            Self::Trails => 2,
+        }
+    }
+
+    /// The mode for a protocol code.
+    pub fn from_code(code: u16) -> Option<Self> {
+        match code {
+            0 => Some(Self::Active),
+            1 => Some(Self::Cut),
+            2 => Some(Self::Trails),
+            _ => None,
+        }
+    }
+}
+
+/// Bypass state of one insert slot.
+#[derive(Debug)]
+pub struct Bypass {
+    /// `(input port, output port)` pairs with the same port id.
+    pairs: Vec<(usize, usize)>,
+    on: bool,
+    trails: bool,
+    /// Effect gain as a position on the fade, `0..=len` (len = fully on).
+    pos: u32,
+    len: u32,
+    /// The module is stopped and the slot passes its input through.
+    idle: bool,
+    /// Consecutive silent tail samples.
+    quiet: u32,
+    quiet_len: u32,
+    /// Copies of the paired inputs, for the dry side of a fade.
+    dry: Vec<Vec<f32>>,
+}
+
+impl Bypass {
+    /// Bypass state for an effect, settled in `mode` (no fade on load).
+    /// `None` for a module with no input and output of the same name.
+    pub fn new(
+        d: &ModuleDescriptor,
+        mode: Mode,
+        sample_rate: f32,
+        max_block: usize,
+    ) -> Option<Self> {
+        let pairs: Vec<(usize, usize)> = d
+            .outputs
+            .iter()
+            .enumerate()
+            .filter_map(|(o, out)| Some((d.inputs.iter().position(|i| i.id == out.id)?, o)))
+            .collect();
+        if pairs.is_empty() {
+            return None;
+        }
+        let len = (sample_rate * FADE_MS / 1000.0).round().max(1.0) as u32;
+        let on = mode != Mode::Active;
+        Some(Self {
+            dry: vec![vec![0.0; max_block]; pairs.len()],
+            pairs,
+            on,
+            trails: mode == Mode::Trails,
+            pos: if on { 0 } else { len },
+            len,
+            idle: on,
+            quiet: 0,
+            quiet_len: (sample_rate * QUIET_MS / 1000.0).round() as u32,
+        })
+    }
+
+    /// Moves toward `mode`. Returns `true` when a stopped module wakes, so
+    /// the caller resets it before it runs again.
+    pub fn set(&mut self, mode: Mode) -> bool {
+        self.on = mode != Mode::Active;
+        if mode != Mode::Active {
+            self.trails = mode == Mode::Trails;
+        }
+        if self.on || !self.idle {
+            return false;
+        }
+        self.idle = false;
+        self.quiet = 0;
+        self.pos = 0;
+        true
+    }
+
+    /// Whether the module runs this block.
+    pub fn runs(&self) -> bool {
+        !self.idle
+    }
+
+    /// Settled on, with no fade under way: the slot is the bare effect.
+    fn transparent(&self) -> bool {
+        !self.on && self.pos == self.len
+    }
+
+    /// Effect gain after `k + 1` more samples.
+    fn gain(&self, k: usize) -> (u32, f32) {
+        let k = k as u32 + 1;
+        let pos = if self.on {
+            self.pos.saturating_sub(k)
+        } else {
+            (self.pos + k).min(self.len)
+        };
+        (pos, pos as f32 / self.len as f32)
+    }
+
+    /// Before the module runs: keeps the dry input and, for trails, fades
+    /// the input the module hears.
+    pub fn before(&mut self, inputs: &mut [Vec<f32>], n: usize) {
+        if self.idle || self.transparent() {
+            return;
+        }
+        for (dry, &(i, _)) in self.dry.iter_mut().zip(&self.pairs) {
+            dry[..n].copy_from_slice(&inputs[i][..n]);
+        }
+        if self.trails {
+            for &(i, _) in &self.pairs {
+                for (k, x) in inputs[i][..n].iter_mut().enumerate() {
+                    *x *= self.gain(k).1;
+                }
+            }
+        }
+    }
+
+    /// After the module ran (or instead of it, when stopped): mixes the dry
+    /// signal back in and advances the fade. `frame` is the block's first
+    /// absolute frame.
+    pub fn after(&mut self, inputs: &[Vec<f32>], outputs: &mut [Vec<f32>], n: usize, frame: u64) {
+        if self.idle {
+            self.pass(inputs, outputs, 0, n);
+            return;
+        }
+        if self.transparent() {
+            return;
+        }
+        let mut stop = n;
+        let mut stopped = false;
+        for k in 0..n {
+            let (pos, g) = self.gain(k);
+            let mut loud = false;
+            for (dry, &(_, o)) in self.dry.iter().zip(&self.pairs) {
+                let wet = outputs[o][k];
+                loud |= wet.abs() >= QUIET;
+                outputs[o][k] = if self.trails {
+                    wet + dry[k] * (1.0 - g)
+                } else {
+                    wet * g + dry[k] * (1.0 - g)
+                };
+            }
+            if pos == 0 && self.on {
+                // Fully bypassed: a cut is dry from here; a tail may stop
+                // on the grid once it has been silent long enough.
+                self.quiet = if loud {
+                    0
+                } else {
+                    self.quiet.saturating_add(1)
+                };
+                let on_grid = (frame + k as u64 + 1).is_multiple_of(GRID);
+                if !self.trails || (self.quiet >= self.quiet_len && on_grid) {
+                    stop = k + 1;
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+        self.pos = self.gain(stop - 1).0;
+        if stopped {
+            self.idle = true;
+            self.quiet = 0;
+            self.pass(inputs, outputs, stop, n);
+        }
+    }
+
+    /// The dry input, untouched, on the paired outputs for `from..n`.
+    fn pass(&self, inputs: &[Vec<f32>], outputs: &mut [Vec<f32>], from: usize, n: usize) {
+        for (dry, &(i, o)) in self.dry.iter().zip(&self.pairs) {
+            // Trails scaled the module's input in place: the dry copy holds
+            // the original for this block when the module ran.
+            let src = if from > 0 {
+                &dry[from..n]
+            } else {
+                &inputs[i][from..n]
+            };
+            outputs[o][from..n].copy_from_slice(src);
+        }
+    }
+}

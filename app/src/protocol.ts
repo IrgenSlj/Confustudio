@@ -11,6 +11,7 @@ export const Code = {
   Tempo: 6,
   WriteData: 7,
   SetParamAt: 8,
+  Bypass: 9,
 } as const;
 
 export class Encoder {
@@ -62,6 +63,14 @@ export class Encoder {
     this.view.setUint16(p + 2, param, true);
     this.view.setFloat32(p + 4, value, true);
     this.view.setFloat64(p + 8, tick, true);
+    return this;
+  }
+
+  /** Steps on an insert's footswitch: 0 on, 1 bypassed, 2 bypassed with trails. */
+  bypass(slot: number, mode: 0 | 1 | 2): this {
+    const p = this.header(Code.Bypass, 4);
+    this.view.setUint16(p, slot, true);
+    this.view.setUint16(p + 2, mode, true);
     return this;
   }
 

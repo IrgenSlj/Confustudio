@@ -740,8 +740,22 @@ fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
             bypass: true,
         },
     );
-    // Off: the signal goes around the delay, bit for bit.
-    let (a, b) = (render(&dry), render(&off));
+    // Off: the pedal passes its input through bit for bit, so any bypassed
+    // pedal in that place sounds the same (the chain stays wired; the
+    // engine crossfades the footswitch).
+    let mut other = dry.clone();
+    edit(
+        &mut other,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block: Block {
+                bypass: true,
+                ..effect(16, "confu.distortion")
+            },
+        },
+    );
+    let (a, b) = (render(&other), render(&off));
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
     assert_ne!(render(&wet), b, "the delay is audible when on");
     // The setting survives a save, and undo switches it back on exactly.

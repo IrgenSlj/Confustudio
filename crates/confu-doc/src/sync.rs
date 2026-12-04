@@ -25,6 +25,13 @@ pub enum EngineOp {
         /// New value.
         value: f64,
     },
+    /// Step on an insert's footswitch (0 on, 1 cut, 2 trails).
+    Bypass {
+        /// Slot.
+        slot: u32,
+        /// Protocol mode code.
+        mode: u16,
+    },
     /// Write module data at an offset.
     Data {
         /// Slot.
@@ -47,6 +54,8 @@ pub struct EngineState {
     tempo: f64,
     params: BTreeMap<(u32, u32), f64>,
     data: BTreeMap<(u32, u32), Vec<f64>>,
+    /// Footswitch codes of the effect slots that have one (non-zero).
+    bypass: BTreeMap<u32, u16>,
 }
 
 impl EngineState {
@@ -64,6 +73,9 @@ impl EngineState {
             }
             for (offset, values) in &m.data {
                 state.data.insert((m.slot, *offset), values.clone());
+            }
+            if m.bypass != 0 {
+                state.bypass.insert(m.slot, m.bypass);
             }
         }
         state
@@ -103,6 +115,12 @@ impl EngineState {
         for op in ops {
             match op {
                 EngineOp::Tempo(bpm) => self.tempo = *bpm,
+                EngineOp::Bypass { slot, mode: 0 } => {
+                    self.bypass.remove(slot);
+                }
+                EngineOp::Bypass { slot, mode } => {
+                    self.bypass.insert(*slot, *mode);
+                }
                 EngineOp::Param { slot, index, value } => {
                     self.params.insert((*slot, *index), *value);
                 }
@@ -126,7 +144,7 @@ impl EngineState {
 }
 
 /// The ops that turn the engine state `prev` into `next`, in a deterministic
-/// order (tempo, then params, then data, each by slot).
+/// order (tempo, then params, then data, then footswitches, each by slot).
 pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
     let mut ops = Vec::new();
     if prev.tempo != next.tempo {
@@ -163,6 +181,20 @@ pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
                 values: vec![EMPTY[0], EMPTY[1]],
             }),
             (None, None) => unreachable!("keys come from one side or the other"),
+        }
+    }
+    let mut slots: Vec<u32> = next
+        .bypass
+        .keys()
+        .chain(prev.bypass.keys())
+        .copied()
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    for slot in slots {
+        let mode = next.bypass.get(&slot).copied().unwrap_or(0);
+        if prev.bypass.get(&slot).copied().unwrap_or(0) != mode {
+            ops.push(EngineOp::Bypass { slot, mode });
         }
     }
     ops

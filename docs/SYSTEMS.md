@@ -53,6 +53,10 @@ Update a schematic in the same change that alters the circuit it draws.
      events  = host notes + event sources (same block), sorted by offset
      split block at Lock/Unlock/Set offsets ─► module.process(piece)
      effective params = params ⊕ locks (clamped)
+     effect slots: footswitch (bypass.rs) around process:
+       on ─► module │ cut ─► 10 ms fade to dry, then idle: dry copied, module skipped
+                    │ trails (delay/reverb/echo) ─► input fades, tail rings over dry,
+                    │   idle once silent 50 ms on the 1024-frame grid; waking resets
      peaks of outputs 0/1 for meters
      put slot back
    output slot (l, r) ─► host buffers

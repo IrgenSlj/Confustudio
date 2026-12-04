@@ -44,6 +44,22 @@ pub struct CompiledModule {
     pub data: Vec<(u32, Vec<f64>)>,
     /// Lanes and LFOs on this module's params, one entry per param.
     pub modulation: Vec<CompiledModulation>,
+    /// The footswitch, as the engine protocol codes it: 0 on, 1 bypassed
+    /// (cut), 2 bypassed with trails. A bypassed insert stays wired; the
+    /// engine crossfades it (`confu_engine::bypass`).
+    pub bypass: u16,
+}
+
+/// Time-based effects whose tails ring on when bypassed.
+const TRAILS: [&str; 3] = ["confu.delay", "confu.reverb", "confu.echo"];
+
+/// The engine bypass code for a block (see [`CompiledModule::bypass`]).
+pub fn bypass_code(module: &str, bypass: bool) -> u16 {
+    match (bypass, TRAILS.contains(&module)) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    }
 }
 
 /// The engine's modulation of one param (`confu_engine::modulation`), in
@@ -216,6 +232,7 @@ pub fn compile(song: &Song) -> Compiled {
                 ]),
                 data: steps.chain(rows).collect(),
                 modulation: Vec::new(),
+                bypass: 0,
             }
         })
         .collect();
@@ -245,6 +262,7 @@ pub fn compile(song: &Song) -> Compiled {
             params,
             data: Vec::new(),
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
+            bypass: bypass_code(block.module, block.bypass),
         }
     }));
     modules[song.tracks.len()..].sort_by_key(|module| module.slot);
@@ -353,10 +371,7 @@ fn wire_chain(
     chain: &[Block],
     slots: &BTreeMap<BlockId, u32>,
 ) {
-    for &effect in chain
-        .iter()
-        .filter(|effect| !effect.bypass && !effect.is_missing())
-    {
+    for &effect in chain.iter().filter(|effect| !effect.is_missing()) {
         let d = descriptor(effect.module).expect("validated module");
         let (left, right) = stereo_input(d).expect("validated stereo insert");
         let slot = slots[&effect.id];
@@ -479,9 +494,16 @@ impl Compiled {
                 // the new patch.
                 let modulation = (!m.modulation.is_empty())
                     .then(|| ("modulation", modulation_value(&m.modulation)));
+                // So does the footswitch.
+                let bypass = match m.bypass {
+                    1 => Some(("bypass", Value::from("cut"))),
+                    2 => Some(("bypass", Value::from("trails"))),
+                    _ => None,
+                };
                 if carried(m.slot) {
                     let mut fields = vec![("slot", n(m.slot)), ("type", Value::from(m.kind))];
                     fields.extend(modulation);
+                    fields.extend(bypass);
                     return obj(fields);
                 }
                 let params = m
@@ -504,6 +526,7 @@ impl Compiled {
                     fields.push(("data", Value::Array(writes.collect())));
                 }
                 fields.extend(modulation);
+                fields.extend(bypass);
                 obj(fields)
             })
             .collect();

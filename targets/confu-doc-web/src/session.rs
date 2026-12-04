@@ -537,6 +537,9 @@ fn encode(ops: &[EngineOp]) -> Vec<u8> {
             EngineOp::Tempo(tempo) => {
                 buffer.tempo(*tempo);
             }
+            EngineOp::Bypass { slot, mode } => {
+                buffer.bypass(*slot as u16, *mode);
+            }
             EngineOp::Data {
                 slot,
                 offset,
