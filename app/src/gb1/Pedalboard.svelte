@@ -7,7 +7,7 @@
   import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
-  import { BLENDS, DARK_PRINTS, KINDS, PRINTS, cordPath, faceOf, focusOf, layoutOf, miniOf, printBox } from './pedals';
+  import { BLENDS, DARK_PRINTS, KINDS, PRINTS, cordPath, faceOf, focusOf, layoutOf, miniOf, printBox, rankOf } from './pedals';
   import PresetBar from './PresetBar.svelte';
   import { dragSelect } from './drag-select';
   import DuckCurve from './DuckCurve.svelte';
@@ -123,7 +123,8 @@
     : target === 'group' ? (group ? { kind: 'group', group: group.strip.id } : null)
     : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
   const items = $derived(target === 'master' ? song.routing.master : target === 'group' ? group?.effects ?? [] : voice?.effects ?? []);
-  const effects = moduleDescriptors.filter((module) => module.block.family === 'effect');
+  const effects = moduleDescriptors.filter((module) => module.block.family === 'effect')
+    .sort((a, b) => rankOf(a.id) - rankOf(b.id) || a.name.localeCompare(b.name));
   /** One of each effect per chain: a second copy only doubles a pass. */
   const available = $derived(effects.filter((module) => !items.some((item) => item.module === module.id)));
   /** Screw slot angles, fixed per corner so they don't all line up. */
