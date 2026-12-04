@@ -53,9 +53,15 @@ pub struct CompiledModule {
 /// Time-based effects whose tails ring on when bypassed.
 const TRAILS: [&str; 3] = ["confu.delay", "confu.reverb", "confu.echo"];
 
-/// The engine bypass code for a block (see [`CompiledModule::bypass`]).
-pub fn bypass_code(module: &str, bypass: bool) -> u16 {
-    match (bypass, TRAILS.contains(&module)) {
+/// Whether bypassing `module` can let its tail ring out (time effects).
+pub fn has_trails(module: &str) -> bool {
+    TRAILS.contains(&module)
+}
+
+/// The engine bypass code for a block (see [`CompiledModule::bypass`]):
+/// 0 on, 1 cut, 2 trails (only where the effect has a tail to keep).
+pub fn bypass_code(module: &str, bypass: bool, trails: bool) -> u16 {
+    match (bypass, trails && has_trails(module)) {
         (false, _) => 0,
         (true, false) => 1,
         (true, true) => 2,
@@ -262,7 +268,7 @@ pub fn compile(song: &Song) -> Compiled {
             params,
             data: Vec::new(),
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
-            bypass: bypass_code(block.module, block.bypass),
+            bypass: bypass_code(block.module, block.bypass, block.trails),
         }
     }));
     modules[song.tracks.len()..].sort_by_key(|module| module.slot);

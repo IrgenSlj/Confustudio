@@ -897,6 +897,9 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
         if block.bypass {
             fields.push(("bypass", Value::Bool(true)));
         }
+        if block.trails {
+            fields.push(("trails", Value::Bool(true)));
+        }
         if let Some(key) = block.key {
             fields.push(("key", id(key)));
         }
@@ -1122,6 +1125,9 @@ impl<'a> Reader<'a> {
         let mut block = Block::new(self.field("id")?.block_id()?, module);
         if let Some(bypass) = self.optional("bypass") {
             block.bypass = bypass.boolean()?;
+        }
+        if let Some(trails) = self.optional("trails") {
+            block.trails = trails.boolean()?;
         }
         block.key = self.optional("key").map(|k| k.block_id()).transpose()?;
         Ok(block)

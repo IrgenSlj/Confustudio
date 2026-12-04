@@ -18,6 +18,7 @@ fn effect(id: u32, module: &'static str) -> Block {
         id,
         module,
         bypass: false,
+        trails: false,
         key: None,
     }
 }
@@ -1211,4 +1212,46 @@ fn every_knob_reaches_the_engine_live_without_a_graph_rebuild() {
     }
     assert!(checked > 150, "only {checked} knobs checked");
     assert!(indirect.is_empty(), "{}", indirect.join("\n"));
+}
+
+#[test]
+fn a_bypass_cuts_by_default_and_time_pedals_can_ring_out() {
+    let mut song = Song::legacy_factory();
+    for (id, module) in [(16, "confu.delay"), (17, "confu.distortion")] {
+        edit(
+            &mut song,
+            TopologyEdit::InsertBlock {
+                chain: Chain::Voice(Slot::BASS),
+                index: 0,
+                block: Block {
+                    bypass: true,
+                    ..effect(id, module)
+                },
+            },
+        );
+    }
+    let code = |song: &Song, id| {
+        let compiled = compile(song);
+        let slot = compiled.slots[&id];
+        compiled
+            .modules
+            .iter()
+            .find(|m| m.slot == slot)
+            .unwrap()
+            .bypass
+    };
+    // Transparent by default: both cut.
+    assert_eq!((code(&song, 16), code(&song, 17)), (1, 1));
+    let set = |block, trails| TopologyEdit::SetTrails { block, trails };
+    let undo = edit(&mut song, set(16, true));
+    assert_eq!(code(&song, 16), 2, "the delay rings out");
+    assert!(
+        Command::Topology(set(17, true)).apply(&mut song).is_err(),
+        "a distortion has no tail"
+    );
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+    assert!(song.to_json().contains(r#""trails":true"#));
+    undo.apply(&mut song).unwrap();
+    assert_eq!(code(&song, 16), 1);
 }

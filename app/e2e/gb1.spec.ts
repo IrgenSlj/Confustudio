@@ -1152,3 +1152,19 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await expect(screen.locator('.cf-eq-spectrum').first()).toBeAttached({ timeout: 10_000 });
   await page.screenshot({ path: info.outputPath('fabulous-eq.png') });
 });
+
+test('a time pedal bypass cuts by default and its trails switch lets it ring out', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Lead').click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.locator('button:has(.cf-pedal-card-type)', { hasText: 'House delay' }).first().click();
+  const trails = board.getByRole('button', { name: /trails$/ }).first();
+  await expect(trails).toHaveAttribute('aria-pressed', 'false');
+  await trails.click();
+  await expect(trails).toHaveAttribute('aria-pressed', 'true');
+  // Only pedals with a tail have the switch.
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.locator('button:has(.cf-pedal-card-type)', { hasText: 'Distortion' }).first().click();
+  await expect(board.getByRole('button', { name: /trails$/ })).toHaveCount(1);
+});

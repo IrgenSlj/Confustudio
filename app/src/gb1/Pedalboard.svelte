@@ -7,7 +7,7 @@
   import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
-  import { BLENDS, DARK_PRINTS, KINDS, PRINTS, cordPath, faceOf, focusOf, layoutOf, miniOf, printBox, rankOf } from './pedals';
+  import { BLENDS, TRAILS, DARK_PRINTS, KINDS, PRINTS, cordPath, faceOf, focusOf, layoutOf, miniOf, printBox, rankOf } from './pedals';
   import PresetBar from './PresetBar.svelte';
   import { dragSelect } from './drag-select';
   import DuckCurve from './DuckCurve.svelte';
@@ -366,6 +366,13 @@
               <span class="cf-pedal-state">
                 <span class="cf-pedal-led" class:is-on={!item.bypass} aria-hidden="true"></span>
                 <span class="cf-pedal-legend">{item.bypass ? 'OFF' : 'ON'}</span>
+                {#if TRAILS.has(item.module)}
+                  <!-- The trails switch: a bypass lets the tail ring out, or cuts it (the default). -->
+                  <button type="button" class="cf-pedal-trails" aria-pressed={!!item.trails} disabled={busy}
+                    title="Bypass lets the echoes ring out" aria-label={`${definition.name} trails`}
+                    onclick={() => void edit({ type: 'setTrails', block: item.id, trails: !item.trails },
+                      `${definition.name} trails ${item.trails ? 'off' : 'on'}`)}>Trails</button>
+                {/if}
               </span>
               <button type="button" class="cf-pedal-footswitch" aria-pressed={!item.bypass} aria-label={`${definition.name} on`} disabled={busy}
                 onclick={() => void edit({ type: 'setBypass', block: item.id, bypass: !item.bypass },

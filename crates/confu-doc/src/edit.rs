@@ -30,6 +30,14 @@ pub enum TopologyEdit {
         /// Off (`true`) or on.
         bypass: bool,
     },
+    /// Whether bypassing an insert lets its tail ring out (time effects
+    /// only) or cuts it.
+    SetTrails {
+        /// Existing insert.
+        block: BlockId,
+        /// Ring out (`true`) or cut.
+        trails: bool,
+    },
     /// Give a ducker a key track (its notes restart the duck), or none.
     SetKey {
         /// Existing insert.
@@ -146,6 +154,18 @@ impl TopologyEdit {
                     .find(|effect| effect.id == *block)
                     .ok_or_else(|| invalid(format!("no insert {block}")))?;
                 effect.bypass = *bypass;
+            }
+            Self::SetTrails { block, trails } => {
+                let effect = song
+                    .topology
+                    .chains_mut()
+                    .flat_map(|chain| chain.iter_mut())
+                    .find(|effect| effect.id == *block)
+                    .ok_or_else(|| invalid(format!("no insert {block}")))?;
+                if *trails && !crate::compile::has_trails(effect.module) {
+                    return Err(invalid(format!("{} has no tail", effect.module)));
+                }
+                effect.trails = *trails;
             }
             Self::SetKey { block, key } => {
                 if key.is_some_and(|key| !song.tracks.iter().any(|track| track.seq == key)) {

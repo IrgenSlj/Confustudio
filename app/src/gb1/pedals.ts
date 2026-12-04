@@ -73,6 +73,8 @@ export function layoutOf(module: string, controls: readonly string[]): PedalLayo
 
 /** The params that wear the blend knob (dry/wet). */
 export const BLENDS = new Set(['mix', 'echo']);
+/** Pedals with a tail, whose bypass can let it ring out (mirrors confu-doc's `has_trails`). */
+export const TRAILS = new Set(['confu.delay', 'confu.reverb', 'confu.echo']);
 
 /** Where each print's subject is, across (0 left, 1 right): when the face is
  * taller than the print, the sides crop around it. */

@@ -139,6 +139,10 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             block: id("block")?,
             bypass: r.field("bypass")?.boolean()?,
         }),
+        "setTrails" => topology(TopologyEdit::SetTrails {
+            block: id("block")?,
+            trails: r.field("trails")?.boolean()?,
+        }),
         "setKey" => topology(TopologyEdit::SetKey {
             block: id("block")?,
             key: r
