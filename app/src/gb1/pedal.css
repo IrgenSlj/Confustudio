@@ -73,7 +73,7 @@
   transform: translateZ(0); /* own layer: the print rasterises once, a knob turn never redraws it (re-rasters on zoom, unlike will-change) */ }
 .cf-pedal-face:has(.cf-pedal-art) { background-color: var(--cf-art-sky, var(--cf-pedal-metal)); }
 /* Marsattack: the print sits a little lower, so its cockpit clears the title. */
-.cf-pedal[data-pedal="marsecho"] { --cf-art-top: 40px; --cf-art-sky: #3f0b3a; --cf-pedal-hero-cap: #a3c20c; }
+.cf-pedal[data-pedal="marsecho"] { --cf-art-top: 40px; --cf-art-sky: #3f0b3a; --cf-pedal-hero-cap: #4fae3a; }
 .cf-pedal-art > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
 
 /* ---------- Head ---------- */
@@ -152,7 +152,7 @@
 .cf-pedal-hero .cf-knob { --cf-cap: var(--cf-pedal-hero-cap, var(--ink-900)) !important; }
 /* The window under a hero keeps clear of it and its legend. */
 .cf-pedal-face:has(.cf-pedal-hero) > .cf-pedal-window { min-height: calc(var(--cf-art-y, 0px) + var(--cf-hero-bottom) * var(--cf-art-s, 1px) + var(--cf-pedal-knob-hero, 72px) / 2 - 36px); }
-.cf-pedal[data-pedal="marsecho"] { --cf-hero-bottom: 64; --cf-pedal-knob-hero: clamp(60px, 34cqi, 96px); }
+.cf-pedal[data-pedal="marsecho"] { --cf-hero-bottom: 150; --cf-pedal-knob-hero: clamp(76px, 40cqi, 112px); }
 .cf-pedal[data-pedal="punch"] { --cf-hero-bottom: 120; --cf-pedal-knob-hero: clamp(52px, 24cqi, 72px); }
 /* The blend knob (every pedal's mix, by the footswitch): an aluminium cap
    with a face split dry | wet along its pointer, turning with it. */
