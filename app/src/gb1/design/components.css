@@ -100,8 +100,10 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-knob.is-active .cf-knob-body { cursor: grabbing; }
 .cf-knob-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .cf-knob-ring circle { fill: var(--cf-socket); }
-.cf-knob-ring.is-lit circle { fill: var(--cf-led); }
-.cf-knob-ring.is-lit { filter: drop-shadow(0 0 2px var(--cf-led)) drop-shadow(0 0 5px color-mix(in srgb, var(--cf-led) 70%, transparent)); }
+/* The glow is a soft stroke on the same path, not a filter: a filter
+   re-rasterises the ring on every turn. */
+.cf-knob-ring.is-lit path { fill: var(--cf-led); }
+.cf-knob-ring.is-lit .cf-knob-halo { stroke: color-mix(in srgb, var(--cf-led) 45%, transparent); stroke-width: 4; stroke-linejoin: round; }
 .cf-knob-cap {
   position: absolute; inset: 17%; border-radius: 50%;
   background-color: var(--cf-cap);
