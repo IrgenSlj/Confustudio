@@ -73,7 +73,7 @@ macro_rules! channel {
                 min: -60.0,
                 max: 12.0,
                 default: 0.0,
-                curve: Curve::Linear,
+                curve: Curve::Fader,
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
                 labels: &[],
             },
@@ -373,7 +373,7 @@ macro_rules! page {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 7,
+    version: 8,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -637,7 +637,7 @@ fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 6] {
     let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
     let audible = p[MUTE] < 0.5 && (!any_solo || p[SOLO] >= 0.5);
     let gain = if audible {
-        math::db_to_gain(p[GAIN])
+        confu_sdk::fader_gain(p[GAIN])
     } else {
         0.0
     };

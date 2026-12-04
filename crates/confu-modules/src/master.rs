@@ -3,7 +3,7 @@
 //! Sums the main input and the two stereo returns and applies master gain.
 //! The master inserts follow it, then `confu.limiter` as the last stage.
 
-use confu_dsp::{math, smooth::Smoother};
+use confu_dsp::smooth::Smoother;
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
@@ -18,10 +18,10 @@ const PARAMS: [ParamDescriptor; 3] = [
         id: "gain",
         name: "Gain",
         unit: Unit::Db,
-        min: -24.0,
+        min: -60.0,
         max: 12.0,
         default: 0.0,
-        curve: Curve::Linear,
+        curve: Curve::Fader,
         smoothing: Smoothing::Exponential { ms: 10.0 },
         labels: &[],
     },
@@ -32,7 +32,7 @@ const PARAMS: [ParamDescriptor; 3] = [
         min: 0.0,
         max: 1.0,
         default: 1.0,
-        curve: Curve::Linear,
+        curve: Curve::Fader,
         smoothing: Smoothing::Exponential { ms: 10.0 },
         labels: &[],
     },
@@ -43,7 +43,7 @@ const PARAMS: [ParamDescriptor; 3] = [
         min: 0.0,
         max: 1.0,
         default: 1.0,
-        curve: Curve::Linear,
+        curve: Curve::Fader,
         smoothing: Smoothing::Exponential { ms: 10.0 },
         labels: &[],
     },
@@ -73,7 +73,7 @@ const OUTPUTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.master",
     name: "Master",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -138,7 +138,7 @@ impl Module for Master {
         };
         for i in 0..ctx.frames {
             let [gain_db, ra, rb] = self.smoothers.each_mut().map(Smoother::tick);
-            let g = math::db_to_gain(gain_db);
+            let g = confu_sdk::fader_gain(gain_db);
             out_l[i] = g * (inp[0][i] + ra * inp[2][i] + rb * inp[4][i]);
             out_r[i] = g * (inp[1][i] + ra * inp[3][i] + rb * inp[5][i]);
         }

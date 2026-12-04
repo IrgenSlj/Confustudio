@@ -16,8 +16,8 @@ mod descriptor;
 
 pub use confu_dsp::smooth::SmoothingKind as Smoothing;
 pub use descriptor::{
-    Block, Curve, Family, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, Unit, fits,
+    Block, Curve, FADER_LAW, FADER_OFF_DB, Family, ModuleDescriptor, ModuleKind, Notch, Page,
+    ParamDescriptor, PortDescriptor, PortKind, Unit, fader_db, fader_gain, fader_travel, fits,
 };
 
 /// Fixed facts about the environment a module runs in. Passed to

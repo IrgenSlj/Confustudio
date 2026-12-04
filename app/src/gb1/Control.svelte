@@ -215,7 +215,11 @@
     {:else if touchscreen}
       <span class="cx-touch-track" aria-hidden="true"><i></i>{#if control.live !== undefined && !control.disabled}<b class="cx-touch-live" style:bottom={`${control.live * 100}%`}></b>{/if}</span>
     {:else if fader}
-      <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
+      {#if control.marks}
+        <span class="cf-fader-ticks is-scale" aria-hidden="true">{#each control.marks as mark (mark.at)}<i class:is-major={mark.major} style:bottom={`${mark.at * 100}%`}></i>{/each}</span>
+      {:else}
+        <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
+      {/if}
       <span class="cf-fader-slot" aria-hidden="true"></span>
       <span class="cf-fader-ladder" aria-hidden="true">{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= (meter ?? control.normal) * 12} class:is-hot={i < (meter === undefined ? 3 : 2)}></i>{/each}</span>
       <span class="cf-fader-cap" aria-hidden="true" style:bottom={`calc((100% - 26px) * ${control.normal})`}></span>

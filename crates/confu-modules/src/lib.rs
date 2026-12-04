@@ -121,6 +121,14 @@ mod tests {
                 if p.curve == confu_sdk::Curve::Exponential {
                     assert!(p.min > 0.0, "{at}: exponential curve needs min > 0");
                 }
+                if p.curve == confu_sdk::Curve::Fader {
+                    let db = p.min == confu_sdk::FADER_OFF_DB && p.max == 12.0;
+                    let linear = p.unit != confu_sdk::Unit::Db && p.min == 0.0 && p.max > 0.0;
+                    assert!(
+                        (p.unit == confu_sdk::Unit::Db && db) || linear,
+                        "{at}: a fader spans -60..+12 dB, or a linear gain from 0"
+                    );
+                }
                 assert!(
                     descriptor.params[i + 1..].iter().all(|q| q.id != p.id),
                     "{at}: duplicate param id"
