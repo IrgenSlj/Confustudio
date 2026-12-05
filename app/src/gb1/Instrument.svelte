@@ -50,7 +50,7 @@
   const idleTips = ['Tap a pad to start a beat.', 'Hold a pad to shape its hit.', 'Tap BPM to set the tempo.', 'Hold A or B to store a scene.'];
   const playbackTips = ['Keep saves the last two bars to WAV.', 'Hold Fill to play fill trigs.', 'Try the crossfader after storing scenes A and B.', 'Double-tap a track key to mute it.'];
   /** Fixed design size of the box, in CSS pixels before the stage scales it. */
-  const DEVICE = { width: 980, height: 1200 };
+  const DEVICE = { width: 980, height: 1340 };
   const SIDE_WIDTH = 360;
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';

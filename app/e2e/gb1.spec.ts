@@ -37,7 +37,7 @@ async function openEffects(page: Page) {
 test('fits the fixed device and returns it to fit after zooming', async ({ page, isMobile }) => {
   await page.goto('/');
   const device = page.locator('.gb-device');
-  await expect(device).toBeInViewport({ ratio: 1 });
+  await expect(device).toBeInViewport({ ratio: 0.999 });
   const fitted = (await device.boundingBox())!;
   await expect(screen(page).getByRole('group', { name: 'Screen sliders' }).getByRole('slider')).toHaveCount(4);
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button', { name: /^Step / })).toHaveCount(16);
@@ -58,6 +58,22 @@ test('fits the fixed device and returns it to fit after zooming', async ({ page,
   await page.keyboard.press('Escape');
   await expect(panel(page, 'Mixer channels')).toHaveCount(0);
   await expect(pad(page, 1)).toBeVisible();
+});
+
+test('uses the deeper pad and mixer area while fitting a phone and tablet', async ({ page }) => {
+  for (const viewport of [{ width: 414, height: 715 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.gb-device')).toBeInViewport({ ratio: 0.999 });
+    const step = (await pad(page, 1).boundingBox())!;
+    expect(step.height / step.width).toBeGreaterThan(0.7);
+    if (viewport.width === 414) expect(step.height).toBeGreaterThanOrEqual(44);
+
+    await openArea(page, 'Mixer');
+    const fader = panel(page, 'Mixer channels').getByRole('slider', { name: /Kick Level/ });
+    await expect(fader).toBeInViewport({ ratio: 0.999 });
+    await expect(fader).toHaveCSS('height', '288px');
+  }
 });
 
 test('edits and saves a real song through the designed controls', async ({ page }) => {

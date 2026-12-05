@@ -34,7 +34,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* The box */
 .cx-unit { position: relative; box-sizing: border-box; display: grid; overflow: visible;
-  grid-template-rows: 84px 380px 84px 476px 92px; row-gap: 10px; padding: 20px 26px 24px; }
+  grid-template-rows: 84px 380px 84px minmax(0, 1fr) 92px; row-gap: 10px; padding: 20px 26px 24px; }
 .cx-unit .gb-live-status { position: absolute; z-index: 8; bottom: 116px; left: 40px; right: 40px; padding: 8px 12px; border-radius: 6px; background: var(--raised); box-shadow: var(--shadow-raise); pointer-events: none; }
 
 /* Header: brand and the long speaker */
@@ -314,7 +314,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Mixer: one strip above each track key. Strips carry what a hand plays
    live (pan, mute, solo, a long fader with the live level in its ladder);
    the six screen knobs edit the current strip's EQ and sends. */
-.cx-mixer-area { --fader-len: 184px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; min-height: 0; min-width: 0; margin: -12px -14px; padding: 10px 12px; box-sizing: border-box; }
+.cx-mixer-area { --fader-len: 288px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; min-height: 0; min-width: 0; margin: -12px -14px; padding: 10px 12px; box-sizing: border-box; }
 .cx-console-rail { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; display: flex; }
 .cx-console-rail::-webkit-scrollbar { display: none; }
 .cx-console { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(var(--lanes), var(--col)); column-gap: var(--col-gap); flex: 1 0 auto; padding: 5px calc(52px + var(--col-gap)) 5px var(--bezel-room); }
