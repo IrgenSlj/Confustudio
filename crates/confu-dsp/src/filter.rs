@@ -280,6 +280,125 @@ impl Ladder {
     }
 }
 
+/// `tanh(x) / x`, 1 at zero: the large-signal gain of a differential pair.
+#[inline]
+fn tanh_gain(x: f32) -> f32 {
+    if math::abs(x) < 1.0e-4 {
+        1.0 - x * x / 3.0
+    } else {
+        math::tanh(x) / x
+    }
+}
+
+/// Four-pole transistor ladder with a `tanh` in every stage (after
+/// Huovilainen, DAFx 2004): each stage is a differential pair, so a stage
+/// integrates `tanh(in) − tanh(out)`, and the loop input is `tanh`'d too.
+/// Driving it hard thickens the low end and compresses resonance instead of
+/// clipping, which is the sound of an overdriven mixer into this filter.
+///
+/// Solved without a unit delay: each `tanh` is replaced by its secant gain
+/// `tanh(z)/z` at the stage's state, which leaves a linear ladder with four
+/// different stage gains that solves in closed form. Small signals see
+/// gains of 1, so the small-signal response is exactly [`Ladder`]'s at
+/// the same feedback ([`TransistorLadder::response_db`]).
+#[derive(Clone, Copy, Debug)]
+pub struct TransistorLadder {
+    s: [f32; 4],
+    g: f32,
+    k: f32,
+}
+
+impl Default for TransistorLadder {
+    fn default() -> Self {
+        let mut f = Self {
+            s: [0.0; 4],
+            g: 0.0,
+            k: 0.0,
+        };
+        f.set(1_000.0, 0.0, 48_000.0);
+        f
+    }
+}
+
+impl TransistorLadder {
+    /// Feedback at resonance 1, as [`Ladder`]: 5% above the linear
+    /// threshold of 4, so a whistle blooms in a fraction of a second.
+    pub const MAX_FEEDBACK: f32 = Ladder::MAX_FEEDBACK;
+
+    /// How flat the saturated loop rings at full feedback, in cents. The
+    /// stages' large-signal gain drops as the oscillation grows, which
+    /// lowers its pitch by 13–19 cents from 220 Hz to 1.76 kHz.
+    const RING_FLAT_CENTS: f32 = 15.75;
+
+    /// The cutoff the stages run at: above the oscillation threshold it is
+    /// raised so the ring lands on `cutoff_hz` (within 3 cents over three
+    /// octaves). Below the threshold it is `cutoff_hz` exactly.
+    #[inline]
+    fn tuned_cutoff(cutoff_hz: f32, resonance: f32) -> f32 {
+        let k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
+        let over = ((k - 4.0) / (Self::MAX_FEEDBACK - 4.0)).clamp(0.0, 1.0);
+        cutoff_hz * math::exp2(over * Self::RING_FLAT_CENTS / 1_200.0)
+    }
+
+    /// Small-signal gain in dB (the ladder's linear response at its tuned
+    /// cutoff): what a display draws.
+    pub fn response_db(cutoff_hz: f32, resonance: f32, freq_hz: f32, sample_rate: f32) -> f32 {
+        Ladder::response_db(
+            Self::tuned_cutoff(cutoff_hz, resonance),
+            resonance,
+            freq_hz,
+            sample_rate,
+        )
+    }
+
+    /// Sets cutoff (clamped to a stable range) and resonance (`0..=1`;
+    /// self-oscillation from about 0.95).
+    #[inline]
+    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
+        self.g = prewarp(Self::tuned_cutoff(cutoff_hz, resonance), sample_rate);
+        self.k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
+    }
+
+    /// Clears the internal state.
+    pub fn reset(&mut self) {
+        self.s = [0.0; 4];
+    }
+
+    /// Processes one sample.
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let g = self.g;
+        // Secant gains at the current states; t[0] is the loop input's,
+        // estimated from the previous output.
+        let t = [
+            tanh_gain(x - self.k * self.s[3]),
+            tanh_gain(self.s[0]),
+            tanh_gain(self.s[1]),
+            tanh_gain(self.s[2]),
+            tanh_gain(self.s[3]),
+        ];
+        // Stage i: y = a·y_prev + b, with a = g·t[i] / (1 + g·t[i+1]).
+        let mut a = [0.0f32; 4];
+        let mut b = [0.0f32; 4];
+        for i in 0..4 {
+            let den = 1.0 + g * t[i + 1];
+            a[i] = g * t[i] / den;
+            b[i] = self.s[i] / den;
+        }
+        // y4 = A·u + B, with u = x − k·y4 entering the first stage.
+        let big_a = a[0] * a[1] * a[2] * a[3];
+        let big_b = ((b[0] * a[1] + b[1]) * a[2] + b[2]) * a[3] + b[3];
+        let y4 = (big_a * x + big_b) / (1.0 + self.k * big_a);
+        let mut input = x - self.k * y4;
+        for i in 0..4 {
+            let y = a[i] * input + b[i];
+            self.s[i] = flush(2.0 * y - self.s[i]);
+            input = y;
+        }
+        input
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -444,5 +563,99 @@ mod tests {
             "{}",
             math::gain_to_db(peak)
         );
+    }
+
+    /// Gain in dB of a filter's response to a small sine at `f`.
+    fn small_signal_db(mut tick: impl FnMut(f32) -> f32, f: f32) -> f32 {
+        let amp = 1.0e-4f64;
+        let w = 2.0 * core::f64::consts::PI * f64::from(f) / f64::from(SR);
+        let settle = SR as usize;
+        let n = ((f64::from(f) * 0.25).ceil() * f64::from(SR) / f64::from(f)).round() as usize;
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for i in 0..settle + n {
+            let y = f64::from(tick((amp * libm::sin(w * i as f64)) as f32));
+            if i >= settle {
+                re += y * libm::sin(w * i as f64);
+                im += y * libm::cos(w * i as f64);
+            }
+        }
+        (20.0 * libm::log10(2.0 * libm::sqrt(re * re + im * im) / (n as f64 * amp))) as f32
+    }
+
+    #[test]
+    fn transistor_ladder_small_signals_match_the_linear_ladder() {
+        for (cutoff, res) in [(500.0, 0.0), (2_000.0, 0.5), (1_000.0, 0.85)] {
+            for f in [100.0, 500.0, 1_000.0, 2_000.0, 6_000.0] {
+                let mut t = TransistorLadder::default();
+                t.set(cutoff, res, SR);
+                let got = small_signal_db(|x| t.tick(x), f);
+                let want = TransistorLadder::response_db(cutoff, res, f, SR);
+                if want > -70.0 {
+                    assert!(
+                        (got - want).abs() < 0.05,
+                        "{cutoff} {res} {f}: {got} vs {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Third harmonic relative to the fundamental, in dB, for a 100 Hz sine
+    /// of amplitude `amp` through an open filter.
+    fn third_harmonic_db(amp: f32) -> f32 {
+        let mut t = TransistorLadder::default();
+        t.set(8_000.0, 0.0, SR);
+        let f = 100.0f64;
+        let w = 2.0 * core::f64::consts::PI * f / f64::from(SR);
+        let n = SR as usize; // 100 whole periods
+        let mut h = [(0.0f64, 0.0f64); 2];
+        for i in 0..n * 2 {
+            let y = f64::from(t.tick(amp * libm::sin(w * i as f64) as f32));
+            if i >= n {
+                for (k, acc) in [1.0, 3.0].iter().zip(h.iter_mut()) {
+                    acc.0 += y * libm::sin(k * w * i as f64);
+                    acc.1 += y * libm::cos(k * w * i as f64);
+                }
+            }
+        }
+        let mag = |(a, b): (f64, f64)| libm::sqrt(a * a + b * b);
+        (20.0 * libm::log10(mag(h[1]) / mag(h[0]))) as f32
+    }
+
+    #[test]
+    fn transistor_ladder_drive_raises_the_third_harmonic_steadily() {
+        let levels = [0.1, 0.5, 1.0, 2.0, 4.0].map(third_harmonic_db);
+        for w in levels.windows(2) {
+            assert!(w[1] > w[0] + 1.0, "{levels:?}");
+        }
+        assert!(levels[0] < -50.0, "clean at low level: {levels:?}");
+    }
+
+    #[test]
+    fn transistor_ladder_self_oscillates_at_its_cutoff_and_stays_bounded() {
+        for cutoff in [220.0f32, 440.0, 880.0, 1_760.0] {
+            let mut t = TransistorLadder::default();
+            t.set(cutoff, 1.0, SR);
+            t.tick(0.5);
+            let mut prev = 0.0f32;
+            let mut peak = 0.0f32;
+            let mut crossings = Vec::new();
+            for i in 0..SR as usize * 2 {
+                let y = t.tick(0.0);
+                assert!(y.is_finite() && y.abs() < 1.5);
+                if i > SR as usize {
+                    peak = peak.max(y.abs());
+                }
+                if i > SR as usize && prev < 0.0 && y >= 0.0 {
+                    crossings.push(i as f32 - y / (y - prev));
+                }
+                prev = y;
+            }
+            let period =
+                (crossings[crossings.len() - 1] - crossings[0]) / (crossings.len() - 1) as f32;
+            let cents = 1_200.0 * libm::log2f(SR / period / cutoff);
+            assert!(cents.abs() < 3.5, "{cutoff} Hz rings {cents} cents off");
+            assert!(peak > 0.05, "{cutoff} Hz rings too quietly: {peak}");
+        }
     }
 }
