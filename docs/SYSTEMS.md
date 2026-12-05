@@ -268,6 +268,28 @@ both channels together.
   on both sides), and `examples/poly.json` and `poly-arp.json`
   bit-identical in WASM (CI).
 
+## 5e. Piano (`confu-modules/src/piano.rs`)
+
+```
+notes ─► eight-voice allocator and steal fades ─► velocity-shaped felt strike
+  ─► one to three detuned strings ─► per-key stereo position ─► stereo sum
+                            └──────► shared soundboard modes ─► center sum
+sustain and note-off ─► damped string feedback and smooth release
+```
+
+Each string has an integer ring delay, an allpass fine delay tuned at the
+fundamental, four dispersion allpasses and a per-key loss pole. The first
+model fits the dispersion near one upper partial. Delay memory is allocated
+in prepare, and reusing a voice reads unwritten samples as silence.
+The hammer is a finite-duration cubic force pulse. Faster strikes shorten
+contact and brighten the spectrum. The current parallel soundboard modes
+receive string energy. Feedback coupling into other open strings and the
+separate mechanical key-off sound are open.
+
+The waveguide and hammer architecture follows the decomposition described
+by [Bank and Sujbert](https://dafx.de/papers/DAFX02_Bank_Sujbert_piano_synthesis.pdf).
+
+
 ## 6. Drums (`confu-modules/src/drums.rs`)
 
 ```

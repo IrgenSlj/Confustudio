@@ -21,6 +21,7 @@ pub mod mixer;
 pub mod mono;
 pub mod osc;
 pub mod overdrive;
+pub mod piano;
 pub mod poly;
 pub mod punch;
 pub mod reverb;
@@ -49,6 +50,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &acid::DESCRIPTOR,
     &mono::DESCRIPTOR,
     &poly::DESCRIPTOR,
+    &piano::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -75,6 +77,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.acid" => Some(Box::new(acid::Acid::new())),
         "confu.mono" => Some(Box::new(mono::Mono::new())),
         "confu.poly" => Some(Box::new(poly::Poly::new())),
+        "confu.piano" => Some(Box::new(piano::Piano::new())),
         _ => None,
     }
 }

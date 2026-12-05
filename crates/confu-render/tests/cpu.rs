@@ -35,6 +35,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
     ("confu.echo", 2.0),       // 0.82, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
+    ("confu.piano", 10.0),     // eight notes, three strings per note, soundboard
     ("confu.poly", 16.5),      // 3.28, six voices, OTA, chorus, all sources (2026-12-05)
     ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
     ("confu.acid", 3.0),       // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
@@ -43,6 +44,10 @@ const BUDGETS: &[(&str, f64)] = &[
 /// Params that put a module under its worst load where the defaults do not
 /// (effects that rest bypassed).
 const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
+    (
+        "confu.piano",
+        &[("hardness", 1.0), ("body", 1.0), ("level", 1.0)],
+    ),
     (
         "confu.poly",
         &[
@@ -204,7 +209,7 @@ fn cost(id: &str) -> f64 {
         let events = [Event {
             offset: (b % BLOCK) as u32,
             kind: EventKind::NoteOn {
-                pitch: k / 12.0 - 1.0,
+                pitch: k / 12.0 - if id == "confu.piano" { 0.0 } else { 1.0 },
                 velocity: 1.0,
             },
         }];

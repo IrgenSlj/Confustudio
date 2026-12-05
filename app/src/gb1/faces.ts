@@ -1,5 +1,5 @@
 /** Direction C face layouts. Section membership follows the engine Block pages. */
-export type FaceKit = 'acid' | 'mono' | 'poly';
+export type FaceKit = 'acid' | 'mono' | 'poly' | 'piano';
 export type FaceSignal = 'sound' | 'keys' | 'mod';
 export type FaceKind = 'knob' | 'hero' | 'trim' | 'switch' | 'selector' | 'fader' | 'lamp';
 
@@ -33,6 +33,22 @@ export interface Face {
 }
 
 export const FACES: Record<string, Face> = {
+  'confu.piano': {
+    kit: 'piano', title: 'Piano', kind: 'Modelled grand',
+    sections: [
+      {
+        name: 'Tone', signal: 'sound',
+        rows: [[{ id: 'hardness', kind: 'hero' }, { id: 'body', kind: 'knob' }],
+          [{ id: 'width', kind: 'knob' }, { id: 'level', kind: 'knob' }]],
+      },
+      {
+        name: 'Pedal', signal: 'keys',
+        rows: [[{ id: 'sustain', kind: 'switch' }]],
+      },
+    ],
+    spreads: [{ label: 'Piano', sections: ['Tone', 'Pedal'] }],
+  },
+
   'confu.acid': {
     kit: 'acid', title: "AcidLove", kind: "Bass synth",
     sections: [

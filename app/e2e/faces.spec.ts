@@ -92,3 +92,49 @@ for (const synth of [
     }
   });
 }
+
+
+test('Piano plays and preserves its touch controls', async ({ page, hasTouch }) => {
+  if (hasTouch) await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add track', exact: true }).click();
+  const picker = instrumentPanel(page).getByRole('button', { name: 'Piano', exact: true });
+  if (hasTouch) await picker.tap(); else await picker.click();
+  const trigger = instrumentPanel(page).getByRole('button', { name: 'Open piano controls' });
+  await trigger.click();
+  const face = faceDialog(page, 'Piano');
+  const felt = face.getByRole('slider', { name: 'Felt Hardness', exact: true });
+  await expect(felt).toBeVisible();
+  await felt.press('End');
+  await expect(felt).toHaveAttribute('aria-valuenow', '100');
+  const audition = face.getByRole('button', { name: 'Audition note', exact: true });
+  if (hasTouch) await audition.tap(); else await audition.click();
+  await expect(audition).toBeEnabled();
+  await face.getByRole('navigation', { name: 'Signal flow' }).getByRole('button', { name: 'Pedal' }).click();
+  const pedal = face.getByRole('button', { name: 'Sustain Pedal: Down', exact: true });
+  if (hasTouch) await pedal.tap(); else await pedal.click();
+  await expect(pedal).toHaveAttribute('aria-pressed', 'true');
+  await face.getByRole('button', { name: 'Lock step 1', exact: true }).click();
+  await face.getByRole('button', { name: 'Sustain Pedal: Up', exact: true }).click();
+  await expect(face.getByRole('button', { name: 'Lock step 1', exact: true })).toHaveClass(/has-lock/);
+  await face.getByRole('button', { name: 'Done' }).click();
+  await expect(pedal).toHaveAttribute('aria-pressed', 'true');
+  await face.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(face.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(face.locator('.cf-face-steps .is-playing')).toHaveCount(1);
+  await face.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  const closePanel = instrumentPanel(page).getByRole('button', { name: 'Close panel' });
+  if (await closePanel.count()) await closePanel.click();
+  await page.getByRole('navigation', { name: 'Gear' }).getByRole('button', { name: 'Song', exact: true }).click();
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+  await page.reload();
+  await page.getByRole('region', { name: 'Tracks', exact: true }).getByRole('button', { name: 'Piano', exact: true }).click();
+  if (!await trigger.isVisible()) {
+    await page.getByRole('button', { name: 'Browse instruments and sounds' }).click();
+    await instrumentPanel(page).getByRole('button', { name: 'Cancel' }).click();
+  }
+  await trigger.click();
+  await expect(felt).toHaveAttribute('aria-valuenow', '100');
+});

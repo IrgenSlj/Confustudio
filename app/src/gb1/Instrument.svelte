@@ -223,7 +223,7 @@
   const mainControls = $derived.by(() => {
     if (!workspace || !song || !track) return [];
     const usable = (list: ControlModel[]) => list.filter((control) => !control.disabled);
-    const sound = usable(controls(workspace, song, track.kind === 'drum' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
+    const sound = usable(controls(workspace, song, track.kind === 'drum' || trackVoice?.instrument.module === 'confu.piano' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
     // The master filter gesture; a song without Punch FX gets the
     // track's volume there instead of an empty knob.
     const volume = usable(controls(workspace, song, 'amp', track, pattern, selectedStep)).filter((control) => control.label.endsWith('Vol') || control.label === 'Volume');
@@ -257,6 +257,7 @@
       return (page === 'sound' || page === 'amp' || (page === 'main' && readout?.id.startsWith(`${track.instrument}:`)))
         ? 'voice' : null;
     }
+    if (trackVoice?.instrument.module === 'confu.piano') return null;
     if (page === 'filter' || page === 'amp') return page;
     if (page !== 'main' || !readout) return null;
     if (/:(cutoff|resonance|env_amount|filter_decay)$/.test(readout.id)) return 'filter';
@@ -1983,7 +1984,8 @@
     <InstrumentFace {face} {workspace} {track} {module} revision={wsState?.revision ?? 0}
       busy={graphBusy} status={status || audioStatus} live={liveValues} {liveCutoff} {pattern} {lane} held={heldStep} {playhead} {playing}
       {locked} onStep={(index) => { if (index === null) heldStep = null; else holdStep(index); }}
-      onPlay={() => void playPause().catch(report)} onChange={applyControl} onActive={holdControl}
+      onPlay={() => void playPause().catch(report)}
+      onAudition={() => { if (track) void audition(track, lane[selectedStep]?.note ?? 0).catch(report); }} onChange={applyControl} onActive={holdControl}
       onCommand={submit} onClose={closeFace} />
   {/if}
 {/if}

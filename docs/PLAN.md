@@ -424,7 +424,9 @@ The rows of the [implementation sequence](#9-implementation-sequence) are
 the order. This list holds each row's scope.
 
 1. **Instruments (§9 row 5), now.**
-   - **`confu.piano`**, the modelled grand ([spec](#instruments-from-2026-12-05)).
+   - **`confu.piano`** is playable in GB-1. Next, fit the upper partials
+     and register decays, improve sustain coupling, and audition the
+     damper and key-off transients ([spec](#instruments-from-2026-12-05)).
    - Listening checks remain for the AcidLove A/B and PolyPragmon's
      high-pass positions. At C2, boost measured +2.29 dB and the 240 and
      720 Hz positions measured −22.61 and −41.68 dB relative to Flat.
@@ -593,7 +595,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator with round-robin, BBD chorus; next (after the instruments): saturator, fuzz, echo return, shared voice core |
-| Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon engines and direction C faces are playable in GB-1. The AcidLove envelope preview and slide hint are available. Next: `confu.piano`. Open: listening passes and physical-device profiling |
+| Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon engines and direction C faces are playable in GB-1. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
 
@@ -772,6 +774,16 @@ change.
      - Mono compatibility (the L+R sum loses no more than 3 dB at
        1 kHz).
 4. **`confu.piano`: a modelled grand.**
+   - The first playable model loads from the GB-1 machine picker. The Tone
+     and Pedal cards use the same presets, step locks and touch gestures as
+     the synths. `examples/piano.json` exercises six-note chords and register
+     changes through the normal event path.
+   - The piano test measures fundamental error below one cent at C2, C4 and
+     C6. It also checks fifth-partial stretch, brightness at three velocities,
+     sustain release and block-size invariance. The raw stress render of
+     fast six-note chords at maximum level and sustain peaked at −1.87 dBFS.
+     The targets below describe the remaining acoustic calibration and
+     acceptance work.
    - Each note has one to three strings as digital waveguides:
      - a fractional-delay read;
      - dispersion from a cascade of allpasses fitted to the inharmonicity

@@ -103,6 +103,8 @@
         onclick={() => onMachine(synth, 'Mono', 'confu.mono')}><img src={synthIcon} alt="" /> {descriptor('confu.mono').name}</button>
       <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.poly'))}
         onclick={() => onMachine(synth, 'Poly', 'confu.poly')}><img src={synthIcon} alt="" /> {descriptor('confu.poly').name}</button>
+      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.piano'))}
+        onclick={() => onMachine(synth, 'Piano', 'confu.piano')}>Piano</button>
       {#each drumNames as name, note (name)}
         <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && track?.kind === 'drum' && track.note === note)}
           onclick={() => onMachine({ kind: 'drum', note }, name)}><img src={drumIcon} alt="" /> {name}</button>
@@ -119,7 +121,7 @@
 {:else if track && voice}
   <div class="st-panel-chip"><TrackChip {track} {song} /><span class="value-11">→ MST</span></div>
   {#if faceOf(voice.instrument.module)}
-    <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={(event) => onFace(event.currentTarget)}>Open synth face</button>
+    <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={(event) => onFace(event.currentTarget)}>{voice.instrument.module === 'confu.piano' ? 'Open piano controls' : 'Open synth face'}</button>
   {/if}
   <section class="st-block" aria-label="Sound presets">
     {@render heading('Preset')}
@@ -133,7 +135,7 @@
     <span class="gb-sr-only" aria-live="polite">{presetNotice}</span>
   </section>
   <section class="st-block" aria-label="Sound source">
-    {@render heading(track.kind === 'drum' ? 'Drum voice' : 'Oscillator')}
+    {@render heading(track.kind === 'drum' ? 'Drum voice' : voice.instrument.module === 'confu.piano' ? 'Piano tone' : 'Oscillator')}
     {#if track.kind === 'drum' && shared}
       <div class="st-presets" aria-label="Drum sounds">
         {#each drumNames as name, note (name)}

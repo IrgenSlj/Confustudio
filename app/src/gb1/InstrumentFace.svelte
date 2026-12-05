@@ -15,12 +15,12 @@
   import './design/faces/face-kits.css';
 
   let { face, workspace, track, module, revision, busy, status, live, liveCutoff, pattern, lane, held, playhead, playing,
-    locked, onStep, onPlay, onChange, onActive, onCommand, onClose }: {
+    locked, onStep, onPlay, onAudition, onChange, onActive, onCommand, onClose }: {
     face: Face; workspace: BlocksWorkspace; track: Track; module: string; revision: number; busy: boolean; status: string;
     live: Record<string, number>; liveCutoff: number; pattern: number; lane: (Step | null)[];
     held: number | null; playhead: number; playing: boolean;
     locked: (control: ControlModel) => ControlModel;
-    onStep: (index: number | null) => void; onPlay: () => void;
+    onStep: (index: number | null) => void; onPlay: () => void; onAudition: () => void;
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, active: boolean) => void;
     onCommand: (command: DocumentCommand) => void; onClose: () => void;
@@ -216,6 +216,9 @@
                     </div>
                   {/each}
                 </div>
+                {#if face.kit === 'piano' && section.name === 'Tone'}
+                  <button type="button" class="cf-face-key cf-face-audition" disabled={busy} onclick={onAudition}>Audition note</button>
+                {/if}
               </section>
             {/each}
           </div>
