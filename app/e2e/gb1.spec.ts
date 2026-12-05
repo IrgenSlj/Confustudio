@@ -1243,3 +1243,35 @@ test('exports the current song, imports a separate copy and keeps it through rel
   await openArea(page, 'Song');
   await expect(song.locator('option:checked')).toHaveText('Portable test');
 });
+
+test('only requests spectrum data for the stress project’s visible pedal chain', async ({ page }) => {
+  const stress = await readFile(new URL('../../examples/gb1-stress.confu-song.json', import.meta.url));
+  await page.addInitScript(() => {
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (...args: unknown[]) {
+      const message = args[0] as { type?: string; taps?: { block: number; scope: boolean }[] } | null;
+      if ((message?.type === 'load' || message?.type === 'signals') && message.taps) {
+        document.documentElement.dataset.scopedBlocks = message.taps.filter((tap) => tap.scope).map((tap) => tap.block).join(',');
+      }
+      Reflect.apply(send, this, args);
+    };
+  });
+  await page.setViewportSize({ width: 414, height: 715 });
+  await page.goto('/');
+  await openArea(page, 'Song');
+  await page.getByLabel('Song file', { exact: true })
+    .setInputFiles({ name: 'Stress.confu-song.json', mimeType: 'application/json', buffer: stress });
+  await expect(page.getByRole('combobox', { name: 'Song', exact: true }).locator('option:checked')).toHaveText('Stress');
+  await page.getByRole('button', { name: 'Song mode', exact: true }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+
+  const root = page.locator('html');
+  const scopedPedals = () => root.evaluate((el) => el.getAttribute('data-scoped-blocks')?.split(',').map(Number).filter((block) => block >= 300));
+  await expect.poll(scopedPedals).toEqual([]);
+  await gear(page).getByRole('button', { name: 'FX', exact: true }).click();
+  await expect.poll(scopedPedals).toEqual([300]);
+  await panel(page, 'Effects rack').getByRole('button', { name: 'Master', exact: true }).click();
+  await expect.poll(scopedPedals).toEqual([390]);
+  await panel(page, 'Effects rack').getByRole('button', { name: 'Close effects', exact: true }).click();
+  await expect.poll(scopedPedals).toEqual([]);
+});

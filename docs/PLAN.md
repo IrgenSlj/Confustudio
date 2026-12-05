@@ -626,3 +626,15 @@ Keep. Record device, OS, browser, playing route, rough spots and the exact
 gesture that triggered them. Repeat after returning from another app and
 after a route change. CI renders pattern A for native/WASM parity. The
 device run exercises the arrangement and real output.
+
+To isolate the Rust display work on the stress patch, run the commands below
+after a WASM build. In two local ARM64 Node runs, the 95th-percentile render
+block that published a display frame took 2.08–2.58 ms with 13 EQ analyzers,
+1.51 ms with one and 1.44–1.47 ms with none. The benchmark includes WASM DSP
+and display work. Browser worklet packaging, route latency and physical audio
+dropouts require separate measurements.
+
+```sh
+cargo run --locked --release -p confu-cli -- compile examples/gb1-stress.confu-song.json > target/gb1-stress.patch.json
+node scripts/measure-wasm-display.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/gb1-stress.patch.json
+```

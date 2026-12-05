@@ -191,7 +191,6 @@
   let displaySignals = $state.raw<BlockSignal[]>([]);
   /** Transport ticks, only while a ducker's curve is on screen. */
   let duckTick = $state(0);
-  const showsDucker = $derived(!!song && [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master].some((effect) => effect.module === 'confu.ducker'));
   const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
   const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
   /** Spectrum (64 log bands, dB) by block, for the EQ screens. */
@@ -309,6 +308,15 @@
   const lights = $derived(workspace && song && track ? workspace.stepLights(track.id, pattern, trackHead?.pattern === pattern ? trackHead.lap : 0, fill) : []);
   const trackInfo = $derived(workspace && song && track ? workspace.trackInfo(track.id) : null);
   const trackVoice = $derived(song?.routing.voices.find((voice) => voice.instrument.id === track?.instrument));
+  const visiblePedals = $derived.by(() => {
+    if (!song || !(sidesInline || drawer === 'right') || screensaver) return [];
+    if (chainTarget === 'master') return song.routing.master;
+    if (chainTarget === 'group') {
+      return song.routing.groups?.find((group) => group.strip.id === trackVoice?.group)?.effects ?? [];
+    }
+    return trackVoice?.effects ?? [];
+  });
+  const showsDucker = $derived(visiblePedals.some((effect) => effect.module === 'confu.ducker'));
   const channelTap = $derived(trackVoice?.effects.at(-1)?.id ?? track?.instrument);
   const channelDisplay = $derived(displaySignals.find((frame) => frame.block === channelTap));
   const trackLevels = $derived(Object.fromEntries(song?.routing.voices.map((voice) => [
@@ -476,29 +484,30 @@
     if (!song || !workspace) return;
     type Tap = Parameters<BlocksWorkspace['monitor']>[0][number];
     const blocks = new Map<number, Tap>();
+    // Keep the master and the visible analyzers ahead of the signal tap cap.
+    if (masterId !== undefined) blocks.set(masterId, { block: masterId, master: true, gainReduction: true });
+    for (const effect of visiblePedals) {
+      const { id: block, module, bypass } = effect;
+      if (module === 'confu.eq' && !bypass) blocks.set(block, { block, scope: true });
+      if (module === 'confu.compressor' || module === 'confu.ducker') blocks.set(block, { block, gainReduction: true });
+    }
     for (const voice of song.routing.voices) {
       const block = voice.effects.at(-1)?.id ?? voice.instrument.id;
-      blocks.set(block, { block, scope: block === channelTap && page === 'mix' && !screensaver });
+      if (!blocks.has(block)) blocks.set(block, { block });
+      if (block === channelTap && page === 'mix' && !screensaver) {
+        blocks.set(block, { ...blocks.get(block), block, scope: true });
+      }
     }
     if (track && ((scope && !screensaver) || instrumentScope)) {
       const block = track.instrument;
-      blocks.set(block, { block, scope: true });
+      blocks.set(block, { ...blocks.get(block), block, scope: true });
     }
     // The selected instrument's own telemetry drives the live filter sweep.
     if (track) blocks.set(track.instrument, { ...blocks.get(track.instrument), block: track.instrument, sound: true });
     for (const block of song.routing.returns) blocks.set(block, { block });
-    if (masterId !== undefined) blocks.set(masterId, { block: masterId, master: true });
     // Group strips feed their column meters.
     for (const group of song.routing.groups ?? []) blocks.set(group.strip.id, { block: group.strip.id });
-    const compressors = [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master]
-      .filter((effect) => effect.module === 'confu.compressor' || effect.module === 'confu.ducker').map((effect) => effect.id);
-    // Each EQ's output spectrum sits behind its curve.
-    const eqs = [...song.routing.voices.flatMap((voice) => voice.effects), ...(song.routing.groups ?? []).flatMap((group) => group.effects), ...song.routing.master]
-      .filter((effect) => effect.module === 'confu.eq' && !effect.bypass).map((effect) => effect.id);
-    if (!screensaver) for (const block of eqs) blocks.set(block, { ...blocks.get(block), block, scope: true });
-    for (const block of [song.routing.limiter, punchBlock, ...compressors]) {
-      if (block !== undefined) blocks.set(block, { ...blocks.get(block), block, gainReduction: true });
-    }
+    if (punchBlock !== undefined) blocks.set(punchBlock, { ...blocks.get(punchBlock), block: punchBlock, gainReduction: true });
     const taps = [...blocks.values()];
     // Every lane reports note-ons and its playhead (lanes loop on their own length).
     for (const lane of song.tracks) taps.push({ block: lane.id, noteOns: true });
