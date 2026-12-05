@@ -67,6 +67,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private recent = new RecentAudio(sampleRate);
   private keepRead: { start: number; end: number; offset: number; samples: Float32Array<ArrayBuffer>; reply: MessagePort } | undefined;
   private readonly queue = new Array<Uint8Array | undefined>(MAX_QUEUED_BATCHES);
+  private readonly tickets: number[] = new Array(MAX_QUEUED_BATCHES).fill(0);
+  private readonly drained: Extract<FromWorklet, { type: 'controlsDrained' }> = { type: 'controlsDrained', ticket: 0 };
+  private pendingLoad: number | undefined;
   private readonly previewKeys = new Int32Array(MAX_QUEUED_BATCHES).fill(-1);
   private coalescedPreviews = 0;
   private droppedPreviews = 0;
@@ -76,7 +79,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private deferredBlocks = 0;
   private rejectedBatches = 0;
   private nextWarningFrame = 0;
-  private failed = false;
+  private rejectedTicket = 0;
   private readonly taps: SignalTap[] = new Array(MAX_SIGNAL_TAPS);
   private readonly tapFlags = new Uint8Array(MAX_SIGNAL_TAPS);
   private readonly noteTaps: SignalTap[] = new Array(MAX_SUBSCRIPTIONS);
@@ -150,9 +153,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
   }
 
   private receive(m: ToWorklet): void {
-    if (this.failed) return;
     if (m.type === 'control') {
-      this.enqueueControls(m.records, m.previewKey);
+      this.enqueueControls(m.records, m.previewKey, m.ticket);
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
     } else if (m.type === 'recycleTelemetry') {
@@ -165,10 +167,12 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.keepRead = { start, end: length, offset: 0, samples: m.samples, reply: m.reply };
       this.copyKeep();
     } else if (m.type === 'load') {
-      // Records sent before this patch address the running graph: apply them
-      // first. A live edit keeps those modules, so a dropped release (a held
-      // punch, a mute) would stick.
-      this.applyQueue(false);
+      // The sender waits for old-graph credits before replacing the graph.
+      // Keep that drain under the normal per-block control budget.
+      if (this.queueLength || this.pendingLoad !== undefined) {
+        this.post({ type: 'error', id: m.id, message: 'Audio controls must drain before changing the graph.' });
+        return;
+      }
       if (this.x.confu_load_patch(this.engine, this.put(m.patch)) === 0) {
         if (!m.live) {
           this.cancelKeep();
@@ -178,7 +182,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
         this.monitor(m.taps);
         this.framesSinceTelemetry = TELEMETRY_FRAMES;
         this.graphId = m.id;
-        this.post({ type: 'loaded', id: m.id });
+        if (this.queueLength) this.pendingLoad = m.id;
+        else this.post({ type: 'loaded', id: m.id });
       } else {
         const bytes = new Uint8Array(
           this.x.memory.buffer,
@@ -195,14 +200,15 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
-  private fail(message: string): void {
-    this.failed = true;
-    this.queue.fill(undefined);
-    this.cancelKeep();
-    this.post({ type: 'error', message });
+  private rejectControls(message: string): void {
+    this.rejectedBatches++;
+    if (currentFrame >= this.nextWarningFrame) {
+      this.nextWarningFrame = currentFrame + sampleRate;
+      this.post({ type: 'warning', message });
+    }
   }
 
-  private enqueueControls(records: Uint8Array, previewKey = -1): void {
+  private enqueueControls(records: Uint8Array, previewKey = -1, ticket = 0): void {
     if (!records.length) return;
     if (previewKey >= 0) {
       // Only replace the tail. A note, a commit, or another preview in
@@ -211,6 +217,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       if (this.queueLength && this.previewKeys[tail] === previewKey
           && this.queue[tail]?.length === records.length) {
         this.queue[tail] = records;
+        this.tickets[tail] = ticket;
         this.coalescedPreviews++;
         return;
       }
@@ -223,7 +230,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
     // prevents accumulating further work behind it before playback catches up.
     if (this.queueLength === MAX_QUEUED_BATCHES
         || (this.queueLength && this.queuedBytes + records.length > MAX_QUEUED_BYTES)) {
-      this.fail('Audio controls are backed up. Press Play to reconnect.');
+      // The host's credit window keeps normal traffic below this cap. If
+      // an unmatched sender exceeds it, preserve the accepted batch order.
+      this.rejectedTicket = Math.max(this.rejectedTicket, ticket);
+      this.rejectControls('Audio control backlog exceeded. Playback continues.');
       return;
     }
     // Grow the reusable input buffer on receipt, outside the render callback.
@@ -232,6 +242,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     const index = (this.queueHead + this.queueLength++) % MAX_QUEUED_BATCHES;
     this.queue[index] = records;
     this.previewKeys[index] = previewKey;
+    this.tickets[index] = ticket;
     this.queuedBytes += records.length;
   }
 
@@ -257,40 +268,49 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
-  private applyQueue(budgeted: boolean): void {
+  private applyQueue(): void {
+    let ticket = this.drained.ticket;
     let batches = 0;
     let bytes = 0;
     while (this.queueLength) {
       const records = this.queue[this.queueHead]!;
       // Apply whole transactions even when the first one exceeds the budget.
-      // A graph replacement drains preceding transactions as a single barrier.
-      if (budgeted && batches && (batches === CONTROL_BATCHES_PER_BLOCK || bytes + records.length > CONTROL_BYTES_PER_BLOCK)) {
+      if (batches && (batches === CONTROL_BATCHES_PER_BLOCK || bytes + records.length > CONTROL_BYTES_PER_BLOCK)) {
         this.deferredBlocks++;
         break;
       }
+      ticket = Math.max(ticket, this.tickets[this.queueHead]!);
       this.queue[this.queueHead] = undefined;
       this.queueHead = (this.queueHead + 1) % MAX_QUEUED_BATCHES;
       this.queueLength--;
       this.queuedBytes -= records.length;
       // A WebAssembly i32 arrives in JS as a signed number.
       if (this.x.confu_apply(this.engine, this.put(records)) === -1) {
-        this.rejectedBatches++;
-        if (currentFrame >= this.nextWarningFrame) {
-          this.nextWarningFrame = currentFrame + sampleRate;
-          this.post({ type: 'warning', message: 'Invalid audio controls ignored. Playback continues.' });
-        }
+        this.rejectControls('Invalid audio controls ignored. Playback continues.');
       }
       batches++;
       bytes += records.length;
     }
+    if (!this.queueLength) {
+      ticket = Math.max(ticket, this.rejectedTicket);
+      this.rejectedTicket = 0;
+    }
+    if (ticket !== this.drained.ticket) {
+      this.drained.ticket = ticket;
+      this.post(this.drained);
+    }
+    if (!this.queueLength && this.pendingLoad !== undefined) {
+      const id = this.pendingLoad;
+      this.pendingLoad = undefined;
+      this.post({ type: 'loaded', id });
+    }
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    if (this.failed) return false;
     const out = outputs[0];
     const frames = out?.[0]?.length ?? BLOCK;
     for (let offset = 0; offset < frames; offset += BLOCK) {
-      this.applyQueue(true);
+      this.applyQueue();
       this.render(Math.min(frames - offset, BLOCK), out, offset);
     }
     return true;

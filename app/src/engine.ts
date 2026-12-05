@@ -11,6 +11,14 @@ import { Encoder } from './protocol';
 
 type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
 
+type OrderedMessage = Extract<ToWorklet, { type: 'control' | 'load' }>;
+
+// Leave headroom for the worklet's byte and batch caps. Oversized atomic
+// document updates travel alone. Live loads wait for all older credit back.
+const CONTROL_WINDOW_BATCHES = 8;
+const CONTROL_WINDOW_BYTES = 192 * 1024;
+const WAITING_PREVIEW_LIMIT = 32;
+
 async function openAudioNode(context: AudioContext, processorOptions: EngineStartup): Promise<AudioWorkletNode> {
   const node = new AudioWorkletNode(context, 'confu', {
     numberOfInputs: 0,
@@ -44,6 +52,11 @@ export class EngineHost {
   private records = new Encoder();
   private flushQueued = false;
   private readonly pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
+  private readonly ordered: OrderedMessage[] = [];
+  private readonly inFlight = new Map<number, number>();
+  private inFlightBytes = 0;
+  private sendingLoad: number | undefined;
+  private ticket = 0;
   private loadId = 0;
   private slots: Record<BlockId, number> = {};
   private subscriptions: MonitorTap[] = [];
@@ -127,6 +140,43 @@ export class EngineHost {
     this.node.port.postMessage(m, transfer);
   }
 
+  private sendOrdered(message: OrderedMessage): void {
+    if (message.type === 'control' && message.previewKey !== undefined) {
+      const tail = this.ordered.at(-1);
+      if (tail?.type === 'control' && tail.previewKey === message.previewKey) {
+        this.ordered[this.ordered.length - 1] = message;
+        return;
+      }
+      if (this.ordered.length >= WAITING_PREVIEW_LIMIT) return;
+    }
+    this.ordered.push(message);
+    this.pumpControls();
+  }
+
+  private pumpControls(): void {
+    if (this.lifecycle.signal.aborted || this.sendingLoad !== undefined) return;
+    while (this.ordered.length) {
+      const message = this.ordered[0]!;
+      const bytes = message.records.length;
+      if (message.type === 'load') {
+        if (this.inFlight.size !== 0) return;
+        this.ordered.shift();
+        this.sendingLoad = message.id;
+        const transfer = [message.patch.buffer as ArrayBuffer];
+        if (bytes) transfer.push(message.records.buffer as ArrayBuffer);
+        this.post(message, transfer);
+        return;
+      }
+      if (this.inFlight.size >= CONTROL_WINDOW_BATCHES
+          || (this.inFlight.size && this.inFlightBytes + bytes > CONTROL_WINDOW_BYTES)) return;
+      this.ordered.shift();
+      const ticket = ++this.ticket;
+      this.inFlight.set(ticket, bytes);
+      this.inFlightBytes += bytes;
+      this.post({ ...message, ticket }, [message.records.buffer as ArrayBuffer]);
+    }
+  }
+
   private receive(m: FromWorklet): void {
     if (m.type === 'telemetry') {
       try {
@@ -140,6 +190,13 @@ export class EngineHost {
           this.post({ type: 'recycleTelemetry', buffer: m.buffer }, [m.buffer]);
         }
       }
+    } else if (m.type === 'controlsDrained') {
+      for (const [ticket, bytes] of this.inFlight) {
+        if (ticket > m.ticket) break;
+        this.inFlight.delete(ticket);
+        this.inFlightBytes -= bytes;
+      }
+      this.pumpControls();
     } else if (m.type === 'warning') {
       this.onWarning?.(m.message);
     } else if (m.type === 'loaded' || m.type === 'error') {
@@ -150,10 +207,18 @@ export class EngineHost {
       const load = this.pending.get(m.id);
       if (!load) return;
       this.pending.delete(m.id);
+      this.sendingLoad = undefined;
       if (m.type === 'loaded') {
         this.output.clear();
         load.resolve();
-      } else load.reject(new Error(m.message));
+        this.pumpControls();
+      } else {
+        this.ordered.length = 0;
+        const error = new Error(m.message);
+        load.reject(error);
+        for (const pending of this.pending.values()) pending.reject(error);
+        this.pending.clear();
+      }
     }
   }
 
@@ -168,6 +233,8 @@ export class EngineHost {
     this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
+    this.ordered.length = 0;
+    this.inFlight.clear();
     this.onError?.(error);
   }
 
@@ -176,6 +243,8 @@ export class EngineHost {
     this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(new Error('audio engine closed'));
     this.pending.clear();
+    this.ordered.length = 0;
+    this.inFlight.clear();
     this.node.disconnect();
     this.node.port.close();
     if (this.context.state !== 'closed') await this.context.close();
@@ -210,8 +279,6 @@ export class EngineHost {
     this.flush();
     const bytes = new TextEncoder().encode(JSON.stringify(patch));
     const id = ++this.loadId;
-    const transfer: Transferable[] = [bytes.buffer];
-    if (records?.length) transfer.push(records.buffer);
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.fail(new Error('the audio thread did not acknowledge the patch'));
@@ -223,7 +290,7 @@ export class EngineHost {
         else resolve();
       };
       this.pending.set(id, { resolve: () => finish(), reject: finish });
-      this.post({ type: 'load', id, patch: bytes, live: 'carry' in patch, records, taps }, transfer);
+      this.sendOrdered({ type: 'load', id, patch: bytes, live: 'carry' in patch, records, taps });
     });
   }
 
@@ -249,7 +316,7 @@ export class EngineHost {
     } else if (update.records.length) {
       this.flush();
       const records = update.records.slice();
-      this.post({ type: 'control', records }, [records.buffer]);
+      this.sendOrdered({ type: 'control', records });
     }
   }
 
@@ -291,7 +358,7 @@ export class EngineHost {
     this.flushQueued = false;
     if (this.lifecycle.signal.aborted || this.records.size === 0) return;
     const records = this.records.take();
-    this.post({ type: 'control', records }, [records.buffer]);
+    this.sendOrdered({ type: 'control', records });
   }
 
   play(): void {
@@ -312,7 +379,7 @@ export class EngineHost {
     if (this.lifecycle.signal.aborted) return;
     this.flush();
     const records = new Encoder().setParam(slot, param, value).take();
-    this.post({ type: 'control', records, previewKey: slot * 65536 + param }, [records.buffer]);
+    this.sendOrdered({ type: 'control', records, previewKey: slot * 65536 + param });
   }
 
   /** Audition a source by stable block ID so note-off follows a live move. */

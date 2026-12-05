@@ -20,6 +20,9 @@ test('audition releases follow carried blocks and clear on replacement or stop',
             : [code]);
           at += 4 + view.getUint16(at + 2, true);
         }
+        if (message.ticket !== undefined) {
+          queueMicrotask(() => port.onmessage({ data: { type: 'controlsDrained', ticket: message.ticket! } }));
+        }
       }
     },
     close() {},
@@ -50,5 +53,52 @@ test('audition releases follow carried blocks and clear on replacement or stop',
   } finally {
     await host.close();
     vi.useRealTimers();
+  }
+});
+
+test('limits in-flight controls and waits for old slots before sending a live load', async () => {
+  const sent: ToWorklet[] = [];
+  const port = {
+    onmessage: (_event: { data: FromWorklet }) => {},
+    postMessage: (message: ToWorklet) => sent.push(message),
+    close() {},
+  };
+  const host = Reflect.construct(EngineHost, [
+    { state: 'closed' }, { port, disconnect() {} },
+  ]) as EngineHost;
+  const receive = (data: FromWorklet) => port.onmessage({ data });
+  const load = (slot: number, patch: object) => host.applyDocumentUpdate({
+    revision: 1, changed: true, canUndo: false, canRedo: false,
+    kind: 'patch', patch, slots: { 10: slot }, records: new Uint8Array(),
+  });
+  const controls = () => sent.filter((message) => message.type === 'control');
+  try {
+    const initial = load(1, {});
+    expect(sent[0]).toMatchObject({ type: 'load', id: 1 });
+    receive({ type: 'loaded', id: 1 });
+    await initial;
+
+    for (let i = 0; i < 12; i++) {
+      host.setParam(1, 0, i);
+      await Promise.resolve();
+    }
+    expect(controls()).toHaveLength(8);
+    const loading = load(4, { carry: [[1, 4]] });
+    host.audition(10, 0, 0.8);
+    await Promise.resolve();
+    expect(sent.filter((message) => message.type === 'load')).toHaveLength(1);
+    receive({ type: 'controlsDrained', ticket: controls().at(-1)!.ticket! });
+    expect(controls()).toHaveLength(12);
+    expect(sent.filter((message) => message.type === 'load')).toHaveLength(1);
+    receive({ type: 'controlsDrained', ticket: controls().at(-1)!.ticket! });
+    expect(sent.at(-1)).toMatchObject({ type: 'load', id: 2 });
+    expect(controls()).toHaveLength(12);
+    receive({ type: 'loaded', id: 2 });
+    await loading;
+    const audition = new DataView(controls().at(-1)!.records.buffer);
+    expect(audition.getUint16(0, true)).toBe(Code.Note);
+    expect(audition.getUint16(4, true)).toBe(4);
+  } finally {
+    await host.close();
   }
 });

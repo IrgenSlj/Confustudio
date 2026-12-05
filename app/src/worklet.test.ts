@@ -143,13 +143,19 @@ test('bounds control bursts without splitting a transaction or reordering a grap
       ...JSON.parse(new TextDecoder().decode(patch)), carry: [[0, 0], [1, 1], [2, 2]],
     }));
     load(2, livePatch, true, new Encoder().stop().take());
+    expect(messages).toContainEqual({ type: 'error', id: 2, message: 'Audio controls must drain before changing the graph.' });
     render(384);
-    expect(messages).toContainEqual({ type: 'loaded', id: 2 });
+    load(3, livePatch, true, new Encoder().stop().take());
+    render(512);
+    expect(messages).toContainEqual({ type: 'loaded', id: 3 });
     expect(telemetry()).toMatchObject({ playing: false, controlQueue: { pending: 0, deferredBlocks: 2 } });
 
     for (let i = 0; i < 129; i++) send(new Encoder().tempo(122));
-    expect(messages).toContainEqual({ type: 'error', message: 'Audio controls are backed up. Press Play to reconnect.' });
-    expect(render(512)).toBe(false);
+    expect(messages).toContainEqual({ type: 'warning', message: 'Audio control backlog exceeded. Playback continues.' });
+    for (let frame = 640; frame < 640 + 8 * 128; frame += 128) expect(render(frame)).toBe(true);
+    send(new Encoder().play());
+    expect(render(640 + 8 * 128)).toBe(true);
+    expect(telemetry()).toMatchObject({ playing: true, controlQueue: { pending: 0, rejectedBatches: 1 } });
   } finally {
     vi.unstubAllGlobals();
   }

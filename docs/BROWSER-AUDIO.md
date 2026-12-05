@@ -30,8 +30,9 @@ current instruments is tracked separately. [Instrument acoustics](INSTRUMENT-ACO
   runs, correct transport after a route recovery and no stuck notes. Before
   setting numeric proxy budgets, record repeated warm Node runs and link
   them to that gate. The current build is about 200 kB engine WASM and
-  277 kB document WASM gzip. Record both sizes in CI, then adopt limits and
-  an explicit review process for changes. Preserve native/WASM parity and
+  277 kB document WASM gzip. CI reports both compressed sizes and allows
+  215 KiB for the engine and 295 KiB for the document module. Review
+  changes to those budgets with the measured size and release impact. Preserve native/WASM parity and
   the Rust allocation test.
 
 ## 0. Finish the current piano slice
@@ -75,8 +76,14 @@ records. Malformed batches increment a counter and leave the worklet running.
 In-progress knob updates share the ordered lane with an explicit replacement
 key. Adjacent previews for the same target coalesce and previews leave 16
 batch slots and 12 KiB available for ordered work. The queue tracks coalesced
-and rejected previews separately. The ordered lane's credit, committed
-overflow recovery and bounded graph barrier are still open.
+and rejected previews separately. The host now uses a window of eight
+in-flight batches and 192 KiB, with an oversized transaction traveling
+alone. A live graph load waits for prior credits, and new-slot commands
+wait for the load and its initial controls to be acknowledged. The audio
+thread drains old controls only under its normal block budget. The main
+thread still retains ordered work during a stall. The worklet warns and
+continues rendering if its own queue rejects a batch. A total committed
+backlog bound with canonical-state reconciliation remains open.
 
 ## 2. Keep telemetry out of the callback budget
 
