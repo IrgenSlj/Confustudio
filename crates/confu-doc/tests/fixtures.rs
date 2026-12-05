@@ -106,6 +106,38 @@ fn factory_song_and_patch() {
 }
 
 #[test]
+fn a_saved_piano_without_a_bridge_setting_compiles_to_the_v1_sound() {
+    use confu_doc::TopologyEdit;
+    use confu_engine::Patch;
+
+    let mut song = Song::factory();
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|track| track.name == "Bass")
+        .unwrap();
+    Command::Topology(TopologyEdit::ReplaceInstrument {
+        block: bass.target,
+        module: "confu.piano",
+    })
+    .apply(&mut song)
+    .unwrap();
+    let saved = song.to_json();
+    assert!(!saved.contains("bridge_coupling"));
+    let reloaded = Song::from_json(&saved).unwrap();
+    let patch = Patch::from_json(&compile(&reloaded).to_json()).unwrap();
+    let piano = patch
+        .modules
+        .iter()
+        .find(|m| m.descriptor.id == "confu.piano")
+        .unwrap();
+    assert_eq!(
+        piano.params[piano.descriptor.param_index("bridge_coupling").unwrap()],
+        0.0
+    );
+}
+
+#[test]
 fn rich_song_and_patch() {
     let song = rich_song();
     assert_eq!(legacy("rich-song.json"), song);

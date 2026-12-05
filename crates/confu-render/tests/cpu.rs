@@ -46,7 +46,12 @@ const BUDGETS: &[(&str, f64)] = &[
 const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
     (
         "confu.piano",
-        &[("hardness", 1.0), ("body", 1.0), ("level", 1.0)],
+        &[
+            ("hardness", 1.0),
+            ("body", 1.0),
+            ("level", 1.0),
+            ("bridge_coupling", 1.0),
+        ],
     ),
     (
         "confu.poly",
@@ -86,7 +91,12 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
     ),
     (
         "confu.acid",
-        &[("accented", 1.0), ("resonance", 1.0), ("env_mod", 1.0)],
+        &[
+            ("accented", 1.0),
+            ("resonance", 1.0),
+            ("env_mod", 1.0),
+            ("voicing", 1.0),
+        ],
     ),
     (
         "confu.punch",

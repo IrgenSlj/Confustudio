@@ -25,7 +25,10 @@ const BODY: usize = 1;
 const WIDTH: usize = 2;
 const SUSTAIN: usize = 3;
 const LEVEL: usize = 4;
-const SMOOTHED: [usize; 3] = [BODY, WIDTH, LEVEL];
+const BRIDGE_COUPLING: usize = 5;
+const SMOOTHED: [usize; 4] = [BODY, WIDTH, LEVEL, BRIDGE_COUPLING];
+// Provisional, measured in seconds to -60 dB from bridge loss alone.
+const COMMON_BRIDGE_DECAY: f32 = 1.3;
 
 const fn amount(
     id: &'static str,
@@ -46,7 +49,7 @@ const fn amount(
     }
 }
 
-const PARAMS: [ParamDescriptor; 5] = [
+const PARAMS: [ParamDescriptor; 6] = [
     amount("hardness", "Felt Hardness", 0.48, Smoothing::None),
     amount("body", "Soundboard", 0.38, Smoothing::Linear { ms: 18.0 }),
     amount(
@@ -67,13 +70,19 @@ const PARAMS: [ParamDescriptor; 5] = [
         labels: &["Up", "Down"],
     },
     amount("level", "Level", 0.75, Smoothing::Linear { ms: 12.0 }),
+    amount(
+        "bridge_coupling",
+        "Bridge Coupling",
+        0.0,
+        Smoothing::Linear { ms: 18.0 },
+    ),
 ];
 
 /// The modelled piano. Sustain holds the dampers open and can be locked or automated.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.piano",
     name: "Piano",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
@@ -95,11 +104,18 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         family: Family::Sound,
         input: Some(Notch::Events),
         output: Some(Notch::Sound),
-        controls: &["hardness", "body", "width", "sustain", "level"],
+        controls: &[
+            "hardness",
+            "body",
+            "width",
+            "sustain",
+            "level",
+            "bridge_coupling",
+        ],
         pages: &[
             Page {
                 name: "Tone",
-                params: &["hardness", "body", "width", "level"],
+                params: &["hardness", "body", "width", "level", "bridge_coupling"],
             },
             Page {
                 name: "Pedal",
@@ -114,6 +130,7 @@ struct Voice {
     strings: [StringLoop; 3],
     count: usize,
     hz: f32,
+    bridge_loss: f32,
     pan: f32,
     sampled: u32,
     lifetime: u32,
@@ -133,6 +150,7 @@ impl Voice {
         let register = ((note - 21.0) / 87.0).clamp(0.0, 1.0);
         if fresh {
             self.hz = math::pitch_to_hz(pitch);
+            self.bridge_loss = 1.0 - math::pow(0.001, 1.0 / (self.hz * COMMON_BRIDGE_DECAY));
             self.pan = (register - 0.5) * 1.6;
             self.count = if note < 35.0 {
                 1
@@ -175,7 +193,7 @@ impl Voice {
         self.sampled < self.lifetime && self.damp > 1e-6
     }
 
-    fn tick(&mut self, held: bool, sustain: bool, damping: f32, motion: f32) -> f32 {
+    fn tick(&mut self, held: bool, sustain: bool, damping: f32, motion: f32, coupling: f32) -> f32 {
         self.sampled += 1;
         let open = !self.forced_damp && (held || sustain);
         let target = if open { 0.0 } else { 1.0 };
@@ -203,13 +221,43 @@ impl Voice {
         // change in felt force excites it without a DC kick on every note.
         let strike = (force - self.hammer_force) * 0.38 / self.hammer_step;
         self.hammer_force = force;
-        let sum: f32 = self.strings[..self.count]
-            .iter_mut()
-            .map(|string| string.tick(strike, self.damper_position))
-            .sum();
+        let strings = &mut self.strings[..self.count];
+        let loss = coupling * self.bridge_loss;
+        let sum = if loss > 0.0 && strings.len() > 1 {
+            let mut returns = [0.0; 3];
+            let returns = &mut returns[..strings.len()];
+            for (wave, string) in returns.iter_mut().zip(strings.iter_mut()) {
+                *wave = string.return_wave(self.damper_position);
+            }
+            scatter_bridge(returns, loss);
+            let mut sum = 0.0;
+            for (&wave, string) in returns.iter().zip(strings) {
+                let next = strike + wave;
+                string.write_wave(next);
+                sum += next;
+            }
+            sum
+        } else {
+            strings
+                .iter_mut()
+                .map(|string| string.tick(strike, self.damper_position))
+                .sum()
+        };
         let value = sum * self.damp / self.count as f32;
-        self.envelope = self.envelope.max(value.abs()) * 0.9998;
+        let envelope = self.envelope.max(value.abs()) * 0.9998;
+        self.envelope = if envelope < 1e-20 { 0.0 } else { envelope };
         value
+    }
+}
+
+/// Remove a fraction of the common mode. The in-phase eigenvalue is
+/// 1 - loss and all differential eigenvalues are 1, so the junction
+/// cannot amplify returning wave energy.
+#[inline]
+fn scatter_bridge(waves: &mut [f32], loss: f32) {
+    let radiation = loss * waves.iter().sum::<f32>() / waves.len() as f32;
+    for wave in waves {
+        *wave -= radiation;
     }
 }
 
@@ -296,7 +344,7 @@ impl Piano {
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let sustain = self.values[SUSTAIN] >= 0.5;
         for (left, right) in left.iter_mut().zip(right) {
-            let [body, width, level] = self.smoothers.each_mut().map(Smoother::tick);
+            let [body, width, level, coupling] = self.smoothers.each_mut().map(Smoother::tick);
             let mut center = 0.0;
             let mut side = 0.0;
             for i in 0..VOICES {
@@ -308,6 +356,7 @@ impl Piano {
                         sustain,
                         self.damper,
                         self.damper_motion,
+                        coupling,
                     ) * fade;
                     center += signal;
                     side += voice.pan * signal;
@@ -391,5 +440,28 @@ impl Module for Piano {
             }
             Segment::Event(event) => self.event(event),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scatter_bridge;
+
+    #[test]
+    fn local_bridge_dissipates_only_common_mode_energy() {
+        let mut common = [1.0, 1.0, 1.0];
+        let mut differential = [1.0, -0.5, -0.5];
+        scatter_bridge(&mut common, 0.25);
+        scatter_bridge(&mut differential, 0.25);
+        assert_eq!(common, [0.75; 3]);
+        assert_eq!(differential, [1.0, -0.5, -0.5]);
+        for loss in [0.0, 0.001, 0.65, 1.0] {
+            for mut waves in [[0.56, -0.21, 0.49], [-0.71, -0.21, 0.13]] {
+                let energy = |waves: [f32; 3]| waves.iter().map(|x| x * x).sum::<f32>();
+                let before = energy(waves);
+                scatter_bridge(&mut waves, loss);
+                assert!(energy(waves) <= before);
+            }
+        }
     }
 }

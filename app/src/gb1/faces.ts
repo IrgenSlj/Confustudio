@@ -35,7 +35,8 @@ export const FACES: Record<string, Face> = {
     sections: [
       {
         name: 'Tone', signal: 'sound',
-        rows: [[{ id: 'hardness', kind: 'hero' }, { id: 'body', kind: 'knob' }],
+        rows: [[{ id: 'hardness', kind: 'hero' }],
+          [{ id: 'body', kind: 'knob' }, { id: 'bridge_coupling', kind: 'knob', legend: 'Bridge' }],
           [{ id: 'width', kind: 'knob' }, { id: 'level', kind: 'knob' }]],
       },
       {

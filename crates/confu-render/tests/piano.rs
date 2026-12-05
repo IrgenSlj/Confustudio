@@ -6,7 +6,14 @@ use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, ProcessContext, Tr
 
 const RATE: f32 = 48_000.0;
 
-fn render(pitch: f32, velocity: f32, sustain: bool, frames: usize, block: usize) -> Vec<f32> {
+fn render(
+    pitch: f32,
+    velocity: f32,
+    sustain: bool,
+    frames: usize,
+    block: usize,
+    coupling: f32,
+) -> Vec<f32> {
     let mut piano = confu_modules::create("confu.piano").unwrap();
     let descriptor = piano.descriptor();
     let mut params: Vec<_> = descriptor
@@ -16,6 +23,7 @@ fn render(pitch: f32, velocity: f32, sustain: bool, frames: usize, block: usize)
         .collect();
     params[descriptor.param_index("sustain").unwrap()] = if sustain { 1.0 } else { 0.0 };
     params[descriptor.param_index("body").unwrap()] = 0.0;
+    params[descriptor.param_index("bridge_coupling").unwrap()] = coupling;
     params[descriptor.param_index("width").unwrap()] = 0.0;
     piano.prepare(&PrepareContext {
         sample_rate: RATE,
@@ -83,7 +91,7 @@ fn peak_hz(spectrum: &[f64], expected: f64, bins: usize) -> f64 {
 #[test]
 fn piano_tunes_the_fundamental_and_audibly_stretches_upper_partials() {
     for pitch in [-2.0, 0.0, 2.0] {
-        let audio = render(pitch, 0.85, true, 70_000, 128);
+        let audio = render(pitch, 0.85, true, 70_000, 128, 0.0);
         let spectrum = windowed(&audio[4096..4096 + 65_536]);
         let fundamental = f64::from(math::pitch_to_hz(pitch));
         let measured = peak_hz(&spectrum, fundamental, 4);
@@ -117,10 +125,10 @@ fn harder_strikes_brighten_and_sustain_leaves_a_tail_until_stop() {
             .sum::<f64>()
             / spectrum.iter().sum::<f64>()
     };
-    let soft = render(0.0, 0.2, false, 8192, 128);
-    let medium = render(0.0, 0.55, false, 8192, 128);
-    let hard = render(0.0, 1.0, false, 96_000, 128);
-    let held = render(0.0, 1.0, true, 96_000, 128);
+    let soft = render(0.0, 0.2, false, 8192, 128, 0.0);
+    let medium = render(0.0, 0.55, false, 8192, 128, 0.0);
+    let hard = render(0.0, 1.0, false, 96_000, 128, 0.0);
+    let held = render(0.0, 1.0, true, 96_000, 128, 0.0);
     assert!(centroid(&medium) > centroid(&soft) * 1.05);
     assert!(centroid(&hard) > centroid(&medium) * 1.05);
     assert!(mean_power(&held[36_000..40_000]) > 50.0 * mean_power(&hard[36_000..40_000]));
@@ -129,10 +137,27 @@ fn harder_strikes_brighten_and_sustain_leaves_a_tail_until_stop() {
 
 #[test]
 fn note_and_damper_timing_are_independent_of_block_size() {
-    let a = render(-1.0, 0.9, true, 96_000, 41);
-    let b = render(-1.0, 0.9, true, 96_000, 128);
+    let a = render(-1.0, 0.9, true, 96_000, 41, 0.0);
+    let b = render(-1.0, 0.9, true, 96_000, 128, 0.0);
     assert!(a[..13].iter().all(|sample| *sample == 0.0));
     assert_eq!(a, b);
+}
+
+#[test]
+fn coupling_changes_unison_decay_at_the_same_attack_strength() {
+    let dry = render(0.0, 0.8, true, 70_000, 128, 0.0);
+    let coupled = render(0.0, 0.8, true, 70_000, 128, 0.65);
+    let db = |audio: &[f32]| 10.0 * mean_power(audio).log10();
+    let attack_delta = db(&coupled[13..301]) - db(&dry[13..301]);
+    let decay_delta = db(&coupled[24_000..36_000]) - db(&dry[24_000..36_000]);
+    println!("Bridge C4: {attack_delta:.2} dB at attack, {decay_delta:.2} dB at 0.5–0.75 s");
+    assert!(attack_delta.abs() < 0.5);
+    // Model regression range, based on the deterministic C4 fixture above.
+    assert!((-12.3..=-10.3).contains(&decay_delta), "{decay_delta} dB");
+    let alternate_block = render(0.0, 0.8, true, 70_000, 41, 0.65);
+    assert_eq!(coupled, alternate_block);
+    let single_string = render(-3.0, 0.8, true, 70_000, 128, 0.0);
+    assert_eq!(single_string, render(-3.0, 0.8, true, 70_000, 128, 1.0));
 }
 
 #[test]
@@ -153,21 +178,26 @@ fn an_extreme_pedalled_chord_run_leaves_raw_output_headroom() {
         })
         .collect::<Vec<_>>()
         .join(",");
-    let patch = Patch::from_json(&format!(
-        r#"{{"tempo":180,"modules":[
-            {{"slot":0,"type":"confu.seq","params":{{"length":48}},"data":[{score}]}},
-            {{"slot":1,"type":"confu.piano","params":{{"sustain":1,"body":1,"hardness":1,"level":1}}}}
-        ],"cables":[{{"from":[0,"events"],"to":[1,"events"]}}],"output":[1,"l","r"]}}"#
-    )).unwrap();
-    let mut engine = Engine::new(RATE, 128);
-    engine.load(&patch);
-    engine.play();
-    let (left, right) = render_engine(&mut engine, 8 * RATE as usize);
-    let peak = left
-        .iter()
-        .chain(&right)
-        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
-    println!("Piano stress peak: {:.2} dBFS", math::gain_to_db(peak));
-    assert!(peak > 0.1);
-    assert!(peak < math::db_to_gain(-1.5), "raw output peak {peak:.3}");
+    for coupling in [0.0, 0.65, 1.0] {
+        let patch = Patch::from_json(&format!(
+            r#"{{"tempo":180,"modules":[
+                {{"slot":0,"type":"confu.seq","params":{{"length":48}},"data":[{score}]}},
+                {{"slot":1,"type":"confu.piano","params":{{"sustain":1,"body":1,"hardness":1,"level":1,"bridge_coupling":{coupling}}}}}
+            ],"cables":[{{"from":[0,"events"],"to":[1,"events"]}}],"output":[1,"l","r"]}}"#
+        )).unwrap();
+        let mut engine = Engine::new(RATE, 128);
+        engine.load(&patch);
+        engine.play();
+        let (left, right) = render_engine(&mut engine, 8 * RATE as usize);
+        let peak = left
+            .iter()
+            .chain(&right)
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        println!(
+            "Piano stress peak at coupling {coupling}: {:.2} dBFS",
+            math::gain_to_db(peak)
+        );
+        assert!(peak > 0.1);
+        assert!(peak < math::db_to_gain(-1.5), "raw output peak {peak:.3}");
+    }
 }

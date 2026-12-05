@@ -113,6 +113,13 @@ impl StringLoop {
 
     #[inline]
     pub(super) fn tick(&mut self, strike: f32, closed: f32) -> f32 {
+        let next = strike + self.return_wave(closed);
+        self.write_wave(next);
+        next
+    }
+
+    #[inline]
+    pub(super) fn return_wave(&mut self, closed: f32) -> f32 {
         let mask = self.line.len() - 1;
         // A stolen voice can reuse its ring immediately. The unwritten part
         // belongs to the old note and reads as silence until overwritten.
@@ -129,9 +136,12 @@ impl StringLoop {
             reflected = allpass.tick(reflected);
         }
         self.low += (1.0 - self.loss) * (reflected - self.low);
-        let next = strike + self.gain * (1.0 - self.damper_loss * closed) * self.low;
+        self.gain * (1.0 - self.damper_loss * closed) * self.low
+    }
+
+    #[inline]
+    pub(super) fn write_wave(&mut self, next: f32) {
         self.line[self.write] = next;
-        self.write = (self.write + 1) & mask;
-        next
+        self.write = (self.write + 1) & (self.line.len() - 1);
     }
 }

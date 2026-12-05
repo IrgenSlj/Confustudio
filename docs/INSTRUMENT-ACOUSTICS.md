@@ -30,6 +30,16 @@ sample-exact block-size invariance and raw headroom. The extreme eight-voice
 pedaled sweep peaked at −1.87 dBFS. These tests are starting points for listening
 and measurement across the keyboard.
 
+Bridge Coupling is available directly on the Tone card. The default is zero
+through the app, CLI and engine API, so v1 patches replay unchanged. The
+coupled fixture uses 65%, with a provisional 1.3-second common-mode decay
+constant before the existing string losses. At 48 kHz on a held C4 the
+setting changes attack power by −0.06 dB and power from 0.5 to 0.75 seconds
+by −11.30 dB. The raw stress chord run peaks at −1.94 dBFS at 65% and
+−1.97 dBFS at 100%. The coupled fixture and regression bound characterize
+the model. A measured grand and matched listening are needed to select a
+calibrated default or fit per-register bridge losses.
+
 ### Implementation sequence
 
 | Increment | Method | Evidence |
@@ -86,9 +96,10 @@ accent circuit notes](https://www.firstpr.com.au/rwi/dfish/303-unique.html),
 ## Compatibility and audio review
 
 Keep existing patch parameter indices and defaults. Expose a real descriptor
-control for each changed voicing or coupling amount, initialized explicitly on
-new GB-1 tracks. Established tracks and CLI fixtures retain their previous
-sound when the new control is absent. Use the same tempo, parameter values and
+control for each changed voicing or coupling amount. The piano keeps the same
+default through every entry point. New GB-1 AcidLove tracks explicitly opt in
+to Circuit. Established tracks and CLI fixtures retain their previous sound
+when the new control is absent. Use the same tempo, parameter values and
 sample rate for before/after renders. Report integrated loudness and true peak
 alongside spectra, so level differences do not decide the listening comparison.
 Native and WASM must agree on both the established and new sounds.

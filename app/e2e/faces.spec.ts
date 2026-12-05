@@ -104,6 +104,10 @@ for (const synth of [
 test('Piano plays and preserves its touch controls', async ({ page, hasTouch }) => {
   if (hasTouch) await page.setViewportSize({ width: 375, height: 812 });
   const face = await addFace(page, 'Piano');
+  const bridge = face.getByRole('slider', { name: 'Bridge Coupling' });
+  await expect(bridge).toHaveAttribute('aria-valuenow', '0');
+  await bridge.press('End');
+  await expect(bridge).toHaveAttribute('aria-valuenow', '100');
   const felt = face.getByRole('slider', { name: 'Felt Hardness', exact: true });
   await expect(felt).toBeVisible();
   await felt.press('End');
@@ -129,6 +133,7 @@ test('Piano plays and preserves its touch controls', async ({ page, hasTouch }) 
   await expect(face.locator('.cf-face-steps .is-playing')).toHaveCount(1);
   await pause.click();
   await reloadFace(page, 'Piano', 'Piano');
+  await expect(bridge).toHaveAttribute('aria-valuenow', '100');
   await expect(felt).toHaveAttribute('aria-valuenow', '100');
 });
 
