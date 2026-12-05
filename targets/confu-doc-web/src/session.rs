@@ -376,9 +376,9 @@ impl Session {
     }
 
     /// Curves for the screen's sound graphics, computed by the modules'
-    /// own DSP from the block's current params. `filter` (synth, acid, mono): dB from
+    /// own DSP from the block's current params. `filter` (synth, acid, mono, poly): dB from
     /// 20 Hz to 20 kHz at rest and at the filter envelope's peak. `amp`
-    /// (synth, mono): the envelope of a note held for half a second. `voice`
+    /// (synth, mono, poly): the envelope of a note held for half a second. `voice`
     /// (drums): the peak level of the `voice` note over time.
     fn sound_preview(&self, r: &Request) -> Result<Response, String> {
         const RATE: f32 = 48_000.0;
@@ -391,6 +391,7 @@ impl Session {
             let response = match module {
                 "confu.acid" => confu_modules::acid::filter_response_db,
                 "confu.mono" => confu_modules::mono::filter_response_db,
+                "confu.poly" => confu_modules::poly::filter_response_db,
                 _ => confu_modules::synth::filter_response_db,
             };
             (0..points)
@@ -402,15 +403,15 @@ impl Session {
         };
         let mut levels = vec![0.0; points];
         let body = match (r.string("kind")?, module) {
-            ("filter", "confu.synth" | "confu.acid" | "confu.mono") => {
+            ("filter", "confu.synth" | "confu.acid" | "confu.mono" | "confu.poly") => {
                 object([("rest", array(&curve(0.0))), ("peak", array(&curve(1.0)))])
             }
-            ("amp", "confu.synth" | "confu.mono") => {
+            ("amp", "confu.synth" | "confu.mono" | "confu.poly") => {
                 let seconds = 1.5;
-                let curve = if module == "confu.mono" {
-                    confu_modules::mono::amp_curve
-                } else {
-                    confu_modules::synth::amp_curve
+                let curve = match module {
+                    "confu.mono" => confu_modules::mono::amp_curve,
+                    "confu.poly" => confu_modules::poly::amp_curve,
+                    _ => confu_modules::synth::amp_curve,
                 };
                 curve(&params, 500.0, seconds, &mut levels);
                 object([("seconds", round(seconds)), ("levels", array(&levels))])
