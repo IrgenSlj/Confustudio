@@ -10,6 +10,8 @@ The repo was reset on 2026-11-29. The old JavaScript prototype lives only at the
 
 **Every session runs the loop:** a short research pass on how reference instruments solve the problem (principles go in the PR description), an original take with one or two options when the choice is taste, a result playable in the browser, and one idea that would make it feel more like a boutique instrument. Ask the owner before committing to identity-setting visuals (palette, type, layout model, device shape). Identity and the **Blocks** interaction model (tracks are towers of interlocking blocks; notch shape = signal kind; Rust decides what fits): PLAN §1 and ADR 0004. Where to start: "Next, in order" in PLAN §4, and the status table in §8.
 
+The piano and AcidLove acoustic targets, reference methods and compatibility choices are in [Instrument acoustics](docs/INSTRUMENT-ACOUSTICS.md). Use its matched renders alongside the generic module tests while developing those voices.
+
 ## Commands
 
 ```bash

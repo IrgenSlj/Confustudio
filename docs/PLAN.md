@@ -424,13 +424,16 @@ The rows of the [implementation sequence](#9-implementation-sequence) are
 the order. This list holds each row's scope.
 
 1. **Instruments (§9 row 5), now.**
-   - **`confu.piano`** is playable in GB-1. Next, fit the upper partials
-     and register decays, improve sustain coupling, and audition the
-     damper and key-off transients ([spec](#instruments-from-2026-12-05)).
-   - Listening checks remain for the AcidLove A/B and PolyPragmon's
-     high-pass positions. At C2, boost measured +2.29 dB and the 240 and
-     720 Hz positions measured −22.61 and −41.68 dB relative to Flat.
-     Sustained saw aliasing baselines for all three voices are in the golden metrics.
+   - Work the [acoustic calibration sequence](INSTRUMENT-ACOUSTICS.md)
+     in audible increments. Start with AcidLove's articulation voicing
+     and the piano's passive unison bridge. Preserve the existing sounds
+     in saved projects and raw patch fixtures.
+   - Follow with measured string scale and soundboard calibration, then
+     piano sympathetic resonance and phone polyphony. AcidLove still
+     needs oscillator and coupling measurements against a stock unit.
+   - PolyPragmon's high-pass positions remain open for listening. At C2,
+     boost measured +2.29 dB and the 240 and 720 Hz positions measured
+     −22.61 and −41.68 dB relative to Flat.
    - **Owner:** listening pass and physical phone/tablet checks.
 2. **Close R4 (§9 row 6).**
    - **Live record:** clock-mapped note and chord recording from the pads,
@@ -683,11 +686,11 @@ change.
   velocity boost.
 
 1. **`confu.acid`: a single-oscillator bass with a diode ladder.** Landed
-   on 2026-12-05. The signal flow is in SYSTEMS §5b. The owner's listening
-   pass and a name are open, and so are the A/B render against the synth
-   and the amp-envelope preview. Measured: the response is within 0.0001 dB
-   of the model; CPU is 0.65% of a core worst case; loudness stays within
-   2 dB across resonance.
+   on 2026-12-05 as AcidLove. The signal flow is in SYSTEMS §5b.
+   The amp preview, waveform controls and original A/B render are available.
+   The [articulation calibration](INSTRUMENT-ACOUSTICS.md#acidlove) tracks the
+   reference listening gap. The early filter response measured within
+   0.0001 dB of its linear model, and CPU was 0.65% of one core.
    - Saw, plus a square shaped from the saw, so both share its tilt.
    - The filter is a four-pole diode ladder solved zero-delay. The stages
      load each other, so the slope near cutoff is gentler than the
@@ -706,8 +709,8 @@ change.
      - Peak cutoff rises across four consecutive accents, and the sweep
        charge drains through a plain step.
      - Slide covers 95% of the interval in the Slide time, within 1%.
-     - The ladder's model error is in the golden file. An aliasing metric
-       for the voice is still open.
+     - The ladder's model error and sustained saw aliasing baselines are
+       in the golden file.
 2. **`confu.mono`: three oscillators into a transistor ladder.** Landed
    on 2026-12-05 (SYSTEMS §5c). The owner's listening pass and a name are
    open. Measured: the ladder rings within 3.5 cents over three octaves;
@@ -789,7 +792,8 @@ change.
      - dispersion from a cascade of allpasses fitted to the inharmonicity
        coefficient B per key;
      - a per-note loss filter for the decay in each register.
-   - Detuned unison strings give the two-stage decay and the beating.
+   - Small unison detuning and passive bridge coupling produce beating
+     and different decay rates for the coupled modes.
    - The hammer is a nonlinear felt spring (force ∝ compressionᵖ), so
      velocity changes the spectrum, not only the level.
    - The soundboard and body are a shared modal/FDN resonator. Undamped
@@ -798,7 +802,8 @@ change.
      field.
    - The polyphony budget is set from the CPU test on a mid-range phone.
    - Accept:
-     - Partials follow f·n·√(1+Bn²) within 1 cent for n ≤ 20.
+     - For measurable partials up to n = 20, target a phase fit within one
+       cent of f₁·n·√((1+Bn²)/(1+B)), where f₁ is the measured fundamental.
      - The spectral centroid rises monotonically with velocity.
      - T60 per register is within a published grand's range.
      - Two-stage decay is visible in the envelope.

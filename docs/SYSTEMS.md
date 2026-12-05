@@ -153,6 +153,8 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
 
 ## 5b. Acid bass (`confu-modules/src/acid.rs`, `confu-dsp/src/diode.rs`)
 
+See [AcidLove calibration](INSTRUMENT-ACOUSTICS.md#acidlove) for the articulation, oscillator and coupling comparisons.
+
 ```
  notes ─► held stack (8, last-note priority) ─┬─ first note: pitch jumps, envelopes retrigger
                                               └─ note while one is held: slide, no retrigger
@@ -269,6 +271,8 @@ both channels together.
   bit-identical in WASM (CI).
 
 ## 5e. Piano (`confu-modules/src/piano.rs`)
+
+See the [grand piano calibration sequence](INSTRUMENT-ACOUSTICS.md#grand-piano) for the bridge, register fits and polyphony tests.
 
 ```
 notes ─► eight-voice allocator and steal fades ─► velocity-shaped felt strike

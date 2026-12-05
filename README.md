@@ -42,12 +42,14 @@ builds produce bit-identical audio.
 |---|---|
 | **Drums** | A synthesized kit: kick, snare, hat, open hat, clap. |
 | **Synth** | Eight voices, two oscillators each, a ladder filter, glide, bend and vibrato. |
-| **Acid** | A bass voice into a zero-delay diode ladder. Accents charge a sweep that climbs with resonance, and overlapping notes slide. |
-| **Mono** | Three oscillators with footage ranges and six shapes, plus noise and a feedback loop that overdrives the mixer. Then a transistor ladder that self-oscillates in tune. Filter and loudness contours, glide, key priority, a modulation section (oscillator 3, contour, noise, LFO, sample-and-hold) and velocity. |
-| **Poly** | Six voices, one digital-clock oscillator each (saw, pulse with PWM, sub, noise), into an OTA four-pole filter and a stereo bucket-brigade chorus (I, II, I+II). Poly, unison and mono modes, and an arpeggiator locked to the song that turns a chord step into a figure. |
+| **AcidLove** | A bass voice into a zero-delay diode ladder. Accents charge a sweep that climbs with resonance, and overlapping notes slide. |
+| **MonoCeros** | Three oscillators with footage ranges and six shapes, plus noise and a feedback loop that overdrives the mixer. Then a transistor ladder that self-oscillates in tune. Filter and loudness contours, glide, key priority, a modulation section (oscillator 3, contour, noise, LFO, sample-and-hold) and velocity. |
+| **PolyPragmon** | Six voices, one digital-clock oscillator each (saw, pulse with PWM, sub, noise), into an OTA four-pole filter and a stereo bucket-brigade chorus (I, II, I+II). Poly, unison and mono modes, and an arpeggiator locked to the song that turns a chord step into a figure. |
+| **Piano** | An eight-note modelled grand with velocity-dependent felt, stiff strings, a shared soundboard and a sustain pedal. |
 
-A modelled grand piano is next. Playable panels for the three synths are
-being designed ([brief](./docs/INSTRUMENT-FACES.md)).
+The named instruments use playable faces in the left Instrument rack.
+See the [face guide](./docs/INSTRUMENT-FACES.md) and the
+[acoustic calibration plan](./docs/INSTRUMENT-ACOUSTICS.md).
 
 ### Pedals and mix
 

@@ -33,7 +33,8 @@ AcidLove's Accent Note switch edits the step's accent flag in this mode.
 The direction C artwork descriptions below remain the design reference.
 
 Physical-device audio continuity and the owner's listening pass remain
-open.
+open. The [acoustic calibration plan](INSTRUMENT-ACOUSTICS.md) tracks sound
+changes separately from the face layout.
 
 ## 0. Ground rules (read before anything else)
 
