@@ -442,7 +442,7 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
 2. **Finish R6.**
    - **Echo:** Return A on the Marsattack engine, so there is one delay
      engine (migration approved; the echo first needs a `dry` param so a
-     return is wet-only, then a v13 song migration). Then a BBD compander
+     return is wet-only, then the v14 song migration). Then a BBD compander
      and its hiss.
    - **Distortion:** the fuzz, then a tone stack modelled from component
      values (Yeh).
@@ -481,7 +481,9 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
    - **Factory kit:** our drum synth resampled, plus CC0 recordings the
      owner confirms one by one. No recordings of other makers'
      instruments.
-4. **The instrument family.**
+4. **The instrument family.** The acid bass, mono and poly synths and a
+   modelled piano moved ahead of R6 and R5 on 2026-12-05 (§9 row 5, with
+   specs). The rest stays here.
    - **Drum synth generator** (`confu.drums` v2):
      - Kick: a sine with a pitch envelope, click and drive, plus a
        bridged-T mode.
@@ -579,6 +581,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
+| Instruments | next | Song v13 (chords, slide), then acid → mono → poly → modelled piano (§9 row 5) |
 
 ## 9. Implementation sequence
 
@@ -592,22 +595,128 @@ land independently if their player-facing behavior is complete and verified.
 | 2 | Establish demo and stress project fixtures. Measure cold start, edit-to-paint and worklet rendering on browser and physical routes. Fix variable quantum output, audio interruption and held-note recovery. | Report device, browser, route, sample rate, render timing and observed output gaps for representative playback and live edits. | 1, 7, 13–19, 25 |
 | 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Add chunked Keep readout with bar markers. Profile main-thread snapshots and expensive paints on the same fixtures. | The supported stress project plays through graph edits, capture and pointer or MIDI bursts. Tests exercise full queues, large transactions and canceled work. | 21–24, 26–29 |
 | 4 | Add song-only export/import and worker-rendered stereo WAV. Track dirty revisions immediately, recover interrupted saves, handle two-tab conflicts and validate round-trips. | Reopen exported and migrated projects, verify the arrangement plus tails in WAV, and preserve the last committed edit across reload. | 10, 12, 39–41, 46 |
-| 5 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record, module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note recording and MIDI on supported devices. | 2–11, 50–51 |
-| 6 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Build the saturator, fuzz, wet-only Return A conversion, voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
-| 7 | Ship R5 S1–S3 in order. Add Sample as a track source, canonical PCM storage and bounded loading, then shaping and engine tap capture. Deliver asset-bearing project interchange with S1. | Import, sequence, save, reopen and move a sample project. Verify unity playback, asset lifetimes, memory pressure and captured timing before shipping resampling. | 42–48 |
-| 8 | Continue with chops, tempo playback and the HQ interpolation path. Complete mixer and effect automation, stems, MIDI interchange and MIDI out when their preceding workflow gates pass. | Test slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
-| 9 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |
+| 5 | **Song v13 and the instrument family** (owner, 2026-12-05: now, acid first). Song v13 gives a step a chord and a slide flag. Then four instruments, each one audible PR: acid bass, mono, poly, modelled piano ([specs below](#instruments-from-2026-12-05)). | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
+| 6 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record with a one-bar count-in and a metronome (runtime only), module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note and chord recording and MIDI on supported devices. | 2–11, 50–51 |
+| 7 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Build the saturator, fuzz, wet-only Return A conversion (song v14), voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
+| 8 | Ship R5 S1–S3 in order (sample bank: song v15). Add Sample as a track source, canonical PCM storage and bounded loading, then shaping and engine tap capture. Deliver asset-bearing project interchange with S1. | Import, sequence, save, reopen and move a sample project. Verify unity playback, asset lifetimes, memory pressure and captured timing before shipping resampling. | 42–48 |
+| 9 | Continue with chops, tempo playback and the HQ interpolation path. Complete mixer and effect automation, stems, MIDI interchange and MIDI out when their preceding workflow gates pass. | Test slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
+| 10 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |
 
-Step 1 is implemented. Steps 2–4 have landed the browser fixtures,
-variable-quanta rendering, browser interruption feedback, audition releases
-that follow live graph edits, visible-chain analyzers, bounded Keep copies,
-per-block budgets for queued audio controls, JSON song interchange, a
-1.5-second foreground autosave deadline during
-continuous edits, recovery copies for conflicting tab edits, retry after
-storage failures, and offline arrangement WAV export. Physical route and
-timing checks, timestamped capture and graph replacement cost
-remain open. The phone and tablet layout keeps the original
-fixed device with a deeper sequencer and mixer area.
+### Review ledger (2026-12-05)
+
+Each review item checked against `main` at `8530a9b` and this change. *Done*
+means code plus a test; *partial* names what is still missing.
+
+| State | Items |
+| --- | --- |
+| Done | 20 limiter queue (`4fbc20b`) · 25 full-quantum rendering (`b527390`) · 26 releases survive full engine queues and losses are counted and shown (this change) · 17 content-hashed WASM, so a cached engine never meets a newer protocol (this change) · 54 both portrait Master entries (`1bf85b2`) · 41 one migration per version: v13 steps, v14 Return A, v15 sample bank (this change) |
+| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption shown and resumed from a gesture; rebuild after a processor failure open · 21 slot index and cable reuse (p95 0.11 ms on stress); prepared off-thread swap open · 22 per-block control budget and backlog telemetry; coalescing open · 23 analyzers only for the visible chain; allocation-free packaging open · 24 Keep copied in bounded chunks; bar markers open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
+| Open, software | 2–7, 9–11 (R4 close, row 6) · 18, 27–29 profiling · 31–38 sound work (row 7) · 42–49 R5 (rows 8–9) · 50–53 automation, MIDI, regression fixtures |
+| Owner | 13–15, 19 physical device runs: the owner tests on their iPhone 11 and Surface and reports device, browser, route and the gesture that stuttered · every listening pass |
+
+Where the review was wrong or now stale: item 41's collision was already
+resolved in `SAMPLER.md` and is now renumbered with the step format. Item 9
+assumed the single-note step was fine to keep. The owner chose chords. Item
+14's p99.9 budget cannot be measured inside an AudioWorklet in every browser
+(no high-resolution clock there), so the Node harness is the render-work
+proxy and device output capture is the dropout evidence.
+
+### Instruments (from 2026-12-05)
+
+The owner asked for four instruments built to producer standards. They are
+original takes on well-known circuit families. The reference hardware is
+named only in `.research/`. The owner names the instruments and designs
+their faces later. Until then the module IDs are `confu.acid`, `confu.mono`,
+`confu.poly` and `confu.piano`. Each ships alone, with the module quality
+suite at 44.1/48/96 kHz, golden metrics, a CPU figure and an A/B render. The
+DSP lives in `confu-dsp` so later instruments reuse it.
+
+**Song v13 first.** A step gains `chord` (up to five extra notes in
+semitones above `note`, so the poly and piano can play six-note chords from
+one step) and `slide` (legato into the next step: no retrigger, the pitch
+glides). The existing `accent` flag reaches instruments as a velocity
+boost and as an `accent` event bit, which the acid voice reads. Migration:
+no chord and no slide. `confu.seq` bumps its descriptor version.
+
+1. **`confu.acid`: a single-oscillator bass with a diode ladder.**
+   - Saw, plus a square shaped from the saw, so both share its tilt.
+   - The filter is a four-pole diode ladder solved zero-delay. The stages
+     load each other, so the slope near cutoff is gentler than the
+     transistor ladder and resonance squeals rather than rings. `tanh` at
+     the input, 2× oversampled.
+   - The filter envelope has a Decay control. The amplifier gate has a
+     fixed decay with a 2 ms declick.
+   - Accent shortens the filter decay, lifts the level and charges an RC
+     "sweep" capacitor. Consecutive accents stack, and cutoff climbs with
+     resonance.
+   - Slide is a fixed ~60 ms RC glide with no retrigger.
+   - Accept:
+     - Linear response matches the diode-ladder transfer function within
+       0.1 dB.
+     - Self-oscillation is bounded.
+     - Peak cutoff rises across four consecutive accents and falls after
+       a plain step.
+     - The slide time constant is within 5%.
+     - The aliasing metric goes in the golden file.
+2. **`confu.mono`: three oscillators into a transistor ladder.**
+   - Each oscillator has shapes (triangle, triangle-saw, saw, square, wide
+     and narrow pulse) and octave ranges. Oscillator 3 can drop to LFO rate
+     and leave keyboard control.
+   - The mixer adds noise and a feedback loop. Its summing stage is a
+     soft-saturating ADAA stage, so high mixer levels drive the filter
+     input. That overdrive is the instrument's signature.
+   - The ladder gets per-stage `tanh` (an upgrade of `filter::Ladder`, kept
+     bit-compatible for the synth by a mode flag), 2× oversampled, with
+     keyboard tracking of 0, ⅓ and ⅔.
+   - Filter and loudness contours: attack, decay and sustain, with a switch
+     that makes decay double as release.
+   - Glide is constant-time. Low-note priority by default, with last- and
+     high-note priority from the voice core. Single trigger on legato.
+   - Each oscillator drifts slowly from a seed.
+   - Accept:
+     - Mixer drive raises the 3rd harmonic monotonically.
+     - Key-tracked self-oscillation is in tune within 5 cents over three
+       octaves.
+     - Priority and legato tests in `voice.rs`.
+3. **`confu.poly`: six voices, one DCO each, a chorus.**
+   - Each voice mixes saw, pulse (manual, LFO or envelope PWM), a square
+     sub one octave down and noise.
+   - The shared high-pass has four positions, one of which is a low boost.
+   - Each voice has a four-pole OTA low-pass whose saturation is softer
+     than the ladder's.
+   - One ADSR drives the filter and the amplifier, with an amplifier
+     gate mode. The LFO is a triangle with a delay.
+   - Voices are allocated round-robin.
+   - The stereo bucket-brigade chorus is half the sound: two `bbd` lines
+     whose LFOs run in antiphase, mode I slow, mode II faster, and I+II.
+     It adds clock noise and the companded hiss floor.
+   - Accept:
+     - Chord-step playback.
+     - Chorus depth in ms and rate in Hz measured against spec.
+     - The hiss floor below −80 dBFS.
+     - Mono compatibility (the L+R sum loses no more than 3 dB at
+       1 kHz).
+4. **`confu.piano`: a modelled grand.**
+   - Each note has one to three strings as digital waveguides:
+     - a fractional-delay read;
+     - dispersion from a cascade of allpasses fitted to the inharmonicity
+       coefficient B per key;
+     - a per-note loss filter for the decay in each register.
+   - Detuned unison strings give the two-stage decay and the beating.
+   - The hammer is a nonlinear felt spring (force ∝ compressionᵖ), so
+     velocity changes the spectrum, not only the level.
+   - The soundboard and body are a shared modal/FDN resonator. Undamped
+     strings couple through it, which gives the sustain pedal its bloom.
+   - Damper and key-off noise. The keyboard is spread across the stereo
+     field.
+   - The polyphony budget is set from the CPU test on a mid-range phone.
+   - Accept:
+     - Partials follow f·n·√(1+Bn²) within 1 cent for n ≤ 20.
+     - The spectral centroid rises monotonically with velocity.
+     - T60 per register is within a published grand's range.
+     - Two-stage decay is visible in the envelope.
+     - No denormal tails.
+     - The owner's listening pass across the keyboard.
 
 For each release, keep the current document fixtures, native/WASM renders,
 browser acceptance and source decisions together with the status table.
