@@ -7,7 +7,14 @@ export interface SongEntry<T = unknown> {
   id: string;
   name: string;
   updated: number;
+  storageRevision?: string;
   song: T;
+}
+
+export interface SongSave<T> {
+  entry: SongEntry<T> & { storageRevision: string };
+  originalId: string;
+  previous: SongEntry | undefined;
 }
 
 const DB = 'confustudio';
@@ -58,9 +65,31 @@ export function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRe
 export const listSongs = (): Promise<SongEntry[]> =>
   run('readonly', (s) => s.getAll() as IDBRequest<SongEntry[]>).then((all) => all.sort((a, b) => b.updated - a.updated));
 
-export const putSong = (e: SongEntry): Promise<unknown> => run('readwrite', (s) => s.put(e));
-
-export const deleteSong = (id: string): Promise<unknown> => run('readwrite', (s) => s.delete(id));
+/** Compare and write in the same transaction so tabs cannot overwrite one another.
+ * A null revision means a new song. Undefined is an existing pre-revision save. */
+export async function putSong<T>(entry: SongEntry<T>, expected: string | null | undefined): Promise<SongSave<T>> {
+  const storageRevision = newId();
+  const recoveryId = newId();
+  let saved: SongSave<T> | undefined;
+  await run('readwrite', (store) => {
+    const read = store.get(entry.id);
+    read.onsuccess = () => {
+      const current = read.result as SongEntry | undefined;
+      const matches = expected === null ? !current : !!current && current.storageRevision === expected;
+      const stored = { ...entry, storageRevision };
+      if (matches) store.put(stored);
+      else {
+        stored.id = recoveryId;
+        if (!stored.name.endsWith(' (recovered)')) stored.name += ' (recovered)';
+        store.add(stored);
+      }
+      saved = { entry: stored, originalId: entry.id, previous: matches ? undefined : current };
+    };
+    return read;
+  });
+  if (!saved) throw new Error('Song transaction completed without a save');
+  return saved;
+}
 
 export function newId(): string {
   return crypto.randomUUID();
@@ -89,8 +118,7 @@ export async function loadLibrary(): Promise<SongEntry[]> {
   const legacy = readLegacySong();
   if (!legacy) return [];
   const entry = { id: newId(), name: 'My first song', updated: Date.now(), song: legacy };
-  await putSong(entry);
-  return [entry];
+  return [(await putSong(entry, null)).entry];
 }
 
 function readLegacySong(): unknown {

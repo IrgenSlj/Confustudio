@@ -15,7 +15,7 @@
    * Every change is one Rust `setArrangement`, so undo is exact.
    */
   let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canUndo, canRedo, busy, theme, hints, wavProgress, wavReady,
-    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onWav, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
+    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onRetrySave, onWav, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
     song: SongDocument;
     /** Folded groups: their tracks' tiles are hidden with their keys. */
     folded: ReadonlySet<number>;
@@ -40,6 +40,7 @@
     onNewSong: () => void;
     onImportSong: (file: File) => void;
     onExportSong: () => void;
+    onRetrySave: () => void;
     wavProgress: number | null;
     wavReady: boolean;
     onWav: () => void;
@@ -174,6 +175,9 @@
         if (file) onImportSong(file);
       }} />
     <output class="cx-save label-11" aria-live="polite">{saveStatus}</output>
+    {#if saveStatus === 'not saved (storage unavailable)'}
+      <button type="button" class="cx-len-step is-word" onclick={onRetrySave}>Retry save</button>
+    {/if}
     <span class="cx-song-spacer"></span>
     <button type="button" class="cx-len-step is-word" disabled={!canUndo || busy} onclick={() => onHistory(false)}>Undo</button>
     <button type="button" class="cx-len-step is-word" disabled={!canRedo || busy} onclick={() => onHistory(true)}>Redo</button>

@@ -10,7 +10,7 @@
   import { renderSong } from '../song-render';
   import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS } from '../wav';
   import { descriptor, format, toNormalized } from '../params';
-  import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
+  import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry, type SongSave } from '../store';
   import Automation from './Automation.svelte';
   import BandDisplay from './BandDisplay.svelte';
   import ScreenWheel from './ScreenWheel.svelte';
@@ -471,7 +471,7 @@
   async function initialize() {
     const core = await DocumentCore.load();
     if (disposed) { core.close(); return; }
-    workspace = new BlocksWorkspace(core, changed, audioFailure);
+    workspace = new BlocksWorkspace(core, changed, audioFailure, songStored);
     try { library = await loadLibrary(); } catch { status = 'Song library unavailable'; }
     if (disposed) return;
     const entry = library.find((e) => e.id === lastSongId()) ?? library[0];
@@ -480,6 +480,18 @@
       catch (error) { report(error); }
     } else await createSong('Demo');
     refresh();
+  }
+
+  function songStored({ entry, originalId, previous }: SongSave<SongDocument>) {
+    if (disposed) return;
+    if (entry.id !== originalId) {
+      library = library.filter((song) => song.id !== originalId);
+      if (previous) library = [previous, ...library];
+      if (workspace?.state.song?.id === entry.id) rememberSong(entry.id);
+    }
+    library = library.some((song) => song.id === entry.id)
+      ? library.map((song) => song.id === entry.id ? entry : song)
+      : [entry, ...library];
   }
 
   function setTheme(next: 'studio' | 'stage') {
@@ -1445,9 +1457,11 @@
     const identity = { id: newId(), name, updated: Date.now() };
     try {
       await workspace.create(identity);
-      const snapshot = workspace.snapshot().song;
-      library = [{ ...identity, song: snapshot }, ...library];
-      rememberSong(identity.id);
+      const current = workspace.state.song ?? identity;
+      if (!library.some((song) => song.id === current.id)) {
+        library = [{ ...current, song: workspace.snapshot().song }, ...library];
+      }
+      rememberSong(current.id);
       resetTransport();
     } finally { pendingGraph = false; }
   }
@@ -1461,7 +1475,7 @@
     releasePunches();
     try {
       await workspace.open(entry);
-      rememberSong(id);
+      rememberSong(workspace.state.song?.id ?? id);
       resetTransport();
     } finally { pendingGraph = false; }
   }
@@ -1781,6 +1795,7 @@
           onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
           onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
           onImportSong={(file) => void importSong(file).catch(report)} onExportSong={exportSong}
+          onRetrySave={() => void workspace?.retrySave()}
           {wavProgress} wavReady={wavFile !== null} onWav={() => void exportWav().catch(report)}
           onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
           onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} {folded} bind:scroller={mixerScroll} />

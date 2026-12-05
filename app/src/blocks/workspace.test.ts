@@ -2,11 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { DocumentCore, type DocumentUpdate } from '../document';
 import { BlocksWorkspace } from './workspace';
-import { putSong } from '../store';
+import { putSong, type SongEntry } from '../store';
 
 vi.mock('../store', () => ({
-  putSong: vi.fn(async () => {}),
-  deleteSong: vi.fn(async () => {}),
+  putSong: vi.fn(async (entry: SongEntry) => ({
+    entry: { ...entry, storageRevision: 'committed' }, originalId: entry.id, previous: undefined,
+  })),
 }));
 
 const insert = {
@@ -90,15 +91,57 @@ test('continuous edits save within the dirty deadline and then resume normal aut
     expect(app.state.saveStatus).toBe('saving…');
     expect(putSong).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
-    expect(putSong).toHaveBeenLastCalledWith(expect.objectContaining({ song: expect.objectContaining({ tempo: 133 }) }));
+    expect(putSong).toHaveBeenLastCalledWith(expect.objectContaining({ song: expect.objectContaining({ tempo: 133 }) }), null);
     expect(app.state.saveStatus).toBe('saved');
 
     await app.apply({ type: 'setTempo', value: 134 });
     await vi.advanceTimersByTimeAsync(400);
     expect(putSong).toHaveBeenCalledTimes(2);
-    expect(putSong).toHaveBeenLastCalledWith(expect.objectContaining({ song: expect.objectContaining({ tempo: 134 }) }));
+    expect(putSong).toHaveBeenLastCalledWith(expect.objectContaining({ song: expect.objectContaining({ tempo: 134 }) }), 'committed');
   } finally {
     await app.close();
     vi.useRealTimers();
+  }
+});
+
+test('a queued edit follows a recovered draft, and retry preserves the current document', async () => {
+  const app = await workspace();
+  const save = vi.mocked(putSong);
+  save.mockClear();
+  let recover!: () => void;
+  const gate = new Promise<void>((resolve) => { recover = resolve; });
+  save.mockImplementationOnce(async (entry) => {
+    await gate;
+    return {
+      entry: { ...entry, id: 'recovery', name: 'Draft (recovered)', storageRevision: 'copy' },
+      originalId: entry.id, previous: undefined,
+    };
+  });
+  try {
+    await app.create({ id: 'original', name: 'Draft', updated: Date.now() });
+    const first = app.flush();
+    await app.apply({ type: 'setTempo', value: 134 });
+    const second = app.flush();
+    recover();
+    await Promise.all([first, second]);
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: 'recovery', song: expect.objectContaining({ tempo: 134 }),
+    }), 'copy');
+    expect(app.state.song?.id).toBe('recovery');
+    expect(app.state.saveStatus).toBe('saved as a recovery copy');
+
+    save.mockRejectedValueOnce(new Error('quota'));
+    await app.apply({ type: 'setTempo', value: 135 });
+    await app.flush();
+    expect(app.state.saveStatus).toBe('not saved (storage unavailable)');
+    await app.retrySave();
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: 'recovery', song: expect.objectContaining({ tempo: 135 }),
+    }), 'committed');
+    expect(app.state.saveStatus).toBe('saved as a recovery copy');
+    expect(app.state.canUndo).toBe(true);
+  } finally {
+    recover();
+    await app.close();
   }
 });

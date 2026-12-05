@@ -602,9 +602,10 @@ Step 1 is implemented. Steps 2–4 have landed the browser fixtures,
 variable-quanta rendering, browser interruption feedback, audition releases
 that follow live graph edits, visible-chain analyzers, bounded Keep copies,
 JSON song interchange, a 1.5-second foreground autosave deadline during
-continuous edits, and offline arrangement WAV export. Physical route and
-timing checks, timestamped capture, bounded graph/control transactions and
-save conflicts remain open. The phone and tablet layout keeps the original
+continuous edits, recovery copies for conflicting tab edits, retry after
+storage failures, and offline arrangement WAV export. Physical route and
+timing checks, timestamped capture and bounded graph/control transactions
+remain open. The phone and tablet layout keeps the original
 fixed device with a deeper sequencer and mixer area.
 
 For each release, keep the current document fixtures, native/WASM renders,

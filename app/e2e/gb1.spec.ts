@@ -162,12 +162,12 @@ function storedSongs(page: Page, change?: string) {
     const open = indexedDB.open('confustudio');
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
-      const store = open.result.transaction('songs', 'readwrite').objectStore('songs');
+      const store = open.result.transaction('songs', change ? 'readwrite' : 'readonly').objectStore('songs');
       const all = store.getAll();
       all.onsuccess = () => {
         const songs = all.result as { song: Record<string, unknown> }[];
         if (change) for (const entry of songs) { new Function('song', change)(entry.song); store.put(entry); }
-        store.transaction.oncomplete = () => resolve(songs);
+        store.transaction.oncomplete = () => { open.result.close(); resolve(songs); };
       };
     };
   }), change);
@@ -1242,6 +1242,44 @@ test('exports the current song, imports a separate copy and keeps it through rel
   await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'false');
   await openArea(page, 'Song');
   await expect(song.locator('option:checked')).toHaveText('Portable test');
+});
+
+test('recovers the second of two tab edits without overwriting the first', async ({ page, context }) => {
+  await page.goto('/');
+  await openArea(page, 'Song');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect(pad(second, 1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(pad(second, 2)).toHaveAttribute('aria-pressed', 'false');
+
+  await page.bringToFront();
+  await openArea(page, 'Seq');
+  await pad(page, 1).click();
+  await openArea(page, 'Song');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+  await second.bringToFront();
+  await pad(second, 2).click();
+  await openArea(second, 'Song');
+  await expect(second.locator('.cx-song-tools output')).toHaveText('saved as a recovery copy');
+  const library = second.getByRole('combobox', { name: 'Song', exact: true });
+  await expect(library.locator('option:checked')).toHaveText('Demo (recovered)');
+
+  // Another edit stays on the same recovery branch.
+  await openArea(second, 'Seq');
+  await pad(second, 3).click();
+  await openArea(second, 'Song');
+  await expect(second.locator('.cx-song-tools output')).toHaveText('saved as a recovery copy');
+  await expect(library.locator('option')).toHaveCount(2);
+  await second.reload();
+  await expect(pad(second, 1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(pad(second, 2)).toHaveAttribute('aria-pressed', 'true');
+  await expect(pad(second, 3)).toHaveAttribute('aria-pressed', 'true');
+  await openArea(second, 'Song');
+  await library.selectOption({ label: 'Demo' });
+  await openArea(second, 'Seq');
+  await expect(pad(second, 1)).toHaveAttribute('aria-pressed', 'false');
+  await expect(pad(second, 2)).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('only requests spectrum data for the stress project’s visible pedal chain', async ({ page }) => {

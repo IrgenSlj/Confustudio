@@ -1,4 +1,3 @@
-import { Autosave, type SaveStatus } from '../autosave';
 import {
   DocumentCore,
   type BlockId,
@@ -7,12 +6,20 @@ import {
   type SongDocument,
 } from '../document';
 import type { EngineHost } from '../engine';
-import { deleteSong, putSong, type SongEntry } from '../store';
+import { putSong, type SongEntry, type SongSave } from '../store';
 import { describeBlocks } from './view';
 
 type Audio = Pick<EngineHost, 'applyDocumentUpdate' | 'monitor'>;
 type Monitor = Parameters<Audio['monitor']>[0];
-type SongIdentity = Omit<SongEntry, 'song'>;
+type SongIdentity = Omit<SongEntry, 'song' | 'storageRevision'>;
+type SaveStatus = 'saving…' | 'saved' | 'saved as a recovery copy' | 'not saved (storage unavailable)';
+interface SongDraft {
+  identity: SongIdentity;
+  storageRevision: string | null | undefined;
+  snapshot: unknown;
+  status: SaveStatus;
+  recovered: boolean;
+}
 const SAVE_IDLE_MS = 400;
 const SAVE_MAX_DIRTY_MS = 1_500;
 
@@ -26,7 +33,7 @@ export interface WorkspaceState {
 
 /** Coordinates one Rust document with the song library and the live worklet. */
 export class BlocksWorkspace {
-  private song: SongIdentity | null = null;
+  private draft: SongDraft | null = null;
   private update: DocumentUpdate;
   private connection: { audio: Audio } | null = null;
   private audioQueue = Promise.resolve();
@@ -34,27 +41,25 @@ export class BlocksWorkspace {
   private readonly parameterCache = new Map<BlockId, ReturnType<DocumentCore['parameters']>>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private saveDeadline: number | undefined;
-  private readonly saves: Autosave<SongEntry<SongDocument>>;
-  private readonly local = new Map<string, SongEntry<SongDocument>>();
+  private writes = Promise.resolve();
+  private readonly drafts = new Map<string, SongDraft>();
 
   constructor(
     private readonly core: DocumentCore,
     private readonly onChange: () => void,
     private readonly onAudioError: (error: unknown) => void,
+    private readonly onStored?: (result: SongSave<SongDocument>) => void,
   ) {
     this.update = core.engine();
-    this.saves = new Autosave<SongEntry<SongDocument>>(putSong, deleteSong, (id) => {
-      if (this.song?.id === id) this.onChange();
-    });
   }
 
   get state(): WorkspaceState {
     return {
-      song: this.song && { ...this.song },
+      song: this.draft && { ...this.draft.identity },
       revision: this.update.revision,
       canUndo: this.update.canUndo,
       canRedo: this.update.canRedo,
-      saveStatus: this.song ? this.saveTimer === undefined ? this.saves.status(this.song.id) : 'saving…' : null,
+      saveStatus: this.draft?.status ?? null,
     };
   }
 
@@ -132,17 +137,26 @@ export class BlocksWorkspace {
 
   open(entry: SongEntry, persist = false): Promise<void> {
     void this.flush();
-    const local = this.local.get(entry.id);
-    const { id, name, updated, song } = local && local.updated >= entry.updated ? local : entry;
-    const update = this.core.open(song);
-    this.song = { id, name, updated };
+    const { id, name, updated } = entry;
+    const draft = this.drafts.get(id) ?? {
+      identity: { id, name, updated },
+      storageRevision: persist ? null : entry.storageRevision,
+      snapshot: entry.song,
+      status: 'saved' as const,
+      recovered: false,
+    };
+    const update = this.core.open(draft.snapshot);
+    this.drafts.set(id, draft);
+    this.draft = draft;
     return this.accept(update, persist);
   }
 
   create(song: SongIdentity): Promise<void> {
     void this.flush();
-    this.song = { ...song };
-    return this.accept(this.core.factory());
+    const update = this.core.factory();
+    this.draft = { identity: { ...song }, storageRevision: null, snapshot: undefined, status: 'saving…', recovered: false };
+    this.drafts.set(song.id, this.draft);
+    return this.accept(update, true);
   }
 
   apply(command: DocumentCommand, options?: { time?: number; coalesce?: boolean }): Promise<void> {
@@ -166,15 +180,52 @@ export class BlocksWorkspace {
   }
 
   flush(): Promise<void> {
-    if (this.saveTimer !== undefined && this.song) {
+    if (this.saveTimer !== undefined && this.draft) {
       clearTimeout(this.saveTimer);
       this.saveTimer = undefined;
       this.saveDeadline = undefined;
-      const entry = { ...this.song, song: this.snapshot().song };
-      this.local.set(entry.id, entry);
-      this.saves.stage(entry);
+      const snapshot = this.snapshot().song;
+      this.draft.snapshot = snapshot;
+      this.save(this.draft, snapshot);
     }
-    return this.saves.flush();
+    return this.writes;
+  }
+
+  retrySave(): Promise<void> {
+    if (this.draft?.status !== 'not saved (storage unavailable)') return this.writes;
+    this.save(this.draft, this.snapshot().song);
+    return this.writes;
+  }
+
+  private save(draft: SongDraft, snapshot: SongDocument): void {
+    const updated = draft.identity.updated;
+    draft.snapshot = snapshot;
+    draft.status = 'saving…';
+    this.onChange();
+    const operation = this.writes.then(async () => {
+      // Resolve the target here. An earlier queued write may have recovered this
+      // draft under a new ID while the musician continued editing it.
+      const result = await putSong({ ...draft.identity, updated, song: snapshot }, draft.storageRevision);
+      const { id, name, storageRevision } = result.entry;
+      draft.storageRevision = storageRevision;
+      if (id !== draft.identity.id) {
+        this.drafts.delete(draft.identity.id);
+        draft.identity = { ...draft.identity, id, name };
+        draft.recovered = true;
+        this.drafts.set(id, draft);
+      }
+      if (draft.snapshot === snapshot && (this.draft !== draft || this.saveTimer === undefined)) {
+        draft.status = draft.recovered ? 'saved as a recovery copy' : 'saved';
+      }
+      this.onStored?.(result);
+    });
+    this.writes = operation.catch(() => {
+      if (draft.snapshot === snapshot && (this.draft !== draft || this.saveTimer === undefined)) {
+        draft.status = 'not saved (storage unavailable)';
+      }
+    }).then(() => {
+      if (this.draft === draft) this.onChange();
+    });
   }
 
   async close(): Promise<void> {
@@ -186,8 +237,9 @@ export class BlocksWorkspace {
   private accept(update: DocumentUpdate, persist = update.changed): Promise<void> {
     this.parameterCache.clear();
     this.update = update;
-    if (persist && this.song) {
-      this.song.updated = Date.now();
+    if (persist && this.draft) {
+      this.draft.identity.updated = Date.now();
+      this.draft.status = 'saving…';
       clearTimeout(this.saveTimer);
       const now = performance.now();
       this.saveDeadline ??= now + SAVE_MAX_DIRTY_MS;
