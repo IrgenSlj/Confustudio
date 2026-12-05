@@ -656,8 +656,10 @@ node scripts/measure-wasm-display.mjs target/wasm32-unknown-unknown/release/conf
 ```
 
 In the local ARM64 Node harness, 1,024 small parameter records took 0.012 ms
-at p95 to copy and apply. A live replacement of a synthetic 25 KiB stress
-graph took 0.355 ms at p95. The browser worklet defers queued controls after
+at p95 to copy and apply. Indexing modules by slot and reusing carried cable
+buffers lowered compact live replacement p95 from 0.13–0.14 ms to
+0.11–0.12 ms on the stress graph and from about 0.41 ms to 0.31 ms on a
+synthetic 256-slot graph. The browser worklet defers queued controls after
 16 batches or 12 KiB in one engine block and reports the backlog in
 telemetry. A single atomic batch can exceed that budget. A graph replacement
 still applies prior controls before switching slot assignments.

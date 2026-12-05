@@ -198,7 +198,7 @@ impl Engine {
             );
             let slot = match reuse(m.slot, d) {
                 Some(mut running) => {
-                    running.sources = vec![Vec::new(); d.inputs.len()];
+                    running.sources.iter_mut().for_each(Vec::clear);
                     running.connected_inputs = 0;
                     running.event_sources.clear();
                     // Modulation always follows the new patch; an unchanged

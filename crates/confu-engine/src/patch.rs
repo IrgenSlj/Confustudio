@@ -131,18 +131,23 @@ impl Patch {
             return Err(format!("tempo {tempo} outside {TEMPO_RANGE:?}"));
         }
 
-        let mut modules: Vec<PatchModule> = Vec::new();
-        for m in root
+        let module_values = root
             .get("modules")
             .and_then(Value::as_array)
-            .ok_or("`modules` must be an array")?
-        {
-            modules.push(parse_module(m, &modules)?);
+            .ok_or("`modules` must be an array")?;
+        let mut modules = Vec::with_capacity(module_values.len().min(MAX_SLOTS));
+        let mut indices = [None; MAX_SLOTS];
+        for m in module_values {
+            let slot = slot_number(m.get("slot"))?;
+            if indices[slot].is_some() {
+                return Err(format!("slot {slot} used twice"));
+            }
+            indices[slot] = Some(modules.len());
+            modules.push(parse_module(m, slot)?);
         }
         let find = |slot: usize| {
-            modules
-                .iter()
-                .find(|m| m.slot == slot)
+            indices[slot]
+                .map(|index| &modules[index])
                 .ok_or_else(|| format!("no module in slot {slot}"))
         };
 
@@ -198,7 +203,9 @@ impl Patch {
             None | Some(Value::Null) => None,
             Some(v) => {
                 let pairs = v.as_array().ok_or("`carry` must be an array")?;
-                let mut carry: Vec<(usize, usize)> = Vec::with_capacity(pairs.len());
+                let mut carry = Vec::with_capacity(pairs.len().min(MAX_SLOTS));
+                let mut old_slots = [false; MAX_SLOTS];
+                let mut new_slots = [false; MAX_SLOTS];
                 for pair in pairs {
                     let parts = pair
                         .as_array()
@@ -206,9 +213,11 @@ impl Patch {
                         .ok_or("`carry` entries must be [old slot, new slot]")?;
                     let (old, new) = (slot_number(parts.first())?, slot_number(parts.get(1))?);
                     find(new)?;
-                    if carry.iter().any(|&(o, n)| o == old || n == new) {
+                    if old_slots[old] || new_slots[new] {
                         return Err(format!("`carry` repeats slot {old} or {new}"));
                     }
+                    old_slots[old] = true;
+                    new_slots[new] = true;
                     carry.push((old, new));
                 }
                 Some(carry)
@@ -256,11 +265,7 @@ fn input_port(d: &ModuleDescriptor, name: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("{} has no input `{name}`", d.id))
 }
 
-fn parse_module(m: &Value, existing: &[PatchModule]) -> Result<PatchModule, String> {
-    let slot = slot_number(m.get("slot"))?;
-    if existing.iter().any(|e| e.slot == slot) {
-        return Err(format!("slot {slot} used twice"));
-    }
+fn parse_module(m: &Value, slot: usize) -> Result<PatchModule, String> {
     let kind = m
         .get("type")
         .and_then(Value::as_str)
