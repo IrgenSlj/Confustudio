@@ -607,3 +607,22 @@ is the baseline for portrait fit and touch, while the Surface checks tablet
 layout and playback. Add physical iPad and Android runs before extending the
 support claim. Use those measurements to set the support floor and callback
 budget. A listening pass accompanies changes to sound.
+
+### Browser playback fixtures
+
+- [GB-1 demo](../examples/gb1-demo.confu-song.json) starts with kick, hat and
+  bass, then adds the full kit and lead. It exercises a drum group insert,
+  conditional fills, track-specific section patterns and two filter scenes.
+  At 120 BPM the 60-bar arrangement takes two minutes. This is the
+  engineering reference arrangement pending the R6 listening pass.
+- [GB-1 stress](../examples/gb1-stress.confu-song.json) plays 12 tracks and
+  uses active EQ, drive and echo chains, ratchets and frequent filter locks.
+  It exercises a denser mix while keeping the same final output path.
+
+Download a fixture, open Song, choose Import song, enable Song mode, and
+press Play. Run the demo first. On the stress project, keep playing while
+switching Seq, Mixer and FX, dragging a fader, changing a pedal and pressing
+Keep. Record device, OS, browser, playing route, rough spots and the exact
+gesture that triggered them. Repeat after returning from another app and
+after a route change. CI renders pattern A for native/WASM parity. The
+device run exercises the arrangement and real output.

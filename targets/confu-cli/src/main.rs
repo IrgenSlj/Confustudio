@@ -31,6 +31,9 @@ USAGE:
         Print the factory song (the document the web app starts with) as
         JSON, e.g. to edit by hand and render.
 
+    confu compile SONG.json
+        Migrate a song and print the engine patch JSON.
+
     confu measure [--write-golden [PATH]]
         Print the module report (level, loudness, quality bar per module) and
         every DSP metric. --write-golden stores the metrics as the new
@@ -51,6 +54,7 @@ fn main() -> ExitCode {
             println!("{}", confu_doc::Song::factory().to_json());
             Ok(())
         }
+        Some("compile") => compile_song(&args[1..]),
         Some("descriptors") => {
             println!("{}", json::descriptors(confu_modules::REGISTRY));
             Ok(())
@@ -68,6 +72,16 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn compile_song(args: &[String]) -> Result<(), String> {
+    let [path] = args else {
+        return Err("usage: confu compile SONG.json".to_owned());
+    };
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let song = confu_doc::Song::from_json(&text).map_err(|error| error.to_string())?;
+    println!("{}", confu_doc::compile(&song).to_json());
+    Ok(())
 }
 
 /// The patch to render from a file's text: a song document (it has

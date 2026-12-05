@@ -1,0 +1,760 @@
+{
+  "version": 12,
+  "tempo": 144,
+  "swing": 0.2,
+  "arrangement": [{"pattern": 0, "bars": 32}, {"pattern": 1, "bars": 32}],
+  "tracks": [
+    {"kind": "drum", "name": "Kick", "note": 0, "id": 0, "instrument": 7, "length": 16,
+      "patterns": [
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, {"velocity": 0.6, "chance": 1, "condition": 22, "ratchet": 3, "micro": 0, "locks": {}}],
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, {"velocity": 0.6, "chance": 1, "condition": 22, "ratchet": 3, "micro": 0, "locks": {}}],
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, {"velocity": 0.6, "chance": 1, "condition": 22, "ratchet": 3, "micro": 0, "locks": {}}],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "drum", "name": "Snare", "note": 1, "id": 1, "instrument": 16, "length": 16,
+      "patterns": [
+        [null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null],
+        [null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, {"velocity": 0.52, "chance": 1, "condition": 21, "ratchet": 3, "micro": 0, "locks": {}}],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "drum", "name": "Clap", "note": 4, "id": 2, "instrument": 17, "length": 16,
+      "patterns": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "drum", "name": "Hat", "note": 2, "id": 3, "instrument": 18, "length": 16,
+      "patterns": [
+        [{"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}],
+        [{"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.58, "chance": 0.8, "condition": 0, "ratchet": 2, "micro": -0.08, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}],
+        [{"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 0.75, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.8, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, {"velocity": 0.45, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "drum", "name": "Open", "note": 3, "id": 4, "instrument": 19, "length": 16,
+      "patterns": [
+        [null, null, null, null, null, null, null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}}, null, null, null, null, null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "melodic", "name": "Bass", "id": 5, "instrument": 8, "root": -2.25, "rows": [0, 2, 3, 5, 7, 8, 10, 12], "gate": 0.6, "length": 16,
+      "patterns": [
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 12}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 3}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 10}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 7}, null],
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 12}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 3}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 10}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 7}, null],
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 12}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 3}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 10}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 7}, null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "melodic", "name": "Lead", "id": 6, "instrument": 9, "root": 0.75, "rows": [0, 2, 3, 5, 7, 8, 10, 12], "gate": 0.4, "length": 16,
+      "patterns": [
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 7}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 3}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 10}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 3}, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 7}, null],
+        [{"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 7}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 3}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 10}, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 0}, null, null, {"velocity": 0.85, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {}, "note": 3}, {"velocity": 0.57, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1900}, "note": 7, "length": 1.5}, null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "melodic", "name": "Synth 3", "id": 107, "instrument": 207, "root": 0.75, "rows": [0, 2, 3, 5, 7, 8, 10, 12], "gate": 0.4, "length": 32,
+      "patterns": [
+        [null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}],
+        [null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "melodic", "name": "Synth 4", "id": 108, "instrument": 208, "root": 0.75, "rows": [0, 2, 3, 5, 7, 8, 10, 12], "gate": 0.4, "length": 32,
+      "patterns": [
+        [{"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null],
+        [{"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "melodic", "name": "Synth 5", "id": 109, "instrument": 209, "root": 0.75, "rows": [0, 2, 3, 5, 7, 8, 10, 12], "gate": 0.4, "length": 32,
+      "patterns": [
+        [null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}],
+        [null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "melodic", "name": "Synth 6", "id": 110, "instrument": 210, "root": 0.75, "rows": [0, 2, 3, 5, 7, 8, 10, 12], "gate": 0.4, "length": 32,
+      "patterns": [
+        [{"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null],
+        [{"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 2, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]},
+    {"kind": "melodic", "name": "Synth 7", "id": 111, "instrument": 211, "root": 0.75, "rows": [0, 2, 3, 5, 7, 8, 10, 12], "gate": 0.4, "length": 32,
+      "patterns": [
+        [null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}],
+        [null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2010}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 2290}, "note": 7, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1450}, "note": 0, "length": 3}, null, {"velocity": 0.37, "chance": 1, "condition": 0, "ratchet": 1, "micro": 0, "locks": {"cutoff": 1730}, "note": 7, "length": 3}],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null],
+        [null]
+      ]}
+  ],
+  "routing": {
+    "voices": [
+      {
+        "channel": 0,
+        "instrument": {
+          "id": 7,
+          "module": "confu.drums"
+        },
+        "effects": [
+          {
+            "id": 300,
+            "module": "confu.eq"
+          },
+          {
+            "id": 301,
+            "module": "confu.overdrive"
+          }
+        ],
+        "group": 20
+      },
+      {
+        "channel": 1,
+        "instrument": {
+          "id": 8,
+          "module": "confu.synth"
+        },
+        "effects": [
+          {
+            "id": 304,
+            "module": "confu.eq"
+          },
+          {
+            "id": 305,
+            "module": "confu.distortion"
+          },
+          {
+            "id": 306,
+            "module": "confu.echo",
+            "trails": true
+          }
+        ]
+      },
+      {
+        "channel": 2,
+        "instrument": {
+          "id": 9,
+          "module": "confu.synth"
+        },
+        "effects": [
+          {
+            "id": 308,
+            "module": "confu.eq"
+          },
+          {
+            "id": 309,
+            "module": "confu.overdrive"
+          },
+          {
+            "id": 310,
+            "module": "confu.echo",
+            "trails": true
+          }
+        ]
+      },
+      {
+        "channel": 3,
+        "instrument": {
+          "id": 16,
+          "module": "confu.drums"
+        },
+        "effects": [
+          {
+            "id": 312,
+            "module": "confu.eq"
+          },
+          {
+            "id": 313,
+            "module": "confu.distortion"
+          }
+        ],
+        "group": 20
+      },
+      {
+        "channel": 4,
+        "instrument": {
+          "id": 17,
+          "module": "confu.drums"
+        },
+        "effects": [
+          {
+            "id": 316,
+            "module": "confu.eq"
+          },
+          {
+            "id": 317,
+            "module": "confu.overdrive"
+          }
+        ],
+        "group": 20
+      },
+      {
+        "channel": 5,
+        "instrument": {
+          "id": 18,
+          "module": "confu.drums"
+        },
+        "effects": [
+          {
+            "id": 320,
+            "module": "confu.eq"
+          },
+          {
+            "id": 321,
+            "module": "confu.distortion"
+          }
+        ],
+        "group": 20
+      },
+      {
+        "channel": 6,
+        "instrument": {
+          "id": 19,
+          "module": "confu.drums"
+        },
+        "effects": [
+          {
+            "id": 324,
+            "module": "confu.eq"
+          },
+          {
+            "id": 325,
+            "module": "confu.overdrive"
+          }
+        ],
+        "group": 20
+      },
+      {
+        "channel": 7,
+        "instrument": {
+          "id": 207,
+          "module": "confu.synth"
+        },
+        "effects": [
+          {
+            "id": 328,
+            "module": "confu.eq"
+          },
+          {
+            "id": 329,
+            "module": "confu.distortion"
+          },
+          {
+            "id": 330,
+            "module": "confu.echo",
+            "trails": true
+          }
+        ]
+      },
+      {
+        "channel": 8,
+        "instrument": {
+          "id": 208,
+          "module": "confu.synth"
+        },
+        "effects": [
+          {
+            "id": 332,
+            "module": "confu.eq"
+          },
+          {
+            "id": 333,
+            "module": "confu.overdrive"
+          }
+        ]
+      },
+      {
+        "channel": 9,
+        "instrument": {
+          "id": 209,
+          "module": "confu.synth"
+        },
+        "effects": [
+          {
+            "id": 336,
+            "module": "confu.eq"
+          },
+          {
+            "id": 337,
+            "module": "confu.distortion"
+          },
+          {
+            "id": 338,
+            "module": "confu.echo",
+            "trails": true
+          }
+        ]
+      },
+      {
+        "channel": 10,
+        "instrument": {
+          "id": 210,
+          "module": "confu.synth"
+        },
+        "effects": [
+          {
+            "id": 340,
+            "module": "confu.eq"
+          },
+          {
+            "id": 341,
+            "module": "confu.overdrive"
+          }
+        ]
+      },
+      {
+        "channel": 11,
+        "instrument": {
+          "id": 211,
+          "module": "confu.synth"
+        },
+        "effects": [
+          {
+            "id": 344,
+            "module": "confu.eq"
+          },
+          {
+            "id": 345,
+            "module": "confu.distortion"
+          }
+        ]
+      }
+    ],
+    "mixer": 10,
+    "returns": [
+      11,
+      12
+    ],
+    "bus": 13,
+    "limiter": 15,
+    "master": [
+      {
+        "id": 14,
+        "module": "confu.punch"
+      },
+      {
+        "id": 390,
+        "module": "confu.eq"
+      }
+    ],
+    "groups": [
+      {
+        "strip": {
+          "id": 20,
+          "module": "confu.group"
+        },
+        "name": "Drums",
+        "effects": [
+          {
+            "id": 21,
+            "module": "confu.compressor"
+          }
+        ]
+      }
+    ]
+  },
+  "params": {
+    "8": {
+      "attack": 1,
+      "cutoff": 260,
+      "decay": 250,
+      "detune": 0.05,
+      "env_amount": 3.5,
+      "filter_decay": 180,
+      "level": 1,
+      "release": 80,
+      "resonance": 0.45,
+      "sustain": 0.4,
+      "waveform": 0
+    },
+    "9": {
+      "attack": 2,
+      "cutoff": 1400,
+      "decay": 220,
+      "env_amount": 2.5,
+      "filter_decay": 220,
+      "level": 0.5,
+      "pulse_width": 0.35,
+      "release": 300,
+      "resonance": 0.3,
+      "sustain": 0.2,
+      "waveform": 1
+    },
+    "10": {
+      "ch1_gain": -3,
+      "ch2_gain": -6,
+      "ch2_send_b": 0.05,
+      "ch3_gain": -8,
+      "ch3_pan": 0.2,
+      "ch3_send_a": 0.15,
+      "ch3_send_b": 0.12,
+      "ch4_gain": -9,
+      "ch5_gain": -10,
+      "ch5_pan": -0.08,
+      "ch6_gain": -8,
+      "ch6_pan": 0.18,
+      "ch6_send_a": 0.05,
+      "ch6_send_b": 0.06,
+      "ch7_gain": -9,
+      "ch7_pan": -0.12,
+      "ch7_send_b": 0.08,
+      "ch8_gain": -21,
+      "ch8_pan": -0.5,
+      "ch8_send_a": 0.12,
+      "ch9_gain": -21,
+      "ch9_pan": -0.25,
+      "ch9_send_a": 0.12,
+      "ch10_gain": -21,
+      "ch10_pan": 0.0,
+      "ch10_send_a": 0.12,
+      "ch11_gain": -21,
+      "ch11_pan": 0.25,
+      "ch11_send_a": 0.12,
+      "ch12_gain": -21,
+      "ch12_pan": 0.5,
+      "ch12_send_a": 0.12
+    },
+    "11": {
+      "feedback": 0.4,
+      "time": 2
+    },
+    "12": {
+      "decay": 2.5,
+      "size": 0.7
+    },
+    "13": {
+      "gain": 2
+    },
+    "207": {
+      "attack": 2,
+      "cutoff": 1400,
+      "decay": 220,
+      "env_amount": 2.5,
+      "filter_decay": 220,
+      "level": 0.5,
+      "pulse_width": 0.35,
+      "release": 480,
+      "resonance": 0.3,
+      "sustain": 0.2,
+      "waveform": 1
+    },
+    "208": {
+      "attack": 2,
+      "cutoff": 1400,
+      "decay": 220,
+      "env_amount": 2.5,
+      "filter_decay": 220,
+      "level": 0.5,
+      "pulse_width": 0.35,
+      "release": 480,
+      "resonance": 0.3,
+      "sustain": 0.2,
+      "waveform": 1
+    },
+    "209": {
+      "attack": 2,
+      "cutoff": 1400,
+      "decay": 220,
+      "env_amount": 2.5,
+      "filter_decay": 220,
+      "level": 0.5,
+      "pulse_width": 0.35,
+      "release": 480,
+      "resonance": 0.3,
+      "sustain": 0.2,
+      "waveform": 1
+    },
+    "210": {
+      "attack": 2,
+      "cutoff": 1400,
+      "decay": 220,
+      "env_amount": 2.5,
+      "filter_decay": 220,
+      "level": 0.5,
+      "pulse_width": 0.35,
+      "release": 480,
+      "resonance": 0.3,
+      "sustain": 0.2,
+      "waveform": 1
+    },
+    "211": {
+      "attack": 2,
+      "cutoff": 1400,
+      "decay": 220,
+      "env_amount": 2.5,
+      "filter_decay": 220,
+      "level": 0.5,
+      "pulse_width": 0.35,
+      "release": 480,
+      "resonance": 0.3,
+      "sustain": 0.2,
+      "waveform": 1
+    },
+    "301": {
+      "drive": 0.35,
+      "level": -6
+    },
+    "305": {
+      "dist": 0.35,
+      "level": -6
+    },
+    "309": {
+      "drive": 0.35,
+      "level": -6
+    },
+    "313": {
+      "dist": 0.35,
+      "level": -6
+    },
+    "317": {
+      "drive": 0.35,
+      "level": -6
+    },
+    "321": {
+      "dist": 0.35,
+      "level": -6
+    },
+    "325": {
+      "drive": 0.35,
+      "level": -6
+    },
+    "329": {
+      "dist": 0.35,
+      "level": -6
+    },
+    "333": {
+      "drive": 0.35,
+      "level": -6
+    },
+    "337": {
+      "dist": 0.35,
+      "level": -6
+    },
+    "341": {
+      "drive": 0.35,
+      "level": -6
+    },
+    "345": {
+      "dist": 0.35,
+      "level": -6
+    },
+    "300": {
+      "b3_on": 1,
+      "b3_gain": 2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "304": {
+      "b3_on": 1,
+      "b3_gain": -2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "308": {
+      "b3_on": 1,
+      "b3_gain": 2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "312": {
+      "b3_on": 1,
+      "b3_gain": -2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "316": {
+      "b3_on": 1,
+      "b3_gain": 2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "320": {
+      "b3_on": 1,
+      "b3_gain": -2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "324": {
+      "b3_on": 1,
+      "b3_gain": 2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "328": {
+      "b3_on": 1,
+      "b3_gain": -2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "332": {
+      "b3_on": 1,
+      "b3_gain": 2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "336": {
+      "b3_on": 1,
+      "b3_gain": -2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "340": {
+      "b3_on": 1,
+      "b3_gain": 2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    },
+    "344": {
+      "b3_on": 1,
+      "b3_gain": -2.0,
+      "b5_on": 1,
+      "b5_gain": -1.5
+    }
+  },
+  "scenes": [{"params": {"8": {"cutoff": 260}, "9": {"cutoff": 1400}}}, {"params": {"8": {"cutoff": 740}, "9": {"cutoff": 2600}}}, {"params": {}}, {"params": {}}, {"params": {}}, {"params": {}}, {"params": {}}, {"params": {}}]
+}

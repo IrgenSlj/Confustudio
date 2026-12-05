@@ -42,6 +42,15 @@ jobs:
       - name: Zero imports, and native == WASM bit for bit
         run: node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/beat.wav examples/beat.json
 
+      - name: Validate the current demo and stress projects through the master chain
+        run: |
+          for fixture in demo stress; do
+            song="examples/gb1-${fixture}.confu-song.json"
+            target/release/confu compile "$song" > "target/gb1-${fixture}.patch.json"
+            target/release/confu render "$song" --seconds 8 --out "target/gb1-${fixture}.wav"
+            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/gb1-${fixture}.wav" "target/gb1-${fixture}.patch.json"
+          done
+
   web:
     runs-on: ubuntu-latest
     defaults:
