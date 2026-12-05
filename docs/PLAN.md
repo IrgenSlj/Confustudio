@@ -439,13 +439,14 @@ in order.
        and visual sync.
 2. **Finish R6.**
    - **Echo:** Return A on the Marsattack engine, so there is one delay
-     engine (this needs a song migration and an owner call). Then a BBD
-     compander and its hiss.
+     engine (migration approved; the echo first needs a `dry` param so a
+     return is wet-only, then a v13 song migration). Then a BBD compander
+     and its hiss.
    - **Distortion:** the fuzz, then a tone stack modelled from component
      values (Yeh).
    - **EQ:** dynamic EQ per band.
    - **Ducker:** an audio key.
-   - **Saturator:**
+   - **Saturator** (`confu.saturator`, next up):
      - Tape: hysteresis after Chowdhury (DAFx 2019), at 4×.
      - Tube: an asymmetric triode curve with bias shift.
      - Transformer: low-frequency-weighted drive.
@@ -458,8 +459,6 @@ in order.
      - Unison with detune and stereo spread.
      - Seeded per-voice drift.
      - Then a sub oscillator, noise, a second envelope and declicking.
-   - **The FireFighter pedal:** the limiter shown on the master board as a
-     locked last pedal.
    - **A demo song and factory sounds** that say who we are in seconds.
 3. **R5, the sampler.** Scheme, critique and phases S1–S7: `docs/SAMPLER.md`.
    - **Playback:** Hermite by default, plus a polyphase windowed-sinc HQ
@@ -577,4 +576,4 @@ prototype is either ported or superseded.
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
-| R6 Sound and character | in progress | Seven pedals, glide; next: echo return, fuzz, saturator, voice core |
+| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
