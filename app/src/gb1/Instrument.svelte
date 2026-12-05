@@ -1319,6 +1319,11 @@
     void openInstrument(trigger);
   }
 
+  function newInstrumentParams(module: string, block: number): DocumentCommand[] {
+    if (module === 'confu.acid') return [{ type: 'setParam', block, param: 'voicing', value: 1 }];
+    return [];
+  }
+
   async function chooseMachine(machine: TrackMachine, baseName: string, instrumentModule?: string) {
     if (!song || !workspace) return;
     if (picker === 'replace') {
@@ -1345,7 +1350,8 @@
       track: { id, name, instrument, ...machine },
       voice: { channel, instrument: { id: instrument, module }, effects: [] },
     };
-    if (await editGraph(command)) {
+    const params = newInstrumentParams(module, instrument);
+    if (await editGraph(params.length ? { type: 'batch', commands: [command, ...params] } : command)) {
       selectTrack(id);
       if (faceOf(module)) {
         picker = null;
@@ -1371,6 +1377,7 @@
         ? { type: 'batch', commands: [
           ...(current.kind === machine.kind ? [] : [{ type: 'replaceTrackMachine', track: current.id, machine } as DocumentCommand]),
           { type: 'replaceInstrument', block: current.instrument, module },
+          ...newInstrumentParams(module, current.instrument),
         ] }
         : { type: 'replaceTrackMachine', track: current.id, machine };
       if (await editGraph(command)) {

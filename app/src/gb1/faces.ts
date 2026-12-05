@@ -52,7 +52,7 @@ export const FACES: Record<string, Face> = {
         name: "Voice", signal: 'sound',
         rows: [
           [{ id: "tuning", kind: 'knob' }, { id: "slide", kind: 'knob' }],
-          [{ id: "waveform", kind: 'switch' }],
+          [{ id: "waveform", kind: 'switch' }, { id: "voicing", kind: 'switch' }],
         ],
       },
       {

@@ -58,11 +58,15 @@ dataset and license](https://magenta.withgoogle.com/datasets/maestro)
 ## AcidLove
 
 The sound goal is a single bass oscillator with a strongly interactive
-sequencer, diode ladder and accent circuit. The first implementation captures
-overlap slide and consecutive-accent memory. It still uses a generic 50% pulse,
-one sweep capacitor for both resonance extremes, and an instantaneous
-multiplicative accent lift. Those choices can hide the shape of accented notes
-even with a convincing static filter response.
+sequencer, diode ladder and accent circuit. AcidLove now offers Circuit
+voicing, with a direct accent sweep at low resonance, a delayed sweep at high
+resonance, a separate amplifier path and residual envelope depth at minimum Env
+Mod. The existing oscillator is still a band-limited saw or 50% pulse. Look for
+Voicing in the Voice section. New tracks start on Circuit and old patches
+without a profile replay in Original. The Rust test checks that the cutoff
+peaks within the first 4 ms at minimum resonance and between 25 and 100 ms at
+maximum resonance. `examples/acid-circuit.json` covers accents, slides and
+resonance locks in the native/WASM parity check.
 
 | Increment | Method | Evidence |
 | --- | --- | --- |

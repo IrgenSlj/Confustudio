@@ -182,6 +182,11 @@ See [AcidLove calibration](INSTRUMENT-ACOUSTICS.md#acidlove) for the articulatio
 - `cutoff` names the frequency where full resonance rings (1.195·ωc). The
   ladder's −3 dB point sits far below it, which is why the makeup gain
   exists.
+- Circuit voicing adds an accent feed to the VCA with an approximately 1.55 ms
+  time constant. At minimum resonance the filter sees a direct accent feed.
+  As resonance rises, a diode-charged capacitor becomes the main feed. Its
+  release continues through silence. The base Envelope Mod control leaves a
+  small residual sweep at zero. Original uses the signal path above.
 - Tests: `diode::tests` (response within 0.1 dB of the analog model,
   critical feedback, bounded self-oscillation), `acid::tests` (slide
   timing and no retrigger, stacking accents, shortest decay on accent,

@@ -33,6 +33,11 @@ async function reloadFace(page: Page, name: string, track: string) {
 
 test('Acid saves a base sound and a separate sequence lock', async ({ page, hasTouch }) => {
   const face = await addFace(page, 'AcidLove');
+  const circuit = face.getByRole('button', { name: 'Voicing: Circuit' });
+  const original = face.getByRole('button', { name: 'Voicing: Original' });
+  await expect(circuit).toHaveAttribute('aria-pressed', 'true');
+  if (hasTouch) await original.tap(); else await original.click();
+  await expect(original).toHaveAttribute('aria-pressed', 'true');
   const cutoff = face.getByRole('slider', { name: 'Cutoff', exact: true });
   await cutoff.press('End');
   await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
@@ -54,6 +59,7 @@ test('Acid saves a base sound and a separate sequence lock', async ({ page, hasT
   await expect(accent).toBeChecked();
   await face.getByRole('button', { name: 'Done' }).click();
   await reloadFace(page, 'AcidLove', 'Acid');
+  await expect(original).toHaveAttribute('aria-pressed', 'true');
   await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
   await face.getByRole('button', { name: 'Lock step 1', exact: true }).click();
   await expect(cutoff).toHaveAttribute('aria-valuenow', '0');
