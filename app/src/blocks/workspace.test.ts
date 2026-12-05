@@ -2,6 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { DocumentCore, type DocumentUpdate } from '../document';
 import { BlocksWorkspace } from './workspace';
+import { putSong } from '../store';
+
+vi.mock('../store', () => ({
+  putSong: vi.fn(async () => {}),
+  deleteSong: vi.fn(async () => {}),
+}));
 
 const insert = {
   type: 'insertBlock',
@@ -68,5 +74,31 @@ test('a failed patch detaches the worklet and a fresh attachment gets the latest
     }));
   } finally {
     await app.close();
+  }
+});
+
+test('continuous edits save within the dirty deadline and then resume normal autosave', async () => {
+  const app = await workspace();
+  vi.useFakeTimers();
+  vi.mocked(putSong).mockClear();
+  try {
+    await app.create({ id: 'ongoing', name: 'Ongoing', updated: Date.now() });
+    for (let bpm = 130; bpm <= 133; bpm++) {
+      await vi.advanceTimersByTimeAsync(350);
+      await app.apply({ type: 'setTempo', value: bpm });
+    }
+    expect(app.state.saveStatus).toBe('saving…');
+    expect(putSong).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(putSong).toHaveBeenLastCalledWith(expect.objectContaining({ song: expect.objectContaining({ tempo: 133 }) }));
+    expect(app.state.saveStatus).toBe('saved');
+
+    await app.apply({ type: 'setTempo', value: 134 });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(putSong).toHaveBeenCalledTimes(2);
+    expect(putSong).toHaveBeenLastCalledWith(expect.objectContaining({ song: expect.objectContaining({ tempo: 134 }) }));
+  } finally {
+    await app.close();
+    vi.useRealTimers();
   }
 });

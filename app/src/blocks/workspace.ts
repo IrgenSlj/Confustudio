@@ -13,6 +13,8 @@ import { describeBlocks } from './view';
 type Audio = Pick<EngineHost, 'applyDocumentUpdate' | 'monitor'>;
 type Monitor = Parameters<Audio['monitor']>[0];
 type SongIdentity = Omit<SongEntry, 'song'>;
+const SAVE_IDLE_MS = 400;
+const SAVE_MAX_DIRTY_MS = 1_500;
 
 export interface WorkspaceState {
   song: SongIdentity | null;
@@ -31,6 +33,7 @@ export class BlocksWorkspace {
   private taps: Monitor = [];
   private readonly parameterCache = new Map<BlockId, ReturnType<DocumentCore['parameters']>>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private saveDeadline: number | undefined;
   private readonly saves: Autosave<SongEntry<SongDocument>>;
   private readonly local = new Map<string, SongEntry<SongDocument>>();
 
@@ -159,6 +162,7 @@ export class BlocksWorkspace {
     if (this.saveTimer !== undefined && this.song) {
       clearTimeout(this.saveTimer);
       this.saveTimer = undefined;
+      this.saveDeadline = undefined;
       const entry = { ...this.song, song: this.snapshot().song };
       this.local.set(entry.id, entry);
       this.saves.stage(entry);
@@ -178,7 +182,10 @@ export class BlocksWorkspace {
     if (persist && this.song) {
       this.song.updated = Date.now();
       clearTimeout(this.saveTimer);
-      this.saveTimer = setTimeout(() => void this.flush(), 400);
+      const now = performance.now();
+      this.saveDeadline ??= now + SAVE_MAX_DIRTY_MS;
+      const delay = Math.min(SAVE_IDLE_MS, Math.max(0, this.saveDeadline - now));
+      this.saveTimer = setTimeout(() => void this.flush(), delay);
     }
     const audio = this.send(update);
     this.onChange();
