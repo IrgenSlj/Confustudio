@@ -29,5 +29,7 @@
   "pedal.overdrive.full_drive_5khz.audible_aliasing_db": -65.2462,
   "pedal.distortion.full_dist_5khz.audible_aliasing_db": -75.2508,
   "filter.diode.model_error_db": 0.0000,
+  "filter.ota.model_error_db": 0.0000,
+  "chorus.mono_sum_loss_db": 1.1235,
   "noise.pink.slope_error_db": 0.1099
 }

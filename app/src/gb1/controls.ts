@@ -195,6 +195,12 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
     if (page === 'filter') return [instrument('cutoff', 'Cut'), instrument('resonance', 'Res'), instrument('env_mod', 'Env'), instrument('decay', 'Decay')];
     if (page === 'amp') return [instrument('accent', 'Accent'), instrument('level', 'Volume')];
   }
+  // The poly: sources and chorus, the filter, then the envelope.
+  if (voice.instrument.module === 'confu.poly') {
+    if (page === 'sound') return [instrument('saw', 'Saw'), instrument('pulse', 'Pulse'), instrument('pw', 'PW'), instrument('sub', 'Sub'), instrument('noise', 'Noise'), instrument('range', 'Range'), instrument('chorus', 'Chorus'), instrument('level', 'Volume')];
+    if (page === 'filter') return [instrument('cutoff', 'Cut'), instrument('resonance', 'Res'), instrument('env_amount', 'Env'), instrument('filter_lfo', 'LFO'), instrument('key_track', 'Keys'), instrument('hpf', 'HPF')];
+    if (page === 'amp') return [instrument('attack', 'Attack'), instrument('decay', 'Decay'), instrument('sustain', 'Sust'), instrument('release', 'Release'), instrument('arp', 'Arp'), instrument('voice_mode', 'Voices')];
+  }
   // The mono: oscillators and mixer, the ladder, then the contours and keys.
   if (voice.instrument.module === 'confu.mono') {
     if (page === 'sound') return [instrument('osc1_wave', 'Wave 1'), instrument('osc2_wave', 'Wave 2'), instrument('osc2_tune', 'Tune 2'), instrument('osc2_level', 'Osc 2'), instrument('osc3_level', 'Osc 3'), instrument('noise_level', 'Noise'), instrument('loop', 'Loop'), instrument('level', 'Volume')];

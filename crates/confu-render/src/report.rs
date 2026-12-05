@@ -164,23 +164,46 @@ pub fn pedal_aliasing(module: &str, drive_param: &str) -> f64 {
 /// where the response is above −70 dB.
 pub fn diode_model_error_db() -> f64 {
     use confu_dsp::diode::DiodeLadder;
+    model_error_db(DiodeLadder::response_db, |cutoff, res, sr| {
+        let mut d = DiodeLadder::default();
+        d.set(cutoff, res, sr);
+        move |x| d.tick(x)
+    })
+}
+
+/// Worst small-signal error of the polysynth's OTA cascade against its
+/// linear model, in dB.
+pub fn ota_model_error_db() -> f64 {
+    use confu_dsp::filter::OtaLadder;
+    model_error_db(OtaLadder::response_db, |cutoff, res, sr| {
+        let mut d = OtaLadder::default();
+        d.set(cutoff, res, sr);
+        move |x| d.tick(x)
+    })
+}
+
+/// Worst error between a filter's measured small-signal response and the
+/// model a display draws, over three settings and six frequencies.
+fn model_error_db<F: FnMut(f32) -> f32>(
+    model: fn(f32, f32, f32, f32) -> f32,
+    make: impl Fn(f32, f32, f32) -> F,
+) -> f64 {
     let sr = 48_000.0f32;
     let mut worst = 0.0f64;
     for (cutoff, res) in [(300.0, 0.0), (1_200.0, 0.5), (800.0, 0.85)] {
         for f in [60.0f32, 250.0, 700.0, 1_000.0, 1_500.0, 4_000.0] {
-            let want = f64::from(DiodeLadder::response_db(cutoff, res, f, sr));
+            let want = f64::from(model(cutoff, res, f, sr));
             if want < -70.0 {
                 continue;
             }
-            let mut d = DiodeLadder::default();
-            d.set(cutoff, res, sr);
+            let mut tick = make(cutoff, res, sr);
             let w = std::f64::consts::TAU * f64::from(f) / f64::from(sr);
             let amp = 1.0e-4;
             let settle = 2 * sr as usize;
             let n = ((f64::from(f) * 0.5).ceil() * f64::from(sr) / f64::from(f)).round() as usize;
             let (mut re, mut im) = (0.0, 0.0);
             for i in 0..settle + n {
-                let y = f64::from(d.tick((amp * (w * i as f64).sin()) as f32));
+                let y = f64::from(tick((amp * (w * i as f64).sin()) as f32));
                 if i >= settle {
                     re += y * (w * i as f64).sin();
                     im += y * (w * i as f64).cos();
@@ -264,11 +287,43 @@ pub fn dsp_metrics() -> Vec<Metric> {
         "filter.diode.model_error_db",
         diode_model_error_db(),
     ));
+    m.push(metric("filter.ota.model_error_db", ota_model_error_db()));
+    m.push(metric("chorus.mono_sum_loss_db", chorus_mono_sum_loss_db()));
     m.push(metric(
         "noise.pink.slope_error_db",
         (pink_slope() + 3.0).abs(),
     ));
     m
+}
+
+/// What summing the stereo chorus to mono loses against its two channels,
+/// in dB (positive), worst over the three modes at 220 Hz, 1 kHz and 3 kHz.
+pub fn chorus_mono_sum_loss_db() -> f64 {
+    use confu_dsp::chorus::{Chorus, Mode};
+    let sr = 48_000.0f32;
+    let rms =
+        |x: &[f32]| (x.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
+    let mut worst = 0.0f64;
+    for mode in [Mode::One, Mode::Two, Mode::Both] {
+        for f in [220.0f32, 1_000.0, 3_000.0] {
+            let mut c = Chorus::new(sr);
+            c.set_mode(mode);
+            let n = 4 * sr as usize;
+            let (mut l, mut r, mut sum) = (Vec::new(), Vec::new(), Vec::new());
+            for i in 0..n {
+                let x = (std::f32::consts::TAU * f * i as f32 / sr).sin();
+                let (a, b) = c.tick(x, false);
+                if i >= 4_800 {
+                    l.push(a);
+                    r.push(b);
+                    sum.push(0.5 * (a + b));
+                }
+            }
+            let channels = (0.5 * (rms(&l).powi(2) + rms(&r).powi(2))).sqrt();
+            worst = worst.max(-20.0 * (rms(&sum) / channels).log10());
+        }
+    }
+    worst
 }
 
 /// Serializes metrics as the golden JSON file: one `"name": value` per line.

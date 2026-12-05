@@ -393,6 +393,18 @@ test('adds an acid bass track with its own controls and keeps it through reload'
   await expect(page.getByRole('button', { name: 'Acid', exact: true }).first()).toBeAttached();
 });
 
+test('adds a poly track with its chorus, filter and arpeggio controls', async ({ page }) => {
+  await page.goto('/');
+  await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
+  const instrument = panel(page, 'Instrument');
+  await instrument.getByRole('button', { name: 'Poly', exact: true }).click();
+  await instrument.getByRole('textbox', { name: 'Track name' }).press('Enter');
+  await expect(instrument.getByRole('slider', { name: 'Chorus', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Resonance', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Arpeggio', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Emphasis', exact: true })).toHaveCount(0);
+});
+
 test('a melodic step takes a chord from the step screen and keeps it through reload', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();

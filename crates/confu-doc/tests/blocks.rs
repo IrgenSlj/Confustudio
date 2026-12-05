@@ -1255,3 +1255,43 @@ fn a_bypass_cuts_by_default_and_time_pedals_can_ring_out() {
     undo.apply(&mut song).unwrap();
     assert_eq!(code(&song, 16), 1);
 }
+
+#[test]
+fn a_stereo_instrument_reaches_its_mixer_channel_on_both_sides() {
+    // The poly is the first instrument with two outputs: its chorus is
+    // stereo. Put it on the bass track and give a step a chord.
+    let mut song = Song::factory();
+    let bass = song.tracks().iter().position(|t| t.name == "Bass").unwrap();
+    let block = song.tracks()[bass].target;
+    edit(
+        &mut song,
+        TopologyEdit::ReplaceInstrument {
+            block,
+            module: "confu.poly",
+        },
+    );
+    let track = song.tracks()[bass].seq;
+    Command::SetStep {
+        track,
+        pattern: 0,
+        step: 0,
+        value: Some(Step {
+            chord: vec![3, 7],
+            ..Step::on_note(0.9, 12)
+        }),
+    }
+    .apply(&mut song)
+    .unwrap();
+    let compiled = compile(&song);
+    let slot = compiled.slots[&block];
+    let sides: Vec<&str> = compiled
+        .cables
+        .iter()
+        .filter(|(from, _)| from.0 == slot)
+        .map(|(from, _)| from.1)
+        .collect();
+    assert_eq!(sides, ["l", "r"], "both outputs wired");
+    let (left, right) = audio(&compiled.to_json(), false);
+    // The chorus makes the two sides differ.
+    assert!(left.iter().zip(&right).any(|(l, r)| (l - r).abs() > 1.0e-4));
+}

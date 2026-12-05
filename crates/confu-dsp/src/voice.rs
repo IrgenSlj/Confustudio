@@ -43,6 +43,9 @@ pub struct Voices<const N: usize> {
     fade_len: u32,
     /// The note waiting for a stolen voice: `(pitch, velocity)`.
     pending: [Option<(f32, f32)>; N],
+    /// Free voices are taken least recently used first, instead of lowest
+    /// index first, so a voice's release tail rings as long as it can.
+    round_robin: bool,
 }
 
 impl<const N: usize> Default for Voices<N> {
@@ -62,7 +65,13 @@ impl<const N: usize> Voices<N> {
             fade: [0; N],
             fade_len: Self::fade_len(sample_rate),
             pending: [None; N],
+            round_robin: false,
         }
+    }
+
+    /// Takes free voices least recently used first (see the field).
+    pub fn set_round_robin(&mut self, on: bool) {
+        self.round_robin = on;
     }
 
     fn fade_len(sample_rate: f32) -> u32 {
@@ -76,9 +85,10 @@ impl<const N: usize> Voices<N> {
 
     /// Forgets every note (the voices are reset by the caller).
     pub fn reset(&mut self) {
-        let rate = self.fade_len;
+        let (rate, round_robin) = (self.fade_len, self.round_robin);
         *self = Self {
             fade_len: rate,
+            round_robin,
             ..Self::new(48_000.0)
         };
     }
@@ -109,7 +119,14 @@ impl<const N: usize> Voices<N> {
             (0..N).find(|&i| active(i) && self.fade[i] == 0 && self.pitch[i] == pitch)
         {
             Start::Retrigger(i)
-        } else if let Some(i) = (0..N).find(|&i| !busy(i)) {
+        } else if let Some(i) = if self.round_robin {
+            let clock = self.clock;
+            (0..N)
+                .filter(|&i| !busy(i))
+                .max_by_key(|&i| (clock.wrapping_sub(self.age[i]), core::cmp::Reverse(i)))
+        } else {
+            (0..N).find(|&i| !busy(i))
+        } {
             Start::Fresh(i)
         } else {
             let releasing = (0..N).filter(|&i| !self.held[i] && self.fade[i] == 0);
@@ -253,5 +270,33 @@ mod tests {
         assert!(!released, "the old note is already fading");
         let started = (0..1000).filter_map(|_| v.fade(0).1).count();
         assert_eq!(started, 0);
+    }
+
+    #[test]
+    fn round_robin_takes_the_least_recently_used_free_voice() {
+        let mut v = Voices::<3>::new(48_000.0);
+        v.set_round_robin(true);
+        v.reset();
+        let idle = |_: usize| false;
+        let quiet = |_: usize| 0.0;
+        // Voices 0, 1, 2 in turn, then 0 again: never the lowest free one.
+        let mut order = std::vec::Vec::new();
+        for pitch in [0.0, 0.1, 0.2, 0.3, 0.4] {
+            if let Start::Fresh(i) = v.note_on(pitch, 1.0, idle, quiet) {
+                order.push(i);
+            }
+            v.note_off(pitch, |_| {});
+        }
+        assert_eq!(order, [0, 1, 2, 0, 1]);
+        // Off (the default), the lowest free voice every time.
+        let mut plain = Voices::<3>::new(48_000.0);
+        let mut order = std::vec::Vec::new();
+        for pitch in [0.0, 0.1, 0.2] {
+            if let Start::Fresh(i) = plain.note_on(pitch, 1.0, idle, quiet) {
+                order.push(i);
+            }
+            plain.note_off(pitch, |_| {});
+        }
+        assert_eq!(order, [0, 0, 0]);
     }
 }

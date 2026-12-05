@@ -225,6 +225,41 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
   size), and
   `examples/mono.json` bit-identical in WASM (CI).
 
+## 5d. Polysynth (`confu-modules/src/poly.rs`, `OtaLadder` in `filter.rs`, `confu-dsp/src/chorus.rs`)
+
+```
+ keys ─► [arpeggio: up | down | up-down | random, 1–4 oct, anchored clock] ─► voice mode
+          Poly: 6 voices round-robin (steal fade 3 ms) | Unison: all 6, ±25 cents·detune | Mono: legato
+ per voice: saw + pulse (PW manual | LFO | env) + sub (−1 oct) + shared noise, one locked counter,
+            start phase seeded per note
+          ─► ×0.5 ─► OTA LP 24 dB (tanh per stage difference, tanh in the loop; cutoff ×spread[i])
+          ─► ×(1 + ½·k) ─► ×(env | gate) ×amp level ×velocity
+          cutoff = Cutoff·2^(±6·env·amount + 2·LFO·amount + keys·pitch − 2·vel·(1−v) + 2·bend·amount)
+ Σ ─► (×0.57 unison) ─► high-pass: boost (+LP 100 Hz ×0.5) | flat | 240 Hz | 720 Hz (12 dB)
+   ─► ×0.8·level ─► DC blocker ─► chorus ─► l, r
+ chorus: two 128-bucket lines (256-stage), clock 128/delay
+   I 0.513 Hz tri, II 0.863 Hz tri: 1.66–5.35 ms, right inverted;  I+II 9.75 Hz sine 3.3–3.7 ms, in phase
+   out = (dry + 0.83·wet) / 1.83;  hiss −87 dBFS while voices sound; exact zero 20 ms after the last
+ LFO: triangle, free 0.1–30 Hz or synced, faded in over Delay after the first key from silence
+```
+
+- Measured: small signals match the linear ladder (golden
+  `filter.ota.model_error_db` 0.0000). Self-oscillation rings within 3.1
+  cents over three octaves. Summing the chorus to mono costs at most
+  1.12 dB against its channels (golden `chorus.mono_sum_loss_db`).
+- CPU is 3.28% of a core worst case: six voices, every source, full
+  resonance and modulation.
+- The chord reference (`examples/poly.json`) peaks at −3.8 dBFS and
+  −16.2 LUFS, level with `confu.synth` on the same chords. Every chord
+  tone is present, and non-chord bins sit at −89 dB.
+- Tests: `poly::tests` (a six-note chord and a clean steal, round-robin
+  tails, no octave cancellation, unison and mono legato, arpeggio orders,
+  hold, the arpeggio and synced LFO identical at any block size, exact
+  silence after the tail, velocity, LFO delay), `chorus::tests`,
+  `filter::tests::ota_ladder_*`, `blocks.rs` (a stereo instrument wired
+  on both sides), and `examples/poly.json` and `poly-arp.json`
+  bit-identical in WASM (CI).
+
 ## 6. Drums (`confu-modules/src/drums.rs`)
 
 ```

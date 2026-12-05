@@ -581,7 +581,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
-| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; mono v2 controls landed; next: instrument faces (owner picks a direction, [brief](INSTRUMENT-FACES.md)) → poly engine + face → modelled piano (§9 row 5) |
+| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; mono v2 controls and the `confu.poly` engine landed; next: instrument faces (owner picks a direction, [brief](INSTRUMENT-FACES.md)) → modelled piano (§9 row 5) |
 
 ## 9. Implementation sequence
 
@@ -723,7 +723,22 @@ change.
      - Key-tracked self-oscillation is in tune within 5 cents over three
        octaves.
      - Priority and legato tests in `voice.rs`.
-3. **`confu.poly`: six voices, one DCO each, a chorus.**
+3. **`confu.poly`: six voices, one DCO each, a chorus.** Engine landed on
+   2026-12-05 (SYSTEMS §5d), with voice modes, the arpeggiator,
+   velocity and the bender from the faces brief. Its face and the owner's
+   listening pass are open. Measured against the accept list below:
+   - chord steps play;
+   - the chorus rates and sweeps are tested against the circuit
+     measurements;
+   - the hiss sits about 87 dB down;
+   - the mono sum loses at most 1.12 dB.
+
+   Changed from the spec:
+   - The chorus has no compander, because the circuit analysis found
+     none.
+   - The high-pass is global, after the voices, as in the circuit.
+   - Each voice starts at a seeded phase, so octaves in a chord don't
+     cancel.
    - Each voice mixes saw, pulse (manual, LFO or envelope PWM), a square
      sub one octave down and noise.
    - The shared high-pass has four positions, one of which is a low boost.
