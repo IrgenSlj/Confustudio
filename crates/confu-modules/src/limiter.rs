@@ -91,6 +91,11 @@ impl SlidingMin {
     }
 
     fn push(&mut self, v: f32) -> f32 {
+        // Expire the head first so a full ring has room for this sample.
+        if self.len > 0 && self.now - self.index[self.head] >= HOLD as u64 {
+            self.head = (self.head + 1) % HOLD;
+            self.len -= 1;
+        }
         while self.len > 0 {
             let back = (self.head + self.len - 1) % HOLD;
             if self.value[back] >= v {
@@ -103,10 +108,6 @@ impl SlidingMin {
         self.index[at] = self.now;
         self.value[at] = v;
         self.len += 1;
-        while self.index[self.head] + HOLD as u64 <= self.now {
-            self.head = (self.head + 1) % HOLD;
-            self.len -= 1;
-        }
         self.now += 1;
         self.value[self.head]
     }
@@ -249,6 +250,35 @@ impl Module for Limiter {
         };
         for i in 0..ctx.frames {
             (out_l[i], out_r[i]) = self.state.tick(inp[0][i], inp[1][i], ceiling);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sliding_min_matches_the_last_hold_samples_across_ring_wraps() {
+        let count = 4 * HOLD;
+        let mut seed = 0x1234_5678_u32;
+        let random: Vec<_> = (0..count)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 24) as f32 / 255.0
+            })
+            .collect();
+        let rising: Vec<_> = (1..=count).map(|i| i as f32 / count as f32).collect();
+        let falling: Vec<_> = rising.iter().rev().copied().collect();
+
+        for signal in [rising, falling, vec![0.5; count], random] {
+            let mut queue = SlidingMin::new();
+            for (i, &gain) in signal.iter().enumerate() {
+                let start = (i + 1).saturating_sub(HOLD);
+                let expected = signal[start..=i].iter().copied().fold(1.0, f32::min);
+                assert_eq!(queue.push(gain), expected, "sample {i}");
+                assert!(queue.len <= HOLD);
+            }
         }
     }
 }
