@@ -3,7 +3,8 @@
 import workletUrl from './worklet.ts?worker&url';
 import engineWasmUrl from './wasm/confu_web.wasm?url';
 import type { BlockId, DocumentUpdate } from './document';
-import type { FromWorklet, SignalTap, Telemetry, ToWorklet } from './messages';
+import { MAX_SUBSCRIPTIONS, type FromWorklet, type SignalTap, type Telemetry, type ToWorklet } from './messages';
+import { unpackTelemetry } from './telemetry-packet';
 import { OutputTelemetry } from './output-telemetry';
 import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
@@ -114,8 +115,17 @@ export class EngineHost {
 
   private receive(m: FromWorklet): void {
     if (m.type === 'telemetry') {
-      this.output.push(m);
-      this.telemetry?.(m);
+      try {
+        if (m.graph === this.loadId) {
+          const telemetry = unpackTelemetry(m);
+          this.output.push(telemetry);
+          this.telemetry?.(telemetry);
+        }
+      } finally {
+        if (!this.lifecycle.signal.aborted) {
+          this.post({ type: 'recycleTelemetry', buffer: m.buffer }, [m.buffer]);
+        }
+      }
     } else if (m.type === 'warning') {
       this.onWarning?.(m.message);
     } else if (m.type === 'loaded' || m.type === 'error') {
@@ -242,7 +252,7 @@ export class EngineHost {
       if (seen.has(tap.block)) continue;
       seen.add(tap.block);
       this.subscriptions.push({ ...tap });
-      if (this.subscriptions.length === 64) break;
+      if (this.subscriptions.length === MAX_SUBSCRIPTIONS) break;
     }
     if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
   }

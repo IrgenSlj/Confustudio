@@ -3,9 +3,13 @@
 // Control transactions are applied in port order between engine blocks.
 // A patch load is an ordering barrier for records addressed to the old graph.
 
-import { type BlockSignal, DISPLAY_METRICS, type FromWorklet, SCOPE_VALUES, SPECTRUM_BANDS, type SignalTap, TELEMETRY_EVERY, type ToWorklet } from './messages';
-
+import {
+  DISPLAY_METRICS, type FromWorklet, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
+  SCOPE_VALUES, SPECTRUM_BANDS, TAP_FLAGS, type SignalTap, TELEMETRY_EVERY,
+  type TelemetryPacket, type ToWorklet,
+} from './messages';
 import { RecentAudio } from './recent-audio';
+import { TELEMETRY_BYTES, TELEMETRY_HEADER } from './telemetry-packet';
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -41,6 +45,22 @@ const MAX_QUEUED_BYTES = 256 * 1024;
 const PREVIEW_BATCH_LIMIT = MAX_QUEUED_BATCHES - CONTROL_BATCHES_PER_BLOCK;
 const PREVIEW_BYTE_LIMIT = MAX_QUEUED_BYTES - CONTROL_BYTES_PER_BLOCK;
 
+const TELEMETRY_BUFFERS = 4;
+
+class PacketBuffer {
+  readonly words: Uint32Array<ArrayBuffer>;
+  readonly floats: Float32Array<ArrayBuffer>;
+  readonly message: TelemetryPacket;
+  readonly transfer: [ArrayBuffer];
+
+  constructor(buffer = new ArrayBuffer(TELEMETRY_BYTES)) {
+    this.words = new Uint32Array(buffer);
+    this.floats = new Float32Array(buffer);
+    this.message = { type: 'telemetry', buffer, graph: 0, renderTime: 0, position: 0, playing: false, skipped: 0 };
+    this.transfer = [buffer];
+  }
+}
+
 class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
   private engine: number;
@@ -57,13 +77,23 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private rejectedBatches = 0;
   private nextWarningFrame = 0;
   private failed = false;
-  private taps: SignalTap[] = [];
-  private noteTaps: SignalTap[] = [];
-  private soundTaps: SignalTap[] = [];
-  private noteOns: number[] = [];
+  private readonly taps: SignalTap[] = new Array(MAX_SIGNAL_TAPS);
+  private readonly tapFlags = new Uint8Array(MAX_SIGNAL_TAPS);
+  private readonly noteTaps: SignalTap[] = new Array(MAX_SUBSCRIPTIONS);
+  private readonly soundTaps: SignalTap[] = new Array(MAX_SUBSCRIPTIONS);
+  private readonly noteHits = new Uint8Array(MAX_SUBSCRIPTIONS);
+  private tapCount = 0;
+  private noteCount = 0;
+  private soundCount = 0;
+  private graphId = 0;
+  private skippedTelemetry = 0;
+  private availablePackets = TELEMETRY_BUFFERS;
+  private readonly packets: (PacketBuffer | undefined)[] =
+    Array.from({ length: TELEMETRY_BUFFERS }, () => new PacketBuffer());
   private lastPlaying = false;
   private framesSinceTelemetry = 0;
   private memory!: Uint8Array<ArrayBuffer>;
+  private wasmFloats!: Float32Array<ArrayBuffer>;
   private left!: Float32Array<ArrayBuffer>;
   private right!: Float32Array<ArrayBuffer>;
 
@@ -85,6 +115,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     const buffer = this.x.memory.buffer;
     if (this.memory?.buffer === buffer) return;
     this.memory = new Uint8Array(buffer);
+    this.wasmFloats = new Float32Array(buffer);
     this.left = new Float32Array(buffer, this.x.confu_output_ptr(this.engine, 0), BLOCK);
     this.right = new Float32Array(buffer, this.x.confu_output_ptr(this.engine, 1), BLOCK);
   }
@@ -98,15 +129,23 @@ class ConfuProcessor extends AudioWorkletProcessor {
   }
 
   private monitor(taps: SignalTap[]): void {
-    const previous = this.taps.length;
-    this.taps = taps.filter((tap) => !tap.noteOns).slice(0, 32);
-    for (let index = 0; index < Math.max(previous, this.taps.length); index++) {
-      const tap = this.taps[index];
-      const flags = (tap?.scope ? 1 : 0) | (tap?.master ? 2 : 0) | (tap?.gainReduction ? 4 : 0) | (tap?.spectrum ? 8 : 0);
-      this.x.confu_display_tap(this.engine, index, tap?.block ?? 0, tap?.slot ?? 0xffffffff, flags);
+    const previous = this.tapCount;
+    this.tapCount = this.noteCount = this.soundCount = 0;
+    this.noteHits.fill(0);
+    for (let i = 0; i < Math.min(taps.length, MAX_SUBSCRIPTIONS); i++) {
+      const tap = taps[i]!;
+      if (tap.sound) this.soundTaps[this.soundCount++] = tap;
+      if (tap.noteOns) this.noteTaps[this.noteCount++] = tap;
+      else if (this.tapCount < MAX_SIGNAL_TAPS) {
+        const index = this.tapCount++;
+        const flags = (tap.scope ? TAP_FLAGS.scope : 0) | (tap.master ? TAP_FLAGS.master : 0)
+          | (tap.gainReduction ? TAP_FLAGS.reduction : 0) | (tap.spectrum ? TAP_FLAGS.spectrum : 0);
+        this.taps[index] = tap;
+        this.tapFlags[index] = flags;
+        this.x.confu_display_tap(this.engine, index, tap.block, tap.slot, flags);
+      }
     }
-    this.noteTaps = taps.filter((tap) => tap.noteOns);
-    this.soundTaps = taps.filter((tap) => tap.sound);
+    for (let i = this.tapCount; i < previous; i++) this.x.confu_display_tap(this.engine, i, 0, 0xffffffff, 0);
   }
 
   private receive(m: ToWorklet): void {
@@ -115,6 +154,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.enqueueControls(m.records, m.previewKey);
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
+    } else if (m.type === 'recycleTelemetry') {
+      if (m.buffer.byteLength === TELEMETRY_BYTES && this.availablePackets < TELEMETRY_BUFFERS) {
+        this.packets[this.availablePackets++] = new PacketBuffer(m.buffer);
+      }
     } else if (m.type === 'keep') {
       this.cancelKeep();
       const { start, length } = this.recent.range(m.samples.length);
@@ -133,6 +176,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
         this.enqueueControls(m.records);
         this.monitor(m.taps);
         this.framesSinceTelemetry = TELEMETRY_FRAMES;
+        this.graphId = m.id;
         this.post({ type: 'loaded', id: m.id });
       } else {
         const bytes = new Uint8Array(
@@ -255,64 +299,109 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.copyKeep();
     const n = this.x.confu_process(this.engine, frames);
     this.refreshViews();
-    out?.[0]?.set(n === BLOCK ? this.left : this.left.subarray(0, n), offset);
-    out?.[1]?.set(n === BLOCK ? this.right : this.right.subarray(0, n), offset);
+    const left = out?.[0];
+    const right = out?.[1];
+    if (n === BLOCK) {
+      left?.set(this.left, offset);
+      right?.set(this.right, offset);
+    } else {
+      if (left) for (let i = 0; i < n; i++) left[offset + i] = this.left[i]!;
+      if (right) for (let i = 0; i < n; i++) right[offset + i] = this.right[i]!;
+    }
 
     const playing = this.x.confu_playing(this.engine) === 1;
-    if (playing && out?.[0] && out[1]) this.recent.push(this.left, this.right, n);
-    for (const tap of this.noteTaps) {
-      if (this.x.confu_emitted_note_on(this.engine, tap.slot)) this.noteOns.push(tap.block);
+    if (playing && left && right) this.recent.push(this.left, this.right, n);
+    let hit = false;
+    for (let i = 0; i < this.noteCount; i++) {
+      if (this.x.confu_emitted_note_on(this.engine, this.noteTaps[i]!.slot)) {
+        this.noteHits[i] = 1;
+        hit = true;
+      }
     }
     const display = this.x.confu_display_due(this.engine) === 1;
     this.framesSinceTelemetry += n;
-    if (this.framesSinceTelemetry >= TELEMETRY_FRAMES || playing !== this.lastPlaying || this.noteOns.length || display) {
-      const signals = display ? this.taps.map((tap, index) => {
-        const ptr = this.x.confu_display_frame(this.engine, index);
-        const metrics = new Float32Array(this.memory.buffer, ptr, DISPLAY_METRICS);
-        const signal: BlockSignal = {
-          block: tap.block, rms: metrics[0]!, peak: metrics[1]!, truePeak: metrics[2]!, lufs: metrics[3]!, reduction: metrics[4]!,
-        };
-        if (!tap.scope && !tap.spectrum) return signal;
-        const graphics = new Float32Array(this.memory.buffer, ptr + DISPLAY_METRICS * 4, SCOPE_VALUES + SPECTRUM_BANDS * 2);
-        if (tap.scope) signal.scope = graphics.slice(0, SCOPE_VALUES);
-        if (tap.spectrum) {
-          signal.spectrum = graphics.slice(SCOPE_VALUES, SCOPE_VALUES + SPECTRUM_BANDS);
-          signal.spectrumPeak = graphics.slice(SCOPE_VALUES + SPECTRUM_BANDS);
-        }
-        return signal;
-      }) : [];
-      const heads = playing ? this.noteTaps.flatMap((tap) => {
-        const view = new Float32Array(this.memory.buffer, this.x.confu_telemetry(this.engine, tap.slot), 4);
-        return view[0]! >= 3 ? [{ block: tap.block, pattern: view[1]!, step: view[2]!, lap: view[3]! }] : [];
-      }) : [];
-      const sounds = this.soundTaps.map((tap) => {
-        const ptr = this.x.confu_telemetry(this.engine, tap.slot);
-        const count = new Float32Array(this.memory.buffer, ptr, 1)[0]!;
-        const values = Array.from(new Float32Array(this.memory.buffer, ptr + 4, count));
-        const live = this.x.confu_modulated(this.engine, tap.slot);
-        const pairs = new Float32Array(this.memory.buffer, live, 1)[0]!;
-        return { block: tap.block, values, modulated: Array.from(new Float32Array(this.memory.buffer, live + 4, 2 * pairs)) };
-      });
-      this.post({
-        type: 'telemetry',
-        signals,
-        heads,
-        sounds,
-        renderTime: (currentFrame + offset + n) / sampleRate,
-        position: this.x.confu_position(this.engine),
-        playing,
-        controlQueue: {
-          pending: this.queueLength, deferredBlocks: this.deferredBlocks,
-          droppedEvents: this.x.confu_dropped_events(this.engine), rejectedBatches: this.rejectedBatches,
-          coalescedPreviews: this.coalescedPreviews, droppedPreviews: this.droppedPreviews,
-        },
-        noteOns: this.noteOns,
-      });
-      this.noteOns.length = 0;
+    if (this.framesSinceTelemetry >= TELEMETRY_FRAMES || playing !== this.lastPlaying || hit || display) {
+      if (this.availablePackets) this.publishTelemetry(display, playing, offset + n);
+      else {
+        this.skippedTelemetry++;
+        this.noteHits.fill(0);
+      }
       this.lastPlaying = playing;
       this.framesSinceTelemetry = 0;
     }
   }
+
+  private publishTelemetry(display: boolean, playing: boolean, quantumEnd: number): void {
+    const index = --this.availablePackets;
+    const packet = this.packets[index]!;
+    this.packets[index] = undefined;
+    const { message, words, floats } = packet;
+    let at = TELEMETRY_HEADER;
+    words[0] = display ? this.tapCount : 0;
+    if (display) {
+      for (let i = 0; i < this.tapCount; i++) {
+        const flags = this.tapFlags[i]!;
+        words[at++] = this.taps[i]!.block;
+        words[at++] = flags;
+        let src = this.x.confu_display_frame(this.engine, i) >>> 2;
+        for (let j = 0; j < DISPLAY_METRICS; j++) floats[at++] = this.wasmFloats[src++]!;
+        if (flags & TAP_FLAGS.scope) {
+          for (let j = 0; j < SCOPE_VALUES; j++) floats[at++] = this.wasmFloats[src + j]!;
+        }
+        src += SCOPE_VALUES;
+        if (flags & TAP_FLAGS.spectrum) {
+          for (let j = 0; j < SPECTRUM_BANDS * 2; j++) floats[at++] = this.wasmFloats[src + j]!;
+        }
+      }
+    }
+    let count = 0;
+    for (let i = 0; i < this.noteCount; i++) {
+      if (this.noteHits[i]) {
+        words[at++] = this.noteTaps[i]!.block;
+        this.noteHits[i] = 0;
+        count++;
+      }
+    }
+    words[1] = count;
+    count = 0;
+    if (playing) {
+      for (let i = 0; i < this.noteCount; i++) {
+        const tap = this.noteTaps[i]!;
+        const src = this.x.confu_telemetry(this.engine, tap.slot) >>> 2;
+        if (this.wasmFloats[src]! < 3) continue;
+        words[at++] = tap.block;
+        for (let j = 1; j <= 3; j++) floats[at++] = this.wasmFloats[src + j]!;
+        count++;
+      }
+    }
+    words[2] = count;
+    words[3] = this.soundCount;
+    for (let i = 0; i < this.soundCount; i++) {
+      const tap = this.soundTaps[i]!;
+      const src = this.x.confu_telemetry(this.engine, tap.slot) >>> 2;
+      const live = this.x.confu_modulated(this.engine, tap.slot) >>> 2;
+      const values = this.wasmFloats[src]!;
+      const modulated = this.wasmFloats[live]! * 2;
+      words[at++] = tap.block;
+      words[at++] = values;
+      words[at++] = modulated;
+      for (let j = 1; j <= values; j++) floats[at++] = this.wasmFloats[src + j]!;
+      for (let j = 1; j <= modulated; j++) floats[at++] = this.wasmFloats[live + j]!;
+    }
+    words[4] = this.queueLength;
+    words[5] = this.deferredBlocks;
+    words[6] = this.x.confu_dropped_events(this.engine);
+    words[7] = this.rejectedBatches;
+    words[8] = this.coalescedPreviews;
+    words[9] = this.droppedPreviews;
+    message.graph = this.graphId;
+    message.renderTime = (currentFrame + quantumEnd) / sampleRate;
+    message.position = this.x.confu_position(this.engine);
+    message.playing = playing;
+    message.skipped = this.skippedTelemetry;
+    this.port.postMessage(message, packet.transfer);
+  }
+
 }
 
 registerProcessor('confu', ConfuProcessor);

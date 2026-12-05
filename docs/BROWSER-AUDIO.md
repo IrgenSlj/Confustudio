@@ -102,8 +102,13 @@ at staggered times and publish at 30 Hz. In one sequential ARM64 Node
 comparison on 3,000 stress blocks with 13 analyzers, p95 on publishing
 blocks fell from 2.064 to 1.510 ms and all-block p99 from 2.046 to 1.617 ms.
 The no-analyzer comparison was 1.454 and 1.450 ms on publishing blocks.
-These are whole WASM blocks. Physical dropout and JS packaging measurements
-remain open.
+These are whole WASM blocks. Worklet telemetry now writes into a bank of
+four transferable packets. The UI decodes and returns each buffer, and
+discards frames from an older graph generation. If the receiver stalls,
+audio continues while visual packets are skipped and counted. WAV capture
+and note events keep their existing engine paths. Buffer-return handlers
+rebind views on the audio thread, and physical-device dropout and browser
+packaging timing still need measurement.
 
 ## 3. Prepare the graph off the audio thread
 

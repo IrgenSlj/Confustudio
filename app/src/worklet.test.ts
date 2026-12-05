@@ -1,22 +1,31 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
-import type { FromWorklet, ToWorklet } from './messages';
+import type { FromWorklet, Telemetry, TelemetryPacket, ToWorklet } from './messages';
+import { unpackTelemetry } from './telemetry-packet';
 import { Encoder } from './protocol';
 
 type Processor = AudioWorkletProcessor & {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
-async function harness() {
+async function harness(recycle = true) {
   const rate = 48_000;
-  const messages: FromWorklet[] = [];
+  const messages: (Exclude<FromWorklet, TelemetryPacket> | ({ type: 'telemetry' } & Telemetry))[] = [];
+  const packets: TelemetryPacket[] = [];
   let Processor: (new (options: AudioWorkletNodeOptions) => Processor) | undefined;
   vi.stubGlobal('sampleRate', rate);
   vi.stubGlobal('currentFrame', 0);
   vi.stubGlobal('AudioWorkletProcessor', class {
     port = {
       onmessage: (_event: { data: ToWorklet }) => {},
-      postMessage: (message: FromWorklet) => messages.push(structuredClone(message)),
+      postMessage: (message: FromWorklet, transfer: ArrayBuffer[] = []) => {
+        const m = structuredClone(message, { transfer });
+        if (m.type === 'telemetry') {
+          messages.push({ type: 'telemetry', ...unpackTelemetry(m) });
+          if (recycle) this.port.onmessage({ data: { type: 'recycleTelemetry', buffer: m.buffer } });
+          else packets.push(m);
+        } else messages.push(m);
+      },
     };
   });
   vi.stubGlobal('registerProcessor', (_name: string, ctor: typeof Processor) => { Processor = ctor; });
@@ -42,7 +51,7 @@ async function harness() {
     const receive = (data: ToWorklet) => processor.port.onmessage!(new MessageEvent('message', { data }));
     return { processor, receive };
   }
-  return { rate, messages, patch, create };
+  return { rate, messages, packets, patch, create };
 }
 
 test('fills variable render quanta and clocks telemetry and Keep across engine blocks', async () => {
@@ -193,6 +202,48 @@ test('only coalesces adjacent previews and reserves capacity for an ordered stop
     expect(messages.findLast((message) => message.type === 'telemetry')).toMatchObject({
       playing: false, controlQueue: { pending: 0, coalescedPreviews: 1, droppedPreviews: 19 },
     });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('bounds telemetry in flight, then resumes with fresh scopes after recycling', async () => {
+  try {
+    const { packets, messages, patch, create } = await harness(false);
+    const { processor, receive } = create();
+    const out = [[new Float32Array(128), new Float32Array(128)]];
+    receive({
+      type: 'load', id: 76, patch, live: false, records: new Encoder().play().take(),
+      taps: [
+        { block: 0xf000001f, slot: 0, scope: true },
+        { block: 0xf000002f, slot: 1, scope: false, spectrum: true },
+      ],
+    });
+    let frame = 0;
+    const run = (blocks: number) => {
+      for (let i = 0; i < blocks; i++, frame += 128) {
+        vi.stubGlobal('currentFrame', frame);
+        expect(processor.process([], out)).toBe(true);
+      }
+    };
+    run(60);
+    expect(packets).toHaveLength(4);
+    expect(out[0]?.[0]?.some((sample) => sample !== 0)).toBe(true);
+    const returned = packets.shift()!;
+    receive({ type: 'recycleTelemetry', buffer: returned.buffer });
+    run(28);
+    expect(packets).toHaveLength(4);
+    expect(packets.at(-1)).toMatchObject({ graph: 76, playing: true, skipped: expect.any(Number) });
+    expect(packets.at(-1)!.skipped).toBeGreaterThan(0);
+    const latestDisplay = messages.at(-1);
+    expect(latestDisplay).toMatchObject({
+      signals: [{ block: 0xf000001f }, { block: 0xf000002f }],
+    });
+    if (latestDisplay?.type !== 'telemetry') throw new Error('missing display');
+    expect(latestDisplay.signals[0]?.scope).toHaveLength(320);
+    expect(latestDisplay.signals[0]?.spectrum).toBeUndefined();
+    expect(latestDisplay.signals[1]?.scope).toBeUndefined();
+    expect(latestDisplay.signals[1]?.spectrum).toHaveLength(64);
   } finally {
     vi.unstubAllGlobals();
   }

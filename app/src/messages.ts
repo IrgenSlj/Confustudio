@@ -37,6 +37,8 @@ export interface Telemetry {
     pending: number; deferredBlocks: number; droppedEvents: number; rejectedBatches: number;
     coalescedPreviews: number; droppedPreviews: number;
   };
+  /** Visual frames skipped because the main thread had all packet buffers. */
+  skippedTelemetry?: number;
   /** Optional per-block RMS and scope, addressed by stable document ID. */
   signals: BlockSignal[];
   /** Monitored lanes that emitted a note-on in this quantum. */
@@ -54,6 +56,7 @@ export type ToWorklet =
   | { type: 'load'; id: number; patch: Uint8Array; live: boolean; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array; previewKey?: number }
   | { type: 'signals'; taps: SignalTap[] }
+  | { type: 'recycleTelemetry'; buffer: ArrayBuffer }
   | { type: 'keep'; samples: Float32Array<ArrayBuffer>; reply: MessagePort };
 
 export type FromWorklet =
@@ -61,10 +64,24 @@ export type FromWorklet =
   | { type: 'loaded'; id: number }
   | { type: 'warning'; message: string }
   | { type: 'error'; id?: number; message: string }
-  | ({ type: 'telemetry' } & Telemetry);
+  | TelemetryPacket;
+
+export interface TelemetryPacket {
+  type: 'telemetry';
+  buffer: ArrayBuffer;
+  graph: number;
+  renderTime: number;
+  position: number;
+  playing: boolean;
+  skipped: number;
+}
 
 /** Render quanta between telemetry messages (~21 ms at 48 kHz). */
 export const TELEMETRY_EVERY = 8;
 export const SCOPE_VALUES = 320;
 export const SPECTRUM_BANDS = 64;
 export const DISPLAY_METRICS = 5;
+
+export const MAX_SIGNAL_TAPS = 32;
+export const MAX_SUBSCRIPTIONS = 64;
+export const TAP_FLAGS = { scope: 1, master: 2, reduction: 4, spectrum: 8 } as const;
