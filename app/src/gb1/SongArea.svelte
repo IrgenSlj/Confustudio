@@ -14,8 +14,8 @@
    * verse. The pinned column above the bus keys edits the section itself.
    * Every change is one Rust `setArrangement`, so undo is exact.
    */
-  let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canUndo, canRedo, busy, theme, hints,
-    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
+  let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canUndo, canRedo, busy, theme, hints, wavProgress, wavReady,
+    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onWav, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
     song: SongDocument;
     /** Folded groups: their tracks' tiles are hidden with their keys. */
     folded: ReadonlySet<number>;
@@ -40,6 +40,9 @@
     onNewSong: () => void;
     onImportSong: (file: File) => void;
     onExportSong: () => void;
+    wavProgress: number | null;
+    wavReady: boolean;
+    onWav: () => void;
     onHistory: (redo: boolean) => void;
     onTheme: () => void;
     onHints: () => void;
@@ -160,6 +163,10 @@
     <button type="button" class="cx-len-step is-word" disabled={busy} onclick={onNewSong}>New song</button>
     <button type="button" class="cx-len-step is-word" disabled={busy} onclick={() => projectFile.click()}>Import song</button>
     <button type="button" class="cx-len-step is-word" disabled={busy} onclick={onExportSong}>Export song</button>
+    <button type="button" class="cx-len-step is-word" disabled={!wavReady && wavProgress === null && (busy || !rows.length)}
+      title="Render the arrangement as 24-bit WAV with a four-second tail" onclick={onWav}>
+      {wavReady ? 'Download WAV' : wavProgress === null ? 'Export WAV' : `Cancel ${wavProgress}%`}
+    </button>
     <input type="file" accept=".json,application/json" hidden aria-label="Song file" bind:this={projectFile}
       onchange={(event) => {
         const file = event.currentTarget.files?.[0];

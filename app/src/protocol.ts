@@ -108,7 +108,7 @@ export class Encoder {
   }
 
   /** The encoded records; resets the encoder. */
-  take(): Uint8Array {
+  take(): Uint8Array<ArrayBuffer> {
     const out = new Uint8Array(this.buf.slice(0, this.len));
     this.len = 0;
     return out;

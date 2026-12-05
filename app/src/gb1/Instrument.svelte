@@ -6,6 +6,9 @@
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { EngineHost } from '../engine';
+  import { Encoder } from '../protocol';
+  import { renderSong } from '../song-render';
+  import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS } from '../wav';
   import { descriptor, format, toNormalized } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry } from '../store';
   import Automation from './Automation.svelte';
@@ -182,6 +185,9 @@
   let hints = $state(false);
   let octave = $state(0);
   let status = $state('');
+  let wavProgress = $state<number | null>(null);
+  let wavFile = $state<{ blob: Blob; title: string } | null>(null);
+  let wavRender: AbortController | undefined;
   let audioStatus = $state('');
   let muted = $state.raw<Set<number>>(new Set());
   let solo = $state.raw<Set<number>>(new Set());
@@ -457,6 +463,7 @@
       document.removeEventListener('visibilitychange', visibility);
       void workspace?.close().catch(report);
       void host?.close().catch(report);
+      wavRender?.abort();
     };
   });
 
@@ -1468,13 +1475,57 @@
   function exportSong() {
     if (!workspace || !wsState?.song) return;
     const snapshot = workspace.snapshot().song;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }));
+    downloadProjectFile(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }), wsState.song.name, 'confu-song.json');
+  }
+
+  function downloadProjectFile(file: Blob, title: string, extension: string) {
+    const url = URL.createObjectURL(file);
     const link = document.createElement('a');
-    const name = wsState.song.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'CONFUstudio';
+    const name = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'CONFUstudio';
     link.href = url;
-    link.download = `${name}.confu-song.json`;
+    link.download = `${name}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function exportWav() {
+    if (wavRender) { wavRender.abort(); return; }
+    if (wavFile) {
+      downloadProjectFile(wavFile.blob, wavFile.title, 'wav');
+      wavFile = null;
+      return;
+    }
+    if (!workspace || !wsState?.song || graphBusy) return;
+    const current = workspace.snapshot().song;
+    const bars = current.arrangement.reduce((total, row) => total + row.bars, 0);
+    if (!bars) return;
+    const seconds = bars * 4 * 60 / current.tempo;
+    if (seconds + SONG_WAV_TAIL_SECONDS > MAX_SONG_WAV_SECONDS) {
+      throw new Error('WAV export supports up to ten minutes including the effect tail');
+    }
+    const title = wsState.song.name;
+    const { patch, slots } = workspace.renderPatch();
+    const controls = new Encoder();
+    for (const lane of current.tracks) {
+      const slot = slots[lane.id];
+      if (slot !== undefined) controls.setParam(slot, songModeParam, 1);
+    }
+    const controller = new AbortController();
+    wavRender = controller;
+    wavProgress = 0;
+    status = '';
+    try {
+      const blob = await renderSong({
+        engineUrl: new URL('confu_web.wasm', document.baseURI).href,
+        patch, controls: controls.play().take(), musicalFrames: Math.ceil(seconds * SONG_WAV_RATE),
+      }, controller.signal, (percent) => wavProgress = percent);
+      wavFile = { blob, title };
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      wavProgress = null;
+      wavRender = undefined;
+    }
   }
 
   function resetTransport() {
@@ -1718,6 +1769,7 @@
           onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
           onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
           onImportSong={(file) => void importSong(file).catch(report)} onExportSong={exportSong}
+          {wavProgress} wavReady={wavFile !== null} onWav={() => void exportWav().catch(report)}
           onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
           onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} {folded} bind:scroller={mixerScroll} />
       {/if}

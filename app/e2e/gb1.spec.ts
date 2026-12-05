@@ -1275,3 +1275,29 @@ test('only requests spectrum data for the stress project’s visible pedal chain
   await panel(page, 'Effects rack').getByRole('button', { name: 'Close effects', exact: true }).click();
   await expect.poll(scopedPedals).toEqual([]);
 });
+
+test('exports the arrangement as stereo 24-bit WAV with a tail without starting playback', async ({ page }) => {
+  const demo = JSON.parse(await readFile(new URL('../../examples/gb1-demo.confu-song.json', import.meta.url), 'utf8'));
+  demo.arrangement = [{ pattern: 15, bars: 1 }, { pattern: 0, bars: 1 }];
+  const file = Buffer.from(JSON.stringify(demo));
+  await page.goto('/');
+  await openArea(page, 'Song');
+  await page.getByLabel('Song file', { exact: true })
+    .setInputFiles({ name: 'Arrangement.confu-song.json', mimeType: 'application/json', buffer: file });
+  await page.getByRole('button', { name: 'Export WAV', exact: true }).click();
+  const ready = page.getByRole('button', { name: 'Download WAV', exact: true });
+  await expect(ready).toBeVisible({ timeout: 15_000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), ready.click()]);
+  expect(download.suggestedFilename()).toBe('Arrangement.wav');
+  const wav = await readFile((await download.path())!);
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(wav.readUInt16LE(22)).toBe(2);
+  expect(wav.readUInt32LE(24)).toBe(48_000);
+  expect(wav.readUInt16LE(34)).toBe(24);
+  const stride = 6;
+  expect(wav.readUInt32LE(40)).toBe(8 * 48_000 * stride);
+  expect(wav.length).toBe(44 + 8 * 48_000 * stride);
+  expect(wav.subarray(44, 44 + 48_000 * stride).some((byte) => byte !== 0)).toBe(false);
+  expect(wav.subarray(44 + 2 * 48_000 * stride, 44 + 4 * 48_000 * stride).some((byte) => byte !== 0)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});

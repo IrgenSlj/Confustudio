@@ -64,6 +64,13 @@ export class BlocksWorkspace {
     return this.core.snapshot();
   }
 
+  /** Fresh patch for rendering a saved arrangement in a separate engine. */
+  renderPatch() {
+    const update = this.core.engine();
+    if (update.kind !== 'patch') throw new Error('No song patch to render');
+    return update;
+  }
+
   chains() {
     return describeBlocks(this.snapshot().song);
   }

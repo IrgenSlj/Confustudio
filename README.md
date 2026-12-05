@@ -34,6 +34,10 @@ Early, and playable: **https://irgenslj.github.io/Confustudio/**
 [`docs/PLAN.md`](./docs/PLAN.md) has the roadmap and the status table. The old
 JavaScript prototype is kept only at the git tag `prototype-final`.
 
+The Song screen exports editable song JSON and renders an arrangement as
+stereo WAV. View the [demo and stress projects](./docs/PLAN.md#browser-playback-fixtures)
+for two importable examples.
+
 ## Quick start
 
 Requires [rustup](https://rustup.rs) (the pinned toolchain and WASM target

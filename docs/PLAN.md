@@ -600,11 +600,11 @@ land independently if their player-facing behavior is complete and verified.
 
 Step 1 is implemented. Steps 2–4 have landed the browser fixtures,
 variable-quanta rendering, visible-chain analyzers, bounded Keep copies,
-JSON song interchange, and a 1.5-second foreground autosave deadline during
-continuous edits. Physical route and timing checks, timestamped capture,
-bounded graph/control transactions, save conflicts, and offline WAV export
-remain open. The phone and tablet layout keeps the original fixed device
-with a deeper sequencer and mixer area.
+JSON song interchange, a 1.5-second foreground autosave deadline during
+continuous edits, and offline arrangement WAV export. Physical route and
+timing checks, timestamped capture, bounded graph/control transactions and
+save conflicts remain open. The phone and tablet layout keeps the original
+fixed device with a deeper sequencer and mixer area.
 
 For each release, keep the current document fixtures, native/WASM renders,
 browser acceptance and source decisions together with the status table.
@@ -634,6 +634,11 @@ Keep. Record device, OS, browser, playing route, rough spots and the exact
 gesture that triggered them. Repeat after returning from another app and
 after a route change. CI renders pattern A for native/WASM parity. The
 device run exercises the arrangement and real output.
+
+In Song, Export WAV renders the full arrangement from its saved settings in
+a worker, including a four-second tail. Download WAV saves the resulting
+48 kHz stereo 24-bit file. This pass supports up to ten minutes including
+the tail. Keep captures a recent performance from the running instrument.
 
 To isolate the Rust display work on the stress patch, run the commands below
 after a WASM build. In two local ARM64 Node runs, the 95th-percentile render
