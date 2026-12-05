@@ -1187,7 +1187,12 @@ test('a time pedal bypass cuts by default and its trails switch lets it ring out
 
 test('the master board ends on the FireFighter limiter, bolted on and always on', async ({ page }) => {
   await page.goto('/');
-  await trackKey(page, 'Master chain').click();
+  const master = trackKey(page, 'Master chain');
+  await expect(master).toBeVisible();
+  const trackStrip = (await panel(page, 'Tracks').boundingBox())!;
+  const masterKey = (await master.boundingBox())!;
+  expect(masterKey.x + masterKey.width).toBeLessThanOrEqual(trackStrip.x + trackStrip.width);
+  await master.click();
   const board = panel(page, 'Effects rack');
   const limiter = board.getByRole('article', { name: /FireFighter limiter/ });
   await expect(limiter).toBeVisible();
