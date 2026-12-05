@@ -24,7 +24,7 @@ async function harness() {
   await import('./worklet');
   const Worklet = Processor;
   if (!Worklet) throw new Error('worklet did not register a processor');
-  const bytes = await readFile(new URL('../public/confu_web.wasm', import.meta.url));
+  const bytes = await readFile(new URL('./wasm/confu_web.wasm', import.meta.url));
   const patch = new TextEncoder().encode(JSON.stringify({
       modules: [
         { slot: 0, type: 'confu.osc', params: { freq: 330 } },

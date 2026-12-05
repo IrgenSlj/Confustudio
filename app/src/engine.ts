@@ -1,6 +1,7 @@
 // The engine host: boots the worklet and turns calls into control records.
 
 import workletUrl from './worklet.ts?worker&url';
+import engineWasmUrl from './wasm/confu_web.wasm?url';
 import type { BlockId, DocumentUpdate } from './document';
 import type { FromWorklet, SignalTap, Telemetry, ToWorklet } from './messages';
 import { OutputTelemetry } from './output-telemetry';
@@ -42,7 +43,7 @@ export class EngineHost {
     try {
       progress('loading engine…');
       const [bytes] = await Promise.all([
-        fetch(new URL('confu_web.wasm', document.baseURI)).then((r) => {
+        fetch(new URL(engineWasmUrl, document.baseURI)).then((r) => {
           if (!r.ok) throw new Error(`engine: HTTP ${r.status}`);
           return r.arrayBuffer();
         }),

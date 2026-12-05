@@ -1,3 +1,5 @@
+import documentWasmUrl from './wasm/confu_doc_web.wasm?url';
+
 /** Trig conditions, with the engine's codes. */
 export const CONDITIONS: { code: number; label: string }[] = [
   { code: 0, label: 'always' },
@@ -209,7 +211,7 @@ export class DocumentCore {
     this.handle = wasm.confu_doc_create();
   }
 
-  static async load(url = new URL('confu_doc_web.wasm', document.baseURI)): Promise<DocumentCore> {
+  static async load(url = new URL(documentWasmUrl, document.baseURI)): Promise<DocumentCore> {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`document engine: HTTP ${response.status}`);
     return DocumentCore.instantiate(await response.arrayBuffer());

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import engineWasmUrl from '../wasm/confu_web.wasm?url';
   import { ActionMap } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { CONDITIONS, DocumentCore, GROUP_LIMITS, MAX_STEPS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
@@ -546,9 +547,14 @@
     opening = EngineHost.start((message) => { audioStatus = message; }).then(async (audio) => {
       if (!workspace || disposed) { await audio.close(); throw new Error('Song session closed'); }
       try {
+        let dropped = 0;
         audio.telemetry = (telemetry) => {
           lastPosition = telemetry.position;
           renderPlaying = telemetry.playing;
+          // Overload is rare and audible: say so instead of losing notes quietly.
+          const lost = telemetry.controlQueue?.droppedEvents ?? 0;
+          if (lost > dropped && !status) status = 'Too many notes in one moment: some were skipped';
+          dropped = lost;
         };
         audio.onError = (error) => { if (host === audio) audioFailure(error); };
         audio.onStateChange = (state) => {
@@ -1542,7 +1548,7 @@
     status = '';
     try {
       const blob = await renderSong({
-        engineUrl: new URL('confu_web.wasm', document.baseURI).href,
+        engineUrl: new URL(engineWasmUrl, document.baseURI).href,
         patch, controls: controls.play().take(), musicalFrames: Math.ceil(seconds * SONG_WAV_RATE),
       }, controller.signal, (percent) => wavProgress = percent);
       wavFile = { blob, title };

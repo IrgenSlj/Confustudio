@@ -20,6 +20,7 @@ interface Exports {
   confu_position(e: number): number;
   confu_playing(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
+  confu_dropped_events(e: number): number;
   confu_display_tap(e: number, index: number, block: number, slot: number, flags: number): void;
   confu_display_due(e: number): number;
   confu_display_frame(e: number, index: number): number;
@@ -268,7 +269,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
         renderTime: (currentFrame + offset + n) / sampleRate,
         position: this.x.confu_position(this.engine),
         playing,
-        controlQueue: { pending: this.queueLength, deferredBlocks: this.deferredBlocks },
+        controlQueue: { pending: this.queueLength, deferredBlocks: this.deferredBlocks, droppedEvents: this.x.confu_dropped_events(this.engine) },
         noteOns: this.noteOns,
       });
       this.noteOns.length = 0;

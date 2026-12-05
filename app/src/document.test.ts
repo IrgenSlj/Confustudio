@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { DocumentCore, type DocumentUpdate } from './document';
 import { descriptor } from './params';
 
-const artifact = (name: string) => readFile(new URL(`../public/${name}.wasm`, import.meta.url));
+const artifact = (name: string) => readFile(new URL(`./wasm/${name}.wasm`, import.meta.url));
 const fixture = async (name: string): Promise<unknown> =>
   JSON.parse(await readFile(new URL(`../../tests/doc/${name}.json`, import.meta.url), 'utf8'));
 

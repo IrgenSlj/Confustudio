@@ -18,7 +18,7 @@ const insert = {
 } as const;
 
 async function workspace(onAudioError = vi.fn()) {
-  const wasm = await readFile(new URL('../../public/confu_doc_web.wasm', import.meta.url));
+  const wasm = await readFile(new URL('../wasm/confu_doc_web.wasm', import.meta.url));
   return new BlocksWorkspace(await DocumentCore.instantiate(wasm), vi.fn(), onAudioError);
 }
 
