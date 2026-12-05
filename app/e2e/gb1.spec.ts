@@ -1301,3 +1301,27 @@ test('exports the arrangement as stereo 24-bit WAV with a tail without starting 
   expect(wav.subarray(44 + 2 * 48_000 * stride, 44 + 4 * 48_000 * stride).some((byte) => byte !== 0)).toBe(true);
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
+
+test('shows interrupted audio and resumes on the next gesture without restarting playback', async ({ page }) => {
+  await page.addInitScript(() => {
+    const BrowserAudioContext = window.AudioContext;
+    window.AudioContext = class extends BrowserAudioContext {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        Object.assign(window, { testAudio: this });
+      }
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const pause = page.getByRole('button', { name: 'Pause', exact: true });
+  await expect(pause).toBeVisible();
+  await page.evaluate(() => (window as Window & { testAudio: AudioContext }).testAudio.suspend());
+  const status = page.locator('.gb-live-status');
+  await expect(status).toHaveText('Audio interrupted. Tap to resume.');
+  await expect(pause).toBeVisible();
+
+  await gear(page).getByRole('button', { name: 'Seq', exact: true }).click();
+  await expect(status).toHaveCount(0);
+  await expect(pause).toBeVisible();
+});

@@ -19,6 +19,7 @@ export class EngineHost {
   private readonly output = new OutputTelemetry();
   private readonly lifecycle = new AbortController();
   onError: ((error: Error) => void) | null = null;
+  onStateChange: ((state: AudioContextState) => void) | null = null;
   telemetry: ((t: Telemetry) => void) | null = null;
 
   private constructor(
@@ -91,8 +92,17 @@ export class EngineHost {
       if (this.context.state !== 'running') void this.context.resume().catch(() => {});
     };
     const signal = this.lifecycle.signal;
+    this.context.addEventListener('statechange', () => {
+      const state = this.context.state;
+      if (state !== 'running') this.output.clear();
+      this.onStateChange?.(state);
+    }, { signal });
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resume(), { signal });
     document.addEventListener('pointerdown', resume, { capture: true, signal });
+  }
+
+  get audioState(): AudioContextState {
+    return this.context.state;
   }
 
   private post(m: ToWorklet, transfer: Transferable[] = []): void {

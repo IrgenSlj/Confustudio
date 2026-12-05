@@ -538,13 +538,16 @@
           renderPlaying = telemetry.playing;
         };
         audio.onError = (error) => { if (host === audio) audioFailure(error); };
+        audio.onStateChange = (state) => {
+          if (host === audio) showAudioState(state);
+        };
         watchSignals();
         await workspace.attachAudio(audio);
         host = audio;
         sendPattern();
         applyMute();
         applyFill();
-        audioStatus = '';
+        showAudioState(audio.audioState);
         return audio;
       } catch (error) {
         workspace.detachAudio();
@@ -553,6 +556,21 @@
       }
     }).finally(() => { starting = false; opening = null; });
     return opening;
+  }
+
+  function showAudioState(state: AudioContextState) {
+    if (state === 'running') {
+      audioStatus = '';
+      return;
+    }
+    if (state === 'closed') {
+      audioFailure(new Error('Audio closed. Press Play to restart it.'));
+      return;
+    }
+    stick?.release();
+    performanceActions.releaseSources(() => true);
+    releasePunches();
+    audioStatus = 'Audio interrupted. Tap to resume.';
   }
 
   function audioFailure(error: unknown) {
