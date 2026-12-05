@@ -39,7 +39,7 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
       output: [2, 'l', 'r'],
     }));
 
-    function render(quanta: number[]) {
+    function render(quanta: number[], drainBlocks = 0) {
       const processor = new Worklet({ processorOptions: { bytes } });
       const receive = (data: ToWorklet) => processor.port.onmessage!(new MessageEvent('message', { data }));
       receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Encoder().play().take() });
@@ -58,8 +58,13 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
         postMessage(samples: Float32Array) { keep = samples; },
         close() {},
       } as MessagePort;
-      receive({ type: 'keep', frames: left.length, reply });
-      return { left, right, keep };
+      receive({ type: 'keep', samples: new Float32Array(2 * left.length), reply });
+      const completedImmediately = keep !== undefined;
+      for (let i = 0; i < drainBlocks; i++) {
+        vi.stubGlobal('currentFrame', left.length + i * 128);
+        processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
+      }
+      return { left, right, keep, completedImmediately };
     }
 
     const reference = render([128, 128, 128, 128]);
@@ -75,6 +80,17 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
     expect(frames[0]).toBe(128);
     expect(frames).toEqual([...frames].sort((a, b) => a - b));
     expect(frames.every((frame) => frame <= 512)).toBe(true);
+
+    const long = render(Array<number>(96).fill(128), 2);
+    expect(long.completedImmediately).toBe(false);
+    expect(long.keep).toHaveLength(2 * long.left.length);
+    expect(Array.from(long.keep ?? [])).toEqual(long.left.flatMap((sample, i) => [sample, long.right[i]]));
+
+    // A small ring wraps quickly and is overwritten as playback continues.
+    vi.stubGlobal('sampleRate', 400);
+    const wrapped = render(Array<number>(80).fill(128), 2);
+    const expected = wrapped.left.flatMap((sample, i) => [sample, wrapped.right[i]]);
+    expect(Array.from(wrapped.keep ?? [])).toEqual(expected.slice(-2 * 24 * 400));
   } finally {
     vi.unstubAllGlobals();
   }

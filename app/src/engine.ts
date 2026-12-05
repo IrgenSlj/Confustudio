@@ -143,20 +143,21 @@ export class EngineHost {
   async keep(tempo: number): Promise<Blob | undefined> {
     const rate = this.context.sampleRate;
     const frames = Math.round(8 * 60 / tempo * rate);
+    const destination = new Float32Array(2 * frames);
     const { port1, port2 } = new MessageChannel();
-    const samples = await new Promise<Float32Array>((resolve, reject) => {
+    const samples = await new Promise<Float32Array | null>((resolve, reject) => {
       const timeout = setTimeout(() => {
         port1.close();
         reject(new Error('Audio capture timed out'));
       }, 2000);
-      port1.onmessage = (event: MessageEvent<Float32Array>) => {
+      port1.onmessage = (event: MessageEvent<Float32Array | null>) => {
         clearTimeout(timeout);
         port1.close();
         resolve(event.data);
       };
-      this.post({ type: 'keep', frames, reply: port2 }, [port2]);
+      this.post({ type: 'keep', samples: destination, reply: port2 }, [port2, destination.buffer]);
     });
-    if (samples.length) return stereoWav(samples, rate);
+    if (samples?.length) return stereoWav(samples, rate);
   }
 
   /** Replaces the patch. A live edit (the patch has `carry`) keeps the transport

@@ -23,14 +23,17 @@ export class RecentAudio {
     this.length = Math.min(this.length + 2 * frames, this.samples.length);
   }
 
-  snapshot(frames: number): Float32Array<ArrayBuffer> {
-    const length = Math.min(this.length, 2 * frames);
-    const start = (this.write - length + this.samples.length) % this.samples.length;
-    const end = Math.min(start + length, this.samples.length);
-    const result = new Float32Array(length);
-    result.set(this.samples.subarray(start, end));
-    if (end - start < length) result.set(this.samples.subarray(0, length - (end - start)), end - start);
-    return result;
+  range(maxSamples: number): { start: number; length: number } {
+    const length = Math.min(this.length, maxSamples);
+    return { start: (this.write - length + this.samples.length) % this.samples.length, length };
+  }
+
+  /** Copies an interleaved chunk. A running reader must stay ahead of the writer. */
+  read(start: number, target: Float32Array, from: number, to: number): void {
+    const index = (start + from) % this.samples.length;
+    const first = Math.min(to - from, this.samples.length - index);
+    target.set(this.samples.subarray(index, index + first), from);
+    if (from + first < to) target.set(this.samples.subarray(0, to - from - first), from + first);
   }
 }
 

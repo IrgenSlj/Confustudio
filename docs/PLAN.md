@@ -598,6 +598,14 @@ land independently if their player-facing behavior is complete and verified.
 | 8 | Continue with chops, tempo playback and the HQ interpolation path. Complete mixer and effect automation, stems, MIDI interchange and MIDI out when their preceding workflow gates pass. | Test slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
 | 9 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |
 
+Step 1 is implemented. Steps 2–4 have landed the browser fixtures,
+variable-quanta rendering, visible-chain analyzers, bounded Keep copies,
+JSON song interchange, and a 1.5-second foreground autosave deadline during
+continuous edits. Physical route and timing checks, timestamped capture,
+bounded graph/control transactions, save conflicts, and offline WAV export
+remain open. The phone and tablet layout keeps the original fixed device
+with a deeper sequencer and mixer area.
+
 For each release, keep the current document fixtures, native/WASM renders,
 browser acceptance and source decisions together with the status table.
 The legacy beat stays in CI as a low-level reference. The current demo covers

@@ -46,7 +46,7 @@ export type ToWorklet =
   | { type: 'load'; id: number; patch: Uint8Array; live: boolean; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array }
   | { type: 'signals'; taps: SignalTap[] }
-  | { type: 'keep'; frames: number; reply: MessagePort };
+  | { type: 'keep'; samples: Float32Array<ArrayBuffer>; reply: MessagePort };
 
 export type FromWorklet =
   | { type: 'ready' }

@@ -30,11 +30,15 @@ interface Exports {
 
 const BLOCK = 128;
 const TELEMETRY_FRAMES = BLOCK * TELEMETRY_EVERY;
+// Copy at most 32 KiB before each engine block. That outruns the ring's
+// writer by at least 32×, even if the request takes the entire live history.
+const KEEP_COPY_SAMPLES = 8192;
 
 class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
   private engine: number;
   private recent = new RecentAudio(sampleRate);
+  private keepRead: { start: number; end: number; offset: number; samples: Float32Array<ArrayBuffer>; reply: MessagePort } | undefined;
   private queue: Uint8Array[] = [];
   private taps: SignalTap[] = [];
   private noteTaps: SignalTap[] = [];
@@ -97,16 +101,20 @@ class ConfuProcessor extends AudioWorkletProcessor {
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
     } else if (m.type === 'keep') {
-      const samples = this.recent.snapshot(m.frames);
-      m.reply.postMessage(samples, [samples.buffer]);
-      m.reply.close();
+      this.cancelKeep();
+      const { start, length } = this.recent.range(m.samples.length);
+      this.keepRead = { start, end: length, offset: 0, samples: m.samples, reply: m.reply };
+      this.copyKeep();
     } else if (m.type === 'load') {
       // Records sent before this patch address the running graph: apply them
       // first. A live edit keeps those modules, so a dropped release (a held
       // punch, a mute) would stick.
       this.applyQueue();
       if (this.x.confu_load_patch(this.engine, this.put(m.patch)) === 0) {
-        if (!m.live) this.recent.clear();
+        if (!m.live) {
+          this.cancelKeep();
+          this.recent.clear();
+        }
         if (m.records.length) this.queue.push(m.records);
         this.monitor(m.taps);
         this.framesSinceTelemetry = TELEMETRY_FRAMES;
@@ -120,6 +128,28 @@ class ConfuProcessor extends AudioWorkletProcessor {
         // No TextDecoder in worklet scope; error messages are ASCII.
         this.post({ type: 'error', id: m.id, message: String.fromCharCode(...bytes) });
       }
+    }
+  }
+
+  private cancelKeep(): void {
+    const pending = this.keepRead;
+    if (!pending) return;
+    this.keepRead = undefined;
+    pending.reply.postMessage(null);
+    pending.reply.close();
+  }
+
+  private copyKeep(): void {
+    const pending = this.keepRead;
+    if (!pending) return;
+    const next = Math.min(pending.offset + KEEP_COPY_SAMPLES, pending.end);
+    this.recent.read(pending.start, pending.samples, pending.offset, next);
+    pending.offset = next;
+    if (next === pending.end) {
+      const samples = pending.samples.subarray(0, next);
+      this.keepRead = undefined;
+      pending.reply.postMessage(samples, [samples.buffer]);
+      pending.reply.close();
     }
   }
 
@@ -144,6 +174,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   }
 
   private render(frames: number, out: Float32Array[] | undefined, offset: number): void {
+    this.copyKeep();
     const n = this.x.confu_process(this.engine, frames);
     this.refreshViews();
     out?.[0]?.set(n === BLOCK ? this.left : this.left.subarray(0, n), offset);
