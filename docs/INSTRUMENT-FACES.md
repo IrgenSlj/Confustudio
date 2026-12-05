@@ -194,7 +194,7 @@ response.
 
 **Adaptation.** The same five sections, plus a slim control strip
 underneath for the modulation and key controls a modern player expects.
-Params marked **new** need the engine work in §4.1 first.
+Params marked **new** needed the engine work in §4.1, which has landed (descriptor v2); the pages already match these sections.
 
 | Section | Control | Kind | Param |
 |---|---|---|---|
@@ -220,13 +220,13 @@ Params marked **new** need the engine work in §4.1 first.
 | | Decay as release | switch2 | `decay_release` |
 | Output | Volume | knob | `level` |
 | Strip | Mod → Pitch (oscillators 1 and 2) | switch2 | `mod_osc` |
-| | Source A: Osc 3 / Filter contour | switch2 | **new** `mod_a` |
-| | Source B: Noise / LFO / Sample-and-hold | switch3 | **new** `mod_b` |
-| | LFO rate, LFO shape (triangle / square), LFO sync to tempo | knob, switch2, switch2 | **new** `lfo_rate`, `lfo_shape`, `lfo_sync` |
+| | Source A: Osc 3 / Filter contour | switch2 | `mod_a` |
+| | Source B: Noise / LFO / Sample-and-hold | switch3 | `mod_b` |
+| | LFO rate, LFO shape (triangle / square), LFO sync (Free or a note division: 1 bar … 1/16, triplets) | knob, switch2, selector | `lfo_rate`, `lfo_shape`, `lfo_sync` |
 | | Key priority (Low / Last / High) | switch3 | `priority` |
-| | Retrigger (Legato / Retrig) | switch2 | **new** `retrigger` |
-| | Velocity → Cutoff / Contour / Loudness | trim ×3 | **new** `vel_cutoff`, `vel_contour`, `vel_loudness` |
-| | Bend range (1–12 st) | selector | **new** `bend_range` |
+| | Retrigger (Legato / Retrig) | switch2 | `retrigger` |
+| | Velocity → Cutoff / Contour / Loudness | trim ×3 | `vel_cutoff`, `vel_contour`, `vel_loudness` |
+| | Bend (spring-back wheel) and Bend range (1–12 st) | wheel, selector | `bend`, `bend_range` |
 
 Pages become Controllers, Oscillators, Mixer, Filter, Loudness, Output
 and Strip, matching the face. The current six pages are regrouped.
@@ -235,7 +235,7 @@ and Strip, matching the face. The current six pages are regrouped.
 Modifiers. The overload lamp on Loop is driven by a per-block peak the
 module already computes, or adds as telemetry.
 
-### 4.1 Engine work the face needs (its own PR, before the face)
+### 4.1 Engine work the face needs (landed 2026-12-05, descriptor v2)
 
 The descriptor goes from v1 to v2. Defaults reproduce today's sound
 exactly.

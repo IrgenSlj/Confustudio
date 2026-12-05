@@ -581,7 +581,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
-| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; next: instrument faces (owner picks a direction, [brief](INSTRUMENT-FACES.md)) → mono v2 controls → poly engine + face → modelled piano (§9 row 5) |
+| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; mono v2 controls landed; next: instrument faces (owner picks a direction, [brief](INSTRUMENT-FACES.md)) → poly engine + face → modelled piano (§9 row 5) |
 
 ## 9. Implementation sequence
 
@@ -641,7 +641,7 @@ sections are the descriptor pages. The order:
 1. Phase 1 of the brief: two visual directions as mockups. The owner
    picks one (identity decision).
 2. The shared face system, proved on the acid face, then the mono face.
-3. Mono v2 engine controls before its face: modulation sources A/B
+3. Mono v2 engine controls before its face (landed, descriptor v2): modulation sources A/B
    (Osc 3 or filter contour; noise, LFO or sample-and-hold), a synced LFO,
    legato/retrigger, velocity to cutoff, contour and loudness, and bend
    range. Defaults reproduce v1 bit-identically.

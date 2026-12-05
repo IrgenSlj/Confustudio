@@ -53,6 +53,12 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
             ("mod_filter", 1.0),
             ("osc1_wave", 1.0),
             ("osc2_wave", 1.0),
+            ("mod_b", 2.0),
+            ("mod_mix", 0.5),
+            ("vel_cutoff", 1.0),
+            ("vel_contour", 1.0),
+            ("vel_loudness", 1.0),
+            ("bend", 1.0),
         ],
     ),
     (

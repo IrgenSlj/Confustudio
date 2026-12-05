@@ -191,7 +191,11 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
  osc 1 (range, wave) ───────────┐            noise (white | pink) ──┐
  osc 2 (range, wave, tune) ─────┼─ ×levels ──────────────────────────┼─► Σ ─► 2× [ tanh ADAA (mixer overload)
  osc 3 (range, wave, tune, keys)┘                                     │          ─► transistor ladder, tanh per stage ]
-   └─ mod: (1−mix)·osc3 + mix·noise, ×amount ─► pitch 1+2 (±½ oct) | cutoff (±3 oct)
+   └─ mod: (1−mix)·A + mix·B, ×amount ─► pitch 1+2 (±½ oct) | cutoff (±3 oct)
+        A = osc 3 | filter contour;  B = noise | LFO | S&H(noise, clocked by the LFO)
+        LFO: tri | square, free 0.05–50 Hz or synced (phase = tick_at / division while playing)
+ velocity (off by default): −vel_cutoff·2 oct·(1−v), contour ×(1−vel_contour·(1−v)),
+                            loudness ×(1−vel_loudness·(1−v));  bend ±range st on keyed oscs
  Loop: out ─► HP 30 Hz ─► ×2·loop ─────────────────────────────────┘
  ─► ×(1 + ½·k) makeup ─► ×loudness contour ─► ×0.5·level ─► DC blocker 10 Hz ─► out
 
@@ -209,9 +213,16 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
   to 15.75 cents. The saturated loop otherwise rings flat, and with the
   correction it rings within 3.5 cents of the cutoff from 220 Hz to
   1.76 kHz.
+- Version 2 appended the modulation sources, LFO, retrigger (legato or
+  retrig), velocity and bend. At their defaults it renders bit-identically
+  to version 1 (checked on the reference phrase and on a patch using the
+  old modulation path).
 - Tests: `filter::tests::transistor_ladder_*`, `mono::tests` (priority and
   single trigger, glide on every note, osc 3 off the keys as an LFO, mixer
-  compression, a full loop bounded and silent after release), and
+  compression, a full loop bounded and silent after release; v2: velocity
+  off is velocity-blind, retrigger, bend in tune, contour as a source,
+  sample-and-hold once per cycle, the synced LFO identical at any block
+  size), and
   `examples/mono.json` bit-identical in WASM (CI).
 
 ## 6. Drums (`confu-modules/src/drums.rs`)
