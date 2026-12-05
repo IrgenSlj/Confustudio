@@ -1,0 +1,136 @@
+# Browser audio release plan
+
+[PLAN](PLAN.md#9-implementation-sequence) owns release order. This document
+defines the work and acceptance checks for review items 21–23. The first
+release gate is reliable playback and live editing on physical touch devices.
+Instrument expansion follows that gate. The acoustic calibration of the
+current instruments is tracked separately. [Instrument acoustics](INSTRUMENT-ACOUSTICS.md)
+
+## Baseline and acceptance
+
+- At 128 frames the interval is 2.90 ms at 44.1 kHz and 2.67 ms at 48 kHz.
+  The ARM64 Node harness measured 2.08–2.58 ms p95 on whole WASM stress
+  blocks publishing 13 analyzers, and 1.44–1.47 ms without analyzers. The
+  difference is about 0.6–1.1 ms. The harness covers Rust DSP and display
+  work and excludes worklet messaging, browser scheduling and audio routing.
+- Use the existing demo and stress songs. Record commit, OS, browser,
+  sample rate, route and thermal state. Play the demo in full and stress for
+  20 minutes while switching drawers, sweeping controls, inserting and
+  moving pedals, releasing held notes during edits and using Keep. Check
+  background/foreground and disconnect/reconnect independently. Run first
+  on the iPhone 11 and older Surface, then add a physical iPad and Android
+  device before expanding supported-device claims.
+- For gap detection use a wired or external capture of a continuous test
+  tone through the same worklet and edit sequence. Keep detected gaps,
+  deliberate transport silence, OS interruptions and Bluetooth route
+  changes as separate counts. Keep timing percentiles in the deterministic
+  Node harness. Record peak queue depth, rejection and deferred-block
+  counts, engine event loss and skipped display packets in local diagnostics.
+- The release gate is zero confirmed dropouts in the agreed demo and stress
+  runs, correct transport after a route recovery and no stuck notes. Before
+  setting numeric proxy budgets, record repeated warm Node runs and link
+  them to that gate. The current build is about 200 kB engine WASM and
+  277 kB document WASM gzip. Record both sizes in CI, then adopt limits and
+  an explicit review process for changes. Preserve native/WASM parity and
+  the Rust allocation test.
+
+## 0. Finish the current piano slice
+
+Use zero Bridge Coupling as the model-wide default. Preserve omitted v1
+settings and make the experimental amount directly editable. Keep the 65%
+chord fixture, the C4 decay regression, the max-level eight-note headroom
+test and native/WASM parity for both voicings. Snap the allocator envelope
+before it reaches subnormal values. Fit the provisional loss constant to
+recordings before setting a nonzero default.
+
+## 1. Bound controls and recover while playing
+
+The host and worklet already send ordered transactions. The worklet processes
+up to 16 batches or 12 KiB per block with an exception for the first atomic
+batch. It accepts a soft backlog limit of 128 batches and 256 KiB. A live
+load currently drains the preceding queue in its message handler.
+
+1. Make malformed batches recoverable and observable. Validate the entire
+   byte stream before mutating the engine, continue rendering and surface a
+   warning and rejection count. Confirm valid commands that arrive afterward
+   apply without a transport gesture. Keep actual processor exceptions on a
+   separate rebuild path.
+2. Coalesce only host-authored continuous previews with a matching graph
+   generation, slot and parameter. Flush at note, timed control, persistent
+   document command, transport and topology barriers. Keep releases and
+   momentary punch stop records ordered. Never evict arbitrary older
+   transactions, which may contain a release or committed edit.
+3. Add a bounded ordered lane for committed controls and topology with
+   explicit worklet credit or acknowledgement. Apply queued controls at
+   the block budget even when a load is waiting. Preserve graph generation
+   in queued control addresses. An overload may drop replaceable previews.
+   Surface overflow on the ordered lane and reconcile canonical state before
+   sending controls for a generation the worklet has not accepted. Test a
+   stalled main thread, a large atomic edit, rapid note pairs, punch release
+   and graph swaps under load. Retire the oversized first-batch exception
+   only after document updates have a bounded atomic staging path.
+
+## 2. Keep telemetry out of the callback budget
+
+1. Give waveform and spectrum subscriptions separate flags. A waveform
+   needs the short scope display only. Frequency analysis belongs to visible
+   EQ graphs. Keep each active EQ at its current display cadence and spread
+   analysis across the blocks within that interval. Profile zero, one,
+   actual visible-chain and synthetic maximum analyzer counts.
+2. Pack metrics, scopes, note events and module values into bounded reusable
+   buffers. Label frames with the audio clock and graph generation. Decode
+   on the main thread. Recycle a small fixed bank and discard stale visual
+   frames when the UI falls behind. Test maximum taps, generation changes,
+   transport transitions, variable render quanta and a starved receiver.
+   Note-on flashes can degrade gracefully. Musical events stay in the engine.
+3. If the measured callback still misses the device gate, pass bounded audio
+   windows to a worker and move FFT and peak hold there. Check analysis age,
+   response at low frequencies and stale frames after a tap changes. Retain
+   the easy-to-measure native path for offline renders and tests.
+
+## 3. Prepare the graph off the audio thread
+
+Begin with asynchronous compilation of the engine WASM before creating the
+worklet, keeping gesture-based AudioContext resume synchronous. That removes
+module compilation at startup. Live patch preparation is a separate change.
+
+1. Time patch parsing, slot preparation, commit and disposal separately for a
+   worst-case swap with a long delay or reverb, a chord instrument and held
+   notes. Use the existing stress fixture and repeat swaps at its edit rate.
+2. Define a versioned prepared graph format generated by the document layer
+   in a worker. Precompute descriptor indices, routing order, bounded data,
+   carry maps and storage requirements. Validate every offset and count
+   before accepting a program. Reject a bad program without changing the
+   running graph.
+3. Prototype state ownership before choosing the swap mechanism. Pointers
+   from an isolated WASM instance cannot be dereferenced in the live
+   instance. Start with reusable slots or a bounded staged constructor in
+   live memory. If the remaining callback cost warrants a shared-memory
+   design, evaluate cross-origin isolation and deployment support first.
+   Bound commit and reclamation independently. Retain module state, tails,
+   fades, scheduled events and transport for carried slots. A fresh song
+   intentionally resets transport. On failed prepare or cancelled edits,
+   discard staged state and keep the last acknowledged generation running.
+4. Pass allocation and churn checks around commit. Compare before/after
+   audio around the swap, with held notes and released momentary controls.
+   Add a browser graph churn fixture and repeat the physical dropout run
+   before marking item 21 complete.
+
+## After the playback gate
+
+- Measure note-to-bus onset and impulse latency at 44.1, 48 and 96 kHz.
+  Separate a hammer/envelope attack from fixed DSP transport delay.
+  Declare per-module algorithmic latency, then test dry/wet and parallel
+  routing before deciding which bus paths need compensation. Test sends,
+  bypass, automation and live edits before altering saved mix timing.
+- Cache the IndexedDB connection, close it on version changes, and expose
+  quota failure without losing the dirty revision. Define whether live
+  scene morph is a performance gesture or a committed edit. Test the chosen
+  contract through export, reload and undo.
+- Build song links on the existing validated import with an explicit
+  open-a-copy action, format limits and version checks. Use first-party
+  face art for social preview. Preserve local editing and file interchange.
+  Start R4 activation with the curated demo and touch-first editing.
+- Prioritize adjustable swing, MIDI input, stems and an agreed loudness
+  target before more instruments. Keep local measurements first. Any
+  product analytics need a separately agreed event list and data policy.

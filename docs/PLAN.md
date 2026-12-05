@@ -423,18 +423,20 @@ in order.
 The rows of the [implementation sequence](#9-implementation-sequence) are
 the order. This list holds each row's scope.
 
-1. **Instruments (§9 row 5), now.**
-   - Work the [acoustic calibration sequence](INSTRUMENT-ACOUSTICS.md)
-     in audible increments. Start with AcidLove's articulation voicing
-     and the piano's passive unison bridge. Preserve the existing sounds
-     in saved projects and raw patch fixtures.
-   - Follow with measured string scale and soundboard calibration, then
-     piano sympathetic resonance and phone polyphony. AcidLove still
-     needs oscillator and coupling measurements against a stock unit.
-   - PolyPragmon's high-pass positions remain open for listening. At C2,
-     boost measured +2.29 dB and the 240 and 720 Hz positions measured
-     −22.61 and −41.68 dB relative to Flat.
-   - **Owner:** listening pass and physical phone/tablet checks.
+1. **Browser audio and touch reliability, now (§9 rows 2–3, review 21–23).**
+   - Implementation steps and device acceptance are in the
+     [browser audio release plan](BROWSER-AUDIO.md).
+   - Prepare graph updates off the render thread, then bound commit and
+     reclamation. Preserve stable-ID carry, transport and release ordering.
+   - Bound control backlogs and coalesce replaceable updates within a graph
+     revision. Recover from rejected batches while playback continues.
+   - Keep analyzers scoped to the visible chain, amortize their analysis and
+     recycle telemetry buffers. Report queue depth, rejected batches and
+     engine event loss locally. Use external device recordings to count
+     signal gaps. The ARM64 Node p95 is 2.08–2.58 ms for a whole
+     instrumented block against 1.44–1.47 ms without analyzers.
+   - Gate releases on repeatable phone and tablet playback plus interruption
+     recovery. Record WASM transfer sizes and control-queue limits.
 2. **Close R4 (§9 row 6).**
    - **Live record:** clock-mapped note and chord recording from the pads,
      a one-bar count-in and a metronome (runtime only).
@@ -601,6 +603,14 @@ prototype is either ported or superseded.
 | Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon use scrollable direction C faces in the left instrument rack. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
+
+Rows 2 and 3 are the next release gate. After the gate, validate existing
+instruments by ear and close R4. Editable song and WAV export are available.
+A shareable permalink, face-art preview and open-a-copy flow are unshipped.
+Define versioning, import limits and consent before publishing a share flow.
+Keep first-session demo and touch activation in R4. Keep stems, swing, MIDI
+input and loudness targets scoped to producer workflows. Delay adding modules
+until the mobile gate is proven. [Acoustic calibration](INSTRUMENT-ACOUSTICS.md)
 
 The [GB-1 review](GB1-REVIEW.md) records the findings and source references.
 Its item numbers trace the work below. Changes touching several items can

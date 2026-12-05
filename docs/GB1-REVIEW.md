@@ -1,5 +1,10 @@
 # GB-1 Product and Engineering Review
 
+> Historical snapshot. [PLAN](PLAN.md#9-implementation-sequence) owns
+> release order, current item status and acceptance. FireFighter's limiter
+> fix, v13 chords, editable song interchange and worker WAV export landed
+> after this snapshot.
+
 Reviewed December 5, 2026 at commit `f60d379`. Scope includes the browser instrument, Rust engine and document, audio quality and project continuity through R4, R6 and R5.
 
 GB-1 can already sequence a beat, vary it with locks and chance, perform it with Fill, Repeat, Tape and scenes, and arrange patterns into a song. The next release should prove that a musician can do that on a phone, recover after an interruption, and leave with a playable mix and an editable project. The largest engineering gap is deadline predictability across the **whole browser audio path**. The Rust render loop has strong tests, while graph replacement, control bursts, telemetry and capture can still perform variable work on the audio thread. Separately, a reproduced boundary error in FireFighter warrants a fix before the next character pedal ships.
