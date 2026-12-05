@@ -21,6 +21,7 @@ export class EngineHost {
   private readonly lifecycle = new AbortController();
   private readonly auditions = new Map<BlockId, Map<number, ReturnType<typeof setTimeout>>>();
   onError: ((error: Error) => void) | null = null;
+  onWarning: ((message: string) => void) | null = null;
   onStateChange: ((state: AudioContextState) => void) | null = null;
   telemetry: ((t: Telemetry) => void) | null = null;
 
@@ -115,6 +116,8 @@ export class EngineHost {
     if (m.type === 'telemetry') {
       this.output.push(m);
       this.telemetry?.(m);
+    } else if (m.type === 'warning') {
+      this.onWarning?.(m.message);
     } else if (m.type === 'loaded' || m.type === 'error') {
       if (m.id === undefined) {
         if (m.type === 'error') this.fail(new Error(m.message));
@@ -280,6 +283,14 @@ export class EngineHost {
   setParam(slot: number, param: number, value: number): void {
     this.queue((e) => e.setParam(slot, param, value));
   }
+  /** An in-progress knob movement. The release sends a committed edit. */
+  previewParam(slot: number, param: number, value: number): void {
+    if (this.lifecycle.signal.aborted) return;
+    this.flush();
+    const records = new Encoder().setParam(slot, param, value).take();
+    this.post({ type: 'control', records, previewKey: slot * 65536 + param }, [records.buffer]);
+  }
+
   /** Audition a source by stable block ID so note-off follows a live move. */
   audition(block: BlockId, pitch: number, velocity: number, gateMs?: number): void {
     const slot = this.slots[block];

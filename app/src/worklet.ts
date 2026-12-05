@@ -37,6 +37,9 @@ const CONTROL_BATCHES_PER_BLOCK = 16;
 const CONTROL_BYTES_PER_BLOCK = 12 * 1024;
 const MAX_QUEUED_BATCHES = 128;
 const MAX_QUEUED_BYTES = 256 * 1024;
+// Reserve part of the ordered queue for committed edits and releases.
+const PREVIEW_BATCH_LIMIT = MAX_QUEUED_BATCHES - CONTROL_BATCHES_PER_BLOCK;
+const PREVIEW_BYTE_LIMIT = MAX_QUEUED_BYTES - CONTROL_BYTES_PER_BLOCK;
 
 class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
@@ -44,10 +47,15 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private recent = new RecentAudio(sampleRate);
   private keepRead: { start: number; end: number; offset: number; samples: Float32Array<ArrayBuffer>; reply: MessagePort } | undefined;
   private readonly queue = new Array<Uint8Array | undefined>(MAX_QUEUED_BATCHES);
+  private readonly previewKeys = new Int32Array(MAX_QUEUED_BATCHES).fill(-1);
+  private coalescedPreviews = 0;
+  private droppedPreviews = 0;
   private queueHead = 0;
   private queueLength = 0;
   private queuedBytes = 0;
   private deferredBlocks = 0;
+  private rejectedBatches = 0;
+  private nextWarningFrame = 0;
   private failed = false;
   private taps: SignalTap[] = [];
   private noteTaps: SignalTap[] = [];
@@ -104,7 +112,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private receive(m: ToWorklet): void {
     if (this.failed) return;
     if (m.type === 'control') {
-      this.enqueueControls(m.records);
+      this.enqueueControls(m.records, m.previewKey);
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
     } else if (m.type === 'keep') {
@@ -116,7 +124,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       // Records sent before this patch address the running graph: apply them
       // first. A live edit keeps those modules, so a dropped release (a held
       // punch, a mute) would stick.
-      if (!this.applyQueue(false)) return;
+      this.applyQueue(false);
       if (this.x.confu_load_patch(this.engine, this.put(m.patch)) === 0) {
         if (!m.live) {
           this.cancelKeep();
@@ -133,7 +141,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
           this.x.confu_error_len(this.engine),
         );
         // No TextDecoder in worklet scope; error messages are ASCII.
-        this.post({ type: 'error', id: m.id, message: String.fromCharCode(...bytes) });
+        let message = '';
+        for (let at = 0; at < bytes.length; at += 1024) {
+          message += String.fromCharCode(...bytes.subarray(at, at + 1024));
+        }
+        this.post({ type: 'error', id: m.id, message });
       }
     }
   }
@@ -145,8 +157,23 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.post({ type: 'error', message });
   }
 
-  private enqueueControls(records: Uint8Array): void {
+  private enqueueControls(records: Uint8Array, previewKey = -1): void {
     if (!records.length) return;
+    if (previewKey >= 0) {
+      // Only replace the tail. A note, a commit, or another preview in
+      // between can observe the earlier value.
+      const tail = (this.queueHead + this.queueLength - 1 + MAX_QUEUED_BATCHES) % MAX_QUEUED_BATCHES;
+      if (this.queueLength && this.previewKeys[tail] === previewKey
+          && this.queue[tail]?.length === records.length) {
+        this.queue[tail] = records;
+        this.coalescedPreviews++;
+        return;
+      }
+      if (this.queueLength >= PREVIEW_BATCH_LIMIT || this.queuedBytes + records.length > PREVIEW_BYTE_LIMIT) {
+        this.droppedPreviews++;
+        return;
+      }
+    }
     // One atomic transaction may exceed the backlog byte limit. The limit
     // prevents accumulating further work behind it before playback catches up.
     if (this.queueLength === MAX_QUEUED_BATCHES
@@ -157,7 +184,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
     // Grow the reusable input buffer on receipt, outside the render callback.
     this.x.confu_buffer(this.engine, records.length);
     this.refreshViews();
-    this.queue[(this.queueHead + this.queueLength++) % MAX_QUEUED_BATCHES] = records;
+    const index = (this.queueHead + this.queueLength++) % MAX_QUEUED_BATCHES;
+    this.queue[index] = records;
+    this.previewKeys[index] = previewKey;
     this.queuedBytes += records.length;
   }
 
@@ -183,7 +212,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
-  private applyQueue(budgeted: boolean): boolean {
+  private applyQueue(budgeted: boolean): void {
     let batches = 0;
     let bytes = 0;
     while (this.queueLength) {
@@ -198,14 +227,17 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.queueHead = (this.queueHead + 1) % MAX_QUEUED_BATCHES;
       this.queueLength--;
       this.queuedBytes -= records.length;
-      if (this.x.confu_apply(this.engine, this.put(records)) === 0xffffffff) {
-        this.fail('Invalid audio controls. Press Play to reconnect.');
-        return false;
+      // A WebAssembly i32 arrives in JS as a signed number.
+      if (this.x.confu_apply(this.engine, this.put(records)) === -1) {
+        this.rejectedBatches++;
+        if (currentFrame >= this.nextWarningFrame) {
+          this.nextWarningFrame = currentFrame + sampleRate;
+          this.post({ type: 'warning', message: 'Invalid audio controls ignored. Playback continues.' });
+        }
       }
       batches++;
       bytes += records.length;
     }
-    return true;
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -213,7 +245,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     const out = outputs[0];
     const frames = out?.[0]?.length ?? BLOCK;
     for (let offset = 0; offset < frames; offset += BLOCK) {
-      if (!this.applyQueue(true)) return false;
+      this.applyQueue(true);
       this.render(Math.min(frames - offset, BLOCK), out, offset);
     }
     return true;
@@ -269,7 +301,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
         renderTime: (currentFrame + offset + n) / sampleRate,
         position: this.x.confu_position(this.engine),
         playing,
-        controlQueue: { pending: this.queueLength, deferredBlocks: this.deferredBlocks, droppedEvents: this.x.confu_dropped_events(this.engine) },
+        controlQueue: {
+          pending: this.queueLength, deferredBlocks: this.deferredBlocks,
+          droppedEvents: this.x.confu_dropped_events(this.engine), rejectedBatches: this.rejectedBatches,
+          coalescedPreviews: this.coalescedPreviews, droppedPreviews: this.droppedPreviews,
+        },
         noteOns: this.noteOns,
       });
       this.noteOns.length = 0;

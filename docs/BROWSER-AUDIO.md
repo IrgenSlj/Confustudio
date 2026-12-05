@@ -70,6 +70,14 @@ load currently drains the preceding queue in its message handler.
    and graph swaps under load. Retire the oversized first-batch exception
    only after document updates have a bounded atomic staging path.
 
+Landed so far. The WASM entry checks the full batch before applying any
+records. Malformed batches increment a counter and leave the worklet running.
+In-progress knob updates share the ordered lane with an explicit replacement
+key. Adjacent previews for the same target coalesce and previews leave 16
+batch slots and 12 KiB available for ordered work. The queue tracks coalesced
+and rejected previews separately. The ordered lane's credit, committed
+overflow recovery and bounded graph barrier are still open.
+
 ## 2. Keep telemetry out of the callback budget
 
 1. Give waveform and spectrum subscriptions separate flags. A waveform

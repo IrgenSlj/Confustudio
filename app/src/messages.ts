@@ -32,7 +32,10 @@ export interface Telemetry {
   /** Control transactions still waiting, engine blocks that deferred work,
    * and musical events lost to full engine queues since the engine started
    * (note releases are never the ones lost). */
-  controlQueue?: { pending: number; deferredBlocks: number; droppedEvents: number };
+  controlQueue?: {
+    pending: number; deferredBlocks: number; droppedEvents: number; rejectedBatches: number;
+    coalescedPreviews: number; droppedPreviews: number;
+  };
   /** Optional per-block RMS and scope, addressed by stable document ID. */
   signals: BlockSignal[];
   /** Monitored lanes that emitted a note-on in this quantum. */
@@ -48,13 +51,14 @@ export interface Telemetry {
 
 export type ToWorklet =
   | { type: 'load'; id: number; patch: Uint8Array; live: boolean; records: Uint8Array; taps: SignalTap[] }
-  | { type: 'control'; records: Uint8Array }
+  | { type: 'control'; records: Uint8Array; previewKey?: number }
   | { type: 'signals'; taps: SignalTap[] }
   | { type: 'keep'; samples: Float32Array<ArrayBuffer>; reply: MessagePort };
 
 export type FromWorklet =
   | { type: 'ready' }
   | { type: 'loaded'; id: number }
+  | { type: 'warning'; message: string }
   | { type: 'error'; id?: number; message: string }
   | ({ type: 'telemetry' } & Telemetry);
 

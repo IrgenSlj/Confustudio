@@ -563,6 +563,7 @@
           dropped = lost;
         };
         audio.onError = (error) => { if (host === audio) audioFailure(error); };
+        audio.onWarning = (message) => { if (host === audio) audioStatus = message; };
         audio.onStateChange = (state) => {
           if (host === audio) showAudioState(state);
         };
@@ -1017,7 +1018,7 @@
       active.command = command;
       const sound = param.value(value);
       const slot = host?.slot(param.block);
-      if (host && slot !== undefined) host.setParam(slot, param.index, sound);
+      if (host && slot !== undefined) host.previewParam(slot, param.index, sound);
       if (liveEdits.some((item) => item.id === control.id)) {
         const text = param.display(value);
         linkedControl = control.id;

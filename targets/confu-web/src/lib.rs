@@ -147,21 +147,23 @@ pub unsafe extern "C" fn confu_error_len(engine: *mut WebEngine) -> u32 {
 
 /// Applies the control records in the first `len` bytes of the input buffer
 /// (see `confu_engine::protocol`). Returns how many were applied, or
-/// `u32::MAX` if one was malformed (those before it are applied).
+/// `u32::MAX` if the batch was malformed. A rejected batch changes no state.
 ///
 /// # Safety
 /// `engine` must come from [`confu_create`] and not have been destroyed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn confu_apply(engine: *mut WebEngine, len: u32) -> u32 {
-    // SAFETY: the caller guarantees `engine` is live and uniquely accessed.
+    // SAFETY: the caller guarantees the engine is live and uniquely accessed.
     let Some(e) = (unsafe { engine.as_mut() }) else {
         return u32::MAX;
     };
-    let n = (len as usize).min(e.input.len());
-    match protocol::apply(&mut e.engine, &e.input[..n]) {
-        Ok(applied) => applied as u32,
-        Err(_) => u32::MAX,
+    let Some(bytes) = e.input.get(..len as usize) else {
+        return u32::MAX;
+    };
+    if protocol::decode(bytes).any(|record| record.is_err()) {
+        return u32::MAX;
     }
+    protocol::apply(&mut e.engine, bytes).map_or(u32::MAX, |count| count as u32)
 }
 
 /// Address of an output channel (0 left, 1 right) inside WASM memory.

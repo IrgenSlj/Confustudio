@@ -145,3 +145,55 @@ test('bounds control bursts without splitting a transaction or reordering a grap
     vi.unstubAllGlobals();
   }
 });
+
+test('rejects a malformed batch atomically and keeps rendering valid controls', async () => {
+  try {
+    const { messages, patch, create } = await harness();
+    const { processor, receive } = create();
+    const play = new Encoder().play().take();
+    receive({ type: 'load', id: 1, patch, live: false, taps: [], records: play });
+    const output = [new Float32Array(128), new Float32Array(128)];
+    expect(processor.process([], [output])).toBe(true);
+    const stop = new Encoder().stop().take();
+    const malformed = new Uint8Array(stop.length + 1);
+    malformed.set(stop);
+    receive({ type: 'control', records: malformed });
+    receive({ type: 'control', records: malformed });
+    expect(processor.process([], [output])).toBe(true);
+    expect(output[0]?.some((value) => value !== 0)).toBe(true);
+    expect(messages.filter((message) => message.type === 'warning')).toHaveLength(1);
+    for (let i = 0; i < 8; i++) processor.process([], [output]);
+    const telemetry = () => messages.findLast((message) => message.type === 'telemetry');
+    expect(telemetry()).toMatchObject({ playing: true, controlQueue: { rejectedBatches: 2 } });
+    receive({ type: 'control', records: stop });
+    expect(processor.process([], [output])).toBe(true);
+    expect(telemetry()).toMatchObject({ playing: false, controlQueue: { rejectedBatches: 2 } });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('only coalesces adjacent previews and reserves capacity for an ordered stop', async () => {
+  try {
+    const { messages, patch, create } = await harness();
+    const { processor, receive } = create();
+    const out = [[new Float32Array(128), new Float32Array(128)]];
+    receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Encoder().play().take() });
+    processor.process([], out);
+    const preview = (slot: number, value: number) =>
+      receive({ type: 'control', records: new Encoder().setParam(slot, 0, value).take(), previewKey: slot * 65536 });
+    preview(0, 330);
+    preview(0, 440);
+    receive({ type: 'control', records: new Encoder().tempo(90).take() });
+    preview(0, 550);
+    for (let i = 0; i < 109; i++) preview((i + 1) % 2, 600 + i);
+    for (let i = 0; i < 19; i++) preview(0, 750 + i);
+    receive({ type: 'control', records: new Encoder().stop().take() });
+    for (let i = 0; i < 8; i++) expect(processor.process([], out)).toBe(true);
+    expect(messages.findLast((message) => message.type === 'telemetry')).toMatchObject({
+      playing: false, controlQueue: { pending: 0, coalescedPreviews: 1, droppedPreviews: 19 },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
