@@ -581,7 +581,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
-| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; next: poly → modelled piano (§9 row 5) |
+| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; next: instrument faces (owner picks a direction, [brief](INSTRUMENT-FACES.md)) → mono v2 controls → poly engine + face → modelled piano (§9 row 5) |
 
 ## 9. Implementation sequence
 
@@ -630,6 +630,25 @@ their faces later. Until then the module IDs are `confu.acid`, `confu.mono`,
 `confu.poly` and `confu.piano`. Each ships alone, with the module quality
 suite at 44.1/48/96 kHz, golden metrics, a CPU figure and an A/B render. The
 DSP lives in `confu-dsp` so later instruments reuse it.
+
+**Faces, and the order from here (owner, 2026-12-05).** Each synthesizer
+gets its own playable face: an original panel that keeps a classic circuit
+family's working method (signal flow left to right, every important stage
+on a control) without copying any product's look. The working prompt is
+[`INSTRUMENT-FACES.md`](INSTRUMENT-FACES.md). It reuses the pedal machinery
+(printed SVG face, live controls placed by a layout table), and its
+sections are the descriptor pages. The order:
+1. Phase 1 of the brief: two visual directions as mockups. The owner
+   picks one (identity decision).
+2. The shared face system, proved on the acid face, then the mono face.
+3. Mono v2 engine controls before its face: modulation sources A/B
+   (Osc 3 or filter contour; noise, LFO or sample-and-hold), a synced LFO,
+   legato/retrigger, velocity to cutoff, contour and loudness, and bend
+   range. Defaults reproduce v1 bit-identically.
+4. The poly engine (spec below, plus voice modes, a tempo-locked
+   arpeggiator that plays chord steps as figures, velocity and bender),
+   then its face. Delay and reverb stay pedals.
+5. The modelled piano.
 
 **Song v13 before the poly.** Landed on 2026-12-05. A step gains `chord`:
 up to five extra notes in semitones from `note`, ascending, distinct,
