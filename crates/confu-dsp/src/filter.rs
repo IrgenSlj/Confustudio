@@ -399,6 +399,103 @@ impl TransistorLadder {
     }
 }
 
+/// Four-pole OTA cascade: each stage is a transconductance amplifier
+/// driving a capacitor, so it integrates `tanh(in − out)`, the difference
+/// saturates rather than each side. The resonance loop feeds the last
+/// stage back to the first input through a `tanh`. Compared with
+/// [`TransistorLadder`]: with no resonance it stays clean (a 100 Hz sine
+/// at full level through an 800 Hz cutoff has its third harmonic 60–70 dB
+/// lower), so stacked chords don't intermodulate; with resonance the loop
+/// colours it about as much as the ladder.
+///
+/// Solved like [`TransistorLadder`]: every `tanh` is replaced by its
+/// secant gain at the stage's current difference (input estimate minus
+/// state), leaving a linear cascade that solves in closed form. Small
+/// signals match [`Ladder`] exactly.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OtaLadder {
+    s: [f32; 4],
+    g: f32,
+    k: f32,
+}
+
+impl OtaLadder {
+    /// Feedback at resonance 1: as [`Ladder`].
+    pub const MAX_FEEDBACK: f32 = Ladder::MAX_FEEDBACK;
+    /// Input level at which a stage's difference starts to saturate
+    /// (`tanh(d / HEADROOM)·HEADROOM`): a full-scale saw stays nearly linear.
+    const HEADROOM: f32 = 4.0;
+    /// The resonance feedback passes a `tanh` at this level, which is what
+    /// bounds the self-oscillation. Limiting the loop there, not in one
+    /// stage, keeps the four stages equally loaded, so the ring stays in
+    /// tune.
+    const FEEDBACK_LEVEL: f32 = 1.0;
+    /// How flat the saturated loop rings at full feedback, in cents: the
+    /// stages' secant gains drop with the ring's level, 14–20 cents from
+    /// 220 Hz to 1.76 kHz; raising the cutoff by this lands it within
+    /// 3.1 cents.
+    const RING_FLAT_CENTS: f32 = 16.75;
+
+    #[inline]
+    fn tuned_cutoff(cutoff_hz: f32, resonance: f32) -> f32 {
+        let k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
+        let over = ((k - 4.0) / (Self::MAX_FEEDBACK - 4.0)).clamp(0.0, 1.0);
+        cutoff_hz * math::exp2(over * Self::RING_FLAT_CENTS / 1_200.0)
+    }
+
+    /// Small-signal gain in dB: what a display draws.
+    pub fn response_db(cutoff_hz: f32, resonance: f32, freq_hz: f32, sample_rate: f32) -> f32 {
+        Ladder::response_db(
+            Self::tuned_cutoff(cutoff_hz, resonance),
+            resonance,
+            freq_hz,
+            sample_rate,
+        )
+    }
+
+    /// Sets cutoff and resonance (`0..=1`; self-oscillation from about 0.95).
+    #[inline]
+    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
+        self.g = prewarp(Self::tuned_cutoff(cutoff_hz, resonance), sample_rate);
+        self.k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
+    }
+
+    /// Clears the internal state.
+    pub fn reset(&mut self) {
+        self.s = [0.0; 4];
+    }
+
+    /// Processes one sample.
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let g = self.g;
+        let h = Self::HEADROOM;
+        // Secant gains: the feedback's at the last state, each stage's at
+        // its estimated difference.
+        let k = self.k * tanh_gain(self.s[3] / Self::FEEDBACK_LEVEL);
+        let mut input = x - k * self.s[3];
+        let mut a = [0.0f32; 4];
+        let mut b = [0.0f32; 4];
+        for i in 0..4 {
+            let t = tanh_gain((input - self.s[i]) / h);
+            let den = 1.0 + g * t;
+            a[i] = g * t / den;
+            b[i] = self.s[i] / den;
+            input = self.s[i];
+        }
+        let big_a = a[0] * a[1] * a[2] * a[3];
+        let big_b = ((b[0] * a[1] + b[1]) * a[2] + b[2]) * a[3] + b[3];
+        let y4 = (big_a * x + big_b) / (1.0 + k * big_a);
+        let mut input = x - k * y4;
+        for i in 0..4 {
+            let y = a[i] * input + b[i];
+            self.s[i] = flush(2.0 * y - self.s[i]);
+            input = y;
+        }
+        input
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,12 +702,16 @@ mod tests {
     fn third_harmonic_db(amp: f32) -> f32 {
         let mut t = TransistorLadder::default();
         t.set(8_000.0, 0.0, SR);
+        third_harmonic_of(amp, |x| t.tick(x))
+    }
+
+    fn third_harmonic_of(amp: f32, mut tick: impl FnMut(f32) -> f32) -> f32 {
         let f = 100.0f64;
         let w = 2.0 * core::f64::consts::PI * f / f64::from(SR);
         let n = SR as usize; // 100 whole periods
         let mut h = [(0.0f64, 0.0f64); 2];
         for i in 0..n * 2 {
-            let y = f64::from(t.tick(amp * libm::sin(w * i as f64) as f32));
+            let y = f64::from(tick(amp * libm::sin(w * i as f64) as f32));
             if i >= n {
                 for (k, acc) in [1.0, 3.0].iter().zip(h.iter_mut()) {
                     acc.0 += y * libm::sin(k * w * i as f64);
@@ -656,6 +757,82 @@ mod tests {
             let cents = 1_200.0 * libm::log2f(SR / period / cutoff);
             assert!(cents.abs() < 3.5, "{cutoff} Hz rings {cents} cents off");
             assert!(peak > 0.05, "{cutoff} Hz rings too quietly: {peak}");
+        }
+    }
+
+    #[test]
+    fn ota_ladder_small_signals_match_the_linear_ladder() {
+        for (cutoff, res) in [(500.0, 0.0), (2_000.0, 0.5), (1_000.0, 0.85)] {
+            for f in [100.0, 500.0, 1_000.0, 2_000.0, 6_000.0] {
+                let mut t = OtaLadder::default();
+                t.set(cutoff, res, SR);
+                let got = small_signal_db(|x| t.tick(x), f);
+                let want = OtaLadder::response_db(cutoff, res, f, SR);
+                if want > -70.0 {
+                    assert!(
+                        (got - want).abs() < 0.05,
+                        "{cutoff} {res} {f}: {got} vs {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ota_ladder_self_oscillates_at_its_cutoff_and_stays_bounded() {
+        for cutoff in [220.0f32, 440.0, 880.0, 1_760.0] {
+            let mut t = OtaLadder::default();
+            t.set(cutoff, 1.0, SR);
+            t.tick(0.5);
+            let mut prev = 0.0f32;
+            let mut peak = 0.0f32;
+            let mut crossings = Vec::new();
+            for i in 0..SR as usize * 2 {
+                let y = t.tick(0.0);
+                assert!(y.is_finite() && y.abs() < 4.0);
+                if i > SR as usize {
+                    peak = peak.max(y.abs());
+                }
+                if i > SR as usize && prev < 0.0 && y >= 0.0 {
+                    crossings.push(i as f32 - y / (y - prev));
+                }
+                prev = y;
+            }
+            let period =
+                (crossings[crossings.len() - 1] - crossings[0]) / (crossings.len() - 1) as f32;
+            let cents = 1_200.0 * libm::log2f(SR / period / cutoff);
+            assert!(cents.abs() < 3.5, "{cutoff} Hz rings {cents} cents off");
+            assert!(peak > 0.05, "{cutoff} Hz rings too quietly: {peak}");
+        }
+    }
+
+    #[test]
+    fn ota_ladder_stays_clean_without_resonance_and_saturates_through_its_loop() {
+        // A 100 Hz sine through an 800 Hz cutoff.
+        let thirds = |res: f32, amp: f32| {
+            let mut o = OtaLadder::default();
+            o.set(800.0, res, SR);
+            let mut t = TransistorLadder::default();
+            t.set(800.0, res, SR);
+            (
+                third_harmonic_of(amp, |x| o.tick(x)),
+                third_harmonic_of(amp, |x| t.tick(x)),
+            )
+        };
+        for amp in [0.5f32, 1.0, 2.0] {
+            // No resonance: the stages' wide headroom keeps chords clean,
+            // where the transistor ladder already grinds.
+            let (ota, ladder) = thirds(0.0, amp);
+            assert!(
+                ota < ladder - 40.0,
+                "{amp}: ota {ota} dB, ladder {ladder} dB"
+            );
+            // With resonance the loop's tanh colours it about as much.
+            let (ota, ladder) = thirds(0.5, amp);
+            assert!(
+                (ota - ladder).abs() < 3.0,
+                "{amp}: ota {ota} dB, ladder {ladder} dB"
+            );
         }
     }
 }
