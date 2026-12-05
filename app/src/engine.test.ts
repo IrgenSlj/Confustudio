@@ -1,0 +1,54 @@
+import { expect, test, vi } from 'vitest';
+import { EngineHost } from './engine';
+import type { FromWorklet, ToWorklet } from './messages';
+import { Code } from './protocol';
+
+test('audition releases follow carried blocks and clear on replacement or stop', async () => {
+  vi.useFakeTimers();
+  const controls: number[][] = [];
+  const port = {
+    onmessage: (_event: { data: FromWorklet }) => {},
+    postMessage(message: ToWorklet) {
+      if (message.type === 'load') {
+        queueMicrotask(() => port.onmessage({ data: { type: 'loaded', id: message.id } }));
+      } else if (message.type === 'control') {
+        const view = new DataView(message.records.buffer);
+        for (let at = 0; at < view.byteLength;) {
+          const code = view.getUint16(at, true);
+          controls.push(code === Code.Note
+            ? [code, view.getUint16(at + 4, true), view.getUint8(at + 6)]
+            : [code]);
+          at += 4 + view.getUint16(at + 2, true);
+        }
+      }
+    },
+    close() {},
+  };
+  const host = Reflect.construct(EngineHost, [
+    { state: 'closed' }, { port, disconnect() {} },
+  ]) as EngineHost;
+  const load = (slot: number, patch: object) => host.applyDocumentUpdate({
+    revision: 1, changed: true, canUndo: false, canRedo: false,
+    kind: 'patch', patch, slots: { 10: slot }, records: new Uint8Array(),
+  });
+  try {
+    await load(1, {});
+    host.audition(10, 0.5, 0.8, 160);
+    await load(4, { carry: [[1, 4]] });
+    await vi.advanceTimersByTimeAsync(160);
+    expect(controls.splice(0)).toEqual([[Code.Note, 1, 1], [Code.Note, 4, 0]]);
+
+    host.audition(10, 0.5, 0.8, 160);
+    await load(0, { carry: [] });
+    await vi.advanceTimersByTimeAsync(160);
+    expect(controls.splice(0)).toEqual([[Code.Note, 4, 1]]);
+
+    host.audition(10, 0.5, 0.8, 160);
+    host.stop();
+    await vi.advanceTimersByTimeAsync(160);
+    expect(controls).toEqual([[Code.Note, 0, 1], [Code.Note, 0, 0], [Code.Stop]]);
+  } finally {
+    await host.close();
+    vi.useRealTimers();
+  }
+});

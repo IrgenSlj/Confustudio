@@ -406,6 +406,7 @@
       stick?.release();
       performanceActions.releaseSources(() => true);
       releasePunches();
+      host?.releaseAuditions();
     };
     const releaseKey = (event: KeyboardEvent) => {
       const action = heldKeys.get(event.code);
@@ -570,6 +571,7 @@
     stick?.release();
     performanceActions.releaseSources(() => true);
     releasePunches();
+    host?.releaseAuditions();
     audioStatus = 'Audio interrupted. Tap to resume.';
   }
 
@@ -1005,13 +1007,8 @@
       }
     }
     const audio = await startAudio();
-    const slot = audio.slot(lane.instrument);
-    if (slot === undefined) return;
     const pitch = lane.kind === 'melodic' ? lane.root + note / 12 : lane.note / 12;
-    audio.note(slot, true, pitch, velocity);
-    if (lane.kind === 'melodic') setTimeout(() => {
-      if (host === audio && audio.slot(lane.instrument) === slot) audio.note(slot, false, pitch);
-    }, 160);
+    audio.audition(lane.instrument, pitch, velocity, lane.kind === 'melodic' ? 160 : undefined);
   }
 
   function playPiano(note: number) {
@@ -1027,12 +1024,9 @@
     const write = recording;
     if (write) void audition(lane, semitones[0]!, true, velocity).catch(report);
     void startAudio().then((audio) => {
-      const slot = audio.slot(lane.instrument);
-      if (slot === undefined) return;
       semitones.slice(write ? 1 : 0).forEach((semis) => {
         const pitch = lane.root + semis / 12;
-        audio.note(slot, true, pitch, velocity);
-        setTimeout(() => { if (host === audio) audio.note(slot, false, pitch); }, 160);
+        audio.audition(lane.instrument, pitch, velocity, 160);
       });
     }).catch(report);
     if (write && !playing) selectedStep = (selectedStep + 1) % lane.length;

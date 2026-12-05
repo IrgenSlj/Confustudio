@@ -18,6 +18,7 @@ export class EngineHost {
   private subscriptions: MonitorTap[] = [];
   private readonly output = new OutputTelemetry();
   private readonly lifecycle = new AbortController();
+  private readonly auditions = new Map<BlockId, Map<number, ReturnType<typeof setTimeout>>>();
   onError: ((error: Error) => void) | null = null;
   onStateChange: ((state: AudioContextState) => void) | null = null;
   telemetry: ((t: Telemetry) => void) | null = null;
@@ -135,6 +136,7 @@ export class EngineHost {
 
   private fail(error: Error): void {
     this.lifecycle.abort();
+    this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
     this.onError?.(error);
@@ -142,6 +144,7 @@ export class EngineHost {
 
   async close(): Promise<void> {
     this.lifecycle.abort();
+    this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(new Error('audio engine closed'));
     this.pending.clear();
     this.node.disconnect();
@@ -203,6 +206,14 @@ export class EngineHost {
       // graph, and everything addressed after it must use the new slots, even
       // before the worklet acknowledges the patch.
       const loading = this.load(update.patch, update.records.slice(), this.taps(update.slots));
+      const pairs = 'carry' in update.patch && Array.isArray(update.patch.carry) ? update.patch.carry : [];
+      const carry = new Map<number, number>(pairs);
+      for (const [block, pitches] of this.auditions) {
+        const from = this.slots[block];
+        const to = update.slots[block];
+        if (from !== undefined && to !== undefined && carry.get(from) === to) continue;
+        this.clearAudition(block, pitches);
+      }
       this.slots = update.slots;
       await loading;
       if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
@@ -249,7 +260,7 @@ export class EngineHost {
 
   private flush(): void {
     this.flushQueued = false;
-    if (this.records.size === 0) return;
+    if (this.lifecycle.signal.aborted || this.records.size === 0) return;
     const records = this.records.take();
     this.post({ type: 'control', records }, [records.buffer]);
   }
@@ -258,6 +269,7 @@ export class EngineHost {
     this.queue((e) => e.play());
   }
   stop(): void {
+    this.releaseAuditions();
     this.queue((e) => e.stop());
   }
   seek(tick: number): void {
@@ -266,8 +278,44 @@ export class EngineHost {
   setParam(slot: number, param: number, value: number): void {
     this.queue((e) => e.setParam(slot, param, value));
   }
-  note(slot: number, on: boolean, pitch: number, velocity = 0.8): void {
-    this.queue((e) => e.note(slot, on, pitch, velocity));
+  /** Audition a source by stable block ID so note-off follows a live move. */
+  audition(block: BlockId, pitch: number, velocity: number, gateMs?: number): void {
+    const slot = this.slots[block];
+    if (slot === undefined || this.lifecycle.signal.aborted) return;
+    this.queue((e) => e.note(slot, true, pitch, velocity));
+    if (gateMs === undefined) return;
+    let pitches = this.auditions.get(block);
+    if (!pitches) {
+      pitches = new Map();
+      this.auditions.set(block, pitches);
+    }
+    const notes = pitches;
+    clearTimeout(notes.get(pitch));
+    notes.set(pitch, setTimeout(() => {
+      notes.delete(pitch);
+      if (!notes.size) this.auditions.delete(block);
+      const current = this.slots[block];
+      if (current !== undefined) this.queue((e) => e.note(current, false, pitch, 0));
+    }, gateMs));
+  }
+
+  releaseAuditions(): void {
+    for (const [block, pitches] of this.auditions) {
+      const slot = this.slots[block];
+      if (slot !== undefined) {
+        for (const pitch of pitches.keys()) this.queue((e) => e.note(slot, false, pitch, 0));
+      }
+      this.clearAudition(block, pitches);
+    }
+  }
+
+  private clearAudition(block: BlockId, pitches: Map<number, ReturnType<typeof setTimeout>>): void {
+    for (const timer of pitches.values()) clearTimeout(timer);
+    this.auditions.delete(block);
+  }
+
+  private clearAuditions(): void {
+    for (const [block, pitches] of this.auditions) this.clearAudition(block, pitches);
   }
   /** Sets a param on the sample the playhead reaches `tick`. */
   setParamAt(slot: number, param: number, value: number, tick: number): void {

@@ -599,8 +599,9 @@ land independently if their player-facing behavior is complete and verified.
 | 9 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |
 
 Step 1 is implemented. Steps 2–4 have landed the browser fixtures,
-variable-quanta rendering, browser interruption feedback, visible-chain
-analyzers, bounded Keep copies, JSON song interchange, a 1.5-second foreground autosave deadline during
+variable-quanta rendering, browser interruption feedback, audition releases
+that follow live graph edits, visible-chain analyzers, bounded Keep copies,
+JSON song interchange, a 1.5-second foreground autosave deadline during
 continuous edits, and offline arrangement WAV export. Physical route and
 timing checks, timestamped capture, bounded graph/control transactions and
 save conflicts remain open. The phone and tablet layout keeps the original
