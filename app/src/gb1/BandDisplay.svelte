@@ -25,9 +25,14 @@
      * box (for the wake ripple). */
     onWake: (track?: number, at?: { x: number; y: number }) => void;
   } = $props();
-  /** Where the members stand, from the last paint: canvas offset, first
-   * member's centre, spacing and the top of the stage. */
-  let stage = { x0: 0, span: 0, top: 0, ground: 0 };
+  function stageFor(width: number, height: number) {
+    const n = Math.max(1, tracks.length);
+    const span = Math.min(118, (width - 60) / n);
+    const c = Math.max(2.5, Math.min(5, span / 17));
+    const ground = height * 0.66;
+    const x0 = width / 2 - (span * (n - 1)) / 2;
+    return { n, span, c, ground, x0, top: ground - 16 * c - 20 };
+  }
 
   function tap(event: MouseEvent) {
     // The device may be scaled: map screen pixels back to CSS pixels.
@@ -38,6 +43,7 @@
     // Keyboard activation (detail 0) just wakes.
     if (event.detail === 0 || !canvas) { onWake(); return; }
     const area = canvas.getBoundingClientRect();
+    const stage = stageFor(canvas.clientWidth, canvas.clientHeight);
     const x = (event.clientX - area.left) / zoom, y = (event.clientY - area.top) / zoom;
     const index = Math.round((x - stage.x0) / (stage.span || 1));
     const member = tracks[index];
@@ -93,12 +99,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     const seconds = (now - started) / 1000;
-    const n = Math.max(1, tracks.length);
-    const span = Math.min(118, (width - 60) / n);
-    const c = Math.max(2.5, Math.min(5, span / 17));
-    const ground = height * 0.66;
-    const x0 = width / 2 - (span * (n - 1)) / 2;
-    stage = { x0, span, top: ground - 16 * c - 20, ground };
+    const { n, span, c, ground, x0 } = stageFor(width, height);
 
     // Four beat lights, beat one larger, with an ember ring as it lands.
     for (let i = 0; i < 4; i++) {

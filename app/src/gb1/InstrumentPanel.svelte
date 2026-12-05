@@ -3,6 +3,7 @@
   import { presetLibrary } from './preset-library.svelte';
   import { presetFile, readPresets } from '../presets';
   import { newId } from '../store';
+  import { faceOf } from './faces';
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
@@ -16,7 +17,7 @@
   import microphoneIcon from './design/icons/mic.svg';
   import midiIcon from './design/icons/midi.svg';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, sourceCaps = [], live = {}, scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, onFace, sourceCaps = [], live = {}, scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -27,13 +28,14 @@
     onMachine: (machine: TrackMachine, name: string, module?: string) => void;
     onRename: (name: string) => void;
     onDelete: () => void;
+    onFace: (trigger: HTMLButtonElement) => void;
     onCommand: (command: DocumentCommand) => void;
     onChange: (control: ControlModel, value: number | null, group: 'sound' | 'filter' | 'amp') => void;
     onActive: (control: ControlModel, held: boolean, group: 'sound' | 'filter' | 'amp') => void;
     sourceCaps?: (KnobCap | undefined)[];
     scope?: HTMLCanvasElement | undefined;
     /** Automated params' live positions by control id. */
-    live?: Record<string, number>;
+    live?: Record<string, number> | undefined;
   } = $props();
   const instrumentValues = $derived.by(() => {
     void song;
@@ -96,11 +98,11 @@
       <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && !!track && (voice?.instrument.module === 'confu.synth' || shared))}
         onclick={() => onMachine(synth, 'Synth', 'confu.synth')}><img src={synthIcon} alt="" /> Synth</button>
       <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.acid'))}
-        onclick={() => onMachine(acid, 'Acid', 'confu.acid')}><img src={synthIcon} alt="" /> Acid</button>
+        onclick={() => onMachine(acid, 'Acid', 'confu.acid')}><img src={synthIcon} alt="" /> {descriptor('confu.acid').name}</button>
       <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.mono'))}
-        onclick={() => onMachine(synth, 'Mono', 'confu.mono')}><img src={synthIcon} alt="" /> Mono</button>
+        onclick={() => onMachine(synth, 'Mono', 'confu.mono')}><img src={synthIcon} alt="" /> {descriptor('confu.mono').name}</button>
       <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.poly'))}
-        onclick={() => onMachine(synth, 'Poly', 'confu.poly')}><img src={synthIcon} alt="" /> Poly</button>
+        onclick={() => onMachine(synth, 'Poly', 'confu.poly')}><img src={synthIcon} alt="" /> {descriptor('confu.poly').name}</button>
       {#each drumNames as name, note (name)}
         <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && track?.kind === 'drum' && track.note === note)}
           onclick={() => onMachine({ kind: 'drum', note }, name)}><img src={drumIcon} alt="" /> {name}</button>
@@ -116,6 +118,9 @@
   </section>
 {:else if track && voice}
   <div class="st-panel-chip"><TrackChip {track} {song} /><span class="value-11">→ MST</span></div>
+  {#if faceOf(voice.instrument.module)}
+    <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={(event) => onFace(event.currentTarget)}>Open synth face</button>
+  {/if}
   <section class="st-block" aria-label="Sound presets">
     {@render heading('Preset')}
     <PresetBar block={voice.instrument.id} module={voice.instrument.module} label={`${track.name} sound`} values={instrumentValues}

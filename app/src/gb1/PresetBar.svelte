@@ -68,7 +68,7 @@
       onkeydown={(event) => {
         event.stopPropagation();
         if (event.key === 'Enter') void save();
-        if (event.key === 'Escape') naming = false;
+        if (event.key === 'Escape') { event.preventDefault(); naming = false; }
       }} />
     <button type="button" class="gb-text-key" disabled={!name.trim()} onclick={() => void save()}>Save</button>
     <button type="button" class="gb-text-key" onclick={() => { naming = false; }}>Cancel</button>
@@ -116,7 +116,7 @@
               onkeydown={(event) => {
                 event.stopPropagation();
                 if (event.key === 'Enter') void commitRename();
-                if (event.key === 'Escape') renaming = null;
+                if (event.key === 'Escape') { event.preventDefault(); renaming = null; }
               }} />
           {:else}
             <button type="button" class="cx-preset-row" aria-label={`Rename ${preset.name}`} onclick={() => { renaming = preset.id; newName = preset.name; }}>{preset.name}</button>

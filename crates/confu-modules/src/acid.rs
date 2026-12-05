@@ -199,8 +199,8 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 /// Descriptor for `confu.acid`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.acid",
-    name: "Acid",
-    version: 1,
+    name: "AcidLove",
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
@@ -222,7 +222,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         pages: &[
             Page {
                 name: "Voice",
-                params: &["waveform", "tuning", "slide", "level"],
+                params: &["tuning", "slide", "waveform"],
             },
             Page {
                 name: "Filter",
@@ -231,6 +231,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Page {
                 name: "Accent",
                 params: &["accent", "accented"],
+            },
+            Page {
+                name: "Output",
+                params: &["level"],
             },
         ],
     },
@@ -370,6 +374,47 @@ impl Acid {
         }
     }
 
+    fn tick_amp(&mut self, attack: f32, amp_decay: f32, release: f32) {
+        if self.gate {
+            if self.attacking {
+                self.amp += (1.0 - self.amp) * attack * 4.0;
+                if self.amp >= 0.999 {
+                    self.amp = 1.0;
+                    self.attacking = false;
+                }
+            } else {
+                self.amp -= self.amp * amp_decay;
+            }
+        } else {
+            self.amp -= self.amp * release;
+            if self.amp < 1.0e-6 {
+                self.amp = 0.0;
+            }
+        }
+    }
+
+    fn tick_sweep(&mut self, accent: f32, charge: f32, drain: f32) {
+        let accent_signal = if self.accented && self.gate {
+            accent * self.filter_env
+        } else {
+            0.0
+        };
+        let rate = if accent_signal > self.sweep {
+            charge
+        } else {
+            drain
+        };
+        self.sweep += (accent_signal - self.sweep) * rate;
+    }
+
+    fn accent_lift(&self, accent: f32) -> f32 {
+        if self.accented {
+            1.0 + ACCENT_LIFT * accent * self.filter_env
+        } else {
+            1.0
+        }
+    }
+
     fn event(&mut self, e: &Event) {
         match e.kind {
             EventKind::NoteOn { pitch, velocity } if velocity > 0.0 => self.note_on(pitch),
@@ -410,33 +455,8 @@ impl Acid {
             };
             // Envelopes.
             self.filter_env *= self.filter_decay;
-            let accent_signal = if self.accented && self.gate {
-                accent * self.filter_env
-            } else {
-                0.0
-            };
-            let rate = if accent_signal > self.sweep {
-                charge
-            } else {
-                drain
-            };
-            self.sweep += (accent_signal - self.sweep) * rate;
-            if self.gate {
-                if self.attacking {
-                    self.amp += (1.0 - self.amp) * attack * 4.0;
-                    if self.amp >= 0.999 {
-                        self.amp = 1.0;
-                        self.attacking = false;
-                    }
-                } else {
-                    self.amp -= self.amp * amp_decay;
-                }
-            } else {
-                self.amp -= self.amp * release;
-                if self.amp < 1.0e-6 {
-                    self.amp = 0.0;
-                }
-            }
+            self.tick_sweep(accent, charge, drain);
+            self.tick_amp(attack, amp_decay, release);
             if self.control == 0 {
                 let octaves =
                     env_mod * (ENV_SPAN * self.filter_env - ENV_DROP) + SWEEP_SPAN * self.sweep;
@@ -449,11 +469,7 @@ impl Acid {
             let x = self.coupling.highpass(self.osc.tick());
             let ladder = &mut self.ladder;
             let y = self.oversampler.process(x, |s| ladder.tick(s));
-            let lift = if self.accented {
-                1.0 + ACCENT_LIFT * accent * self.filter_env
-            } else {
-                1.0
-            };
+            let lift = self.accent_lift(accent);
             let makeup = 1.0 + MAKEUP * resonance * DiodeLadder::MAX_FEEDBACK;
             *sample = self.dc.tick(OUTPUT * level * makeup * self.amp * lift * y);
         }
@@ -464,11 +480,69 @@ impl Acid {
 /// resting, `1` at a note's start), resonance makeup included: what the
 /// screen draws. `params` are the module's values.
 pub fn filter_response_db(params: &[f32], env: f32, freq_hz: f32, sample_rate: f32) -> f32 {
-    let resonance = params[RESONANCE];
     let octaves = params[ENV_MOD] * (ENV_SPAN * env - ENV_DROP);
     let cutoff = (params[CUTOFF] * math::exp2(octaves)).clamp(20.0, 20_000.0);
+    response_at_cutoff(params, cutoff, freq_hz, sample_rate)
+}
+
+/// Filter response at an already computed cutoff, including resonance makeup.
+pub fn response_at_cutoff(params: &[f32], cutoff: f32, freq_hz: f32, sample_rate: f32) -> f32 {
+    let resonance = params[RESONANCE];
     let makeup = 1.0 + MAKEUP * resonance * DiodeLadder::MAX_FEEDBACK;
     DiodeLadder::response_db(cutoff, resonance, freq_hz, sample_rate) + math::gain_to_db(makeup)
+}
+
+/// Maximum cutoff during the first 200 ms of a held accented note, with
+/// the sweep capacitor discharged. Repeated accents can charge it further.
+pub fn accent_peak_cutoff(params: &[f32], sample_rate: f32) -> f32 {
+    let mut voice = Acid::new();
+    voice.sample_rate = sample_rate;
+    voice.params.copy_from_slice(params);
+    voice.params[ACCENTED] = 1.0;
+    voice.note_on(0.0);
+    let charge = coefficient(0.01 + 0.04 * params[RESONANCE], sample_rate);
+    let drain = coefficient(0.25 + 0.75 * params[RESONANCE], sample_rate);
+    let mut peak = f32::NEG_INFINITY;
+    for sample in 0..(ACCENT_DECAY_MS * 0.001 * sample_rate) as usize {
+        voice.filter_env *= voice.filter_decay;
+        voice.tick_sweep(params[ACCENT], charge, drain);
+        if sample % CONTROL_RATE as usize == 0 {
+            let octaves = params[ENV_MOD] * (ENV_SPAN * voice.filter_env - ENV_DROP)
+                + SWEEP_SPAN * voice.sweep;
+            peak = peak.max(octaves);
+        }
+    }
+    (params[CUTOFF] * math::exp2(peak)).clamp(20.0, 20_000.0)
+}
+
+/// Peak amplifier envelope per bin for a single key held, then released.
+/// Includes Accent Note's amplifier lift and excludes filter and output gain.
+pub fn amp_curve(params: &[f32], hold_ms: f32, seconds: f32, out: &mut [f32]) {
+    const RATE: f32 = 48_000.0;
+    let mut voice = Acid::new();
+    voice.params.copy_from_slice(params);
+    voice.note_on(0.0);
+    let attack = coefficient(AMP_ATTACK_S, RATE);
+    let decay = coefficient(AMP_DECAY_S, RATE);
+    let release = coefficient(AMP_RELEASE_S, RATE);
+    let total = (seconds * RATE) as usize;
+    let release_at = (hold_ms * 0.001 * RATE) as usize;
+    let columns = out.len().max(1);
+    let mut sample = 0;
+    for (column, level) in out.iter_mut().enumerate() {
+        let end = (column + 1) * total / columns;
+        let mut peak = 0.0_f32;
+        while sample < end {
+            if sample == release_at {
+                voice.note_off(0.0);
+            }
+            voice.filter_env *= voice.filter_decay;
+            voice.tick_amp(attack, decay, release);
+            peak = peak.max(voice.amp * voice.accent_lift(params[ACCENT]));
+            sample += 1;
+        }
+        *level = peak;
+    }
 }
 
 /// Values [`Acid`] writes from [`Module::telemetry`].

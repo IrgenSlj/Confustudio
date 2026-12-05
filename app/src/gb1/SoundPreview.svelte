@@ -53,12 +53,12 @@
     .map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * W).toFixed(1)} ${y(v).toFixed(1)}`)
     .join(' ');
   const dbY = (db: number) => 4 + ((TOP_DB - Math.max(FLOOR_DB, Math.min(TOP_DB, db))) / (TOP_DB - FLOOR_DB)) * (H - 8);
-  const levelY = (level: number) => H - 4 - Math.max(0, Math.min(1, level)) * (H - 10);
+  const levelY = (level: number, max: number) => H - 4 - Math.max(0, Math.min(1, level / max)) * (H - 10);
 
   /** The curves render the voice through the module's own DSP, so they
    * rerun only when this block's params (or the view) change, and at most
    * every 80 ms while a knob moves; the last change always lands. */
-  type Curves = { main: string; ghost: string; seconds: number } | null;
+  type Curves = { main: string; ghost?: string; accent?: string; seconds: number; hz?: number } | null;
   let memo: { key: string; value: Curves } | null = null;
   let curves = $state.raw<Curves>(null);
   let lastRun = -Infinity;
@@ -80,17 +80,23 @@
   function compute(): Curves {
     try {
       if (kind === 'filter') {
-        const { rest, peak } = workspace.soundPreview(block, 'filter', POINTS);
-        return { main: toPath(rest, dbY), ghost: toPath(peak, dbY), seconds: 0 };
+        const { rest, peak, accent } = workspace.soundPreview(block, 'filter', POINTS);
+        return { main: toPath(rest, dbY), ghost: toPath(peak, dbY), ...(accent && { accent: toPath(accent, dbY) }), seconds: 0 };
+      }
+      if (kind === 'chorus') {
+        const { hz, left, right } = workspace.soundPreview(block, 'chorus', POINTS);
+        const delayY = (ms: number) => levelY(ms, 6);
+        return { main: toPath(left, delayY), ghost: toPath(right, delayY), seconds: 0, hz };
       }
       const { levels, seconds } = workspace.soundPreview(block, kind, POINTS, voice);
-      return { main: toPath(levels, levelY), ghost: '', seconds };
+      const max = Math.max(1, ...levels);
+      return { main: toPath(levels, (level) => levelY(level, max)), seconds };
     } catch {
       return null;
     }
   }
   const liveX = $derived(kind === 'filter' && live >= 20 ? (Math.log10(live / 20) / 3) * W : null);
-  const title = $derived(kind === 'filter' ? 'Filter' : kind === 'amp' ? 'Envelope' : 'Voice');
+  const title = $derived(kind === 'filter' ? 'Filter' : kind === 'amp' ? 'Envelope' : kind === 'chorus' ? 'Chorus delay' : 'Voice');
   /** Gridlines: 100 Hz, 1 kHz, 10 kHz for the filter; quarters of the span otherwise. */
   const grid = $derived(kind === 'filter'
     ? [100, 1000, 10000].map((f) => (Math.log10(f / 20) / 3) * W)
@@ -99,12 +105,13 @@
 </script>
 
 <figure class="cx-sound-preview" aria-label={`${title} preview`}>
-  <figcaption>{title}{kind === 'filter' ? ' · dashed at envelope peak' : curves ? ` · ${span}` : ''}</figcaption>
+  <figcaption>{title}{kind === 'filter' ? (curves?.accent ? ' · envelope / accent' : ' · dashed at envelope peak') : kind === 'chorus' ? (curves?.hz ? ` · ${Number(curves.hz.toFixed(2))} Hz` : ' · Off') : curves ? ` · ${span}` : ''}</figcaption>
   <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
     {#each grid as x (x)}<line x1={x} x2={x} y1="0" y2={H} class="cx-preview-grid" />{/each}
     {#if kind === 'filter'}<line x1="0" x2={W} y1={dbY(0)} y2={dbY(0)} class="cx-preview-grid" />{/if}
     {#if curves}
       {#if curves.ghost}<path d={curves.ghost} class="cx-preview-trace is-ghost" />{/if}
+      {#if curves.accent}<path d={curves.accent} class="cx-preview-trace is-accent" />{/if}
       <path d={curves.main} class="cx-preview-trace" />
     {/if}
     {#if liveX !== null}<line x1={liveX} x2={liveX} y1="0" y2={H} class="cx-preview-live" />{/if}

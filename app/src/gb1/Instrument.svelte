@@ -18,6 +18,8 @@
   import { memberOf } from './band';
   import { drawScope, measureScope } from './scope';
   import Control from './Control.svelte';
+  import InstrumentFace from './InstrumentFace.svelte';
+  import { faceOf } from './faces';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
   import { factoryCaps, loadKnobs, saveKnobs, type KnobPreferences } from './knob-library';
@@ -75,6 +77,8 @@
   let readoutTimer: ReturnType<typeof setTimeout> | undefined;
   let raf = 0;
   let scope = $state<HTMLCanvasElement>();
+  let faceOpen = $state(false);
+  let faceTrigger: HTMLButtonElement | null = null;
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(SCOPE_VALUES);
   let latestWave: { block: number; values: Float32Array } | undefined;
@@ -236,7 +240,7 @@
   function locked(control: ControlModel): ControlModel {
     if (heldStep === null || !track || !control.id.startsWith(`${track.instrument}:`)) return control;
     const param = control.id.slice(String(track.instrument).length + 1);
-    const value = lane[heldStep]?.locks[param];
+    const value = param === 'accented' ? Number(!!lane[heldStep]?.accent) : lane[heldStep]?.locks[param];
     const definition = trackVoice ? descriptor(trackVoice.instrument.module).params.find((p) => p.id === param) : undefined;
     if (value === undefined || !definition) return control;
     const text = format(definition, value);
@@ -244,9 +248,9 @@
   }
   const bank = $derived(banks[bankIndex]);
   const page = $derived<Page>(bank?.page ?? 'main');
-  const screenControls = $derived((bank?.controls ?? []).map(locked).map(withLive(liveValues)));
+  const screenControls = $derived((bank?.controls ?? []).map(locked).map(withLive(faceOpen ? {} : liveValues)));
   const soundOpen = $derived(soundGroups.some((group) => group.id === page));
-  const previewKind = $derived.by((): SoundPreviewKind | null => {
+  const previewKind = $derived.by((): Exclude<SoundPreviewKind, 'chorus'> | null => {
     if (!track) return null;
     if (track.kind === 'drum') {
       // Every drum control shapes the voice the lane plays.
@@ -522,7 +526,7 @@
         blocks.set(block, { ...blocks.get(block), block, scope: true });
       }
     }
-    if (track && ((scope && !screensaver) || instrumentScope)) {
+    if (!faceOpen && track && ((scope && !screensaver) || instrumentScope)) {
       const block = track.instrument;
       blocks.set(block, { ...blocks.get(block), block, scope: true });
     }
@@ -681,7 +685,7 @@
 
   function draw(time: number) {
     const sample = host?.readOutputTelemetry();
-    if (sample?.noteOns.length || (hits.size && [...hits.values()].some((until) => until <= time))) {
+    if (!faceOpen && (sample?.noteOns.length || (hits.size && [...hits.values()].some((until) => until <= time)))) {
       const recent = new Map([...hits].filter(([, until]) => until > time));
       for (const id of sample?.noteOns ?? []) recent.set(id, time + 115);
       hits = recent;
@@ -699,7 +703,7 @@
         speakerMessage = `${playing ? 'PLAY' : 'STOP'} ${Math.round(song?.tempo ?? 0)}`;
       }
       if (muteTick >= 0 && (!isPlaying || sample.position >= muteTick)) muteTick = -1;
-      if (sample.signals.length) {
+      if (!faceOpen && sample.signals.length) {
         displaySignals = sample.signals;
         const next: Record<number, number> = {};
         for (const signal of sample.signals) next[signal.block] = Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(0.00001, signal.rms)) + 48) / 48)) * 20) / 20;
@@ -715,7 +719,7 @@
       const cutoff = sound && sound.length >= 1 ? Math.round(sound[0]!) : 0;
       if (cutoff !== liveCutoff) liveCutoff = cutoff;
       readLive(sample.sounds?.find((tap) => tap.block === track?.instrument)?.modulated ?? []);
-      if (sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
+      if (!faceOpen && sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
       const nextHeads = sample.heads ?? [];
       if (nextHeads.length !== Object.keys(heads).length || nextHeads.some((head) => {
         const previous = heads[head.block];
@@ -952,15 +956,22 @@
   }
 
   /** The control a pointer is dragging, and the edit its release commits. */
-  let gesture: { id: string; command?: DocumentCommand } | null = null;
+  let gesture: { id: string; command?: DocumentCommand; lock: { track: number; pattern: number; step: number } | undefined } | null = null;
 
-  function holdControl(control: ControlModel, held: boolean) {
-    const pending = gesture?.id === control.id ? gesture.command : undefined;
-    gesture = held ? { id: control.id } : null;
-    // One document edit (and one undo step) per gesture.
+  function commitControlGesture() {
+    const pending = gesture?.command;
+    gesture = null;
     if (pending && workspace) {
       try { void workspace.apply(pending, { coalesce: true }).catch(report); changed(); } catch (error) { report(error); }
     }
+  }
+
+  function holdControl(control: ControlModel, held: boolean) {
+    if (held) {
+      const lock = heldStep !== null && track && control.param?.block === track.instrument
+        ? { track: track.id, pattern, step: heldStep } : undefined;
+      gesture = { id: control.id, lock };
+    } else if (gesture?.id === control.id) commitControlGesture();
     if (!liveEdits.some((item) => item.id === control.id)) return;
     linkedControl = control.id;
     heldControl = held ? control.id : null;
@@ -981,16 +992,29 @@
     }
     let command = control.command?.(value);
     if (!command || !workspace) return;
+    if (faceOpen && status) status = '';
     // Holding a step turns sound edits into that step's locks (parameter
     // locks): the change plays only on that step; double-tap removes it.
-    if (heldStep !== null && track && command.type === 'setParam' && command.block === track.instrument) {
-      command = { type: 'editStep', track: track.id, pattern, step: heldStep, edit: { lock: command.param, value: command.value } };
+    const active = gesture?.id === control.id ? gesture : null;
+    const lock = active ? active.lock : heldStep !== null && track && control.param?.block === track.instrument
+      ? { track: track.id, pattern, step: heldStep } : undefined;
+    if (lock && command.type === 'setParam') {
+      // A sequence accent belongs to the step flag. The compiler reserves
+      // the module's Accent Note parameter for that flag.
+      const edit = command.param === 'accented'
+        ? { accent: (command.value ?? 0) >= 0.5 }
+        : { lock: command.param, value: command.value };
+      command = { type: 'editStep', ...lock, edit };
+      if (active) {
+        active.command = command;
+        return;
+      }
     }
     // While a drag holds a param, play it live: an engine record a frame,
     // the document untouched until the release commits the last value.
     const param = control.param;
-    if (gesture?.id === control.id && param && value !== null && command.type === 'setParam') {
-      gesture.command = command;
+    if (active && param && value !== null && command.type === 'setParam') {
+      active.command = command;
       const sound = param.value(value);
       const slot = host?.slot(param.block);
       if (host && slot !== undefined) host.setParam(slot, param.index, sound);
@@ -1124,6 +1148,24 @@
     }
     await tick();
     document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.focus({ preventScroll: true });
+  }
+
+  function openFace(trigger: HTMLButtonElement) {
+    faceTrigger = trigger;
+    status = '';
+    heldStep = null;
+    releasePunches();
+    faceOpen = true;
+  }
+
+  function closeFace() {
+    commitControlGesture();
+    faceOpen = false;
+    heldControl = null;
+    heldStep = null;
+    const trigger = faceTrigger;
+    faceTrigger = null;
+    void tick().then(() => trigger?.focus({ preventScroll: true }));
   }
 
   function closeSide() {
@@ -1662,6 +1704,9 @@
           <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => editStep(selectedStep, { reset: true })}>Reset</button>
           <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => updateStep(selectedStep, null)}>Clear</button>
         </div>
+        {#if trig && trackVoice?.instrument.module === 'confu.acid'}
+          <span class="cx-acid-slide-hint">Slide: extend Length to overlap the next note.</span>
+        {/if}
         <PatternMap steps={lane.slice(0, track.length)} {selectedStep} {playhead} compact />
         <div class="gb-scr-wave cx-main-wave"><canvas bind:this={scope} aria-label="Instrument output waveform"></canvas></div>
       </div>
@@ -1892,8 +1937,8 @@
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
-      <InstrumentPanel {workspace} {song} {track} live={liveValues} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
-        onPicker={(value) => { picker = value; confirming = null; }}
+      <InstrumentPanel {workspace} {song} {track} live={faceOpen ? undefined : liveValues} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
+        onFace={openFace} onPicker={(value) => { picker = value; confirming = null; }}
         onMachine={(machine, name, module) => void chooseMachine(machine, name, module)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
@@ -1929,6 +1974,18 @@
   </div>
 {:else}
   <p role="status">{status || 'Loading CONFUstudio…'}</p>
+{/if}
+
+{#if faceOpen && workspace && track && trackVoice}
+  {@const module = trackVoice.instrument.module}
+  {@const face = faceOf(module)}
+  {#if face}
+    <InstrumentFace {face} {workspace} {track} {module} revision={wsState?.revision ?? 0}
+      busy={graphBusy} status={status || audioStatus} live={liveValues} {liveCutoff} {pattern} {lane} held={heldStep} {playhead} {playing}
+      {locked} onStep={(index) => { if (index === null) heldStep = null; else holdStep(index); }}
+      onPlay={() => void playPause().catch(report)} onChange={applyControl} onActive={holdControl}
+      onCommand={submit} onClose={closeFace} />
+  {/if}
 {/if}
 
 <dialog id="gb-settings" class="cx-settings" bind:this={settings} aria-labelledby="gb-settings-title">

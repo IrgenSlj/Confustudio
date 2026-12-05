@@ -108,6 +108,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-preview-trace { stroke-width: 2; }
 .cx-preview-grid { opacity: .18; }
 .cx-preview-live { stroke: var(--milk-50); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: .8; }
+.cx-preview-trace.is-accent { stroke: #fff3e0; stroke-width: 1.5; opacity: .8; }
 .cx-preview-trace.is-ghost { stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .6; }
 .cx-screen-controls { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; min-width: 0; min-height: 0;
   border-left: 1px solid #ffffff24; padding-left: 12px; overflow: hidden; touch-action: pan-y; }
@@ -156,6 +157,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Step page and EQ page on the screen */
 .cx-step-screen, .cx-eq-screen { --led: var(--screen-track); display: grid; align-content: start; gap: 8px; color: var(--screen-track); min-height: 0; }
 .cx-step-screen { grid-template-rows: auto auto auto auto auto minmax(24px, 1fr); }
+.cx-acid-slide-hint { color: var(--milk-100); font: 500 11px/1.1 var(--font-ui); }
 .cx-spectrum-graph { position: relative; }
 .cx-spectrum { position: absolute; inset: 0; width: 100%; height: 150px; fill: currentColor; pointer-events: none; }
 .cx-spectrum path { opacity: .24; }

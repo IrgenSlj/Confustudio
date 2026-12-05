@@ -10,12 +10,33 @@ The three instruments already exist or are specified as engine modules:
 |---|---|---|
 | `confu.acid` | Monophonic bass voice: diode ladder, accent and slide | Built (`crates/confu-modules/src/acid.rs`) |
 | `confu.mono` | Three-oscillator monosynth into a transistor ladder | Built (`crates/confu-modules/src/mono.rs`) |
-| `confu.poly` | Six-voice polysynth, one oscillator per voice, stereo chorus | Specified (PLAN §9, "Instruments"); DSP not built |
+| `confu.poly` | Six-voice polysynth, one oscillator per voice, stereo chorus | Built (`crates/confu-modules/src/poly.rs`) |
 
-The owner names the instruments later. Until then each face carries its
-working name on a removable title decal, the same way the pedals do.
+Each face carries its name on a removable title decal, the same way the pedals do.
 
 ---
+
+## Implementation
+
+Direction C is implemented in GB-1. Open a synth from the Instrument
+panel to play back and edit it at native size. The face names are
+**AcidLove Bass synth**, **MonoCeros Mono synth**, and
+**PolyPragmon Polyphonic synth**. The module IDs and short track defaults
+remain the durable identifiers and compact labels.
+
+The face follows descriptor sections. A wide sheet shows section spreads
+and a phone shows one swipeable card at a time. Hold a step while turning a
+control, or select it and edit one-handed. Done exits lock editing.
+AcidLove's Accent Note switch writes the selected step's accent flag in this mode,
+matching the sequencer. Factory and user presets use the same commands as
+the workbench. The oscillator, envelope and filter descriptions below are
+the original design brief.
+
+In headless Chrome at 4× CPU slowdown, a playing pattern and repeated knob
+drags at 1180 × 820 and 390 × 844 gave a 95th-percentile animation frame
+interval of 16.8 ms or less. Two simultaneous emulated touch points also
+wrote an AcidLove step lock. Physical-device audio continuity and the
+owner's listening pass remain open.
 
 ## 0. Ground rules (read before anything else)
 

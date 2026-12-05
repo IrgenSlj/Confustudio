@@ -64,6 +64,25 @@ impl Mode {
             Self::Both => (9.75, 3.3, 3.7, true, false),
         }
     }
+
+    /// Left and right delay times at a normalized LFO phase.
+    pub fn delays_at(self, phase: f32) -> [f32; 2] {
+        let (_, short, long, sine, antiphase) = self.spec();
+        let lfo = if sine {
+            math::sin(core::f32::consts::TAU * phase)
+        } else {
+            1.0 - 4.0 * (phase - 0.5).abs()
+        };
+        let (mid, half) = (0.5 * (short + long), 0.5 * (long - short));
+        [
+            mid + half * lfo,
+            if antiphase {
+                mid - half * lfo
+            } else {
+                mid + half * lfo
+            },
+        ]
+    }
 }
 
 /// The chorus. Owns its buckets (fixed arrays: no allocation).
@@ -141,26 +160,13 @@ impl Chorus {
     /// (on while the instrument sounds).
     #[inline]
     pub fn tick(&mut self, x: f32, hiss: bool) -> (f32, f32) {
-        let (rate, short, long, sine, antiphase) = self.mode.spec();
+        let (rate, ..) = self.mode.spec();
         if self.mode == Mode::Off {
             return (x, x);
         }
         self.phase += rate / f64::from(self.sample_rate);
         self.phase -= libm::floor(self.phase);
-        let lfo = if sine {
-            math::sin(core::f32::consts::TAU * self.phase as f32)
-        } else {
-            1.0 - 4.0 * (self.phase as f32 - 0.5).abs()
-        };
-        let (mid, half) = (0.5 * (short + long), 0.5 * (long - short));
-        self.delays = [
-            mid + half * lfo,
-            if antiphase {
-                mid - half * lfo
-            } else {
-                mid + half * lfo
-            },
-        ];
+        self.delays = self.mode.delays_at(self.phase as f32);
         let mut out = [0.0f32; 2];
         for (i, y) in out.iter_mut().enumerate() {
             let noise = if hiss { HISS * self.noise.tick() } else { 0.0 };

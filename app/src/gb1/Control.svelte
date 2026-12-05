@@ -3,8 +3,9 @@
   import type { ControlModel } from './controls';
   import KnobArtwork from './KnobArtwork.svelte';
   import type { KnobCap } from './knob-library';
+  import type { FaceKind, FaceKit } from './faces';
   import Segments from './Segments.svelte';
-  let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress, onSwipe, skin }: {
+  let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress, onSwipe, skin, face }: {
     control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean; touchscreen?: boolean;
     /** A fader's travel, any CSS length. */
     length?: string;
@@ -20,6 +21,7 @@
      * touch, then `done` on release) instead of changing the value. */
     onSwipe?: (dx: number, done: boolean) => void;
     skin?: KnobCap | undefined;
+    face?: { kit: FaceKit; kind: FaceKind; encoder: boolean; labels: string[]; printDetents?: 'range' | 'wave' | undefined };
     onChange: (value: number | null) => void; onActive: (held: boolean) => void;
   } = $props();
 
@@ -32,18 +34,24 @@
     const text = control.param?.display(live) ?? control.text;
     return { ...control, normal: live, text, segment: text };
   });
-  const position = $derived(Math.round(view.normal * (phone ? 12 : 16)));
-  const dots = $derived(Array.from({ length: phone ? 13 : 17 }, (_, i) => {
-    const angle = (-225 + 270 * i / (phone ? 12 : 16)) * Math.PI / 180;
-    return { x: 50 + 45 * Math.cos(angle), y: 50 + 45 * Math.sin(angle), i };
+  const intervals = $derived(face?.kind === 'selector' ? face.labels.length - 1
+    : face?.kit === 'acid' ? 10 : phone ? 12 : 16);
+  const position = $derived(Math.round(view.normal * intervals));
+  const dots = $derived(Array.from({ length: intervals + 1 }, (_, i) => {
+    const angle = (-225 + 270 * i / intervals) * Math.PI / 180;
+    return { x: 50 + 45 * Math.cos(angle), y: 50 + 45 * Math.sin(angle), i,
+      legendX: 50 + 62 * Math.cos(angle), legendY: 50 + 62 * Math.sin(angle),
+      tick: `M${50 + 40 * Math.cos(angle)} ${50 + 40 * Math.sin(angle)}l${7 * Math.cos(angle)} ${7 * Math.sin(angle)}` };
   }));
+  const ticks = $derived(dots.map((dot) => dot.tick).join(''));
+  const litTicks = $derived(dots.filter(({ i }) => lit(i)).map((dot) => dot.tick).join(''));
   /** The ring dot automation has the param on right now. */
   const liveDot = $derived(control.live === undefined || control.disabled ? undefined
-    : dots[Math.round(control.live * (phone ? 12 : 16))]);
+    : dots[Math.round(control.live * intervals)]);
   function lit(i: number) {
     if (control.disabled) return false;
     if (control.stepped) return i === position;
-    const center = phone ? 6 : 8;
+    const center = intervals / 2;
     return control.bipolar ? i >= Math.min(center, position) && i <= Math.max(center, position) : i <= position;
   }
   /** The lit dots as one path (a turn redraws one element, not a dozen). */
@@ -51,6 +59,16 @@
     const r = phone ? 3.6 : 3.1;
     return dots.filter(({ i }) => lit(i)).map(({ x, y }) => `M${(x - r).toFixed(2)} ${y.toFixed(2)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`).join('');
   });
+
+  const waveMarks: Record<string, string> = {
+    Triangle: 'M-6 3L0-4L6 3', 'Tri-Saw': 'M-6 3L-2-4L1 1L6-4V3',
+    Saw: 'M-6 3L6-4V3', 'Rev Saw': 'M-6 3V-4L6 3',
+    Square: 'M-6 3H-4V-3H2V3H6', Wide: 'M-6 3H-5V-3H4V3H6', Narrow: 'M-6 3H-2V-3H1V3H6',
+  };
+  const selected = $derived(Math.round(view.normal * ((face?.labels.length ?? 1) - 1)));
+  function choose(index: number) {
+    if (face && index !== selected) onChange(index / (face.labels.length - 1));
+  }
 
   let drag: { pointer: number; x: number; y: number; value: number; start?: number; rect?: DOMRect; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
   let slideFrame = 0;
@@ -93,7 +111,7 @@
     lastTap = event.timeStamp;
     target.setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal,
-      ...(touchscreen ? { rect: target.getBoundingClientRect(), start: control.normal } : {}) };
+      ...(touchscreen || (face && fader) ? { rect: target.getBoundingClientRect(), start: control.normal } : {}) };
     onActive(true);
   }
 
@@ -125,7 +143,8 @@
     // One value, two axes: up or right raises it, down or left lowers it,
     // so a thumb can drag whichever way the hand already moves.
     const travel = (event.clientX - drag.x) + (drag.y - event.clientY);
-    const delta = cell ? (event.clientX - drag.x) / 220 : fader ? travel / (compact ? 120 : 170) : travel / 180;
+    const delta = face && fader ? (drag.y - event.clientY) / (drag.rect?.height || 170)
+      : cell ? (event.clientX - drag.x) / 220 : fader ? travel / (compact ? 120 : 170) : travel / 180;
     if (onPress && !drag.moved && Math.abs(travel) < 4) return;
     if (Math.abs(delta) > 0) { lastTap = 0; drag.moved = true; }
     drag.value = Math.max(0, Math.min(1, drag.value + delta * (event.shiftKey ? 0.1 : 1)));
@@ -158,7 +177,7 @@
     let lastId: string | undefined;
     let wheelFrame = 0;
     const stop = on(node, 'wheel', (event) => {
-      if (control.disabled || cell || fader || event.ctrlKey || event.metaKey) return;
+      if (control.disabled || cell || (fader && !face) || event.ctrlKey || event.metaKey) return;
       // A sideways scroll over a touchscreen slider turns the wheel instead.
       if (touchscreen && onSwipe && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       const axis = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? -event.deltaY : event.deltaX;
@@ -194,7 +213,8 @@
       return;
     }
     const step = control.increment * (event.shiftKey && !control.stepped ? 0.1 : 1);
-    const deltas: Record<string, number> = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 0.1, PageDown: -0.1 };
+    const pageStep = face && control.stepped ? step : 0.1;
+    const deltas: Record<string, number> = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: pageStep, PageDown: -pageStep };
     const delta = deltas[event.key];
     if (delta === undefined && !['Home', 'End', 'Delete', 'Backspace'].includes(event.key)) return;
     event.preventDefault();
@@ -226,6 +246,41 @@
       <span class="cf-parameter-bar" aria-hidden="true"><i style:width={`${view.normal * 100}%`}></i></span>
     {:else if touchscreen}
       <span class="cx-touch-track" aria-hidden="true"><i></i>{#if control.live !== undefined && !control.disabled}<b class="cx-touch-live" style:bottom={`${control.live * 100}%`}></b>{/if}</span>
+    {:else if face && fader}
+      <span class="cf-face-fader-slot" aria-hidden="true"></span>
+      <span class="cf-face-fader-scale" aria-hidden="true"></span>
+      <span class="cf-face-fader-travel" aria-hidden="true">
+        <span class="cf-face-fader-position" style:transform={`translateY(${(1 - view.normal) * 100}%)`}>
+          <span class="cf-face-blade"><i></i></span>
+        </span>
+        {#if control.live !== undefined}
+          <span class="cf-face-fader-position" style:transform={`translateY(${(1 - control.live) * 100}%)`}><i class="cf-face-fader-live"></i></span>
+        {/if}
+      </span>
+    {:else if face}
+      <svg class="cf-face-ring" viewBox="0 0 100 100" aria-hidden="true">
+        {#if face.kit === 'acid'}
+          <path class="cf-face-ticks" d={ticks} />
+          <path class="cf-face-ticks is-lit" d={litTicks} />
+        {:else}
+          {#each dots as { x, y, i } (i)}<circle cx={x} cy={y} r={phone ? 3 : 2.7} />{/each}
+          <path class="cf-face-dots" d={litPath} />
+        {/if}
+        {#if face.printDetents}
+          {#each dots as { i, legendX, legendY } (i)}
+            {@const label = face.labels[i] ?? ''}
+            {@const wave = face.printDetents === 'wave' ? waveMarks[label] : undefined}
+            {#if wave}
+              <path class="cf-face-wave-mark" class:is-selected={i === position} d={wave} transform={`translate(${legendX} ${legendY})`} />
+            {:else}
+              <text class="cf-face-detent-mark" class:is-selected={i === position} x={legendX} y={legendY}
+                dominant-baseline="central" text-anchor="middle">{label}</text>
+            {/if}
+          {/each}
+        {/if}
+        {#if liveDot}<circle class="cf-face-live-dot" cx={liveDot.x} cy={liveDot.y} r="4.3" />{/if}
+      </svg>
+      <span class="cf-face-cap" aria-hidden="true"><span class="cf-face-dial"><i></i></span></span>
     {:else if fader}
       {#if control.marks}
         <span class="cf-fader-ticks is-scale" aria-hidden="true">{#each control.marks as mark (mark.at)}<i class:is-major={mark.major} style:bottom={`${mark.at * 100}%`}></i>{/each}</span>
@@ -255,7 +310,29 @@
   </div>
 {/snippet}
 
-{#if cell}
+{#if face}
+  <div class={`cf-face-control is-${face.kind}`} class:is-encoder={face.encoder} class:has-printed-detents={!!face.printDetents} style:--cf-cap={control.cap}
+    style:--cf-angle={`${-135 + 270 * (control.stepped ? position / intervals : view.normal)}deg`}>
+    <span class="cf-face-legend">{control.label}</span>
+    {#if face.kind === 'lamp'}
+      <button type="button" class="cf-face-lamp" role="switch" aria-label={control.name} aria-checked={selected === 1}
+        disabled={control.disabled} onclick={() => choose(1 - selected)}><i aria-hidden="true"></i></button>
+    {:else if face.kind === 'switch'}
+      <div class="cf-face-choices" role="group" aria-label={control.name}>
+        {#each face.labels as label, index (index)}
+          <button type="button" class="cf-face-choice" aria-label={`${control.name}: ${label}`} aria-pressed={selected === index}
+            disabled={control.disabled} onclick={() => choose(index)}><i aria-hidden="true"></i>{label}</button>
+        {/each}
+      </div>
+    {:else}
+      {@render surface(fader ? 'cf-face-fader' : 'cf-face-knob')}
+      {#if face.kind === 'selector' && !face.printDetents}
+        <span class="cf-face-detents" aria-hidden="true">{face.labels[0]} <b>·</b> {face.labels.at(-1)}</span>
+      {/if}
+    {/if}
+    <span class="cf-face-value">{view.text}</span>
+  </div>
+{:else if cell}
   <div class="gb-cell" class:is-active={active} style:--cf-led={control.light}>
     {@render surface('gb-cell-body')}
   </div>

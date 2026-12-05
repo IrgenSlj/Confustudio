@@ -132,7 +132,7 @@
   }
 
   function keys(event: KeyboardEvent) {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || document.querySelector('dialog:modal')) return;
     if (drawer) {
       // A drawer action can remove the focused element, leaving focus on the document.
       if (event.key === 'Escape') {

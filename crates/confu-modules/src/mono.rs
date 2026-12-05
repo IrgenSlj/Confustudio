@@ -352,8 +352,8 @@ const OUTPUTS: [PortDescriptor; 1] = [PortDescriptor {
 /// Descriptor for `confu.mono`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mono",
-    name: "Mono",
-    version: 2,
+    name: "MonoCeros",
+    version: 3,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],

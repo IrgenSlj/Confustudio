@@ -12,7 +12,9 @@ use confu_dsp::osc::{Oscillator, Waveform};
 use confu_dsp::oversample::Oversampler2x;
 use confu_dsp::saturate::{Saturator, tanh_curve};
 
-use crate::spectrum::{aliasing_below_db, band_power, bin_amplitude, db, harmonic_analysis};
+use crate::spectrum::{
+    aliasing_below_db, band_power, bin_amplitude, db, harmonic_analysis, power_spectrum,
+};
 
 /// Sample rate of every measurement.
 pub const SR: f32 = 48_000.0;
@@ -159,6 +161,119 @@ pub fn pedal_aliasing(module: &str, drive_param: &str) -> f64 {
     aliasing_below_db(&l[24_000..], bin, AUDIBLE_BIN)
 }
 
+/// Inharmonic energy below 16 kHz for a held saw note through the complete
+/// synth voice. No noise, drift, modulation or chorus: their intended
+/// sidebands would otherwise be indistinguishable from folded components.
+fn voice_aliasing(module: &str, fundamental: usize, settings: &[(&str, f32)]) -> f64 {
+    use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, ProcessContext, Transport};
+
+    let mut voice = confu_modules::create(module).expect("registered voice");
+    let descriptor = voice.descriptor();
+    let mut params: Vec<_> = descriptor
+        .params
+        .iter()
+        .map(|param| param.default)
+        .collect();
+    for &(id, value) in settings {
+        params[descriptor.param_index(id).expect("measurement param")] = value;
+    }
+    let frames = SKIP + N;
+    voice.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: frames,
+    });
+    voice.reset(&params);
+    let pitch =
+        (f64::from(hz(fundamental)) / f64::from(confu_dsp::math::pitch_to_hz(0.0))).log2() as f32;
+    let mut scratch: Vec<_> = descriptor
+        .outputs
+        .iter()
+        .map(|_| vec![0.0; frames])
+        .collect();
+    voice.process(&mut ProcessContext {
+        frames,
+        params: &params,
+        events: &[Event {
+            offset: 0,
+            kind: EventKind::NoteOn {
+                pitch,
+                velocity: 1.0,
+            },
+        }],
+        events_out: &mut EventQueue::new(),
+        transport: &Transport::default(),
+        connected_inputs: 0,
+        inputs: &[],
+        outputs: &mut scratch
+            .iter_mut()
+            .map(Vec::as_mut_slice)
+            .collect::<Vec<_>>(),
+    });
+    // The musical pitch conversion can land fractionally off-bin. Window
+    // the slow amplitude envelope and include each harmonic's main lobe.
+    let mut window = scratch.remove(0).split_off(SKIP);
+    for (i, sample) in window.iter_mut().enumerate() {
+        let phase = std::f64::consts::TAU * i as f64 / (N - 1) as f64;
+        let gain = 0.35875 - 0.48829 * phase.cos() + 0.14128 * (2.0 * phase).cos()
+            - 0.01168 * (3.0 * phase).cos();
+        *sample *= gain as f32;
+    }
+    let mut wanted = 0.0;
+    let mut other = 0.0;
+    for (bin, power) in power_spectrum(&window).into_iter().enumerate().skip(5) {
+        let remainder = bin % fundamental;
+        if remainder.min(fundamental - remainder) <= 4 {
+            wanted += power;
+        } else if bin < AUDIBLE_BIN {
+            other += power;
+        }
+    }
+    assert!(
+        wanted > 1e-8,
+        "{module} measurement produced no pitched signal"
+    );
+    db(other / wanted)
+}
+
+const ACID_SAW: &[(&str, f32)] = &[
+    ("waveform", 0.0),
+    ("cutoff", 12_000.0),
+    ("resonance", 0.6),
+    ("env_mod", 0.0),
+    ("accented", 0.0),
+];
+const MONO_SAW: &[(&str, f32)] = &[
+    ("osc1_wave", 2.0),
+    ("osc1_range", 3.0),
+    ("osc1_level", 1.0),
+    ("osc2_level", 0.0),
+    ("osc3_level", 0.0),
+    ("noise_level", 0.0),
+    ("loop", 0.0),
+    ("drift", 0.0),
+    ("mod_amount", 0.0),
+    ("cutoff", 12_000.0),
+    ("emphasis", 0.6),
+    ("contour", 0.0),
+    ("key_track", 0.0),
+    ("a_sustain", 1.0),
+];
+const POLY_SAW: &[(&str, f32)] = &[
+    ("range", 1.0),
+    ("saw", 1.0),
+    ("pulse", 0.0),
+    ("sub", 0.0),
+    ("noise", 0.0),
+    ("chorus", 0.0),
+    ("osc_lfo", 0.0),
+    ("cutoff", 12_000.0),
+    ("resonance", 0.6),
+    ("env_amount", 0.0),
+    ("filter_lfo", 0.0),
+    ("key_track", 0.0),
+    ("amp_mode", 1.0),
+];
+
 /// Largest gap, in dB, between the diode ladder's measured small-signal
 /// response and its analog model, over cutoffs, resonances and frequencies
 /// where the response is above −70 dB.
@@ -283,6 +398,18 @@ pub fn dsp_metrics() -> Vec<Metric> {
         "pedal.distortion.full_dist_5khz.audible_aliasing_db",
         pedal_aliasing("confu.distortion", "dist"),
     ));
+    for (module, settings) in [
+        ("confu.acid", ACID_SAW),
+        ("confu.mono", MONO_SAW),
+        ("confu.poly", POLY_SAW),
+    ] {
+        for (khz, fundamental) in [(1, OSC_BINS[0]), (4, OSC_BINS[1])] {
+            m.push(metric(
+                format!("voice.{module}.saw_{khz}khz.audible_aliasing_db"),
+                voice_aliasing(module, fundamental, settings),
+            ));
+        }
+    }
     m.push(metric(
         "filter.diode.model_error_db",
         diode_model_error_db(),

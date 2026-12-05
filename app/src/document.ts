@@ -75,7 +75,7 @@ export type EqSettings = {
   low: number; mid: number; freq: number; high: number;
   lowFreq?: number; q?: number; highFreq?: number;
 };
-export type SoundPreviewKind = 'filter' | 'amp' | 'voice';
+export type SoundPreviewKind = 'filter' | 'amp' | 'voice' | 'chorus';
 export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'group'; group: BlockId } | { kind: 'master' };
 export type TrackMachine =
   | { kind: 'drum'; note: number }
@@ -269,7 +269,8 @@ export class DocumentCore {
 
   /** Curves for the screen's sound graphics, computed by the module's own
    * DSP from the block's current params (Rust `sound_preview`). */
-  soundPreview(block: BlockId, kind: 'filter', points: number): { rest: number[]; peak: number[] };
+  soundPreview(block: BlockId, kind: 'filter', points: number): { rest: number[]; peak: number[]; accent?: number[] };
+  soundPreview(block: BlockId, kind: 'chorus', points: number): { hz: number; left: number[]; right: number[] };
   soundPreview(block: BlockId, kind: 'amp' | 'voice', points: number, voice?: number): { seconds: number; levels: number[] };
   soundPreview(block: BlockId, kind: SoundPreviewKind, points: number, voice = 0) {
     return this.request({ type: 'soundPreview', block, kind, points, voice }).body;

@@ -424,17 +424,12 @@ The rows of the [implementation sequence](#9-implementation-sequence) are
 the order. This list holds each row's scope.
 
 1. **Instruments (§9 row 5), now.**
-   - **Faces.** Phase 1 of [`INSTRUMENT-FACES.md`](INSTRUMENT-FACES.md):
-     two visual directions as mockups, and **the owner picks one** (an
-     identity decision; nothing is built before it). Then the shared face
-     system (`InstrumentFace.svelte`, `faces.ts`, on the pedal machinery),
-     proved on the acid face, then the mono and poly faces.
    - **`confu.piano`**, the modelled grand ([spec](#instruments-from-2026-12-05)).
-   - **Loose ends:** aliasing metrics for the acid, mono and poly voices;
-     the acid's amp-envelope preview and its A/B render against the synth;
-     the slide hint in the step editor; the poly's high-pass positions
-     (240 Hz, 720 Hz, the boost) checked by ear.
-   - **Owner:** a listening pass and a name for each instrument.
+   - Listening checks remain for the AcidLove A/B and PolyPragmon's
+     high-pass positions. At C2, boost measured +2.29 dB and the 240 and
+     720 Hz positions measured −22.61 and −41.68 dB relative to Flat.
+     Sustained saw aliasing baselines for all three voices are in the golden metrics.
+   - **Owner:** listening pass and physical phone/tablet checks.
 2. **Close R4 (§9 row 6).**
    - **Live record:** clock-mapped note and chord recording from the pads,
      a one-bar count-in and a metronome (runtime only).
@@ -598,7 +593,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator with round-robin, BBD chorus; next (after the instruments): saturator, fuzz, echo return, shared voice core |
-| Instruments | in progress | Song v13 chords; `confu.acid`, `confu.mono` v2 and `confu.poly` engines playable in GB-1. Next: the owner picks a face direction ([brief](INSTRUMENT-FACES.md)) → faces → `confu.piano`. Open: listening passes, names, voice aliasing metrics |
+| Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon engines and direction C faces are playable in GB-1. The AcidLove envelope preview and slide hint are available. Next: `confu.piano`. Open: listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
 

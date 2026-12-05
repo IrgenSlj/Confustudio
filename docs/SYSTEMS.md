@@ -172,7 +172,11 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
 - Accent reaches the voice as a step lock on `accented`: `compile` turns
   a step's accent flag into that lock for any instrument with the param
   (`ACCENT_PARAM`). Slide is gate overlap: a step whose Length reaches the
-  next step slides into it.
+  next note slides into it. The AcidLove step editor links this to Length.
+- The AcidLove filter screen plots rest, envelope peak and the first
+  accent sweep from a discharged capacitor. The Accent panel previews the
+  amplifier contour using the same attack, decay, release and accent lift
+  as the voice.
 - `cutoff` names the frequency where full resonance rings (1.195·ωc). The
   ladder's −3 dB point sits far below it, which is why the makeup gain
   exists.
@@ -226,6 +230,10 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
   `examples/mono.json` bit-identical in WASM (CI).
 
 ## 5d. Polysynth (`confu-modules/src/poly.rs`, `OtaLadder` in `filter.rs`, `confu-dsp/src/chorus.rs`)
+
+The PolyPragmon Chorus panel plots one cycle of the actual left and right
+delay modulation. Modes I and II move in antiphase, and I+II vibrato moves
+both channels together.
 
 ```
  keys ─► [arpeggio: up | down | up-down | random, 1–4 oct, anchored clock] ─► voice mode

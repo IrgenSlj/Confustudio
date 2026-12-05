@@ -378,7 +378,7 @@ impl Session {
     /// Curves for the screen's sound graphics, computed by the modules'
     /// own DSP from the block's current params. `filter` (synth, acid, mono, poly): dB from
     /// 20 Hz to 20 kHz at rest and at the filter envelope's peak. `amp`
-    /// (synth, mono, poly): the envelope of a note held for half a second. `voice`
+    /// (synth, acid, mono, poly): the envelope of a note held for half a second. `voice`
     /// (drums): the peak level of the `voice` note over time.
     fn sound_preview(&self, r: &Request) -> Result<Response, String> {
         const RATE: f32 = 48_000.0;
@@ -387,6 +387,7 @@ impl Session {
         let points = (r.number("points")? as usize).clamp(2, 512);
         let round = |v: f32| Value::Number(f64::from((v * 1_000.0).round() / 1_000.0));
         let array = |values: &[f32]| Value::Array(values.iter().map(|v| round(*v)).collect());
+        let frequency = |i| 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
         let curve = |env: f32| -> Vec<f32> {
             let response = match module {
                 "confu.acid" => confu_modules::acid::filter_response_db,
@@ -395,26 +396,46 @@ impl Session {
                 _ => confu_modules::synth::filter_response_db,
             };
             (0..points)
-                .map(|i| {
-                    let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
-                    response(&params, env, f, RATE)
-                })
+                .map(|i| response(&params, env, frequency(i), RATE))
                 .collect()
         };
         let mut levels = vec![0.0; points];
         let body = match (r.string("kind")?, module) {
-            ("filter", "confu.synth" | "confu.acid" | "confu.mono" | "confu.poly") => {
+            ("filter", "confu.acid") => {
+                let cutoff = confu_modules::acid::accent_peak_cutoff(&params, RATE);
+                let accent: Vec<_> = (0..points)
+                    .map(|i| {
+                        confu_modules::acid::response_at_cutoff(&params, cutoff, frequency(i), RATE)
+                    })
+                    .collect();
+                object([
+                    ("rest", array(&curve(0.0))),
+                    ("peak", array(&curve(1.0))),
+                    ("accent", array(&accent)),
+                ])
+            }
+            ("filter", "confu.synth" | "confu.mono" | "confu.poly") => {
                 object([("rest", array(&curve(0.0))), ("peak", array(&curve(1.0)))])
             }
-            ("amp", "confu.synth" | "confu.mono" | "confu.poly") => {
+            ("amp", "confu.synth" | "confu.acid" | "confu.mono" | "confu.poly") => {
                 let seconds = 1.5;
                 let curve = match module {
+                    "confu.acid" => confu_modules::acid::amp_curve,
                     "confu.mono" => confu_modules::mono::amp_curve,
                     "confu.poly" => confu_modules::poly::amp_curve,
                     _ => confu_modules::synth::amp_curve,
                 };
                 curve(&params, 500.0, seconds, &mut levels);
                 object([("seconds", round(seconds)), ("levels", array(&levels))])
+            }
+            ("chorus", "confu.poly") => {
+                let mut right = vec![0.0; points];
+                let hz = confu_modules::poly::chorus_delays(&params, &mut levels, &mut right);
+                object([
+                    ("hz", Value::Number(hz)),
+                    ("left", array(&levels)),
+                    ("right", array(&right)),
+                ])
             }
             ("voice", "confu.drums") => {
                 let voice = r.number("voice")? as i32;

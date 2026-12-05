@@ -345,8 +345,8 @@ const OUTPUTS: [PortDescriptor; 2] = [
 /// Descriptor for `confu.poly`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.poly",
-    name: "Poly",
-    version: 1,
+    name: "PolyPragmon",
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],
@@ -1085,6 +1085,16 @@ pub fn filter_response_db(params: &[f32], env: f32, freq_hz: f32, sample_rate: f
         .clamp(20.0, 20_000.0);
     let makeup = 1.0 + 0.5 * resonance * OtaLadder::MAX_FEEDBACK;
     OtaLadder::response_db(cutoff, resonance, freq_hz, sample_rate) + math::gain_to_db(makeup)
+}
+
+/// Chorus delay sweep over one LFO cycle. Off has zero delay and no cycle.
+pub fn chorus_delays(params: &[f32], left: &mut [f32], right: &mut [f32]) -> f64 {
+    let mode = ChorusMode::from_index(params[CHORUS]);
+    let span = left.len().saturating_sub(1).max(1) as f32;
+    for (i, (l, r)) in left.iter_mut().zip(right).enumerate() {
+        [*l, *r] = mode.delays_at(i as f32 / span);
+    }
+    mode.spec().0
 }
 
 /// The amplifier's contour for a key held `hold_ms`, sampled evenly over

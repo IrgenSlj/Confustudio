@@ -374,7 +374,7 @@ test('adds an acid bass track with its own controls and keeps it through reload'
   await page.goto('/');
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
   const instrument = panel(page, 'Instrument');
-  await instrument.getByRole('button', { name: 'Acid', exact: true }).click();
+  await instrument.getByRole('button', { name: 'AcidLove', exact: true }).click();
   const name = instrument.getByRole('textbox', { name: 'Track name' });
   await expect(name).toBeFocused();
   await name.press('Enter');
@@ -397,7 +397,7 @@ test('adds a poly track with its chorus, filter and arpeggio controls', async ({
   await page.goto('/');
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
   const instrument = panel(page, 'Instrument');
-  await instrument.getByRole('button', { name: 'Poly', exact: true }).click();
+  await instrument.getByRole('button', { name: 'PolyPragmon', exact: true }).click();
   await instrument.getByRole('textbox', { name: 'Track name' }).press('Enter');
   await expect(instrument.getByRole('slider', { name: 'Chorus', exact: true })).toBeAttached();
   await expect(instrument.getByRole('slider', { name: 'Resonance', exact: true })).toBeAttached();
@@ -430,7 +430,7 @@ test('adds a mono synth track with its oscillator and ladder controls', async ({
   await page.goto('/');
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
   const instrument = panel(page, 'Instrument');
-  await instrument.getByRole('button', { name: 'Mono', exact: true }).click();
+  await instrument.getByRole('button', { name: 'MonoCeros', exact: true }).click();
   await instrument.getByRole('textbox', { name: 'Track name' }).press('Enter');
   await expect(instrument.getByRole('slider', { name: 'Emphasis', exact: true })).toBeAttached();
   await expect(instrument.getByRole('slider', { name: 'Loop', exact: true })).toBeAttached();
