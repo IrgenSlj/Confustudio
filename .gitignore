@@ -16,3 +16,10 @@ dist/
 
 # Local research notes (reference products, manuals, links). Never committed.
 .research/
+
+# Original artwork: the raster sources of the printed faces. The app ships
+# traced SVGs (app/src/gb1/design/pedals/); originals stay local.
+artworks*/
+*.psd
+*.kra
+*.procreate
