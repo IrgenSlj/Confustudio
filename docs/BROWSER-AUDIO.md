@@ -112,9 +112,10 @@ packaging timing still need measurement.
 
 ## 3. Prepare the graph off the audio thread
 
-Begin with asynchronous compilation of the engine WASM before creating the
-worklet, keeping gesture-based AudioContext resume synchronous. That removes
-module compilation at startup. Live patch preparation is a separate change.
+Startup compiles engine WASM asynchronously before constructing the
+worklet, with a byte fallback if the browser cannot pass the compiled module.
+The AudioContext resume request stays inside the user gesture. Live patch
+preparation and construction remain on the audio thread.
 
 1. Time patch parsing, slot preparation, commit and disposal separately for a
    worst-case swap with a long delay or reverb, a chord instrument and held

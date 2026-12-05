@@ -3,13 +3,42 @@
 import workletUrl from './worklet.ts?worker&url';
 import engineWasmUrl from './wasm/confu_web.wasm?url';
 import type { BlockId, DocumentUpdate } from './document';
-import { MAX_SUBSCRIPTIONS, type FromWorklet, type SignalTap, type Telemetry, type ToWorklet } from './messages';
+import { MAX_SUBSCRIPTIONS, type EngineStartup, type FromWorklet, type SignalTap, type Telemetry, type ToWorklet } from './messages';
 import { unpackTelemetry } from './telemetry-packet';
 import { OutputTelemetry } from './output-telemetry';
 import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
 
 type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
+
+async function openAudioNode(context: AudioContext, processorOptions: EngineStartup): Promise<AudioWorkletNode> {
+  const node = new AudioWorkletNode(context, 'confu', {
+    numberOfInputs: 0,
+    outputChannelCount: [2],
+    processorOptions,
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => finish(new Error('the audio thread did not respond')), 5_000);
+      function finish(error?: Error): void {
+        clearTimeout(timeout);
+        node.port.onmessage = null;
+        node.onprocessorerror = null;
+        if (error) reject(error);
+        else resolve();
+      }
+      node.port.onmessage = (event: MessageEvent<FromWorklet>) => {
+        if (event.data.type === 'ready') finish();
+        if (event.data.type === 'error') finish(new Error(event.data.message));
+      };
+      node.onprocessorerror = () => finish(new Error('the engine failed to start on the audio thread'));
+    });
+    return node;
+  } catch (error) {
+    node.port.close();
+    throw error;
+  }
+}
 
 export class EngineHost {
   private records = new Encoder();
@@ -44,36 +73,21 @@ export class EngineHost {
     const resumed = context.resume().catch(() => {});
     try {
       progress('loading engine…');
-      const [bytes] = await Promise.all([
-        fetch(new URL(engineWasmUrl, document.baseURI)).then((r) => {
+      const [engine] = await Promise.all([
+        fetch(new URL(engineWasmUrl, document.baseURI)).then(async (r) => {
           if (!r.ok) throw new Error(`engine: HTTP ${r.status}`);
-          return r.arrayBuffer();
+          const bytes = await r.arrayBuffer();
+          return { bytes, module: await WebAssembly.compile(bytes) };
         }),
         context.audioWorklet.addModule(workletUrl),
       ]);
-      const node = new AudioWorkletNode(context, 'confu', {
-        numberOfInputs: 0,
-        outputChannelCount: [2],
-        processorOptions: { bytes },
-      });
       progress('starting audio thread…');
+      // Some browser versions cannot clone a compiled module into a worklet.
+      // Keep the byte-based startup as a fallback for those versions.
+      const node = await openAudioNode(context, { module: engine.module })
+        .catch(() => openAudioNode(context, { bytes: engine.bytes }));
       const host = new EngineHost(context, node);
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => finish(new Error('the audio thread did not respond')), 5_000);
-        function finish(error?: Error): void {
-          clearTimeout(timeout);
-          node.port.removeEventListener('message', ready);
-          node.onprocessorerror = () => host.fail(new Error('the audio thread stopped responding'));
-          if (error) reject(error);
-          else resolve();
-        }
-        const ready = (event: MessageEvent<FromWorklet>) => {
-          if (event.data.type === 'ready') finish();
-          if (event.data.type === 'error') finish(new Error(event.data.message));
-        };
-        node.onprocessorerror = () => finish(new Error('the engine failed to start on the audio thread'));
-        node.port.addEventListener('message', ready);
-      });
+      node.onprocessorerror = () => host.fail(new Error('the audio thread stopped responding'));
       node.connect(context.destination);
       progress(`waiting for audio output (${context.state})…`);
       // Some environments never settle resume() without an output device.

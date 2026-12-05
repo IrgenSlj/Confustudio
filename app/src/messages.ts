@@ -1,5 +1,7 @@
 // Messages between the engine host (main thread) and the worklet.
 
+export type EngineStartup = { module: WebAssembly.Module } | { bytes: ArrayBuffer };
+
 export interface SignalTap {
   block: number;
   slot: number;

@@ -4,7 +4,7 @@
 // A patch load is an ordering barrier for records addressed to the old graph.
 
 import {
-  DISPLAY_METRICS, type FromWorklet, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
+  DISPLAY_METRICS, type EngineStartup, type FromWorklet, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
   SCOPE_VALUES, SPECTRUM_BANDS, TAP_FLAGS, type SignalTap, TELEMETRY_EVERY,
   type TelemetryPacket, type ToWorklet,
 } from './messages';
@@ -99,8 +99,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
 
   constructor(options: AudioWorkletNodeOptions) {
     super(options);
-    const bytes = (options.processorOptions as { bytes: ArrayBuffer }).bytes;
-    this.x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports as unknown as Exports;
+    const engine = options.processorOptions as EngineStartup;
+    const module = 'module' in engine ? engine.module : new WebAssembly.Module(engine.bytes);
+    this.x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
     this.engine = this.x.confu_create(sampleRate, BLOCK);
     this.refreshViews();
     this.port.onmessage = (e: MessageEvent<ToWorklet>) => this.receive(e.data);

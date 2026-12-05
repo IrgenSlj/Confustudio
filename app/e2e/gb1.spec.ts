@@ -1000,6 +1000,25 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   await expect(dialog.getByText('Choose a PNG or a shared knob file.')).toBeVisible();
 });
 
+test('starts audio from engine bytes when compiled module cloning is unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Native = AudioWorkletNode;
+    window.AudioWorkletNode = class extends Native {
+      constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+        if (options?.processorOptions?.module) {
+          document.documentElement.dataset.moduleCloneBlocked = 'true';
+          throw new DOMException('Cannot clone module', 'DataCloneError');
+        }
+        super(context, name, options);
+      }
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
+  await expect(page.locator('html')).toHaveAttribute('data-module-clone-blocked', 'true');
+});
+
 test('shows output-clock waveform, meters and spectrum from the Rust engine', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
