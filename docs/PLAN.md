@@ -487,6 +487,9 @@ the order. This list holds each row's scope.
      unison with detune and stereo spread, and seeded per-voice drift into
      the shared core, so every instrument gets them.
    - **Mix:** validate gain staging, dry/wet alignment and transitions.
+     The [signal-path timing baseline](BROWSER-AUDIO.md#signal-path-timing-baseline)
+     records the source onsets, master delay and parallel return timing.
+     Prototype phase-aligned oversampled insert bypass before bus compensation.
    - **A demo song and factory sounds** that say who we are in seconds,
      using the new instruments.
 4. **R5, the sampler (§9 rows 8–9).** Scheme, critique and phases S1–S7:

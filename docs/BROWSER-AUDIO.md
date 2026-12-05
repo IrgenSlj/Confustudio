@@ -211,13 +211,61 @@ compares prepared and JSON loads with the native instrument, demo and
 stress renders. A held piano carries and releases sample for sample
 through a slot move in the prepared graph test.
 
+## Signal-path timing baseline
+
+The current engine sums track and return paths at their rendered sample
+positions. The master limiter adds 88 samples to both channels at all
+three tested rates. Its output nulls against the delayed pre-limiter bus
+below threshold. The oscillator has 16 samples of fixed DSP latency.
+The 2× and 4× oversamplers have 23 and 34.5 samples of round-trip delay
+respectively. The full pedal can add frequency-dependent phase shift.
+
+The table gives samples from a fresh C4 note at velocity 0.8 to the
+pre-limiter master bus. Each onset is the first sample at or above
+−120 dBFS peak in either channel. The number in parentheses is the first
+sample to reach 10% of the peak in the first 20 ms. The mixer is flat,
+the master gain is −18 dB, and the sources use default settings except
+AcidLove uses Circuit voicing. The shared oscillator starts with the
+graph and serves as a timing reference.
+
+| Source | 44.1 kHz | 48 kHz | 96 kHz |
+| --- | ---: | ---: | ---: |
+| Shared oscillator | 16 (16) | 16 (16) | 16 (16) |
+| AcidLove | 40 (45) | 40 (46) | 41 (53) |
+| MonoCeros | 40 (50) | 40 (52) | 43 (71) |
+| PolyPragmon | 16 (24) | 16 (25) | 18 (53) |
+| Piano | 1 (3) | 1 (3) | 1 (6) |
+
+These are cold-start measurements of a single pitch. Envelopes, oscillator
+phase, patch settings and hammer excitation affect the result. The onset
+values stay as measurements. The fixed delays belong to their specific
+DSP stages.
+
+With default controls and a small impulse, the overdrive peaked at
+samples 36/36/37 and the distortion at 35/35/35 across the three rates.
+A fully cut insert passes dry at its original sample position. Its
+bypass crossfade overlaps that dry signal with the delayed effect.
+The wet-only digital delay return keeps the direct path at unity while
+its left and right repeats arrive at 250 ms and 500 ms in the tested
+120 BPM patch.
+
+Preserve current song timing. Prioritize a phase-aligned transition
+prototype for oversampled inserts before changing bus sums. Measure a
+coherent parallel null and the bypass transition at low and high
+frequencies, and retain the tempo-synced return timing. Check live
+carry, automation and the real-device budget before introducing delay
+state into routing.
+
+```sh
+cargo test -p confu-render --test latency --locked -- --nocapture
+cargo test -p confu-dsp four_x_identity --locked
+```
+
 ## After the playback gate
 
-- Measure note-to-bus onset and impulse latency at 44.1, 48 and 96 kHz.
-  Separate a hammer/envelope attack from fixed DSP transport delay.
-  Declare per-module algorithmic latency, then test dry/wet and parallel
-  routing before deciding which bus paths need compensation. Test sends,
-  bypass, automation and live edits before altering saved mix timing.
+- Use the [signal-path timing baseline](#signal-path-timing-baseline) to
+  prototype phase-aligned bypass on oversampled inserts. Validate sends,
+  automation and live edits before altering saved mix timing.
 - Cache the IndexedDB connection, close it on version changes, and expose
   quota failure without losing the dirty revision. Define whether live
   scene morph is a performance gesture or a committed edit. Test the chosen

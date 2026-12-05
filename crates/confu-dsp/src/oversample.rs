@@ -20,9 +20,8 @@ const LEN: usize = BRANCH.len();
 pub const LATENCY_2X: f32 = (2 * CENTER_DELAY + 1) as f32;
 
 /// Round-trip latency of [`Oversampler4x`] in base-rate samples (the inner
-/// stage adds half a 2× round trip). Fractional: a dry/wet mix should delay
-/// the dry path by the integer part; the remaining half sample costs about
-/// 3 dB at Nyquist and under 1 dB below 12 kHz.
+/// stage adds half a 2× round trip). A phase-coherent dry/wet mix needs a
+/// fractional delay. The complete effect may add further filter phase.
 pub const LATENCY_4X: f32 = LATENCY_2X + LATENCY_2X / 2.0;
 
 /// History of the last `LEN` inputs, newest first, without per-sample shifts:
@@ -223,15 +222,21 @@ mod tests {
     }
 
     #[test]
-    fn four_x_identity_is_a_delay_and_passes_audio() {
-        let mut os = Oversampler4x::new();
-        // Half-sample fractional latency: compare RMS instead of samples.
-        let input: Vec<f32> = (0..9_600)
-            .map(|n| 0.5 * math::sin(math::TAU * 1_000.0 * n as f32 / SR))
-            .collect();
-        let output: Vec<f32> = input.iter().map(|&x| os.process(x, |s| s)).collect();
-        let rms = |v: &[f32]| libm::sqrtf(v.iter().map(|s| s * s).sum::<f32>() / v.len() as f32);
-        let gain = rms(&output[4_800..]) / rms(&input[4_800..]);
-        assert!((gain - 1.0).abs() < 1e-3, "{gain}");
+    fn four_x_identity_matches_the_fractional_delay() {
+        for rate in [44_100.0, SR, 96_000.0] {
+            let mut os = Oversampler4x::new();
+            let tone = |n: f32| 0.5 * math::sin(math::TAU * 1_000.0 * n / rate);
+            let error = (0..4_096)
+                .map(|n| {
+                    let output = os.process(tone(n as f32), |s| s);
+                    if n >= 128 {
+                        (output - tone(n as f32 - LATENCY_4X)).abs()
+                    } else {
+                        0.0
+                    }
+                })
+                .fold(0.0, f32::max);
+            assert!(error < 1e-3, "{rate} Hz: {error}");
+        }
     }
 }
