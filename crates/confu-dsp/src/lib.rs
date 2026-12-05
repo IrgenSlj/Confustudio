@@ -9,6 +9,7 @@
 extern crate std;
 
 pub mod bbd;
+pub mod chorus;
 pub mod diode;
 pub mod display;
 pub mod env;
