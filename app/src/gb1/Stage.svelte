@@ -26,7 +26,7 @@
   const GAP = 60;
   const MARGIN = 16;
   const MAX_ZOOM = 4;
-  let viewport = $state({ w: 1280, h: 800 });
+  let viewport = $state({ w: window.innerWidth, h: window.innerHeight });
   let zoom = $state(1);
   let pan = $state({ x: 0, y: 0 });
   let element = $state<HTMLDivElement>();

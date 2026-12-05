@@ -1171,11 +1171,24 @@ test('a time pedal bypass cuts by default and its trails switch lets it ring out
 
 test('the master board ends on the FireFighter limiter, bolted on and always on', async ({ page }) => {
   await page.goto('/');
-  const board = await openEffects(page);
-  await page.getByRole('button', { name: 'Master', exact: true }).first().click();
+  await trackKey(page, 'Master chain').click();
+  const board = panel(page, 'Effects rack');
   const limiter = board.getByRole('article', { name: /FireFighter limiter/ });
   await expect(limiter).toBeVisible();
   await expect(limiter.getByRole('button', { name: /Remove|Reorder/ })).toHaveCount(0);
   await expect(limiter.getByRole('slider', { name: /Ceiling/ })).toBeVisible();
   await expect(limiter.getByRole('meter', { name: /gain reduction/ })).toBeVisible();
+});
+
+test('the portrait FX drawer switches between track and master', async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto('/');
+  const fx = gear(page).getByRole('button', { name: 'FX', exact: true });
+  if (hasTouch) await fx.tap(); else await fx.click();
+  const board = page.getByRole('dialog', { name: 'Effects drawer' }).getByRole('region', { name: 'Effects rack' });
+  const master = board.getByRole('button', { name: 'Master', exact: true });
+  await expect(board.getByRole('button', { name: 'Track', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await master.click();
+  await expect(master).toHaveAttribute('aria-pressed', 'true');
+  await expect(board.getByRole('article', { name: /FireFighter limiter/ })).toBeVisible();
 });
