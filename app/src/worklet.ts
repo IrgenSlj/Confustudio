@@ -29,6 +29,7 @@ interface Exports {
 }
 
 const BLOCK = 128;
+const TELEMETRY_FRAMES = BLOCK * TELEMETRY_EVERY;
 
 class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
@@ -40,7 +41,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private soundTaps: SignalTap[] = [];
   private noteOns: number[] = [];
   private lastPlaying = false;
-  private blocks = 0;
+  private framesSinceTelemetry = 0;
   private memory!: Uint8Array<ArrayBuffer>;
   private left!: Float32Array<ArrayBuffer>;
   private right!: Float32Array<ArrayBuffer>;
@@ -108,7 +109,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
         if (!m.live) this.recent.clear();
         if (m.records.length) this.queue.push(m.records);
         this.monitor(m.taps);
-        this.blocks = TELEMETRY_EVERY - 1;
+        this.framesSinceTelemetry = TELEMETRY_FRAMES;
         this.post({ type: 'loaded', id: m.id });
       } else {
         const bytes = new Uint8Array(
@@ -136,18 +137,26 @@ class ConfuProcessor extends AudioWorkletProcessor {
 
     const out = outputs[0];
     const frames = out?.[0]?.length ?? BLOCK;
+    for (let offset = 0; offset < frames; offset += BLOCK) {
+      this.render(Math.min(frames - offset, BLOCK), out, offset);
+    }
+    return true;
+  }
+
+  private render(frames: number, out: Float32Array[] | undefined, offset: number): void {
     const n = this.x.confu_process(this.engine, frames);
     this.refreshViews();
-    out?.[0]?.set(n === BLOCK ? this.left : this.left.subarray(0, n));
-    out?.[1]?.set(n === BLOCK ? this.right : this.right.subarray(0, n));
+    out?.[0]?.set(n === BLOCK ? this.left : this.left.subarray(0, n), offset);
+    out?.[1]?.set(n === BLOCK ? this.right : this.right.subarray(0, n), offset);
 
     const playing = this.x.confu_playing(this.engine) === 1;
-    if (playing && out?.[0] && out[1]) this.recent.push(out[0], out[1], n);
+    if (playing && out?.[0] && out[1]) this.recent.push(this.left, this.right, n);
     for (const tap of this.noteTaps) {
       if (this.x.confu_emitted_note_on(this.engine, tap.slot)) this.noteOns.push(tap.block);
     }
     const display = this.x.confu_display_due(this.engine) === 1;
-    if (++this.blocks >= TELEMETRY_EVERY || playing !== this.lastPlaying || this.noteOns.length || display) {
+    this.framesSinceTelemetry += n;
+    if (this.framesSinceTelemetry >= TELEMETRY_FRAMES || playing !== this.lastPlaying || this.noteOns.length || display) {
       const signals = display ? this.taps.map((tap, index) => {
         const ptr = this.x.confu_display_frame(this.engine, index);
         const metrics = new Float32Array(this.memory.buffer, ptr, DISPLAY_METRICS);
@@ -180,16 +189,15 @@ class ConfuProcessor extends AudioWorkletProcessor {
         signals,
         heads,
         sounds,
-        renderTime: (currentFrame + n) / sampleRate,
+        renderTime: (currentFrame + offset + n) / sampleRate,
         position: this.x.confu_position(this.engine),
         playing,
         noteOns: this.noteOns,
       });
       this.noteOns.length = 0;
       this.lastPlaying = playing;
-      this.blocks = 0;
+      this.framesSinceTelemetry = 0;
     }
-    return true;
   }
 }
 
