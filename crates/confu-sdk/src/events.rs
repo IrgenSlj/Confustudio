@@ -88,6 +88,8 @@ const EMPTY: Event = Event {
 pub struct EventQueue {
     events: [Event; Self::CAPACITY],
     len: usize,
+    dropped: u32,
+    mark: usize,
 }
 
 impl Default for EventQueue {
@@ -98,7 +100,7 @@ impl Default for EventQueue {
 
 impl EventQueue {
     /// Most events one queue holds per block. 256 notes in 128 frames is far
-    /// beyond any musical use; extra events are dropped and reported.
+    /// beyond any musical use; extra events are dropped and counted.
     pub const CAPACITY: usize = 256;
 
     /// An empty queue.
@@ -106,22 +108,64 @@ impl EventQueue {
         Self {
             events: [EMPTY; Self::CAPACITY],
             len: 0,
+            dropped: 0,
+            mark: 0,
         }
     }
 
-    /// Appends an event. Returns `false` (and drops it) when full.
+    /// Appends an event. On a full queue the event takes the place of the
+    /// latest queued event that matters less (a larger [`EventKind::order`]:
+    /// a note start before a lock, a lock before a release), so note-offs and
+    /// All Notes Off survive any burst and no note hangs. Returns `false`
+    /// when this event was the one dropped. Every loss counts in
+    /// [`EventQueue::take_dropped`].
     pub fn push(&mut self, event: Event) -> bool {
-        if self.len == Self::CAPACITY {
-            return false;
+        if self.len < Self::CAPACITY {
+            self.events[self.len] = event;
+            self.len += 1;
+            return true;
         }
-        self.events[self.len] = event;
-        self.len += 1;
+        self.dropped = self.dropped.saturating_add(1);
+        let rank = event.kind.order();
+        // `max_by_key` keeps the last maximum: the latest such event.
+        let victim = (0..self.len)
+            .filter(|&i| self.events[i].kind.order() > rank)
+            .max_by_key(|&i| self.events[i].kind.order());
+        let Some(i) = victim else {
+            return false;
+        };
+        // Keep insertion order: close the gap, append at the end.
+        self.events.copy_within(i + 1..self.len, i);
+        self.events[self.len - 1] = event;
+        if i < self.mark {
+            self.mark -= 1;
+        }
         true
+    }
+
+    /// Remembers the current end, so [`EventQueue::shift_marked`] can rebase
+    /// exactly the events pushed after it (even if a full queue displaced
+    /// older ones in between).
+    pub fn mark(&mut self) {
+        self.mark = self.len;
+    }
+
+    /// Adds `by` to the offset of every event pushed since
+    /// [`EventQueue::mark`]. Hosts use it to rebase the events a module
+    /// emitted while processing part of a block.
+    pub fn shift_marked(&mut self, by: u32) {
+        self.shift(self.mark, by);
+    }
+
+    /// Events lost to a full queue since the last call, then resets.
+    pub fn take_dropped(&mut self) -> u32 {
+        core::mem::take(&mut self.dropped)
     }
 
     /// Removes every event.
     pub fn clear(&mut self) {
         self.len = 0;
+        self.mark = 0;
     }
 
     /// Number of events.
@@ -253,6 +297,70 @@ mod tests {
                 },
             ]
         );
+    }
+
+    fn off(offset: u32) -> Event {
+        Event {
+            offset,
+            kind: EventKind::NoteOff { pitch: 0.0 },
+        }
+    }
+
+    #[test]
+    fn a_full_queue_keeps_releases_and_counts_losses() {
+        let mut q = EventQueue::new();
+        for i in 0..EventQueue::CAPACITY as u32 {
+            assert!(q.push(on(i % 128)));
+        }
+        // A start cannot displace a start: it is dropped.
+        assert!(!q.push(on(5)));
+        // A release displaces the latest start, keeping the others in order.
+        assert!(q.push(off(7)));
+        assert!(q.push(Event {
+            offset: 9,
+            kind: EventKind::AllNotesOff,
+        }));
+        assert_eq!(q.len(), EventQueue::CAPACITY);
+        let events = q.as_slice();
+        assert_eq!(events[EventQueue::CAPACITY - 2], off(7));
+        assert_eq!(
+            events[EventQueue::CAPACITY - 1].kind,
+            EventKind::AllNotesOff
+        );
+        assert_eq!(events[EventQueue::CAPACITY - 3], on(125));
+        assert_eq!(q.take_dropped(), 3);
+        assert_eq!(q.take_dropped(), 0);
+    }
+
+    #[test]
+    fn a_displacement_keeps_the_mark_on_the_new_events() {
+        let mut q = EventQueue::new();
+        for _ in 0..EventQueue::CAPACITY - 1 {
+            q.push(on(0));
+        }
+        q.mark();
+        q.push(off(3));
+        // Full: this release displaces the latest start, which sits before
+        // the mark, so both new events still get rebased.
+        q.push(off(4));
+        q.shift_marked(100);
+        let tail = &q.as_slice()[EventQueue::CAPACITY - 2..];
+        assert_eq!(tail, [off(103), off(104)]);
+    }
+
+    #[test]
+    fn a_queue_full_of_releases_drops_the_newcomer() {
+        let mut q = EventQueue::new();
+        for i in 0..EventQueue::CAPACITY as u32 {
+            q.push(off(i % 128));
+        }
+        assert!(!q.push(off(1)));
+        assert!(
+            q.as_slice()
+                .iter()
+                .all(|e| matches!(e.kind, EventKind::NoteOff { .. }))
+        );
+        assert_eq!(q.take_dropped(), 1);
     }
 
     #[test]

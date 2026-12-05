@@ -495,3 +495,29 @@ fn the_engine_reports_the_live_value_of_an_automated_param() {
         "an empty slot reports nothing"
     );
 }
+
+#[test]
+fn a_note_burst_past_queue_capacity_is_counted_and_hangs_no_note() {
+    let patch = Patch::from_json(
+        r#"{"tempo": 120, "modules": [{"slot": 0, "type": "confu.synth"}], "output": [0, "out"]}"#,
+    )
+    .unwrap();
+    let mut e = Engine::with_patch(SR, 128, &patch);
+    // 300 starts and 300 releases land in one block's host queue (256).
+    let pitch = |i: usize| (i % 48) as f32 / 12.0 - 2.0;
+    for i in 0..300 {
+        e.note(0, true, pitch(i), 1.0);
+    }
+    for i in 0..300 {
+        e.note(0, false, pitch(i), 0.0);
+    }
+    let (mut l, mut r) = (vec![0.0; 128], vec![0.0; 128]);
+    e.process(&mut l, &mut r);
+    // 44 starts lost on arrival, 256 displaced by releases, 44 releases lost
+    // once only releases remain.
+    assert_eq!(e.dropped_events(), 344);
+    // Every release went through: after the longest release, silence.
+    let (tail, _) = render_engine(&mut e, 4 * SR as usize);
+    let last = &tail[tail.len() - 4800..];
+    assert!(last.iter().all(|s| s.abs() < 1.0e-6), "a note hung");
+}

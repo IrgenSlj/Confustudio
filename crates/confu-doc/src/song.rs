@@ -1,4 +1,4 @@
-//! The song document (format version 6) and its JSON form.
+//! The song document (format `VERSION`, currently 12) and its JSON form.
 //! Reading validates everything the engine and the commands rely on, and
 //! names the offending path on failure.
 

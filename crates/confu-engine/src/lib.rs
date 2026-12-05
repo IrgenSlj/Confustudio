@@ -97,6 +97,8 @@ pub struct Engine {
     pending_restart: bool,
     /// Capacity [`MAX_SCHEDULED`], reserved up front: never grows.
     scheduled: Vec<Scheduled>,
+    /// Events lost to full queues since the engine was created.
+    dropped_events: u64,
 }
 
 impl Engine {
@@ -117,6 +119,7 @@ impl Engine {
             frame: 0,
             pending_restart: false,
             scheduled: Vec::with_capacity(MAX_SCHEDULED),
+            dropped_events: 0,
         }
     }
 
@@ -519,6 +522,13 @@ impl Engine {
         n
     }
 
+    /// Events lost to full per-block queues since the engine was created.
+    /// Releases displace starts and locks when a queue is full (see
+    /// [`EventQueue::push`]), so a loss here costs notes, never hangs one.
+    pub fn dropped_events(&self) -> u64 {
+        self.dropped_events
+    }
+
     /// Peak level of `slot`'s first two outputs since the last call, then
     /// resets it.
     pub fn take_peak(&mut self, slot: usize) -> [f32; 2] {
@@ -747,7 +757,7 @@ impl Engine {
                         });
                     }
                 }
-                let emitted = events_out.len();
+                events_out.mark();
                 let (n_in, n_out) = (inputs.len(), outputs.len());
                 let mut in_refs: [&[f32]; MAX_PORTS] = [&[]; MAX_PORTS];
                 for (r, b) in in_refs.iter_mut().zip(inputs.iter()) {
@@ -775,7 +785,7 @@ impl Engine {
                         outputs: &mut out_refs[..n_out],
                     });
                 }
-                events_out.shift(emitted, start as u32);
+                events_out.shift_marked(start as u32);
                 if end >= n {
                     break;
                 }
@@ -790,6 +800,12 @@ impl Engine {
                     *p = p.max(s.abs());
                 }
             }
+            self.dropped_events += u64::from(
+                slot.host_events.take_dropped()
+                    + slot.events_in.take_dropped()
+                    + slot.module_events.take_dropped()
+                    + slot.events_out.take_dropped(),
+            );
             self.slots[i] = Some(slot);
         }
         self.frame += n as u64;

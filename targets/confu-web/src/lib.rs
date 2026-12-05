@@ -216,6 +216,17 @@ pub unsafe extern "C" fn confu_playing(engine: *mut WebEngine) -> u32 {
     unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.engine.playing()))
 }
 
+/// Events lost to full per-block queues since the engine was created
+/// (releases are kept; see `Engine::dropped_events`).
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_dropped_events(engine: *mut WebEngine) -> f64 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0.0, |e| e.engine.dropped_events() as f64)
+}
+
 /// 1 if `slot` emitted a note-on during the most recent render quantum.
 ///
 /// # Safety
