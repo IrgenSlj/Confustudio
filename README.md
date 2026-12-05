@@ -2,84 +2,170 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
-A modular audio platform: one realtime engine written in Rust, running in the
-browser through WebAssembly and natively for tools and (later) plugins. Products
-such as a groovebox or a single synth are built on top as curated sets of
-modules.
+**An original, boutique groovebox that runs in your browser.** You can write a
+whole track in one small, opinionated instrument: drums, basses, leads and
+chords from your own synths, a pedalboard of printed effect pedals, a console
+mixer with group buses, a performance strip and an arrangement.
 
-Audio quality, realtime safety and determinism are measured, not described:
-every module renders through a quality suite, `process` is tested to never
-allocate, and the native and WASM builds produce bit-identical audio.
+Underneath it is a realtime audio engine written in Rust. It runs in an
+AudioWorklet through WebAssembly and natively for command-line tools. Its
+sound is measured, not described: every module renders through a quality
+suite, nothing on the audio thread allocates, and the browser and native
+builds produce bit-identical audio.
 
-## Status
+**Play it: https://irgenslj.github.io/Confustudio/**
 
-Early, and playable: **https://irgenslj.github.io/Confustudio/**
+![GB-1: the touchscreen with the master EQ and meters, the performance strip, the mixer with a group bus, and the pedalboard](./docs/images/gb1.jpg)
 
-- **Engine:** measured DSP foundations, a slot graph with sample-accurate
-  sequencing and automation, a 16-channel console with group buses, a
-  true-peak limiter and Punch performance effects. Native and WASM renders
-  are bit-identical.
-- **Document (`confu-doc`):** song v12 in Rust, with stable block IDs,
-  effect chains, groups, exact undo and redo, migrations from every earlier
-  save, and song mode.
-- **GB-1 in the browser:** a fixed groovebox with a touchscreen, pads, a
-  performance strip (Fill, Repeat, Tape, Keep, an A↔B scene fader), a piano
-  roll, an automation window, a mixer and a pedalboard. Live Rust telemetry
-  draws the scope, meters and spectrum; sound graphics come from the
-  engine's own DSP.
-- **Pedals:** a compressor, a side-chain ducker, an eight-band matched EQ,
-  an overdrive, a distortion and a tape/BBD echo, each measured for
-  aliasing, CPU and bit-exact bypass.
+## GB-1, the instrument
 
-[`docs/PLAN.md`](./docs/PLAN.md) has the roadmap and the status table. The old
-JavaScript prototype is kept only at the git tag `prototype-final`.
+### Sequencer
 
-The Song screen exports editable song JSON and renders an arrangement as
-stereo WAV. View the [demo and stress projects](./docs/PLAN.md#browser-playback-fixtures)
-for two importable examples.
+- **Steps:** 16 patterns per track and up to 64 steps per pattern. Each
+  track has its own length.
+- **Per step:**
+  - micro-timing, chance, trig conditions (fill, first, "2nd of 4" …) and
+    ratchets;
+  - per-note lengths, where a note longer than its step slides into the next;
+  - accents;
+  - sound locks: any parameter changed for one step, sample-exactly;
+  - **chords**: up to six notes from one step, from 17 qualities on the step
+    screen.
+- **Arrangement:** song mode, with per-track patterns in every section.
+- **Automation:** lanes and LFOs for every track, and eight scenes with an
+  A↔B morph fader.
+- **Editing:** a piano roll for melodic tracks.
+
+### Instruments
+
+| Machine | What it is |
+|---|---|
+| **Drums** | A synthesized kit: kick, snare, hat, open hat, clap. |
+| **Synth** | Eight voices, two oscillators each, a ladder filter, glide, bend and vibrato. |
+| **Acid** | A bass voice into a zero-delay diode ladder. Accents charge a sweep that climbs with resonance, and overlapping notes slide. |
+| **Mono** | Three oscillators with footage ranges and six shapes, plus noise and a feedback loop that overdrives the mixer. Then a transistor ladder that self-oscillates in tune. Filter and loudness contours, glide, key priority, a modulation section (oscillator 3, contour, noise, LFO, sample-and-hold) and velocity. |
+| **Poly** | Six voices, one digital-clock oscillator each (saw, pulse with PWM, sub, noise), into an OTA four-pole filter and a stereo bucket-brigade chorus (I, II, I+II). Poly, unison and mono modes, and an arpeggiator locked to the song that turns a chord step into a figure. |
+
+A modelled grand piano is next. Playable panels for the three synths are
+being designed ([brief](./docs/INSTRUMENT-FACES.md)).
+
+### Pedals and mix
+
+- **Pedals:** every voice, group and the master has an effect chain with a
+  bypass footswitch. Each pedal wears its own printed face:
+  - **Partizan**, a compressor with two regimes;
+  - **RonaldDuck**, a ducker whose curve you draw, keyed by the beat or a
+    track;
+  - **Fabulous EQ**, eight analog-matched bands over a live spectrum;
+  - **BadDog**, an overdrive;
+  - **BatCat**, a distortion;
+  - **Marsattack**, a tape or bucket-brigade echo.
+- **Mixer:** a 16-channel console with EQ, pan, mutes and solos quantized to
+  the bar, two sends, and four group buses with their own inserts.
+- **Master:** ends in the **FireFighter** true-peak limiter.
+- **Performance strip:** Fill, Repeat, Tape stop, Keep (capture what you
+  just played), a filter/crush pad, tap tempo and swing.
+
+### Screen and workflow
+
+- **The screen:** live engine telemetry drives a scope, meters, a spectrum,
+  gain reduction and each sound's own filter and envelope curves.
+- **Undo:** exact undo and redo for every edit.
+- **Saving:** songs autosave to the browser (IndexedDB). Every older save
+  migrates forward.
+- **Sharing:** export and import song files, and render the arrangement to a
+  24-bit stereo WAV.
+- **Presets:** sound presets with import and export, and a knob-cap library
+  where you can [design your own cap](./docs/KNOB-DESIGN.md).
+- **Layouts:** phone and desktop, keyboard reachable.
+
+## Engineering
+
+- **Measured DSP:**
+  - band-limited oscillators with audible aliasing ≤ −107 dB up to 8 kHz;
+  - SVF and ladder filters within 0.01 dB of analog theory;
+  - diode and OTA ladders matching their linear models (golden error
+    0.0000 dB);
+  - half-band oversampling flat to 0.0013 dB;
+  - BS.1770 loudness that passes the EBU test cases.
+- **Ratchet metrics:** `tests/golden/metrics.json` holds every DSP metric
+  (aliasing, model errors, chorus mono compatibility …). CI fails if any of
+  them gets worse.
+- **Realtime safety and cost:** a counting allocator proves that `process`
+  never allocates. Every module has a CPU budget, measured under worst-case
+  parameters (the polysynth: 3.3% of a core for six voices and the chorus).
+- **Determinism:**
+  - Musical time is anchored, never accumulated, so renders are
+    bit-identical at any block size.
+  - All transcendental math goes through `libm`.
+  - CI renders the reference patches natively and in WASM and requires
+    identical bits.
+- **The song lives in Rust:** `confu-doc` owns the document (format v13).
+  It handles migrations from v1, commands with exact inverses, compiling to
+  an engine patch, and live graph edits. Those edits keep the surviving
+  modules' state and land bit-identically on a fresh load.
+- **Zero-import WASM:** plain `extern "C"` exports, with no `wasm-bindgen`
+  glue in the AudioWorklet.
 
 ## Quick start
 
 Requires [rustup](https://rustup.rs) (the pinned toolchain and WASM target
 install from `rust-toolchain.toml`) and Node 20+.
 
-**Play it in the browser:**
-
 ```bash
-cd app && npm install && npm run dev     # then open http://localhost:5291
+cd app && npm install && npm run dev     # builds the engine, serves http://localhost:5291
 ```
 
-**Render and measure from the command line:**
+Render and measure from the command line:
 
 ```bash
-cargo test --workspace                                                    # all tests
-cargo run -p confu-cli --release -- render examples/beat.json --out beat.wav --seconds 16
+cargo test --workspace                                                     # everything
+cargo run -p confu-cli --release -- render examples/beat.json --seconds 16 --out beat.wav
+cargo run -p confu-cli --release -- render examples/poly.json --seconds 11 --out poly.wav
+cargo run -p confu-cli --release -- render song.json --seconds 30 --out song.wav   # a song saved by the app
 cargo run -p confu-cli --release -- render --performance-demo --out performance.wav
-cargo run -p confu-cli -- descriptors                                     # module descriptors as JSON
-cargo run -p confu-cli --release -- measure                               # quality report and DSP metrics
-cargo run -p confu-render --release --example m1_demo                     # A/B listening renders in target/demo/
+cargo run -p confu-cli --release -- measure                                # quality report and DSP metrics
+cargo run -p confu-cli -- descriptors                                      # module descriptors as JSON
 ```
+
+These reference patches in `examples/` are each checked bit-identical
+between native and WASM in CI:
+- `beat.json` (the reference song);
+- `acid.json`, `mono.json`, `chords.json`, `poly.json` and `poly-arp.json`.
+
+Two importable GB-1 songs are there too: `gb1-demo` (a two-minute
+arrangement) and `gb1-stress`.
 
 ## Layout
 
-| Path                   | What                                                        |
-| ---------------------- | ----------------------------------------------------------- |
-| `docs/SYSTEMS.md`      | Signal and data flow of every subsystem                     |
-| `crates/confu-dsp`     | `no_std` DSP: oscillators, filters, matched EQ, envelopes, oversampling, saturation, BBD |
-| `crates/confu-sdk`     | The module contract: `Module` trait, descriptors, contexts  |
-| `crates/confu-modules` | First-party modules, one file each, plus the registry       |
-| `crates/confu-doc`     | Versioned songs, editable chains, commands, undo and compile |
-| `crates/confu-engine`  | The engine: graph, events, transport, patches, protocol     |
-| `crates/confu-render`  | Offline rendering, WAV I/O, measurement, quality suite      |
-| `targets/confu-cli`    | `confu` command line                                        |
-| `targets/confu-web`    | The engine as a WASM module for an AudioWorklet             |
-| `targets/confu-doc-web` | Document WASM for the browser main thread                 |
-| `app/`                 | The browser app: worklet host, document bridge, GB-1 (Svelte 5) |
-| `examples/`            | Patch files (`beat.json` is the reference song)             |
+| Path | What |
+|---|---|
+| `crates/confu-dsp` | `no_std` DSP: oscillators, filters (SVF, ladder, transistor, diode, OTA), matched EQ, envelopes, oversampling, ADAA saturation, bucket-brigade lines and chorus, voice allocation |
+| `crates/confu-sdk` | The module contract: `Module`, descriptors, Blocks metadata, events, transport |
+| `crates/confu-modules` | First-party modules, one file each, plus the registry |
+| `crates/confu-engine` | Slot graph, events, anchored transport, modulation, patches, protocol |
+| `crates/confu-doc` | The song document: schema, migrations, commands and undo, compile, diff |
+| `crates/confu-json` | Strict `no_std` JSON shared by every crate |
+| `crates/confu-render` | Offline rendering, WAV I/O, measurement, quality and CPU suites |
+| `targets/confu-cli` | The `confu` command line |
+| `targets/confu-web` | The engine as WASM for the AudioWorklet |
+| `targets/confu-doc-web` | The document core as WASM for the main thread |
+| `app/` | The browser app: worklet host, document bridge, GB-1 (Svelte 5) |
+| `examples/` | Reference patches and songs |
 
-The plan, architecture, quality bar and milestones are in
-[`docs/PLAN.md`](./docs/PLAN.md). The decision to rebuild in Rust is recorded in
-[`docs/adr/0002-rust-audio-platform.md`](./docs/adr/0002-rust-audio-platform.md).
+## Documentation
+
+- [`docs/PLAN.md`](./docs/PLAN.md): direction, architecture, quality bar,
+  and the roadmap with its status table. Start here.
+- [`docs/SYSTEMS.md`](./docs/SYSTEMS.md): signal and data flow of every
+  subsystem.
+- [`docs/INSTRUMENT-FACES.md`](./docs/INSTRUMENT-FACES.md): the design brief
+  for the synth panels.
+- [`docs/SAMPLER.md`](./docs/SAMPLER.md): the sampler scheme (R5).
+- [`docs/GB1-REVIEW.md`](./docs/GB1-REVIEW.md): the product and engineering
+  review that orders the current work.
+- [`docs/adr/`](./docs/adr/): architecture decisions. The old JavaScript
+  prototype lives only at the git tag `prototype-final`.
 
 ## License
 

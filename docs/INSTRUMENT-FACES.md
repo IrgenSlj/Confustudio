@@ -338,8 +338,10 @@ antiphase sweep lines that move only while the transport plays (one SVG
 path, composited).
 
 The poly's engine work (the PLAN §9 spec plus the arpeggio, voice modes,
-velocity and bender above) lands as its own PR before this face. The
-accept criteria in PLAN §9 apply.
+velocity and bender above) landed on 2026-12-05 (`confu.poly`, SYSTEMS
+§5d). The descriptor's pages already match these sections, so the face
+only places them. The chorus reports its delays (`Chorus::delays_ms`) for
+the sweep lines.
 
 ---
 

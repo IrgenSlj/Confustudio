@@ -240,7 +240,8 @@ targets/
 app/                    Svelte 5 + TS + Vite: host, GB-1 instrument
 tests/golden/           reference renders shared by native and WASM
 tests/doc/              song/patch fixtures shared by Rust and the app
-docs/                   PLAN.md (this file), SYSTEMS.md, adr/, KNOB-DESIGN.md
+docs/                   PLAN.md (this file), SYSTEMS.md, INSTRUMENT-FACES.md,
+                        SAMPLER.md, GB1-REVIEW.md, KNOB-DESIGN.md, adr/, images/
 ```
 
 ### 2.5 Front-end stack (owner decision)
@@ -383,6 +384,12 @@ in order.
 
   The synth gained glide (constant time, 0–1 s). The pedals have printed
   faces (`app/src/gb1/design/pedals/`).
+- **Instruments, engines (2026-12-05).** Song v13 chord steps. `confu.acid`
+  (diode ladder, accent sweep, slide), `confu.mono` v2 (three oscillators,
+  transistor ladder, modulation section, velocity, bend) and `confu.poly`
+  (six voices, OTA cascade, bucket-brigade chorus, voice modes, arpeggiator).
+  Details and measurements under [Instruments](#instruments-from-2026-12-05);
+  signal flow in SYSTEMS §5b–5d.
 - **Design track (owner-led).** These are integrated on Rust data:
   - the GB-1 v5 export (tokens, type, parts, both themes);
   - the one-box rack;
@@ -413,9 +420,24 @@ in order.
 
 ### Next, in order
 
-Follow the [implementation sequence](#9-implementation-sequence) for the order of work within each release. The product features below define the intended scope.
+The rows of the [implementation sequence](#9-implementation-sequence) are
+the order. This list holds each row's scope.
 
-1. **Finish R4.**
+1. **Instruments (§9 row 5), now.**
+   - **Faces.** Phase 1 of [`INSTRUMENT-FACES.md`](INSTRUMENT-FACES.md):
+     two visual directions as mockups, and **the owner picks one** (an
+     identity decision; nothing is built before it). Then the shared face
+     system (`InstrumentFace.svelte`, `faces.ts`, on the pedal machinery),
+     proved on the acid face, then the mono and poly faces.
+   - **`confu.piano`**, the modelled grand ([spec](#instruments-from-2026-12-05)).
+   - **Loose ends:** aliasing metrics for the acid, mono and poly voices;
+     the acid's amp-envelope preview and its A/B render against the synth;
+     the slide hint in the step editor; the poly's high-pass positions
+     (240 Hz, 720 Hz, the boost) checked by ear.
+   - **Owner:** a listening pass and a name for each instrument.
+2. **Close R4 (§9 row 6).**
+   - **Live record:** clock-mapped note and chord recording from the pads,
+     a one-bar count-in and a metronome (runtime only).
    - **Module readouts:** a small state record per module on the ~30 Hz
      telemetry frame, from preallocated buffers. It carries the loudest
      voice's envelope stage, the kick's pitch sweep, the delay taps and
@@ -429,8 +451,10 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
      - Store maps per device in IndexedDB, never in the song.
      - Supported in Chrome, Edge and Firefox (not Safari or iOS).
    - **The rest of the screen.** The Band as a track picker, the
-     drum-voice envelope phase dot (needs per-voice telemetry), and lanes
-     on effect and mixer params.
+     drum-voice envelope phase dot (needs per-voice telemetry), lanes on
+     effect and mixer params, and the automation precedence rules.
+   - **First session, phone and tablet controls,** arrangement and routing
+     feedback (review items 2–11).
    - **Release check:**
      - Build and rearrange a beat by touch and by keyboard.
      - Show a rejected placement, and undo it.
@@ -439,30 +463,29 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
      - Keyboard, axe and 375 px checks.
      - Physical iPhone: first-tap unlock, the mute switch, backgrounding
        and visual sync.
-2. **Finish R6.**
-   - **Echo:** Return A on the Marsattack engine, so there is one delay
-     engine (migration approved; the echo first needs a `dry` param so a
-     return is wet-only, then the v14 song migration). Then a BBD compander
-     and its hiss.
-   - **Distortion:** the fuzz, then a tone stack modelled from component
-     values (Yeh).
-   - **EQ:** dynamic EQ per band.
-   - **Ducker:** an audio key.
+3. **Finish R6 (§9 row 7).** Each item is its own audible increment.
    - **Saturator** (`confu.saturator`, next up):
      - Tape: hysteresis after Chowdhury (DAFx 2019), at 4×.
      - Tube: an asymmetric triode curve with bias shift.
      - Transformer: low-frequency-weighted drive.
      - Each with auto-gain and a tone tilt.
-   - **Voice core** in `confu-dsp` (`voice.rs`: allocation and a 3 ms
-     steal fade are done and drive the synth):
-     - Round-robin allocation (once voices drift apart).
-     - Last, low or high note priority.
-     - Constant-rate glide.
-     - Unison with detune and stereo spread.
-     - Seeded per-voice drift.
-     - Then a sub oscillator, noise, a second envelope and declicking.
-   - **A demo song and factory sounds** that say who we are in seconds.
-3. **R5, the sampler.** Scheme, critique and phases S1–S7: `docs/SAMPLER.md`.
+   - **Distortion:** the fuzz, then a tone stack modelled from component
+     values (Yeh).
+   - **Echo:** Return A on the Marsattack engine, so there is one delay
+     engine (migration approved; the echo first needs a `dry` param so a
+     return is wet-only, then the v14 song migration). Then a BBD compander
+     and its hiss.
+   - **EQ:** dynamic EQ per band. **Ducker:** an audio key.
+   - **Voice core** (`confu-dsp/src/voice.rs`: allocation, the 3 ms steal
+     fade and opt-in round-robin are done; the poly has its own unison and
+     the mono its own priority): move last, low and high note priority,
+     unison with detune and stereo spread, and seeded per-voice drift into
+     the shared core, so every instrument gets them.
+   - **Mix:** validate gain staging, dry/wet alignment and transitions.
+   - **A demo song and factory sounds** that say who we are in seconds,
+     using the new instruments.
+4. **R5, the sampler (§9 rows 8–9).** Scheme, critique and phases S1–S7:
+   `docs/SAMPLER.md`. Sample bank is song v15.
    - **Playback:** Hermite by default, plus a polyphase windowed-sinc HQ
      mode whose cutoff follows the pitch ratio. Start, end and a crossfaded
      loop, reverse, a modulatable start. Envelope, filter, velocity and
@@ -481,9 +504,7 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
    - **Factory kit:** our drum synth resampled, plus CC0 recordings the
      owner confirms one by one. No recordings of other makers'
      instruments.
-4. **The instrument family.** The acid bass, mono and poly synths and a
-   modelled piano moved ahead of R6 and R5 on 2026-12-05 (§9 row 5, with
-   specs). The rest stays here.
+5. **Later instruments and workflow (§9 row 10), by use.**
    - **Drum synth generator** (`confu.drums` v2):
      - Kick: a sine with a pitch envelope, click and drive, plus a
        bridged-T mode.
@@ -492,20 +513,14 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
      - Clap: noise bursts and a tail.
      - Generate: rolls a kit from a seed within musical ranges, with a
        wildness amount and locked params.
-   - **Acid bass:**
-     - One oscillator into a 4-pole diode-style ladder.
-     - Accents that shorten the decay and build the sweep.
-     - A ~60 ms slide (a per-step flag, so a song version).
-   - **Mono and poly synths** on the voice core. Voice counts come from
-     the CPU test on a mid-range phone.
-   - **Module LFOs** (`confu-dsp::lfo`):
+   - **Shared module LFOs** (`confu-dsp::lfo`; the mono and poly have
+     their own for now):
      - Shapes, S&H, smooth random, sync or Hz, fade-in, trigger modes.
      - Per-voice key-synced phase, LFO-to-LFO depth.
-     - Evaluated per sample for pitch and PWM.
    - **Amp and cab:** triode preamp, power-amp sag, a short
      minimum-phase IR (sources approved by the owner).
-   - **Chorus and ensemble:** BBD-style, two or three voices; ensemble
-     with three LFO phases.
+   - **Ensemble:** three LFO phases over the chorus lines (the two-line
+     chorus is in `confu-dsp/src/chorus.rs`).
    - **Timeline lanes:**
      - Any `(block, param)`, with clip lanes per pattern and song lanes
        with curved segments.
@@ -520,7 +535,7 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
      - Thru per port.
      - A MIDI strip in the mixer.
      - Native via `midir`.
-5. **Deferred platform work.**
+6. **Deferred platform work.**
    - SPSC shared rings for control and telemetry when latency asks for
      them, with COOP/COEP/CORP and a production CSP.
    - A fixed WASM arena once samples need it.
@@ -530,6 +545,8 @@ Follow the [implementation sequence](#9-implementation-sequence) for the order o
      ~0.6 ms on the main thread. Later options: a step-edit fast path and
      a binary patch format.
    - Oscillator hard sync.
+   - Oversampling for the poly's OTA cascade, if its aliasing metric asks
+     for it.
 
 ### R7+, by demand
 
@@ -580,8 +597,8 @@ prototype is either ported or superseded.
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
-| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
-| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; mono v2 controls and the `confu.poly` engine landed; next: instrument faces (owner picks a direction, [brief](INSTRUMENT-FACES.md)) → modelled piano (§9 row 5) |
+| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator with round-robin, BBD chorus; next (after the instruments): saturator, fuzz, echo return, shared voice core |
+| Instruments | in progress | Song v13 chords; `confu.acid`, `confu.mono` v2 and `confu.poly` engines playable in GB-1. Next: the owner picks a face direction ([brief](INSTRUMENT-FACES.md)) → faces → `confu.piano`. Open: listening passes, names, voice aliasing metrics |
 
 ## 9. Implementation sequence
 
@@ -595,7 +612,7 @@ land independently if their player-facing behavior is complete and verified.
 | 2 | Establish demo and stress project fixtures. Measure cold start, edit-to-paint and worklet rendering on browser and physical routes. Fix variable quantum output, audio interruption and held-note recovery. | Report device, browser, route, sample rate, render timing and observed output gaps for representative playback and live edits. | 1, 7, 13–19, 25 |
 | 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Add chunked Keep readout with bar markers. Profile main-thread snapshots and expensive paints on the same fixtures. | The supported stress project plays through graph edits, capture and pointer or MIDI bursts. Tests exercise full queues, large transactions and canceled work. | 21–24, 26–29 |
 | 4 | Add song-only export/import and worker-rendered stereo WAV. Track dirty revisions immediately, recover interrupted saves, handle two-tab conflicts and validate round-trips. | Reopen exported and migrated projects, verify the arrangement plus tails in WAV, and preserve the last committed edit across reload. | 10, 12, 39–41, 46 |
-| 5 | **Song v13 and the instrument family** (owner, 2026-12-05: now, acid first). Song v13 gives a step a chord (landed); slide is gate overlap, no flag. Then four instruments, each one audible PR: acid bass, mono, poly, modelled piano ([specs below](#instruments-from-2026-12-05)). | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
+| 5 | **Song v13 and the instrument family** (owner, 2026-12-05: now, acid first). Song v13 gives a step a chord (landed); slide is gate overlap, no flag. Then four instruments, each one audible PR: acid bass, mono, poly (engines landed), modelled piano ([specs below](#instruments-from-2026-12-05)), and their faces ([brief](INSTRUMENT-FACES.md)). | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
 | 6 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record with a one-bar count-in and a metronome (runtime only), module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note and chord recording and MIDI on supported devices. | 2–11, 50–51 |
 | 7 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Build the saturator, fuzz, wet-only Return A conversion (song v14), voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
 | 8 | Ship R5 S1–S3 in order (sample bank: song v15). Add Sample as a track source, canonical PCM storage and bounded loading, then shaping and engine tap capture. Deliver asset-bearing project interchange with S1. | Import, sequence, save, reopen and move a sample project. Verify unity playback, asset lifetimes, memory pressure and captured timing before shipping resampling. | 42–48 |
@@ -645,9 +662,9 @@ sections are the descriptor pages. The order:
    (Osc 3 or filter contour; noise, LFO or sample-and-hold), a synced LFO,
    legato/retrigger, velocity to cutoff, contour and loudness, and bend
    range. Defaults reproduce v1 bit-identically.
-4. The poly engine (spec below, plus voice modes, a tempo-locked
-   arpeggiator that plays chord steps as figures, velocity and bender),
-   then its face. Delay and reverb stay pedals.
+4. The poly engine (landed: voice modes, a tempo-locked arpeggiator that
+   plays chord steps as figures, velocity and bender), then its face.
+   Delay and reverb stay pedals.
 5. The modelled piano.
 
 **Song v13 before the poly.** Landed on 2026-12-05. A step gains `chord`:
@@ -702,8 +719,9 @@ change.
    overdrive sits in a mixer stage (ADAA `tanh` at 2×), because the
    ladder's per-stage `tanh`s cancel far below cutoff. The transistor
    ladder is a new `TransistorLadder`, so `Ladder` and the synth are
-   untouched. Not built yet: the filter contour as a modulation source,
-   and an aliasing metric for the voice.
+   untouched. v2 (landed the same day) added the modulation section,
+   a synced LFO, retrigger, velocity and bend; at defaults it renders v1
+   bit-identically. Not built yet: an aliasing metric for the voice.
    - Each oscillator has shapes (triangle, triangle-saw, saw, square, wide
      and narrow pulse) and octave ranges. Oscillator 3 can drop to LFO rate
      and leave keyboard control.
@@ -739,6 +757,8 @@ change.
    - The high-pass is global, after the voices, as in the circuit.
    - Each voice starts at a seeded phase, so octaves in a chord don't
      cancel.
+
+   The spec:
    - Each voice mixes saw, pulse (manual, LFO or envelope PWM), a square
      sub one octave down and noise.
    - The shared high-pass has four positions, one of which is a low boost.
@@ -749,7 +769,7 @@ change.
    - Voices are allocated round-robin.
    - The stereo bucket-brigade chorus is half the sound: two `bbd` lines
      whose LFOs run in antiphase, mode I slow, mode II faster, and I+II.
-     It adds clock noise and the companded hiss floor.
+     It adds clock noise and a hiss floor.
    - Accept:
      - Chord-step playback.
      - Chorus depth in ms and rate in Hz measured against spec.
