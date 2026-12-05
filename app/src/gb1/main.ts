@@ -7,4 +7,6 @@ import './rack.css';
 import './design/pedal-tokens.css';
 import './pedal.css';
 
+if (import.meta.env.MODE === 'audio-qa') document.title += ' [Audio QA]';
+
 mount(App, { target: document.querySelector('#app')! });

@@ -35,6 +35,47 @@ current instruments is tracked separately. [Instrument acoustics](INSTRUMENT-ACO
   changes to those budgets with the measured size and release impact. Preserve native/WASM parity and
   the Rust allocation test.
 
+### Physical capture procedure
+
+1. Build the instrumented app with the same WASM used for the production
+   build. Serve the QA directory on a separate trusted HTTPS origin the
+   device can reach. The browser tab is marked `[Audio QA]`.
+
+   ```sh
+   cd app
+   npm run engine
+   npx vite build --mode audio-qa --outDir ../target/app-audio-qa --emptyOutDir
+   ```
+
+2. Connect a stereo wired route to an external recorder. Keep left and
+   right discrete, use a fixed input gain and disable automatic gain or
+   noise suppression. The diagnostic build sends the left program channel
+   and a 3 kHz pilot at −18 dBFS peak on the right. The worklet writes the
+   pilot after processing the quantum, including while transport is
+   stopped. DSP, graph edits, telemetry and Keep still process both song
+   channels. Use the normal build for the separate stereo listening pass.
+3. Record stereo 16-bit PCM WAV. After starting audio, leave one clean
+   second for calibration, then run the demo and stress sequences above.
+   Record timestamps of any intentional interruptions or route changes.
+   Choose capture timestamps inside the active route, excluding recorder
+   lead-in and teardown. Run the analyzer from the repository root.
+
+   ```sh
+   python3 scripts/check-audio-capture.py target/qa-capture.wav --start 2 --end 1205 > target/qa-capture.json
+   ```
+
+   A report with no gaps exits 0. Exit 1 means the detector found one or
+   more candidates. Exit 2 means the capture or calibration is invalid.
+   Review each candidate against the recording and interruption log. The
+   detector measures pilot amplitude in approximately 1 ms windows and
+   marks windows more than 9 dB below the calibrated tone. Synthetic
+   tests cover a 128-frame mute at 48 kHz recorded at 44.1, 48 and 96 kHz.
+   This checks for missing pilot energy through the callback and output
+   route. Use the program channel and stereo listening pass to check
+   clicks, repeated buffers, phase errors and graph errors with a
+   continuous pilot. Save the JSON report with the device details and
+   record the confirmed dropout and interruption counts separately.
+
 ## 0. Finish the current piano slice
 
 Use zero Bridge Coupling as the model-wide default. Preserve omitted v1
@@ -46,10 +87,11 @@ recordings before setting a nonzero default.
 
 ## 1. Bound controls and recover while playing
 
-The host and worklet already send ordered transactions. The worklet processes
-up to 16 batches or 12 KiB per block with an exception for the first atomic
-batch. It accepts a soft backlog limit of 128 batches and 256 KiB. A live
-load currently drains the preceding queue in its message handler.
+The host and worklet send ordered transactions. The worklet processes up
+to 16 batches or 12 KiB per block with an exception for the first atomic
+batch. It accepts a backlog limit of 128 batches and 256 KiB, with one
+oversized atomic transaction allowed alone. The host waits for the old
+graph's credits before sending a live load.
 
 1. Make malformed batches recoverable and observable. Validate the entire
    byte stream before mutating the engine, continue rendering and surface a

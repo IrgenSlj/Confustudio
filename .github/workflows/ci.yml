@@ -106,6 +106,9 @@ jobs:
       - name: Unit tests (protocol encoder vs the Rust fixture)
         run: npm test
 
+      - name: Verify the external audio capture detector
+        run: python3 ../scripts/test_audio_capture.py
+
       - name: Install Firefox and WebKit for Playwright
         run: npx playwright install --with-deps firefox webkit
 

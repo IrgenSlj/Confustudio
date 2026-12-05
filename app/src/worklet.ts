@@ -48,6 +48,12 @@ const PREVIEW_BYTE_LIMIT = MAX_QUEUED_BYTES - CONTROL_BYTES_PER_BLOCK;
 
 const TELEMETRY_BUFFERS = 4;
 
+// Audio QA builds reserve the right output for a -18 dBFS pilot. It
+// advances on the worklet clock even when the song transport is stopped.
+const pilot = import.meta.env.MODE === 'audio-qa'
+  ? Float32Array.from({ length: sampleRate }, (_, i) => 0.125 * Math.sin(2 * Math.PI * 3_000 * i / sampleRate))
+  : undefined;
+
 class PacketBuffer {
   readonly words: Uint32Array<ArrayBuffer>;
   readonly floats: Float32Array<ArrayBuffer>;
@@ -315,6 +321,14 @@ class ConfuProcessor extends AudioWorkletProcessor {
     for (let offset = 0; offset < frames; offset += BLOCK) {
       this.applyQueue();
       this.render(Math.min(frames - offset, BLOCK), out, offset);
+    }
+    if (pilot && out?.[1]) {
+      const right = out[1];
+      let phase = currentFrame % pilot.length;
+      for (let i = 0; i < right.length; i++) {
+        right[i] = pilot[phase++]!;
+        if (phase === pilot.length) phase = 0;
+      }
     }
     return true;
   }

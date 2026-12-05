@@ -113,6 +113,46 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
   }
 });
 
+test('audio QA puts the pilot on the right output, across transport stop and a phase wrap', async () => {
+  try {
+    const render = async (mode: string) => {
+      vi.stubEnv('MODE', mode);
+      const { rate, patch, create } = await harness();
+      const { processor, receive } = create();
+      receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Encoder().play().take() });
+      const first = rate - 100;
+      const left = new Float32Array(257);
+      const right = new Float32Array(257);
+      vi.stubGlobal('currentFrame', first);
+      processor.process([], [[left, right]]);
+      let keep: Float32Array | undefined;
+      const reply = {
+        postMessage(samples: Float32Array) { keep = samples; },
+        close() {},
+      } as MessagePort;
+      receive({ type: 'keep', samples: new Float32Array(2 * left.length), reply });
+      receive({ type: 'control', records: new Encoder().stop().take() });
+      const stopped = new Float32Array(17);
+      vi.stubGlobal('currentFrame', first + left.length);
+      processor.process([], [[new Float32Array(stopped.length), stopped]]);
+      return { rate, first, left, right, keep, stopped };
+    };
+
+    const normal = await render('production');
+    const qa = await render('audio-qa');
+    expect(qa.left).toEqual(normal.left);
+    expect(qa.keep).toBeDefined();
+    expect(qa.keep).toEqual(normal.keep);
+    expect(qa.right).not.toEqual(normal.right);
+    Array.from([...qa.right, ...qa.stopped]).forEach((value, i) => {
+      expect(value).toBeCloseTo(0.125 * Math.sin(2 * Math.PI * 3_000 * (qa.first + i) / qa.rate), 7);
+    });
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
+
 test('bounds control bursts without splitting a transaction or reordering a graph edit', async () => {
   try {
     const { messages, patch, create } = await harness();

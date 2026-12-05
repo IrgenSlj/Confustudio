@@ -437,7 +437,9 @@ the order. This list holds each row's scope.
      signal gaps. The ARM64 Node p95 is 2.08–2.58 ms for a whole
      instrumented block against 1.44–1.47 ms without analyzers.
    - Gate releases on repeatable phone and tablet playback plus interruption
-     recovery. Record WASM transfer sizes and control-queue limits.
+     recovery. The [capture procedure](BROWSER-AUDIO.md#physical-capture-procedure)
+     provides an instrumented worklet and a WAV gap detector. Record WASM
+     transfer sizes and control-queue limits.
 2. **Close R4 (§9 row 6).**
    - **Live record:** clock-mapped note and chord recording from the pads,
      a one-bar count-in and a metronome (runtime only).
