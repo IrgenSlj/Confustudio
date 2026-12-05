@@ -3,7 +3,7 @@
 // Control transactions are applied in port order between engine blocks.
 // A patch load is an ordering barrier for records addressed to the old graph.
 
-import { DISPLAY_METRICS, type FromWorklet, SCOPE_VALUES, SPECTRUM_BANDS, type SignalTap, TELEMETRY_EVERY, type ToWorklet } from './messages';
+import { type BlockSignal, DISPLAY_METRICS, type FromWorklet, SCOPE_VALUES, SPECTRUM_BANDS, type SignalTap, TELEMETRY_EVERY, type ToWorklet } from './messages';
 
 import { RecentAudio } from './recent-audio';
 
@@ -102,7 +102,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.taps = taps.filter((tap) => !tap.noteOns).slice(0, 32);
     for (let index = 0; index < Math.max(previous, this.taps.length); index++) {
       const tap = this.taps[index];
-      const flags = (tap?.scope ? 1 : 0) | (tap?.master ? 2 : 0) | (tap?.gainReduction ? 4 : 0);
+      const flags = (tap?.scope ? 1 : 0) | (tap?.master ? 2 : 0) | (tap?.gainReduction ? 4 : 0) | (tap?.spectrum ? 8 : 0);
       this.x.confu_display_tap(this.engine, index, tap?.block ?? 0, tap?.slot ?? 0xffffffff, flags);
     }
     this.noteTaps = taps.filter((tap) => tap.noteOns);
@@ -269,17 +269,17 @@ class ConfuProcessor extends AudioWorkletProcessor {
       const signals = display ? this.taps.map((tap, index) => {
         const ptr = this.x.confu_display_frame(this.engine, index);
         const metrics = new Float32Array(this.memory.buffer, ptr, DISPLAY_METRICS);
-        const signal = {
+        const signal: BlockSignal = {
           block: tap.block, rms: metrics[0]!, peak: metrics[1]!, truePeak: metrics[2]!, lufs: metrics[3]!, reduction: metrics[4]!,
         };
-        if (!tap.scope) return signal;
+        if (!tap.scope && !tap.spectrum) return signal;
         const graphics = new Float32Array(this.memory.buffer, ptr + DISPLAY_METRICS * 4, SCOPE_VALUES + SPECTRUM_BANDS * 2);
-        return {
-          ...signal,
-          scope: graphics.slice(0, SCOPE_VALUES),
-          spectrum: graphics.slice(SCOPE_VALUES, SCOPE_VALUES + SPECTRUM_BANDS),
-          spectrumPeak: graphics.slice(SCOPE_VALUES + SPECTRUM_BANDS),
-        };
+        if (tap.scope) signal.scope = graphics.slice(0, SCOPE_VALUES);
+        if (tap.spectrum) {
+          signal.spectrum = graphics.slice(SCOPE_VALUES, SCOPE_VALUES + SPECTRUM_BANDS);
+          signal.spectrumPeak = graphics.slice(SCOPE_VALUES + SPECTRUM_BANDS);
+        }
+        return signal;
       }) : [];
       const heads = playing ? this.noteTaps.flatMap((tap) => {
         const view = new Float32Array(this.memory.buffer, this.x.confu_telemetry(this.engine, tap.slot), 4);

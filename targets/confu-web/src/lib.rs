@@ -241,8 +241,8 @@ pub unsafe extern "C" fn confu_emitted_note_on(engine: *mut WebEngine, slot: u32
     })
 }
 
-/// Assign a display tap. Flags request scope/spectrum (1), the final master
-/// output (2), and module gain reduction (4). A slot of `u32::MAX` clears the tap.
+/// Assign a display tap. Flags request waveform (1), final master output (2),
+/// module gain reduction (4) and spectrum (8). A slot of `u32::MAX` clears the tap.
 ///
 /// # Safety
 /// `engine` must come from [`confu_create`] and not have been destroyed.

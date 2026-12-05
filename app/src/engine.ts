@@ -248,9 +248,9 @@ export class EngineHost {
   }
 
   private taps(slots: Record<BlockId, number>): SignalTap[] {
-    return this.subscriptions.flatMap(({ block, scope = false, noteOns = false, sound = false, master = false, gainReduction = false }) => {
+    return this.subscriptions.flatMap(({ block, scope = false, spectrum = false, noteOns = false, sound = false, master = false, gainReduction = false }) => {
       const slot = slots[block];
-      return slot === undefined ? [] : [{ block, slot, scope, noteOns, sound, master, gainReduction }];
+      return slot === undefined ? [] : [{ block, slot, scope, spectrum, noteOns, sound, master, gainReduction }];
     });
   }
 

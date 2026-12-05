@@ -515,14 +515,14 @@
     if (masterId !== undefined) blocks.set(masterId, { block: masterId, master: true, gainReduction: true });
     for (const effect of visiblePedals) {
       const { id: block, module, bypass } = effect;
-      if (module === 'confu.eq' && !bypass) blocks.set(block, { block, scope: true });
+      if (module === 'confu.eq' && !bypass) blocks.set(block, { block, spectrum: true });
       if (module === 'confu.compressor' || module === 'confu.ducker') blocks.set(block, { block, gainReduction: true });
     }
     for (const voice of song.routing.voices) {
       const block = voice.effects.at(-1)?.id ?? voice.instrument.id;
       if (!blocks.has(block)) blocks.set(block, { block });
       if (block === channelTap && page === 'mix' && !screensaver) {
-        blocks.set(block, { ...blocks.get(block), block, scope: true });
+        blocks.set(block, { ...blocks.get(block), block, spectrum: true });
       }
     }
     if (track && ((scope && !screensaver && drawer !== 'left') || instrumentScope)) {

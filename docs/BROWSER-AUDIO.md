@@ -96,6 +96,15 @@ overflow recovery and bounded graph barrier are still open.
    response at low frequencies and stale frames after a tap changes. Retain
    the easy-to-measure native path for offline renders and tests.
 
+Landed so far. The GB-1 sends independent waveform and spectrum flags. The
+instrument scope skips the FFT. Visible EQs and the mixer spectrum sample
+at staggered times and publish at 30 Hz. In one sequential ARM64 Node
+comparison on 3,000 stress blocks with 13 analyzers, p95 on publishing
+blocks fell from 2.064 to 1.510 ms and all-block p99 from 2.046 to 1.617 ms.
+The no-analyzer comparison was 1.454 and 1.450 ms on publishing blocks.
+These are whole WASM blocks. Physical dropout and JS packaging measurements
+remain open.
+
 ## 3. Prepare the graph off the audio thread
 
 Begin with asynchronous compilation of the engine WASM before creating the

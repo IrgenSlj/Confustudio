@@ -1355,9 +1355,9 @@ test('only requests spectrum data for the stress project’s visible pedal chain
   await page.addInitScript(() => {
     const send = MessagePort.prototype.postMessage;
     MessagePort.prototype.postMessage = function (...args: unknown[]) {
-      const message = args[0] as { type?: string; taps?: { block: number; scope: boolean }[] } | null;
+      const message = args[0] as { type?: string; taps?: { block: number; spectrum: boolean }[] } | null;
       if ((message?.type === 'load' || message?.type === 'signals') && message.taps) {
-        document.documentElement.dataset.scopedBlocks = message.taps.filter((tap) => tap.scope).map((tap) => tap.block).join(',');
+        document.documentElement.dataset.scopedBlocks = message.taps.filter((tap) => tap.spectrum).map((tap) => tap.block).join(',');
       }
       Reflect.apply(send, this, args);
     };

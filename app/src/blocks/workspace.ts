@@ -128,7 +128,8 @@ export class BlocksWorkspace {
   monitor(blocks: Monitor): void {
     if (blocks.length === this.taps.length && blocks.every((tap, index) => {
       const current = this.taps[index]!;
-      return tap.block === current.block && tap.scope === current.scope && tap.noteOns === current.noteOns
+      return tap.block === current.block && tap.scope === current.scope && tap.spectrum === current.spectrum
+        && tap.noteOns === current.noteOns
         && tap.master === current.master && tap.gainReduction === current.gainReduction && tap.sound === current.sound;
     })) return;
     this.taps = blocks.map((block) => ({ ...block }));

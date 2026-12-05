@@ -4,6 +4,7 @@ export interface SignalTap {
   block: number;
   slot: number;
   scope: boolean;
+  spectrum?: boolean;
   noteOns?: boolean;
   /** Read the module's own telemetry (a synth's live cutoff and level) and
    * the live values of its automated params. */

@@ -8,6 +8,8 @@ pub(super) const TAPS: usize = 32;
 pub(super) const SCOPE: u32 = 1;
 pub(super) const MASTER: u32 = 2;
 pub(super) const REDUCTION: u32 = 4;
+pub(super) const SPECTRUM: u32 = 8;
+const ANALYSIS: u32 = SCOPE | SPECTRUM;
 pub(super) const METRICS: usize = 5;
 pub(super) const FRAME: usize = METRICS + 2 * SCOPE_COLUMNS + 2 * SPECTRUM_BANDS;
 
@@ -171,7 +173,8 @@ impl Tap {
         self.spectrum_peak.fill(FLOOR_DB);
         self.spectrum_until.fill(0);
         self.spectrum_at = 0;
-        self.cached.fill(0.0);
+        self.cached[..METRICS + 2 * SCOPE_COLUMNS].fill(0.0);
+        self.cached[METRICS + 2 * SCOPE_COLUMNS..].fill(FLOOR_DB);
     }
 
     pub(super) fn push(&mut self, left: &[f32], right: Option<&[f32]>, gain: f32) {
@@ -180,7 +183,7 @@ impl Tap {
                 .reduction
                 .max(-math::gain_to_db(gain.clamp(0.0001, 1.0)));
         }
-        if self.flags & SCOPE != 0 {
+        if self.flags & ANALYSIS != 0 {
             self.scope.push(left);
         }
         for (i, &l) in left.iter().enumerate() {
@@ -196,14 +199,7 @@ impl Tap {
         }
     }
 
-    fn publish(
-        &mut self,
-        rate: f32,
-        frame: u64,
-        hz: f32,
-        spectrum: &mut Spectrum,
-        master: &mut MasterMeter,
-    ) {
+    fn publish(&mut self, rate: f32, frame: u64, hz: f32, master: &mut MasterMeter) {
         let peak = core::mem::take(&mut self.peak);
         let reduction = core::mem::take(&mut self.reduction);
         let (metrics, graphics) = self.cached.split_at_mut(METRICS);
@@ -219,29 +215,39 @@ impl Tap {
             metrics[3] = (-0.691 + 10.0 * math::log10(master.energy.mean().max(1e-8))).max(-70.0);
         }
         if self.flags & SCOPE != 0 {
-            let (columns, frequency) = graphics.split_at_mut(SCOPE_COLUMNS * 2);
-            let (bands, hold) = frequency.split_at_mut(SPECTRUM_BANDS);
-            self.scope
-                .columns(rate, hz, columns.try_into().expect("scope layout"));
-            spectrum.bands(&self.scope, bands.try_into().expect("band layout"));
-            for i in 0..SPECTRUM_BANDS {
-                if bands[i] > FLOOR_DB {
-                    let hz = 20.0 * math::pow(1000.0, (i as f32 + 0.5) / SPECTRUM_BANDS as f32);
-                    bands[i] = (bands[i]
-                        + 4.5 * math::log10(hz / 1000.0) / core::f32::consts::LOG10_2)
-                        .max(FLOOR_DB);
-                }
-                let decay_frames =
-                    frame.saturating_sub(self.spectrum_at.max(self.spectrum_until[i]));
-                let previous = self.spectrum_peak[i] - 18.0 * decay_frames as f32 / rate;
-                if bands[i] >= previous {
-                    self.spectrum_until[i] = frame + (rate * 0.6) as u64;
-                }
-                hold[i] = bands[i].max(previous);
-                self.spectrum_peak[i] = hold[i];
-            }
-            self.spectrum_at = frame;
+            self.scope.columns(
+                rate,
+                hz,
+                (&mut graphics[..SCOPE_COLUMNS * 2])
+                    .try_into()
+                    .expect("scope layout"),
+            );
         }
+    }
+
+    fn analyze(
+        &mut self,
+        rate: f32,
+        frame: u64,
+        spectrum: &mut Spectrum,
+        tilt: &[f32; SPECTRUM_BANDS],
+    ) {
+        let frequency = &mut self.cached[METRICS + SCOPE_COLUMNS * 2..];
+        let (bands, hold) = frequency.split_at_mut(SPECTRUM_BANDS);
+        spectrum.bands(&self.scope, bands.try_into().expect("band layout"));
+        for i in 0..SPECTRUM_BANDS {
+            if bands[i] > FLOOR_DB {
+                bands[i] = (bands[i] + tilt[i]).max(FLOOR_DB);
+            }
+            let decay_frames = frame.saturating_sub(self.spectrum_at.max(self.spectrum_until[i]));
+            let previous = self.spectrum_peak[i] - 18.0 * decay_frames as f32 / rate;
+            if bands[i] >= previous {
+                self.spectrum_until[i] = frame + (rate * 0.6) as u64;
+            }
+            hold[i] = bands[i].max(previous);
+            self.spectrum_peak[i] = hold[i];
+        }
+        self.spectrum_at = frame;
     }
 }
 
@@ -252,6 +258,8 @@ pub(super) struct Display {
     next: u64,
     step: u64,
     spectrum: Spectrum,
+    tilt: [f32; SPECTRUM_BANDS],
+    analyzers: u64,
     master: MasterMeter,
 }
 
@@ -269,6 +277,11 @@ impl Display {
             next: 1,
             step: (rate / 30.0).round() as u64,
             spectrum: Spectrum::new(rate),
+            tilt: core::array::from_fn(|i| {
+                let hz = 20.0 * math::pow(1000.0, (i as f32 + 0.5) / SPECTRUM_BANDS as f32);
+                4.5 * math::log10(hz / 1000.0) / core::f32::consts::LOG10_2
+            }),
+            analyzers: 0,
             master: MasterMeter::new(rate),
         }
     }
@@ -286,7 +299,9 @@ impl Display {
             return;
         };
         let active = slot != u32::MAX as usize;
-        if !active || !tap.active || tap.block != block || (tap.flags ^ flags) & SCOPE != 0 {
+        self.analyzers -= u64::from(tap.active && tap.flags & SPECTRUM != 0);
+        self.analyzers += u64::from(active && flags & SPECTRUM != 0);
+        if !active || !tap.active || tap.block != block || (tap.flags ^ flags) & ANALYSIS != 0 {
             tap.clear();
         }
         if tap.flags & MASTER != flags & MASTER || (flags & MASTER != 0 && tap.block != block) {
@@ -308,6 +323,7 @@ impl Display {
         if n == 0 {
             return false;
         }
+        let previous = self.frame;
         self.frame += n as u64;
         let due = self.frame >= self.next;
         if due {
@@ -315,6 +331,7 @@ impl Display {
                 self.next += self.step;
             }
         }
+        let mut analyzer = 0;
         for tap in self.taps.iter_mut().filter(|tap| tap.active) {
             let gain = engine.display_gain(tap.slot);
             if tap.flags & MASTER != 0 {
@@ -324,12 +341,20 @@ impl Display {
                 let stereo = engine.output_buffer(tap.slot, 1).map(|r| &r[..n]);
                 tap.push(&output[..n], stereo, gain);
             }
+            if tap.flags & SPECTRUM != 0 {
+                // Spread a complete analysis cycle across the render blocks.
+                // All active spectra are still sampled once per display interval.
+                let shift = self.step - self.step * analyzer / self.analyzers;
+                analyzer += 1;
+                if (previous + shift) / self.step != (self.frame + shift) / self.step {
+                    tap.analyze(self.rate, self.frame, &mut self.spectrum, &self.tilt);
+                }
+            }
             if due {
                 tap.publish(
                     self.rate,
                     self.frame,
                     engine.display_pitch(tap.slot),
-                    &mut self.spectrum,
                     &mut self.master,
                 );
             }
@@ -413,7 +438,7 @@ mod tests {
         let mut engine = confu_engine::Engine::with_patch(48_000.0, 128, &patch);
         engine.play();
         let mut display = Display::new(48_000.0);
-        display.assign(0, 3, 3, SCOPE);
+        display.assign(0, 3, 3, SCOPE | SPECTRUM);
         display.assign(1, 7, 7, MASTER | REDUCTION);
         let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
         let mut frames = 0;
@@ -427,6 +452,29 @@ mod tests {
             0
         );
         assert!(frames >= 30);
+    }
+
+    #[test]
+    fn spectrum_work_is_staggered_and_waveforms_skip_fft() {
+        let mut display = Display::new(48_000.0);
+        let engine = confu_engine::Engine::new(48_000.0, 128);
+        for index in 0..4 {
+            display.assign(index, index as u32, index, SPECTRUM);
+        }
+        display.assign(4, 4, 4, SCOPE);
+        let mut counts = [0; 5];
+        for block in 1..=50 {
+            display.tick(&engine, &[0.0; 128], &[0.0; 128]);
+            let mut active = 0;
+            for (tap, count) in display.taps.iter().zip(&mut counts) {
+                if tap.spectrum_at == block * 128 {
+                    *count += 1;
+                    active += 1;
+                }
+            }
+            assert!(active <= 1, "spectra analyzed in same block: {active}");
+        }
+        assert_eq!(counts, [4, 4, 4, 4, 0]);
     }
 
     #[test]
