@@ -426,8 +426,9 @@ the order. This list holds each row's scope.
 1. **Browser audio and touch reliability, now (§9 rows 2–3, review 21–23).**
    - Implementation steps and device acceptance are in the
      [browser audio release plan](BROWSER-AUDIO.md).
-   - Prepare graph updates off the render thread, then bound commit and
-     reclamation. Preserve stable-ID carry, transport and release ordering.
+   - The worker prepares graph data and execution order off the render thread.
+     Verify live commit and reclamation costs on the device gate. Preserve
+     stable-ID carry, transport and release ordering.
    - Bound control backlogs and coalesce replaceable updates within a graph
      revision. Recover from rejected batches while playback continues.
    - Keep analyzers scoped to the visible chain, amortize their analysis and
@@ -637,7 +638,7 @@ means code plus a test; *partial* names what is still missing.
 | State | Items |
 | --- | --- |
 | Done | 20 limiter queue (`4fbc20b`) · 25 full-quantum rendering (`b527390`) · 26 releases survive full engine queues and losses are counted and shown (this change) · 17 content-hashed WASM, so a cached engine never meets a newer protocol (this change) · 54 both portrait Master entries (`1bf85b2`) · 41 one migration per version: v13 steps, v14 Return A, v15 sample bank (this change) |
-| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption shown and resumed from a gesture; rebuild after a processor failure open · 21 slot index and cable reuse (p95 0.11 ms on stress); prepared off-thread swap open · 22 per-block budget, preview coalescing, in-flight credits, graph barriers and malformed-batch recovery; total committed backlog and resync open · 23 visible-chain analyzers, staggered FFTs and recyclable telemetry; physical verification open · 24 Keep copied in bounded chunks; bar markers open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
+| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption shown and resumed from a gesture; rebuild after a processor failure open · 21 worker-prepared graph and routing order; live slot construction, reclamation and device gate open · 22 per-block budget, preview coalescing, in-flight credits, graph barriers and malformed-batch recovery; total committed backlog and resync open · 23 visible-chain analyzers, staggered FFTs and recyclable telemetry; physical verification open · 24 Keep copied in bounded chunks; bar markers open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
 | Open, software | 2–7, 9–11 (R4 close, row 6) · 18, 27–29 profiling · 31–38 sound work (row 7) · 42–49 R5 (rows 8–9) · 50–53 automation, MIDI, regression fixtures |
 | Owner | 13–15, 19 physical device runs: the owner tests on their iPhone 11 and Surface and reports device, browser, route and the gesture that stuttered · every listening pass |
 

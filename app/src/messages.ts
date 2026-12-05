@@ -55,7 +55,7 @@ export interface Telemetry {
 }
 
 export type ToWorklet =
-  | { type: 'load'; id: number; patch: Uint8Array; live: boolean; records: Uint8Array; taps: SignalTap[] }
+  | { type: 'load'; id: number; patch: Uint8Array<ArrayBuffer>; prepared?: boolean; live: boolean; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array; previewKey?: number; ticket?: number }
   | { type: 'signals'; taps: SignalTap[] }
   | { type: 'recycleTelemetry'; buffer: ArrayBuffer }

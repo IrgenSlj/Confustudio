@@ -16,6 +16,7 @@ interface Exports {
   confu_create(sampleRate: number, maxBlock: number): number;
   confu_buffer(e: number, len: number): number;
   confu_load_patch(e: number, len: number): number;
+  confu_load_prepared(e: number, len: number): number;
   confu_error_ptr(e: number): number;
   confu_error_len(e: number): number;
   confu_apply(e: number, len: number): number;
@@ -173,7 +174,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
         this.post({ type: 'error', id: m.id, message: 'Audio controls must drain before changing the graph.' });
         return;
       }
-      if (this.x.confu_load_patch(this.engine, this.put(m.patch)) === 0) {
+      const size = this.put(m.patch);
+      const result = m.prepared ? this.x.confu_load_prepared(this.engine, size) : this.x.confu_load_patch(this.engine, size);
+      if (result === 0) {
         if (!m.live) {
           this.cancelKeep();
           this.recent.clear();

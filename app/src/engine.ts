@@ -6,6 +6,7 @@ import type { BlockId, DocumentUpdate } from './document';
 import { MAX_SUBSCRIPTIONS, type EngineStartup, type FromWorklet, type SignalTap, type Telemetry, type ToWorklet } from './messages';
 import { unpackTelemetry } from './telemetry-packet';
 import { OutputTelemetry } from './output-telemetry';
+import { PatchCompiler } from './patch-compiler';
 import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
 
@@ -58,6 +59,7 @@ export class EngineHost {
   private sendingLoad: number | undefined;
   private ticket = 0;
   private loadId = 0;
+  private acknowledgedLoad = 0;
   private slots: Record<BlockId, number> = {};
   private subscriptions: MonitorTap[] = [];
   private readonly output = new OutputTelemetry();
@@ -71,6 +73,7 @@ export class EngineHost {
   private constructor(
     private readonly context: AudioContext,
     private readonly node: AudioWorkletNode,
+    private readonly compiler?: PatchCompiler,
   ) {
     node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.receive(e.data);
   }
@@ -99,7 +102,7 @@ export class EngineHost {
       // Keep the byte-based startup as a fallback for those versions.
       const node = await openAudioNode(context, { module: engine.module })
         .catch(() => openAudioNode(context, { bytes: engine.bytes }));
-      const host = new EngineHost(context, node);
+      const host = new EngineHost(context, node, PatchCompiler.start(engine));
       node.onprocessorerror = () => host.fail(new Error('the audio thread stopped responding'));
       node.connect(context.destination);
       progress(`waiting for audio output (${context.state})…`);
@@ -162,9 +165,9 @@ export class EngineHost {
         if (this.inFlight.size !== 0) return;
         this.ordered.shift();
         this.sendingLoad = message.id;
-        const transfer = [message.patch.buffer as ArrayBuffer];
-        if (bytes) transfer.push(message.records.buffer as ArrayBuffer);
-        this.post(message, transfer);
+        if (this.compiler) {
+          void this.compiler.prepare(message.patch).then((prepared) => this.postLoad(message, prepared));
+        } else this.postLoad(message);
         return;
       }
       if (this.inFlight.size >= CONTROL_WINDOW_BATCHES
@@ -177,10 +180,18 @@ export class EngineHost {
     }
   }
 
+  private postLoad(message: Extract<OrderedMessage, { type: 'load' }>, prepared?: Uint8Array<ArrayBuffer>): void {
+    if (this.lifecycle.signal.aborted || this.sendingLoad !== message.id) return;
+    const patch = prepared ?? message.patch;
+    const transfer = [patch.buffer];
+    if (message.records.length) transfer.push(message.records.buffer as ArrayBuffer);
+    this.post({ ...message, patch, prepared: prepared !== undefined }, transfer);
+  }
+
   private receive(m: FromWorklet): void {
     if (m.type === 'telemetry') {
       try {
-        if (m.graph === this.loadId) {
+        if (m.graph === this.acknowledgedLoad) {
           const telemetry = unpackTelemetry(m);
           this.output.push(telemetry);
           this.telemetry?.(telemetry);
@@ -209,6 +220,7 @@ export class EngineHost {
       this.pending.delete(m.id);
       this.sendingLoad = undefined;
       if (m.type === 'loaded') {
+        this.acknowledgedLoad = m.id;
         this.output.clear();
         load.resolve();
         this.pumpControls();
@@ -230,6 +242,7 @@ export class EngineHost {
   private fail(error: Error): void {
     if (this.lifecycle.signal.aborted) return;
     this.lifecycle.abort();
+    this.compiler?.close();
     this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
@@ -240,6 +253,7 @@ export class EngineHost {
 
   async close(): Promise<void> {
     this.lifecycle.abort();
+    this.compiler?.close();
     this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(new Error('audio engine closed'));
     this.pending.clear();

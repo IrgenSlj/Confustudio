@@ -45,6 +45,8 @@ use crate::BypassMode;
 use crate::json::{self, Value};
 use crate::modulation::{Lane, Lfo, MAX_LFOS, MAX_POINTS, Modulation, Point, Retrigger};
 
+mod prepared;
+
 /// Highest slot count a patch may use.
 pub const MAX_SLOTS: usize = 256;
 
@@ -114,6 +116,19 @@ pub struct Patch {
     /// Live edit: `(old slot, new slot)` of modules that keep running.
     /// `None` loads fresh and stops the transport.
     pub carry: Option<Vec<(usize, usize)>>,
+}
+
+/// A validated runtime graph with routing order computed by its producer.
+pub struct PreparedPatch {
+    pub(crate) patch: Patch,
+    pub(crate) order: Vec<usize>,
+}
+
+impl PreparedPatch {
+    /// Whether this graph carries the running transport.
+    pub fn is_live(&self) -> bool {
+        self.patch.carry.is_some()
+    }
 }
 
 /// Tempo range the transport accepts.

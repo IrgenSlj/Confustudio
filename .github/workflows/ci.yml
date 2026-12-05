@@ -47,6 +47,7 @@ jobs:
           for patch in acid acid-circuit mono chords poly poly-arp piano piano-coupled; do
             target/release/confu render "examples/${patch}.json" --seconds 8 --out "target/${patch}.wav"
             node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/${patch}.wav" "examples/${patch}.json"
+            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/${patch}.wav" "examples/${patch}.json" --prepared
           done
 
       - name: Validate the current demo and stress projects through the master chain
@@ -56,6 +57,7 @@ jobs:
             target/release/confu compile "$song" > "target/gb1-${fixture}.patch.json"
             target/release/confu render "$song" --seconds 8 --out "target/gb1-${fixture}.wav"
             node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/gb1-${fixture}.wav" "target/gb1-${fixture}.patch.json"
+            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/gb1-${fixture}.wav" "target/gb1-${fixture}.patch.json" --prepared
           done
 
   web:

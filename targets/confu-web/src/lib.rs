@@ -103,14 +103,85 @@ pub unsafe extern "C" fn confu_load_patch(engine: *mut WebEngine, len: u32) -> u
     let Some(e) = (unsafe { engine.as_mut() }) else {
         return 1;
     };
-    let bytes = &e.input[..(len as usize).min(e.input.len())];
-    let result = std::str::from_utf8(bytes)
+    let result = read_json_patch(e, len);
+    accept_patch(
+        e,
+        result.map(|patch| {
+            let live = patch.carry.is_some();
+            (patch, live)
+        }),
+        |engine, patch| engine.load(&patch),
+    )
+}
+
+/// Converts patch JSON in the input buffer to an ephemeral prepared graph.
+/// On success the same buffer holds the output and the return value is its
+/// length. A return value of zero indicates a diagnostic in the error buffer.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_compile_patch(engine: *mut WebEngine, len: u32) -> u32 {
+    // SAFETY: the caller guarantees the engine is live and uniquely accessed.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return 0;
+    };
+    match read_json_patch(e, len).and_then(|patch| patch.to_prepared().map_err(str::to_owned)) {
+        Ok(prepared) => {
+            e.input = prepared;
+            e.error.clear();
+            e.input.len() as u32
+        }
+        Err(message) => {
+            e.error = message.into_bytes();
+            0
+        }
+    }
+}
+
+/// Validates and loads the prepared graph in the input buffer. Same return
+/// and transport behavior as [`confu_load_patch`].
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_load_prepared(engine: *mut WebEngine, len: u32) -> u32 {
+    // SAFETY: the caller guarantees the engine is live and uniquely accessed.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return 1;
+    };
+    let result = e
+        .input
+        .get(..len as usize)
+        .ok_or("short prepared graph")
+        .and_then(Patch::from_prepared)
+        .map_err(str::to_owned);
+    accept_patch(
+        e,
+        result.map(|prepared| {
+            let live = prepared.is_live();
+            (prepared, live)
+        }),
+        Engine::load_prepared,
+    )
+}
+
+fn read_json_patch(e: &WebEngine, len: u32) -> Result<Patch, String> {
+    let bytes = e.input.get(..len as usize).ok_or("short patch")?;
+    std::str::from_utf8(bytes)
         .map_err(|_| "patch is not UTF-8".to_owned())
-        .and_then(Patch::from_json);
+        .and_then(Patch::from_json)
+}
+
+fn accept_patch<T>(
+    e: &mut WebEngine,
+    result: Result<(T, bool), String>,
+    load: impl FnOnce(&mut Engine, T),
+) -> u32 {
     match result {
-        Ok(patch) => {
-            e.engine.load(&patch);
-            if patch.carry.is_none() {
+        Ok((patch, live)) => {
+            load(&mut e.engine, patch);
+            if !live {
                 e.display.clear();
             }
             e.display_due = false;
@@ -412,6 +483,77 @@ mod tests {
             assert!(std::str::from_utf8(msg).unwrap().contains("modules"));
             confu_destroy(e);
         }
+    }
+
+    #[test]
+    fn malformed_prepared_graph_keeps_the_current_position_and_transport() {
+        let engine = confu_create(48_000.0, 128);
+        // SAFETY: all pointers come from this live instance.
+        unsafe {
+            let len = confu_compile_patch(engine, put(engine, PATCH.as_bytes()));
+            assert!(len > 0);
+            assert_eq!(confu_load_prepared(engine, len), 0);
+            let mut play = protocol::Encoder::default();
+            play.play();
+            assert_eq!(confu_apply(engine, put(engine, &play.bytes)), 1);
+            confu_process(engine, 128);
+            let position = confu_position(engine);
+            assert_eq!(confu_load_prepared(engine, put(engine, b"CFP1")), 1);
+            assert_eq!(confu_position(engine), position);
+            assert_eq!(confu_playing(engine), 1);
+            confu_process(engine, 128);
+            assert!(confu_position(engine) > position);
+            confu_destroy(engine);
+        }
+    }
+
+    #[test]
+    fn prepared_live_swap_carries_a_sounding_piano_voice_and_its_release() {
+        let initial = br#"{"modules":[{"slot":0,"type":"confu.piano","params":{"bridge_coupling":0.65}}],"output":[0,"l","r"]}"#;
+        let moved = br#"{"modules":[{"slot":3,"type":"confu.piano"}],"output":[3,"l","r"],"carry":[[0,3]]}"#;
+        let render = |prepared: bool| {
+            let engine = confu_create(48_000.0, 128);
+            let mut samples = Vec::new();
+            // SAFETY: all pointers come from this live instance.
+            unsafe {
+                assert_eq!(confu_load_patch(engine, put(engine, initial)), 0);
+                let mut note = protocol::Encoder::default();
+                note.note(0, true, 0.0, 0.8);
+                assert_eq!(confu_apply(engine, put(engine, &note.bytes)), 1);
+                for block in 0..48 {
+                    if block == 8 {
+                        let len = put(engine, moved);
+                        if prepared {
+                            let len = confu_compile_patch(engine, len);
+                            assert!(len > 0);
+                            assert_eq!(confu_load_prepared(engine, len), 0);
+                        } else {
+                            assert_eq!(confu_load_patch(engine, len), 0);
+                        }
+                    }
+                    if block == 16 {
+                        let mut release = protocol::Encoder::default();
+                        release.note(3, false, 0.0, 0.0);
+                        assert_eq!(confu_apply(engine, put(engine, &release.bytes)), 1);
+                    }
+                    confu_process(engine, 128);
+                    samples.extend_from_slice(std::slice::from_raw_parts(
+                        confu_output_ptr(engine, 0),
+                        128,
+                    ));
+                }
+                confu_destroy(engine);
+            }
+            samples
+        };
+        let json = render(false);
+        let prepared = render(true);
+        assert!(
+            prepared[8 * 128..16 * 128]
+                .iter()
+                .any(|sample| sample.abs() > 0.01)
+        );
+        assert_eq!(prepared, json);
     }
 
     #[test]

@@ -37,7 +37,7 @@ function percentile(values, at) {
   return Number(values[Math.ceil(values.length * at) - 1].toFixed(3));
 }
 
-function measure(phase, patches) {
+function measure(phase, patches, prepared) {
   const { exports: x } = new WebAssembly.Instance(module, {});
   const engine = x.confu_create(rate, block);
   let memory = x.memory.buffer.byteLength;
@@ -50,8 +50,9 @@ function measure(phase, patches) {
     new Uint8Array(x.memory.buffer, ptr, source.length).set(source);
     return source.length;
   };
-  const load = (source) => {
-    if (x.confu_load_patch(engine, put(source)) !== 0) {
+  const load = (source, packed = false) => {
+    const len = put(source);
+    if ((packed ? x.confu_load_prepared(engine, len) : x.confu_load_patch(engine, len)) !== 0) {
       const error = new Uint8Array(x.memory.buffer, x.confu_error_ptr(engine), x.confu_error_len(engine));
       throw new Error(new TextDecoder().decode(error));
     }
@@ -65,7 +66,7 @@ function measure(phase, patches) {
     for (let i = 0; i < swaps; i++) {
       const before = x.confu_position(engine);
       const start = performance.now();
-      load(patches[i % patches.length]);
+      load(patches[i % patches.length], prepared);
       const loaded = performance.now();
       if (x.confu_position(engine) !== before || x.confu_playing(engine) !== 1) {
         throw new Error('live swap changed the transport');
@@ -84,7 +85,7 @@ function measure(phase, patches) {
       }
     }
     return {
-      phase, swaps, swapP95Ms: percentile(swap, .95), swapMaxMs: percentile(swap, 1),
+      phase, format: prepared ? 'prepared' : 'JSON', swaps, swapP95Ms: percentile(swap, .95), swapMaxMs: percentile(swap, 1),
       nextBlockP95Ms: percentile(render, .95), combinedP95Ms: percentile(combined, .95), growth,
     };
   } finally {
@@ -93,5 +94,29 @@ function measure(phase, patches) {
 }
 
 const encode = (patch) => Buffer.from(JSON.stringify(patch));
-console.log(JSON.stringify(measure('carry only', [encode(routing)])));
-console.log(JSON.stringify(measure('insert and remove a long reverb', [encode(reverb), encode(routing)])));
+const { exports: x } = new WebAssembly.Instance(module, {});
+const compiler = x.confu_create(8000, 1);
+const prepare = (json) => {
+  const pointer = x.confu_buffer(compiler, json.length);
+  new Uint8Array(x.memory.buffer, pointer, json.length).set(json);
+  const size = x.confu_compile_patch(compiler, json.length);
+  if (!size) throw new Error('graph compilation failed');
+  const output = x.confu_buffer(compiler, size);
+  return new Uint8Array(x.memory.buffer, output, size).slice();
+};
+for (const [phase, json] of [
+  ['carry only', [encode(routing)]],
+  ['insert and remove a long reverb', [encode(reverb), encode(routing)]],
+]) {
+  const compilation = [];
+  let packed;
+  for (let i = 0; i < swaps; i++) {
+    const start = performance.now();
+    packed = json.map(prepare);
+    compilation.push((performance.now() - start) / json.length);
+  }
+  console.log(JSON.stringify({ phase, compilerP95Ms: percentile(compilation, .95), jsonBytes: json[0].length, preparedBytes: packed[0].length }));
+  console.log(JSON.stringify(measure(phase, json, false)));
+  console.log(JSON.stringify(measure(phase, packed, true)));
+}
+x.confu_destroy(compiler);

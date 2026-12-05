@@ -4,13 +4,13 @@
 //   2. given a stereo WAV rendered by the native CLI from a patch (default: the
 //      one-oscillator tone), the WASM engine renders bit-identical samples.
 //
-// usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json]]
+// usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json [--prepared]]]
 
 import { readFileSync } from 'node:fs';
 
-const [wasmPath, wavPath, patchPath] = process.argv.slice(2);
+const [wasmPath, wavPath, patchPath, mode] = process.argv.slice(2);
 if (!wasmPath) {
-  console.error('usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json]]');
+  console.error('usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json [--prepared]]]');
   process.exit(2);
 }
 
@@ -40,7 +40,10 @@ const write = (bytes) => {
   new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
   return bytes.length;
 };
-if (x.confu_load_patch(engine, write(new TextEncoder().encode(patch))) !== 0) {
+const len = write(new TextEncoder().encode(patch));
+const packed = mode === '--prepared' ? x.confu_compile_patch(engine, len) : undefined;
+const loaded = packed === undefined ? x.confu_load_patch(engine, len) : packed ? x.confu_load_prepared(engine, packed) : 1;
+if (loaded !== 0) {
   const msg = new Uint8Array(x.memory.buffer, x.confu_error_ptr(engine), x.confu_error_len(engine));
   throw new Error(`patch failed to load: ${new TextDecoder().decode(msg)}`);
 }

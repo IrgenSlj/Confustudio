@@ -29,7 +29,7 @@ use modulation::Live;
 
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
-pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput};
+pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput, PreparedPatch};
 
 /// Default largest block, matching the Web Audio render quantum.
 pub const DEFAULT_MAX_BLOCK: usize = 128;
@@ -138,11 +138,21 @@ impl Engine {
     /// live edit ([`Engine::replace`]): the listed modules keep running and
     /// the transport continues.
     pub fn load(&mut self, patch: &Patch) {
+        self.load_ordered(patch, None);
+    }
+
+    /// Loads a validated graph with its precomputed routing order.
+    /// Slot preparation and retirement still happen between render blocks.
+    pub fn load_prepared(&mut self, prepared: PreparedPatch) {
+        self.load_ordered(&prepared.patch, Some(prepared.order));
+    }
+
+    fn load_ordered(&mut self, patch: &Patch, order: Option<Vec<usize>>) {
         if let Some(carry) = &patch.carry {
-            self.replace(patch, carry);
+            self.replace_ordered(patch, carry, order);
             return;
         }
-        self.build(patch, |_, _| None);
+        self.build(patch, order, |_, _| None);
         self.scheduled.clear();
         self.transport.playing = false;
         self.transport.tempo = patch.tempo;
@@ -159,9 +169,18 @@ impl Engine {
     /// changes to the patch's continuously. Scheduled changes follow their
     /// module or are dropped with it. Allocates.
     pub fn replace(&mut self, patch: &Patch, carry: &[(usize, usize)]) {
+        self.replace_ordered(patch, carry, None);
+    }
+
+    fn replace_ordered(
+        &mut self,
+        patch: &Patch,
+        carry: &[(usize, usize)],
+        order: Option<Vec<usize>>,
+    ) {
         let mut old = core::mem::take(&mut self.slots);
         let moved = |new: usize| carry.iter().find(|&&(_, n)| n == new).map(|&(o, _)| o);
-        self.build(patch, |new, d| {
+        self.build(patch, order, |new, d| {
             let slot = old.get_mut(moved(new)?)?;
             let same = slot.as_ref()?.module.descriptor().id == d.id;
             same.then(|| slot.take()).flatten()
@@ -184,6 +203,7 @@ impl Engine {
     fn build(
         &mut self,
         patch: &Patch,
+        order: Option<Vec<usize>>,
         mut reuse: impl FnMut(usize, &'static ModuleDescriptor) -> Option<Slot>,
     ) {
         let prepare = PrepareContext {
@@ -272,7 +292,8 @@ impl Engine {
                 }
             }
         }
-        self.order = execution_order(len, &patch.cables, |i| self.slots[i].is_some());
+        self.order = order
+            .unwrap_or_else(|| execution_order(len, &patch.cables, |i| self.slots[i].is_some()));
         self.output = patch.output;
     }
 

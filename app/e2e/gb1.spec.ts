@@ -1019,6 +1019,41 @@ test('starts audio from engine bytes when compiled module cloning is unavailable
   await expect(page.locator('html')).toHaveAttribute('data-module-clone-blocked', 'true');
 });
 
+for (const format of ['prepared', 'json'] as const) {
+  test(`keeps playback running with ${format} live pedal edits`, async ({ page }) => {
+    await page.addInitScript((fallback) => {
+      if (fallback) {
+        // The audio engine must still load a graph if worker creation fails.
+        const Native = Worker;
+        window.Worker = class extends Native {
+          constructor(url: string | URL, options?: WorkerOptions) {
+            if (String(url).includes('patch-compiler.worker')) throw new DOMException('Worker unavailable');
+            super(url, options);
+          }
+        };
+      }
+      const send = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (...args: unknown[]) {
+        const message = args[0] as { type?: string; live?: boolean; prepared?: boolean } | null;
+        if (message?.type === 'load' && message.live) {
+          document.documentElement.dataset.liveGraphFormat = message.prepared ? 'prepared' : 'json';
+        }
+        Reflect.apply(send, this, args);
+      };
+    }, format === 'json');
+    await page.goto('/');
+    await trackKey(page, 'Bass').click();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    const rack = await openEffects(page);
+    await rack.getByRole('button', { name: /Add effect/ }).click();
+    await rack.getByRole('button', { name: 'Delay', exact: true }).click();
+    await expect(rack.getByRole('button', { name: 'Remove Delay' }).last()).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-live-graph-format', format);
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  });
+}
+
 test('shows output-clock waveform, meters and spectrum from the Rust engine', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
