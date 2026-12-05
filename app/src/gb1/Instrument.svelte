@@ -1438,6 +1438,36 @@
     } finally { pendingGraph = false; }
   }
 
+  async function importSong(file: File) {
+    if (!workspace || graphBusy) return;
+    pendingGraph = true;
+    try {
+      if (file.size > 32 * 1024 * 1024) throw new Error('Song files must be 32 MiB or smaller');
+      let document: unknown;
+      try { document = JSON.parse(await file.text()); }
+      catch { throw new Error('This file is not a readable song JSON file'); }
+      const name = file.name.replace(/(?:\.confu-song)?\.json$/i, '').trim() || 'Imported song';
+      const identity = { id: newId(), name, updated: Date.now() };
+      const opened = workspace.open({ ...identity, song: document }, true);
+      library = [{ ...identity, song: workspace.snapshot().song }, ...library];
+      rememberSong(identity.id);
+      resetTransport();
+      await Promise.all([opened, workspace.flush()]);
+    } finally { pendingGraph = false; }
+  }
+
+  function exportSong() {
+    if (!workspace || !wsState?.song) return;
+    const snapshot = workspace.snapshot().song;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    const name = wsState.song.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'CONFUstudio';
+    link.href = url;
+    link.download = `${name}.confu-song.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
   function resetTransport() {
     performanceActions.releaseSources(() => true);
     releasePunches();
@@ -1678,6 +1708,7 @@
           saveStatus={wsState?.saveStatus ?? ''} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={graphBusy} {theme} {hints}
           onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
           onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
+          onImportSong={(file) => void importSong(file).catch(report)} onExportSong={exportSong}
           onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
           onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} {folded} bind:scroller={mixerScroll} />
       {/if}

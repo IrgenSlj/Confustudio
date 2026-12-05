@@ -1192,3 +1192,33 @@ test('the portrait FX drawer switches between track and master', async ({ page, 
   await expect(master).toHaveAttribute('aria-pressed', 'true');
   await expect(board.getByRole('article', { name: /FireFighter limiter/ })).toBeVisible();
 });
+
+test('exports the current song, imports a separate copy and keeps it through reload', async ({ page }) => {
+  await page.goto('/');
+  await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'true');
+  await pad(page, 1).click();
+  await openArea(page, 'Song');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export song' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.confu-song\.json$/);
+  const buffer = await readFile((await download.path())!);
+  const input = page.getByLabel('Song file', { exact: true });
+  const song = page.getByRole('combobox', { name: 'Song', exact: true });
+  await input.setInputFiles({ name: 'Portable test.confu-song.json', mimeType: 'application/json', buffer });
+  await expect(song.locator('option:checked')).toHaveText('Portable test');
+  await expect(song.locator('option')).toHaveCount(2);
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+
+  await input.setInputFiles({ name: 'Invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(page.locator('.gb-live-status')).toContainText('version');
+  await expect(song.locator('option:checked')).toHaveText('Portable test');
+  await expect(song.locator('option')).toHaveCount(2);
+
+  await page.reload();
+  await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'false');
+  await openArea(page, 'Song');
+  await expect(song.locator('option:checked')).toHaveText('Portable test');
+});

@@ -601,6 +601,9 @@ land independently if their player-facing behavior is complete and verified.
 For each release, keep the current document fixtures, native/WASM renders,
 browser acceptance and source decisions together with the status table.
 The legacy beat stays in CI as a low-level reference. The current demo covers
-the product master path. Physical testing begins with iPhone, iPad and a
-mid-range Android device, and a listening pass accompanies changes to sound.
-Use those measurements to set the support floor and callback budget.
+the product master path. Start with the owner's iPhone 11 and older Microsoft
+Surface. Record OS, browser and output route with each result. The iPhone 11
+is the baseline for portrait fit and touch, while the Surface checks tablet
+layout and playback. Add physical iPad and Android runs before extending the
+support claim. Use those measurements to set the support floor and callback
+budget. A listening pass accompanies changes to sound.

@@ -15,7 +15,7 @@
    * Every change is one Rust `setArrangement`, so undo is exact.
    */
   let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canUndo, canRedo, busy, theme, hints,
-    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
+    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
     song: SongDocument;
     /** Folded groups: their tracks' tiles are hidden with their keys. */
     folded: ReadonlySet<number>;
@@ -38,6 +38,8 @@
     onArrangementMode: (on: boolean) => void;
     onSwitchSong: (id: string) => void;
     onNewSong: () => void;
+    onImportSong: (file: File) => void;
+    onExportSong: () => void;
     onHistory: (redo: boolean) => void;
     onTheme: () => void;
     onHints: () => void;
@@ -49,6 +51,7 @@
   const PATTERNS = 16;
   const MAX_BARS = 64;
   const MAX_ROWS = 64;
+  let projectFile: HTMLInputElement;
   let selected = $state(0);
   const rows = $derived(song.arrangement);
   const index = $derived(Math.min(selected, Math.max(0, rows.length - 1)));
@@ -155,6 +158,14 @@
       </select>
     </label>
     <button type="button" class="cx-len-step is-word" disabled={busy} onclick={onNewSong}>New song</button>
+    <button type="button" class="cx-len-step is-word" disabled={busy} onclick={() => projectFile.click()}>Import song</button>
+    <button type="button" class="cx-len-step is-word" disabled={busy} onclick={onExportSong}>Export song</button>
+    <input type="file" accept=".json,application/json" hidden aria-label="Song file" bind:this={projectFile}
+      onchange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) onImportSong(file);
+      }} />
     <output class="cx-save label-11" aria-live="polite">{saveStatus}</output>
     <span class="cx-song-spacer"></span>
     <button type="button" class="cx-len-step is-word" disabled={!canUndo || busy} onclick={() => onHistory(false)}>Undo</button>

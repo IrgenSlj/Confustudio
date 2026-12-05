@@ -120,13 +120,13 @@ export class BlocksWorkspace {
     this.connection?.audio.monitor(this.taps);
   }
 
-  open(entry: SongEntry): Promise<void> {
+  open(entry: SongEntry, persist = false): Promise<void> {
     void this.flush();
     const local = this.local.get(entry.id);
     const { id, name, updated, song } = local && local.updated >= entry.updated ? local : entry;
     const update = this.core.open(song);
     this.song = { id, name, updated };
-    return this.accept(update, false);
+    return this.accept(update, persist);
   }
 
   create(song: SongIdentity): Promise<void> {
