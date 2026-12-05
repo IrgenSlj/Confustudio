@@ -413,6 +413,8 @@ in order.
 
 ### Next, in order
 
+Follow the [implementation sequence](#9-implementation-sequence) for the order of work within each release. The product features below define the intended scope.
+
 1. **Finish R4.**
    - **Module readouts:** a small state record per module on the ~30 Hz
      telemetry frame, from preallocated buffers. It carries the loudest
@@ -470,7 +472,7 @@ in order.
      OPFS. They stream to the worklet in chunks, into pools allocated at
      load time.
    - **Resampling:** record the master or any track or bus tap into a pad
-     through the Keep ring. It plays back bit-exact.
+     through the engine capture path. Keep reuses frame-stamped master history.
    - **Full sampler:**
      - Slicing by grid, transient (spectral flux) or hand, with chop to
        pads.
@@ -536,9 +538,9 @@ separate service).
 
 ## 5. Working agreement
 
-- One release at a time, one branch per step: `r<N>/<short-name>`. Each PR
-  states what you can now hear or do, and which acceptance items it moves.
-- CI green means mergeable; the author merges.
+- Develop in small, verified increments on `main`. Each commit states what
+  changes for the player or what it verifies. Push each finished increment
+  and check CI on the pushed revision.
 - Tests come with the change, not after it. A bug fix starts with a failing test.
 - Dependencies are justified in the PR that adds them. The engine crates aim for
   `libm` plus nothing; tooling crates may use more.
@@ -577,3 +579,28 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
+
+## 9. Implementation sequence
+
+The [GB-1 review](GB1-REVIEW.md) records the findings and source references.
+Its item numbers trace the work below. Changes touching several items can
+land independently if their player-facing behavior is complete and verified.
+
+| Order | Work on main | Evidence to advance | Review items |
+| --- | --- | --- | --- |
+| 1 | Repair FireFighter's saturated detector queue. Cover the portrait Master entry and the FX drawer selector. Measure on a current document routed through the final limiter. | Failing deque fixture passes after the fix. Independent offline peak check and browser acceptance pass. | 20, 30, 31, 54 |
+| 2 | Establish demo and stress project fixtures. Measure cold start, edit-to-paint and worklet rendering on browser and physical routes. Fix variable quantum output, audio interruption and held-note recovery. | Report device, browser, route, sample rate, render timing and observed output gaps for representative playback and live edits. | 1, 7, 13–19, 25 |
+| 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Add chunked Keep readout with bar markers. Profile main-thread snapshots and expensive paints on the same fixtures. | The supported stress project plays through graph edits, capture and pointer or MIDI bursts. Tests exercise full queues, large transactions and canceled work. | 21–24, 26–29 |
+| 4 | Add song-only export/import and worker-rendered stereo WAV. Track dirty revisions immediately, recover interrupted saves, handle two-tab conflicts and validate round-trips. | Reopen exported and migrated projects, verify the arrangement plus tails in WAV, and preserve the last committed edit across reload. | 10, 12, 39–41, 46 |
+| 5 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record, module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note recording and MIDI on supported devices. | 2–11, 50–51 |
+| 6 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Build the saturator, fuzz, wet-only Return A conversion, voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
+| 7 | Ship R5 S1–S3 in order. Add Sample as a track source, canonical PCM storage and bounded loading, then shaping and engine tap capture. Deliver asset-bearing project interchange with S1. | Import, sequence, save, reopen and move a sample project. Verify unity playback, asset lifetimes, memory pressure and captured timing before shipping resampling. | 42–48 |
+| 8 | Continue with chops, tempo playback and the HQ interpolation path. Complete mixer and effect automation, stems, MIDI interchange and MIDI out when their preceding workflow gates pass. | Test slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
+| 9 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |
+
+For each release, keep the current document fixtures, native/WASM renders,
+browser acceptance and source decisions together with the status table.
+The legacy beat stays in CI as a low-level reference. The current demo covers
+the product master path. Physical testing begins with iPhone, iPad and a
+mid-range Android device, and a listening pass accompanies changes to sound.
+Use those measurements to set the support floor and callback budget.

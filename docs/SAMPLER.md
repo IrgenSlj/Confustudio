@@ -51,13 +51,13 @@ principles are in the local, gitignored research notes, not here.
 | `SampleChunk` control records | Megabytes through the record parser and the control queue | Pages copied straight into WASM memory, a bounded number per render quantum |
 | Resample "through the Keep ring" | The ring lives in JS after the output: master only, not bar-aligned, and the CLI cannot render it | An **engine capture**: any tap, starting on a tick, sample-exact. The Keep ring moves into the engine and stays retroactive |
 | Decode with the browser | `decodeAudioData` resamples to the context rate, and each browser resamples differently. That breaks native/WASM identity | Decode in Rust (WAV and AIFF). Store **canonical PCM**: the asset is the decoded floats, hashed. Compressed files decode in the browser once, then become canonical PCM |
-| Assets in IndexedDB or OPFS | Safari may delete script-written storage after 7 days of use without a visit, unless the app is installed | Store there anyway, and ship **project export/import** (a song plus its samples) in phase S3, with a warning on Safari when the app is not installed |
+| Assets in IndexedDB or OPFS | Best-effort browser storage can be evicted | Use local storage for working copies and ship project export/import with its samples in S1 |
 | HQ sinc in the first phase | Players feel chopping and resampling long before the last dB of aliasing | Hermite ships first. Sinc gets its own phase with its golden metric |
 
 ## 3. Data model
 
 ```
- Song v13
+ Song v14
  ├─ samples: [ SampleSlot; ≤128 ]          song-level bank, index = slot number
  │    SampleSlot { asset: Hash, name, root: semitones,
  │                 slices: [ (start, end) frames; ≤64 ],
@@ -76,7 +76,8 @@ principles are in the local, gitignored research notes, not here.
 - Track kind: a sampler track is melodic. Its root is the slot's `root`, and
   a step with no note plays the root. Drum-kind lanes can still point several
   lanes at one sampler, like the drum kit.
-- `migrate` v12 → v13 adds an empty bank. A missing asset loads as silence
+- `migrate` v13 → v14 adds an empty bank after R6's Return A migration.
+  A missing asset loads as silence
   with a "missing sample" badge and saves back unchanged, the same rule as
   the unknown-insert stand-in.
 
@@ -195,9 +196,9 @@ principles are in the local, gitignored research notes, not here.
 - **Peak pyramid:** min/max per 64-frame bin, then halving levels. It is
   computed in Rust at import and drawn on one canvas, which keeps the frame
   budget.
-- **Project bundle** (S3): a store-only zip of `song.json` plus
-  `samples/<id>.wav` (32-bit float, so the hash round-trips), written and read
-  by a short TS zip module with no dependency.
+- **Project bundle** (S1): a versioned archive of `song.json`, the asset
+  manifest and canonical asset bytes. Verify declared sizes and hashes
+  before committing the project.
 - **The factory kit** is our drum synth resampled at build time
   (`confu-cli kit`), plus CC0 recordings the owner confirms one by one. It
   costs no licences and says who we are.
@@ -238,13 +239,13 @@ principles are in the local, gitignored research notes, not here.
 - **e2e:** load a file, play it from a step, lock a slice, resample a bar,
   reload the page and hear the same thing.
 
-## 7. Phases (one branch each, `r5/<name>`; each PR is audible)
+## 7. Sampler phases
 
 | Phase | You can | Builds | Accept |
 | --- | --- | --- | --- |
-| **S1 play** | Add a sampler track, drop a WAV or pick the factory kit, play it from steps and pads, pitch and envelope it | Pool + exports; `confu.sampler` v1 (slot, pitch, start, length, reverse, AHDSR, gain, pan, voices); voice core in `confu-dsp` (also serves the synths); `confu-assets` WAV/AIFF decode, peaks; OPFS/IDB store; song v13 bank; CLI `--assets`; kit render | Ratio-1 bit-exact; native = WASM with samples; zero allocations; reload keeps the sample |
+| **S1 play** | Add a sampler track, drop a WAV or pick the factory kit, play it from steps and pads, pitch and envelope it | Pool + exports; `confu.sampler` v1; voice core; WAV/AIFF decode and peaks; OPFS/IDB store; song v14 bank; CLI `--assets`; kit render; asset-bearing project export/import | Ratio-1 bit-exact; native = WASM with samples; zero allocations; reload and project round-trip keep the sample |
 | **S2 shape** | Edit region, loop and crossfade on the screen; filter; velocity; lock sample per step; mono choke | Editor canvas; loop fwd/ping-pong + crossfade; Svf; sample locks | Loop-seam metric; editor holds the frame budget at 4× slowdown |
-| **S3 resample** | Keep → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back; project export/import | A capture replays bit-exact; bundle round-trips byte-exact |
+| **S3 resample** | Keep → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
 | **S4 chop** | Slice by grid, transients or hand; play slices on pads; record slice locks | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; Slices pad mode | Onset F-measure ≥ 0.9 on our set |
 | **S5 tempo** | Loops follow the song tempo | Tempo estimate; repitch-to-tempo; slice-retrigger warp | A 4-bar loop at ±20 % tempo stays bar-locked over 64 bars |
 | **S6 hi-fi + grit** | HQ playback; the vintage converter | Polyphase sinc table; converter mode | Aliasing metric in the golden file; HQ CPU within budget |
@@ -252,10 +253,11 @@ principles are in the local, gitignored research notes, not here.
 
 ## 8. Risks
 
-- **Phone memory:** iOS kills tabs over roughly 1–1.5 GB. A 64 MiB pool is
-  safe, and the budget is shown in the bank ("31 / 64 MB").
-- **Safari storage eviction:** exports and an install hint (S3). Ask for
-  `persist()` too, though Safari mostly grants it only to installed apps.
+- **Phone memory:** measure a 64 MiB starting pool alongside decoded files,
+  transfer buffers, capture reserves and retained pages. Set supported
+  limits using physical iPhone, iPad and Android devices.
+- **Storage eviction:** ship export in S1 and request persistent storage
+  where available. [WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)
 - **`memory.grow` stalls on the audio thread:** measured in S1, with a
   reserve at boot as the fallback.
 - **SDK churn:** `samples` is the only contract change. Capture stays inside
