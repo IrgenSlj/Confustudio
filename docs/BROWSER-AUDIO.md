@@ -146,6 +146,23 @@ preparation and construction remain on the audio thread.
    Add a browser graph churn fixture and repeat the physical dropout run
    before marking item 21 complete.
 
+### Live swap baseline
+
+After compiling the stress song as in [PLAN](PLAN.md#browser-playback-fixtures),
+run the churn benchmark against the release WASM.
+
+```sh
+node scripts/measure-wasm-swaps.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/gb1-stress.patch.json
+```
+
+The baseline ARM64 Node run checked 160 carried-graph swaps and 160 live
+insert/remove operations for a long stereo reverb in front of the limiter.
+Both preserved transport. Combined swap and next render block p95 was
+1.81 ms for the carried graph and 1.80 ms with the reverb edits. No memory
+growth occurred after initial load in that run. Timing includes WASM
+parsing, graph preparation and reclamation together. Browser scheduling
+and phone dropout performance still require the release gate above.
+
 ## After the playback gate
 
 - Measure note-to-bus onset and impulse latency at 44.1, 48 and 96 kHz.

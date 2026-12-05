@@ -103,3 +103,15 @@ when the new control is absent. Use the same tempo, parameter values and
 sample rate for before/after renders. Report integrated loudness and true peak
 alongside spectra, so level differences do not decide the listening comparison.
 Native and WASM must agree on both the established and new sounds.
+
+### Current comparison renders
+
+For AcidLove, use the same `examples/acid.json` score twice and set
+`voicing: 1` on slot 1 in the second patch. For piano, compare
+`examples/piano.json` to `examples/piano-coupled.json`. Both pairs
+were rendered dry for eight seconds at 48 kHz. A constant gain offset
+brought the AcidLove pair to −24 LUFS and the piano pair to −35 LUFS,
+each within 0.02 LU. The true peaks were −12.40 and −12.53 dBTP for
+AcidLove, and −12.43 and −11.80 dBTP for piano. The files are for
+listening to this model change. Calibrated recordings and listening
+judgments remain pending.
