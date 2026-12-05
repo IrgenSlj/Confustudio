@@ -11,9 +11,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::automation::Automation;
+use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::error::DocError;
 use crate::song::{
-    ArrangementRow, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step, TEMPO_RANGE,
+    ArrangementRow, MAX_LOCKS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step,
+    TEMPO_RANGE,
 };
 use crate::{BlockId, TopologyEdit};
 
@@ -375,6 +377,14 @@ impl Command {
                 let mut next = lane.patterns[pattern][step]
                     .clone()
                     .unwrap_or_else(|| lane.default_step());
+                let has_accent = accent_lock_index(lane, &next).is_some();
+                let lock_count = |step: &Step| {
+                    step.locks
+                        .iter()
+                        .filter(|(id, _)| id != ACCENT_PARAM)
+                        .count()
+                };
+                let before = lock_count(&next) + usize::from(has_accent);
                 match edit {
                     StepEdit::Reset => next = lane.default_step(),
                     StepEdit::Velocity(v) => next.velocity = v,
@@ -402,6 +412,16 @@ impl Command {
                         set_lock(&mut next, id, value);
                     }
                     StepEdit::Lock(id, value) => set_lock(&mut next, &id, value),
+                }
+                if accent_lock_index(lane, &next).is_some() {
+                    let after = lock_count(&next) + 1;
+                    // Existing files and exact undo can retain an old overflow.
+                    if after > MAX_LOCKS && after > before {
+                        return Err(invalid(format!(
+                            "An accented step fits {} parameter locks. Remove a lock or turn Accent Note off.",
+                            MAX_LOCKS - 1
+                        )));
+                    }
                 }
                 Self::SetStep {
                     track,
@@ -593,6 +613,60 @@ mod tests {
         ]);
         assert!(batch.apply(&mut song).is_err());
         assert_eq!(song, original);
+    }
+
+    #[test]
+    fn acid_accent_reserves_a_lock_slot_without_invalidating_old_songs() {
+        let mut song = Song::factory();
+        let (track, block) = (song.tracks[5].seq, song.tracks[5].target);
+        Command::Topology(TopologyEdit::ReplaceInstrument {
+            block,
+            module: "confu.acid",
+        })
+        .apply(&mut song)
+        .unwrap();
+        let edit = |edit| Command::EditStep {
+            track,
+            pattern: 0,
+            step: 0,
+            edit,
+        };
+        for param in ["cutoff", "resonance", "decay", "tuning"] {
+            edit(StepEdit::Lock(param.to_owned(), Some(1.0)))
+                .apply(&mut song)
+                .unwrap();
+        }
+        let unaccented = song.clone();
+        assert!(edit(StepEdit::Accent(true)).apply(&mut song).is_err());
+        assert_eq!(song, unaccented);
+
+        edit(StepEdit::Lock("tuning".to_owned(), None))
+            .apply(&mut song)
+            .unwrap();
+        edit(StepEdit::Accent(true)).apply(&mut song).unwrap();
+        assert!(
+            edit(StepEdit::Lock("tuning".to_owned(), Some(1.0)))
+                .apply(&mut song)
+                .is_err()
+        );
+
+        // Older files could store all four locks alongside their accent.
+        let mut legacy = unaccented.tracks[5].patterns[0][0].clone().unwrap();
+        legacy.accent = true;
+        Command::SetStep {
+            track,
+            pattern: 0,
+            step: 0,
+            value: Some(legacy),
+        }
+        .apply(&mut song)
+        .unwrap();
+        let before = song.clone();
+        let inverse = edit(StepEdit::Lock("tuning".to_owned(), None))
+            .apply(&mut song)
+            .unwrap();
+        inverse.apply(&mut song).unwrap();
+        assert_eq!(song, before);
     }
 
     #[test]

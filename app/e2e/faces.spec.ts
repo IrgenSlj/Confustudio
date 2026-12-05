@@ -55,6 +55,17 @@ test('Acid saves a base sound and a separate sequence lock', async ({ page, hasT
   await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
   await face.getByRole('button', { name: 'Lock step 1', exact: true }).click();
   await expect(cutoff).toHaveAttribute('aria-valuenow', '0');
+  await face.getByRole('combobox', { name: 'Remove a step lock' }).selectOption({ label: 'Cutoff' });
+  await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
+  await face.getByRole('button', { name: 'Voice', exact: true }).click();
+  const waveform = face.getByRole('group', { name: 'Waveform', exact: true });
+  const choices = waveform.getByRole('button');
+  const unselected = waveform.locator('button[aria-pressed="false"]');
+  const label = (await unselected.getAttribute('aria-label'))!;
+  if (hasTouch) await unselected.tap(); else await unselected.click();
+  await expect(choices.filter({ hasText: label.split(': ')[1]! })).toHaveAttribute('aria-pressed', 'true');
+  await face.getByRole('combobox', { name: 'Remove a step lock' }).selectOption({ label: 'Waveform' });
+  await expect(waveform.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'false');
 });
 
 for (const synth of [

@@ -54,6 +54,11 @@
     return Object.fromEntries(design.params.map((param) =>
       [param.id, paramControl(workspace, track.instrument, module, param.id, param.name, tone)]));
   });
+  const selectedStep = $derived(held === null ? null : lane[held]);
+  const removable = $derived([
+    ...(selectedStep?.accent && models.accented ? ['accented'] : []),
+    ...Object.keys(selectedStep?.locks ?? {}).filter((id) => id !== 'accented' && models[id]),
+  ]);
   const filter = $derived(['cutoff', 'resonance', 'emphasis'].flatMap((id) => models[id] ? [models[id]] : []));
 
   onMount(() => {
@@ -220,7 +225,19 @@
     <footer class="cf-face-locks">
       <div class="cf-face-lock-head">
         <span>Pattern {pattern + 1} · {held === null ? 'Select a step to lock controls' : `Step ${held + 1} · Editing locks`}</span>
-        {#if held !== null}<button type="button" class="cf-face-key" onclick={() => void finishStep()}>Done</button>{/if}
+        {#if held !== null}
+          {#if removable.length}
+            <select class="cf-face-key" aria-label="Remove a step lock" value="" onchange={(event) => {
+              const model = models[event.currentTarget.value];
+              event.currentTarget.value = '';
+              if (model) onChange(model, null);
+            }}>
+              <option value="" disabled>Remove lock…</option>
+              {#each removable as id (id)}<option value={id}>{models[id]?.name}</option>{/each}
+            </select>
+          {/if}
+          <button type="button" class="cf-face-key" onclick={() => void finishStep()}>Done</button>
+        {/if}
         {#if banks.length > 1}
           <label>Steps <select value={bank} onchange={(event) => { bank = Number(event.currentTarget.value); }}>
             {#each banks as index (index)}<option value={index}>{index * 16 + 1}–{Math.min(track.length, (index + 1) * 16)}</option>{/each}

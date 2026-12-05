@@ -255,7 +255,8 @@
 .cf-face-locks { min-width: 0; }
 .cf-face-status { margin: 0 0 4px; color: #7d2723; font-weight: 700; }
 .cf-face-lock-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 32px; font: 650 12px var(--font-ui); }
-.cf-face-lock-head button { min-height: 30px; }
+.cf-face-lock-head :is(button, select) { min-height: 44px; }
+.cf-face-lock-head select { max-width: 100%; }
 .cf-face-lock-head label { margin-left: auto; }
 .cf-face-steps { display: flex; gap: 5px; overflow-x: auto; padding: 3px 3px 5px; scrollbar-width: thin; }
 .cf-face-steps button { position: relative; flex: 1 0 44px; padding: 0 5px; font-family: var(--font-value); }

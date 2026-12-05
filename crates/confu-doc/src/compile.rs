@@ -171,6 +171,12 @@ impl CompiledModule {
 /// Param an instrument exposes to receive step accents as a lock.
 pub const ACCENT_PARAM: &str = "accented";
 
+pub(crate) fn accent_lock_index(track: &Track, step: &Step) -> Option<usize> {
+    step.accent
+        .then(|| track.target_descriptor().param_index(ACCENT_PARAM))
+        .flatten()
+}
+
 /// The engine's step record for `step` on `track` (see `confu_modules::seq`).
 /// Locks address the track's instrument by param index. A step without a
 /// chord stops after the locks (the sequencer reads the missing chord as
@@ -193,10 +199,7 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
     ];
     // An instrument with its own accent circuit (an `accented` param) gets
     // the step's accent as a lock, first so it always fits.
-    let accent_lock = d
-        .param_index(ACCENT_PARAM)
-        .filter(|_| step.accent)
-        .map(|i| (i as f64, 1.0));
+    let accent_lock = accent_lock_index(track, step).map(|i| (i as f64, 1.0));
     let mut locks = accent_lock.into_iter().chain(
         step.locks
             .iter()
