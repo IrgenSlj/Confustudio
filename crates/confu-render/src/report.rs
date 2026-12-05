@@ -159,6 +159,40 @@ pub fn pedal_aliasing(module: &str, drive_param: &str) -> f64 {
     aliasing_below_db(&l[24_000..], bin, AUDIBLE_BIN)
 }
 
+/// Largest gap, in dB, between the diode ladder's measured small-signal
+/// response and its analog model, over cutoffs, resonances and frequencies
+/// where the response is above −70 dB.
+pub fn diode_model_error_db() -> f64 {
+    use confu_dsp::diode::DiodeLadder;
+    let sr = 48_000.0f32;
+    let mut worst = 0.0f64;
+    for (cutoff, res) in [(300.0, 0.0), (1_200.0, 0.5), (800.0, 0.85)] {
+        for f in [60.0f32, 250.0, 700.0, 1_000.0, 1_500.0, 4_000.0] {
+            let want = f64::from(DiodeLadder::response_db(cutoff, res, f, sr));
+            if want < -70.0 {
+                continue;
+            }
+            let mut d = DiodeLadder::default();
+            d.set(cutoff, res, sr);
+            let w = std::f64::consts::TAU * f64::from(f) / f64::from(sr);
+            let amp = 1.0e-4;
+            let settle = 2 * sr as usize;
+            let n = ((f64::from(f) * 0.5).ceil() * f64::from(sr) / f64::from(f)).round() as usize;
+            let (mut re, mut im) = (0.0, 0.0);
+            for i in 0..settle + n {
+                let y = f64::from(d.tick((amp * (w * i as f64).sin()) as f32));
+                if i >= settle {
+                    re += y * (w * i as f64).sin();
+                    im += y * (w * i as f64).cos();
+                }
+            }
+            let got = 20.0 * (2.0 * (re * re + im * im).sqrt() / (n as f64 * amp)).log10();
+            worst = worst.max((got - want).abs());
+        }
+    }
+    worst
+}
+
 /// Spectral slope of the pink noise generator in dB per octave.
 pub fn pink_slope() -> f64 {
     let mut noise = PinkNoise::new(1_234);
@@ -225,6 +259,10 @@ pub fn dsp_metrics() -> Vec<Metric> {
     m.push(metric(
         "pedal.distortion.full_dist_5khz.audible_aliasing_db",
         pedal_aliasing("confu.distortion", "dist"),
+    ));
+    m.push(metric(
+        "filter.diode.model_error_db",
+        diode_model_error_db(),
     ));
     m.push(metric(
         "noise.pink.slope_error_db",
