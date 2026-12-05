@@ -188,6 +188,13 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   const kit = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
   const drive = () => instrument('drive', kit ? 'Kit Drv' : 'Drive');
   const volume = () => instrument('level', kit ? 'Kit Vol' : 'Volume', kit ? 'Drum Kit Volume' : `${track.name} Volume`);
+  // The acid voice: one knob row like its circuit family's (tuning, cutoff,
+  // resonance, env mod, decay, accent), split over the three banks.
+  if (voice.instrument.module === 'confu.acid') {
+    if (page === 'sound') return [instrument('waveform', 'Wave'), instrument('tuning', 'Tune'), instrument('slide', 'Slide'), instrument('level', 'Volume')];
+    if (page === 'filter') return [instrument('cutoff', 'Cut'), instrument('resonance', 'Res'), instrument('env_mod', 'Env'), instrument('decay', 'Decay')];
+    if (page === 'amp') return [instrument('accent', 'Accent'), instrument('level', 'Volume')];
+  }
   if (page === 'sound') {
     return drum
       ? [...(tune ? [instrument(tune, 'Tune')] : []), instrument(decay, 'Decay'),

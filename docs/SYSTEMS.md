@@ -145,6 +145,37 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
   `soundPreview`. Tests: `synth::tests`, `dsp_metrics.rs` (bend, vibrato,
   unison pitch and level for every waveform).
 
+## 5b. Acid bass (`confu-modules/src/acid.rs`, `confu-dsp/src/diode.rs`)
+
+```
+ notes ─► held stack (8, last-note priority) ─┬─ first note: pitch jumps, envelopes retrigger
+                                              └─ note while one is held: slide, no retrigger
+ pitch ─► one-pole glide (Slide = 3τ, 60 ms default; snaps within 0.1 cent)
+
+ BLEP saw | square ─► HP 44 Hz (coupling, gives the square its droop)
+   ─► 2× ─► diode ladder: 4 coupled RC stages, u = tanh(x − k·HP150(v4)), k ≤ 18.39
+   ─► ½× ─► ×amp (1.5 ms attack, τ 1.2 s decay while held, τ 4 ms release)
+   ─► ×(1 + accent·env) on accented notes ─► ×(1 + 0.22·k) makeup ─► ×0.55·level ─► DC blocker 20 Hz ─► out
+
+ cutoff = Cutoff · 2^(EnvMod·(4·env − 1) + 2.5·sweep)      (every 8 samples)
+ env:   1 at a note, decays to 1% in Decay (accented: 200 ms)
+ sweep: charges toward accent·env during accented notes (τ 10–50 ms with
+        resonance) and drains otherwise (τ 0.25–1 s), so accents in a row stack
+```
+
+- Accent reaches the voice as a step lock on `accented`: `compile` turns
+  a step's accent flag into that lock for any instrument with the param
+  (`ACCENT_PARAM`). Slide is gate overlap: a step whose Length reaches the
+  next step slides into it.
+- `cutoff` names the frequency where full resonance rings (1.195·ωc). The
+  ladder's −3 dB point sits far below it, which is why the makeup gain
+  exists.
+- Tests: `diode::tests` (response within 0.1 dB of the analog model,
+  critical feedback, bounded self-oscillation), `acid::tests` (slide
+  timing and no retrigger, stacking accents, shortest decay on accent,
+  level held across resonance), golden `filter.diode.model_error_db`, and
+  `examples/acid.json` bit-identical in WASM (CI).
+
 ## 6. Drums (`confu-modules/src/drums.rs`)
 
 ```

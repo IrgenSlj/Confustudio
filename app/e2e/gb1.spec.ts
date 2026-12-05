@@ -370,6 +370,29 @@ test('track edits persist and undo restores the exact lane', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
 });
 
+test('adds an acid bass track with its own controls and keeps it through reload', async ({ page }) => {
+  await page.goto('/');
+  await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
+  const instrument = panel(page, 'Instrument');
+  await instrument.getByRole('button', { name: 'Acid', exact: true }).click();
+  const name = instrument.getByRole('textbox', { name: 'Track name' });
+  await expect(name).toBeFocused();
+  await name.press('Enter');
+  await expect(page.getByRole('button', { name: 'Acid', exact: true }).first()).toHaveAttribute('aria-pressed', 'true');
+  // The voice's own knobs, not the synth's: accent and env mod exist.
+  await expect(instrument.getByRole('slider', { name: 'Accent', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Env Mod', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Detune', exact: true })).toHaveCount(0);
+  // On phones the drawer makes the device inert until it closes.
+  if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
+    await instrument.getByRole('button', { name: 'Close panel' }).click();
+  }
+  await openArea(page, 'Song');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Acid', exact: true }).first()).toBeAttached();
+});
+
 test('portrait drawers open at native size without moving the device', async ({ page, hasTouch }) => {
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto('/');

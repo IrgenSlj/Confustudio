@@ -150,6 +150,8 @@
   let linkedControl = $state<string | null>(null);
   let confirming = $state<'delete' | 'replace' | null>(null);
   let pendingMachine: TrackMachine | null = null;
+  /** The instrument module a pending replacement installs (the synth when absent). */
+  let pendingModule: string | undefined;
   let selectedForConfirm: number | null = null;
   let deleteNotice = $state(false);
   let deleteUndoRevision = $state(-1);
@@ -1285,11 +1287,12 @@
     void openInstrument(trigger);
   }
 
-  async function chooseMachine(machine: TrackMachine, baseName: string) {
+  async function chooseMachine(machine: TrackMachine, baseName: string, instrumentModule?: string) {
     if (!song || !workspace) return;
     if (picker === 'replace') {
       if (!track) return;
       pendingMachine = machine;
+      pendingModule = instrumentModule;
       selectedForConfirm = track.id;
       confirming = 'replace';
       return;
@@ -1297,7 +1300,7 @@
     const ids = freshIds(song, 2);
     const id = ids[0]!;
     const instrument = ids[1]!;
-    const module = machine.kind === 'drum' ? 'confu.drums' : 'confu.synth';
+    const module = instrumentModule ?? (machine.kind === 'drum' ? 'confu.drums' : 'confu.synth');
     const channel = freeChannels(song, mixerChannels)[0];
     if (channel === undefined) { status = `All ${mixerChannels} mixer channels are in use`; return; }
     let name = baseName;
@@ -1324,8 +1327,18 @@
     if (!current || !song) return;
     if (action === 'replace' && pendingMachine) {
       const machine = pendingMachine;
+      const module = pendingModule;
       pendingMachine = null;
-      if (await editGraph({ type: 'replaceTrackMachine', track: current.id, machine })) {
+      pendingModule = undefined;
+      // A machine with its own instrument: switch the lane's kind, then the
+      // voice's module, as one undoable edit.
+      const command: DocumentCommand = module
+        ? { type: 'batch', commands: [
+          ...(current.kind === machine.kind ? [] : [{ type: 'replaceTrackMachine', track: current.id, machine } as DocumentCommand]),
+          { type: 'replaceInstrument', block: current.instrument, module },
+        ] }
+        : { type: 'replaceTrackMachine', track: current.id, machine };
+      if (await editGraph(command)) {
         picker = null;
         speakerMessage = `${current.name} REPLACED`;
       }
@@ -1869,7 +1882,7 @@
       {/if}
       <InstrumentPanel {workspace} {song} {track} live={liveValues} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
         onPicker={(value) => { picker = value; confirming = null; }}
-        onMachine={(machine, name) => void chooseMachine(machine, name)}
+        onMachine={(machine, name, module) => void chooseMachine(machine, name, module)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
         onChange={(control, value, group) => { inspectSound(control, group); applyControl(control, value); }}

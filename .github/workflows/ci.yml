@@ -42,6 +42,13 @@ jobs:
       - name: Zero imports, and native == WASM bit for bit
         run: node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/beat.wav examples/beat.json
 
+      - name: Instruments render bit-identically in WASM
+        run: |
+          for patch in acid; do
+            target/release/confu render "examples/${patch}.json" --seconds 8 --out "target/${patch}.wav"
+            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/${patch}.wav" "examples/${patch}.json"
+          done
+
       - name: Validate the current demo and stress projects through the master chain
         run: |
           for fixture in demo stress; do

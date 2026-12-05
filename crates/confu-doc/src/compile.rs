@@ -168,6 +168,9 @@ impl CompiledModule {
     }
 }
 
+/// Param an instrument exposes to receive step accents as a lock.
+pub const ACCENT_PARAM: &str = "accented";
+
 /// The engine's step record for `step` on `track` ([`seq::FIELDS`] values;
 /// see `confu_modules::seq`). Locks address the track's instrument by param
 /// index.
@@ -186,10 +189,18 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
         f64::from(step.condition),
         f64::from(step.ratchet),
     ];
-    let mut locks = step
-        .locks
-        .iter()
-        .filter_map(|(id, v)| Some((d.param_index(id)? as f64, *v)));
+    // An instrument with its own accent circuit (an `accented` param) gets
+    // the step's accent as a lock, first so it always fits.
+    let accent_lock = d
+        .param_index(ACCENT_PARAM)
+        .filter(|_| step.accent)
+        .map(|i| (i as f64, 1.0));
+    let mut locks = accent_lock.into_iter().chain(
+        step.locks
+            .iter()
+            .filter(|(id, _)| id != ACCENT_PARAM)
+            .filter_map(|(id, v)| Some((d.param_index(id)? as f64, *v))),
+    );
     for _ in 0..MAX_LOCKS {
         let (index, value) = locks.next().unwrap_or((-1.0, 0.0));
         out.extend([index, value]);
@@ -634,6 +645,35 @@ mod tests {
         assert_eq!(step.velocity, 0.6);
         assert!(step.accent);
         assert_eq!(encode_step(track, step)[1], 0.75);
+    }
+
+    #[test]
+    fn an_accent_circuit_receives_the_step_accent_as_its_first_lock() {
+        let mut song = Song::factory();
+        let bass = song.tracks().iter().position(|t| t.name == "Bass").unwrap();
+        crate::Command::Topology(crate::TopologyEdit::ReplaceInstrument {
+            block: song.tracks()[bass].target,
+            module: "confu.acid",
+        })
+        .apply(&mut song)
+        .unwrap();
+        let track = &song.tracks()[bass];
+        let d = track.target_descriptor();
+        let accented = d.param_index(ACCENT_PARAM).unwrap() as f64;
+        let cutoff = d.param_index("cutoff").unwrap() as f64;
+        let step = Step {
+            accent: true,
+            locks: vec![("cutoff".to_owned(), 900.0)],
+            ..Step::on_note(0.8, 3)
+        };
+        let record = encode_step(track, &step);
+        assert_eq!(record[7..11], [accented, 1.0, cutoff, 900.0]);
+        // Unaccented: no accent lock, the user's lock comes first.
+        let plain = Step {
+            accent: false,
+            ..step
+        };
+        assert_eq!(encode_step(track, &plain)[7..9], [cutoff, 900.0]);
     }
 
     #[test]

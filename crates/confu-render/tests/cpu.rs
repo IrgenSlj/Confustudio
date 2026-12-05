@@ -35,11 +35,16 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
     ("confu.echo", 2.0),       // 0.82, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
+    ("confu.acid", 3.0),       // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
 ];
 
 /// Params that put a module under its worst load where the defaults do not
 /// (effects that rest bypassed).
 const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
+    (
+        "confu.acid",
+        &[("accented", 1.0), ("resonance", 1.0), ("env_mod", 1.0)],
+    ),
     (
         "confu.punch",
         &[

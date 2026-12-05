@@ -376,7 +376,7 @@ impl Session {
     }
 
     /// Curves for the screen's sound graphics, computed by the modules'
-    /// own DSP from the block's current params. `filter` (synth): dB from
+    /// own DSP from the block's current params. `filter` (synth, acid): dB from
     /// 20 Hz to 20 kHz at rest and at the filter envelope's peak. `amp`
     /// (synth): the envelope of a note held for half a second. `voice`
     /// (drums): the peak level of the `voice` note over time.
@@ -388,16 +388,21 @@ impl Session {
         let round = |v: f32| Value::Number(f64::from((v * 1_000.0).round() / 1_000.0));
         let array = |values: &[f32]| Value::Array(values.iter().map(|v| round(*v)).collect());
         let curve = |env: f32| -> Vec<f32> {
+            let response = if module == "confu.acid" {
+                confu_modules::acid::filter_response_db
+            } else {
+                confu_modules::synth::filter_response_db
+            };
             (0..points)
                 .map(|i| {
                     let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
-                    confu_modules::synth::filter_response_db(&params, env, f, RATE)
+                    response(&params, env, f, RATE)
                 })
                 .collect()
         };
         let mut levels = vec![0.0; points];
         let body = match (r.string("kind")?, module) {
-            ("filter", "confu.synth") => {
+            ("filter", "confu.synth" | "confu.acid") => {
                 object([("rest", array(&curve(0.0))), ("peak", array(&curve(1.0)))])
             }
             ("amp", "confu.synth") => {

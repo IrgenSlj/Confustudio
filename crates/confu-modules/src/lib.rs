@@ -6,6 +6,7 @@
 
 use confu_sdk::{Module, ModuleDescriptor};
 
+pub mod acid;
 pub mod compressor;
 pub mod delay;
 pub mod distortion;
@@ -43,6 +44,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &overdrive::DESCRIPTOR,
     &distortion::DESCRIPTOR,
     &echo::DESCRIPTOR,
+    &acid::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -66,6 +68,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.overdrive" => Some(Box::new(overdrive::Overdrive::new())),
         "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
         "confu.echo" => Some(Box::new(echo::Echo::new())),
+        "confu.acid" => Some(Box::new(acid::Acid::new())),
         _ => None,
     }
 }

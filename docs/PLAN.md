@@ -581,7 +581,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
-| Instruments | next | Song v13 (chords, slide), then acid → mono → poly → modelled piano (§9 row 5) |
+| Instruments | in progress | `confu.acid` playable (diode ladder, accent sweep, slide by gate overlap); next: mono → poly → modelled piano, song v13 chords (§9 row 5) |
 
 ## 9. Implementation sequence
 
@@ -631,33 +631,44 @@ their faces later. Until then the module IDs are `confu.acid`, `confu.mono`,
 suite at 44.1/48/96 kHz, golden metrics, a CPU figure and an A/B render. The
 DSP lives in `confu-dsp` so later instruments reuse it.
 
-**Song v13 first.** A step gains `chord` (up to five extra notes in
-semitones above `note`, so the poly and piano can play six-note chords from
-one step) and `slide` (legato into the next step: no retrigger, the pitch
-glides). The existing `accent` flag reaches instruments as a velocity
-boost and as an `accent` event bit, which the acid voice reads. Migration:
-no chord and no slide. `confu.seq` bumps its descriptor version.
+**Song v13 before the poly.** A step gains `chord`: up to five extra notes
+in semitones above `note`, so the poly and the piano can play six-note
+chords from one step. Migration: no chord. `confu.seq` bumps its descriptor
+version. The acid voice needed no format change.
+- **Slide is gate overlap.** A step whose Length reaches the next step
+  slides into it. That is how hardware-protocol acid instruments read
+  overlapping MIDI notes.
+- **Accent reaches an instrument as a lock.** `compile` turns a step's
+  accent into a lock on the instrument's `accented` param. Locks sort
+  before notes on the same sample. Every other instrument keeps the
+  velocity boost.
 
-1. **`confu.acid`: a single-oscillator bass with a diode ladder.**
+1. **`confu.acid`: a single-oscillator bass with a diode ladder.** Landed
+   on 2026-12-05. The signal flow is in SYSTEMS §5b. The owner's listening
+   pass and a name are open, and so are the A/B render against the synth
+   and the amp-envelope preview. Measured: the response is within 0.0001 dB
+   of the model; CPU is 0.65% of a core worst case; loudness stays within
+   2 dB across resonance.
    - Saw, plus a square shaped from the saw, so both share its tilt.
    - The filter is a four-pole diode ladder solved zero-delay. The stages
      load each other, so the slope near cutoff is gentler than the
      transistor ladder and resonance squeals rather than rings. `tanh` at
      the input, 2× oversampled.
-   - The filter envelope has a Decay control. The amplifier gate has a
-     fixed decay with a 2 ms declick.
+   - The filter envelope has a Decay control. The amplifier has a fixed
+     1.2 s decay while held and a 4 ms release.
    - Accent shortens the filter decay, lifts the level and charges an RC
      "sweep" capacitor. Consecutive accents stack, and cutoff climbs with
      resonance.
-   - Slide is a fixed ~60 ms RC glide with no retrigger.
+   - Slide is an RC glide on pitch (60 ms default, a Slide knob from 20 to 300 ms) with no retrigger.
    - Accept:
      - Linear response matches the diode-ladder transfer function within
        0.1 dB.
      - Self-oscillation is bounded.
-     - Peak cutoff rises across four consecutive accents and falls after
-       a plain step.
-     - The slide time constant is within 5%.
-     - The aliasing metric goes in the golden file.
+     - Peak cutoff rises across four consecutive accents, and the sweep
+       charge drains through a plain step.
+     - Slide covers 95% of the interval in the Slide time, within 1%.
+     - The ladder's model error is in the golden file. An aliasing metric
+       for the voice is still open.
 2. **`confu.mono`: three oscillators into a transistor ladder.**
    - Each oscillator has shapes (triangle, triangle-saw, saw, square, wide
      and narrow pulse) and octave ranges. Oscillator 3 can drop to LFO rate

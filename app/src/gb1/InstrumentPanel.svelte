@@ -24,7 +24,7 @@
     picker: 'add' | 'replace' | null;
     busy: boolean;
     onPicker: (next: 'add' | 'replace' | null) => void;
-    onMachine: (machine: TrackMachine, name: string) => void;
+    onMachine: (machine: TrackMachine, name: string, module?: string) => void;
     onRename: (name: string) => void;
     onDelete: () => void;
     onCommand: (command: DocumentCommand) => void;
@@ -66,6 +66,8 @@
   const glide = $derived(withLive(track?.kind === 'melodic' && voice && descriptor(voice.instrument.module).params.some((p) => p.id === 'glide')
     ? [paramControl(workspace, voice.instrument.id, voice.instrument.module, 'glide', 'Glide', toneOf(track))] : []));
   const synth: TrackMachine = { kind: 'melodic', root: -1, rows: Array.from({ length: 25 }, (_, i) => i), gate: 0.75 };
+  /** A bass line an octave lower; a note longer than its step slides into the next. */
+  const acid: TrackMachine = { kind: 'melodic', root: -2, rows: Array.from({ length: 25 }, (_, i) => i), gate: 0.5 };
 
   function reset() {
     if (!voice) return;
@@ -91,8 +93,10 @@
   <section class="st-block" aria-label="Machine picker">
     {@render heading(picker === 'add' ? 'Add a track' : 'Replace machine')}
     <div class="gb-machine-list">
-      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && !!track && (track.kind === 'melodic' || shared))}
-        onclick={() => onMachine(synth, 'Synth')}><img src={synthIcon} alt="" /> Synth</button>
+      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && !!track && (voice?.instrument.module === 'confu.synth' || shared))}
+        onclick={() => onMachine(synth, 'Synth', 'confu.synth')}><img src={synthIcon} alt="" /> Synth</button>
+      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.acid'))}
+        onclick={() => onMachine(acid, 'Acid', 'confu.acid')}><img src={synthIcon} alt="" /> Acid</button>
       {#each drumNames as name, note (name)}
         <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && track?.kind === 'drum' && track.note === note)}
           onclick={() => onMachine({ kind: 'drum', note }, name)}><img src={drumIcon} alt="" /> {name}</button>
