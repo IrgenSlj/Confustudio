@@ -595,7 +595,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator with round-robin, BBD chorus; next (after the instruments): saturator, fuzz, echo return, shared voice core |
-| Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon engines and direction C faces are playable in GB-1. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
+| Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon use scrollable direction C faces in the left instrument rack. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
 

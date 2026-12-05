@@ -77,8 +77,6 @@
   let readoutTimer: ReturnType<typeof setTimeout> | undefined;
   let raf = 0;
   let scope = $state<HTMLCanvasElement>();
-  let faceOpen = $state(false);
-  let faceTrigger: HTMLButtonElement | null = null;
   let instrumentScope = $state<HTMLCanvasElement>();
   const idleWave = new Float32Array(SCOPE_VALUES);
   let latestWave: { block: number; values: Float32Array } | undefined;
@@ -248,7 +246,7 @@
   }
   const bank = $derived(banks[bankIndex]);
   const page = $derived<Page>(bank?.page ?? 'main');
-  const screenControls = $derived((bank?.controls ?? []).map(locked).map(withLive(faceOpen ? {} : liveValues)));
+  const screenControls = $derived((bank?.controls ?? []).map(locked).map(withLive(liveValues)));
   const soundOpen = $derived(soundGroups.some((group) => group.id === page));
   const previewKind = $derived.by((): Exclude<SoundPreviewKind, 'chorus'> | null => {
     if (!track) return null;
@@ -527,7 +525,7 @@
         blocks.set(block, { ...blocks.get(block), block, scope: true });
       }
     }
-    if (!faceOpen && track && ((scope && !screensaver) || instrumentScope)) {
+    if (track && ((scope && !screensaver && drawer !== 'left') || instrumentScope)) {
       const block = track.instrument;
       blocks.set(block, { ...blocks.get(block), block, scope: true });
     }
@@ -686,7 +684,7 @@
 
   function draw(time: number) {
     const sample = host?.readOutputTelemetry();
-    if (!faceOpen && (sample?.noteOns.length || (hits.size && [...hits.values()].some((until) => until <= time)))) {
+    if (sample?.noteOns.length || (hits.size && [...hits.values()].some((until) => until <= time))) {
       const recent = new Map([...hits].filter(([, until]) => until > time));
       for (const id of sample?.noteOns ?? []) recent.set(id, time + 115);
       hits = recent;
@@ -704,7 +702,7 @@
         speakerMessage = `${playing ? 'PLAY' : 'STOP'} ${Math.round(song?.tempo ?? 0)}`;
       }
       if (muteTick >= 0 && (!isPlaying || sample.position >= muteTick)) muteTick = -1;
-      if (!faceOpen && sample.signals.length) {
+      if (sample.signals.length) {
         displaySignals = sample.signals;
         const next: Record<number, number> = {};
         for (const signal of sample.signals) next[signal.block] = Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(0.00001, signal.rms)) + 48) / 48)) * 20) / 20;
@@ -712,7 +710,7 @@
         const wave = sample.signals.find((signal) => signal.block === track?.instrument)?.scope;
         if (wave && track) {
           latestWave = { block: track.instrument, values: wave };
-          if (scope && !screensaver) drawScope(scope, wave, playing && !reduced ? { track, hitUntil: hits.get(track.id) } : undefined, time);
+          if (scope && !screensaver && drawer !== 'left') drawScope(scope, wave, playing && !reduced ? { track, hitUntil: hits.get(track.id) } : undefined, time);
           if (instrumentScope) drawScope(instrumentScope, wave);
         }
       }
@@ -720,7 +718,7 @@
       const cutoff = sound && sound.length >= 1 ? Math.round(sound[0]!) : 0;
       if (cutoff !== liveCutoff) liveCutoff = cutoff;
       readLive(sample.sounds?.find((tap) => tap.block === track?.instrument)?.modulated ?? []);
-      if (!faceOpen && sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
+      if (sample.noteOns.some((id) => kickLanes.includes(id))) speakerPulse++;
       const nextHeads = sample.heads ?? [];
       if (nextHeads.length !== Object.keys(heads).length || nextHeads.some((head) => {
         const previous = heads[head.block];
@@ -804,6 +802,7 @@
     if (selectedTrack !== id) {
       stick?.release();
       selectedTrack = id;
+      document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.scrollTo(0, 0);
       selectedStep = Math.min(selectedStep, lane.length - 1);
       changePage(area === 'mixer' ? 'mix' : 'main');
       releasePunches();
@@ -993,7 +992,7 @@
     }
     let command = control.command?.(value);
     if (!command || !workspace) return;
-    if (faceOpen && status) status = '';
+    if (status) status = '';
     // Holding a step turns sound edits into that step's locks (parameter
     // locks): the change plays only on that step; double-tap removes it.
     const active = gesture?.id === control.id ? gesture : null;
@@ -1148,29 +1147,18 @@
       drawer = 'left';
     }
     await tick();
-    document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.focus({ preventScroll: true });
-  }
-
-  function openFace(trigger: HTMLButtonElement) {
-    faceTrigger = trigger;
-    status = '';
-    heldStep = null;
-    releasePunches();
-    faceOpen = true;
-  }
-
-  function closeFace() {
-    commitControlGesture();
-    faceOpen = false;
-    heldControl = null;
-    heldStep = null;
-    const trigger = faceTrigger;
-    faceTrigger = null;
-    void tick().then(() => trigger?.focus({ preventScroll: true }));
+    const panel = document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]');
+    panel?.scrollTo(0, 0);
+    panel?.focus({ preventScroll: true });
   }
 
   function closeSide() {
     const trigger = drawer ? drawerTrigger : null;
+    if (drawer === 'left') {
+      commitControlGesture();
+      heldControl = null;
+      heldStep = null;
+    }
     drawer = null;
     drawerTrigger = null;
     picker = null;
@@ -1359,7 +1347,10 @@
     };
     if (await editGraph(command)) {
       selectTrack(id);
-      renameTrack();
+      if (faceOf(module)) {
+        picker = null;
+        void openInstrument();
+      } else renameTrack();
     }
   }
 
@@ -1384,6 +1375,7 @@
         : { type: 'replaceTrackMachine', track: current.id, machine };
       if (await editGraph(command)) {
         picker = null;
+        document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.scrollTo(0, 0);
         speakerMessage = `${current.name} REPLACED`;
       }
     } else if (action === 'delete' && song.tracks.length > 1) {
@@ -1665,11 +1657,10 @@
       <img src={recordIcon} width="28" height="28" alt="" />
       <kbd class="cf-keyhint value-11" aria-hidden="true">⇧R</kbd>
     </button>
-    <button type="button" class="cx-transport-key is-browse" aria-pressed={drawer === 'left' || (sidesInline && picker !== null)}
-      aria-label="Browse instruments and sounds"
-      onclick={(event) => { picker = picker ? null : 'replace'; void openInstrument(event.currentTarget); }}>
+    <button type="button" class="cx-transport-key is-browse" aria-pressed={sidesInline ? undefined : drawer === 'left'} aria-label="Instrument controls"
+      onclick={(event) => { picker = null; void openInstrument(event.currentTarget); }}>
       <img src={instrumentIcon} width="24" height="24" alt="" />
-      <span>Browse</span>
+      <span>Sound</span>
     </button>
   </div>
 {/snippet}
@@ -1925,11 +1916,23 @@
 
 {#snippet left()}
   {#if workspace && song}
-    <section class="cf-encl has-grain gb-enclosure cx-side" data-panel="instrument" aria-label="Instrument" tabindex="-1">
+    {@const module = trackVoice?.instrument.module}
+    {@const face = module ? faceOf(module) : undefined}
+    <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="instrument" data-stage-scroll aria-label="Instrument" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
       <header class="cf-encl-head">
         <strong class="cf-label label-11">Instrument · {track?.name ?? ''}</strong>
-        {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
+        <div class="cx-instrument-actions">
+          {#if track && !picker && !confirming}
+            <button type="button" class="gb-text-key" disabled={graphBusy} onclick={(event) => {
+              picker = 'replace';
+              const panel = event.currentTarget.closest<HTMLElement>('.cx-side');
+              panel?.scrollTo(0, 0);
+              panel?.focus({ preventScroll: true });
+            }}>Replace</button>
+          {/if}
+          {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
+        </div>
       </header>
       {#if confirming}
         <div class="gb-confirmation" role="group" aria-label="Confirm track edit">
@@ -1938,8 +1941,26 @@
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
-      <InstrumentPanel {workspace} {song} {track} live={faceOpen ? undefined : liveValues} phone={!sidesInline} {picker} busy={graphBusy} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
-        onFace={openFace} onPicker={(value) => { picker = value; confirming = null; }}
+      {#snippet instrumentFace()}
+        {#if face && module && workspace && track}
+          {#key `${track.instrument}:${module}`}
+            <InstrumentFace {face} {workspace} {track} {module} revision={wsState?.revision ?? 0}
+              phone={!sidesInline} busy={graphBusy} status={status || audioStatus} live={liveValues} {liveCutoff} {pattern} {lane}
+              held={heldStep} {playhead} {playing} {locked}
+              onStep={(index) => { if (index === null) heldStep = null; else holdStep(index); }}
+              onPlay={() => void playPause().catch(report)}
+              onAudition={() => { if (track) void audition(track, lane[selectedStep]?.note ?? 0).catch(report); }}
+              onChange={applyControl} onActive={holdControl} onCommand={submit} />
+          {/key}
+        {/if}
+      {/snippet}
+      <InstrumentPanel {workspace} {song} {track} live={liveValues} phone={!sidesInline} {picker} busy={graphBusy}
+        face={face ? instrumentFace : undefined} bind:scope={instrumentScope} sourceCaps={physicalCaps.slice(2)}
+        onPicker={(value) => {
+          picker = value;
+          confirming = null;
+          document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.scrollTo(0, 0);
+        }}
         onMachine={(machine, name, module) => void chooseMachine(machine, name, module)}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
@@ -1975,19 +1996,6 @@
   </div>
 {:else}
   <p role="status">{status || 'Loading CONFUstudio…'}</p>
-{/if}
-
-{#if faceOpen && workspace && track && trackVoice}
-  {@const module = trackVoice.instrument.module}
-  {@const face = faceOf(module)}
-  {#if face}
-    <InstrumentFace {face} {workspace} {track} {module} revision={wsState?.revision ?? 0}
-      busy={graphBusy} status={status || audioStatus} live={liveValues} {liveCutoff} {pattern} {lane} held={heldStep} {playhead} {playing}
-      {locked} onStep={(index) => { if (index === null) heldStep = null; else holdStep(index); }}
-      onPlay={() => void playPause().catch(report)}
-      onAudition={() => { if (track) void audition(track, lane[selectedStep]?.note ?? 0).catch(report); }} onChange={applyControl} onActive={holdControl}
-      onCommand={submit} onClose={closeFace} />
-  {/if}
 {/if}
 
 <dialog id="gb-settings" class="cx-settings" bind:this={settings} aria-labelledby="gb-settings-title">

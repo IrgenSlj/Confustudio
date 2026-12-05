@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
 
   /**
    * The bench the instrument sits on. The device has a fixed design size and
@@ -30,10 +30,19 @@
   let zoom = $state(1);
   let pan = $state({ x: 0, y: 0 });
   let element = $state<HTMLDivElement>();
+  let touch = $state(false);
+  onMount(() => {
+    const pointer = matchMedia('(any-pointer: coarse)');
+    const update = () => { touch = pointer.matches; };
+    update();
+    pointer.addEventListener('change', update);
+    return () => pointer.removeEventListener('change', update);
+  });
+
 
   $effect(() => {
     const ratio = viewport.w / Math.max(1, viewport.h);
-    sidesInline = ratio > 1.15 && viewport.w >= 900;
+    sidesInline = !touch && ratio > 1.15 && viewport.w >= 900;
     if (sidesInline) drawer = null;
   });
   /** The gear tabs hang this far off the box's right edge. */
@@ -97,7 +106,7 @@
   function down(event: PointerEvent) {
     if (drawer) return;
     const target = event.target as HTMLElement;
-    if (target.closest(interactive) && pointers.size === 0) return;
+    if (target.closest(`${interactive}, [data-stage-scroll]`) && pointers.size === 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     element?.setPointerCapture(event.pointerId);
     if (pointers.size === 2) {
@@ -167,11 +176,11 @@
       {@render (drawer === 'left' ? left : right)?.()}
     </div>
   {/if}
-  {#if !sidesInline && zoom < MAX_ZOOM}
+  {#if !sidesInline && zoom < MAX_ZOOM && !drawer}
     <button type="button" class="cx-fit cx-zoom-in label-11" class:has-fit={zoom > 1} inert={drawer !== null}
       onclick={() => zoomAt(zoom * 1.5, viewport.w / 2, viewport.h / 2)}>Zoom in</button>
   {/if}
-  {#if zoom > 1}
+  {#if zoom > 1 && !drawer}
     <button type="button" class="cx-fit label-11" inert={drawer !== null} onclick={() => { zoom = 1; pan = { x: 0, y: 0 }; }}>Fit</button>
   {/if}
 </div>

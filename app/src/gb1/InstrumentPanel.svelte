@@ -1,9 +1,9 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import PresetBar from './PresetBar.svelte';
   import { presetLibrary } from './preset-library.svelte';
   import { presetFile, readPresets } from '../presets';
   import { newId } from '../store';
-  import { faceOf } from './faces';
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
@@ -17,7 +17,7 @@
   import microphoneIcon from './design/icons/mic.svg';
   import midiIcon from './design/icons/midi.svg';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, onFace, sourceCaps = [], live = {}, scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -28,7 +28,7 @@
     onMachine: (machine: TrackMachine, name: string, module?: string) => void;
     onRename: (name: string) => void;
     onDelete: () => void;
-    onFace: (trigger: HTMLButtonElement) => void;
+    face?: Snippet | undefined;
     onCommand: (command: DocumentCommand) => void;
     onChange: (control: ControlModel, value: number | null, group: 'sound' | 'filter' | 'amp') => void;
     onActive: (control: ControlModel, held: boolean, group: 'sound' | 'filter' | 'amp') => void;
@@ -119,48 +119,44 @@
     <button type="button" class="gb-text-key" onclick={() => onPicker(null)}>Cancel</button>
   </section>
 {:else if track && voice}
-  <div class="st-panel-chip"><TrackChip {track} {song} /><span class="value-11">→ MST</span></div>
-  {#if faceOf(voice.instrument.module)}
-    <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={(event) => onFace(event.currentTarget)}>{voice.instrument.module === 'confu.piano' ? 'Open piano controls' : 'Open synth face'}</button>
-  {/if}
-  <section class="st-block" aria-label="Sound presets">
-    {@render heading('Preset')}
-    <PresetBar block={voice.instrument.id} module={voice.instrument.module} label={`${track.name} sound`} values={instrumentValues}
-      {busy} {onCommand} onNotice={(message) => { presetNotice = message.toLowerCase(); }} />
-    <div class="gb-panel-actions">
-      <button type="button" class="gb-text-key" disabled={!presetLibrary.user.length} onclick={exportPresets}>Export presets</button>
-      <label class="gb-text-key cx-preset-import">Import presets<input type="file" accept="application/json,.json" class="gb-sr-only"
-        onchange={(event) => { void importPresets(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-    </div>
-    <span class="gb-sr-only" aria-live="polite">{presetNotice}</span>
-  </section>
-  <section class="st-block" aria-label="Sound source">
-    {@render heading(track.kind === 'drum' ? 'Drum voice' : voice.instrument.module === 'confu.piano' ? 'Piano tone' : 'Oscillator')}
-    {#if track.kind === 'drum' && shared}
-      <div class="st-presets" aria-label="Drum sounds">
-        {#each drumNames as name, note (name)}
-          <button type="button" class="st-preset label-11" class:is-on={track.note === note} aria-pressed={track.note === note} disabled={busy}
-            onclick={() => onCommand({ type: 'replaceTrackMachine', track: track.id, machine: { kind: 'drum', note } })}><i class="cf-button-led" aria-hidden="true"></i>{name}</button>
-        {/each}
+  {#if face}
+    {@render face()}
+  {:else}
+    <div class="st-panel-chip"><TrackChip {track} {song} /><span class="value-11">→ MST</span></div>
+    <section class="st-block" aria-label="Sound presets">
+      {@render heading('Preset')}
+      <PresetBar block={voice.instrument.id} module={voice.instrument.module} label={`${track.name} sound`} values={instrumentValues}
+        {busy} {onCommand} onNotice={(message) => { presetNotice = message.toLowerCase(); }} />
+      <span class="gb-sr-only" aria-live="polite">{presetNotice}</span>
+    </section>
+    <section class="st-block" aria-label="Sound source">
+      {@render heading(track.kind === 'drum' ? 'Drum voice' : voice.instrument.module === 'confu.piano' ? 'Piano tone' : 'Oscillator')}
+      {#if track.kind === 'drum' && shared}
+        <div class="st-presets" aria-label="Drum sounds">
+          {#each drumNames as name, note (name)}
+            <button type="button" class="st-preset label-11" class:is-on={track.note === note} aria-pressed={track.note === note} disabled={busy}
+              onclick={() => onCommand({ type: 'replaceTrackMachine', track: track.id, machine: { kind: 'drum', note } })}><i class="cf-button-led" aria-hidden="true"></i>{name}</button>
+          {/each}
+        </div>
+      {/if}
+      <div class="gb-source-wave cf-screen" style:color={light(toneOf(track))}>
+        <canvas bind:this={scope} aria-label="Selected instrument waveform"></canvas>
       </div>
+      {@render knobs(source, 'sound', sourceCaps)}
+    </section>
+    {#if filter.length}
+      <section class="st-block" aria-label="Filter">
+        {@render heading('Filter')}
+        {@render knobs(filter.filter((control) => !control.disabled), 'filter')}
+      </section>
     {/if}
-    <div class="gb-source-wave cf-screen" style:color={light(toneOf(track))}>
-      <canvas bind:this={scope} aria-label="Selected instrument waveform"></canvas>
-    </div>
-    {@render knobs(source, 'sound', sourceCaps)}
-  </section>
-  {#if filter.length}
-    <section class="st-block" aria-label="Filter">
-      {@render heading('Filter')}
-      {@render knobs(filter.filter((control) => !control.disabled), 'filter')}
-    </section>
-  {/if}
-  {#if amp.length}
-    <section class="st-block" aria-label="Amp envelope">
-      {@render heading('Amp envelope')}
-      <!-- Volume lives with the oscillator; one knob per param. -->
-      {@render knobs([...amp.filter((control) => !control.disabled && !control.id.endsWith(':level')), ...glide], 'amp')}
-    </section>
+    {#if amp.length}
+      <section class="st-block" aria-label="Amp envelope">
+        {@render heading('Amp envelope')}
+        <!-- Volume lives with the oscillator; one knob per param. -->
+        {@render knobs([...amp.filter((control) => !control.disabled && !control.id.endsWith(':level')), ...glide], 'amp')}
+      </section>
+    {/if}
   {/if}
   {#key track.id}
     <section class="st-block" aria-label="Track settings">
@@ -181,10 +177,14 @@
     <section class="st-block" aria-label="Track actions">
       {@render heading('Track actions')}
       <div class="gb-panel-actions">
-        <button type="button" class="gb-text-key" disabled={busy} onclick={() => onPicker('replace')}>Replace</button>
         <button type="button" class="gb-text-key" disabled={!song.params[voice.instrument.id]} onclick={reset}>Reset sound</button>
       </div>
       <button type="button" class="gb-text-key" disabled={busy || song.tracks.length < 2} onclick={onDelete}>Delete track</button>
+    <div class="gb-panel-actions">
+      <button type="button" class="gb-text-key" disabled={!presetLibrary.user.length} onclick={exportPresets}>Export presets</button>
+      <label class="gb-text-key cx-preset-import">Import presets<input type="file" accept="application/json,.json" class="gb-sr-only"
+        onchange={(event) => { void importPresets(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
+    </div>
     </section>
   {/key}
 {:else}

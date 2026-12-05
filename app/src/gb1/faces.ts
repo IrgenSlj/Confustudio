@@ -10,8 +10,8 @@ export interface FaceControl {
   /** A short printed legend that also appears in the param’s accessible name. */
   legend?: string;
 }
-export interface FaceCaption { caption: string; span: number }
-export type FaceCell = FaceControl | FaceControl[] | FaceCaption | null;
+export interface FaceCaption { caption: string }
+export type FaceCell = FaceControl | FaceControl[] | FaceCaption;
 
 export interface FaceSection {
   name: string;
@@ -20,16 +20,13 @@ export interface FaceSection {
   /** The one live readout sits at the top of this section. */
   screen?: true;
   rows: FaceCell[][];
-  phone?: FaceCell[][];
 }
-export interface FaceSpread { label: string; sections: string[] }
 export interface Face {
   kit: FaceKit;
   /** Name on the removable title decal, and what it is. */
   title: string;
   kind: string;
   sections: FaceSection[];
-  spreads: FaceSpread[];
 }
 
 export const FACES: Record<string, Face> = {
@@ -46,7 +43,6 @@ export const FACES: Record<string, Face> = {
         rows: [[{ id: 'sustain', kind: 'switch' }]],
       },
     ],
-    spreads: [{ label: 'Piano', sections: ['Tone', 'Pedal'] }],
   },
 
   'confu.acid': {
@@ -65,10 +61,6 @@ export const FACES: Record<string, Face> = {
           [{ id: "cutoff", kind: 'hero' }, { id: "resonance", kind: 'knob', legend: "RES" }],
           [{ id: "env_mod", kind: 'knob' }, { id: "decay", kind: 'knob' }],
         ],
-        phone: [
-          [{ id: "cutoff", kind: 'hero' }, { id: "resonance", kind: 'knob', legend: "RES" }],
-          [{ id: "env_mod", kind: 'knob' }, { id: "decay", kind: 'knob' }],
-        ],
       },
       {
         name: "Accent", signal: 'sound',
@@ -83,9 +75,6 @@ export const FACES: Record<string, Face> = {
           [{ id: "level", kind: 'knob' }],
         ],
       },
-    ],
-    spreads: [
-      { label: "Whole face", sections: ["Voice", "Filter", "Accent", "Output"] },
     ],
   },
   'confu.mono': {
@@ -102,15 +91,9 @@ export const FACES: Record<string, Face> = {
       {
         name: "Oscillators", signal: 'sound',
         rows: [
-          [{ id: "osc1_range", kind: 'selector', legend: "RANGE" }, { id: "drift", kind: 'trim' }, { id: "osc1_wave", kind: 'selector', legend: "WAVE" }, null],
-          [{ id: "osc2_range", kind: 'selector', legend: "RANGE" }, { id: "osc2_tune", kind: 'knob', legend: "TUNE" }, { id: "osc2_wave", kind: 'selector', legend: "WAVE" }, null],
-          [{ id: "osc3_range", kind: 'selector', legend: "RANGE" }, { id: "osc3_tune", kind: 'knob', legend: "TUNE" }, { id: "osc3_wave", kind: 'selector', legend: "WAVE" }, { id: "osc3_keys", kind: 'switch' }],
-        ],
-        phone: [
           [{ id: "osc1_range", kind: 'selector', legend: "RANGE" }, { id: "drift", kind: 'trim' }, { id: "osc1_wave", kind: 'selector', legend: "WAVE" }],
           [{ id: "osc2_range", kind: 'selector', legend: "RANGE" }, { id: "osc2_tune", kind: 'knob', legend: "TUNE" }, { id: "osc2_wave", kind: 'selector', legend: "WAVE" }],
-          [{ id: "osc3_range", kind: 'selector', legend: "RANGE" }, { id: "osc3_tune", kind: 'knob', legend: "TUNE" }, { id: "osc3_wave", kind: 'selector', legend: "WAVE" }],
-          [{ id: "osc3_keys", kind: 'switch' }],
+          [{ id: "osc3_range", kind: 'selector', legend: "RANGE" }, { id: "osc3_tune", kind: 'knob', legend: "TUNE" }, { id: "osc3_wave", kind: 'selector', legend: "WAVE" }, { id: "osc3_keys", kind: 'switch' }],
         ],
       },
       {
@@ -144,17 +127,17 @@ export const FACES: Record<string, Face> = {
       {
         name: "Strip", signal: 'mod',
         rows: [
-          [{ caption: "MODULATION", span: 3 }, { caption: "LFO", span: 3 }],
-          [{ id: "mod_osc", kind: 'switch' }, { id: "mod_a", kind: 'switch' }, { id: "mod_b", kind: 'switch' }, { id: "lfo_rate", kind: 'knob' }, { id: "lfo_shape", kind: 'switch', legend: "SHAPE" }, { id: "lfo_sync", kind: 'switch', legend: "SYNC" }],
-          [{ caption: "KEYS", span: 2 }, { caption: "VELOCITY", span: 3 }, { caption: "BEND", span: 2 }],
-          [{ id: "priority", kind: 'switch' }, { id: "retrigger", kind: 'switch' }, { id: "vel_cutoff", kind: 'trim' }, { id: "vel_contour", kind: 'trim' }, { id: "vel_loudness", kind: 'trim' }, { id: "bend", kind: 'trim' }, { id: "bend_range", kind: 'selector' }],
+          [{ caption: "Modulation" }],
+          [{ id: "mod_osc", kind: 'switch' }, { id: "mod_a", kind: 'switch' }, { id: "mod_b", kind: 'switch' }],
+          [{ caption: "LFO" }],
+          [{ id: "lfo_rate", kind: 'knob' }, { id: "lfo_shape", kind: 'switch', legend: "SHAPE" }, { id: "lfo_sync", kind: 'switch', legend: "SYNC" }],
+          [{ caption: "Keys and bend" }],
+          [{ id: "priority", kind: 'switch' }, { id: "retrigger", kind: 'switch' }],
+          [{ id: "bend", kind: 'trim' }, { id: "bend_range", kind: 'selector' }],
+          [{ caption: "Velocity" }],
+          [{ id: "vel_cutoff", kind: 'trim' }, { id: "vel_contour", kind: 'trim' }, { id: "vel_loudness", kind: 'trim' }],
         ],
       },
-    ],
-    spreads: [
-      { label: "Sources", sections: ["Controllers", "Oscillators", "Mixer"] },
-      { label: "Modifiers", sections: ["Filter", "Loudness", "Output"] },
-      { label: "Strip", sections: ["Strip"] },
     ],
   },
   'confu.poly': {
@@ -169,14 +152,17 @@ export const FACES: Record<string, Face> = {
       {
         name: "Oscillator", signal: 'sound',
         rows: [
-          [{ id: "range", kind: 'switch' }, { id: "osc_lfo", kind: 'fader', legend: "LFO" }, { id: "pw", kind: 'fader', legend: "WIDTH" }, { id: "pwm_source", kind: 'switch', legend: "PWM" }, [{ id: "pulse", kind: 'switch' }, { id: "saw", kind: 'switch' }], { id: "sub", kind: 'fader' }, { id: "noise", kind: 'fader' }],
+          [{ id: "range", kind: 'switch' }, [{ id: "pulse", kind: 'switch' }, { id: "saw", kind: 'switch' }],
+            { id: "pwm_source", kind: 'switch', legend: "PWM" }],
+          [{ id: "osc_lfo", kind: 'fader', legend: "LFO" }, { id: "pw", kind: 'fader', legend: "WIDTH" },
+            { id: "sub", kind: 'fader' }, { id: "noise", kind: 'fader' }],
         ],
       },
       {
         name: "High-pass", signal: 'sound',
         rows: [
           [{ id: "hpf", kind: 'selector' }],
-          [{ caption: "BOOST ADDS LOW END", span: 1 }],
+          [{ caption: "BOOST ADDS LOW END" }],
         ],
       },
       {
@@ -230,12 +216,6 @@ export const FACES: Record<string, Face> = {
         ],
       },
     ],
-    spreads: [
-      { label: "Source", sections: ["LFO", "Oscillator", "High-pass"] },
-      { label: "Filter", sections: ["Filter"] },
-      { label: "Amp and envelope", sections: ["Amp", "Envelope"] },
-      { label: "Performance", sections: ["Voice", "Arpeggio", "Chorus", "Bender", "Output"] },
-    ],
   },
 };
 
@@ -243,15 +223,12 @@ export function faceOf(module: string): Face | undefined {
   return FACES[module];
 }
 
-/** Touch cards keep oscillator rows together and reflow wide strips into groups of three. */
-export function phoneRows(section: FaceSection): FaceCell[][] {
-  if (section.phone) return section.phone;
+/** Rail rows fit three controls, with four columns reserved for faders. */
+export function stackedRows(section: FaceSection): FaceCell[][] {
   const rows: FaceCell[][] = [];
   for (const row of section.rows) {
-    if (row.some((cell) => cell && 'caption' in cell)) continue;
-    const cells = row.filter((cell) => cell !== null);
-    const columns = cells.every((cell) => 'kind' in cell && cell.kind === 'fader') ? 4 : 3;
-    for (let i = 0; i < cells.length; i += columns) rows.push(cells.slice(i, i + columns));
+    const columns = row.every((cell) => 'kind' in cell && cell.kind === 'fader') ? 4 : 3;
+    for (let i = 0; i < row.length; i += columns) rows.push(row.slice(i, i + columns));
   }
   return rows;
 }

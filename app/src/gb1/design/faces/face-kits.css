@@ -1,108 +1,81 @@
 .cf-face {
   --face-milk: #faf6ed;
   --face-ink: #171618;
-  --face-base: #ded8cb;
   --face-edge: #8d8477;
-  --face-knob: clamp(62px, 8.3vw, 104px);
-  --face-hero: clamp(90px, 12vw, 160px);
-  --face-fader-height: clamp(180px, 44dvh, 500px);
+  --face-knob: clamp(58px, 24cqi, 86px);
+  --face-hero: clamp(78px, 36cqi, 126px);
+  --face-fader-height: clamp(148px, 32dvh, 228px);
+  position: relative;
+  min-width: 0;
   box-sizing: border-box;
-  width: min(100%, 1440px);
-  max-width: none;
-  height: min(100%, 980px);
-  max-height: none;
-  padding: 0;
-  border: 0;
-  border-radius: 12px 12px 24px 12px;
-  background: linear-gradient(145deg, #f8f2e7, var(--face-base) 70%);
-  color: var(--face-ink);
-  overflow: hidden;
+  padding: var(--cf-pedal-rim);
+  border-radius: var(--cf-pedal-radius) var(--cf-pedal-radius) var(--cf-pedal-fillet) var(--cf-pedal-radius);
+  background: radial-gradient(ellipse 120% 40% at 50% 0%, var(--cf-pedal-light-top), transparent 72%), var(--body);
+  box-shadow: var(--cf-pedal-shadow);
   font: 14px var(--font-ui);
-  box-shadow: 0 24px 100px #0008;
+  container-type: inline-size;
 }
-.cf-face::backdrop { background: #100d0bc7; }
-.cf-face.is-phone {
-  --face-knob: clamp(56px, 18vw, 90px);
-  --face-hero: clamp(78px, 26vw, 120px);
-  --face-fader-height: clamp(200px, 48dvh, 500px);
-  border-radius: 0;
-}
-.cf-face-sheet {
-  height: 100%;
-  box-sizing: border-box;
+.cf-face-header {
+  position: relative;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 6px;
+  margin-bottom: 5px;
+  padding: 16px 13px 10px;
+  background: var(--cf-pedal-metal);
+  box-shadow: inset 0 0 0 2px #00000024;
+  border-radius: 9px 9px 13px 9px;
 }
-.cf-face-header { display: grid; grid-template-columns: auto 1fr minmax(155px, 245px) auto auto; align-items: center; gap: 10px; }
-.cf-face-header > form { grid-column: 5; grid-row: 1; margin: 0; }
-.cf-face-header > .cf-face-icon { grid-column: 4; grid-row: 1; }
-.cf-face-presets { grid-column: 3; grid-row: 1; position: relative; z-index: 1; min-width: 0; }
-.cf-face-presets .cx-preset-manage { position: absolute; top: 100%; right: 0; width: min(285px, 85vw); background: var(--face-milk); color: var(--face-ink); padding: 10px; box-shadow: 0 5px 16px #0005; }
-.cf-face-presets .cx-preset-select, .cf-face-presets .cx-preset-name { display: block; min-height: 44px; min-width: 0; font-size: 14px; }
-.cf-face-decal { justify-self: start; padding: 8px 11px 6px; border-radius: 5px; background: #f7e0b5; box-shadow: 0 2px 0 #0003; }
-.cf-face-decal h2 { margin: 0; font: 800 clamp(16px, 3vw, 29px)/1 Confu, var(--font-label); text-transform: uppercase; }
-.cf-face-decal h2 span { color: transparent; -webkit-text-stroke: 1px var(--face-ink); }
-.cf-face-track { min-width: 0; overflow-wrap: anywhere; font: 700 11px var(--font-label); text-transform: uppercase; }
+.cf-face-header .cf-pedal-title {
+  --cf-pedal-title-ink: #131314;
+  grid-area: auto;
+  align-self: start;
+  margin: 0;
+  gap: 4px;
+}
+.cf-face-header .cf-pedal-name { font-size: clamp(15px, 7.1cqi, 25px); }
+.cf-face-header .cf-pedal-kind { font-size: clamp(10px, 5cqi, 17px); }
+.cf-face-header .cf-pedal-title > * { white-space: normal; overflow-wrap: anywhere; }
+.cf-face-actions { display: flex; gap: 4px; place-self: start end; }
+.cf-face-presets { grid-column: 1 / -1; position: relative; z-index: 5; min-width: 0; }
+.cf-face-presets .cx-preset-manage { background: var(--face-milk); color: var(--face-ink); padding: 8px; }
+.cf-face-presets :is(.cx-preset-select, .cx-preset-name) { display: block; min-height: 44px; min-width: 0; font-size: 15px; }
 .cf-face-key {
   color: var(--face-ink);
   background: var(--face-milk);
   border: 1px solid #2b231a29;
   border-radius: 5px 5px 9px 5px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 10px;
   box-shadow: inset 0 1px 0 #fff, 0 2px 0 #a39a8b;
   font: 700 12px var(--font-label);
   cursor: pointer;
 }
 .cf-face-key[aria-pressed="true"] { border-color: #3a302a; box-shadow: inset 0 -3px 0 var(--cf-led); }
-.cf-face-key i { font-style: normal; color: #777063; margin-right: 7px; }
-.cf-face-key[aria-pressed="true"] i { color: var(--cf-led); text-shadow: 0 0 1px #2c241b; }
-.cf-face-icon { width: 48px; display: grid; place-items: center; }
+.cf-face-key:disabled { opacity: .6; cursor: default; }
+.cf-face-icon { width: 44px; padding: 0; display: grid; place-items: center; }
 .cf-face :is(button, select, [role="slider"]):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.cf-face-nav { display: flex; gap: 6px; overflow-x: auto; padding: 3px 3px 5px; scrollbar-width: thin; }
-.cf-face-nav button { flex: 0 0 auto; white-space: nowrap; }
-.cf-face-well { min-width: 0; min-height: 0; border-radius: 10px 10px 22px 10px; background: #aaa195; box-shadow: var(--shadow-well); overflow: hidden; }
-.cf-face-rail {
-  height: 100%;
-  position: relative;
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior: contain;
+.cf-face-well {
+  display: grid;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 7px 7px 16px 7px;
+  background: var(--well);
+  box-shadow: var(--shadow-well);
 }
-.cf-face-spread {
-  box-sizing: border-box;
-  display: flex;
-  flex: 0 0 100%;
-  align-items: stretch;
-  min-width: 0;
-  gap: 8px;
-  padding: 8px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scroll-snap-align: start;
-  content-visibility: auto;
-}
-.cf-face.is-phone .cf-face-spread { flex-basis: calc(100% - 24px); padding-right: 0; }
-.cf-face.is-phone .cf-face-rail::after { content: ''; flex: 0 0 16px; }
 .cf-face-panel {
   --edge: var(--face-edge);
   --face-print: #f7f4ec;
   --face-value: #d3ccbd;
   --face-ring: #918a7f;
   display: flex;
-  flex: var(--panel-width) 1 0;
   flex-direction: column;
-  align-self: stretch;
   gap: 10px;
   min-width: 0;
-  min-height: min-content;
   box-sizing: border-box;
-  padding: clamp(8px, 1.15vw, 16px);
+  padding: 12px;
+  contain: paint;
   border-radius: 8px 8px 14px 8px;
   color: var(--face-print);
   box-shadow: inset 0 1px 0 #fff3, inset 0 0 0 1px #0004, 0 2px 3px #0005;
@@ -120,17 +93,14 @@
     repeating-linear-gradient(90deg, #fff1 0 1px, transparent 1px 4px),
     repeating-linear-gradient(#0002 0 1px, transparent 1px 3px), #3d3a36;
 }
-.cf-face-audition { align-self: flex-start; margin-top: auto; }
-.cf-face.is-piano .cf-face-rows { flex: 0 0 auto; }
 .cf-face-section { display: flex; align-items: center; gap: 7px; }
 .cf-face-section h3 { margin: 0; font: 750 11px var(--font-label); letter-spacing: .1em; text-transform: uppercase; }
 .cf-face-section i { font: normal 9px var(--font-value); color: var(--cf-led); }
 .cf-face-section .cf-section-rule { min-width: 6px; }
 .cf-face-panel[data-signal="mod"] .cf-section-rule { opacity: .48; }
 .cf-face-caption { color: var(--face-value); font: 650 10px var(--font-label); letter-spacing: .12em; align-self: end; }
-.cf-face-rows { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; gap: clamp(12px, 2.4dvh, 24px); }
-.cf-face-row { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: clamp(5px, .7vw, 12px); align-items: start; }
-.cf-face-row.has-fader { align-items: stretch; }
+.cf-face-rows { display: flex; flex-direction: column; gap: 16px; }
+.cf-face-row { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 8px; align-items: start; }
 .cf-face-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .cf-face-screen {
   --screen-track: var(--cf-led);
@@ -163,7 +133,7 @@
 }
 .cf-face-control.is-encoder { --dial-cap: var(--cf-cap); }
 .cf-face-control.is-hero { --dial-size: var(--face-hero); }
-.cf-face-control.is-trim, .cf-face-control.is-selector { --dial-size: min(var(--face-knob), 72px); }
+.cf-face-control.is-trim, .cf-face-control.is-selector { --dial-size: min(var(--face-knob), 76px); }
 .cf-face-legend, .cf-face-value, .cf-face-detents { text-align: center; }
 .cf-face-legend { font: 750 11px/1.1 var(--font-label); text-transform: uppercase; letter-spacing: .05em; }
 .cf-face-value { color: var(--face-value); font: 500 11px var(--font-value); }
@@ -236,7 +206,7 @@
 .cf-face.is-poly .cf-face-choice i { width: 14px; height: 5px; border-radius: 3px; }
 .cf-face-lamp { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; background: #282429; color: white; box-shadow: inset 0 2px 5px #000, 0 1px #fff8; cursor: pointer; }
 .cf-face-lamp i { width: 13px; height: 13px; }
-.cf-face-control.is-fader { --blade-height: clamp(36px, 5.2dvh, 56px); }
+.cf-face-control.is-fader { --blade-height: 44px; }
 .cf-face-fader { height: var(--face-fader-height); width: min(100%, 66px); min-width: 44px; }
 .cf-face-fader-slot, .cf-face-fader-scale, .cf-face-fader-travel, .cf-face-fader-position { position: absolute; pointer-events: none; }
 .cf-face-fader-slot { inset: 3px calc(50% - 4px); width: 8px; border-radius: 4px; background: #0e0c0c; box-shadow: inset 0 2px 4px #000, 0 1px #fff4; }
@@ -255,7 +225,19 @@
 }
 .cf-face-blade i { width: 55%; height: 4px; border-radius: 3px; background: var(--cf-led); box-shadow: 0 0 6px var(--cf-led); }
 .cf-face-fader-live { position: absolute; right: 0; top: calc(var(--blade-height) / 2); width: 5px; height: 5px; border-radius: 50%; background: white; }
-.cf-face-locks { min-width: 0; }
+.cf-face-locks {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0 2px 2px;
+  padding: 5px 7px 4px;
+  border-radius: 6px 6px 13px 6px;
+  background: #e8dfd0;
+  box-shadow: 0 -3px 14px #2319093b, inset 0 0 0 1px #5e4d3b38;
+  color: #221e1a;
+}
 .cf-face-status { margin: 0 0 4px; color: #7d2723; font-weight: 700; }
 .cf-face-lock-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 32px; font: 650 12px var(--font-ui); }
 .cf-face-lock-head :is(button, select) { min-height: 44px; }
@@ -269,27 +251,10 @@
 }
 .cf-face-steps .is-playing::before { background: var(--cf-led); box-shadow: 0 0 5px var(--cf-led); }
 
-.cf-face.is-phone .cf-face-header { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px; }
-.cf-face.is-phone .cf-face-decal h2 { font-size: clamp(14px, 4vw, 19px); }
-.cf-face.is-phone .cf-face-decal h2 span { display: block; font-size: .73em; margin-top: 3px; }
-.cf-face.is-phone .cf-face-header > form { grid-column: 4; }
-.cf-face.is-phone .cf-face-header > .cf-face-icon { grid-column: 3; }
-.cf-face.is-phone .cf-face-presets { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; }
-.cf-face.is-phone .cf-face-presets .cx-preset-select { width: 100%; }
-.cf-face.is-phone .cf-face-panel { padding: 10px; }
-.cf-face.is-phone .cf-face-nav { gap: 4px; }
-.cf-face.is-phone .cf-face-sheet { gap: 6px; }
-.cf-face.is-phone .cf-face-lock-head { min-height: 30px; }
-.cf-face.is-phone .cf-face-row { gap: 7px; }
-.cf-face.is-phone .cf-face-panel.is-envelope { --face-fader-height: clamp(200px, 55dvh, 550px); }
+
+.cf-face.is-phone .cf-face-panel.is-envelope { --face-fader-height: clamp(185px, 42dvh, 302px); }
 .cf-face-control.has-printed-detents { gap: 8px; padding-inline: 8px; }
 .cf-face-detent-mark { fill: var(--face-value); font: 500 10px var(--font-value); }
 .cf-face-wave-mark { fill: none; stroke: var(--face-value); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .cf-face-detent-mark.is-selected { fill: var(--face-print); }
 .cf-face-wave-mark.is-selected { stroke: var(--face-print); }
-.cf-face.is-phone .cf-face-rows { gap: 13px; }
-
-@media (min-width: 700px) and (max-width: 1050px) {
-  .cf-face-spread.is-wide { flex-wrap: wrap; }
-  .cf-face-spread.is-wide .cf-face-panel { flex-basis: 21%; }
-}

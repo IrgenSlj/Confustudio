@@ -375,9 +375,7 @@ test('adds an acid bass track with its own controls and keeps it through reload'
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
   const instrument = panel(page, 'Instrument');
   await instrument.getByRole('button', { name: 'AcidLove', exact: true }).click();
-  const name = instrument.getByRole('textbox', { name: 'Track name' });
-  await expect(name).toBeFocused();
-  await name.press('Enter');
+  await expect(instrument.getByRole('heading', { name: /AcidLove/ })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Acid', exact: true }).first()).toHaveAttribute('aria-pressed', 'true');
   // The voice's own knobs, not the synth's: accent and env mod exist.
   await expect(instrument.getByRole('slider', { name: 'Accent', exact: true })).toBeAttached();
@@ -398,7 +396,7 @@ test('adds a poly track with its chorus, filter and arpeggio controls', async ({
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
   const instrument = panel(page, 'Instrument');
   await instrument.getByRole('button', { name: 'PolyPragmon', exact: true }).click();
-  await instrument.getByRole('textbox', { name: 'Track name' }).press('Enter');
+  await expect(instrument.getByRole('heading', { name: /PolyPragmon/ })).toBeInViewport();
   await expect(instrument.getByRole('slider', { name: 'Chorus', exact: true })).toBeAttached();
   await expect(instrument.getByRole('slider', { name: 'Resonance', exact: true })).toBeAttached();
   await expect(instrument.getByRole('slider', { name: 'Arpeggio', exact: true })).toBeAttached();
@@ -431,7 +429,7 @@ test('adds a mono synth track with its oscillator and ladder controls', async ({
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
   const instrument = panel(page, 'Instrument');
   await instrument.getByRole('button', { name: 'MonoCeros', exact: true }).click();
-  await instrument.getByRole('textbox', { name: 'Track name' }).press('Enter');
+  await expect(instrument.getByRole('heading', { name: /MonoCeros/ })).toBeInViewport();
   await expect(instrument.getByRole('slider', { name: 'Emphasis', exact: true })).toBeAttached();
   await expect(instrument.getByRole('slider', { name: 'Loop', exact: true })).toBeAttached();
   await expect(instrument.getByRole('slider', { name: 'Glide', exact: true })).toBeAttached();
@@ -449,13 +447,15 @@ test('portrait drawers open at native size without moving the device', async ({ 
   await expect(instrument).toHaveCount(0);
   await expect(rack).toHaveCount(0);
 
-  const browse = page.getByRole('button', { name: 'Browse instruments and sounds' });
+  const browse = page.getByRole('button', { name: 'Instrument controls', exact: true });
   if (hasTouch) await browse.tap(); else await browse.click();
-  await expect(instrument.getByRole('region', { name: 'Machine picker' })).toBeVisible();
+  await expect(instrument.getByRole('region', { name: 'Sound source' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Instrument drawer' })).toBeVisible();
   await expect(page.locator('.cx-bench-content')).toHaveAttribute('inert', '');
   await expect.poll(async () => (await instrument.boundingBox())?.x).toBeCloseTo(0);
   expect((await instrument.boundingBox())!.width).toBeGreaterThan(300);
+  await instrument.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(instrument.getByRole('region', { name: 'Machine picker' })).toBeVisible();
   await instrument.getByRole('button', { name: 'Cancel' }).click();
   await expect(instrument.getByRole('textbox', { name: 'Track name' })).toHaveValue('Kick');
   await page.keyboard.press('Escape');

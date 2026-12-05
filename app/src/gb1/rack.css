@@ -25,10 +25,21 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-fit { position: absolute; right: 16px; bottom: 16px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--ink-900); color: var(--milk-50); box-shadow: var(--shadow-raise); cursor: pointer; text-transform: uppercase; }
 .cx-zoom-in.has-fit { right: 76px; }
 .cx-drawer-scrim { position: absolute; inset: 0; background: #0006; animation: cx-fade 160ms ease-out; }
-.cx-drawer { position: absolute; top: 0; bottom: 0; width: min(92vw, 420px); overflow: auto; animation: cx-drawer 220ms var(--ease-snap, ease-out); }
+.cx-drawer { position: absolute; top: 0; bottom: 0; width: min(92vw, 420px); overflow: hidden; animation: cx-drawer 220ms var(--ease-snap, ease-out); }
 .cx-drawer.is-left { left: 0; }
 .cx-drawer.is-right { right: 0; --from: 24px; }
-.cx-drawer > .cx-side { min-height: 100%; box-sizing: border-box; border-radius: 0; }
+.cx-drawer > .cx-side {
+  height: 100%; min-height: 0; box-sizing: border-box; border-radius: 0;
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+}
+.cx-side[data-panel="instrument"] { overflow-x: hidden; }
+.cx-side[data-panel="instrument"] > .cf-encl-head {
+  position: sticky; top: 0; z-index: 6; padding-block: 4px; background: var(--body);
+  box-shadow: 0 -12px 0 var(--body);
+}
+.cx-instrument-actions { display: flex; align-items: center; gap: 6px; }
+.cx-drawer.is-left .cf-chip-nav { width: 44px; height: 44px; }
+.cx-drawer.is-left .cx-instrument-actions .gb-text-key { min-height: 44px; }
 @keyframes cx-fade { from { opacity: 0; } }
 @keyframes cx-drawer { from { opacity: 0; transform: translateX(var(--from, -24px)); } }
 

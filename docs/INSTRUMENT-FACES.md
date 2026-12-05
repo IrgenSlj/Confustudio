@@ -18,25 +18,22 @@ Each face carries its name on a removable title decal, the same way the pedals d
 
 ## Implementation
 
-Direction C is implemented in GB-1. Open a synth from the Instrument
-panel to play back and edit it at native size. The face names are
-**AcidLove Bass synth**, **MonoCeros Mono synth**, and
-**PolyPragmon Polyphonic synth**. The module IDs and short track defaults
-remain the durable identifiers and compact labels.
+Direction C is integrated into the left Instrument rack in GB-1. On a
+desktop, selecting a track shows its instrument face immediately. On
+phones and touch tablets, **Sound** opens the same rack at native CSS size.
+The face names are **AcidLove Bass synth**, **MonoCeros Mono synth**, and
+**PolyPragmon Polyphonic synth**. The piano also uses the rack.
 
-The face follows descriptor sections. A wide sheet shows section spreads
-and a phone shows one swipeable card at a time. Hold a step while turning a
-control, or select it and edit one-handed. Done exits lock editing.
-AcidLove's Accent Note switch writes the selected step's accent flag in this mode,
-matching the sequencer. Factory and user presets use the same commands as
-the workbench. The oscillator, envelope and filter descriptions below are
-the original design brief.
+The rack shares the pedal enclosure, inset plates, screws and Confu
+name decals. Its descriptor sections stack vertically in signal order.
+Presets and audition are at the top. On touch layouts, the left rack
+also offers transport. Step locks stay reachable while scrolling. Hold
+a step while turning a control, or select it and edit one-handed.
+AcidLove's Accent Note switch edits the step's accent flag in this mode.
+The direction C artwork descriptions below remain the design reference.
 
-In headless Chrome at 4× CPU slowdown, a playing pattern and repeated knob
-drags at 1180 × 820 and 390 × 844 gave a 95th-percentile animation frame
-interval of 16.8 ms or less. Two simultaneous emulated touch points also
-wrote an AcidLove step lock. Physical-device audio continuity and the
-owner's listening pass remain open.
+Physical-device audio continuity and the owner's listening pass remain
+open.
 
 ## 0. Ground rules (read before anything else)
 
