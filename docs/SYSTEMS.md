@@ -176,6 +176,38 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
   level held across resonance), golden `filter.diode.model_error_db`, and
   `examples/acid.json` bit-identical in WASM (CI).
 
+## 5c. Mono synth (`confu-modules/src/mono.rs`, `TransistorLadder` in `confu-dsp/src/filter.rs`)
+
+```
+ keys ─► held stack (8) ─► priority Low | Last | High ─► single trigger (first key starts the contours)
+ pitch ─► RC glide (Glide = 3τ, on every note)
+
+ osc 1 (range, wave) ───────────┐            noise (white | pink) ──┐
+ osc 2 (range, wave, tune) ─────┼─ ×levels ──────────────────────────┼─► Σ ─► 2× [ tanh ADAA (mixer overload)
+ osc 3 (range, wave, tune, keys)┘                                     │          ─► transistor ladder, tanh per stage ]
+   └─ mod: (1−mix)·osc3 + mix·noise, ×amount ─► pitch 1+2 (±½ oct) | cutoff (±3 oct)
+ Loop: out ─► HP 30 Hz ─► ×2·loop ─────────────────────────────────┘
+ ─► ×(1 + ½·k) makeup ─► ×loudness contour ─► ×0.5·level ─► DC blocker 10 Hz ─► out
+
+ cutoff = Cutoff · 2^(5·contour·env + track·pitch + mod)      (every 4 samples)
+ contours: ADS; release = decay with Decay Release on, else 8 ms
+ drift: per oscillator, a seeded target every 0.25 s, ±4 cents at full
+```
+
+- `TransistorLadder`: each stage integrates `tanh(in) − tanh(out)`
+  (Huovilainen). It is solved without a unit delay by taking each `tanh`'s
+  secant gain at the stage state, which leaves a closed-form linear ladder.
+  Small signals match `Ladder` within 0.05 dB. Far below cutoff the
+  stages cancel their own `tanh`, which is why the mixer stage carries the
+  overdrive. Above the oscillation threshold the cutoff is raised by up
+  to 15.75 cents. The saturated loop otherwise rings flat, and with the
+  correction it rings within 3.5 cents of the cutoff from 220 Hz to
+  1.76 kHz.
+- Tests: `filter::tests::transistor_ladder_*`, `mono::tests` (priority and
+  single trigger, glide on every note, osc 3 off the keys as an LFO, mixer
+  compression, a full loop bounded and silent after release), and
+  `examples/mono.json` bit-identical in WASM (CI).
+
 ## 6. Drums (`confu-modules/src/drums.rs`)
 
 ```

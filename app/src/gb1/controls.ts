@@ -195,6 +195,12 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
     if (page === 'filter') return [instrument('cutoff', 'Cut'), instrument('resonance', 'Res'), instrument('env_mod', 'Env'), instrument('decay', 'Decay')];
     if (page === 'amp') return [instrument('accent', 'Accent'), instrument('level', 'Volume')];
   }
+  // The mono: oscillators and mixer, the ladder, then the contours and keys.
+  if (voice.instrument.module === 'confu.mono') {
+    if (page === 'sound') return [instrument('osc1_wave', 'Wave 1'), instrument('osc2_wave', 'Wave 2'), instrument('osc2_tune', 'Tune 2'), instrument('osc2_level', 'Osc 2'), instrument('osc3_level', 'Osc 3'), instrument('noise_level', 'Noise'), instrument('loop', 'Loop'), instrument('level', 'Volume')];
+    if (page === 'filter') return [instrument('cutoff', 'Cut'), instrument('emphasis', 'Emph'), instrument('contour', 'Contour'), instrument('f_decay', 'Decay'), instrument('key_track', 'Keys')];
+    if (page === 'amp') return [instrument('a_attack', 'Attack'), instrument('a_decay', 'Decay'), instrument('a_sustain', 'Sust'), instrument('decay_release', 'D-Rel'), instrument('level', 'Volume')];
+  }
   if (page === 'sound') {
     return drum
       ? [...(tune ? [instrument(tune, 'Tune')] : []), instrument(decay, 'Decay'),

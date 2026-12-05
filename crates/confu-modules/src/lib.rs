@@ -18,6 +18,7 @@ pub mod group;
 pub mod limiter;
 pub mod master;
 pub mod mixer;
+pub mod mono;
 pub mod osc;
 pub mod overdrive;
 pub mod punch;
@@ -45,6 +46,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &distortion::DESCRIPTOR,
     &echo::DESCRIPTOR,
     &acid::DESCRIPTOR,
+    &mono::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -69,6 +71,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
         "confu.echo" => Some(Box::new(echo::Echo::new())),
         "confu.acid" => Some(Box::new(acid::Acid::new())),
+        "confu.mono" => Some(Box::new(mono::Mono::new())),
         _ => None,
     }
 }

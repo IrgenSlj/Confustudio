@@ -393,6 +393,18 @@ test('adds an acid bass track with its own controls and keeps it through reload'
   await expect(page.getByRole('button', { name: 'Acid', exact: true }).first()).toBeAttached();
 });
 
+test('adds a mono synth track with its oscillator and ladder controls', async ({ page }) => {
+  await page.goto('/');
+  await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
+  const instrument = panel(page, 'Instrument');
+  await instrument.getByRole('button', { name: 'Mono', exact: true }).click();
+  await instrument.getByRole('textbox', { name: 'Track name' }).press('Enter');
+  await expect(instrument.getByRole('slider', { name: 'Emphasis', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Loop', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Glide', exact: true })).toBeAttached();
+  await expect(instrument.getByRole('slider', { name: 'Detune', exact: true })).toHaveCount(0);
+});
+
 test('portrait drawers open at native size without moving the device', async ({ page, hasTouch }) => {
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto('/');

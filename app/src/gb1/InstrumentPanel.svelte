@@ -97,6 +97,8 @@
         onclick={() => onMachine(synth, 'Synth', 'confu.synth')}><img src={synthIcon} alt="" /> Synth</button>
       <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.acid'))}
         onclick={() => onMachine(acid, 'Acid', 'confu.acid')}><img src={synthIcon} alt="" /> Acid</button>
+      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.mono'))}
+        onclick={() => onMachine(synth, 'Mono', 'confu.mono')}><img src={synthIcon} alt="" /> Mono</button>
       {#each drumNames as name, note (name)}
         <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && track?.kind === 'drum' && track.note === note)}
           onclick={() => onMachine({ kind: 'drum', note }, name)}><img src={drumIcon} alt="" /> {name}</button>

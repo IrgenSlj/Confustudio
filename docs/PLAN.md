@@ -581,7 +581,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
-| Instruments | in progress | `confu.acid` playable (diode ladder, accent sweep, slide by gate overlap); next: mono → poly → modelled piano, song v13 chords (§9 row 5) |
+| Instruments | in progress | `confu.acid` and `confu.mono` playable; next: song v13 chords → poly → modelled piano (§9 row 5) |
 
 ## 9. Implementation sequence
 
@@ -669,7 +669,16 @@ version. The acid voice needed no format change.
      - Slide covers 95% of the interval in the Slide time, within 1%.
      - The ladder's model error is in the golden file. An aliasing metric
        for the voice is still open.
-2. **`confu.mono`: three oscillators into a transistor ladder.**
+2. **`confu.mono`: three oscillators into a transistor ladder.** Landed
+   on 2026-12-05 (SYSTEMS §5c). The owner's listening pass and a name are
+   open. Measured: the ladder rings within 3.5 cents over three octaves;
+   CPU is 1.49% of a core worst case; the reference phrase peaks at
+   −7.1 dBFS (−20.9 LUFS). Two things changed from the spec below. The
+   overdrive sits in a mixer stage (ADAA `tanh` at 2×), because the
+   ladder's per-stage `tanh`s cancel far below cutoff. The transistor
+   ladder is a new `TransistorLadder`, so `Ladder` and the synth are
+   untouched. Not built yet: the filter contour as a modulation source,
+   and an aliasing metric for the voice.
    - Each oscillator has shapes (triangle, triangle-saw, saw, square, wide
      and narrow pulse) and octave ranges. Oscillator 3 can drop to LFO rate
      and leave keyboard control.
