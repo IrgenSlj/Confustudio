@@ -116,7 +116,7 @@ export class EngineHost {
       this.telemetry?.(m);
     } else if (m.type === 'loaded' || m.type === 'error') {
       if (m.id === undefined) {
-        if (m.type === 'error') this.onError?.(new Error(m.message));
+        if (m.type === 'error') this.fail(new Error(m.message));
         return;
       }
       const load = this.pending.get(m.id);
@@ -135,6 +135,7 @@ export class EngineHost {
   }
 
   private fail(error: Error): void {
+    if (this.lifecycle.signal.aborted) return;
     this.lifecycle.abort();
     this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(error);

@@ -29,6 +29,8 @@ export interface Telemetry {
   renderTime: number;
   position: number;
   playing: boolean;
+  /** Control transactions still waiting and engine blocks that deferred work. */
+  controlQueue?: { pending: number; deferredBlocks: number };
   /** Optional per-block RMS and scope, addressed by stable document ID. */
   signals: BlockSignal[];
   /** Monitored lanes that emitted a note-on in this quantum. */

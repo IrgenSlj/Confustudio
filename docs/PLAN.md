@@ -601,10 +601,11 @@ land independently if their player-facing behavior is complete and verified.
 Step 1 is implemented. Steps 2–4 have landed the browser fixtures,
 variable-quanta rendering, browser interruption feedback, audition releases
 that follow live graph edits, visible-chain analyzers, bounded Keep copies,
-JSON song interchange, a 1.5-second foreground autosave deadline during
+per-block budgets for queued audio controls, JSON song interchange, a
+1.5-second foreground autosave deadline during
 continuous edits, recovery copies for conflicting tab edits, retry after
 storage failures, and offline arrangement WAV export. Physical route and
-timing checks, timestamped capture and bounded graph/control transactions
+timing checks, timestamped capture and graph replacement cost
 remain open. The phone and tablet layout keeps the original
 fixed device with a deeper sequencer and mixer area.
 
@@ -653,3 +654,10 @@ dropouts require separate measurements.
 cargo run --locked --release -p confu-cli -- compile examples/gb1-stress.confu-song.json > target/gb1-stress.patch.json
 node scripts/measure-wasm-display.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/gb1-stress.patch.json
 ```
+
+In the local ARM64 Node harness, 1,024 small parameter records took 0.012 ms
+at p95 to copy and apply. A live replacement of a synthetic 25 KiB stress
+graph took 0.355 ms at p95. The browser worklet defers queued controls after
+16 batches or 12 KiB in one engine block and reports the backlog in
+telemetry. A single atomic batch can exceed that budget. A graph replacement
+still applies prior controls before switching slot assignments.

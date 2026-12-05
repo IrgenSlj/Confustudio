@@ -7,7 +7,7 @@ type Processor = AudioWorkletProcessor & {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
-test('fills variable render quanta and clocks telemetry and Keep across engine blocks', async () => {
+async function harness() {
   const rate = 48_000;
   const messages: FromWorklet[] = [];
   let Processor: (new (options: AudioWorkletNodeOptions) => Processor) | undefined;
@@ -20,13 +20,12 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
     };
   });
   vi.stubGlobal('registerProcessor', (_name: string, ctor: typeof Processor) => { Processor = ctor; });
-
-  try {
-    await import('./worklet');
-    const Worklet = Processor;
-    if (!Worklet) throw new Error('worklet did not register a processor');
-    const bytes = await readFile(new URL('../public/confu_web.wasm', import.meta.url));
-    const patch = new TextEncoder().encode(JSON.stringify({
+  vi.resetModules();
+  await import('./worklet');
+  const Worklet = Processor;
+  if (!Worklet) throw new Error('worklet did not register a processor');
+  const bytes = await readFile(new URL('../public/confu_web.wasm', import.meta.url));
+  const patch = new TextEncoder().encode(JSON.stringify({
       modules: [
         { slot: 0, type: 'confu.osc', params: { freq: 330 } },
         { slot: 1, type: 'confu.osc', params: { freq: 440 } },
@@ -37,11 +36,20 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
         { from: [1, 'out'], to: [2, 'r'] },
       ],
       output: [2, 'l', 'r'],
-    }));
+  }));
+  function create() {
+    const processor = new Worklet({ processorOptions: { bytes } });
+    const receive = (data: ToWorklet) => processor.port.onmessage!(new MessageEvent('message', { data }));
+    return { processor, receive };
+  }
+  return { rate, messages, patch, create };
+}
 
+test('fills variable render quanta and clocks telemetry and Keep across engine blocks', async () => {
+  try {
+    const { rate, messages, patch, create } = await harness();
     function render(quanta: number[], drainBlocks = 0) {
-      const processor = new Worklet({ processorOptions: { bytes } });
-      const receive = (data: ToWorklet) => processor.port.onmessage!(new MessageEvent('message', { data }));
+      const { processor, receive } = create();
       receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Encoder().play().take() });
       const left: number[] = [];
       const right: number[] = [];
@@ -91,6 +99,48 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
     const wrapped = render(Array<number>(80).fill(128), 2);
     const expected = wrapped.left.flatMap((sample, i) => [sample, wrapped.right[i]]);
     expect(Array.from(wrapped.keep ?? [])).toEqual(expected.slice(-2 * 24 * 400));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('bounds control bursts without splitting a transaction or reordering a graph edit', async () => {
+  try {
+    const { messages, patch, create } = await harness();
+    const { processor, receive } = create();
+    const load = (id: number, graph: Uint8Array, live = false, records = new Uint8Array()) =>
+      receive({ type: 'load', id, patch: graph, live, taps: [], records });
+    const send = (encoder: Encoder) => receive({ type: 'control', records: encoder.take() });
+    const render = (frame: number) => {
+      vi.stubGlobal('currentFrame', frame);
+      return processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
+    };
+    const telemetry = () => messages.findLast((message) => message.type === 'telemetry');
+    load(1, patch);
+    const large = new Encoder();
+    for (let i = 0; i < 2048; i++) large.setParam(0, 0, 330);
+    send(large.play());
+    send(new Encoder().stop());
+    render(0);
+    expect(telemetry()).toMatchObject({ playing: true, controlQueue: { pending: 1, deferredBlocks: 1 } });
+    render(128);
+    expect(telemetry()).toMatchObject({ playing: false, controlQueue: { pending: 0, deferredBlocks: 1 } });
+
+    for (let i = 0; i < 24; i++) send(new Encoder().tempo(122));
+    send(new Encoder().play());
+    render(256);
+    // The pending Play must hit the old graph before the new graph's Stop.
+    const livePatch = new TextEncoder().encode(JSON.stringify({
+      ...JSON.parse(new TextDecoder().decode(patch)), carry: [[0, 0], [1, 1], [2, 2]],
+    }));
+    load(2, livePatch, true, new Encoder().stop().take());
+    render(384);
+    expect(messages).toContainEqual({ type: 'loaded', id: 2 });
+    expect(telemetry()).toMatchObject({ playing: false, controlQueue: { pending: 0, deferredBlocks: 2 } });
+
+    for (let i = 0; i < 129; i++) send(new Encoder().tempo(122));
+    expect(messages).toContainEqual({ type: 'error', message: 'Audio controls are backed up. Press Play to reconnect.' });
+    expect(render(512)).toBe(false);
   } finally {
     vi.unstubAllGlobals();
   }
