@@ -1,11 +1,8 @@
 //! `confu.limiter`: the final stage of the master chain.
 //!
-//! A true-peak-safe lookahead limiter: peaks are detected on a 4× oversampled
-//! copy of the signal, so inter-sample peaks stay under the ceiling too. It
-//! sits after the master bus and the master inserts, so nothing (Punch
-//! included) can pass the ceiling: −1 dBTP by default, the maximum true peak
-//! AES TD1008 and EBU R 128 recommend for delivery. Latency is
-//! [`Limiter::LATENCY`] samples.
+//! A lookahead limiter with a 4× reconstructed peak detector. It sits after
+//! the master bus and the master inserts and targets −1 dBTP by default.
+//! Latency is [`Limiter::LATENCY`] samples.
 
 use confu_dsp::{math, oversample::Oversampler4x};
 use confu_sdk::{
@@ -14,6 +11,8 @@ use confu_sdk::{
 };
 
 const CEILING: usize = 0;
+/// Headroom for interpolation error and peaks between detector samples.
+const DETECTOR_MARGIN_DB: f32 = 0.2;
 
 const PARAMS: [ParamDescriptor; 1] = [ParamDescriptor {
     id: "ceiling",
@@ -161,11 +160,10 @@ impl Lookahead {
     #[inline]
     fn tick(&mut self, l: f32, r: f32, ceiling: f32) -> (f32, f32) {
         let mut peak = 0.0_f32;
-        for (d, x) in self.detectors.iter_mut().zip([l, r]) {
-            d.process(x, |s| {
-                peak = peak.max(math::abs(s));
-                s
-            });
+        for (detector, sample) in self.detectors.iter_mut().zip([l, r]) {
+            for value in detector.interpolated(sample) {
+                peak = peak.max(math::abs(value));
+            }
         }
         let required = if peak > ceiling { ceiling / peak } else { 1.0 };
         let held = self.hold.push(required);
@@ -243,7 +241,7 @@ impl Module for Limiter {
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         self.state.block_gain = 1.0;
-        let ceiling = math::db_to_gain(ctx.params[CEILING]);
+        let ceiling = math::db_to_gain(ctx.params[CEILING] - DETECTOR_MARGIN_DB);
         let inp = ctx.inputs;
         let [out_l, out_r] = ctx.outputs else {
             return;

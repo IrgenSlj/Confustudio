@@ -188,12 +188,13 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
  inserts: punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
           bit-exact passthrough at rest
  limiter: 4× oversampled peak detector ─► sliding min (128) ─► 64-sample ramp
-          audio delayed 88 samples; ceiling (−1 dBTP) holds for inter-sample peaks
+          audio delayed 88 samples; detector targets 0.2 dB below the setting
 ```
 
-The limiter is always the last block (song v8), so nothing above it, Punch
-included, passes the ceiling: −1 dBTP is the maximum true peak AES TD1008
-and EBU R 128 recommend. Factory gain staging: channels peak around −10 to
+The limiter is always the last block in current songs and targets −1 dBTP
+by default. The ceiling test measures a driven master after Punch with an
+independent 8× windowed-sinc reconstruction at 44.1, 48 and 96 kHz.
+Factory gain staging uses channel peaks around −10 to
 −6 dBFS, the mix bus keeps ~6 dB of headroom, and the master gain makes it
 up into the limiter (about −16 LUFS integrated, ~1 dB of limiting).
 Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`),

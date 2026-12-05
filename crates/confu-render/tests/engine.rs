@@ -1,7 +1,6 @@
 //! Engine acceptance: sample-accurate timing at any block size, determinism,
 //! cycles, and the final limiter's true-peak ceiling.
 
-use confu_dsp::oversample::Oversampler4x;
 use confu_engine::{Engine, Patch};
 use confu_render::render_engine;
 
@@ -137,15 +136,28 @@ fn feedback_cycles_load_and_stay_finite() {
     assert!(l.iter().chain(&r).all(|s| s.is_finite() && s.abs() < 4.0));
 }
 
-/// Peak of a signal measured on a 4× oversampled copy.
+/// Offline peak estimate using windowed-sinc interpolation independent of
+/// the limiter's half-band detector.
 fn true_peak(x: &[f32]) -> f32 {
-    let mut os = Oversampler4x::new();
-    let mut peak = 0.0_f32;
-    for &s in x {
-        os.process(s, |u| {
-            peak = peak.max(u.abs());
-            u
-        });
+    const PHASES: usize = 8;
+    const RADIUS: isize = 24;
+    let padding = RADIUS as usize;
+    let mut padded = vec![0.0; x.len() + 2 * padding];
+    padded[padding..padding + x.len()].copy_from_slice(x);
+    let mut peak = x.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
+    for phase in 1..PHASES {
+        let fraction = phase as f64 / PHASES as f64;
+        let weights: Vec<_> = (-RADIUS + 1..=RADIUS)
+            .map(|offset| {
+                let distance = offset as f64 - fraction;
+                let angle = std::f64::consts::PI * distance;
+                (angle.sin() / angle * (0.5 + 0.5 * (angle / RADIUS as f64).cos())) as f32
+            })
+            .collect();
+        for window in padded.windows(weights.len()) {
+            let value: f32 = window.iter().zip(&weights).map(|(s, w)| s * w).sum();
+            peak = peak.max(value.abs());
+        }
     }
     peak
 }
@@ -178,22 +190,18 @@ fn the_final_limiter_holds_the_true_peak_ceiling_after_punch() {
         "output": [6, "l", "r"]}"#,
     )
     .unwrap();
-    let mut e = Engine::with_patch(SR, 128, &patch);
-    e.play();
-    let (l, r) = render_engine(&mut e, 4 * 48_000);
-    let ceiling = 10f32.powf(-1.0 / 20.0);
-    for (name, x) in [("left", &l), ("right", &r)] {
-        let tp = true_peak(x);
-        let db = 20.0 * tp.log10();
-        println!("{name}: true peak {db:.2} dBTP");
-        assert!(
-            tp <= ceiling * 1.012,
-            "{name}: {db:.2} dBTP over the -1 dB ceiling"
-        );
-        assert!(
-            db > -3.0,
-            "{name}: limiter should not over-reduce ({db:.2} dBTP)"
-        );
+    for rate in [44_100, 48_000, 96_000] {
+        let mut engine = Engine::with_patch(rate as f32, 128, &patch);
+        engine.play();
+        let (left, right) = render_engine(&mut engine, 2 * rate);
+        for (channel, samples) in [("left", &left), ("right", &right)] {
+            let db = 20.0 * true_peak(samples).log10();
+            println!("{rate} Hz {channel}: true peak {db:.2} dBTP");
+            assert!(
+                (-3.0..=-0.98).contains(&db),
+                "{rate} Hz {channel}: {db:.2} dBTP outside the expected limiter range"
+            );
+        }
     }
 }
 
