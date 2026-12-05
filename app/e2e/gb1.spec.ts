@@ -393,6 +393,27 @@ test('adds an acid bass track with its own controls and keeps it through reload'
   await expect(page.getByRole('button', { name: 'Acid', exact: true }).first()).toBeAttached();
 });
 
+test('a melodic step takes a chord from the step screen and keeps it through reload', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const step = pad(page, 3);
+  if ((await step.getAttribute('aria-pressed')) === 'false') await step.click();
+  await step.click({ delay: 500 });
+  await expect(screen(page).getByText('STEP 03 / 16')).toBeVisible();
+  const chord = screen(page).getByRole('combobox', { name: 'Chord' });
+  await chord.selectOption('m7');
+  await expect(screen(page).getByText(/^MIN7 · /)).toBeVisible();
+  await openArea(page, 'Song');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+  await page.reload();
+  await trackKey(page, 'Bass').click();
+  await pad(page, 3).click({ delay: 500 });
+  await expect(screen(page).getByRole('combobox', { name: 'Chord' })).toHaveValue('m7');
+  // Drum steps have no chord.
+  await trackKey(page, 'Kick').click();
+  await expect(screen(page).getByRole('combobox', { name: 'Chord' })).toHaveCount(0);
+});
+
 test('adds a mono synth track with its oscillator and ladder controls', async ({ page }) => {
   await page.goto('/');
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();

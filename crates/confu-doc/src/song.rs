@@ -1,4 +1,4 @@
-//! The song document (format `VERSION`, currently 12) and its JSON form.
+//! The song document (format `VERSION`, currently 13) and its JSON form.
 //! Reading validates everything the engine and the commands rely on, and
 //! names the offending path on failure.
 
@@ -20,7 +20,7 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Topology, Voice};
 
 /// Current document version.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -40,6 +40,10 @@ pub const NOTE_LENGTH: (f64, f64) = (0.05, 64.0);
 pub const MAX_RATCHET: u32 = seq::MAX_RATCHET;
 /// Arrangement rows.
 pub const SONG_ROWS: usize = seq::SONG_ROWS;
+/// Most extra notes a step stacks on its own note (a six-note chord).
+pub const MAX_CHORD: usize = seq::CHORD;
+/// Widest chord interval, in semitones either side of the step's note.
+pub const CHORD_SPAN: i32 = 24;
 /// Longest arrangement row, in bars.
 pub const MAX_BARS: u32 = 64;
 /// Tempo range a song may have (the transport's).
@@ -70,6 +74,10 @@ pub struct Step {
     /// Param id of the track's instrument → value, held for this trig.
     /// Ordered; at most [`MAX_LOCKS`] reach the engine.
     pub locks: Vec<(String, f64)>,
+    /// Melodic tracks: extra notes played with this one, in semitones from
+    /// it, strictly ascending, never 0, at most [`MAX_CHORD`], each within
+    /// [`CHORD_SPAN`]. Empty plays the note alone. Since v13.
+    pub chord: Vec<i32>,
 }
 
 impl Step {
@@ -85,6 +93,7 @@ impl Step {
             micro: 0.0,
             length: None,
             locks: Vec::new(),
+            chord: Vec::new(),
         }
     }
 
@@ -643,6 +652,17 @@ impl Song {
             if let Some(length) = s.length {
                 f.push(("length", num(length)));
             }
+            if !s.chord.is_empty() {
+                f.push((
+                    "chord",
+                    Value::Array(
+                        s.chord
+                            .iter()
+                            .map(|&c| Value::Number(f64::from(c)))
+                            .collect(),
+                    ),
+                ));
+            }
             obj(f)
         };
         let track = |t: &Track| {
@@ -822,6 +842,31 @@ impl Song {
             }
             (TrackKind::Drum { .. }, Some(_)) => return Err("a drum step has no note".to_owned()),
             _ => {}
+        }
+        if !s.chord.is_empty() {
+            let TrackKind::Melodic { root, .. } = &track.kind else {
+                return Err("a drum step has no chord".to_owned());
+            };
+            if s.chord.len() > MAX_CHORD {
+                return Err(format!("a chord adds at most {MAX_CHORD} notes"));
+            }
+            if s.chord.windows(2).any(|w| w[0] >= w[1]) || s.chord.contains(&0) {
+                return Err(
+                    "chord notes must be distinct, ascending and not the step's own".to_owned(),
+                );
+            }
+            let note = s.note.unwrap_or(0);
+            for &c in &s.chord {
+                if c.abs() > CHORD_SPAN {
+                    return Err(format!(
+                        "chord note {c} is more than {CHORD_SPAN} semitones away"
+                    ));
+                }
+                let midi = 60.0 + root * 12.0 + f64::from(note + c);
+                if !(0.0..=127.0).contains(&midi) {
+                    return Err(format!("chord note {c} leaves the MIDI range"));
+                }
+            }
         }
         let d = track.target_descriptor();
         for (k, (id, v)) in s.locks.iter().enumerate() {
@@ -1344,6 +1389,14 @@ impl<'a> Reader<'a> {
             ratchet: self.field("ratchet")?.integer_in(0, 99)?,
             micro: self.field("micro")?.number()?,
             length: self.optional("length").map(|r| r.number()).transpose()?,
+            chord: match self.optional("chord") {
+                None => Vec::new(),
+                Some(r) => r
+                    .items()?
+                    .iter()
+                    .map(Reader::semitones)
+                    .collect::<Result<_, _>>()?,
+            },
             locks: fields
                 .iter()
                 .map(|(k, v)| Ok((k.clone(), locks.child(k, v).number()?)))
@@ -1396,6 +1449,82 @@ mod tests {
     fn factory_song_reads_back_identically() {
         let song = Song::factory();
         assert_eq!(Song::from_json(&song.to_json()), Ok(song));
+    }
+
+    #[test]
+    fn chords_round_trip_and_only_canonical_melodic_chords_pass() {
+        use crate::{Command, StepEdit};
+        let mut song = Song::factory();
+        let bass = song.tracks().iter().position(|t| t.name == "Bass").unwrap();
+        let id = song.tracks()[bass].seq;
+        let chord = |c: Vec<i32>| Command::SetStep {
+            track: id,
+            pattern: 0,
+            step: 2,
+            value: Some(Step {
+                chord: c,
+                ..Step::on_note(0.8, 12)
+            }),
+        };
+        // Ascending, distinct, non-zero, within the span: accepted.
+        let before = song.clone();
+        let undo = chord(vec![-12, 3, 7, 10, 14]).apply(&mut song).unwrap();
+        let back = Song::from_json(&song.to_json()).unwrap();
+        assert_eq!(back, song);
+        assert!(song.to_json().contains("\"chord\":[-12,3,7,10,14]"));
+        undo.apply(&mut song).unwrap();
+        assert_eq!(song, before, "undo is exact");
+        // Not canonical, too many, out of span, out of MIDI, or on a drum.
+        for bad in [
+            vec![7, 3],
+            vec![3, 3],
+            vec![0, 4],
+            vec![1, 2, 3, 4, 5, 6],
+            vec![25],
+            vec![-48],
+        ] {
+            assert!(chord(bad.clone()).apply(&mut song).is_err(), "{bad:?}");
+        }
+        let kick = Command::SetStep {
+            track: song.tracks()[0].seq,
+            pattern: 0,
+            step: 1,
+            value: Some(Step {
+                chord: vec![4],
+                ..Step::new(0.8)
+            }),
+        };
+        assert!(kick.apply(&mut song).is_err());
+        // The step edit sets and clears it, with an exact inverse.
+        let edit = |c: Vec<i32>| Command::EditStep {
+            track: id,
+            pattern: 0,
+            step: 0,
+            edit: StepEdit::Chord(c),
+        };
+        let before = song.clone();
+        let undo = edit(vec![4, 7]).apply(&mut song).unwrap();
+        assert_eq!(
+            song.tracks()[bass].patterns[0][0].as_ref().unwrap().chord,
+            [4, 7]
+        );
+        undo.apply(&mut song).unwrap();
+        assert_eq!(song, before);
+    }
+
+    #[test]
+    fn a_v12_song_loads_without_chords_and_saves_as_v13() {
+        let v12 = Song::factory()
+            .to_json()
+            .replacen("\"version\":13", "\"version\":12", 1);
+        let song = Song::from_json(&v12).unwrap();
+        assert!(
+            song.tracks()
+                .iter()
+                .flat_map(|t| t.patterns.iter().flatten().flatten())
+                .all(|s| s.chord.is_empty())
+        );
+        assert!(song.to_json().contains("\"version\":13"));
     }
 
     #[test]

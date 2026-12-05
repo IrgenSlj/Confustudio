@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(128 frames)      │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v12 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song v13 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -111,15 +111,21 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
  decide(k):  pattern switch only on a loop boundary (or song row) ─► (pattern, index, lap)
                       │      memory of 64 decided steps, so a step seen by two blocks is decided once
                       ▼
- step = steps[pattern][index]  (pitch, velocity, chance, micro, length, condition, ratchet, 4 locks)
+ step = steps[pattern][index]  (pitch, velocity, chance, micro, length, condition, ratchet, 4 locks, chord)
    time   = k·st + swing(odd steps) + micro·st,  ratchet hits spaced st / n
    plays  = condition.passes(lap, fill) ∧ roll(seed, lap, k) < chance ∧ ¬mute   (once per step)
-   emit   Lock/Unlock at the trig, NoteOn at the hit, NoteOff at time + gate
+   emit   Lock/Unlock at the trig, NoteOn at the hit for the note and each chord note
+          (pitch + n/12, same velocity), NoteOff for each at time + gate
  held notes (≤ 32) release on time, on retrigger, or on stop/restart
 ```
 
 - Song mode reads the arrangement row from the playhead (4/4 bars), so every
   track agrees and seeking lands correctly.
+- Chords (v13, descriptor v6): up to five extra notes in semitones from the
+  step's note, ±24. The record is 15 values without a chord and 20 with one;
+  a short record decodes with no chord, so pre-chord patches keep their bytes
+  and a live edit that removes a chord simply writes the short record. A
+  mono instrument receives the whole chord and its note priority picks one.
 - Telemetry: pattern, step index and lap of the step under the playhead.
 - Tests: `confu-modules` seq tests, `confu-render/tests/engine.rs`
   (identical at any block size), `confu-doc` fixtures.

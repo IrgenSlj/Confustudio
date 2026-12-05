@@ -441,6 +441,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-screen-key { font: 600 11px/1 var(--font-value); letter-spacing: 0.06em; text-transform: uppercase; color: var(--led); background: transparent; border: 1px solid color-mix(in srgb, var(--led) 45%, transparent); border-radius: 3px; padding: 0 12px; min-height: 34px; cursor: pointer; }
 .cx-screen-key[aria-pressed="true"] { background: color-mix(in srgb, var(--led) 22%, transparent); box-shadow: 0 0 8px color-mix(in srgb, var(--led) 40%, transparent); }
 .cx-screen-key:disabled { opacity: .35; cursor: default; }
+.cx-chord { appearance: none; padding: 0 10px; max-width: 11ch; }
+.cx-chord option { color: initial; background: initial; }
 .cx-screen-key:focus-visible { outline: 2px solid var(--focus-led, var(--led)); outline-offset: 1px; }
 
 /* Dot type on the glass: the Doto face is hairline at its regular weight,

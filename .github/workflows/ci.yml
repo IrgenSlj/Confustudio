@@ -44,7 +44,7 @@ jobs:
 
       - name: Instruments render bit-identically in WASM
         run: |
-          for patch in acid mono; do
+          for patch in acid mono chords; do
             target/release/confu render "examples/${patch}.json" --seconds 8 --out "target/${patch}.wav"
             node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/${patch}.wav" "examples/${patch}.json"
           done

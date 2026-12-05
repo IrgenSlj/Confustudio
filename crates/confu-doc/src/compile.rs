@@ -171,9 +171,11 @@ impl CompiledModule {
 /// Param an instrument exposes to receive step accents as a lock.
 pub const ACCENT_PARAM: &str = "accented";
 
-/// The engine's step record for `step` on `track` ([`seq::FIELDS`] values;
-/// see `confu_modules::seq`). Locks address the track's instrument by param
-/// index.
+/// The engine's step record for `step` on `track` (see `confu_modules::seq`).
+/// Locks address the track's instrument by param index. A step without a
+/// chord stops after the locks (the sequencer reads the missing chord as
+/// none), so patches without chords keep their pre-chord bytes; a chord
+/// fills all [`seq::FIELDS`] values.
 pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
     let d = track.target_descriptor();
     let mut out = vec![
@@ -205,7 +207,13 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
         let (index, value) = locks.next().unwrap_or((-1.0, 0.0));
         out.extend([index, value]);
     }
-    debug_assert_eq!(out.len(), seq::FIELDS);
+    if !step.chord.is_empty() {
+        let mut chord = step.chord.iter().map(|&c| f64::from(c));
+        for _ in 0..seq::CHORD {
+            out.push(chord.next().unwrap_or(0.0));
+        }
+        debug_assert_eq!(out.len(), seq::FIELDS);
+    }
     out
 }
 
@@ -621,6 +629,12 @@ mod tests {
             encode_step(bass, &Step::on_note(1.0, 12))[0],
             -2.25 + 12.0 / 12.0
         );
+        // A chord's notes follow the locks, padded with unused zeros.
+        let minor = Step {
+            chord: vec![3, 7],
+            ..Step::on_note(1.0, 12)
+        };
+        assert_eq!(encode_step(bass, &minor)[15..], [3.0, 7.0, 0.0, 0.0, 0.0]);
         assert_eq!(step_offset(2, 5), 133);
     }
 
@@ -682,6 +696,6 @@ mod tests {
         let kick = patch.modules.iter().find(|m| m.slot == 0).unwrap();
         let offsets: Vec<u32> = kick.data.iter().map(|(o, _)| *o).collect();
         assert_eq!(offsets, [0, 4, 8, 12, 15]);
-        assert_eq!(kick.data[0].1.len(), seq::FIELDS);
+        assert_eq!(kick.data[0].1.len(), seq::FIELDS - seq::CHORD);
     }
 }

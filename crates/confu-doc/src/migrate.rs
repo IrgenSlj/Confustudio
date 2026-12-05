@@ -21,7 +21,8 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        12.0 => Song::from_value_current(value),
+        // v13 added step chords (absent: none).
+        13.0 | 12.0 => Song::from_value_current(value),
         // v9 added track automation (absent: none); v10 insert bypass
         // (absent: on); v11 groups (absent: none); v12 stores a melodic
         // step's note in semitones instead of a row of the track's scale.
@@ -563,7 +564,7 @@ mod tests {
         // A v11 save: row 3 of the minor scale is 5 semitones up.
         let v11 = song
             .to_json()
-            .replacen("\"version\":12", "\"version\":11", 1)
+            .replacen("\"version\":13", "\"version\":11", 1)
             .replace("\"note\":25", "\"row\":3");
         let old = Song::from_json(&v11).unwrap();
         let lane = old.tracks().iter().find(|t| t.seq == bass).unwrap();
@@ -573,8 +574,8 @@ mod tests {
     #[test]
     fn unknown_versions_are_refused() {
         assert_eq!(
-            Song::from_json(r#"{"version":13}"#),
-            Err(DocError::UnknownVersion("13".to_owned()))
+            Song::from_json(r#"{"version":14}"#),
+            Err(DocError::UnknownVersion("14".to_owned()))
         );
         assert!(Song::from_json(r#"{"tempo":120}"#).is_err());
     }

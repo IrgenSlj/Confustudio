@@ -39,6 +39,7 @@
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
   import { groupAfterMove, groupName, groupOf, members } from './groups';
+  import { CHORDS, chordId, chordLabel } from './chords';
   import { blankStep, controls, light, noteName, noteRange, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
@@ -1644,9 +1645,20 @@
       <div class="cx-step-screen">
         <span class="cf-doto cf-doto--13">STEP {String(selectedStep + 1).padStart(2, '0')} / {String(track.length).padStart(2, '0')}</span>
         <Segments value={trig ? (track.kind === 'melodic' ? noteName(track, trig.note ?? 0) : String(Math.round(trig.velocity * 100))) : 'OFF'} kind={14} height={58} digits={4} align="left" />
-        <span class="cf-doto cf-doto--13">{trig ? `${(CONDITIONS.find((c) => c.code === trig.condition)?.label ?? 'always').toUpperCase()}${trig.chance < 1 ? ` · ${Math.round(trig.chance * 100)}%` : ''}${trig.ratchet > 1 ? ` · ${trig.ratchet}X` : ''}` : 'TAP THE PAD TO ADD'}</span>
+        <span class="cf-doto cf-doto--13">{trig ? `${trig.chord?.length ? `${chordLabel(trig.chord)} · ` : ''}${(CONDITIONS.find((c) => c.code === trig.condition)?.label ?? 'always').toUpperCase()}${trig.chance < 1 ? ` · ${Math.round(trig.chance * 100)}%` : ''}${trig.ratchet > 1 ? ` · ${trig.ratchet}X` : ''}` : 'TAP THE PAD TO ADD'}</span>
         <div class="cx-step-keys">
           <button type="button" class="cx-screen-key" aria-pressed={!!trig?.accent} onclick={() => editStep(selectedStep, { accent: !trig?.accent })}>Accent</button>
+          {#if track.kind === 'melodic'}
+            <select class="cx-screen-key cx-chord" aria-label="Chord" disabled={!trig} value={chordId(trig?.chord)}
+              onchange={(event) => {
+                const id = event.currentTarget.value;
+                editStep(selectedStep, { chord: [...(CHORDS.find((c) => c.id === id)?.intervals ?? [])] });
+              }}>
+              <option value="none">No chord</option>
+              {#each CHORDS as chord (chord.id)}<option value={chord.id}>{chord.label}</option>{/each}
+              {#if chordId(trig?.chord) === 'custom'}<option value="custom" disabled>Custom</option>{/if}
+            </select>
+          {/if}
           <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => editStep(selectedStep, { reset: true })}>Reset</button>
           <button type="button" class="cx-screen-key" disabled={!trig} onclick={() => updateStep(selectedStep, null)}>Clear</button>
         </div>

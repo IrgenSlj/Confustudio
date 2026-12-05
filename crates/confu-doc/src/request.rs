@@ -89,6 +89,13 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
                 StepEdit::Length(l.non_null().map(|v| v.number()).transpose()?)
             } else if let Some(a) = e.optional("accent") {
                 StepEdit::Accent(a.boolean()?)
+            } else if let Some(c) = e.optional("chord") {
+                StepEdit::Chord(
+                    c.items()?
+                        .iter()
+                        .map(|n| n.semitones())
+                        .collect::<Result<_, _>>()?,
+                )
             } else if e.optional("pitch").is_some() {
                 StepEdit::Pitch(num("pitch")?)
             } else if let Some(id) = e.optional("lock") {

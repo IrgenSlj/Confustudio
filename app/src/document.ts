@@ -27,6 +27,9 @@ export interface Step {
   length?: number;
   /** Param id of the track's instrument → value, held for this trig. */
   locks: Record<string, number>;
+  /** Melodic tracks: extra notes in semitones from `note` (v13): ascending,
+   * distinct, non-zero, at most 5, within ±24. Absent plays the note alone. */
+  chord?: number[];
 }
 
 export interface ArrangementRow {
@@ -111,6 +114,8 @@ export type StepEdit =
   | { ratchet: number }
   | { length: number | null }
   | { accent: boolean }
+  /** Canonical intervals (see `Step.chord`); `[]` removes the chord. */
+  | { chord: number[] }
   /** Semitones from the voice's tuning, as a lock; 0 removes it. */
   | { pitch: number }
   | { lock: string; value: number | null };
@@ -121,7 +126,7 @@ export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
 export interface SongDocument {
-  version: 12;
+  version: 13;
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */

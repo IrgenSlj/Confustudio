@@ -9,8 +9,8 @@
 //!   with `b` from scratch.
 
 use confu_doc::{
-    ArrangementRow, Command, EngineState, History, MAX_LOCKS, PATTERNS, STEPS, Slot, Song, Step,
-    StepEdit, TopologyEdit, TrackKind, compile, condition_is_valid, diff,
+    ArrangementRow, Command, EngineState, History, MAX_CHORD, MAX_LOCKS, PATTERNS, STEPS, Slot,
+    Song, Step, StepEdit, TopologyEdit, TrackKind, compile, condition_is_valid, diff,
 };
 use confu_engine::{Engine, Patch};
 
@@ -44,6 +44,16 @@ fn random_step(r: &mut Rng, song: &Song, track: usize) -> Step {
         TrackKind::Drum { .. } => Step::new(0.05 + 0.95 * r.unit()),
         TrackKind::Melodic { .. } => Step::on_note(r.unit(), r.below(25) as i32 - 12),
     };
+    if matches!(t.kind, TrackKind::Melodic { .. }) && r.chance(0.3) {
+        // A chord: distinct intervals within an octave either side, sorted.
+        for _ in 0..1 + r.below(MAX_CHORD) {
+            let c = r.below(25) as i32 - 12;
+            if c != 0 && !s.chord.contains(&c) {
+                s.chord.push(c);
+            }
+        }
+        s.chord.sort_unstable();
+    }
     if r.chance(0.5) {
         s.chance = r.unit();
         s.ratchet = 1 + r.below(8) as u32;

@@ -581,7 +581,7 @@ prototype is either ported or superseded.
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
 | R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator (#103–#108); next: saturator, fuzz, echo return, rest of voice core |
-| Instruments | in progress | `confu.acid` and `confu.mono` playable; next: song v13 chords → poly → modelled piano (§9 row 5) |
+| Instruments | in progress | `confu.acid` and `confu.mono` playable, song v13 chord steps landed; next: poly → modelled piano (§9 row 5) |
 
 ## 9. Implementation sequence
 
@@ -595,7 +595,7 @@ land independently if their player-facing behavior is complete and verified.
 | 2 | Establish demo and stress project fixtures. Measure cold start, edit-to-paint and worklet rendering on browser and physical routes. Fix variable quantum output, audio interruption and held-note recovery. | Report device, browser, route, sample rate, render timing and observed output gaps for representative playback and live edits. | 1, 7, 13–19, 25 |
 | 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Add chunked Keep readout with bar markers. Profile main-thread snapshots and expensive paints on the same fixtures. | The supported stress project plays through graph edits, capture and pointer or MIDI bursts. Tests exercise full queues, large transactions and canceled work. | 21–24, 26–29 |
 | 4 | Add song-only export/import and worker-rendered stereo WAV. Track dirty revisions immediately, recover interrupted saves, handle two-tab conflicts and validate round-trips. | Reopen exported and migrated projects, verify the arrangement plus tails in WAV, and preserve the last committed edit across reload. | 10, 12, 39–41, 46 |
-| 5 | **Song v13 and the instrument family** (owner, 2026-12-05: now, acid first). Song v13 gives a step a chord and a slide flag. Then four instruments, each one audible PR: acid bass, mono, poly, modelled piano ([specs below](#instruments-from-2026-12-05)). | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
+| 5 | **Song v13 and the instrument family** (owner, 2026-12-05: now, acid first). Song v13 gives a step a chord (landed); slide is gate overlap, no flag. Then four instruments, each one audible PR: acid bass, mono, poly, modelled piano ([specs below](#instruments-from-2026-12-05)). | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
 | 6 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record with a one-bar count-in and a metronome (runtime only), module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note and chord recording and MIDI on supported devices. | 2–11, 50–51 |
 | 7 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Build the saturator, fuzz, wet-only Return A conversion (song v14), voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
 | 8 | Ship R5 S1–S3 in order (sample bank: song v15). Add Sample as a track source, canonical PCM storage and bounded loading, then shaping and engine tap capture. Deliver asset-bearing project interchange with S1. | Import, sequence, save, reopen and move a sample project. Verify unity playback, asset lifetimes, memory pressure and captured timing before shipping resampling. | 42–48 |
@@ -631,10 +631,16 @@ their faces later. Until then the module IDs are `confu.acid`, `confu.mono`,
 suite at 44.1/48/96 kHz, golden metrics, a CPU figure and an A/B render. The
 DSP lives in `confu-dsp` so later instruments reuse it.
 
-**Song v13 before the poly.** A step gains `chord`: up to five extra notes
-in semitones above `note`, so the poly and the piano can play six-note
-chords from one step. Migration: no chord. `confu.seq` bumps its descriptor
-version. The acid voice needed no format change.
+**Song v13 before the poly.** Landed on 2026-12-05. A step gains `chord`:
+up to five extra notes in semitones from `note`, ascending, distinct,
+non-zero and within ±24 (below the note allows drop and bass voicings), so
+the poly and the piano can play six-note chords from one step. Migration:
+no chord. `confu.seq` is descriptor v6. A step without a chord compiles to
+the same 15 values as before, so every frozen fixture kept its bytes. The
+step screen offers 17 qualities from a native select, and a chord it doesn't
+list (from an import) shows as Custom and is kept. Chord recording from the
+pads belongs to live record (row 6). The acid voice needed no format
+change.
 - **Slide is gate overlap.** A step whose Length reaches the next step
   slides into it. That is how hardware-protocol acid instruments read
   overlapping MIDI notes.

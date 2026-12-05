@@ -18,6 +18,11 @@
 //! | 5 | `condition`   | see [`Condition::from_code`]                          |
 //! | 6 | `ratchet`     | hits in the step, `1..=8`                             |
 //! | 7.. | locks       | four `(param, value)` pairs; `param < 0` is unused    |
+//! | 15.. | chord        | five extra notes in semitones from `pitch`; `0` is unused |
+//!
+//! Records written before chords (15 fields) still decode: missing fields
+//! take their defaults, so they play no chord. Every chord note shares the
+//! step's timing, gate, ratchets and velocity.
 //!
 //! **Timing** is computed from the transport's anchored clock, never
 //! accumulated, so a pattern renders identically at any block size.
@@ -44,8 +49,12 @@ pub const STEPS: usize = 64;
 pub const PATTERNS: usize = 16;
 /// Locks per step.
 pub const LOCKS: usize = 4;
+/// Extra notes a step can stack on its own (a six-note chord).
+pub const CHORD: usize = 5;
 /// Values per step.
-pub const FIELDS: usize = 7 + 2 * LOCKS;
+pub const FIELDS: usize = 7 + 2 * LOCKS + CHORD;
+/// Field index of the first chord note.
+const CHORD_FIELD: usize = 7 + 2 * LOCKS;
 /// Arrangement rows.
 pub const SONG_ROWS: usize = 64;
 /// Data offset of arrangement row 0.
@@ -117,7 +126,7 @@ const PARAMS: [ParamDescriptor; 9] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 5,
+    version: 6,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
@@ -230,6 +239,8 @@ pub struct Step {
     pub ratchet: u32,
     /// `(param, value)` overrides for the receiving module.
     pub locks: [Option<(u16, f32)>; LOCKS],
+    /// Extra notes in semitones above (or below) `pitch`; `0` is unused.
+    pub chord: [i8; CHORD],
 }
 
 const OFF: Step = Step {
@@ -241,6 +252,7 @@ const OFF: Step = Step {
     condition: Condition::Always,
     ratchet: 1,
     locks: [None; LOCKS],
+    chord: [0; CHORD],
 };
 
 impl Step {
@@ -256,7 +268,12 @@ impl Step {
                 *lock = Some((param as u16, get(8 + 2 * k, 0.0)));
             }
         }
+        let mut chord = [0i8; CHORD];
+        for (k, note) in chord.iter_mut().enumerate() {
+            *note = libm::roundf(get(CHORD_FIELD + k, 0.0)).clamp(-48.0, 48.0) as i8;
+        }
         Self {
+            chord,
             pitch: get(0, 0.0).clamp(-5.0, 5.0),
             velocity: get(1, 0.0).clamp(0.0, 1.0),
             probability: get(2, 1.0).clamp(0.0, 1.0),
@@ -628,12 +645,17 @@ impl Module for Seq {
                 if hit == 0 {
                     self.lock(ctx, at - first, &step);
                 }
-                let pitch = step.pitch + transpose;
+                let root = step.pitch + transpose;
                 let off = t.frame_of(tick + gate).max(at + 1);
-                self.hold(ctx, at, pitch, off);
                 // Ratchet hits fade slightly, so repeats read as a roll.
                 let velocity = step.velocity * (1.0 - 0.12 * hit as f32).max(0.3);
-                Self::emit(ctx, at - first, EventKind::NoteOn { pitch, velocity });
+                let chord = step.chord.iter().filter(|&&n| n != 0);
+                for pitch in
+                    core::iter::once(root).chain(chord.map(|&n| root + f32::from(n) / 12.0))
+                {
+                    self.hold(ctx, at, pitch, off);
+                    Self::emit(ctx, at - first, EventKind::NoteOn { pitch, velocity });
+                }
             }
         }
 
@@ -734,6 +756,54 @@ mod tests {
         let mut s = Seq::new();
         assert!(s.write_data(0, fields));
         s
+    }
+
+    #[test]
+    fn a_chord_starts_every_note_together_and_releases_each_at_the_gate() {
+        // C4 with a minor triad on top: 0, +3, +7, and +12, gate half a step.
+        let mut fields = [0.0f32; FIELDS];
+        fields[..5].copy_from_slice(&[0.0, 0.8, 1.0, 0.0, 0.5]);
+        fields[6] = 2.0; // two ratchet hits
+        for k in 0..LOCKS {
+            fields[7 + 2 * k] = -1.0;
+        }
+        fields[CHORD_FIELD..CHORD_FIELD + 3].copy_from_slice(&[3.0, 7.0, 12.0]);
+        let mut s = step(&fields);
+        let events = run(&mut s, STEP_FRAMES, 128, |_| params());
+        let on_at = |frame: u64| -> Vec<f32> {
+            events
+                .iter()
+                .filter_map(|(f, k)| match k {
+                    EventKind::NoteOn { pitch, .. } if *f == frame => Some(*pitch),
+                    _ => None,
+                })
+                .collect()
+        };
+        let chord = [0.0, 0.25, 7.0 / 12.0, 1.0];
+        assert_eq!(on_at(0), chord);
+        assert_eq!(on_at(1_920), chord, "the ratchet repeats the whole chord");
+        // Every note is released before its retrigger, none left hanging.
+        let offs = events
+            .iter()
+            .filter(|(_, k)| matches!(k, EventKind::NoteOff { .. }))
+            .count();
+        assert_eq!(offs, 8);
+    }
+
+    #[test]
+    fn records_from_before_chords_play_no_chord() {
+        // The 15-field layout older patches carry.
+        let mut fields = [0.0f32; 7 + 2 * LOCKS];
+        fields[..5].copy_from_slice(&[0.0, 0.8, 1.0, 0.0, 0.5]);
+        fields[6] = 1.0;
+        for k in 0..LOCKS {
+            fields[7 + 2 * k] = -1.0;
+        }
+        let mut s = step(&fields);
+        assert_eq!(ons(&run(&mut s, STEP_FRAMES, 128, |_| params())), [0]);
+        // A multi-step write must use the full layout.
+        let mut two = Seq::new();
+        assert!(!two.write_data(0, &[fields, fields].concat()));
     }
 
     #[test]

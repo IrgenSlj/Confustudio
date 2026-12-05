@@ -147,6 +147,9 @@ pub enum StepEdit {
     Pitch(f64),
     /// Lock a param of the track's instrument; `None` unlocks it.
     Lock(String, Option<f64>),
+    /// The step's chord: extra notes in semitones from its note (canonical
+    /// form, see [`Step::chord`]); empty plays the note alone.
+    Chord(Vec<i32>),
 }
 
 /// What a command assigns to. Two commands with the same target overwrite
@@ -382,6 +385,7 @@ impl Command {
                     StepEdit::Ratchet(r) => next.ratchet = r,
                     StepEdit::Length(l) => next.length = l,
                     StepEdit::Accent(a) => next.accent = a,
+                    StepEdit::Chord(c) => next.chord = c,
                     StepEdit::Pitch(semitones) => {
                         let id = lane
                             .pitch_param()

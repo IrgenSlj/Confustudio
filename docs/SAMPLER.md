@@ -76,8 +76,8 @@ principles are in the local, gitignored research notes, not here.
 - Track kind: a sampler track is melodic. Its root is the slot's `root`, and
   a step with no note plays the root. Drum-kind lanes can still point several
   lanes at one sampler, like the drum kit.
-- `migrate` v14 → v15 adds an empty bank, after the v13 step format
-  (chords, slide) and v14 Return A migrations.
+- `migrate` v14 → v15 adds an empty bank, after the v13 step chords
+  and the v14 Return A migration.
   A missing asset loads as silence
   with a "missing sample" badge and saves back unchanged, the same rule as
   the unknown-insert stand-in.

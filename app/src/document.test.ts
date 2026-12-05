@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { DocumentCore, type DocumentUpdate } from './document';
 import { descriptor } from './params';
+import { CHORDS, chordId } from './gb1/chords';
 
 const artifact = (name: string) => readFile(new URL(`./wasm/${name}.wasm`, import.meta.url));
 const fixture = async (name: string): Promise<unknown> =>
@@ -65,7 +66,7 @@ test('the document ABI validates Blocks and drives the real audio WASM', async (
     expect(opened.kind).toBe('patch');
     engine.respond(opened);
     const original = doc.snapshot().song;
-    expect(original.version).toBe(12);
+    expect(original.version).toBe(13);
     expect(original.routing.voices[0]?.instrument.module).toBe('confu.drums');
 
     const chain = { kind: 'voice', instrument: 8 } as const;
@@ -168,6 +169,29 @@ test('morph is runtime-only and clears previously applied values', async () => {
       }
     }
     expect(cutoff).toBe(630);
+  } finally {
+    doc.close();
+  }
+});
+
+test('every chord the step screen offers is a canonical v13 chord the core accepts', async () => {
+  const doc = await DocumentCore.instantiate(await artifact('confu_doc_web'));
+  try {
+    doc.factory();
+    const bass = doc.snapshot().song.tracks.find((t) => t.kind === 'melodic')!;
+    doc.apply({ type: 'editStep', track: bass.id, pattern: 0, step: 0, edit: { note: 0 } });
+    for (const chord of CHORDS) {
+      doc.apply({ type: 'editStep', track: bass.id, pattern: 0, step: 0, edit: { chord: [...chord.intervals] } });
+      const step = doc.snapshot().song.tracks.find((t) => t.id === bass.id)!.patterns[0]![0]!;
+      expect(step.chord).toEqual(chord.intervals);
+      expect(chordId(step.chord)).toBe(chord.id);
+    }
+    expect(doc.snapshot().song.version).toBe(13);
+    doc.apply({ type: 'editStep', track: bass.id, pattern: 0, step: 0, edit: { chord: [] } });
+    expect(doc.snapshot().song.tracks.find((t) => t.id === bass.id)!.patterns[0]![0]!.chord).toBeUndefined();
+    expect(() => doc.apply({ type: 'editStep', track: bass.id, pattern: 0, step: 0, edit: { chord: [7, 4] } })).toThrow();
+    expect(chordId([1, 2])).toBe('custom');
+    expect(new Set(CHORDS.map((c) => c.short)).size).toBe(CHORDS.length);
   } finally {
     doc.close();
   }
