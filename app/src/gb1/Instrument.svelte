@@ -486,6 +486,7 @@
       performanceActions.releaseSources(() => true);
       releasePunches();
       host?.releaseAuditions();
+      performanceValues = {};
       restoreRuntime();
       audioStatus = 'Audio resynced after a burst of edits.';
     });
@@ -631,6 +632,7 @@
     stick?.release();
     performanceActions.releaseSources(() => true);
     releasePunches();
+    performanceValues = {};
     renderPlaying = false;
     playing = false;
     heads = {};
