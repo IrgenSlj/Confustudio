@@ -701,12 +701,13 @@ impl Engine {
                 ..
             } = &mut slot;
             let descriptor = module.descriptor();
-            let events = events_in.as_slice();
-            // Split the block at lock offsets: each piece runs with the
+            let mut events = events_in.as_slice();
+            let mut param_events = events.iter().filter(|e| e.kind.is_param()).peekable();
+            // Read the sorted events in order. Each piece runs with the
             // params in force from its first sample.
             let mut start = 0;
             loop {
-                for e in events.iter().filter(|e| e.offset as usize == start) {
+                while let Some(e) = param_events.next_if(|e| e.offset as usize == start) {
                     match e.kind {
                         EventKind::Lock { param, value } => {
                             if let Some(l) = locks.get_mut(usize::from(param)) {
@@ -729,13 +730,7 @@ impl Engine {
                         _ => {}
                     }
                 }
-                let mut end = events
-                    .iter()
-                    .filter(|e| e.kind.is_param() && e.offset as usize > start)
-                    .map(|e| e.offset as usize)
-                    .min()
-                    .unwrap_or(n)
-                    .min(n);
+                let mut end = param_events.peek().map_or(n, |e| e.offset as usize);
                 for (k, e) in effective.iter_mut().enumerate() {
                     *e = match locks[k] {
                         Some(v) => descriptor.params[k].clamp(v),
@@ -746,16 +741,17 @@ impl Engine {
                     // Evaluate on the absolute 32-sample grid only, never at
                     // a block's edge, so any block size renders the same.
                     let frame = transport.frame + start as u64;
-                    if let Some(note) = events.iter().rev().find(|e| {
-                        e.offset as usize <= start && matches!(e.kind, EventKind::NoteOn { .. })
-                    }) {
-                        *note_tick = modulation::tick_of(
-                            &transport,
-                            transport.frame + u64::from(note.offset),
-                        );
-                    }
                     if frame.is_multiple_of(modulation::RATE) || *stale_modulation {
                         let tick = modulation::tick_of(&transport, frame);
+                        // A note exactly at the evaluation resets phase
+                        // immediately, before the module plays it.
+                        if events
+                            .iter()
+                            .take_while(|e| e.offset as usize == start)
+                            .any(|e| matches!(e.kind, EventKind::NoteOn { .. }))
+                        {
+                            *note_tick = tick;
+                        }
                         for live in modulation.iter_mut() {
                             live.evaluate(tick, *note_tick);
                         }
@@ -770,14 +766,31 @@ impl Engine {
                     }
                 }
                 module_events.clear();
-                for e in events {
-                    let at = e.offset as usize;
-                    if !e.kind.is_param() && (start..end).contains(&at) {
+                let piece_len = events
+                    .iter()
+                    .position(|e| e.offset as usize >= end)
+                    .unwrap_or(events.len());
+                let (piece_events, remaining) = events.split_at(piece_len);
+                events = remaining;
+                let mut last_note = None;
+                for e in piece_events {
+                    if !e.kind.is_param() {
                         module_events.push(Event {
-                            offset: (at - start) as u32,
+                            offset: e.offset - start as u32,
                             ..*e
                         });
+                        if matches!(e.kind, EventKind::NoteOn { .. }) {
+                            last_note = Some(e.offset);
+                        }
                     }
+                }
+                // Remember an off-grid note for the next evaluation even
+                // when this piece ends the host block.
+                if let Some(offset) = last_note
+                    && !modulation.is_empty()
+                {
+                    *note_tick =
+                        modulation::tick_of(&transport, transport.frame + u64::from(offset));
                 }
                 events_out.mark();
                 let (n_in, n_out) = (inputs.len(), outputs.len());

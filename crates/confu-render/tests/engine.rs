@@ -419,6 +419,29 @@ fn modulation_renders_bit_identically_at_any_block_size() {
 }
 
 #[test]
+fn a_note_before_the_modulation_grid_retriggers_across_host_blocks() {
+    let patch = modulated_synth(true);
+    for offset in [1, 31, 32, 63, 127] {
+        let render = |block| {
+            let mut engine = Engine::with_patch(SR, 128, &patch);
+            // Step 4 lands at the requested frame, including the last
+            // frame of some host blocks.
+            engine.seek(960.0 - f64::from(offset) / 16.0);
+            engine.play();
+            render_sliced(&mut engine, 1_024, block)
+        };
+        let expected = render(128);
+        for block in [1, 7, 32, 37] {
+            let first_diff = expected
+                .iter()
+                .zip(render(block))
+                .position(|(a, b)| a.to_bits() != b.to_bits());
+            assert_eq!(first_diff, None, "note frame {offset}, host block {block}");
+        }
+    }
+}
+
+#[test]
 fn a_step_lock_wins_over_a_lane_while_it_holds() {
     // An oscillator whose level lane sits at zero; step 0 locks the level
     // (param 1) up, so only the lock makes sound.

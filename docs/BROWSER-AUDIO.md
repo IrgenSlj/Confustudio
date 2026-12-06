@@ -287,3 +287,16 @@ and 128 frames, the WASM linear memory size immediately after a cold JSON
 load fell from 14,144 to 13,888 KiB for the 61-slot stress project and from
 8,640 to 6,592 KiB for a synthetic graph of 256 disconnected oscillators.
 These are committed WASM pages, which include allocator overhead.
+
+The renderer walks sorted parameter events and consumes each piece's event
+range once. It carries the most recent note-on's tick across the host block
+boundary, so a note-retriggered LFO sees it at the next 32-frame update.
+The regression schedules notes between updates and at block ends, then
+compares the audio bit-for-bit across host block sizes.
+
+In a synthetic ARM64 Node probe at 48 kHz, a single 128-frame oscillator
+block with 256 queued parameter events took 203 → 77 µs at p95. With 32
+events it took 5.0 → 3.5 µs. An empty control block took roughly 1.7 µs
+in both versions. The probe schedules alternating frequency and level
+changes at two records per frame, measures the render call alone and
+checks the final block against the previous engine byte-for-byte.
