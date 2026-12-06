@@ -70,7 +70,11 @@ impl Reader<'_> {
         if len > max || len > self.0.len() / min_width {
             return Err(BAD);
         }
-        (0..len).map(|_| read(self)).collect()
+        let mut values = Vec::with_capacity(len);
+        for _ in 0..len {
+            values.push(read(self)?);
+        }
+        Ok(values)
     }
 
     fn points(&mut self) -> Result<Vec<Point>> {

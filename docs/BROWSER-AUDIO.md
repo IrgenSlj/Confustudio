@@ -198,6 +198,12 @@ Keep carry state, tails, bypass fades and scheduled events sample-exact
 through churn. Avoid deployment changes for shared memory until a measured
 failure warrants that design.
 
+The prepared decoder now reserves list storage once after checking the
+count against the packet and format limits. In a warmed ARM64 Node probe
+that repeatedly loaded the same prepared 61-slot carry graph, load-call
+p95 fell from roughly 31 to 17 µs over 3,000 measured swaps per run.
+This isolates the load call from rendering, worklet messaging and UI work.
+
 ### Live swap baseline
 
 After compiling the stress song as in [PLAN](PLAN.md#browser-playback-fixtures),

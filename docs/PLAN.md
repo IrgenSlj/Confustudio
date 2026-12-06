@@ -654,6 +654,15 @@ assumed the single-note step was fine to keep. The owner chose chords. Item
 (no high-resolution clock there), so the Node harness is the render-work
 proxy and device output capture is the dropout evidence.
 
+The Rust follow-up reduced graph-load allocations and event scratch storage,
+preserved note-retrigger timing across host blocks, and added a release
+fallback for a queue saturated entirely with note-offs. The
+[browser audio measurements](BROWSER-AUDIO.md) record the spectrum, graph
+swap and bypass results. The release gate remains physical-device capture.
+The next host work is bounded committed-control reconciliation and recovery
+after a processor exception. Keep saved mix timing through the bypass
+experiments.
+
 ### Instruments (from 2026-12-05)
 
 The owner asked for four instruments built to producer standards. They are
