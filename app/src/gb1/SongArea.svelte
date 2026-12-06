@@ -14,7 +14,7 @@
    * verse. The pinned column above the bus keys edits the section itself.
    * Every change is one Rust `setArrangement`, so undo is exact.
    */
-  let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canUndo, canRedo, busy, theme, hints, wavProgress, wavReady,
+  let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canRetrySave, canUndo, canRedo, busy, theme, hints, wavProgress, wavReady,
     onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onRetrySave, onWav, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
     song: SongDocument;
     /** Folded groups: their tracks' tiles are hidden with their keys. */
@@ -29,6 +29,7 @@
     library: SongEntry[];
     songId: string;
     saveStatus: string;
+    canRetrySave: boolean;
     canUndo: boolean;
     canRedo: boolean;
     busy: boolean;
@@ -175,7 +176,7 @@
         if (file) onImportSong(file);
       }} />
     <output class="cx-save label-11" aria-live="polite">{saveStatus}</output>
-    {#if saveStatus === 'not saved (storage unavailable)'}
+    {#if canRetrySave}
       <button type="button" class="cx-len-step is-word" onclick={onRetrySave}>Retry save</button>
     {/if}
     <span class="cx-song-spacer"></span>

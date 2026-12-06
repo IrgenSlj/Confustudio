@@ -23,18 +23,36 @@ const STORE = 'songs';
 export const PRESETS = 'presets';
 const LAST = 'confu.lastSong';
 const LEGACY_KEYS = ['confu.song.v2', 'confu.song.v1'];
+let connection: Promise<IDBDatabase> | undefined;
 
 function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (connection) return connection;
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB, 2);
     req.onupgradeneeded = () => {
       for (const name of [STORE, PRESETS]) {
         if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      const forget = () => {
+        if (connection === pending) connection = undefined;
+      };
+      db.onversionchange = () => {
+        forget();
+        db.close();
+      };
+      db.onclose = forget;
+      resolve(db);
+    };
     req.onerror = () => reject(req.error ?? new Error('IndexedDB unavailable'));
   });
+  connection = pending;
+  void pending.catch(() => {
+    if (connection === pending) connection = undefined;
+  });
+  return pending;
 }
 
 export function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
@@ -46,18 +64,12 @@ export function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRe
         try {
           req = f(tx.objectStore(store));
         } catch (error) {
-          db.close();
+          tx.abort();
           reject(error);
           return;
         }
-        tx.oncomplete = () => {
-          db.close();
-          resolve(req.result);
-        };
-        tx.onabort = () => {
-          db.close();
-          reject(tx.error ?? new Error('transaction aborted'));
-        };
+        tx.oncomplete = () => resolve(req.result);
+        tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
       }),
   );
 }
@@ -71,22 +83,29 @@ export async function putSong<T>(entry: SongEntry<T>, expected: string | null | 
   const storageRevision = newId();
   const recoveryId = newId();
   let saved: SongSave<T> | undefined;
+  let writeError: unknown;
   await run('readwrite', (store) => {
     const read = store.get(entry.id);
     read.onsuccess = () => {
       const current = read.result as SongEntry | undefined;
       const matches = expected === null ? !current : !!current && current.storageRevision === expected;
       const stored = { ...entry, storageRevision };
-      if (matches) store.put(stored);
-      else {
-        stored.id = recoveryId;
-        if (!stored.name.endsWith(' (recovered)')) stored.name += ' (recovered)';
-        store.add(stored);
+      try {
+        if (matches) store.put(stored);
+        else {
+          stored.id = recoveryId;
+          if (!stored.name.endsWith(' (recovered)')) stored.name += ' (recovered)';
+          store.add(stored);
+        }
+      } catch (error) {
+        writeError = error;
+        store.transaction.abort();
+        return;
       }
       saved = { entry: stored, originalId: entry.id, previous: matches ? undefined : current };
     };
     return read;
-  });
+  }).catch((error) => { throw writeError ?? error; });
   if (!saved) throw new Error('Song transaction completed without a save');
   return saved;
 }

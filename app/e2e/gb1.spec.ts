@@ -1366,6 +1366,53 @@ test('exports the current song, imports a separate copy and keeps it through rel
   await expect(song.locator('option:checked')).toHaveText('Portable test');
 });
 
+test('retries a full-storage save on the cached connection and yields to a schema upgrade', async ({ page }) => {
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, version) {
+      const root = document.documentElement.dataset;
+      if (name === 'confustudio' && version === 2) root.storageOpens = String(Number(root.storageOpens ?? 0) + 1);
+      return open.call(this, name, version);
+    };
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'songs' && document.documentElement.dataset.storageFull === 'true') {
+        throw new DOMException('Test quota exhausted', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await page.goto('/');
+  await openArea(page, 'Song');
+  const status = page.locator('.cx-song-tools output');
+  const root = page.locator('html');
+  await expect(status).toHaveText('saved');
+  await root.evaluate((el) => el.setAttribute('data-storage-full', 'true'));
+  await openArea(page, 'Seq');
+  await pad(page, 1).click();
+  await openArea(page, 'Song');
+  await expect(status).toHaveText('not saved (storage full)');
+  await root.evaluate((el) => el.removeAttribute('data-storage-full'));
+  await page.getByRole('button', { name: 'Retry save' }).click();
+  await expect(status).toHaveText('saved');
+  await expect(root).toHaveAttribute('data-storage-opens', '1');
+
+  await expect(page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const upgrade = indexedDB.open('confustudio', 3);
+    upgrade.onblocked = () => reject(new Error('The previous connection blocked the upgrade'));
+    upgrade.onerror = () => reject(upgrade.error);
+    upgrade.onsuccess = () => {
+      resolve(upgrade.result.version);
+      upgrade.result.close();
+    };
+  }))).resolves.toBe(3);
+  await openArea(page, 'Seq');
+  await pad(page, 2).click();
+  await openArea(page, 'Song');
+  await expect(status).toHaveText('not saved (storage unavailable)');
+  await expect(root).toHaveAttribute('data-storage-opens', '2');
+});
+
 test('recovers the second of two tab edits without overwriting the first', async ({ page, context }) => {
   await page.goto('/');
   await openArea(page, 'Song');

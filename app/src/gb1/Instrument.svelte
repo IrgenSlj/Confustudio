@@ -1911,7 +1911,7 @@
         {/key}
       {:else}
         <SongArea {song} {pattern} columns={COLUMNS} {playing} {arrangementMode} at={songAt} {library} songId={wsState?.song?.id ?? ''}
-          saveStatus={wsState?.saveStatus ?? ''} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={graphBusy} {theme} {hints}
+          saveStatus={wsState?.saveStatus ?? ''} canRetrySave={!!wsState?.canRetrySave} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={graphBusy} {theme} {hints}
           onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
           onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
           onImportSong={(file) => void importSong(file).catch(report)} onExportSong={exportSong}

@@ -12,7 +12,8 @@ import { describeBlocks } from './view';
 type Audio = Pick<EngineHost, 'applyDocumentUpdate' | 'monitor'>;
 type Monitor = Parameters<Audio['monitor']>[0];
 type SongIdentity = Omit<SongEntry, 'song' | 'storageRevision'>;
-type SaveStatus = 'saving…' | 'saved' | 'saved as a recovery copy' | 'not saved (storage unavailable)';
+type SaveFailure = 'not saved (storage full)' | 'not saved (storage unavailable)';
+type SaveStatus = 'saving…' | 'saved' | 'saved as a recovery copy' | SaveFailure;
 interface SongDraft {
   identity: SongIdentity;
   storageRevision: string | null | undefined;
@@ -56,6 +57,7 @@ export interface WorkspaceState {
   canUndo: boolean;
   canRedo: boolean;
   saveStatus: SaveStatus | null;
+  canRetrySave: boolean;
 }
 
 /** Coordinates one Rust document with the song library and the live worklet. */
@@ -88,6 +90,7 @@ export class BlocksWorkspace {
       canUndo: this.update.canUndo,
       canRedo: this.update.canRedo,
       saveStatus: this.draft?.status ?? null,
+      canRetrySave: this.canRetrySave,
     };
   }
 
@@ -233,9 +236,13 @@ export class BlocksWorkspace {
   }
 
   retrySave(): Promise<void> {
-    if (this.draft?.status !== 'not saved (storage unavailable)') return this.writes;
+    if (!this.draft || !this.canRetrySave) return this.writes;
     this.save(this.draft, this.snapshot().song);
     return this.writes;
+  }
+
+  private get canRetrySave(): boolean {
+    return this.draft?.status === 'not saved (storage unavailable)' || this.draft?.status === 'not saved (storage full)';
   }
 
   private save(draft: SongDraft, snapshot: SongDocument): void {
@@ -260,9 +267,11 @@ export class BlocksWorkspace {
       }
       this.onStored?.(result);
     });
-    this.writes = operation.catch(() => {
+    this.writes = operation.catch((error) => {
       if (draft.snapshot === snapshot && (this.draft !== draft || this.saveTimer === undefined)) {
-        draft.status = 'not saved (storage unavailable)';
+        draft.status = error instanceof DOMException && error.name === 'QuotaExceededError'
+          ? 'not saved (storage full)'
+          : 'not saved (storage unavailable)';
       }
     }).then(() => {
       if (this.draft === draft) this.onChange();

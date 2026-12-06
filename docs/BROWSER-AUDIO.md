@@ -379,10 +379,14 @@ cargo test -p confu-dsp four_x_identity --locked
 - Use the [signal-path timing baseline](#signal-path-timing-baseline) to
   prototype phase-aligned bypass on oversampled inserts. Validate sends,
   automation and live edits before altering saved mix timing.
-- Cache the IndexedDB connection, close it on version changes, and expose
-  quota failure without losing the dirty revision. Define whether live
-  scene morph is a performance gesture or a committed edit. Test the chosen
-  contract through export, reload and undo.
+- Song and preset transactions share one IndexedDB connection per tab.
+  The connection closes on a schema change. Failed writes leave the dirty
+  revision available for retry, with separate status for storage quota.
+  The browser regression injects a quota failure during a save, retries
+  on the same connection and verifies that another connection can upgrade
+  the schema. The two-tab recovery test still covers concurrent edits.
+- Define whether live scene morph is a performance gesture or a committed
+  edit. Test the chosen contract through export, reload and undo.
 - Build song links on the existing validated import with an explicit
   open-a-copy action, format limits and version checks. Use first-party
   face art for social preview. Preserve local editing and file interchange.
