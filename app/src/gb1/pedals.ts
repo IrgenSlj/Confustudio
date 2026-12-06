@@ -88,21 +88,23 @@ export const DARK_PRINTS = new Set(['batcat', 'fabulous-eq', 'marsecho']);
 
 /** Keeps the print's box (the `cover`ed print in the art frame `node`) in
  * CSS variables on the face, so a knob can sit on a point of the print:
- * `--cf-art-s` px per print unit, `--cf-art-x`/`--cf-art-y` its top left. */
-export function printBox(node: HTMLElement, focus: number) {
-  let f = focus;
-  const face = node.parentElement!;
-  const set = () => {
-    const s = Math.max(node.clientWidth / 240, node.clientHeight / 360);
-    face.style.setProperty('--cf-art-s', `${s}px`);
-    face.style.setProperty('--cf-art-x', `${(node.clientWidth - 240 * s) * f}px`);
-    face.style.setProperty('--cf-art-y', `${node.offsetTop}px`);
-  };
-  const observer = new ResizeObserver(set);
-  observer.observe(node);
-  return {
-    update(next: number) { f = next; set(); },
-    destroy() { observer.disconnect(); },
+ * `--cf-art-s` px per print unit and `--cf-art-x` its left edge. */
+export function printBox(focus: number) {
+  return (node: HTMLElement) => {
+    const face = node.parentElement!;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      const scale = Math.max(width / 240, height / 360);
+      face.style.setProperty('--cf-art-s', `${scale}px`);
+      face.style.setProperty('--cf-art-x', `${(width - 240 * scale) * focus}px`);
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      face.style.removeProperty('--cf-art-s');
+      face.style.removeProperty('--cf-art-x');
+    };
   };
 }
 

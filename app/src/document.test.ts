@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { DocumentCore, type DocumentUpdate } from './document';
 import { descriptor } from './params';
 import { CHORDS, chordId } from './gb1/chords';
+import { Encoder } from './protocol';
 
 const artifact = (name: string) => readFile(new URL(`./wasm/${name}.wasm`, import.meta.url));
 const fixture = async (name: string): Promise<unknown> =>
@@ -169,6 +170,25 @@ test('morph is runtime-only and clears previously applied values', async () => {
       }
     }
     expect(cutoff).toBe(630);
+  } finally {
+    doc.close();
+  }
+});
+
+test('tempo edits update the live clock and the fresh patch without changing scene records', async () => {
+  const doc = await DocumentCore.instantiate(await artifact('confu_doc_web'));
+  try {
+    doc.open(await fixture('rich-song'));
+    doc.morph({ a: 0, b: 1, position: 0.75 });
+    const snapshot = doc.snapshot().song;
+    const before = doc.engine();
+    const update = doc.apply({ type: 'setTempo', value: 137 });
+    expect(update).toMatchObject({ kind: 'records', changed: true, songTempo: 137 });
+    expect(update.records).toEqual(new Encoder().tempo(137).take());
+    expect(doc.engine()).toMatchObject({ kind: 'patch', patch: { tempo: 137 }, records: before.records });
+    expect(doc.snapshot().song).toEqual({ ...snapshot, tempo: 137 });
+    expect(doc.undo().records).toEqual(new Encoder().tempo(snapshot.tempo).take());
+    expect(doc.redo().records).toEqual(update.records);
   } finally {
     doc.close();
   }

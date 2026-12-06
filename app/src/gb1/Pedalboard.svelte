@@ -238,7 +238,7 @@
           <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
           <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
           <div class="cf-pedal-face" class:is-dark={DARK_PRINTS.has(PRINTS[item.module] ?? '')}>
-            <figure class="cf-pedal-art" aria-hidden="true" use:printBox={focus}>{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focus * 100}% 0`} />{/if}</figure>
+            <figure class="cf-pedal-art" aria-hidden="true" {@attach layout.hero && printBox(focus)}>{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focus * 100}% 0`} />{/if}</figure>
             {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
             <header class="cf-pedal-head">
               <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
@@ -416,7 +416,7 @@
         <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
         <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
         <div class="cf-pedal-face" class:is-dark={DARK_PRINTS.has(PRINTS['confu.limiter'] ?? '')}>
-          <figure class="cf-pedal-art" aria-hidden="true" use:printBox={focusOf('confu.limiter')}>{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focusOf('confu.limiter') * 100}% 0`} />{/if}</figure>
+          <figure class="cf-pedal-art" aria-hidden="true">{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focusOf('confu.limiter') * 100}% 0`} />{/if}</figure>
           {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
           <header class="cf-pedal-head">
             <div class="cf-pedal-presets">

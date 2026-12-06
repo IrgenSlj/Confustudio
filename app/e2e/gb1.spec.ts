@@ -214,6 +214,15 @@ test('Marsattack switches its tape heads', async ({ page }) => {
   const board = await openEffects(page);
   await board.getByRole('button', { name: /Add effect/ }).click();
   await board.getByRole('button', { name: 'Marsattack', exact: true }).click();
+  const pedal = board.getByRole('article', { name: /^Marsattack, slot/ });
+  await expect.poll(() => pedal.evaluate((el) => {
+    const art = el.querySelector('.cf-pedal-art')!.getBoundingClientRect();
+    const knob = el.querySelector('.cf-pedal-hero .cf-knob-body')!.getBoundingClientRect();
+    const scale = Math.max(art.width / 240, art.height / 360);
+    // The cockpit is at the horizontal centre and 150 units down the print.
+    return Math.max(Math.abs(knob.x + knob.width / 2 - (art.x + art.width / 2)),
+      Math.abs(knob.y + knob.height / 2 - (art.y + 150 * scale)));
+  })).toBeLessThan(2);
   const heads = board.getByRole('group', { name: 'Marsattack heads' });
   const head = (n: number) => heads.getByRole('button', { name: `Head ${n}` });
   // Heads 1 and 3 by default; 2 joins, then 1 and 3 leave, and the last

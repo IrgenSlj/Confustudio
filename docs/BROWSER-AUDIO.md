@@ -413,8 +413,47 @@ cargo test -p confu-dsp four_x_identity --locked
   A warm ARM64 Node probe of 1,000 reads measured 0.29 ms p95 for the
   19.6 kB demo snapshot and 0.73 ms p95 for the 53.3 kB stress snapshot,
   including decoding, parsing and padding the patterns. These measurements
-  cover the document exchange. Browser paint and device measurements
-  are still open.
+  cover the document exchange.
+
+### Browser interaction profile
+
+Run against the production preview from `app/`. Use the same Chrome
+build and CPU setting for both revisions. The script runs the demo and
+stress fixtures with the Pixel 7 viewport and touch input. Raw Chrome
+traces go in `target/browser-profile/`.
+
+```sh
+npm run build
+npm run preview
+# In a second terminal in app/
+node scripts/profile-browser.mjs http://localhost:5291/ baseline 4
+```
+
+The desktop ARM64 measurements use 4× renderer throttling. The browser
+reports first contentful paint, and the runner records when the pads
+become available. Event Timing reports observed interactions in 8 ms
+increments with a 16 ms reporting threshold. Use the trace for continuous
+drag, layout, paint and long tasks. These measurements cover the browser
+renderer. Use the wired capture procedure for audio dropout evidence.
+[W3C Event Timing](https://www.w3.org/TR/event-timing/)
+
+The drawer trace found repeated size reads and style writes during effect
+mount. Only Marsattack and Punch position a knob on the print. Observe
+those two faces and reuse the dimensions from the observer callback.
+Three comparison runs reduced the largest drawer task from 64–73 ms
+to 51–56 ms for the demo and from 75–85 ms to 63–74 ms for stress.
+The observed interaction latency varied more across runs. Opening the
+mixer still has a layout and component-mount cost and merits its own
+trace before another change.
+
+Tempo edits now update the Rust transport state and return the validated
+tempo with the revision. The workspace shares the rest of the snapshot.
+The isolated stress edit fell from 324 µs to 4 µs p95 across 1,000
+changes in ARM64 Node. In one production-browser run, p95 animation
+callback cost during the stress tempo sweep fell from 6.6–6.9 ms to
+2.9 ms. The mixer EQ preview computes a set of coefficients once per
+curve. Its 48-point shaped response fell from 23 µs to 14 µs p95,
+with identical responses for flat settings and three shaped curves.
 
 ## After the playback gate
 

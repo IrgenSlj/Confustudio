@@ -146,12 +146,12 @@
 .cf-pedal-hero {
   position: absolute; z-index: 2; --cf-pedal-knob: var(--cf-pedal-knob-hero, 72px);
   left: calc(var(--cf-art-x, 0px) + var(--cf-at-x) * var(--cf-art-s, 1px));
-  top: calc(var(--cf-art-y, 0px) + var(--cf-at-y) * var(--cf-art-s, 1px) - var(--cf-pedal-knob) / 2);
+  top: calc(var(--cf-art-top, 0px) + var(--cf-at-y) * var(--cf-art-s, 1px) - var(--cf-pedal-knob) / 2);
   transform: translateX(-50%);
 }
 .cf-pedal-hero .cf-knob { --cf-cap: var(--cf-pedal-hero-cap, var(--ink-900)) !important; }
 /* The window under a hero keeps clear of it and its legend. */
-.cf-pedal-face:has(.cf-pedal-hero) > .cf-pedal-window { min-height: calc(var(--cf-art-y, 0px) + var(--cf-hero-bottom) * var(--cf-art-s, 1px) + var(--cf-pedal-knob-hero, 72px) / 2 - 36px); }
+.cf-pedal-face:has(.cf-pedal-hero) > .cf-pedal-window { min-height: calc(var(--cf-art-top, 0px) + var(--cf-hero-bottom) * var(--cf-art-s, 1px) + var(--cf-pedal-knob-hero, 72px) / 2 - 36px); }
 .cf-pedal[data-pedal="marsecho"] { --cf-hero-bottom: 150; --cf-pedal-knob-hero: clamp(76px, 40cqi, 112px); }
 .cf-pedal[data-pedal="punch"] { --cf-hero-bottom: 120; --cf-pedal-knob-hero: clamp(52px, 24cqi, 72px); }
 /* The blend knob (every pedal's mix, by the footswitch): an aluminium cap

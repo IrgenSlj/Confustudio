@@ -544,7 +544,24 @@ impl EqSettings {
 
     /// Exact response at `freq_hz`, in dB: the curve the mixer draws.
     pub fn response_db(self, freq_hz: f32, sample_rate: f32) -> f32 {
-        self.coefs(sample_rate)
+        Self::eval_response(&self.coefs(sample_rate), freq_hz, sample_rate)
+    }
+
+    /// Gets the exact response across a set of frequencies, reusing one
+    /// set of filter coefficients and evaluating the same curve as the DSP.
+    pub fn response_curve(
+        self,
+        frequencies: impl IntoIterator<Item = f32>,
+        sample_rate: f32,
+    ) -> impl Iterator<Item = f32> {
+        let coefficients = self.coefs(sample_rate);
+        frequencies
+            .into_iter()
+            .map(move |freq_hz| Self::eval_response(&coefficients, freq_hz, sample_rate))
+    }
+
+    fn eval_response(coefs: &[Coefs; 3], freq_hz: f32, sample_rate: f32) -> f32 {
+        coefs
             .iter()
             .map(|c| c.response_db(freq_hz, sample_rate))
             .sum()

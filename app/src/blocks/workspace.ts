@@ -289,8 +289,17 @@ export class BlocksWorkspace {
 
   private accept(update: DocumentUpdate, persist = update.changed): Promise<void> {
     if (update.revision !== this.update.revision) {
-      this.documentSnapshot = undefined;
-      this.parameterCache.clear();
+      if (update.songTempo !== undefined) {
+        if (this.documentSnapshot) {
+          this.documentSnapshot = {
+            revision: update.revision,
+            song: { ...this.documentSnapshot.song, tempo: update.songTempo },
+          };
+        }
+      } else {
+        this.documentSnapshot = undefined;
+        this.parameterCache.clear();
+      }
     }
     this.update = update;
     if (persist && this.draft) {

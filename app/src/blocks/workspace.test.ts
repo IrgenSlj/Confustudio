@@ -150,10 +150,12 @@ test('continuous edits save within the dirty deadline and then resume normal aut
   vi.mocked(putSong).mockClear();
   try {
     await app.create({ id: 'ongoing', name: 'Ongoing', updated: Date.now() });
+    const tracks = app.snapshot().song.tracks;
     for (let bpm = 130; bpm <= 133; bpm++) {
       await vi.advanceTimersByTimeAsync(350);
       await app.apply({ type: 'setTempo', value: bpm });
     }
+    expect(app.snapshot().song.tracks).toBe(tracks);
     expect(app.state.saveStatus).toBe('saving…');
     expect(putSong).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);

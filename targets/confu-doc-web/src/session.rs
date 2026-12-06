@@ -155,12 +155,13 @@ impl Session {
                     high_freq: or("highFreq", flat.high_freq),
                 };
                 const RATE: f32 = 48_000.0;
-                let curve = (0..points).map(|i| {
+                let frequencies = (0..points).map(|i| {
                     // 20 Hz to 20 kHz, evenly in octaves.
-                    let f = 20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32);
-                    let db = settings.response_db(f, RATE);
-                    Value::Number(f64::from((db * 100.0).round() / 100.0))
+                    20.0 * 1_000f32.powf(i as f32 / (points - 1) as f32)
                 });
+                let curve = settings
+                    .response_curve(frequencies, RATE)
+                    .map(|db| Value::Number(f64::from((db * 100.0).round() / 100.0)));
                 Ok(Response::json(Value::Array(curve.collect())))
             }
             "blockCurve" => {
@@ -197,17 +198,28 @@ impl Session {
     }
 
     fn apply(&mut self, command: Command, time: f64, coalesce: bool) -> Result<Response, String> {
-        // Knob drags and scene edits never change topology or sequencer data.
+        // These edits never change topology or sequencer data.
         let param = match &command {
             Command::SetParam { block, id, .. } => Some((*block, id.clone())),
             _ => None,
         };
         let scene = matches!(command, Command::SetScene { .. });
+        let tempo = matches!(command, Command::SetTempo(_));
         let changed = self
             .history
             .apply(&mut self.song, command, time, coalesce)
             .map_err(|e| e.to_string())?;
-        if changed && (param.is_some() || scene) {
+        if changed && tempo {
+            self.revision = self.revision.wrapping_add(1);
+            self.patch.tempo = self.song.tempo();
+            let ops = [EngineOp::Tempo(self.patch.tempo)];
+            self.engine.apply(&ops);
+            let mut response = self.records(true, &ops);
+            if let Value::Object(fields) = &mut response.body {
+                fields.push(("songTempo".to_owned(), Value::Number(self.patch.tempo)));
+            }
+            Ok(response)
+        } else if changed && (param.is_some() || scene) {
             self.revision = self.revision.wrapping_add(1);
             let address = param.map(|(block, id)| self.refresh_parameter(block, &id));
             Ok(self.update_live_params(true, address))

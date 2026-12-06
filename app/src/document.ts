@@ -187,6 +187,8 @@ type UpdateBody = {
   changed: boolean;
   canUndo: boolean;
   canRedo: boolean;
+  /** Present when tempo is the only change to the canonical song. */
+  songTempo?: number;
 } & (
   | {
       kind: 'patch';

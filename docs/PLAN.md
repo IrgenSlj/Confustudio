@@ -676,6 +676,10 @@ saved mix timing through the bypass experiments.
   covered by the [browser audio release plan](BROWSER-AUDIO.md). The
   document view, autosave and export share the parsed Rust snapshot for
   each revision.
+- The [browser interaction profile](BROWSER-AUDIO.md#browser-interaction-profile)
+  covers cold startup, pad edits, tempo sweeps and the effects and mixer
+  paths during playback. Reuse it for the first mixer paint and for
+  physical-device measurements.
 - Hardware acceptance remains open. Run the wired demo and stress
   captures, test interruption and route recovery, and audition the
   oversampled bypass renders. Use the recordings and build details to
