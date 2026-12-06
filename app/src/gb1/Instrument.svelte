@@ -478,7 +478,14 @@
   async function initialize() {
     const core = await DocumentCore.load();
     if (disposed) { core.close(); return; }
-    workspace = new BlocksWorkspace(core, changed, audioFailure, songStored);
+    workspace = new BlocksWorkspace(core, changed, audioFailure, songStored, () => {
+      stick?.release();
+      performanceActions.releaseSources(() => true);
+      releasePunches();
+      host?.releaseAuditions();
+      restoreRuntime();
+      audioStatus = 'Audio resynced after a burst of edits.';
+    });
     try { library = await loadLibrary(); } catch { status = 'Song library unavailable'; }
     if (disposed) return;
     const entry = library.find((e) => e.id === lastSongId()) ?? library[0];

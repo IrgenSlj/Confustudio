@@ -17,9 +17,9 @@ const insert = {
   block: { id: 700, module: 'confu.delay' },
 } as const;
 
-async function workspace(onAudioError = vi.fn()) {
+async function workspace(onAudioError = vi.fn(), onAudioResync = vi.fn()) {
   const wasm = await readFile(new URL('../wasm/confu_doc_web.wasm', import.meta.url));
-  return new BlocksWorkspace(await DocumentCore.instantiate(wasm), vi.fn(), onAudioError);
+  return new BlocksWorkspace(await DocumentCore.instantiate(wasm), vi.fn(), onAudioError, undefined, onAudioResync);
 }
 
 test('the design view uses real descriptors and waits for patch acknowledgements', async () => {
@@ -74,6 +74,62 @@ test('a failed patch detaches the worklet and a fresh attachment gets the latest
       slots: expect.objectContaining({ 700: expect.any(Number) }),
     }));
   } finally {
+    await app.close();
+  }
+});
+
+test('a stalled attachment folds excess edits into the latest live graph', async () => {
+  const resynced = vi.fn();
+  const app = await workspace(vi.fn(), resynced);
+  let release!: () => void;
+  const stall = new Promise<void>((resolve) => { release = resolve; });
+  const applyDocumentUpdate = vi.fn(async (_update: DocumentUpdate) => {});
+  applyDocumentUpdate.mockImplementationOnce(() => stall);
+  try {
+    const attaching = app.attachAudio({ applyDocumentUpdate, monitor: vi.fn() });
+    const edits = [app.apply(insert)];
+    for (let bpm = 121; bpm <= 190; bpm++) {
+      edits.push(app.apply({ type: 'setTempo', value: bpm }));
+    }
+    expect(applyDocumentUpdate).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([attaching, ...edits]);
+    expect(applyDocumentUpdate).toHaveBeenCalledTimes(2);
+    const latest = app.renderPatch();
+    expect(applyDocumentUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+      patch: { ...latest.patch, carry: [] },
+      slots: latest.slots,
+      records: latest.records,
+    }));
+    expect(resynced).toHaveBeenCalledOnce();
+    await app.apply({ type: 'setTempo', value: 191 });
+    expect(applyDocumentUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'records' }));
+  } finally {
+    release();
+    await app.close();
+  }
+});
+
+test('overflow retains a song switch as a fresh graph', async () => {
+  const resynced = vi.fn();
+  const app = await workspace(vi.fn(), resynced);
+  let release!: () => void;
+  const stall = new Promise<void>((resolve) => { release = resolve; });
+  const applyDocumentUpdate = vi.fn(async (_update: DocumentUpdate) => {});
+  applyDocumentUpdate.mockImplementationOnce(() => stall);
+  try {
+    const attaching = app.attachAudio({ applyDocumentUpdate, monitor: vi.fn() });
+    const opening = app.open({ id: 'other', name: 'Other', updated: 1, song: app.snapshot().song });
+    const edits = Array.from({ length: 60 }, (_, i) => app.apply({ type: 'setTempo', value: 130 + i }));
+    release();
+    await Promise.all([attaching, opening, ...edits]);
+    expect(applyDocumentUpdate).toHaveBeenCalledTimes(2);
+    expect(applyDocumentUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+      patch: app.renderPatch().patch,
+    }));
+    expect(resynced).not.toHaveBeenCalled();
+  } finally {
+    release();
     await app.close();
   }
 });

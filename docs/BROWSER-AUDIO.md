@@ -129,9 +129,14 @@ in-flight batches and 192 KiB, with an oversized transaction traveling
 alone. A live graph load waits for prior credits, and new-slot commands
 wait for the load and its initial controls to be acknowledged. The audio
 thread drains old controls only under its normal block budget. The main
-thread still retains ordered work during a stall. The worklet warns and
-continues rendering if its own queue rejects a batch. A total committed
-backlog bound with canonical-state reconciliation remains open.
+thread retains up to 32 waiting document updates and 256 KiB measured
+at the Rust exchange boundary. Document records wait for send credit
+before the workspace forwards the next edit. On overflow, the workspace
+replaces waiting updates with one full graph from the latest document.
+A same-song rebuild preserves the engine transport. A queued song switch
+still loads fresh. Momentary controls use the separate host path. The
+worklet warns and continues rendering if its own queue rejects a batch.
+A cap for accumulated direct host controls remains open.
 
 Place the backlog bound at both producers. `BlocksWorkspace.send` can
 retain document updates behind a load acknowledgement even while the

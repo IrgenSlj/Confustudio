@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { EngineHost } from './engine';
 import type { FromWorklet, ToWorklet } from './messages';
-import { Code } from './protocol';
+import { Code, Encoder } from './protocol';
 
 test('audition releases follow carried blocks and clear on replacement or stop', async () => {
   vi.useFakeTimers();
@@ -31,7 +31,7 @@ test('audition releases follow carried blocks and clear on replacement or stop',
     { state: 'closed' }, { port, disconnect() {} },
   ]) as EngineHost;
   const load = (slot: number, patch: object) => host.applyDocumentUpdate({
-    revision: 1, changed: true, canUndo: false, canRedo: false,
+    revision: 1, changed: true, canUndo: false, canRedo: false, wireBytes: 0,
     kind: 'patch', patch, slots: { 10: slot }, records: new Uint8Array(),
   });
   try {
@@ -68,7 +68,7 @@ test('limits in-flight controls and waits for old slots before sending a live lo
   ]) as EngineHost;
   const receive = (data: FromWorklet) => port.onmessage({ data });
   const load = (slot: number, patch: object) => host.applyDocumentUpdate({
-    revision: 1, changed: true, canUndo: false, canRedo: false,
+    revision: 1, changed: true, canUndo: false, canRedo: false, wireBytes: 0,
     kind: 'patch', patch, slots: { 10: slot }, records: new Uint8Array(),
   });
   const controls = () => sent.filter((message) => message.type === 'control');
@@ -83,16 +83,24 @@ test('limits in-flight controls and waits for old slots before sending a live lo
       await Promise.resolve();
     }
     expect(controls()).toHaveLength(8);
+    const delivered = vi.fn();
+    const documentEdit = host.applyDocumentUpdate({
+      revision: 2, changed: true, canUndo: true, canRedo: false, wireBytes: 16,
+      kind: 'records', records: new Encoder().setParam(1, 0, 0.5).take(),
+    }).then(delivered);
     const loading = load(4, { carry: [[1, 4]] });
     host.audition(10, 0, 0.8);
     await Promise.resolve();
+    expect(delivered).not.toHaveBeenCalled();
     expect(sent.filter((message) => message.type === 'load')).toHaveLength(1);
     receive({ type: 'controlsDrained', ticket: controls().at(-1)!.ticket! });
-    expect(controls()).toHaveLength(12);
+    await documentEdit;
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(controls()).toHaveLength(13);
     expect(sent.filter((message) => message.type === 'load')).toHaveLength(1);
     receive({ type: 'controlsDrained', ticket: controls().at(-1)!.ticket! });
     expect(sent.at(-1)).toMatchObject({ type: 'load', id: 2 });
-    expect(controls()).toHaveLength(12);
+    expect(controls()).toHaveLength(13);
     receive({ type: 'loaded', id: 2 });
     await loading;
     const audition = new DataView(controls().at(-1)!.records.buffer);

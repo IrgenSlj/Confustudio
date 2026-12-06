@@ -12,7 +12,9 @@ import { Encoder } from './protocol';
 
 type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
 
-type OrderedMessage = Extract<ToWorklet, { type: 'control' | 'load' }>;
+type OrderedMessage =
+  | (Extract<ToWorklet, { type: 'control' }> & { sent?: (error?: Error) => void })
+  | Extract<ToWorklet, { type: 'load' }>;
 
 // Leave headroom for the worklet's byte and batch caps. Oversized atomic
 // document updates travel alone. Live loads wait for all older credit back.
@@ -176,7 +178,9 @@ export class EngineHost {
       const ticket = ++this.ticket;
       this.inFlight.set(ticket, bytes);
       this.inFlightBytes += bytes;
-      this.post({ ...message, ticket }, [message.records.buffer as ArrayBuffer]);
+      const { sent, ...control } = message;
+      this.post({ ...control, ticket }, [control.records.buffer as ArrayBuffer]);
+      sent?.();
     }
   }
 
@@ -225,8 +229,8 @@ export class EngineHost {
         load.resolve();
         this.pumpControls();
       } else {
-        this.ordered.length = 0;
         const error = new Error(m.message);
+        this.clearOrdered(error);
         load.reject(error);
         for (const pending of this.pending.values()) pending.reject(error);
         this.pending.clear();
@@ -246,7 +250,7 @@ export class EngineHost {
     this.clearAuditions();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
-    this.ordered.length = 0;
+    this.clearOrdered(error);
     this.inFlight.clear();
     this.onError?.(error);
   }
@@ -255,13 +259,20 @@ export class EngineHost {
     this.lifecycle.abort();
     this.compiler?.close();
     this.clearAuditions();
-    for (const pending of this.pending.values()) pending.reject(new Error('audio engine closed'));
+    const error = new Error('audio engine closed');
+    for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
-    this.ordered.length = 0;
+    this.clearOrdered(error);
     this.inFlight.clear();
     this.node.disconnect();
     this.node.port.close();
     if (this.context.state !== 'closed') await this.context.close();
+  }
+
+  private clearOrdered(error: Error): void {
+    for (const message of this.ordered.splice(0)) {
+      if (message.type === 'control') message.sent?.(error);
+    }
   }
 
   /** The most recent two bars of stereo output, at the current tempo. */
@@ -330,7 +341,13 @@ export class EngineHost {
     } else if (update.records.length) {
       this.flush();
       const records = update.records.slice();
-      this.sendOrdered({ type: 'control', records });
+      // Keep at most one waiting document update in the host. The workspace
+      // owns and bounds later edits until credit lets this batch leave.
+      await new Promise<void>((resolve, reject) => {
+        this.sendOrdered({
+          type: 'control', records, sent: (error) => error ? reject(error) : resolve(),
+        });
+      });
     }
   }
 

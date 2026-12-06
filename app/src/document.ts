@@ -192,7 +192,7 @@ type UpdateBody = {
   | { kind: 'none' | 'records' }
 );
 
-export type DocumentUpdate = UpdateBody & { records: Uint8Array<ArrayBuffer> };
+export type DocumentUpdate = UpdateBody & { records: Uint8Array<ArrayBuffer>; wireBytes: number };
 
 interface Exports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -323,11 +323,11 @@ export class DocumentCore {
   }
 
   private update(request: object): DocumentUpdate {
-    const { body, records } = this.request(request);
-    return { ...(body as UpdateBody), records };
+    const { body, records, wireBytes } = this.request(request);
+    return { ...(body as UpdateBody), records, wireBytes };
   }
 
-  private request(request: object): { body: unknown; records: Uint8Array<ArrayBuffer> } {
+  private request(request: object): { body: unknown; records: Uint8Array<ArrayBuffer>; wireBytes: number } {
     const handle = this.handle;
     if (!handle) throw new Error('document session is closed');
     const bytes = this.encoder.encode(JSON.stringify(request, (_key, value: unknown) => {
@@ -346,7 +346,7 @@ export class DocumentCore {
     if (status !== 0) throw new DocumentError(text);
     const records = new Uint8Array(view, this.wasm.confu_doc_records(handle), this.wasm.confu_doc_records_len(handle));
     // The next request can reuse or grow WASM memory.
-    return { body: JSON.parse(text), records: records.slice() };
+    return { body: JSON.parse(text), records: records.slice(), wireBytes: output.byteLength + records.byteLength };
   }
 }
 

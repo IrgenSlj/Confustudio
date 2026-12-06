@@ -22,6 +22,33 @@ interface SongDraft {
 }
 const SAVE_IDLE_MS = 400;
 const SAVE_MAX_DIRTY_MS = 1_500;
+const WAITING_AUDIO_UPDATES = 32;
+const WAITING_AUDIO_BYTES = 256 * 1024;
+
+function audioCompletion() {
+  let resolve!: () => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+type PendingAudio = ReturnType<typeof audioCompletion> & (
+  | { kind: 'update'; update: DocumentUpdate }
+  | { kind: 'resync'; fresh: boolean }
+);
+interface AudioConnection {
+  audio: Audio;
+  waiting: PendingAudio[];
+  bytes: number;
+  busy: boolean;
+}
+
+function startsFresh(update: DocumentUpdate): boolean {
+  return update.kind === 'patch' && !('carry' in update.patch);
+}
 
 export interface WorkspaceState {
   song: SongIdentity | null;
@@ -34,9 +61,9 @@ export interface WorkspaceState {
 /** Coordinates one Rust document with the song library and the live worklet. */
 export class BlocksWorkspace {
   private draft: SongDraft | null = null;
+  private songGeneration = 0;
   private update: DocumentUpdate;
-  private connection: { audio: Audio } | null = null;
-  private audioQueue = Promise.resolve();
+  private connection: AudioConnection | null = null;
   private taps: Monitor = [];
   private readonly parameterCache = new Map<BlockId, ReturnType<DocumentCore['parameters']>>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -49,6 +76,7 @@ export class BlocksWorkspace {
     private readonly onChange: () => void,
     private readonly onAudioError: (error: unknown) => void,
     private readonly onStored?: (result: SongSave<SongDocument>) => void,
+    private readonly onAudioResync?: () => void,
   ) {
     this.update = core.engine();
   }
@@ -116,13 +144,18 @@ export class BlocksWorkspace {
   }
 
   async attachAudio(audio: Audio): Promise<void> {
-    this.connection = { audio };
+    this.detachAudio();
+    this.connection = { audio, waiting: [], bytes: 0, busy: false };
     audio.monitor(this.taps);
     await this.send(this.core.engine());
   }
 
   detachAudio(): void {
+    const connection = this.connection;
     this.connection = null;
+    if (connection) {
+      for (const waiting of connection.waiting.splice(0)) waiting.resolve();
+    }
   }
 
   monitor(blocks: Monitor): void {
@@ -149,6 +182,7 @@ export class BlocksWorkspace {
     const update = this.core.open(draft.snapshot);
     this.drafts.set(id, draft);
     this.draft = draft;
+    this.songGeneration++;
     return this.accept(update, persist);
   }
 
@@ -157,6 +191,7 @@ export class BlocksWorkspace {
     const update = this.core.factory();
     this.draft = { identity: { ...song }, storageRevision: null, snapshot: undefined, status: 'saving…', recovered: false };
     this.drafts.set(song.id, this.draft);
+    this.songGeneration++;
     return this.accept(update, true);
   }
 
@@ -255,17 +290,59 @@ export class BlocksWorkspace {
   private send(update: DocumentUpdate): Promise<void> {
     const connection = this.connection;
     if (!connection || update.kind === 'none') return Promise.resolve();
-    const pending = this.audioQueue.then(() => {
-      if (this.connection === connection) return connection.audio.applyDocumentUpdate(update);
-    });
-    this.audioQueue = pending.catch((error) => {
-      // A replacement may have failed. Recover from the canonical document
-      // on the next attachment instead of sending deltas to an unknown graph.
-      if (this.connection === connection) {
-        this.connection = null;
-        this.onAudioError(error);
+    const next = connection.waiting[0];
+    if (next?.kind === 'resync') {
+      next.fresh ||= startsFresh(update);
+      return next.promise;
+    }
+
+    let pending: PendingAudio;
+    if (connection.busy && (connection.waiting.length >= WAITING_AUDIO_UPDATES
+        || connection.bytes + update.wireBytes > WAITING_AUDIO_BYTES)) {
+      pending = { ...audioCompletion(), kind: 'resync', fresh: startsFresh(update) };
+      for (const waiting of connection.waiting.splice(0)) {
+        if (waiting.kind === 'update') pending.fresh ||= startsFresh(waiting.update);
+        void pending.promise.then(waiting.resolve, waiting.reject);
       }
-    });
-    return pending;
+      connection.bytes = 0;
+    } else {
+      pending = { ...audioCompletion(), kind: 'update', update };
+      connection.bytes += update.wireBytes;
+    }
+    connection.waiting.push(pending);
+    if (!connection.busy) void this.drainAudio(connection);
+    return pending.promise;
+  }
+
+  private async drainAudio(connection: AudioConnection): Promise<void> {
+    connection.busy = true;
+    while (this.connection === connection) {
+      const pending = connection.waiting.shift();
+      if (!pending) break;
+      try {
+        if (pending.kind === 'update') {
+          connection.bytes -= pending.update.wireBytes;
+          await connection.audio.applyDocumentUpdate(pending.update);
+        } else {
+          const songGeneration = this.songGeneration;
+          const update = this.core.engine();
+          if (update.kind !== 'patch') throw new Error('No song patch for audio recovery');
+          await connection.audio.applyDocumentUpdate(pending.fresh ? update : {
+            ...update, patch: { ...update.patch, carry: [] },
+          });
+          if (this.connection === connection && !pending.fresh && songGeneration === this.songGeneration) {
+            this.onAudioResync?.();
+          }
+        }
+        pending.resolve();
+      } catch (error) {
+        pending.reject(error);
+        if (this.connection === connection) {
+          this.detachAudio();
+          this.onAudioError(error);
+        }
+      }
+    }
+    connection.busy = false;
   }
 }
