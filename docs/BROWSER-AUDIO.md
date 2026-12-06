@@ -170,6 +170,10 @@ tail and held voices disappear with the failed processor. The app restores
 transport intent, including pause. A Chromium browser test injects an
 exception into the real render callback and observes a replacement node
 on the same context in both states.
+Rebuilt sequencer lanes initialize at the current loop, so an overflow
+late in a session does not expand the callback's work with the age of the
+playhead. The engine regression compares the rebuilt lane with a fresh
+seek 10,000 bars into a song.
 
 ## 2. Keep telemetry out of the callback budget
 

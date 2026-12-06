@@ -391,6 +391,34 @@ fn a_live_replacement_that_carries_every_module_is_seamless() {
 }
 
 #[test]
+fn a_rebuilt_sequencer_starts_at_the_current_loop_without_replaying_history() {
+    let mut patch = kick_patch(1);
+    let tick = 3_840.0 * 10_000.0;
+    let mut live = Engine::with_patch(SR, 128, &Patch::from_json(r#"{"modules":[]}"#).unwrap());
+    live.seek(tick);
+    live.play();
+    render_sliced(&mut live, 128, 128);
+    // The global restart has already been consumed. Restore the graph on
+    // the following block, which is well into the current loop.
+    let position = live.position();
+    let mut reference = Engine::with_patch(SR, 128, &patch);
+    reference.seek(position);
+    reference.play();
+    let expected = render_sliced(&mut reference, 5_000, 128);
+
+    patch.carry = Some(Vec::new());
+    live.load(&patch);
+    assert_eq!(live.position(), position);
+    assert!(live.playing());
+    let actual = render_sliced(&mut live, 5_000, 128);
+    let mut decision = [0.0; 3];
+    assert_eq!(live.telemetry(0, &mut decision), 3);
+    assert_eq!(decision, [0.0, 1.0, 0.0]);
+    assert!(expected.iter().any(|sample| sample.abs() > 0.001));
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn a_live_replacement_rebuilds_modules_it_does_not_carry() {
     let patch = Patch::from_json(BEAT).unwrap();
     let mut e = beat(128);

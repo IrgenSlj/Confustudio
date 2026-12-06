@@ -584,7 +584,10 @@ impl Module for Seq {
         let song_mode = ctx.params[SONG] >= 0.5;
         let len = libm::roundf(ctx.params[LENGTH]).clamp(1.0, STEPS as f32) as u64;
         let st = step_ticks(ctx.params[RATE]);
-        if !t.playing || t.restarted {
+        // A newly built lane can join a running transport during a live
+        // graph replacement. Start on its current loop without walking
+        // through every step since tick zero.
+        if !t.playing || t.restarted || self.decided_until == 0 {
             self.release_all(ctx);
             // Start (or restart) on the requested pattern, aligned to the
             // loop grid from tick 0, so a seek lands mid-pattern correctly.
