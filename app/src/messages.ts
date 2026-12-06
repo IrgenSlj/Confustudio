@@ -2,6 +2,11 @@
 
 export type EngineStartup = { module: WebAssembly.Module } | { bytes: ArrayBuffer };
 
+export interface KeepAudio {
+  samples: Float32Array<ArrayBuffer>;
+  barFrames: number[];
+}
+
 export interface SignalTap {
   block: number;
   slot: number;

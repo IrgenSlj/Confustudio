@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { DocumentCore, type DocumentUpdate } from '../document';
 import { BlocksWorkspace } from './workspace';
 import { putSong, type SongEntry } from '../store';
+import { Encoder } from '../protocol';
 
 vi.mock('../store', () => ({
   putSong: vi.fn(async (entry: SongEntry) => ({
@@ -17,9 +18,13 @@ const insert = {
   block: { id: 700, module: 'confu.delay' },
 } as const;
 
-async function workspace(onAudioError = vi.fn(), onAudioResync = vi.fn()) {
+async function workspace(
+  onAudioError = vi.fn(),
+  onAudioResync = vi.fn(),
+  liveRuntimeRecords?: ConstructorParameters<typeof BlocksWorkspace>[5],
+) {
   const wasm = await readFile(new URL('../wasm/confu_doc_web.wasm', import.meta.url));
-  return new BlocksWorkspace(await DocumentCore.instantiate(wasm), vi.fn(), onAudioError, undefined, onAudioResync);
+  return new BlocksWorkspace(await DocumentCore.instantiate(wasm), vi.fn(), onAudioError, undefined, onAudioResync, liveRuntimeRecords);
 }
 
 test('the design view uses real descriptors and waits for patch acknowledgements', async () => {
@@ -80,7 +85,9 @@ test('a failed patch detaches the worklet and a fresh attachment gets the latest
 
 test('a stalled attachment folds excess edits into the latest live graph', async () => {
   const resynced = vi.fn();
-  const app = await workspace(vi.fn(), resynced);
+  const runtime = new Encoder().setParam(0, 5, 3).take();
+  const runtimeRecords = vi.fn(() => runtime);
+  const app = await workspace(vi.fn(), resynced, runtimeRecords);
   let release!: () => void;
   const stall = new Promise<void>((resolve) => { release = resolve; });
   const applyDocumentUpdate = vi.fn(async (_update: DocumentUpdate) => {});
@@ -99,8 +106,11 @@ test('a stalled attachment folds excess edits into the latest live graph', async
     expect(applyDocumentUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
       patch: { ...latest.patch, carry: [] },
       slots: latest.slots,
-      records: latest.records,
+      records: runtime,
     }));
+    expect(runtimeRecords).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sequencers: app.snapshot().song.tracks.map((track) => track.id),
+    }), true);
     expect(resynced).toHaveBeenCalledOnce();
     await app.apply({ type: 'setTempo', value: 191 });
     expect(applyDocumentUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'records' }));
@@ -157,6 +167,44 @@ test('continuous edits save within the dirty deadline and then resume normal aut
   } finally {
     await app.close();
     vi.useRealTimers();
+  }
+});
+
+test('scene morph keeps the saved revision and export patch while recovery restores the blend', async () => {
+  const app = await workspace();
+  const saved = JSON.parse(await readFile(new URL('../../../tests/doc/rich-song.json', import.meta.url), 'utf8'));
+  const save = vi.mocked(putSong);
+  save.mockClear();
+  try {
+    await app.open({ id: 'morph', name: 'Morph', updated: 1, song: saved });
+    const snapshot = app.snapshot();
+    const exported = app.renderPatch();
+    const history = app.state;
+    await app.morph({ a: 0, b: 1, position: 0.75 });
+    expect(app.state).toEqual(history);
+    expect(app.snapshot()).toBe(snapshot);
+    expect(app.renderPatch()).toEqual(exported);
+    await app.flush();
+    expect(save).not.toHaveBeenCalled();
+
+    const applyDocumentUpdate = vi.fn(async (_update: DocumentUpdate) => {});
+    await app.attachAudio({ applyDocumentUpdate, monitor: vi.fn() });
+    expect(applyDocumentUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+      patch: exported.patch, records: expect.any(Uint8Array),
+    }));
+    expect(applyDocumentUpdate.mock.lastCall?.[0].records.length).toBeGreaterThan(0);
+
+    const reopened = JSON.parse(JSON.stringify(app.snapshot().song));
+    await app.open({ id: 'morph-copy', name: 'Morph copy', updated: 2, song: reopened });
+    expect(app.snapshot()).not.toBe(snapshot);
+    expect(app.snapshot().song).toEqual(snapshot.song);
+    expect(applyDocumentUpdate.mock.lastCall?.[0].records).toHaveLength(0);
+    await app.captureScene(2);
+    expect(app.snapshot().song).not.toEqual(snapshot.song);
+    await app.undo();
+    expect(app.snapshot().song).toEqual(snapshot.song);
+  } finally {
+    await app.close();
   }
 });
 

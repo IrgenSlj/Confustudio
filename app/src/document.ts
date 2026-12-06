@@ -188,7 +188,12 @@ type UpdateBody = {
   canUndo: boolean;
   canRedo: boolean;
 } & (
-  | { kind: 'patch'; patch: object; slots: Record<BlockId, number> }
+  | {
+      kind: 'patch';
+      patch: { carry?: [number, number][] };
+      slots: Record<BlockId, number>;
+      sequencers: BlockId[];
+    }
   | { kind: 'none' | 'records' }
 );
 

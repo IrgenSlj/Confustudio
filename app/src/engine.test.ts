@@ -32,7 +32,7 @@ test('audition releases follow carried blocks and clear on replacement or stop',
   ]) as EngineHost;
   const load = (slot: number, patch: object) => host.applyDocumentUpdate({
     revision: 1, changed: true, canUndo: false, canRedo: false, wireBytes: 0,
-    kind: 'patch', patch, slots: { 10: slot }, records: new Uint8Array(),
+    kind: 'patch', patch, slots: { 10: slot }, sequencers: [], records: new Uint8Array(),
   });
   try {
     await load(1, {});
@@ -100,6 +100,35 @@ test('a running host with no acknowledgements requests recovery', async () => {
   }
 });
 
+test('a rejected graph cannot leak controls addressed to its uncommitted slots', async () => {
+  const port = {
+    onmessage: (_event: { data: FromWorklet }) => {},
+    postMessage: vi.fn(),
+    close: vi.fn(),
+  };
+  const host = Reflect.construct(EngineHost, [
+    { state: 'closed' }, { port, disconnect: vi.fn() },
+  ]) as EngineHost;
+  const onError = vi.fn();
+  host.onError = onError;
+  try {
+    const loading = host.applyDocumentUpdate({
+      revision: 1, changed: true, canUndo: true, canRedo: false, wireBytes: 16,
+      kind: 'patch', patch: { carry: [] }, slots: { 10: 2 }, sequencers: [], records: new Uint8Array(),
+    });
+    const rejected = expect(loading).rejects.toThrow('Graph rejected');
+    host.setParam(2, 0, 0.5);
+    await Promise.resolve();
+    expect(port.postMessage).toHaveBeenCalledOnce();
+    port.onmessage({ data: { type: 'error', id: 1, message: 'Graph rejected' } });
+    await rejected;
+    expect(port.postMessage).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(AudioRecoveryError));
+  } finally {
+    await host.close();
+  }
+});
+
 test('limits in-flight controls and waits for old slots before sending a live load', async () => {
   const sent: ToWorklet[] = [];
   const port = {
@@ -113,7 +142,7 @@ test('limits in-flight controls and waits for old slots before sending a live lo
   const receive = (data: FromWorklet) => port.onmessage({ data });
   const load = (slot: number, patch: object) => host.applyDocumentUpdate({
     revision: 1, changed: true, canUndo: false, canRedo: false, wireBytes: 0,
-    kind: 'patch', patch, slots: { 10: slot }, records: new Uint8Array(),
+    kind: 'patch', patch, slots: { 10: slot }, sequencers: [], records: new Uint8Array(),
   });
   const controls = () => sent.filter((message) => message.type === 'control');
   try {

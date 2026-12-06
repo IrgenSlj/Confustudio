@@ -521,6 +521,31 @@ impl Engine {
         self.frame
     }
 
+    /// Offset of the first bar line among the most recently rendered frames.
+    /// Uses the same anchored tick-to-frame conversion as scheduled controls.
+    pub fn last_bar_offset(&self, frames: usize) -> Option<usize> {
+        if !self.playing() || frames == 0 {
+            return None;
+        }
+        let transport = self.transport;
+        let start = self.frame.saturating_sub(frames as u64);
+        let bar_ticks = 4.0 * confu_sdk::PPQ;
+        let bar = (transport.tick_at(start) / bar_ticks) as u64 as f64;
+        for line in [bar, bar + 1.0] {
+            let tick = line * bar_ticks;
+            // Before the anchor, frame_of clamps to it. A seek into the
+            // middle of a bar must not produce a cue at the seek position.
+            if tick < transport.anchor_tick {
+                continue;
+            }
+            let frame = transport.frame_of(tick);
+            if (start..self.frame).contains(&frame) {
+                return Some((frame - start) as usize);
+            }
+        }
+        None
+    }
+
     /// The output port buffer of a slot. The most recent render's frames
     /// start at index zero. Callers must only read that many frames.
     pub fn output_buffer(&self, slot: usize, port: usize) -> Option<&[f32]> {
@@ -916,6 +941,30 @@ fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bar_cues_share_the_anchored_sample_clock_across_seek_and_tempo_change() {
+        let mut engine = Engine::new(400.0, 128);
+        let render = |engine: &mut Engine, n: usize| {
+            engine.process(&mut [0.0; 8][..n], &mut [0.0; 8][..n]);
+            engine.last_bar_offset(n)
+        };
+        engine.set_tempo(100.0); // 4 ticks per sample.
+        engine.seek(3_821.0);
+        engine.play();
+        assert_eq!(render(&mut engine, 3), None);
+        engine.set_tempo(125.0); // 5 ticks per sample, starting at tick 3833.
+        assert_eq!(render(&mut engine, 2), None);
+        assert_eq!(render(&mut engine, 2), Some(0));
+        assert_eq!(render(&mut engine, 2), None);
+        engine.seek(7_680.0);
+        assert_eq!(render(&mut engine, 1), Some(0));
+        engine.stop();
+        engine.seek(0.0);
+        assert_eq!(render(&mut engine, 1), None);
+        engine.play();
+        assert_eq!(render(&mut engine, 1), Some(0));
+    }
 
     #[test]
     fn order_is_topological_and_survives_cycles() {

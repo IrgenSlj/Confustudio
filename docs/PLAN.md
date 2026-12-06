@@ -626,7 +626,7 @@ land independently if their player-facing behavior is complete and verified.
 | --- | --- | --- | --- |
 | 1 | Repair FireFighter's saturated detector queue. Cover the portrait Master entry and the FX drawer selector. Measure on a current document routed through the final limiter. | Failing deque fixture passes after the fix. Independent offline peak check and browser acceptance pass. | 20, 30, 31, 54 |
 | 2 | Establish demo and stress project fixtures. Measure cold start, edit-to-paint and worklet rendering on browser and physical routes. Fix variable quantum output, audio interruption and held-note recovery. | Report device, browser, route, sample rate, render timing and observed output gaps for representative playback and live edits. | 1, 7, 13–19, 25 |
-| 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Add chunked Keep readout with bar markers. Profile main-thread snapshots and expensive paints on the same fixtures. | The supported stress project plays through graph edits, capture and pointer or MIDI bursts. Tests exercise full queues, large transactions and canceled work. | 21–24, 26–29 |
+| 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Keep reads in bounded chunks and writes sample-position bar cues. Profile main-thread snapshots and expensive paints on the same fixtures. | The supported stress project plays through graph edits, capture and pointer or MIDI bursts. Tests exercise full queues, large transactions and canceled work. | 21–24, 26–29 |
 | 4 | Add song-only export/import and worker-rendered stereo WAV. Track dirty revisions immediately, recover interrupted saves, handle two-tab conflicts and validate round-trips. | Reopen exported and migrated projects, verify the arrangement plus tails in WAV, and preserve the last committed edit across reload. | 10, 12, 39–41, 46 |
 | 5 | **Song v13 and the instrument family.** Chord steps, gate-overlap slide, AcidLove, MonoCeros, PolyPragmon and the modelled piano have landed with [faces](INSTRUMENT-FACES.md). Keep [instrument calibration](INSTRUMENT-ACOUSTICS.md) scoped to the current voices until the browser audio gate passes. | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
 | 6 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record with a one-bar count-in and a metronome (runtime only), module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note and chord recording and MIDI on supported devices. | 2–11, 50–51 |
@@ -642,8 +642,8 @@ means code plus a test; *partial* names what is still missing.
 
 | State | Items |
 | --- | --- |
-| Done | 20 limiter queue (`4fbc20b`) · 25 full-quantum rendering (`b527390`) · 26 releases survive full engine queues and losses are counted and shown (this change) · 17 content-hashed WASM, so a cached engine never meets a newer protocol (this change) · 54 both portrait Master entries (`1bf85b2`) · 41 one migration per version: v13 steps, v14 Return A, v15 sample bank (this change) |
-| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption resumed from a gesture and failed processors rebuilt in the same context; physical verification open · 21 worker-prepared graph and routing order; live slot construction, reclamation and device gate open · 22 per-block budget, preview coalescing, credits, graph barriers, bounded backlog and canonical resync; physical verification open · 23 visible-chain analyzers, staggered FFTs and recyclable telemetry; physical verification open · 24 Keep copied in bounded chunks; bar markers open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
+| Done | 20 limiter queue (`4fbc20b`) · 24 bounded Keep readout with bar cues · 25 full-quantum rendering (`b527390`) · 26 releases survive full engine queues and losses are counted and shown (this change) · 17 content-hashed WASM, so a cached engine never meets a newer protocol (this change) · 54 both portrait Master entries (`1bf85b2`) · 41 one migration per version: v13 steps, v14 Return A, v15 sample bank (this change) |
+| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption resumed from a gesture and failed processors rebuilt in the same context; physical verification open · 21 worker-prepared graph and routing order; live slot construction, reclamation and device gate open · 22 per-block budget, preview coalescing, credits, graph barriers, bounded backlog and canonical resync; physical verification open · 23 visible-chain analyzers, staggered FFTs and recyclable telemetry; physical verification open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
 | Open, software | 2–7, 9–11 (R4 close, row 6) · 18, 27–29 profiling · 31–38 sound work (row 7) · 42–49 R5 (rows 8–9) · 50–53 automation, MIDI, regression fixtures |
 | Owner | 13–15, 19 physical device runs: the owner tests on their iPhone 11 and Surface and reports device, browser, route and the gesture that stuttered · every listening pass |
 
@@ -665,6 +665,24 @@ existing context. Chromium desktop and phone emulation exercise a real
 render exception while playing and paused. Physical capture still has to
 measure the effect of recovery and stress edits on audible output. Keep
 saved mix timing through the bypass experiments.
+
+### Engineering before detailed UI/UX tuning
+
+- Keep graph startup controls in the load transaction for new sequencers.
+  Live edits that carry a lane preserve its queued pattern and timed mute.
+  Verify newly added lanes, overload resync and processor recovery against
+  the production bundle.
+- Storage recovery, scene performance scope, export and Keep bar cues are
+  covered by the [browser audio release plan](BROWSER-AUDIO.md). The
+  document view, autosave and export share the parsed Rust snapshot for
+  each revision.
+- Hardware acceptance remains open. Run the wired demo and stress
+  captures, test interruption and route recovery, and audition the
+  oversampled bypass renders. Use the recordings and build details to
+  identify any remaining issues with live graph commits and cleanup.
+- The detailed UI/UX pass follows the engineering review. Start from the
+  integrated rack on phone and tablet, using the R4 touch, keyboard and
+  arrangement tasks above to check complete workflows.
 
 ### Instruments (from 2026-12-05)
 

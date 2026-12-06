@@ -364,10 +364,25 @@
     if (!workspace) return;
     wsState = workspace.state;
     const read = workspace.snapshot();
-    const ids = new Set(read.song.tracks.map((lane) => lane.id));
-    if ([...muted].some((id) => !ids.has(id))) muted = new Set([...muted].filter((id) => ids.has(id)));
-    if ([...solo].some((id) => !ids.has(id))) solo = new Set([...solo].filter((id) => ids.has(id)));
-    song = read.song;
+    if (song !== read.song) {
+      const ids = new Set(read.song.tracks.map((lane) => lane.id));
+      const hadSolo = solo.size > 0;
+      if ([...muted].some((id) => !ids.has(id))) muted = new Set([...muted].filter((id) => ids.has(id)));
+      if ([...solo].some((id) => !ids.has(id))) solo = new Set([...solo].filter((id) => ids.has(id)));
+      const performanceKeys = Object.keys(performanceValues);
+      if (performanceKeys.length) {
+        const { routing } = read.song;
+        const punchIds = new Set([
+          ...routing.master, ...routing.voices.flatMap((voice) => voice.effects),
+          ...(routing.groups ?? []).flatMap((group) => group.effects),
+        ].filter((effect) => effect.module === 'confu.punch').map((effect) => effect.id));
+        for (const key of performanceKeys) {
+          if (!punchIds.has(Number(key.split(':', 1)[0]))) delete performanceValues[key];
+        }
+      }
+      song = read.song;
+      if (hadSolo && !solo.size) applyMute();
+    }
     if (!song.tracks.some((t) => t.id === selectedTrack)) selectedTrack = song.tracks[0]?.id ?? null;
     if (track) selectedStep = Math.min(selectedStep, track.length - 1);
     if (area === 'roll' && track?.kind !== 'melodic') showArea('seq');
@@ -487,8 +502,22 @@
       releasePunches();
       host?.releaseAuditions();
       performanceValues = {};
-      restoreRuntime();
+      muteTick = -1;
       audioStatus = 'Audio resynced after a burst of edits.';
+    }, ({ patch, slots, sequencers }, resync) => {
+      const carried = new Set(patch.carry?.map(([, next]) => next));
+      const controls = new Encoder();
+      const hasSolo = sequencers.some((id) => solo.has(id));
+      for (const id of sequencers) {
+        const slot = slots[id];
+        if (slot === undefined || carried.has(slot)) continue;
+        const mutedNow = muted.has(id) || (hasSolo && !solo.has(id));
+        controls.setParam(slot, patternParam, pattern)
+          .setParam(slot, songModeParam, arrangementMode ? 1 : 0)
+          .setParam(slot, muteParam, mutedNow ? 1 : 0)
+          .setParam(slot, fillParam, fill && !resync ? 1 : 0);
+      }
+      return controls.take();
     });
     try { library = await loadLibrary(); } catch { status = 'Song library unavailable'; }
     if (disposed) return;
@@ -567,6 +596,7 @@
       try {
         let dropped = 0;
         audio.telemetry = (telemetry) => {
+          if (transportSongGeneration !== workspace?.audioSongGeneration) return;
           lastPosition = telemetry.position;
           renderPlaying = telemetry.playing;
           // Overload is rare and audible: say so instead of losing notes quietly.
@@ -726,7 +756,7 @@
   }
 
   function draw(time: number) {
-    const sample = host?.readOutputTelemetry();
+    const sample = transportSongGeneration === workspace?.audioSongGeneration ? host?.readOutputTelemetry() : undefined;
     if (sample?.noteOns.length || (hits.size && [...hits.values()].some((until) => until <= time))) {
       const recent = new Map([...hits].filter(([, until]) => until > time));
       for (const id of sample?.noteOns ?? []) recent.set(id, time + 115);
@@ -911,19 +941,6 @@
         host?.setParam(slot, songModeParam, arrangementMode ? 1 : 0);
       }
     }
-  }
-
-  /** Runtime sequencer params after a graph edit. Surviving lanes already
-   * hold them; new lanes need them, without queueing a pattern change. */
-  function restoreRuntime() {
-    for (const lane of song?.tracks ?? []) {
-      const slot = host?.slot(lane.id);
-      if (slot === undefined) continue;
-      host?.setParam(slot, patternParam, pattern);
-      host?.setParam(slot, songModeParam, arrangementMode ? 1 : 0);
-    }
-    applyMute();
-    applyFill();
   }
 
   function setArrangementMode(next: boolean) {
@@ -1162,9 +1179,7 @@
     try {
       await workspace.apply(command);
       clipboard = null;
-      performanceValues = {};
       refresh();
-      restoreRuntime();
       return true;
     } catch (error) {
       report(error);
@@ -1178,7 +1193,6 @@
     try {
       await (redo ? workspace.redo() : workspace.undo());
       refresh();
-      restoreRuntime();
       deleteNotice = false;
     } catch (error) { report(error); }
   }
@@ -1561,13 +1575,15 @@
     releasePunches();
     const identity = { id: newId(), name, updated: Date.now() };
     try {
-      await workspace.create(identity);
+      const opened = workspace.create(identity);
       const current = workspace.state.song ?? identity;
       if (!library.some((song) => song.id === current.id)) {
         library = [{ ...current, song: workspace.snapshot().song }, ...library];
       }
       rememberSong(current.id);
       resetTransport();
+      await opened;
+      transportSongGeneration = workspace.audioSongGeneration;
     } finally { pendingGraph = false; }
   }
 
@@ -1579,9 +1595,11 @@
     performanceActions.releaseSources(() => true);
     releasePunches();
     try {
-      await workspace.open(entry);
+      const opened = workspace.open(entry);
       rememberSong(workspace.state.song?.id ?? id);
       resetTransport();
+      await opened;
+      transportSongGeneration = workspace.audioSongGeneration;
     } finally { pendingGraph = false; }
   }
 
@@ -1600,6 +1618,7 @@
       rememberSong(identity.id);
       resetTransport();
       await Promise.all([opened, workspace.flush()]);
+      transportSongGeneration = workspace.audioSongGeneration;
     } finally { pendingGraph = false; }
   }
 
@@ -1660,7 +1679,6 @@
   }
 
   function resetTransport() {
-    transportSongGeneration = workspace?.audioSongGeneration ?? 0;
     performanceActions.releaseSources(() => true);
     releasePunches();
     performanceValues = {};

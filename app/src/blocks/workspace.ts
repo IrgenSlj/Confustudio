@@ -11,6 +11,7 @@ import { describeBlocks } from './view';
 
 type Audio = Pick<EngineHost, 'applyDocumentUpdate' | 'monitor'>;
 type Monitor = Parameters<Audio['monitor']>[0];
+type PatchUpdate = Extract<DocumentUpdate, { kind: 'patch' }>;
 type SongIdentity = Omit<SongEntry, 'song' | 'storageRevision'>;
 type SaveFailure = 'not saved (storage full)' | 'not saved (storage unavailable)';
 type SaveStatus = 'saving…' | 'saved' | 'saved as a recovery copy' | SaveFailure;
@@ -65,6 +66,7 @@ export class BlocksWorkspace {
   private draft: SongDraft | null = null;
   private songGeneration = 0;
   private update: DocumentUpdate;
+  private documentSnapshot: ReturnType<DocumentCore['snapshot']> | undefined;
   private connection: AudioConnection | null = null;
   private taps: Monitor = [];
   private readonly parameterCache = new Map<BlockId, ReturnType<DocumentCore['parameters']>>();
@@ -79,6 +81,7 @@ export class BlocksWorkspace {
     private readonly onAudioError: (error: unknown) => void,
     private readonly onStored?: (result: SongSave<SongDocument>) => void,
     private readonly onAudioResync?: () => void,
+    private readonly liveRuntimeRecords?: (patch: PatchUpdate, resync: boolean) => Uint8Array<ArrayBuffer>,
   ) {
     this.update = core.engine();
   }
@@ -99,17 +102,17 @@ export class BlocksWorkspace {
     return this.songGeneration;
   }
 
-  /** Read on a view update or just before saving. Continuous controls can
-   * read individual parameters without serializing every step in the song. */
+  /** One parsed song per document revision, shared by view, save and export. */
   snapshot() {
-    return this.core.snapshot();
+    return this.documentSnapshot ??= this.core.snapshot();
   }
 
-  /** Fresh patch for rendering a saved arrangement in a separate engine. */
+  /** The saved arrangement uses the base patch. The accompanying live
+   * records reapply the scene crossfade when booting or recovering audio. */
   renderPatch() {
     const update = this.core.engine();
     if (update.kind !== 'patch') throw new Error('No song patch to render');
-    return update;
+    return { patch: update.patch, slots: update.slots };
   }
 
   chains() {
@@ -285,7 +288,10 @@ export class BlocksWorkspace {
   }
 
   private accept(update: DocumentUpdate, persist = update.changed): Promise<void> {
-    this.parameterCache.clear();
+    if (update.revision !== this.update.revision) {
+      this.documentSnapshot = undefined;
+      this.parameterCache.clear();
+    }
     this.update = update;
     if (persist && this.draft) {
       this.draft.identity.updated = Date.now();
@@ -336,14 +342,14 @@ export class BlocksWorkspace {
       try {
         if (pending.kind === 'update') {
           connection.bytes -= pending.update.wireBytes;
-          await connection.audio.applyDocumentUpdate(pending.update);
+          await connection.audio.applyDocumentUpdate(this.withRuntime(pending.update));
         } else {
           const songGeneration = this.songGeneration;
           const update = this.core.engine();
           if (update.kind !== 'patch') throw new Error('No song patch for audio recovery');
-          await connection.audio.applyDocumentUpdate(pending.fresh ? update : {
+          await connection.audio.applyDocumentUpdate(pending.fresh ? update : this.withRuntime({
             ...update, patch: { ...update.patch, carry: [] },
-          });
+          }, true));
           if (this.connection === connection && !pending.fresh && songGeneration === this.songGeneration) {
             this.onAudioResync?.();
           }
@@ -358,5 +364,15 @@ export class BlocksWorkspace {
       }
     }
     connection.busy = false;
+  }
+
+  private withRuntime(update: DocumentUpdate, resync = false): DocumentUpdate {
+    if (update.kind !== 'patch' || !('carry' in update.patch) || !this.liveRuntimeRecords) return update;
+    const runtime = this.liveRuntimeRecords(update, resync);
+    if (!runtime.length) return update;
+    const records = new Uint8Array(update.records.length + runtime.length);
+    records.set(update.records);
+    records.set(runtime, update.records.length);
+    return { ...update, records };
   }
 }

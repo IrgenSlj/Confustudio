@@ -519,6 +519,16 @@ impl Session {
                         .collect(),
                 ),
             ));
+            fields.push((
+                "sequencers".to_owned(),
+                Value::Array(
+                    self.song
+                        .tracks()
+                        .iter()
+                        .map(|track| number(track.seq))
+                        .collect(),
+                ),
+            ));
         }
         response
     }

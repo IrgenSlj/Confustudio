@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
-import type { FromWorklet, Telemetry, TelemetryPacket, ToWorklet } from './messages';
+import type { FromWorklet, KeepAudio, Telemetry, TelemetryPacket, ToWorklet } from './messages';
 import { unpackTelemetry } from './telemetry-packet';
 import { Encoder } from './protocol';
 
@@ -71,8 +71,12 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
         right.push(...r);
       }
       let keep: Float32Array | undefined;
+      let barFrames: number[] | undefined;
       const reply = {
-        postMessage(samples: Float32Array) { keep = samples; },
+        postMessage(capture: KeepAudio) {
+          keep = capture.samples;
+          barFrames = capture.barFrames;
+        },
         close() {},
       } as MessagePort;
       receive({ type: 'keep', samples: new Float32Array(2 * left.length), reply });
@@ -81,7 +85,7 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
         vi.stubGlobal('currentFrame', left.length + i * 128);
         processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
       }
-      return { left, right, keep, completedImmediately };
+      return { left, right, keep, barFrames, completedImmediately };
     }
 
     const reference = render([128, 128, 128, 128]);
@@ -92,6 +96,7 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
     expect(actual.left).not.toEqual(actual.right);
     expect(actual).toEqual(reference);
     expect(actual.keep).toHaveLength(2 * 512);
+    expect(actual.barFrames).toEqual([0]);
 
     const frames = messages.flatMap((message) => message.type === 'telemetry' ? [message.renderTime * rate] : []);
     expect(frames[0]).toBe(128);
@@ -108,6 +113,7 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
     const wrapped = render(Array<number>(80).fill(128), 2);
     const expected = wrapped.left.flatMap((sample, i) => [sample, wrapped.right[i]]);
     expect(Array.from(wrapped.keep ?? [])).toEqual(expected.slice(-2 * 24 * 400));
+    expect(wrapped.barFrames).toEqual(Array.from({ length: 12 }, (_, i) => 160 + i * 800));
   } finally {
     vi.unstubAllGlobals();
   }
@@ -127,7 +133,7 @@ test('audio QA puts the pilot on the right output, across transport stop and a p
       processor.process([], [[left, right]]);
       let keep: Float32Array | undefined;
       const reply = {
-        postMessage(samples: Float32Array) { keep = samples; },
+        postMessage(capture: KeepAudio) { keep = capture.samples; },
         close() {},
       } as MessagePort;
       receive({ type: 'keep', samples: new Float32Array(2 * left.length), reply });

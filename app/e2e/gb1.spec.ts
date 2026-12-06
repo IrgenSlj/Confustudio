@@ -370,6 +370,40 @@ test('track edits persist and undo restores the exact lane', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
 });
 
+test('initializes a newly added sequencer inside the live graph transaction', async ({ page }) => {
+  await page.addInitScript(() => {
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (...args: unknown[]) {
+      const message = args[0] as { type?: string; live?: boolean; records?: Uint8Array } | null;
+      if (message?.type === 'load' && message.live && message.records) {
+        const bytes = new DataView(message.records.buffer, message.records.byteOffset, message.records.byteLength);
+        const params: number[][] = [];
+        for (let at = 0; at + 4 <= bytes.byteLength; at += 4 + bytes.getUint16(at + 2, true)) {
+          if (bytes.getUint16(at, true) !== 1) continue;
+          const param = bytes.getUint16(at + 6, true);
+          if (param >= 5 && param <= 8) params.push([bytes.getUint16(at + 4, true), param, bytes.getFloat32(at + 8, true)]);
+        }
+        document.documentElement.dataset.liveParams = JSON.stringify(params);
+      }
+      Reflect.apply(send, this, args);
+    };
+  });
+  await page.goto('/');
+  await screen(page).getByRole('button', { name: 'Next pattern' }).click();
+  await openArea(page, 'Song');
+  await page.getByRole('button', { name: 'Start with A02', exact: true }).click();
+  await page.getByRole('button', { name: 'Song mode', exact: true }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
+  const instrument = panel(page, 'Instrument');
+  await instrument.getByRole('button', { name: 'AcidLove', exact: true }).click();
+  await expect(instrument.getByRole('heading', { name: /AcidLove/ })).toBeVisible();
+  const params = JSON.parse((await page.locator('html').getAttribute('data-live-params')) ?? '[]') as number[][];
+  const slot = params[0]?.[0];
+  expect(params).toEqual([[slot, 5, 1], [slot, 7, 1], [slot, 8, 0], [slot, 6, 0]]);
+});
+
 test('adds an acid bass track with its own controls and keeps it through reload', async ({ page }) => {
   await page.goto('/');
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
@@ -760,8 +794,14 @@ test('Keep downloads recent stereo output after stopping', async ({ page }) => {
   expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
   expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
   expect(bytes.readUInt16LE(22)).toBe(2);
-  expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
-  expect(bytes.subarray(44).some((byte) => byte !== 0)).toBe(true);
+  expect(bytes.readUInt32LE(4)).toBe(bytes.length - 8);
+  const end = 44 + bytes.readUInt32LE(40);
+  expect(bytes.subarray(44, end).some((byte) => byte !== 0)).toBe(true);
+  expect(bytes.toString('ascii', end, end + 4)).toBe('cue ');
+  expect(bytes.readUInt32LE(end + 4)).toBe(bytes.length - end - 8);
+  expect(bytes.readUInt32LE(end + 8)).toBeGreaterThanOrEqual(1);
+  expect(bytes.toString('ascii', end + 20, end + 24)).toBe('data');
+  expect(bytes.readUInt32LE(end + 32)).toBe(0);
 });
 
 test('keeps Roll in the same gear slot across track kinds', async ({ page }) => {
@@ -1507,6 +1547,98 @@ test('exports the arrangement as stereo 24-bit WAV with a tail without starting 
   expect(wav.subarray(44, 44 + 48_000 * stride).some((byte) => byte !== 0)).toBe(false);
   expect(wav.subarray(44 + 2 * 48_000 * stride, 44 + 4 * 48_000 * stride).some((byte) => byte !== 0)).toBe(true);
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});
+
+test('resyncs a burst of live edits and releases held performance controls', async ({ page }) => {
+  await page.addInitScript(() => {
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (...args: unknown[]) {
+      const message = args[0] as { type?: string; live?: boolean } | null;
+      if (message?.type === 'load') {
+        const root = document.documentElement.dataset;
+        const key = message.live ? 'liveLoads' : 'freshLoads';
+        root[key] = String(Number(root[key] ?? 0) + 1);
+      }
+      Reflect.apply(send, this, args);
+    };
+  });
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const pause = page.getByRole('button', { name: 'Pause', exact: true });
+  await expect(pause).toBeVisible();
+  await expect(page.locator('.cx-pad.is-now')).toBeVisible();
+  const tape = page.getByRole('button', { name: 'Tape', exact: true });
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.down('h');
+  await expect(tape).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('z');
+
+  const tempo = page.getByRole('slider', { name: 'Tempo', exact: true });
+  await tempo.evaluate((control) => {
+    // Keep all writes in one turn, while the first audio update still
+    // owns the workspace's send slot.
+    for (let i = 0; i < 40; i++) {
+      const key = i % 2 === 0 ? 'Home' : 'End';
+      control.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    }
+  });
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-live-loads', '1');
+  await expect(root).toHaveAttribute('data-fresh-loads', '1');
+  await expect(tape).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.up('h');
+  await expect(tempo).toHaveAttribute('aria-valuetext', '240');
+  await expect(pause).toBeVisible();
+  await openArea(page, 'Mixer');
+  const meter = page.getByRole('meter', { name: 'Output level' });
+  await expect.poll(async () => Number(await meter.getAttribute('aria-valuenow'))).toBeGreaterThan(0.1);
+});
+
+test('a rejected song load recovers the new song stopped on the same context', async ({ page }) => {
+  const demo = await readFile(new URL('../../examples/gb1-demo.confu-song.json', import.meta.url));
+  await page.addInitScript(() => {
+    const NativeNode = window.AudioWorkletNode;
+    let originalContext: BaseAudioContext | undefined;
+    let nodes = 0;
+    window.AudioWorkletNode = class extends NativeNode {
+      constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+        super(context, name, options);
+        const node = ++nodes;
+        const root = document.documentElement.dataset;
+        originalContext ??= context;
+        root.audioNode = String(node);
+        root.audioContextReused = String(context === originalContext);
+        let freshLoads = 0;
+        const post = this.port.postMessage.bind(this.port);
+        this.port.postMessage = (...args: Parameters<MessagePort['postMessage']>) => {
+          const message = args[0];
+          if (node === 1 && message.type === 'load' && !message.live && ++freshLoads === 2) {
+            queueMicrotask(() => this.port.onmessage?.(new MessageEvent('message', {
+              data: { type: 'error', id: message.id, message: 'Test graph rejection' },
+            })));
+            return;
+          }
+          Reflect.apply(post, this.port, args);
+        };
+      }
+    };
+  });
+  await page.goto('/');
+  await screen(page).getByRole('button', { name: 'Next pattern' }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await openArea(page, 'Song');
+  await page.getByLabel('Song file', { exact: true })
+    .setInputFiles({ name: 'Recovered load.confu-song.json', mimeType: 'application/json', buffer: demo });
+
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-audio-node', '2');
+  await expect(root).toHaveAttribute('data-audio-context-reused', 'true');
+  await expect(page.getByRole('combobox', { name: 'Song', exact: true }).locator('option:checked')).toHaveText('Recovered load');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(screen(page).getByRole('group', { name: 'Transport position' })).toContainText('1.1');
+  await expect(screen(page).getByRole('group', { name: 'Pattern being edited' })).toContainText('A01');
 });
 
 test('shows interrupted audio and resumes on the next gesture without restarting playback', async ({ page }) => {

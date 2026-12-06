@@ -4,7 +4,7 @@
 // A patch load is an ordering barrier for records addressed to the old graph.
 
 import {
-  DISPLAY_METRICS, type EngineStartup, type FromWorklet, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
+  DISPLAY_METRICS, type EngineStartup, type FromWorklet, type KeepAudio, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
   SCOPE_VALUES, SPECTRUM_BANDS, TAP_FLAGS, type SignalTap, TELEMETRY_EVERY,
   type TelemetryPacket, type ToWorklet,
 } from './messages';
@@ -23,7 +23,7 @@ interface Exports {
   confu_process(e: number, frames: number): number;
   confu_output_ptr(e: number, channel: number): number;
   confu_position(e: number): number;
-  confu_playing(e: number): number;
+  confu_capture_clock(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
   confu_dropped_events(e: number): number;
   confu_display_tap(e: number, index: number, block: number, slot: number, flags: number): void;
@@ -72,7 +72,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
   private engine: number;
   private recent = new RecentAudio(sampleRate);
-  private keepRead: { start: number; end: number; offset: number; samples: Float32Array<ArrayBuffer>; reply: MessagePort } | undefined;
+  private keepRead: (KeepAudio & { start: number; end: number; offset: number; reply: MessagePort }) | undefined;
   private readonly queue = new Array<Uint8Array | undefined>(MAX_QUEUED_BATCHES);
   private readonly tickets: number[] = new Array(MAX_QUEUED_BATCHES).fill(0);
   private readonly drained: Extract<FromWorklet, { type: 'controlsDrained' }> = { type: 'controlsDrained', ticket: 0 };
@@ -170,8 +170,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
       }
     } else if (m.type === 'keep') {
       this.cancelKeep();
-      const { start, length } = this.recent.range(m.samples.length);
-      this.keepRead = { start, end: length, offset: 0, samples: m.samples, reply: m.reply };
+      const { start, length, barFrames } = this.recent.range(m.samples.length);
+      this.keepRead = { start, end: length, offset: 0, samples: m.samples, barFrames, reply: m.reply };
       this.copyKeep();
     } else if (m.type === 'load') {
       // The sender waits for old-graph credits before replacing the graph.
@@ -272,7 +272,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     if (next === pending.end) {
       const samples = pending.samples.subarray(0, next);
       this.keepRead = undefined;
-      pending.reply.postMessage(samples, [samples.buffer]);
+      pending.reply.postMessage({ samples, barFrames: pending.barFrames } satisfies KeepAudio, [samples.buffer]);
       pending.reply.close();
     }
   }
@@ -347,8 +347,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
       if (right) for (let i = 0; i < n; i++) right[offset + i] = this.right[i]!;
     }
 
-    const playing = this.x.confu_playing(this.engine) === 1;
-    if (playing && left && right) this.recent.push(this.left, this.right, n);
+    const barOffset = this.x.confu_capture_clock(this.engine);
+    const playing = barOffset !== -2;
+    if (playing && left && right) this.recent.push(this.left, this.right, n, barOffset);
     let hit = false;
     for (let i = 0; i < this.noteCount; i++) {
       if (this.x.confu_emitted_note_on(this.engine, this.noteTaps[i]!.slot)) {

@@ -3,7 +3,7 @@ export const SONG_WAV_TAIL_SECONDS = 4;
 export const MAX_SONG_WAV_SECONDS = 600;
 
 /** RIFF header for little-endian stereo integer PCM. */
-export function stereoPcmHeader(frames: number, rate: number, bits: 16 | 24): ArrayBuffer {
+export function stereoPcmHeader(frames: number, rate: number, bits: 16 | 24, trailingBytes = 0): ArrayBuffer {
   const blockAlign = 2 * bits / 8;
   const size = frames * blockAlign;
   const buffer = new ArrayBuffer(44);
@@ -13,7 +13,7 @@ export function stereoPcmHeader(frames: number, rate: number, bits: 16 | 24): Ar
     for (let i = 0; i < value.length; i++) bytes[offset + i] = value.charCodeAt(i);
   };
   tag(0, 'RIFF');
-  data.setUint32(4, size + 36, true);
+  data.setUint32(4, size + 36 + trailingBytes, true);
   tag(8, 'WAVEfmt ');
   data.setUint32(16, 16, true);
   data.setUint16(20, 1, true);

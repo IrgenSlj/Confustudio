@@ -3,7 +3,7 @@
 import workletUrl from './worklet.ts?worker&url';
 import engineWasmUrl from './wasm/confu_web.wasm?url';
 import type { BlockId, DocumentUpdate } from './document';
-import { MAX_SUBSCRIPTIONS, type EngineStartup, type FromWorklet, type SignalTap, type Telemetry, type ToWorklet } from './messages';
+import { MAX_SUBSCRIPTIONS, type EngineStartup, type FromWorklet, type KeepAudio, type SignalTap, type Telemetry, type ToWorklet } from './messages';
 import { unpackTelemetry } from './telemetry-packet';
 import { OutputTelemetry } from './output-telemetry';
 import { PatchCompiler } from './patch-compiler';
@@ -291,22 +291,17 @@ export class EngineHost {
       }
       const load = this.pending.get(m.id);
       if (!load) return;
+      if (m.type === 'error') {
+        this.fail(new AudioRecoveryError(m.message));
+        return;
+      }
       this.pending.delete(m.id);
       this.watchResponse();
       this.sendingLoad = undefined;
-      if (m.type === 'loaded') {
-        this.acknowledgedLoad = m.id;
-        this.output.clear();
-        load.resolve();
-        this.pumpControls();
-      } else {
-        const error = new Error(m.message);
-        this.clearOrdered(error);
-        load.reject(error);
-        for (const pending of this.pending.values()) pending.reject(error);
-        this.pending.clear();
-        this.watchResponse();
-      }
+      this.acknowledgedLoad = m.id;
+      this.output.clear();
+      load.resolve();
+      this.pumpControls();
     }
   }
 
@@ -376,19 +371,19 @@ export class EngineHost {
     const frames = Math.round(8 * 60 / tempo * rate);
     const destination = new Float32Array(2 * frames);
     const { port1, port2 } = new MessageChannel();
-    const samples = await new Promise<Float32Array | null>((resolve, reject) => {
+    const capture = await new Promise<KeepAudio | null>((resolve, reject) => {
       const timeout = setTimeout(() => {
         port1.close();
         reject(new Error('Audio capture timed out'));
       }, 2000);
-      port1.onmessage = (event: MessageEvent<Float32Array | null>) => {
+      port1.onmessage = (event: MessageEvent<KeepAudio | null>) => {
         clearTimeout(timeout);
         port1.close();
         resolve(event.data);
       };
       this.post({ type: 'keep', samples: destination, reply: port2 }, [port2, destination.buffer]);
     });
-    if (samples?.length) return stereoWav(samples, rate);
+    if (capture?.samples.length) return stereoWav(capture.samples, rate, capture.barFrames);
   }
 
   /** Replaces the patch. A live edit (the patch has `carry`) keeps the transport

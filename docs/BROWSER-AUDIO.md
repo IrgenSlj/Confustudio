@@ -160,11 +160,13 @@ playhead and the user's play or pause intent. Momentary controls from
 the failed connection must be released. A context that needs a browser
 gesture uses the existing tap-to-resume state.
 
-On a processor exception, transport-post failure or five seconds without
-acknowledgement while the context is running, the app replaces the node
-inside the existing AudioContext. It loads the current Rust document,
-restores runtime sequencer settings and resumes from the last reported
-tick if the song is still the same. Restarts are spaced at least five
+On a processor exception, a rejected graph load, a transport-post
+failure or five seconds without acknowledgement while the context is
+running, the app replaces the node inside the existing AudioContext.
+It loads the current Rust document, restores runtime sequencer settings
+and resumes from the last reported tick if the song is still the same.
+A different song starts with a stopped playhead at the beginning.
+Restarts are spaced at least five
 seconds apart to avoid repeatedly starting a failing graph. The rendered
 tail and held voices disappear with the failed processor. The app restores
 transport intent, including pause. A Chromium browser test injects an
@@ -174,6 +176,23 @@ Rebuilt sequencer lanes initialize at the current loop, so an overflow
 late in a session does not expand the callback's work with the age of the
 playhead. The engine regression compares the rebuilt lane with a fresh
 seek 10,000 bars into a song.
+
+Live graph transactions include the current pattern, arrangement mode,
+mute and fill controls for newly constructed sequencers. The worklet
+applies them before the first render. Carried sequencers retain their
+state and scheduled controls. A workspace overflow rebuilds against the
+latest document with momentary fill released.
+
+### Keep bar cues
+
+Keep writes stereo PCM16 with cues for the engine bar lines inside the
+captured audio. The bar clock uses the same sample conversion as timed
+controls, including tempo changes during playback. The worklet keeps a
+fixed-size cue history alongside the bounded audio ring. The WAV cue
+offsets are relative to the stored PCM and the copy still runs in
+32 KiB chunks. Keep is a rolling capture sized from the current tempo.
+Whole-bar sampler extraction is tracked under [SAMPLER](SAMPLER.md).
+[Microsoft and IBM RIFF cue-point specification](https://tactilemedia.com/info/MCI_Control_Info.html)
 
 ## 2. Keep telemetry out of the callback budget
 
@@ -374,19 +393,26 @@ cargo test -p confu-render --test latency --locked -- --nocapture
 cargo test -p confu-dsp four_x_identity --locked
 ```
 
-## After the playback gate
+## Storage and document wiring
 
-- Use the [signal-path timing baseline](#signal-path-timing-baseline) to
-  prototype phase-aligned bypass on oversampled inserts. Validate sends,
-  automation and live edits before altering saved mix timing.
 - Song and preset transactions share one IndexedDB connection per tab.
   The connection closes on a schema change. Failed writes leave the dirty
   revision available for retry, with separate status for storage quota.
   The browser regression injects a quota failure during a save, retries
   on the same connection and verifies that another connection can upgrade
   the schema. The two-tab recovery test still covers concurrent edits.
-- Define whether live scene morph is a performance gesture or a committed
-  edit. Test the chosen contract through export, reload and undo.
+- Scene capture is an undoable song edit. Moving the scene crossfader is
+  live performance state. Same-session audio recovery restores its blend.
+  Reload, song interchange and arrangement WAV use the saved base sound
+  and scenes. Keep captures the performed blend. The workspace shares one
+  parsed snapshot per Rust revision across view, save and export, so a
+  crossfade or storage status change reuses the current snapshot.
+
+## After the playback gate
+
+- Compare the [oversampled bypass auditions](#signal-path-timing-baseline)
+  before choosing a transition. Validate sends, automation and live edits
+  before altering saved mix timing.
 - Build song links on the existing validated import with an explicit
   open-a-copy action, format limits and version checks. Use first-party
   face art for social preview. Preserve local editing and file interchange.

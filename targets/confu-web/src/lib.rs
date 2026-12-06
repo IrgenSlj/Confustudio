@@ -289,6 +289,21 @@ pub unsafe extern "C" fn confu_playing(engine: *mut WebEngine) -> u32 {
     unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.engine.playing()))
 }
 
+/// First bar offset in the last block, -1 between bars, or -2 when stopped.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_capture_clock(engine: *mut WebEngine) -> i32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    let Some(e) = (unsafe { engine.as_ref() }).filter(|e| e.engine.playing()) else {
+        return -2;
+    };
+    e.engine
+        .last_bar_offset(e.last_frames)
+        .map_or(-1, |offset| offset as i32)
+}
+
 /// Events lost to full per-block queues since the engine was created
 /// (releases are kept; see `Engine::dropped_events`).
 ///
