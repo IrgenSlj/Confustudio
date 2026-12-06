@@ -37,5 +37,7 @@
   "filter.diode.model_error_db": 0.0000,
   "filter.ota.model_error_db": 0.0000,
   "chorus.mono_sum_loss_db": 1.1235,
-  "noise.pink.slope_error_db": 0.1099
+  "noise.pink.slope_error_db": 0.1099,
+  "limiter.sine_40hz_6db_over.thd_db": -120.0000,
+  "limiter.sine_100hz_6db_over.thd_db": -120.0000
 }

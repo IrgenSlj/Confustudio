@@ -33,11 +33,12 @@ fn note_to_bus(rate: usize, module: &str, params: &str, stereo: bool) -> (usize,
     }
 
     let attack_frames = rate / 50;
+    let lookahead = Limiter::latency(rate as f32);
     let mut bus_l = Vec::new();
     let mut bus_r = Vec::new();
     let mut out_l = Vec::new();
     let mut out_r = Vec::new();
-    for _ in 0..(attack_frames + Limiter::LATENCY).div_ceil(BLOCK) {
+    for _ in 0..(attack_frames + lookahead).div_ceil(BLOCK) {
         let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
         engine.process(&mut left, &mut right);
         out_l.extend(left);
@@ -47,8 +48,8 @@ fn note_to_bus(rate: usize, module: &str, params: &str, stereo: bool) -> (usize,
     }
     // At the test level the limiter must preserve both waveforms exactly.
     for (out, bus) in [(&out_l, &bus_l), (&out_r, &bus_r)] {
-        assert!(out[..Limiter::LATENCY].iter().all(|&x| x == 0.0));
-        assert_eq!(out[Limiter::LATENCY..], bus[..bus.len() - Limiter::LATENCY]);
+        assert!(out[..lookahead].iter().all(|&x| x == 0.0));
+        assert_eq!(out[lookahead..], bus[..bus.len() - lookahead]);
     }
     let magnitude: Vec<_> = bus_l
         .iter()
@@ -107,7 +108,8 @@ fn impulse_response(rate: usize, id: &str) -> Vec<f32> {
 
 #[test]
 fn instrument_onsets_and_master_lookahead_across_sample_rates() {
-    assert_eq!(Limiter::LATENCY, 88, "master timing contract");
+    // Master timing contract: 1.33 ms of lookahead plus the detector's slack.
+    assert_eq!(Limiter::latency(48_000.0), 88);
     for rate in RATES {
         for (module, params, stereo, onset_range) in [
             ("confu.osc", r#"{"waveform":1,"level":0.1}"#, false, 16..=16),

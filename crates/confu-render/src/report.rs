@@ -420,7 +420,63 @@ pub fn dsp_metrics() -> Vec<Metric> {
         "noise.pink.slope_error_db",
         (pink_slope() + 3.0).abs(),
     ));
+    for (hz, fundamental) in [(40, LIMITER_BINS[0]), (100, LIMITER_BINS[1])] {
+        m.push(metric(
+            format!("limiter.sine_{hz}hz_6db_over.thd_db"),
+            limiter_thd_db(fundamental),
+        ));
+    }
     m
+}
+
+/// Low tones for the limiter's distortion test: odd bins near 40 and 100 Hz.
+pub const LIMITER_BINS: [usize; 2] = [55, 137];
+
+/// Harmonic distortion the final limiter adds to a sustained sine 6 dB over
+/// its ceiling, measured after two seconds of settling. A gain that follows
+/// the waveform inside each cycle shows up here as harmonics. Readings below
+/// -120 dB are rounding noise and report as -120, so the golden value stays
+/// stable across machines.
+pub fn limiter_thd_db(fundamental: usize) -> f64 {
+    use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};
+    let d = confu_modules::REGISTRY
+        .iter()
+        .find(|d| d.id == "confu.limiter")
+        .expect("registered");
+    let mut m = confu_modules::create("confu.limiter").expect("registered");
+    m.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: 128,
+    });
+    let params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    m.reset(&params);
+    let ceiling = 10f64.powf(f64::from(params[0]) / 20.0);
+    let settle = 2 * SR as usize;
+    let tone: Vec<f32> = (0..settle + N)
+        .map(|i| {
+            let phase = std::f64::consts::TAU * (fundamental * i) as f64 / N as f64;
+            (2.0 * ceiling * phase.sin()) as f32
+        })
+        .collect();
+    let (mut l, mut r) = (vec![0.0; tone.len()], vec![0.0; tone.len()]);
+    let mut events = EventQueue::new();
+    for start in (0..tone.len()).step_by(128) {
+        let end = (start + 128).min(tone.len());
+        let (ol, or) = (&mut l[start..end], &mut r[start..end]);
+        m.process(&mut ProcessContext {
+            frames: end - start,
+            params: &params,
+            events: &[],
+            events_out: &mut events,
+            transport: &Transport::default(),
+            connected_inputs: 0b11,
+            inputs: &[&tone[start..end], &tone[start..end]],
+            outputs: &mut [ol, or],
+        });
+    }
+    harmonic_analysis(&l[settle..], fundamental)
+        .thd_db()
+        .max(-120.0)
 }
 
 /// What summing the stereo chorus to mono loses against its two channels,
