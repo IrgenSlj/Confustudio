@@ -420,6 +420,13 @@ pub fn dsp_metrics() -> Vec<Metric> {
         "noise.pink.slope_error_db",
         (pink_slope() + 3.0).abs(),
     ));
+    let (images, loss) = sampler_rate_mismatch();
+    m.push(metric("sampler.source_44k1.15khz.aliasing_db", images));
+    m.push(metric("sampler.source_44k1.15khz.passband_loss_db", loss));
+    m.push(metric(
+        "sampler.octave_up.15khz.alias_db",
+        sampler_octave_up_alias_db(),
+    ));
     for (hz, fundamental) in [(40, LIMITER_BINS[0]), (100, LIMITER_BINS[1])] {
         m.push(metric(
             format!("limiter.sine_{hz}hz_6db_over.thd_db"),
@@ -427,6 +434,79 @@ pub fn dsp_metrics() -> Vec<Metric> {
         ));
     }
     m
+}
+
+/// Output bin of the sampler tests' 15 kHz tone (odd, see [`OSC_BINS`]).
+const SAMPLER_BIN: usize = 20_479;
+
+/// Renders a mono sine of `hz` stored at `source_rate`, played from its
+/// first frame at `tune` semitones into `SKIP + N` frames at [`SR`].
+fn sampler_render(source_rate: u32, hz: f64, tune: f32) -> Vec<f32> {
+    use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, ProcessContext, Transport};
+    let frames = (f64::from(source_rate) * 2.5) as u32;
+    let mut asset = b"CFP1".to_vec();
+    for word in [source_rate, 1, frames] {
+        asset.extend(word.to_le_bytes());
+    }
+    for n in 0..frames {
+        let x = 0.5 * (std::f64::consts::TAU * hz * f64::from(n) / f64::from(source_rate)).sin();
+        asset.extend((x as f32).to_le_bytes());
+    }
+    let sample = confu_assets::Sample::from_canonical(&asset).expect("valid asset");
+    let mut m = confu_modules::create("confu.sampler").expect("registered");
+    let d = m.descriptor();
+    let mut params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    params[d.param_index("tune").expect("tune")] = tune;
+    params[d.param_index("level").expect("level")] = 1.0;
+    let length = SKIP + N;
+    m.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: length,
+    });
+    m.reset(&params);
+    m.bind_sample(std::sync::Arc::new(sample));
+    let (mut l, mut r) = (vec![0.0; length], vec![0.0; length]);
+    let mut events = EventQueue::new();
+    m.process(&mut ProcessContext {
+        frames: length,
+        params: &params,
+        events: &[Event {
+            offset: 0,
+            kind: EventKind::NoteOn {
+                pitch: 0.0,
+                velocity: 1.0,
+            },
+        }],
+        events_out: &mut events,
+        transport: &Transport::default(),
+        connected_inputs: 0,
+        inputs: &[],
+        outputs: &mut [&mut l, &mut r],
+    });
+    l.split_off(SKIP)
+}
+
+/// A 15 kHz tone recorded at 44.1 kHz and played at 48 kHz: the energy that
+/// is not the tone (images of the source spectrum), relative to the tone,
+/// and how far the tone's level falls short (dB, positive).
+pub fn sampler_rate_mismatch() -> (f64, f64) {
+    let out = sampler_render(44_100, f64::from(hz(SAMPLER_BIN)), 0.0);
+    let report = harmonic_analysis(&out, SAMPLER_BIN);
+    let loss = -20.0 * (bin_amplitude(&out, SAMPLER_BIN) / 0.5).log10();
+    (report.aliasing_db().max(-140.0), loss.abs())
+}
+
+/// A 15 kHz tone recorded at 48 kHz, played an octave up: its 30 kHz
+/// partial is above Nyquist, so everything that comes out is aliasing.
+/// Output power relative to the source tone, in dB.
+pub fn sampler_octave_up_alias_db() -> f64 {
+    let out = sampler_render(48_000, f64::from(hz(SAMPLER_BIN)), 12.0);
+    let power = out
+        .iter()
+        .map(|&x| f64::from(x) * f64::from(x))
+        .sum::<f64>()
+        / out.len() as f64;
+    db(power / 0.125).max(-140.0)
 }
 
 /// Low tones for the limiter's distortion test: odd bins near 40 and 100 Hz.

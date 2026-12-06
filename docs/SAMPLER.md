@@ -15,8 +15,9 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
   WAV, multichannel sources, RF64 and AIFF are outside this first workflow.
   [Microsoft RIFF specification](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/Docs/riffmci.pdf)
 - One sample per sampler instrument, mono choke, fixed-point playback, stereo
-  preserved. This first voice uses Hermite interpolation. Ratio-aware
-  anti-alias filters remain in S6.
+  preserved. Playback reads through a 64-tap Kaiser-windowed sinc whose
+  cutoff follows the speed up to two octaves (`confu_dsp::sinc`); unity
+  speed returns the stored samples bit for bit.
 - The decoder uses a worker and preserves source rate. A 16-byte header
   (CFP1, rate, channel count, frame count) plus planar little-endian f32
   determines the SHA-256 asset ID. The browser stores blobs by digest in
@@ -212,12 +213,14 @@ capture and exact whole-bar extraction for Keep → pad.
   minutes, and `f64` math costs more on phones. A 32.32 phase is exact and
   deterministic. At ratio 1 the step is exactly 2³² with a zero fraction, so
   the output is the stored samples bit for bit (an acceptance test).
-- **The HQ interpolator** is a polyphase windowed sinc: 32 taps, 256 phases,
-  a Kaiser window, and linear interpolation between phases. `build.rs` makes
-  the table with `libm`, like the BLEP tables. When pitched up (ratio > 1),
-  the kernel stretches and its cutoff follows 1/ratio, up to 64 taps
-  (ratio 2). Above that the cutoff stays put, and the aliasing metric
-  records what is left.
+- **The HQ interpolator** (built) is a windowed sinc: 64 taps, a 512-point
+  per-sample table, a Kaiser window (β 9) and linear interpolation between
+  points, normalized to unity DC gain. `build.rs` makes the table with
+  `libm`, like the BLEP tables. When played faster than the source rate the
+  kernel stretches and its cutoff follows 1/ratio, up to 256 taps (ratio 4);
+  above that the cutoff stays put. Golden metrics: a 44.1 kHz source at
+  48 kHz shows images at -105 dB and no top-end loss (Hermite: -14 dB and
+  1.65 dB); an octave up, a 15 kHz partial aliases at -89 dB (Hermite: -1 dB).
 - **The vintage converter** (the boutique colour): the voice output is held
   at a low rate (26 or 32 kHz), quantised to 12 bits with companding, and
   then passed through a gentle anti-imaging low-pass, as on early hardware
@@ -300,7 +303,7 @@ capture and exact whole-bar extraction for Keep → pad.
 | **S3 resample** | Keep → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
 | **S4 chop** | Slice by grid, transients or hand; play slices on pads; record slice locks | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; Slices pad mode | Onset F-measure ≥ 0.9 on our set |
 | **S5 tempo** | Loops follow the song tempo | Tempo estimate; repitch-to-tempo; slice-retrigger warp | A 4-bar loop at ±20 % tempo stays bar-locked over 64 bars |
-| **S6 hi-fi + grit** | HQ playback; the vintage converter | Polyphase sinc table; converter mode | Aliasing metric in the golden file; HQ CPU within budget |
+| **S6 hi-fi + grit** | HQ playback (done: sinc reader, golden aliasing metrics); the vintage converter | Converter mode | Aliasing metric in the golden file; HQ CPU within budget |
 | **S7 later** | Multisample zones with round-robin; record the mic or line input; tonal stretch | Zones; worklet input with latency compensation; phase vocoder | By demand |
 
 ## 8. Risks

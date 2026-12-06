@@ -1,7 +1,7 @@
 //! Stereo sample playback with a fixed-point cursor and a declicking choke.
 
 use confu_assets::{Key, Sample};
-use confu_dsp::{interp::hermite, math, smooth::Smoother};
+use confu_dsp::{math, sinc, smooth::Smoother};
 use confu_sdk::{
     Block, Curve, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
     ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
@@ -97,6 +97,8 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 struct Cursor {
     phase: u64,
     increment: u64,
+    /// Kernel stretch for the playback speed (see `confu_dsp::sinc`).
+    stretch: f32,
     fade_phase: u64,
     fade_step: f32,
     gain: f32,
@@ -122,6 +124,7 @@ impl Cursor {
             ((fade * increment as f64) as u64).min(u64::from(sample.header().frames) << 31);
         Self {
             increment,
+            stretch: sinc::stretch_for((increment as f64 / PHASE_UNIT) as f32),
             fade_phase,
             fade_step: 1.0 / fade_phase.max(1) as f32,
             gain: velocity,
@@ -150,21 +153,15 @@ impl Cursor {
             1.0
         };
         let gain = self.gain * edge;
-        let out = channels.map(|pcm| {
-            let at = |i: usize| pcm[i.min(pcm.len() - 1)];
-            let value = if fraction == 0.0 {
-                at(index)
-            } else {
-                hermite(
-                    at(index.saturating_sub(1)),
-                    at(index),
-                    at(index + 1),
-                    at(index + 2),
-                    fraction,
-                )
-            };
-            value * gain
-        });
+        // At unity speed every read lands on a frame: the stored samples,
+        // bit for bit. Otherwise a band-limited read.
+        let [l, r] = if fraction == 0.0 && self.increment == 1 << 32 {
+            let at = |pcm: &[f32]| pcm[index.min(pcm.len() - 1)];
+            [at(channels[0]), at(channels[1])]
+        } else {
+            sinc::read2(channels, index, fraction, self.stretch)
+        };
+        let out = [l * gain, r * gain];
         self.phase = self.phase.saturating_add(self.increment);
         self.gain = (self.gain - self.release).max(0.0);
         out

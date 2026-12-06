@@ -37,7 +37,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
     ("confu.echo", 2.0),       // 0.82, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
-    ("confu.sampler", 0.5),    // stereo, fractional interpolation and retriggers
+    ("confu.sampler", 1.5),    // stereo 64-tap sinc reads (0.6% here) and retriggers
     ("confu.piano", 10.0),     // eight notes, three strings per note, soundboard
     ("confu.poly", 16.5),      // 3.28, six voices, OTA, chorus, all sources (2026-12-05)
     ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)

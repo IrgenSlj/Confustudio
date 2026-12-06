@@ -42,10 +42,15 @@ fn unity_preserves_each_channel_and_partial_pages_stay_silent() {
     assert_eq!(&l[5..], &[0.0; 3]);
     assert_eq!(&r[5..], &[0.0; 3]);
 
+    // An octave up reads every other frame through the band-limited kernel
+    // (half the source band), not the raw frames, which would alias.
     engine.note(4, true, 1.0, 0.5);
     engine.process(&mut l, &mut r);
-    assert_eq!(&l[..3], &[left[0] * 0.5, left[2] * 0.5, 0.0]);
-    assert_eq!(&r[..3], &[right[0] * 0.5, right[2] * 0.5, 0.0]);
+    for (k, at) in [0, 2, 4].into_iter().enumerate() {
+        let [el, er] = confu_dsp::sinc::read2([&left, &right], at, 0.0, 2.0);
+        assert_eq!([l[k], r[k]], [el * 0.5, er * 0.5], "frame {at}");
+    }
+    assert_eq!([l[3], r[3]], [0.0, 0.0]);
 }
 
 #[test]

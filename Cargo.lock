@@ -69,6 +69,7 @@ name = "confu-engine"
 version = "0.1.0"
 dependencies = [
  "confu-assets",
+ "confu-dsp",
  "confu-json",
  "confu-modules",
  "confu-sdk",

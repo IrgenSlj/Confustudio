@@ -8,13 +8,13 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+confu-assets.workspace = true
 confu-dsp.workspace = true
 confu-sdk.workspace = true
 confu-engine.workspace = true
 confu-modules.workspace = true
 
 [dev-dependencies]
-confu-assets.workspace = true
 
 [lints]
 workspace = true
