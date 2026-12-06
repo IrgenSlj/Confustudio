@@ -11,6 +11,9 @@ import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
 
 type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
+type EngineBinary = { module: WebAssembly.Module; bytes: ArrayBuffer };
+
+export class AudioRecoveryError extends Error {}
 
 type OrderedMessage =
   | (Extract<ToWorklet, { type: 'control' }> & { sent?: (error?: Error) => void })
@@ -21,6 +24,13 @@ type OrderedMessage =
 const CONTROL_WINDOW_BATCHES = 8;
 const CONTROL_WINDOW_BYTES = 192 * 1024;
 const WAITING_PREVIEW_LIMIT = 32;
+const WAITING_CONTROL_BATCHES = 64;
+const WAITING_CONTROL_BYTES = 256 * 1024;
+const RESPONSE_TIMEOUT_MS = 5_000;
+
+function orderedBytes(message: OrderedMessage): number {
+  return message.records.byteLength + (message.type === 'load' ? message.patch.byteLength : 0);
+}
 
 async function openAudioNode(context: AudioContext, processorOptions: EngineStartup): Promise<AudioWorkletNode> {
   const node = new AudioWorkletNode(context, 'confu', {
@@ -56,12 +66,15 @@ export class EngineHost {
   private flushQueued = false;
   private readonly pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
   private readonly ordered: OrderedMessage[] = [];
+  private waitingBytes = 0;
   private readonly inFlight = new Map<number, number>();
   private inFlightBytes = 0;
+  private responseTimer: ReturnType<typeof setTimeout> | undefined;
   private sendingLoad: number | undefined;
   private ticket = 0;
   private loadId = 0;
   private acknowledgedLoad = 0;
+  private nodeDisconnected = false;
   private slots: Record<BlockId, number> = {};
   private subscriptions: MonitorTap[] = [];
   private readonly output = new OutputTelemetry();
@@ -76,6 +89,7 @@ export class EngineHost {
     private readonly context: AudioContext,
     private readonly node: AudioWorkletNode,
     private readonly compiler?: PatchCompiler,
+    private readonly binary?: EngineBinary,
   ) {
     node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.receive(e.data);
   }
@@ -102,18 +116,37 @@ export class EngineHost {
       progress('starting audio thread…');
       // Some browser versions cannot clone a compiled module into a worklet.
       // Keep the byte-based startup as a fallback for those versions.
-      const node = await openAudioNode(context, { module: engine.module })
-        .catch(() => openAudioNode(context, { bytes: engine.bytes }));
-      const host = new EngineHost(context, node, PatchCompiler.start(engine));
-      node.onprocessorerror = () => host.fail(new Error('the audio thread stopped responding'));
-      node.connect(context.destination);
+      const host = await this.connect(context, engine);
       progress(`waiting for audio output (${context.state})…`);
       // Some environments never settle resume() without an output device.
       await Promise.race([resumed, new Promise((r) => setTimeout(r, 2_000))]);
-      host.keepAlive();
       return host;
     } catch (error) {
       await context.close().catch(() => {});
+      throw error;
+    }
+  }
+
+  private static async connect(context: AudioContext, engine: EngineBinary): Promise<EngineHost> {
+    const node = await openAudioNode(context, { module: engine.module })
+      .catch(() => openAudioNode(context, { bytes: engine.bytes }));
+    const host = new EngineHost(context, node, PatchCompiler.start(engine), engine);
+    node.onprocessorerror = () => host.fail(new AudioRecoveryError('The audio processor stopped.'));
+    node.connect(context.destination);
+    host.keepAlive();
+    return host;
+  }
+
+  /** Recreate a failed processor inside the already unlocked audio context. */
+  async rebuild(): Promise<EngineHost> {
+    if (!this.lifecycle.signal.aborted || this.context.state === 'closed' || !this.binary) {
+      throw new Error('The previous audio context cannot be recovered.');
+    }
+    this.disconnectNode();
+    try {
+      return await EngineHost.connect(this.context, this.binary);
+    } catch (error) {
+      await this.context.close().catch(() => {});
       throw error;
     }
   }
@@ -131,6 +164,7 @@ export class EngineHost {
     this.context.addEventListener('statechange', () => {
       const state = this.context.state;
       if (state !== 'running') this.output.clear();
+      this.watchResponse();
       this.onStateChange?.(state);
     }, { signal });
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resume(), { signal });
@@ -146,15 +180,34 @@ export class EngineHost {
   }
 
   private sendOrdered(message: OrderedMessage): void {
+    if (this.lifecycle.signal.aborted) {
+      if (message.type === 'control') message.sent?.(new Error('audio engine is closed'));
+      return;
+    }
+    const bytes = orderedBytes(message);
     if (message.type === 'control' && message.previewKey !== undefined) {
       const tail = this.ordered.at(-1);
       if (tail?.type === 'control' && tail.previewKey === message.previewKey) {
-        this.ordered[this.ordered.length - 1] = message;
+        const total = this.waitingBytes - orderedBytes(tail) + bytes;
+        if (total <= WAITING_CONTROL_BYTES) {
+          this.waitingBytes = total;
+          this.ordered[this.ordered.length - 1] = message;
+        }
         return;
       }
-      if (this.ordered.length >= WAITING_PREVIEW_LIMIT) return;
+      if (this.ordered.length >= WAITING_PREVIEW_LIMIT || this.waitingBytes + bytes > WAITING_CONTROL_BYTES) return;
+    }
+    if (this.ordered.length && (this.ordered.length >= WAITING_CONTROL_BATCHES
+        || this.waitingBytes + bytes > WAITING_CONTROL_BYTES)) {
+      // Rebuild the graph and release momentary controls together. Dropping
+      // individual ordered batches could leave a held note or punch behind.
+      const error = new AudioRecoveryError('The audio control backlog exceeded its limit.');
+      if (message.type === 'control') message.sent?.(error);
+      this.fail(error);
+      return;
     }
     this.ordered.push(message);
+    this.waitingBytes += bytes;
     this.pumpControls();
   }
 
@@ -166,6 +219,7 @@ export class EngineHost {
       if (message.type === 'load') {
         if (this.inFlight.size !== 0) return;
         this.ordered.shift();
+        this.waitingBytes -= orderedBytes(message);
         this.sendingLoad = message.id;
         if (this.compiler) {
           void this.compiler.prepare(message.patch).then((prepared) => this.postLoad(message, prepared));
@@ -175,11 +229,20 @@ export class EngineHost {
       if (this.inFlight.size >= CONTROL_WINDOW_BATCHES
           || (this.inFlight.size && this.inFlightBytes + bytes > CONTROL_WINDOW_BYTES)) return;
       this.ordered.shift();
+      this.waitingBytes -= bytes;
       const ticket = ++this.ticket;
       this.inFlight.set(ticket, bytes);
       this.inFlightBytes += bytes;
+      if (this.inFlight.size === 1) this.watchResponse();
       const { sent, ...control } = message;
-      this.post({ ...control, ticket }, [control.records.buffer as ArrayBuffer]);
+      try {
+        this.post({ ...control, ticket }, [control.records.buffer as ArrayBuffer]);
+      } catch {
+        const error = new AudioRecoveryError('The audio control batch could not be sent.');
+        sent?.(error);
+        this.fail(error);
+        return;
+      }
       sent?.();
     }
   }
@@ -189,7 +252,12 @@ export class EngineHost {
     const patch = prepared ?? message.patch;
     const transfer = [patch.buffer];
     if (message.records.length) transfer.push(message.records.buffer as ArrayBuffer);
-    this.post({ ...message, patch, prepared: prepared !== undefined }, transfer);
+    try {
+      this.post({ ...message, patch, prepared: prepared !== undefined }, transfer);
+      this.watchResponse();
+    } catch {
+      this.fail(new AudioRecoveryError('The audio graph could not be sent.'));
+    }
   }
 
   private receive(m: FromWorklet): void {
@@ -206,11 +274,13 @@ export class EngineHost {
         }
       }
     } else if (m.type === 'controlsDrained') {
+      const before = this.inFlight.size;
       for (const [ticket, bytes] of this.inFlight) {
         if (ticket > m.ticket) break;
         this.inFlight.delete(ticket);
         this.inFlightBytes -= bytes;
       }
+      if (this.inFlight.size !== before) this.watchResponse();
       this.pumpControls();
     } else if (m.type === 'warning') {
       this.onWarning?.(m.message);
@@ -222,6 +292,7 @@ export class EngineHost {
       const load = this.pending.get(m.id);
       if (!load) return;
       this.pending.delete(m.id);
+      this.watchResponse();
       this.sendingLoad = undefined;
       if (m.type === 'loaded') {
         this.acknowledgedLoad = m.id;
@@ -234,6 +305,7 @@ export class EngineHost {
         load.reject(error);
         for (const pending of this.pending.values()) pending.reject(error);
         this.pending.clear();
+        this.watchResponse();
       }
     }
   }
@@ -252,6 +324,8 @@ export class EngineHost {
     this.pending.clear();
     this.clearOrdered(error);
     this.inFlight.clear();
+    clearTimeout(this.responseTimer);
+    this.disconnectNode();
     this.onError?.(error);
   }
 
@@ -264,14 +338,35 @@ export class EngineHost {
     this.pending.clear();
     this.clearOrdered(error);
     this.inFlight.clear();
-    this.node.disconnect();
-    this.node.port.close();
+    clearTimeout(this.responseTimer);
+    this.disconnectNode();
     if (this.context.state !== 'closed') await this.context.close();
   }
 
+  private disconnectNode(): void {
+    if (this.nodeDisconnected) return;
+    this.nodeDisconnected = true;
+    this.node.onprocessorerror = null;
+    this.node.port.onmessage = null;
+    this.node.disconnect();
+    this.node.port.close();
+  }
+
   private clearOrdered(error: Error): void {
+    this.waitingBytes = 0;
     for (const message of this.ordered.splice(0)) {
       if (message.type === 'control') message.sent?.(error);
+    }
+  }
+
+  private watchResponse(): void {
+    clearTimeout(this.responseTimer);
+    if (this.context.state === 'running' && (this.inFlight.size || this.pending.size)) {
+      this.responseTimer = setTimeout(() => {
+        if (this.context.state === 'running') {
+          this.fail(new AudioRecoveryError('The audio thread did not acknowledge an update.'));
+        }
+      }, RESPONSE_TIMEOUT_MS);
     }
   }
 
@@ -305,16 +400,8 @@ export class EngineHost {
     const bytes = new TextEncoder().encode(JSON.stringify(patch));
     const id = ++this.loadId;
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.fail(new Error('the audio thread did not acknowledge the patch'));
-        void this.close().catch(() => {});
-      }, 5_000);
-      const finish = (error?: Error) => {
-        clearTimeout(timeout);
-        if (error) reject(error);
-        else resolve();
-      };
-      this.pending.set(id, { resolve: () => finish(), reject: finish });
+      this.pending.set(id, { resolve, reject });
+      if (this.pending.size === 1 && !this.inFlight.size) this.watchResponse();
       this.sendOrdered({ type: 'load', id, patch: bytes, live: 'carry' in patch, records, taps });
     });
   }
@@ -378,7 +465,13 @@ export class EngineHost {
 
   /** Queues records; they are sent together at the end of this task. */
   private queue(write: (e: Encoder) => void): void {
+    if (this.lifecycle.signal.aborted) return;
     write(this.records);
+    if (this.records.size > WAITING_CONTROL_BYTES) {
+      this.records = new Encoder();
+      this.fail(new AudioRecoveryError('The audio control batch exceeded its limit.'));
+      return;
+    }
     if (!this.flushQueued) {
       this.flushQueued = true;
       queueMicrotask(() => this.flush());

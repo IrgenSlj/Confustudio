@@ -643,7 +643,7 @@ means code plus a test; *partial* names what is still missing.
 | State | Items |
 | --- | --- |
 | Done | 20 limiter queue (`4fbc20b`) · 25 full-quantum rendering (`b527390`) · 26 releases survive full engine queues and losses are counted and shown (this change) · 17 content-hashed WASM, so a cached engine never meets a newer protocol (this change) · 54 both portrait Master entries (`1bf85b2`) · 41 one migration per version: v13 steps, v14 Return A, v15 sample bank (this change) |
-| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption shown and resumed from a gesture; rebuild after a processor failure open · 21 worker-prepared graph and routing order; live slot construction, reclamation and device gate open · 22 per-block budget, preview coalescing, in-flight credits, graph barriers and malformed-batch recovery; total committed backlog and resync open · 23 visible-chain analyzers, staggered FFTs and recyclable telemetry; physical verification open · 24 Keep copied in bounded chunks; bar markers open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
+| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption resumed from a gesture and failed processors rebuilt in the same context; physical verification open · 21 worker-prepared graph and routing order; live slot construction, reclamation and device gate open · 22 per-block budget, preview coalescing, credits, graph barriers, bounded backlog and canonical resync; physical verification open · 23 visible-chain analyzers, staggered FFTs and recyclable telemetry; physical verification open · 24 Keep copied in bounded chunks; bar markers open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
 | Open, software | 2–7, 9–11 (R4 close, row 6) · 18, 27–29 profiling · 31–38 sound work (row 7) · 42–49 R5 (rows 8–9) · 50–53 automation, MIDI, regression fixtures |
 | Owner | 13–15, 19 physical device runs: the owner tests on their iPhone 11 and Surface and reports device, browser, route and the gesture that stuttered · every listening pass |
 
@@ -659,9 +659,12 @@ preserved note-retrigger timing across host blocks, and added a release
 fallback for a queue saturated entirely with note-offs. The
 [browser audio measurements](BROWSER-AUDIO.md) record the spectrum, graph
 swap and bypass results. The release gate remains physical-device capture.
-The next host work is bounded committed-control reconciliation and recovery
-after a processor exception. Keep saved mix timing through the bypass
-experiments.
+The host now bounds queued edits and direct controls. It reloads the
+latest document after overload and rebuilds failed processors inside the
+existing context. Chromium desktop and phone emulation exercise a real
+render exception while playing and paused. Physical capture still has to
+measure the effect of recovery and stress edits on audible output. Keep
+saved mix timing through the bypass experiments.
 
 ### Instruments (from 2026-12-05)
 

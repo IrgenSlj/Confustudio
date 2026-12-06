@@ -135,8 +135,11 @@ before the workspace forwards the next edit. On overflow, the workspace
 replaces waiting updates with one full graph from the latest document.
 A same-song rebuild preserves the engine transport. A queued song switch
 still loads fresh. Momentary controls use the separate host path. The
-worklet warns and continues rendering if its own queue rejects a batch.
-A cap for accumulated direct host controls remains open.
+host caps the waiting lane at 64 messages and 256 KiB, with a single
+oversized atomic message allowed alone. Replaceable previews can be
+dropped at the preview limit. Ordered overflow disconnects the old
+processor and uses the same canonical recovery as a processor fault.
+The worklet warns and continues rendering if its own queue rejects a batch.
 
 Place the backlog bound at both producers. `BlocksWorkspace.send` can
 retain document updates behind a load acknowledgement even while the
@@ -156,6 +159,17 @@ recovery and a deliberately paused transport. Restore the last reported
 playhead and the user's play or pause intent. Momentary controls from
 the failed connection must be released. A context that needs a browser
 gesture uses the existing tap-to-resume state.
+
+On a processor exception, transport-post failure or five seconds without
+acknowledgement while the context is running, the app replaces the node
+inside the existing AudioContext. It loads the current Rust document,
+restores runtime sequencer settings and resumes from the last reported
+tick if the song is still the same. Restarts are spaced at least five
+seconds apart to avoid repeatedly starting a failing graph. The rendered
+tail and held voices disappear with the failed processor. The app restores
+transport intent, including pause. A Chromium browser test injects an
+exception into the real render callback and observes a replacement node
+on the same context in both states.
 
 ## 2. Keep telemetry out of the callback budget
 

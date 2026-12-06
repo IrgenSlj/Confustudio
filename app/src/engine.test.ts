@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { EngineHost } from './engine';
+import { AudioRecoveryError, EngineHost } from './engine';
 import type { FromWorklet, ToWorklet } from './messages';
 import { Code, Encoder } from './protocol';
 
@@ -50,6 +50,50 @@ test('audition releases follow carried blocks and clear on replacement or stop',
     host.stop();
     await vi.advanceTimersByTimeAsync(160);
     expect(controls).toEqual([[Code.Note, 0, 1], [Code.Note, 0, 0], [Code.Stop]]);
+  } finally {
+    await host.close();
+    vi.useRealTimers();
+  }
+});
+
+test('a stalled host requests recovery instead of evicting ordered controls', async () => {
+  const postMessage = vi.fn();
+  const disconnect = vi.fn();
+  const port = { postMessage, close: vi.fn() };
+  const host = Reflect.construct(EngineHost, [
+    { state: 'closed' }, { port, disconnect },
+  ]) as EngineHost;
+  const onError = vi.fn();
+  host.onError = onError;
+  try {
+    host.play();
+    await Promise.resolve();
+    for (let i = 0; i < 80; i++) {
+      host.setParam(1, 0, i);
+      await Promise.resolve();
+    }
+    expect(postMessage).toHaveBeenCalledTimes(8);
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(AudioRecoveryError));
+  } finally {
+    await host.close();
+  }
+});
+
+test('a running host with no acknowledgements requests recovery', async () => {
+  vi.useFakeTimers();
+  const port = { postMessage: vi.fn(), close: vi.fn() };
+  const host = Reflect.construct(EngineHost, [
+    { state: 'running', close: vi.fn(async () => {}) }, { port, disconnect() {} },
+  ]) as EngineHost;
+  const onError = vi.fn();
+  host.onError = onError;
+  try {
+    host.play();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(onError).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(AudioRecoveryError));
   } finally {
     await host.close();
     vi.useRealTimers();

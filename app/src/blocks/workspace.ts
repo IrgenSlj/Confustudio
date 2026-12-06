@@ -91,6 +91,11 @@ export class BlocksWorkspace {
     };
   }
 
+  /** Changes only when another document replaces the current song. */
+  get audioSongGeneration(): number {
+    return this.songGeneration;
+  }
+
   /** Read on a view update or just before saving. Continuous controls can
    * read individual parameters without serializing every step in the song. */
   snapshot() {

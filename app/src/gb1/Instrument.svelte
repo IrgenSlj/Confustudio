@@ -6,7 +6,7 @@
   import { CONDITIONS, DocumentCore, GROUP_LIMITS, MAX_STEPS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
-  import { EngineHost } from '../engine';
+  import { AudioRecoveryError, EngineHost } from '../engine';
   import { Encoder } from '../protocol';
   import { renderSong } from '../song-render';
   import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS } from '../wav';
@@ -71,6 +71,9 @@
   let workspace = $state.raw<BlocksWorkspace | null>(null);
   let host: EngineHost | null = null;
   let opening: Promise<EngineHost> | null = null;
+  let playIntent = false;
+  let lastRecovery = -Infinity;
+  let transportSongGeneration = 0;
   let disposed = false;
   let snapshotFrame = 0;
   let heldControl: string | null = null;
@@ -553,11 +556,12 @@
     watchSignals();
   });
 
-  function startAudio(): Promise<EngineHost> {
+  function startAudio(recovery?: { previous: EngineHost; tick: number; play: boolean; songGeneration: number }): Promise<EngineHost> {
     if (host) return Promise.resolve(host);
     if (opening) return opening;
     starting = true;
-    opening = EngineHost.start((message) => { audioStatus = message; }).then(async (audio) => {
+    const boot = recovery ? recovery.previous.rebuild() : EngineHost.start((message) => { audioStatus = message; });
+    opening = boot.then(async (audio) => {
       if (!workspace || disposed) { await audio.close(); throw new Error('Song session closed'); }
       try {
         let dropped = 0;
@@ -577,10 +581,18 @@
         watchSignals();
         await workspace.attachAudio(audio);
         host = audio;
+        transportSongGeneration = workspace.audioSongGeneration;
         sendPattern();
         applyMute();
         applyFill();
+        if (recovery?.songGeneration === transportSongGeneration) {
+          audio.seek(recovery.tick);
+          if (recovery.play) audio.play();
+        } else if (recovery) {
+          playIntent = false;
+        }
         showAudioState(audio.audioState);
+        if (recovery && audio.audioState === 'running') audioStatus = 'Audio recovered.';
         return audio;
       } catch (error) {
         workspace.detachAudio();
@@ -610,31 +622,51 @@
   function audioFailure(error: unknown) {
     canKeep = false;
     const failed = host;
+    const now = performance.now();
+    const recovery = failed && error instanceof AudioRecoveryError && !disposed && now - lastRecovery >= 5_000
+      ? { previous: failed, tick: lastPosition, play: playIntent, songGeneration: transportSongGeneration }
+      : undefined;
     host = null;
     workspace?.detachAudio();
+    stick?.release();
+    performanceActions.releaseSources(() => true);
+    releasePunches();
     renderPlaying = false;
     playing = false;
     heads = {};
     hits = new Map();
     songAt = undefined;
-    position = positionAt(0);
+    position = positionAt(recovery?.songGeneration === workspace?.audioSongGeneration ? recovery?.tick ?? 0 : 0);
     levels = {};
     displaySignals = [];
     latestWave = undefined;
-    void failed?.close().catch(report);
-    report(error);
+    if (recovery) {
+      lastRecovery = now;
+      audioStatus = 'Recovering audio…';
+      void startAudio(recovery).catch((failure) => {
+        playIntent = false;
+        audioStatus = '';
+        report(failure);
+      });
+    } else {
+      playIntent = false;
+      void failed?.close().catch(report);
+      report(error);
+    }
   }
 
   /** Pause keeps the playhead where it is; Stop also returns to the start. */
   async function playPause() {
     if (!workspace || starting || pendingGraph) return;
     const audio = await startAudio();
-    if (playing) audio.stop();
-    else { sendPattern(); audio.play(); }
+    playIntent = !playIntent;
+    if (playIntent) { sendPattern(); audio.play(); }
+    else audio.stop();
   }
 
   async function stopAll() {
     if (!host) return;
+    playIntent = false;
     host.stop();
     host.seek(0);
   }
@@ -642,7 +674,8 @@
   async function togglePlay() {
     if (!workspace || starting || pendingGraph) return;
     const audio = await startAudio();
-    if (playing) {
+    playIntent = !playIntent;
+    if (!playIntent) {
       audio.stop();
       audio.seek(0);
     } else {
@@ -1625,6 +1658,7 @@
   }
 
   function resetTransport() {
+    transportSongGeneration = workspace?.audioSongGeneration ?? 0;
     performanceActions.releaseSources(() => true);
     releasePunches();
     performanceValues = {};
@@ -1643,6 +1677,7 @@
     arrangementMode = false;
     position = positionAt(0);
     playing = false;
+    playIntent = false;
     renderPlaying = false;
     muted = new Set();
     solo = new Set();

@@ -1485,3 +1485,93 @@ test('shows interrupted audio and resumes on the next gesture without restarting
   await expect(status).toHaveCount(0);
   await expect(pause).toBeVisible();
 });
+
+for (const paused of [false, true]) {
+  test(`rebuilds a crashed audio processor while ${paused ? 'paused' : 'playing'}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const NativeContext = window.AudioContext;
+      const NativeNode = window.AudioWorkletNode;
+      let hub: BaseAudioContext | undefined;
+      let latest: AudioWorkletNode;
+      let count = 0;
+      window.AudioContext = class extends NativeContext {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          const add = this.audioWorklet.addModule.bind(this.audioWorklet);
+          this.audioWorklet.addModule = async (url, opts) => {
+            const response = await fetch(url);
+            const script = (await response.text()).replace(
+              /((?:import|from)\s*["'])(\.{0,2}\/[^"']+)/g,
+              (_, prefix: string, specifier: string) => prefix + new URL(specifier, response.url).href,
+            );
+            const fault = `
+              const registerProcessor = (name, Processor) => globalThis.registerProcessor(name, class extends Processor {
+                constructor(options) {
+                  super(options);
+                  const receive = this.port.onmessage;
+                  this.port.onmessage = event => {
+                    if (event.data.type === 'testCrash') this.crash = true;
+                    else receive.call(this.port, event);
+                  };
+                }
+                process(...args) {
+                  if (this.crash) throw new Error('test processor fault');
+                  return super.process(...args);
+                }
+              });
+            `;
+            const wrapped = URL.createObjectURL(new Blob([fault, script], { type: 'text/javascript' }));
+            try { await add(wrapped, opts); }
+            finally { URL.revokeObjectURL(wrapped); }
+          };
+        }
+      };
+      window.AudioWorkletNode = class extends NativeNode {
+        constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+          super(context, name, options);
+          latest = this;
+          hub ??= context;
+          document.documentElement.dataset.audioNode = String(++count);
+          document.documentElement.dataset.audioContextReused = String(context === hub);
+          const post = this.port.postMessage.bind(this.port);
+          this.port.postMessage = (...args: Parameters<MessagePort['postMessage']>) => {
+            const message = args[0];
+            if (count === 2 && message.type === 'control') {
+              const view = new DataView(message.records.buffer);
+              for (let at = 0; at < view.byteLength;) {
+                if (view.getUint16(at, true) === 5) {
+                  document.documentElement.dataset.recoveredTick = String(view.getFloat64(at + 4, true));
+                }
+                at += 4 + view.getUint16(at + 2, true);
+              }
+            }
+            Reflect.apply(post, this.port, args);
+          };
+        }
+      };
+      window.addEventListener('test-crash-processor', () => latest.port.postMessage({ type: 'testCrash' }));
+    });
+    await page.goto('/');
+    const play = page.getByRole('button', { name: 'Play', exact: true });
+    const pause = page.getByRole('button', { name: 'Pause', exact: true });
+    await play.click();
+    await expect(pause).toBeVisible();
+    await expect(page.locator('.cx-pad.is-now')).toBeVisible();
+    if (paused) {
+      await pause.click();
+      await expect(play).toBeVisible();
+    }
+
+    await page.evaluate(() => window.dispatchEvent(new Event('test-crash-processor')));
+    const root = page.locator('html');
+    await expect(root).toHaveAttribute('data-audio-node', '2');
+    await expect(root).toHaveAttribute('data-audio-context-reused', 'true');
+    await expect.poll(async () => Number(await root.getAttribute('data-recovered-tick'))).toBeGreaterThan(0);
+    await expect(paused ? play : pause).toBeVisible();
+    if (paused) {
+      await play.click();
+      await expect(pause).toBeVisible();
+    }
+    await expect(page.locator('.cx-pad.is-now')).toBeVisible();
+  });
+}
