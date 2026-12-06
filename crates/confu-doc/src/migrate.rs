@@ -33,9 +33,9 @@ pub fn migrate(value: &Value) -> Result<Song, DocError> {
         }
         // v6 added track lengths (absent reads as 16) and longer patterns;
         // v7 per-track patterns in arrangement sections (absent: none).
-        7.0 | 6.0 | 5.0 => Song::from_value_current(&eq_inner_bands_off(&rows_to_notes(
-            &v7_to_v8(value),
-        ))),
+        7.0 | 6.0 | 5.0 => {
+            Song::from_value_current(&eq_inner_bands_off(&rows_to_notes(&v7_to_v8(value))))
+        }
         4.0 => v4(value),
         3.0 => v4(&v3_to_v4(value)),
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
@@ -240,7 +240,10 @@ fn eq_inner_bands_off(value: &Value) -> Value {
         match value {
             Value::Object(fields) => {
                 let module = fields.iter().find(|(k, _)| k == "module").map(|(_, v)| v);
-                let id = fields.iter().find(|(k, _)| k == "id").and_then(|(_, v)| v.as_f64());
+                let id = fields
+                    .iter()
+                    .find(|(k, _)| k == "id")
+                    .and_then(|(_, v)| v.as_f64());
                 if let (Some(Value::String(module)), Some(id)) = (module, id)
                     && module == "confu.eq"
                     && id >= 0.0
@@ -267,7 +270,9 @@ fn eq_inner_bands_off(value: &Value) -> Value {
                 values.retain(|(k, _)| !EQ_INNER_BANDS.contains(&k.as_str()));
             }
         }
-        entries.retain(|(id, block)| !blocks.contains(id) || block.as_object().is_none_or(|v| !v.is_empty()));
+        entries.retain(|(id, block)| {
+            !blocks.contains(id) || block.as_object().is_none_or(|v| !v.is_empty())
+        });
     }
     let mut blocks = Vec::new();
     if let Some(routing) = value.get("routing") {
@@ -642,7 +647,11 @@ mod tests {
         // A v11 save: row 3 of the minor scale is 5 semitones up.
         let v11 = song
             .to_json()
-            .replacen(&format!("\"version\":{}", crate::song::VERSION), "\"version\":11", 1)
+            .replacen(
+                &format!("\"version\":{}", crate::song::VERSION),
+                "\"version\":11",
+                1,
+            )
             .replace("\"note\":25", "\"row\":3");
         let old = Song::from_json(&v11).unwrap();
         let lane = old.tracks().iter().find(|t| t.seq == bass).unwrap();
@@ -659,16 +668,40 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         let v15 = json
-            .replacen(&format!("\"version\":{}", crate::song::VERSION), "\"version\":15", 1)
-            .replacen("\"effects\":[]", "\"effects\":[{\"id\":900,\"module\":\"confu.eq\"}]", 1)
-            .replacen("\"params\":{", &format!("\"params\":{{\"900\":{{{on}}},"), 1);
+            .replacen(
+                &format!("\"version\":{}", crate::song::VERSION),
+                "\"version\":15",
+                1,
+            )
+            .replacen(
+                "\"effects\":[]",
+                "\"effects\":[{\"id\":900,\"module\":\"confu.eq\"}]",
+                1,
+            )
+            .replacen(
+                "\"params\":{",
+                &format!("\"params\":{{\"900\":{{{on}}},"),
+                1,
+            );
         let saved = Song::from_json(&v15).unwrap().to_json();
-        for (band, kept) in [("b1_on", true), ("b2_on", false), ("b4_on", false), ("b5_on", false), ("b6_on", true), ("b7_on", false)] {
+        for (band, kept) in [
+            ("b1_on", true),
+            ("b2_on", false),
+            ("b4_on", false),
+            ("b5_on", false),
+            ("b6_on", true),
+            ("b7_on", false),
+        ] {
             assert_eq!(saved.contains(&format!("\"{band}\":1")), kept, "{band}");
         }
         // A current save is read as it is.
         let current = saved.replace("\"b6_on\":1", "\"b6_on\":1,\"b2_on\":1");
-        assert!(Song::from_json(&current).unwrap().to_json().contains("\"b2_on\":1"));
+        assert!(
+            Song::from_json(&current)
+                .unwrap()
+                .to_json()
+                .contains("\"b2_on\":1")
+        );
     }
 
     #[test]

@@ -588,6 +588,9 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
    column keeps its width and the mixer stays aligned with the rail. */
 .cx-group { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) 22px; row-gap: 2px; flex: 0 0 auto; }
 .cx-group-keys { position: relative; z-index: 1; display: flex; gap: var(--col-gap); min-height: 0; }
+/* A width, not only a flex basis: some engines size the group from its
+   keys' content and would let them spill over the next track. */
+.cx-group-keys > * { width: var(--col); }
 /* Keys inside a group give the label its row: tighter, never a cut name. */
 .cx-group-keys .cx-tkey { padding: 5px 8px 4px; gap: 1px; }
 .cx-group-keys .cx-tkey-led { height: 3px; }

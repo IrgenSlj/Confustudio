@@ -748,10 +748,7 @@ impl Song {
             .iter()
             .any(|voice| voice.instrument.module == "confu.sampler");
         let mut fields = vec![
-            (
-                "version",
-                int(VERSION),
-            ),
+            ("version", int(VERSION)),
             ("tempo", num(self.tempo)),
             ("swing", num(self.swing)),
             (
@@ -839,7 +836,12 @@ impl Song {
         if r.field("version")?.number()? >= f64::from(SAMPLER_VERSION) {
             // Written only when a sampler holds a sample (absent: none).
             let samples = r.optional("samples");
-            for entry in samples.as_ref().map(|s| s.items()).transpose()?.unwrap_or_default() {
+            for entry in samples
+                .as_ref()
+                .map(|s| s.items())
+                .transpose()?
+                .unwrap_or_default()
+            {
                 let block = entry.field("block")?.block_id()?;
                 if song.samples.contains_key(&block) {
                     return Err(entry.error("duplicate sample assignment"));
@@ -1637,7 +1639,9 @@ mod tests {
     #[test]
     fn a_v12_song_loads_without_chords_and_saves_as_current() {
         let current = format!("\"version\":{VERSION}");
-        let v12 = Song::factory().to_json().replacen(&current, "\"version\":12", 1);
+        let v12 = Song::factory()
+            .to_json()
+            .replacen(&current, "\"version\":12", 1);
         let song = Song::from_json(&v12).unwrap();
         assert!(
             song.tracks()
