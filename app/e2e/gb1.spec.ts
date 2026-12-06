@@ -1614,9 +1614,10 @@ test('a rejected song load recovers the new song stopped on the same context', a
         this.port.postMessage = (...args: Parameters<MessagePort['postMessage']>) => {
           const message = args[0];
           if (node === 1 && message.type === 'load' && !message.live && ++freshLoads === 2) {
-            queueMicrotask(() => this.port.onmessage?.(new MessageEvent('message', {
-              data: { type: 'error', id: message.id, message: 'Test graph rejection' },
-            })));
+            // The patch itself is valid. The worklet must withhold its
+            // acknowledgement when the graph's initialization is invalid.
+            const records = new Uint8Array([0]);
+            post({ ...message, records }, [message.patch.buffer, records.buffer]);
             return;
           }
           Reflect.apply(post, this.port, args);

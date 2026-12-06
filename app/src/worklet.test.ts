@@ -234,6 +234,23 @@ test('rejects a malformed batch atomically and keeps rendering valid controls', 
   }
 });
 
+test('reports invalid initialization as a graph error before acknowledging the load', async () => {
+  try {
+    const { messages, patch, create } = await harness();
+    const { processor, receive } = create();
+    const output = [[new Float32Array(128), new Float32Array(128)]];
+    receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Uint8Array([0]) });
+    expect(processor.process([], output)).toBe(true);
+    expect(messages).toContainEqual({ type: 'error', id: 1, message: 'The new audio graph rejected its initial controls.' });
+    expect(messages).not.toContainEqual({ type: 'loaded', id: 1 });
+    receive({ type: 'load', id: 2, patch, live: false, taps: [], records: new Encoder().play().take() });
+    expect(processor.process([], output)).toBe(true);
+    expect(messages).toContainEqual({ type: 'loaded', id: 2 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('only coalesces adjacent previews and reserves capacity for an ordered stop', async () => {
   try {
     const { messages, patch, create } = await harness();

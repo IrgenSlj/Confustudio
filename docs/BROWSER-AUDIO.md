@@ -181,7 +181,10 @@ Live graph transactions include the current pattern, arrangement mode,
 mute and fill controls for newly constructed sequencers. The worklet
 applies them before the first render. Carried sequencers retain their
 state and scheduled controls. A workspace overflow rebuilds against the
-latest document with momentary fill released.
+latest document with momentary fill released. The worklet rejects an
+entire graph acknowledgement when the graph's initialization records
+fail validation. The browser test corrupts those records on a song
+switch and verifies recovery at the start of the new song.
 
 ### Keep bar cues
 
@@ -407,6 +410,11 @@ cargo test -p confu-dsp four_x_identity --locked
   and scenes. Keep captures the performed blend. The workspace shares one
   parsed snapshot per Rust revision across view, save and export, so a
   crossfade or storage status change reuses the current snapshot.
+  A warm ARM64 Node probe of 1,000 reads measured 0.29 ms p95 for the
+  19.6 kB demo snapshot and 0.73 ms p95 for the 53.3 kB stress snapshot,
+  including decoding, parsing and padding the patterns. These measurements
+  cover the document exchange. Browser paint and device measurements
+  are still open.
 
 ## After the playback gate
 

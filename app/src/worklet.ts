@@ -295,7 +295,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.queuedBytes -= records.length;
       // A WebAssembly i32 arrives in JS as a signed number.
       if (this.x.confu_apply(this.engine, this.put(records)) === -1) {
-        this.rejectControls('Invalid audio controls ignored. Playback continues.');
+        if (this.pendingLoad !== undefined) {
+          this.post({ type: 'error', id: this.pendingLoad, message: 'The new audio graph rejected its initial controls.' });
+          this.pendingLoad = undefined;
+        } else this.rejectControls('Invalid audio controls ignored. Playback continues.');
       }
       batches++;
       bytes += records.length;
