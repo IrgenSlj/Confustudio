@@ -29,8 +29,8 @@ Physical browser playback has its own acceptance procedure.
   - per-note lengths, where a note longer than its step slides into the next;
   - accents;
   - sound locks: any parameter changed for one step, sample-exactly;
-  - **chords**: up to six notes from one step, from 17 qualities on the step
-    screen.
+  - **chords**: up to six notes from one step, with 17 qualities on the step
+    screen and chord entry from the chromatic pads.
 - **Arrangement:** song mode, with per-track patterns in every section.
 - **Automation:** lanes and LFOs for every track, and eight scenes with an
   A↔B morph fader.

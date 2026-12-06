@@ -405,8 +405,9 @@ the order. This list holds each row's scope.
      provides an instrumented worklet and a WAV gap detector. Record WASM
      transfer sizes and control-queue limits.
 2. **Close R4 (§9 row 6).**
-   - **Live record:** clock-mapped note and chord recording from the pads,
-     a one-bar count-in and a metronome (runtime only).
+   - **Live record:** the pads capture notes, chords and velocity in one
+     undoable step edit. Remaining work maps pad timing to the audio clock
+     and adds a one-bar count-in and runtime metronome.
    - **Module readouts:** a small state record per module on the ~30 Hz
      telemetry frame, from preallocated buffers. It carries the loudest
      voice's envelope stage, the kick's pitch sweep, the delay taps and
@@ -613,12 +614,16 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 
 ### Engineering before detailed UI/UX tuning
 
-- **Next software slice:** clock-mapped live note and chord recording.
-  Capture input timestamps in the browser and resolve track, pattern and step
-  against Rust transport and sequencer state. Write a chord as one undoable
-  edit. Verify pad input across a step boundary, a tempo change, short lanes
-  and an arrangement section change. Preserve stopped step entry. Add the
+- **Next software slice:** map live note and chord input to the audio clock.
+  Atomic chord and velocity capture is in place. While playing it still
+  uses the last visible sequencer head. Capture the input timestamp in the
+  browser, map it to context output time, and resolve pattern and step
+  against the Rust transport and the sequencer's actual decisions. Clear
+  or reject old timing data after a stop, seek, song switch or audio recovery.
+  Verify a pad input across a step boundary, a tempo change, short lanes and
+  an arrangement section change. Preserve stopped step entry. Add the
   one-bar count-in and runtime metronome after that timing contract is tested.
+  [Web Audio output timestamp](https://www.w3.org/TR/webaudio/#dom-audiocontext-getoutputtimestamp)
 - **Physical release gate:** run wired demo and stress captures on iPhone 11
   and the older Surface first, then iPad and Android. Check interruption,
   route changes and held releases. The
@@ -656,9 +661,8 @@ the poly and the piano can play six-note chords from one step. Migration:
 no chord. `confu.seq` is descriptor v6. A step without a chord compiles to
 the same 15 values as before, so every frozen fixture kept its bytes. The
 step screen offers 17 qualities from a native select, and a chord it doesn't
-list (from an import) shows as Custom and is kept. Chord recording from the
-pads belongs to live record (row 6). The acid voice needed no format
-change.
+list (from an import) shows as Custom and is kept. Chromatic pads record
+the played chord and velocity together. The acid voice needed no format change.
 - **Slide is gate overlap.** A step whose Length reaches the next step
   slides into it. That is how hardware-protocol acid instruments read
   overlapping MIDI notes.

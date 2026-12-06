@@ -77,6 +77,17 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
                 StepEdit::Velocity(num("velocity")?)
             } else if let Some(note) = e.optional("note") {
                 StepEdit::Note(note.semitones()?)
+            } else if let Some(played) = e.optional("played") {
+                StepEdit::Played {
+                    note: played.field("note")?.semitones()?,
+                    chord: played
+                        .field("chord")?
+                        .items()?
+                        .iter()
+                        .map(|n| n.semitones())
+                        .collect::<Result<_, _>>()?,
+                    velocity: played.field("velocity")?.number()?,
+                }
             } else if e.optional("micro").is_some() {
                 StepEdit::Micro(num("micro")?)
             } else if e.optional("chance").is_some() {

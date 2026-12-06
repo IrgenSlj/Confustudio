@@ -1095,48 +1095,56 @@
     } catch (error) { report(error); }
   }
 
-  /** Plays a note (semitones above a melodic track's root) and, with
-   * `write`, records it at the playhead (Record on) or the selected step. */
-  async function audition(lane: Track, note = 0, write = false, velocity = 0.8) {
+  async function audition(lane: Track, note = 0) {
     if (lane.kind === 'melodic') {
       const [low, high] = noteRange(lane);
       if (note < low || note > high) return;
     }
-    if (write && lane.id === track?.id && lane.kind === 'melodic' && (!playing || recording)) {
-      const head = heads[lane.id];
-      const destination = playing ? head?.step : selectedStep;
-      const targetPattern = playing ? head?.pattern : pattern;
-      if (destination !== undefined && destination >= 0 && destination < lane.length && targetPattern !== undefined) {
-        const value = { ...(lane.patterns[targetPattern]?.[destination] ?? { ...blankStep(), velocity }), note };
-        submit({ type: 'setStep', track: lane.id, pattern: targetPattern, step: destination, value });
-      }
-    }
     const audio = await startAudio();
     const pitch = lane.kind === 'melodic' ? lane.root + note / 12 : lane.note / 12;
-    audio.audition(lane.instrument, pitch, velocity, lane.kind === 'melodic' ? 160 : undefined);
+    audio.audition(lane.instrument, pitch, 0.8, lane.kind === 'melodic' ? 160 : undefined);
   }
 
   function playPiano(note: number) {
-    if (track) void audition(track, note, true).catch(report);
+    if (track?.kind !== 'melodic') return;
+    const [low, high] = noteRange(track);
+    if (note < low || note > high) return;
+    if (recording) {
+      playNotes(track, [note], 0.8);
+      return;
+    }
+    if (!playing && selectedStep < track.length) {
+      const current = track.patterns[pattern]?.[selectedStep];
+      submit({ type: 'setStep', track: track.id, pattern, step: selectedStep, value: { ...(current ?? blankStep()), note } });
+    }
+    void audition(track, note).catch(report);
   }
 
-  /** Chromatic pads play any semitone. With Record on, the first note (a
-   * chord's root) is written; stopped, it goes to the selected step and the
-   * selection moves on (step input). */
-  function playPads(semitones: number[], velocity: number) {
-    if (!track || track.kind !== 'melodic') return;
-    const lane = track;
-    const write = recording;
-    if (write) void audition(lane, semitones[0]!, true, velocity).catch(report);
+  function playNotes(lane: Extract<Track, { kind: 'melodic' }>, semitones: readonly number[], velocity: number, advance = false) {
+    const rootMidi = 60 + lane.root * 12;
+    const root = semitones[0];
+    if (root === undefined || rootMidi + root < 0 || rootMidi + root > 127) return;
+    const notes = semitones.filter((note) => rootMidi + note >= 0 && rootMidi + note <= 127);
+    if (recording) {
+      const head = heads[lane.id];
+      const step = playing ? head?.step : selectedStep;
+      const targetPattern = playing ? head?.pattern : pattern;
+      if (step !== undefined && step >= 0 && step < lane.length && targetPattern !== undefined) {
+        const written = submit({
+          type: 'editStep', track: lane.id, pattern: targetPattern, step,
+          edit: { played: { note: root, chord: notes.slice(1).map((note) => note - root), velocity } },
+        });
+        if (written && advance && !playing) selectedStep = (step + 1) % lane.length;
+      }
+    }
     void startAudio().then((audio) => {
-      semitones.slice(write ? 1 : 0).forEach((semis) => {
-        const pitch = lane.root + semis / 12;
-        audio.audition(lane.instrument, pitch, velocity, 160);
-      });
+      for (const note of notes) audio.audition(lane.instrument, lane.root + note / 12, velocity, 160);
     }).catch(report);
-    if (write && !playing) selectedStep = (selectedStep + 1) % lane.length;
   }
 
+  function playPads(semitones: number[], velocity: number) {
+    if (track?.kind === 'melodic') playNotes(track, semitones, velocity, true);
+  }
 
   function placeNote(destination: number, note: number, origin = destination) {
     if (!workspace || track?.kind !== 'melodic' || !Number.isInteger(note) || !Number.isInteger(destination) || destination < 0 || destination >= track.length) return false;

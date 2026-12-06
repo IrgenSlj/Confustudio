@@ -103,11 +103,12 @@ export const AUTOMATION_LIMITS = { lanes: 4, lfos: 2, points: 32 } as const;
 /** Steps a pattern holds; a track plays the first `length`. */
 export const MAX_STEPS = 64;
 
-/** One property of a step, as a pad gesture changes it (Rust `StepEdit`). */
+/** A focused step edit (Rust `StepEdit`). */
 export type StepEdit =
   | { reset: true }
   | { velocity: number }
   | { note: number }
+  | { played: { note: number; chord: number[]; velocity: number } }
   | { micro: number }
   | { chance: number }
   | { condition: number }

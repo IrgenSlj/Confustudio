@@ -217,6 +217,42 @@ test('every chord the step screen offers is a canonical v13 chord the core accep
   }
 });
 
+test('a recorded chord replaces notes and velocity in one undo step', async () => {
+  const doc = await DocumentCore.instantiate(await artifact('confu_doc_web'));
+  try {
+    doc.factory();
+    const bass = doc.snapshot().song.tracks.find((track) => track.kind === 'melodic')!;
+    const address = { track: bass.id, pattern: 0, step: 0 };
+    const current = () => doc.snapshot().song.tracks.find((track) => track.id === bass.id)!.patterns[0]![0];
+    const initial = { note: 0, velocity: 0.5, chance: 0.75, condition: 0, ratchet: 2, micro: -0.2, length: 1.5, locks: { cutoff: 600 } };
+    doc.apply({ type: 'setStep', ...address, value: initial });
+    const record = (note: number, chord: number[], velocity: number) =>
+      doc.apply({ type: 'editStep', ...address, edit: { played: { note, chord, velocity } } }, { time: 0, coalesce: true });
+
+    record(2, [3, 7], 0.9);
+    const chord = { ...initial, note: 2, chord: [3, 7], velocity: 0.9 };
+    expect(current()).toEqual(chord);
+    record(2, [3, 7], 0.9);
+    expect(() => record(2, [7, 3], 0.8)).toThrow();
+    expect(() => doc.apply({
+      type: 'editStep', ...address, step: bass.length, edit: { played: { note: 2, chord: [3, 7], velocity: 0.9 } },
+    })).toThrow(/outside the track length/);
+    expect(current()).toEqual(chord);
+    record(4, [], 0.8);
+    expect(current()).toEqual({ ...initial, note: 4, velocity: 0.8 });
+    doc.undo();
+    expect(current()).toEqual(chord);
+    doc.undo();
+    expect(current()).toEqual(initial);
+    doc.redo();
+    expect(current()).toEqual(chord);
+    doc.redo();
+    expect(current()).toEqual({ ...initial, note: 4, velocity: 0.8 });
+  } finally {
+    doc.close();
+  }
+});
+
 test('step gestures, track length, pad lights and the EQ curve come from Rust', async () => {
   const doc = await DocumentCore.instantiate(await artifact('confu_doc_web'));
   try {

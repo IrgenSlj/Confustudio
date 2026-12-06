@@ -123,7 +123,7 @@ pub enum Command {
     Batch(Vec<Command>),
 }
 
-/// One property of a step.
+/// A focused edit to a step.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StepEdit {
     /// Back to the track's default step (root note, normal velocity).
@@ -132,6 +132,15 @@ pub enum StepEdit {
     Velocity(f64),
     /// Melodic note, in semitones above the track's root.
     Note(i32),
+    /// Replace the notes and velocity from one performance gesture.
+    Played {
+        /// Root of the played notes relative to the track root.
+        note: i32,
+        /// Remaining notes as canonical intervals from `note`.
+        chord: Vec<i32>,
+        /// The gesture's velocity.
+        velocity: f64,
+    },
     /// Timing offset, `-0.5..=0.5` of a step.
     Micro(f64),
     /// Chance the step plays, `0..=1`.
@@ -194,6 +203,10 @@ impl Command {
                 step,
                 ..
             } => Target::Step(*track, *pattern, *step),
+            Self::EditStep {
+                edit: StepEdit::Played { .. },
+                ..
+            } => return None,
             Self::EditStep {
                 track,
                 pattern,
@@ -374,9 +387,8 @@ impl Command {
                 if pattern >= PATTERNS || step >= STEPS {
                     return Err(invalid(format!("no step {pattern}.{step}")));
                 }
-                let mut next = lane.patterns[pattern][step]
-                    .clone()
-                    .unwrap_or_else(|| lane.default_step());
+                let current = &lane.patterns[pattern][step];
+                let mut next = current.clone().unwrap_or_else(|| lane.default_step());
                 let has_accent = accent_lock_index(lane, &next).is_some();
                 let lock_count = |step: &Step| {
                     step.locks
@@ -389,6 +401,34 @@ impl Command {
                     StepEdit::Reset => next = lane.default_step(),
                     StepEdit::Velocity(v) => next.velocity = v,
                     StepEdit::Note(n) => next.note = Some(n),
+                    StepEdit::Played {
+                        note,
+                        chord,
+                        velocity,
+                    } => {
+                        if step >= lane.length as usize {
+                            return Err(invalid("recording is outside the track length".into()));
+                        }
+                        if current.is_some()
+                            && next.note == Some(note)
+                            && next.chord == chord
+                            && next.velocity == velocity
+                        {
+                            return Ok(Self::EditStep {
+                                track,
+                                pattern,
+                                step,
+                                edit: StepEdit::Played {
+                                    note,
+                                    chord,
+                                    velocity,
+                                },
+                            });
+                        }
+                        next.note = Some(note);
+                        next.chord = chord;
+                        next.velocity = velocity;
+                    }
                     StepEdit::Micro(m) => next.micro = m,
                     StepEdit::Chance(c) => next.chance = c,
                     StepEdit::Condition(c) => next.condition = c,

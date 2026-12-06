@@ -527,14 +527,18 @@ bandmate ("Scene A stored. Hold on to that one.").
  pad / roll gesture ─► setStep, editStep (StepEdit), moveNote ─► DocumentCore.apply
  note end drag / held-step Len ─► editStep{length} (steps, 0.05–64; absent = track gate) ─► seq field 4
    ─► Rust validates, records the inverse for undo ─► encode_step ─► seq write_data record
- rows are the track's scale rows; pitch = root + rows[row] semitones
+ piano-roll rows select pitches; each saved note is a semitone offset from the track's root
 ```
 
 Pads (`PadGrid.svelte`): a 4×4 page of steps and four function keys:
 page or octave up and down, Chromatic, and Vel 90 (Chords in Chromatic).
-In Chromatic the keys are semitones from the track's root. Only notes in
-`TrackKind::Melodic::rows` can be recorded, because a step stores a row
-index.
+Chromatic keys play semitones from the track's root, including pitches
+outside the display scale. Armed taps use one Rust step edit to replace
+the root note, chord intervals and velocity while keeping the step's
+timing, chance, conditions and sound locks. A single note clears the
+previous chord. While stopped, pad entry writes the selected step and
+advances the selection. During playback, the current record target uses
+the lane's output-timed visible sequencer head.
 
 ## 11b. Sound presets (`app/src/presets.ts`, `PresetBar.svelte`)
 

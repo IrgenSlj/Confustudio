@@ -99,8 +99,8 @@
     page = Math.max(0, Math.min(pages - 1, page - direction));
     pinnedPage = true;
   }
-  /** A diatonic triad of the track's key (major) on `semis`; off the key, a
-   * power chord. A step holds one note, so the root is what records. */
+  /** A diatonic triad of the track's key (major) on `semis`, or a power
+   * chord off key. */
   function chord(semis: number): number[] {
     const scale = [0, 2, 4, 5, 7, 9, 11];
     const pc = ((semis % 12) + 12) % 12;
@@ -293,7 +293,7 @@
         <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Chromatic</span></button>
       {#if chromatic}
         <button type="button" class="cx-pad is-function" aria-pressed={chords} aria-label="Chords"
-          title="Play diatonic triads in the track's key; steps record the root" onclick={() => { chords = !chords; }}>
+          title="Play and record diatonic triads in the track's key" onclick={() => { chords = !chords; }}>
           <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Chords</span></button>
       {:else}
         <button type="button" class="cx-pad is-function" aria-pressed={fixed} aria-label="Fixed velocity 90%"

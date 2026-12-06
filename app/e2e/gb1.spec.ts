@@ -1250,6 +1250,32 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await expect(pads.locator('.cx-pad-note', { hasText: new RegExp(`^${name.replace('#', '\\#')}$`) })).toHaveCount(1);
 });
 
+test('one chromatic pad gesture records a playable chord and undoes it together', async ({ page, hasTouch }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const step = pad(page, 1);
+  const before = await step.getAttribute('aria-label');
+  const pads = page.getByRole('group', { name: 'Pads' });
+  const chromatic = pads.getByRole('button', { name: 'Chromatic keyboard' });
+  await chromatic.click();
+  await pads.getByRole('button', { name: 'Chords' }).click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  const root = pads.locator('.cx-pad.is-key.is-root').last();
+  if (hasTouch) await root.tap();
+  else await root.click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await chromatic.click();
+  await expect(step).toHaveAccessibleName('Step 1, on, velocity 80%');
+  await step.click({ delay: 500 });
+  const chord = screen(page).getByRole('combobox', { name: 'Chord' });
+  await expect(chord).toHaveValue('maj');
+
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(step).toHaveAccessibleName(before!);
+  await expect(chord).toHaveValue('none');
+});
+
 test('Partizan compresses the bass and its meter shows the gain reduction', async ({ page }, info) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
