@@ -109,7 +109,8 @@ fn modulation_evaluates_without_allocating() {
             {"slot": 1, "type": "confu.synth", "modulation": [
                 {"param": "cutoff", "lane": {"span": 3840, "points": [[0, 0.1, 0], [1920, 0.9, 0.5]]},
                  "lfos": [{"period": 960, "depth": 0.2, "retrigger": "note", "shape": [[0, -1, 0], [0.5, 1, 0]]}]}
-            ]}
+            ]},
+            {"slot": 2, "type": "confu.synth"}
         ],
         "cables": [{"from": [0, "events"], "to": [1, "events"]}],
         "output": [1, "out"]}"#,
@@ -122,6 +123,13 @@ fn modulation_evaluates_without_allocating() {
     let count = allocations_in(|| {
         for _ in 0..4 {
             engine.process(&mut left, &mut right);
+            assert!(
+                engine
+                    .output_buffer(2, 0)
+                    .unwrap()
+                    .iter()
+                    .all(|&x| x == 0.0)
+            );
         }
     });
     assert_eq!(count, 0, "modulation allocated {count} times");

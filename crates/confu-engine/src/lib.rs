@@ -67,9 +67,6 @@ struct Slot {
     connected_inputs: u64,
     /// Slots whose events this slot receives.
     event_sources: Vec<usize>,
-    events_in: Box<EventQueue>,
-    /// This piece's non-param events, rebased (see `process_block`).
-    module_events: Box<EventQueue>,
     events_out: Box<EventQueue>,
     /// Notes from the host for the next block.
     host_events: Box<EventQueue>,
@@ -95,6 +92,10 @@ pub struct Engine {
     transport: Transport,
     frame: u64,
     pending_restart: bool,
+    /// Scratch shared by all slots, which render one at a time.
+    events_in: Box<EventQueue>,
+    /// The current piece's non-param events, rebased to its first sample.
+    module_events: Box<EventQueue>,
     /// Capacity [`MAX_SCHEDULED`], reserved up front: never grows.
     scheduled: Vec<Scheduled>,
     /// Events lost to full queues since the engine was created.
@@ -118,6 +119,8 @@ impl Engine {
             },
             frame: 0,
             pending_restart: false,
+            events_in: Box::default(),
+            module_events: Box::default(),
             scheduled: Vec::with_capacity(MAX_SCHEDULED),
             dropped_events: 0,
         }
@@ -261,8 +264,6 @@ impl Engine {
                         sources: vec![Vec::new(); d.inputs.len()],
                         connected_inputs: 0,
                         event_sources: Vec::new(),
-                        events_in: Box::default(),
-                        module_events: Box::default(),
                         events_out: Box::default(),
                         host_events: Box::default(),
                         peak: [0.0; 2],
@@ -654,9 +655,11 @@ impl Engine {
             }
 
             // Events: host notes, then every event source, sorted.
-            slot.events_in.clear();
+            let events_in = &mut self.events_in;
+            let module_events = &mut self.module_events;
+            events_in.clear();
             for e in slot.host_events.as_slice() {
-                slot.events_in.push(*e);
+                events_in.push(*e);
             }
             slot.host_events.clear();
             for &src in &slot.event_sources {
@@ -668,13 +671,13 @@ impl Engine {
                     continue;
                 };
                 for e in queue.as_slice() {
-                    slot.events_in.push(Event {
+                    events_in.push(Event {
                         offset: e.offset.min(n as u32 - 1),
                         ..*e
                     });
                 }
             }
-            slot.events_in.sort();
+            events_in.sort();
             slot.events_out.clear();
             if let Some(b) = slot.bypass.as_mut() {
                 b.before(&mut slot.inputs, n);
@@ -689,8 +692,6 @@ impl Engine {
                 outputs,
                 inputs,
                 connected_inputs,
-                events_in,
-                module_events,
                 events_out,
                 peak,
                 modulation,
@@ -823,8 +824,8 @@ impl Engine {
             }
             self.dropped_events += u64::from(
                 slot.host_events.take_dropped()
-                    + slot.events_in.take_dropped()
-                    + slot.module_events.take_dropped()
+                    + events_in.take_dropped()
+                    + module_events.take_dropped()
                     + slot.events_out.take_dropped(),
             );
             self.slots[i] = Some(slot);

@@ -277,3 +277,13 @@ cargo test -p confu-dsp four_x_identity --locked
 - Prioritize adjustable swing, MIDI input, stems and an agreed loudness
   target before more instruments. Keep local measurements first. Any
   product analytics need a separately agreed event list and data policy.
+### Render-graph event storage
+
+The engine reuses two preallocated event queues for incoming events and
+rebased render pieces. Outgoing and host queues still belong to each slot.
+This removes two queue allocations per slot created during a graph edit and
+keeps the existing event limit and drop counters. On ARM64 Node at 48 kHz
+and 128 frames, the WASM linear memory size immediately after a cold JSON
+load fell from 14,144 to 13,888 KiB for the 61-slot stress project and from
+8,640 to 6,592 KiB for a synthetic graph of 256 disconnected oscillators.
+These are committed WASM pages, which include allocator overhead.
