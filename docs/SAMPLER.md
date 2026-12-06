@@ -53,6 +53,7 @@ Use the same canonical PCM in browser and native tools. Decode WAV and
 AIFF in Rust. Compressed imports may use browser decoding before
 canonicalization. Include samples in S1 project interchange so local
 storage eviction does not destroy the only copy.
+[Web Audio decoding and resampling](https://www.w3.org/TR/webaudio/#dom-baseaudiocontext-decodeaudiodata)
 
 The existing [Keep WAV](BROWSER-AUDIO.md#keep-bar-cues) uses a rolling
 master ring in the worklet with engine-timed bar cues. S3 adds engine tap

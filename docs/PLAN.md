@@ -414,6 +414,11 @@ the order. This list holds each row's scope.
      the limiter's gain reduction.
    - **Input layer and MIDI learn.** `app/src/actions.ts` already holds
      the action map and the Web MIDI adapter. What's left:
+     - Wire MIDI note-on/off and velocity to the selected instrument.
+       Verify zero-velocity note-on, releases on port disconnect and track
+       switch, and repeated notes from multiple inputs. Preserve the input
+       event timestamp for the same recording clock used by the pads.
+       [Web MIDI API](https://www.w3.org/TR/webmidi/)
      - Route GB-1's gestures through the map and generate the keyboard
        overlay from it.
      - Learn: arm, touch a control, move the hardware control.
@@ -435,12 +440,16 @@ the order. This list holds each row's scope.
        and visual sync.
 3. **Finish R6 (§9 row 7).** Each item is its own audible increment.
    - **Saturator** (`confu.saturator`, next up):
-     - Tape: hysteresis after Chowdhury (DAFx 2019), at 4×.
+     - Tape: prototype the hysteresis stage at 4×. Measure hysteresis loops,
+       alias energy and CPU before integrating the pedal.
+       [Chowdhury, DAFx 2019](https://dafx.de/paper-archive/2019/DAFx2019_paper_3.pdf)
      - Tube: an asymmetric triode curve with bias shift.
      - Transformer: low-frequency-weighted drive.
      - Each with auto-gain and a tone tilt.
    - **Distortion:** the fuzz, then a tone stack modelled from component
-     values (Yeh).
+     values. Compare the nonlinear stage and the tone response independently
+     before auditioning the full pedal.
+     [Yeh, Abel and Smith, DAFx 2007](https://dafx.de/paper-archive/details/mIq7vlQKu6pUlF467vvhgw)
    - **Echo:** Return A on the Marsattack engine, so there is one delay
      engine (migration approved; the echo first needs a `dry` param so a
      return is wet-only, then the v14 song migration). Then a BBD compander
@@ -501,8 +510,6 @@ the order. This list holds each row's scope.
        Ramer–Douglas–Peucker.
      - The song lane wins while it has points.
    - **MIDI:**
-     - Input timestamps mapped to output frames via the output-clock
-       telemetry.
      - MIDI tracks driving a `midi out` module, with latency compensation.
      - Clock out at 24 PPQN with Start, Stop and SPP; clock in (PLL) last.
      - Thru per port.
