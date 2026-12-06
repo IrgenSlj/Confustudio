@@ -307,6 +307,11 @@ With default controls and a small impulse, the overdrive peaked at
 samples 36/36/37 and the distortion at 35/35/35 across the three rates.
 A fully cut insert passes dry at its original sample position. Its
 bypass crossfade overlaps that dry signal with the delayed effect.
+Changing Trails during a cut fade or a ringing tail now blends the
+two bypass policies over 10 ms. Turning Trails off on a ringing pedal
+keeps its input closed while the tail fades, then returns to exact dry.
+The regression exercises the prepared graph swap used by the pedalboard
+and checks the result at different host block sizes.
 The wet-only digital delay return keeps the direct path at unity while
 its left and right repeats arrive at 250 ms and 500 ms in the tested
 120 BPM patch.

@@ -9,6 +9,9 @@
 //!   When the tail has been below [`QUIET`] for [`QUIET_MS`], the module
 //!   stops at the next [`GRID`] frame and the slot passes through.
 //!
+//! A policy change during a fade or a ringing tail also takes [`FADE_MS`].
+//! Cutting a tail that is already ringing leaves its input closed.
+//!
 //! Everything is counted in samples from integer state and decided on an
 //! absolute frame grid, so a render is bit-identical at any block size.
 //! Waking a stopped module resets it (its state is silence by then) and
@@ -68,6 +71,11 @@ pub struct Bypass {
     pairs: Vec<(usize, usize)>,
     on: bool,
     trails: bool,
+    /// Blend from Cut to Trails, on the same scale as `pos`.
+    trail_pos: u32,
+    /// Keep a ringing tail's input closed while cutting it, then use the
+    /// main fade to reopen the input if the pedal is re-enabled.
+    close_input: bool,
     /// Effect gain as a position on the fade, `0..=len` (len = fully on).
     pos: u32,
     len: u32,
@@ -105,6 +113,8 @@ impl Bypass {
             pairs,
             on,
             trails: mode == Mode::Trails,
+            trail_pos: if mode == Mode::Trails { len } else { 0 },
+            close_input: false,
             pos: if on { 0 } else { len },
             len,
             idle: on,
@@ -116,10 +126,18 @@ impl Bypass {
     /// Moves toward `mode`. Returns `true` when a stopped module wakes, so
     /// the caller resets it before it runs again.
     pub fn set(&mut self, mode: Mode) -> bool {
-        self.on = mode != Mode::Active;
         if mode != Mode::Active {
             self.trails = mode == Mode::Trails;
+            if self.idle || self.transparent() {
+                self.trail_pos = if self.trails { self.len } else { 0 };
+                self.close_input = false;
+            } else if mode == Mode::Cut && self.on && self.pos == 0 && self.trail_pos == self.len {
+                self.close_input = true;
+            }
+        } else {
+            self.quiet = 0;
         }
+        self.on = mode != Mode::Active;
         if self.on || !self.idle {
             return false;
         }
@@ -150,6 +168,15 @@ impl Bypass {
         (pos, pos as f32 / self.len as f32)
     }
 
+    fn trail_position(&self, k: usize) -> u32 {
+        let k = k as u32 + 1;
+        if self.trails {
+            (self.trail_pos + k).min(self.len)
+        } else {
+            self.trail_pos.saturating_sub(k)
+        }
+    }
+
     /// Before the module runs: keeps the dry input and, for trails, fades
     /// the input the module hears.
     pub fn before(&mut self, inputs: &mut [Vec<f32>], n: usize) {
@@ -159,10 +186,17 @@ impl Bypass {
         for (dry, &(i, _)) in self.dry.iter_mut().zip(&self.pairs) {
             dry[..n].copy_from_slice(&inputs[i][..n]);
         }
-        if self.trails {
+        if self.close_input || self.trails || self.trail_pos != 0 {
             for &(i, _) in &self.pairs {
                 for (k, x) in inputs[i][..n].iter_mut().enumerate() {
-                    *x *= self.gain(k).1;
+                    let (_, g) = self.gain(k);
+                    let trails = self.trail_position(k);
+                    let input_gain = if self.close_input || trails == self.len {
+                        g
+                    } else {
+                        1.0 - (trails as f32 / self.len as f32) * (1.0 - g)
+                    };
+                    *x *= input_gain;
                 }
             }
         }
@@ -183,15 +217,17 @@ impl Bypass {
         let mut stopped = false;
         for k in 0..n {
             let (pos, g) = self.gain(k);
+            let trails = self.trail_position(k);
+            let wet_gain = if trails == self.len {
+                1.0
+            } else {
+                g + (trails as f32 / self.len as f32) * (1.0 - g)
+            };
             let mut loud = false;
             for (dry, &(_, o)) in self.dry.iter().zip(&self.pairs) {
                 let wet = outputs[o][k];
                 loud |= wet.abs() >= QUIET;
-                outputs[o][k] = if self.trails {
-                    wet + dry[k] * (1.0 - g)
-                } else {
-                    wet * g + dry[k] * (1.0 - g)
-                };
+                outputs[o][k] = wet * wet_gain + dry[k] * (1.0 - g);
             }
             if pos == 0 && self.on {
                 // Fully bypassed: a cut is dry from here; a tail may stop
@@ -202,7 +238,12 @@ impl Bypass {
                     self.quiet.saturating_add(1)
                 };
                 let on_grid = (frame + k as u64 + 1).is_multiple_of(GRID);
-                if !self.trails || (self.quiet >= self.quiet_len && on_grid) {
+                if (!self.trails && trails == 0)
+                    || (self.trails
+                        && trails == self.len
+                        && self.quiet >= self.quiet_len
+                        && on_grid)
+                {
                     stop = k + 1;
                     stopped = true;
                     break;
@@ -210,9 +251,11 @@ impl Bypass {
             }
         }
         self.pos = self.gain(stop - 1).0;
+        self.trail_pos = self.trail_position(stop - 1);
         if stopped {
             self.idle = true;
             self.quiet = 0;
+            self.close_input = false;
             self.pass(inputs, outputs, stop, n);
         }
     }

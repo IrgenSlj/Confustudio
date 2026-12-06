@@ -106,6 +106,63 @@ fn trails_ring_out_then_the_slot_passes_through_exactly() {
 }
 
 #[test]
+fn turning_trails_off_fades_a_running_tail_to_exact_dry() {
+    let patch = insert(
+        "confu.delay",
+        r#"{"time":1,"feedback":0.5,"mix":1,"dry":0}"#,
+        "",
+    );
+    let switch = |cut, block| {
+        let mut engine = Engine::with_patch(SR, 128, &patch);
+        render(&mut engine, 48_000, block);
+        engine.set_bypass(1, BypassMode::Trails);
+        render(&mut engine, 1_000, block);
+        if cut {
+            // The pedalboard changes the policy via a carried graph edit.
+            let mut next = patch.clone();
+            next.carry = Some(vec![(0, 0), (1, 1)]);
+            next.modules[1].bypass = BypassMode::Cut;
+            engine.load_prepared(Patch::from_prepared(&next.to_prepared().unwrap()).unwrap());
+        }
+        render(&mut engine, 2_400, block)
+    };
+    let dry = render(&mut Engine::with_patch(SR, 128, &dry()), 51_400, 128);
+    let dry = &dry[49_000..];
+    let ringing = switch(false, 128);
+    let cut = switch(true, 128);
+    let wet = (ringing[0] - dry[0]).abs();
+    assert!(wet > 0.01, "the test needs a ringing tail at the switch");
+    assert!((cut[0] - ringing[0]).abs() < wet * 0.003);
+    assert_eq!(&cut[480..], &dry[480..]);
+    assert_eq!(cut, switch(true, 37));
+}
+
+#[test]
+fn turning_trails_on_during_a_cut_fade_keeps_the_wet_gain_continuous() {
+    let patch = insert(
+        "confu.delay",
+        r#"{"time":1,"feedback":0.5,"mix":1,"dry":0}"#,
+        "",
+    );
+    let run = |trails, block| {
+        let mut engine = Engine::with_patch(SR, 128, &patch);
+        render(&mut engine, 48_000, block);
+        engine.set_bypass(1, BypassMode::Cut);
+        render(&mut engine, 240, block);
+        if trails {
+            engine.set_bypass(1, BypassMode::Trails);
+        }
+        render(&mut engine, 2_400, block)
+    };
+    let wet = render(&mut Engine::with_patch(SR, 128, &patch), 48_241, 128)[48_240];
+    assert!(wet.abs() > 0.01);
+    let continuing_cut = run(false, 128);
+    let trails = run(true, 128);
+    assert!((trails[0] - continuing_cut[0]).abs() < wet.abs() * 0.003);
+    assert_eq!(trails, run(true, 37));
+}
+
+#[test]
 fn footswitch_renders_are_bit_identical_at_any_block_size() {
     let patch = insert(
         "confu.delay",
