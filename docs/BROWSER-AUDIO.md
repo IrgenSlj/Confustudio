@@ -133,6 +133,25 @@ thread still retains ordered work during a stall. The worklet warns and
 continues rendering if its own queue rejects a batch. A total committed
 backlog bound with canonical-state reconciliation remains open.
 
+Place the backlog bound at both producers. `BlocksWorkspace.send` can
+retain document updates behind a load acknowledgement even while the
+`EngineHost` queue is short. Count waiting records and bytes before
+retaining them. When a workspace connection exceeds the budget, stop
+admitting deltas for that connection and use a single fresh graph from
+the current Rust document after the outstanding transaction settles.
+During the fresh load, fold later edits into the next snapshot by
+revision. Keep the worklet acknowledgement as the boundary for new slot
+addresses and preserve a separate path for releases.
+
+Exercise recovery by holding acknowledgements while editing an effect,
+triggering and releasing a note and a punch, and changing the graph.
+Compare the recovered graph and values with a clean load of the final
+document. Repeat with a processor exception, a song switch during
+recovery and a deliberately paused transport. Restore the last reported
+playhead and the user's play or pause intent. Momentary controls from
+the failed connection must be released. A context that needs a browser
+gesture uses the existing tap-to-resume state.
+
 ## 2. Keep telemetry out of the callback budget
 
 1. Give waveform and spectrum subscriptions separate flags. A waveform
