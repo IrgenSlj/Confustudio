@@ -115,11 +115,11 @@ impl EventQueue {
 
     /// Appends an event. On a full queue the event takes the place of the
     /// latest queued event that matters less (a larger [`EventKind::order`]:
-    /// a note start before a lock, a lock before a release), so note-offs and
-    /// All Notes Off survive any burst and no note hangs. Returns `false`
-    /// when this event was the one dropped. Every loss counts in
-    /// [`EventQueue::take_dropped`].
-    pub fn push(&mut self, event: Event) -> bool {
+    /// a note start before a lock, a lock before a release). If only releases
+    /// remain, a distinct note-off escalates to All Notes Off so a playing
+    /// voice cannot be stranded. Returns `false` when the new event had no
+    /// effect on the queue. Every loss counts in [`EventQueue::take_dropped`].
+    pub fn push(&mut self, mut event: Event) -> bool {
         if self.len < Self::CAPACITY {
             self.events[self.len] = event;
             self.len += 1;
@@ -131,8 +131,29 @@ impl EventQueue {
         let victim = (0..self.len)
             .filter(|&i| self.events[i].kind.order() > rank)
             .max_by_key(|&i| self.events[i].kind.order());
-        let Some(i) = victim else {
-            return false;
+        let i = match victim {
+            Some(i) => i,
+            None if matches!(event.kind, EventKind::NoteOff { .. }) => {
+                // When a module is rendering a piece, older events before
+                // the mark use different offsets until shift_marked runs.
+                let already_covered = self.as_slice().iter().skip(self.mark).any(|queued| {
+                    queued.offset == event.offset
+                        && (queued.kind == event.kind || queued.kind == EventKind::AllNotesOff)
+                });
+                if already_covered {
+                    return false;
+                }
+                let Some(i) = self
+                    .as_slice()
+                    .iter()
+                    .rposition(|e| matches!(e.kind, EventKind::NoteOff { .. }))
+                else {
+                    return false;
+                };
+                event.kind = EventKind::AllNotesOff;
+                i
+            }
+            None => return false,
         };
         // Keep insertion order: close the gap, append at the end.
         self.events.copy_within(i + 1..self.len, i);
@@ -349,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn a_queue_full_of_releases_drops_the_newcomer() {
+    fn a_queue_full_of_releases_drops_a_redundant_release() {
         let mut q = EventQueue::new();
         for i in 0..EventQueue::CAPACITY as u32 {
             q.push(off(i % 128));
@@ -361,6 +382,26 @@ mod tests {
                 .all(|e| matches!(e.kind, EventKind::NoteOff { .. }))
         );
         assert_eq!(q.take_dropped(), 1);
+    }
+
+    #[test]
+    fn an_overflow_release_is_rebased_with_its_piece() {
+        let mut q = EventQueue::new();
+        for _ in 0..EventQueue::CAPACITY {
+            assert!(q.push(off(1)));
+        }
+        q.mark();
+        assert!(q.push(off(1)));
+        assert!(!q.push(off(1)));
+        q.shift_marked(64);
+        assert_eq!(
+            q.as_slice().last(),
+            Some(&Event {
+                offset: 65,
+                kind: EventKind::AllNotesOff,
+            })
+        );
+        assert_eq!(q.take_dropped(), 2);
     }
 
     #[test]

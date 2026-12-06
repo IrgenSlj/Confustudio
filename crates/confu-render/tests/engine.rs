@@ -543,6 +543,29 @@ fn the_engine_reports_the_live_value_of_an_automated_param() {
 }
 
 #[test]
+fn a_saturated_release_queue_does_not_leave_an_already_held_note_on() {
+    let patch =
+        Patch::from_json(r#"{"modules":[{"slot":0,"type":"confu.poly"}],"output":[0,"l","r"]}"#)
+            .unwrap();
+    let mut engine = Engine::with_patch(SR, 128, &patch);
+    assert!(engine.note(0, true, 0.0, 0.8));
+    let held = render_sliced(&mut engine, 4_800, 128);
+    assert!(held.iter().any(|x| x.abs() > 0.01));
+
+    for i in 0..confu_sdk::EventQueue::CAPACITY {
+        assert!(engine.note(0, false, 1.0 + i as f32 / 256.0, 0.0));
+    }
+    engine.note(0, false, 0.0, 0.0);
+    let released = render_sliced(&mut engine, 4 * SR as usize, 128);
+    assert_eq!(engine.dropped_events(), 1);
+    assert!(
+        released[released.len() - 4_800..]
+            .iter()
+            .all(|x| x.abs() < 1e-6)
+    );
+}
+
+#[test]
 fn a_note_burst_past_queue_capacity_is_counted_and_hangs_no_note() {
     let patch = Patch::from_json(
         r#"{"tempo": 120, "modules": [{"slot": 0, "type": "confu.synth"}], "output": [0, "out"]}"#,

@@ -115,6 +115,12 @@ graph's credits before sending a live load.
 
 Landed so far. The WASM entry checks the full batch before applying any
 records. Malformed batches increment a counter and leave the worklet running.
+If a Rust event queue is already full of releases, a distinct overflow
+note-off turns into All Notes Off at that sample. This releases the affected
+instrument's held voices early during overload and prevents a dropped
+release from leaving a voice sounding indefinitely. Losses stay visible in
+the dropped-event count. A duplicate release at the same offset remains
+redundant.
 In-progress knob updates share the ordered lane with an explicit replacement
 key. Adjacent previews for the same target coalesce and previews leave 16
 batch slots and 12 KiB available for ordered work. The queue tracks coalesced
