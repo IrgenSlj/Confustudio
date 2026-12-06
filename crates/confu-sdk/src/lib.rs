@@ -95,6 +95,11 @@ pub trait Module: Send {
         false
     }
 
+    /// Quantized recording destination at an already rendered engine frame.
+    fn record_target(&self, _frame: u64) -> Option<(u8, u8)> {
+        None
+    }
+
     /// Fundamental frequency for the display trigger. Zero means no stable pitch.
     fn display_pitch(&self) -> f32 {
         0.0

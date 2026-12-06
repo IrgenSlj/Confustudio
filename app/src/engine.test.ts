@@ -50,6 +50,18 @@ test('audition releases follow carried blocks and clear on replacement or stop',
     host.stop();
     await vi.advanceTimersByTimeAsync(160);
     expect(controls).toEqual([[Code.Note, 0, 1], [Code.Note, 0, 0], [Code.Stop]]);
+    controls.length = 0;
+    const first = host.holdNote(10, 0.5, 0.75)!;
+    const second = host.holdNote(10, 0.5, 0.5)!;
+    host.audition(10, 0.5, 0.8, 160);
+    first();
+    await load(3, { carry: [[0, 3]] });
+    await vi.advanceTimersByTimeAsync(160);
+    expect(controls.splice(0)).toEqual([[Code.Note, 0, 1]]);
+    second();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controls).toEqual([[Code.Note, 3, 0]]);
+
   } finally {
     await host.close();
     vi.useRealTimers();

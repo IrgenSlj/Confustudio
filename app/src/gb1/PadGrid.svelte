@@ -33,7 +33,7 @@
     onToggle: (index: number, velocity?: number) => void;
     /** Chromatic mode: play these semitones from the track's root (and
      * record the first, if the track holds that note). */
-    onNotes: (semitones: number[], velocity: number) => void;
+    onNotes: (semitones: number[], velocity: number, time: number) => void;
     onReset: (index: number) => void;
     onEdit: (index: number, edit: StepEdit, coalesce: boolean) => void;
     onHold: (index: number) => void;
@@ -109,9 +109,9 @@
     const up = (steps: number) => scale[(degree + steps) % 7]! - pc + (degree + steps >= 7 ? 12 : 0);
     return [semis, semis + up(2), semis + up(4)];
   }
-  function play(semis: number) {
+  function play(semis: number, time: number) {
     if (track.kind !== 'melodic') return;
-    onNotes(chords ? chord(semis) : [semis], fixed ? FIXED : 0.8);
+    onNotes(chords ? chord(semis) : [semis], fixed ? FIXED : 0.8, time);
     onReadout(chords ? 'CHORD' : 'NOTE', pitchName(semis));
   }
 
@@ -248,10 +248,10 @@
           class:is-root={((semis % 12) + 12) % 12 === 0} class:is-scale={held}
           style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}
           aria-label={`Play ${pitchName(semis)}${chords ? ' chord' : ''}${held ? '' : ', off the scale'}`}
-          onpointerdown={(event) => { if (event.button === 0) { event.currentTarget.classList.add('is-struck'); play(semis); } }}
+          onpointerdown={(event) => { if (event.button === 0) { event.currentTarget.classList.add('is-struck'); play(semis, event.timeStamp); } }}
           onpointerup={(event) => event.currentTarget.classList.remove('is-struck')}
           onpointerleave={(event) => event.currentTarget.classList.remove('is-struck')}
-          onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); play(semis); } }}
+          onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); play(semis, event.timeStamp); } }}
           oncontextmenu={(event) => event.preventDefault()}>
           <span class="cx-pad-glow" aria-hidden="true"></span>
           <span class="cx-pad-note value-13" aria-hidden="true">{pitchName(semis)}</span>

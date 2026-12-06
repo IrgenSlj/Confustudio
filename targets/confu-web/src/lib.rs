@@ -304,6 +304,33 @@ pub unsafe extern "C" fn confu_capture_clock(engine: *mut WebEngine) -> i32 {
         .map_or(-1, |offset| offset as i32)
 }
 
+/// Returns the recording destination as pattern * 256 + step, or -1
+/// outside the sequencer's current rendered history. The latest rendered
+/// sample is one frame back from the exclusive end of the last block.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_record_target(
+    engine: *mut WebEngine,
+    slot: u32,
+    frames_back: u32,
+) -> i32 {
+    let Some(e) = (unsafe { engine.as_ref() }).filter(|e| e.last_frames > 0) else {
+        return -1;
+    };
+    if frames_back == 0 {
+        return -1;
+    }
+    e.engine
+        .frame()
+        .checked_sub(u64::from(frames_back))
+        .and_then(|frame| e.engine.record_target(slot as usize, frame))
+        .map_or(-1, |(pattern, step)| {
+            i32::from(pattern) * 256 + i32::from(step)
+        })
+}
+
 /// Events lost to full per-block queues since the engine was created
 /// (releases are kept; see `Engine::dropped_events`).
 ///

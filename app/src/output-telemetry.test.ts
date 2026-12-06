@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import type { Telemetry } from './messages';
-import { OutputTelemetry } from './output-telemetry';
+import { inputOutputTime, OutputTelemetry } from './output-telemetry';
 
 function frame(renderTime: number, noteOns: number[] = [], playing = true): Telemetry {
-  return { renderTime, playing, position: renderTime * 960, signals: [], noteOns };
+  return { renderTime, playing, position: renderTime * 960, signals: [], noteOns, heads: [], sounds: [] };
 }
 
 test('holds the playhead and note-ons until the output device reaches their quantum', () => {
@@ -69,4 +69,15 @@ test('retains a due display frame when a newer note-only quantum is consumed', (
   output.push({ ...frame(1), signals });
   output.push(frame(1.02, [7]));
   expect(output.read(clock, 1000)).toMatchObject({ renderTime: 1.02, noteOns: [7], signals });
+});
+
+test('maps delayed input events against the output clock and latency fallback', () => {
+  const clock = {
+    state: 'running' as const, currentTime: 2, baseLatency: 0.02, outputLatency: 0.04,
+  };
+  expect(inputOutputTime(clock, 950, 1000)).toBeCloseTo(1.89);
+  const anchored = { ...clock, getOutputTimestamp: () => ({ contextTime: 1.8, performanceTime: 980 }) };
+  expect(inputOutputTime(anchored, 950, 1000)).toBeCloseTo(1.77);
+  expect(inputOutputTime(anchored, 1001, 1000)).toBeUndefined();
+  expect(inputOutputTime({ ...anchored, state: 'suspended' }, 950, 1000)).toBeUndefined();
 });

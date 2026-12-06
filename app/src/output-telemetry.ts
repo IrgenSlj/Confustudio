@@ -4,16 +4,23 @@ type AudioClock = Pick<AudioContext, 'currentTime' | 'state' | 'baseLatency'>
   & Partial<Pick<AudioContext, 'getOutputTimestamp' | 'outputLatency'>>;
 
 /** AudioContext time at the output device, estimated when no timestamp is available. */
-function outputTime(clock: AudioClock, now: number): number {
-  const timestamp = clock.getOutputTimestamp?.();
-  const contextTime = timestamp?.contextTime;
-  const performanceTime = timestamp?.performanceTime;
+function outputTime(clock: AudioClock, now: number, timestamp = now): number {
+  const anchor = clock.getOutputTimestamp?.();
+  const contextTime = anchor?.contextTime;
+  const performanceTime = anchor?.performanceTime;
   if (contextTime !== undefined && Number.isFinite(contextTime) &&
       performanceTime !== undefined && Number.isFinite(performanceTime) &&
       (contextTime > 0 || performanceTime > 0)) {
-    return Math.min(clock.currentTime, contextTime + (now - performanceTime) / 1000);
+    return Math.min(clock.currentTime, contextTime + (timestamp - performanceTime) / 1000);
   }
-  return clock.currentTime - (clock.baseLatency || 0) - (clock.outputLatency || 0);
+  return clock.currentTime - (clock.baseLatency || 0) - (clock.outputLatency || 0) - (now - timestamp) / 1000;
+}
+
+/** Map a DOM event timestamp (pointer, key, MIDI) to the audible sample. */
+export function inputOutputTime(clock: AudioClock, timestamp: number, now: number): number | undefined {
+  if (clock.state !== 'running' || !Number.isFinite(timestamp) || timestamp <= 0 || timestamp > now) return;
+  const time = outputTime(clock, now, timestamp);
+  if (Number.isFinite(time) && time >= 0) return time;
 }
 
 // Bound the queue if an output device stalls or a tab stops drawing frames.

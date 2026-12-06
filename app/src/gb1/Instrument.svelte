@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import engineWasmUrl from '../wasm/confu_web.wasm?url';
-  import { ActionMap } from '../actions';
+  import { ActionMap, connectMidi, MidiNotes } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
   import { CONDITIONS, DocumentCore, GROUP_LIMITS, MAX_STEPS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
@@ -85,6 +85,39 @@
   let latestWave: { block: number; values: Float32Array } | undefined;
   let capLibrary: { show: () => void };
   let settings: HTMLDialogElement;
+  let disconnectMidi = $state<(() => void) | undefined>();
+  let midiConnecting = $state(false);
+  let midiStatus = $state('');
+  const midiNotes = new MidiNotes(playMidi);
+
+  async function toggleMidi() {
+    if (disconnectMidi) {
+      disconnectMidi();
+      disconnectMidi = undefined;
+      midiStatus = '';
+      return;
+    }
+    midiConnecting = true;
+    midiStatus = '';
+    try {
+      if (typeof navigator.requestMIDIAccess !== 'function') throw new Error('MIDI input is unavailable in this browser.');
+      // Both requests must start in the button gesture.
+      const [midi, audio] = await Promise.allSettled([
+        connectMidi(midiNotes, (count, unavailable) => {
+          midiStatus = count ? `${count} MIDI input${count === 1 ? '' : 's'} connected.`
+            : unavailable ? 'MIDI device could not be opened.' : 'Connect a MIDI controller.';
+        }),
+        startAudio(),
+      ]);
+      if (midi.status === 'rejected') throw midi.reason;
+      if (disposed || audio.status === 'rejected') midi.value();
+      if (audio.status === 'rejected') throw audio.reason;
+      if (!disposed) disconnectMidi = midi.value;
+    } catch (error) {
+      midiStatus = error instanceof DOMException && error.name === 'NotAllowedError'
+        ? 'MIDI permission was denied.' : error instanceof Error ? error.message : 'MIDI could not be enabled.';
+    } finally { midiConnecting = false; }
+  }
   let screensaver = $state(false);
   let tip = $state(0);
   let lastInteraction = 0;
@@ -383,7 +416,10 @@
       song = read.song;
       if (hadSolo && !solo.size) applyMute();
     }
-    if (!song.tracks.some((t) => t.id === selectedTrack)) selectedTrack = song.tracks[0]?.id ?? null;
+    if (!song.tracks.some((t) => t.id === selectedTrack)) {
+      midiNotes.clear();
+      selectedTrack = song.tracks[0]?.id ?? null;
+    }
     if (track) selectedStep = Math.min(selectedStep, track.length - 1);
     if (area === 'roll' && track?.kind !== 'melodic') showArea('seq');
   }
@@ -431,6 +467,7 @@
       stick?.release();
       performanceActions.releaseSources(() => true);
       releasePunches();
+      midiNotes.clear();
       host?.releaseAuditions();
     };
     const releaseKey = (event: KeyboardEvent) => {
@@ -474,6 +511,7 @@
     raf = requestAnimationFrame(draw);
     return () => {
       disposed = true;
+      disconnectMidi?.();
       cancelAnimationFrame(raf);
       cancelAnimationFrame(snapshotFrame);
       clearTimeout(readoutTimer);
@@ -500,6 +538,7 @@
       stick?.release();
       performanceActions.releaseSources(() => true);
       releasePunches();
+      midiNotes.clear();
       host?.releaseAuditions();
       performanceValues = {};
       muteTick = -1;
@@ -646,6 +685,7 @@
     stick?.release();
     performanceActions.releaseSources(() => true);
     releasePunches();
+    midiNotes.clear();
     host?.releaseAuditions();
     audioStatus = 'Audio interrupted. Tap to resume.';
   }
@@ -657,6 +697,7 @@
     const recovery = failed && error instanceof AudioRecoveryError && !disposed && now - lastRecovery >= 5_000
       ? { previous: failed, tick: lastPosition, play: playIntent, songGeneration: transportSongGeneration }
       : undefined;
+    midiNotes.clear();
     host = null;
     workspace?.detachAudio();
     stick?.release();
@@ -693,12 +734,13 @@
     const audio = await startAudio();
     playIntent = !playIntent;
     if (playIntent) { sendPattern(); audio.play(); }
-    else audio.stop();
+    else { midiNotes.clear(); audio.stop(); }
   }
 
   async function stopAll() {
     if (!host) return;
     playIntent = false;
+    midiNotes.clear();
     host.stop();
     host.seek(0);
   }
@@ -708,6 +750,7 @@
     const audio = await startAudio();
     playIntent = !playIntent;
     if (!playIntent) {
+      midiNotes.clear();
       audio.stop();
       audio.seek(0);
     } else {
@@ -874,6 +917,7 @@
     if (lane.kind === 'melodic') lastMelodic = id;
     if (selectedTrack !== id) {
       stick?.release();
+      midiNotes.clear();
       selectedTrack = id;
       document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.scrollTo(0, 0);
       selectedStep = Math.min(selectedStep, lane.length - 1);
@@ -1105,12 +1149,12 @@
     audio.audition(lane.instrument, pitch, 0.8, lane.kind === 'melodic' ? 160 : undefined);
   }
 
-  function playPiano(note: number) {
+  function playPiano(note: number, time: number) {
     if (track?.kind !== 'melodic') return;
     const [low, high] = noteRange(track);
     if (note < low || note > high) return;
     if (recording) {
-      playNotes(track, [note], 0.8);
+      playNotes(track, [note], 0.8, time);
       return;
     }
     if (!playing && selectedStep < track.length) {
@@ -1120,30 +1164,56 @@
     void audition(track, note).catch(report);
   }
 
-  function playNotes(lane: Extract<Track, { kind: 'melodic' }>, semitones: readonly number[], velocity: number, advance = false) {
-    const rootMidi = 60 + lane.root * 12;
-    const root = semitones[0];
-    if (root === undefined || rootMidi + root < 0 || rootMidi + root > 127) return;
-    const notes = semitones.filter((note) => rootMidi + note >= 0 && rootMidi + note <= 127);
-    if (recording) {
-      const head = heads[lane.id];
-      const step = playing ? head?.step : selectedStep;
-      const targetPattern = playing ? head?.pattern : pattern;
-      if (step !== undefined && step >= 0 && step < lane.length && targetPattern !== undefined) {
-        const written = submit({
-          type: 'editStep', track: lane.id, pattern: targetPattern, step,
-          edit: { played: { note: root, chord: notes.slice(1).map((note) => note - root), velocity } },
-        });
-        if (written && advance && !playing) selectedStep = (step + 1) % lane.length;
-      }
+  function recordPlayed(lane: Track, edit: StepEdit, time: number, advance: boolean) {
+    if (!recording) return;
+    const write = (target: { pattern: number; step: number }) => target.step < lane.length && submit({
+      type: 'editStep', track: lane.id, ...target, edit,
+    });
+    if (!playIntent) {
+      const step = selectedStep;
+      if (write({ pattern, step }) && advance) selectedStep = (step + 1) % lane.length;
+      return;
     }
+    const audio = host;
+    const generation = workspace?.audioSongGeneration;
+    if (!audio || generation !== transportSongGeneration) return;
+    void audio.recordTarget(lane.id, time).then((target) => {
+      if (target && host === audio && workspace?.audioSongGeneration === generation) write(target);
+    }).catch(report);
+  }
+
+  function playNotes(lane: Extract<Track, { kind: 'melodic' }>, semitones: readonly number[], velocity: number, time: number, advance = false) {
+    const midiRoot = 60 + lane.root * 12;
+    const low = -midiRoot;
+    const high = 127 - midiRoot;
+    const root = semitones[0];
+    if (root === undefined || root < low || root > high) return;
+    const notes = semitones.filter((note) => note >= low && note <= high);
+    recordPlayed(lane, { played: { note: root, chord: notes.slice(1).map((note) => note - root), velocity } }, time, advance);
     void startAudio().then((audio) => {
       for (const note of notes) audio.audition(lane.instrument, lane.root + note / 12, velocity, 160);
     }).catch(report);
   }
 
-  function playPads(semitones: number[], velocity: number) {
-    if (track?.kind === 'melodic') playNotes(track, semitones, velocity, true);
+  function playPads(semitones: number[], velocity: number, time: number) {
+    if (track?.kind === 'melodic') playNotes(track, semitones, velocity, time, true);
+  }
+
+  function playMidi(midi: number, velocity: number, time: number) {
+    const audio = host;
+    const lane = track;
+    if (!audio || !lane || audio.audioState !== 'running' || graphBusy) return;
+    wakeScreen();
+    if (lane.kind === 'drum') {
+      audio.audition(lane.instrument, lane.note / 12, velocity);
+      recordPlayed(lane, { velocity }, time, true);
+      return;
+    }
+    const note = midi - Math.round(60 + lane.root * 12);
+    const release = audio.holdNote(lane.instrument, (midi - 60) / 12, velocity);
+    const storedMidi = 60 + lane.root * 12 + note;
+    if (release && storedMidi >= 0 && storedMidi <= 127) recordPlayed(lane, { played: { note, chord: [], velocity } }, time, true);
+    return release;
   }
 
   function placeNote(destination: number, note: number, origin = destination) {
@@ -1571,7 +1641,7 @@
         void audition(lane).catch(report);
       }
     } else if (key.length === 1 && noteKeys.includes(key) && track?.kind === 'melodic') {
-      playPiano(noteKeys.indexOf(key) + octave * 12);
+      playPiano(noteKeys.indexOf(key) + octave * 12, event.timeStamp);
     }
   }
 
@@ -1687,6 +1757,7 @@
   }
 
   function resetTransport() {
+    midiNotes.clear();
     performanceActions.releaseSources(() => true);
     releasePunches();
     performanceValues = {};
@@ -2082,6 +2153,10 @@
     <form method="dialog"><button class="gb-text-key" aria-label="Close settings">Close</button></form>
   </header>
   <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
+  <button type="button" class="gb-text-key" disabled={midiConnecting} onclick={() => void toggleMidi()}>
+    {disconnectMidi ? 'Disable MIDI input' : 'Enable MIDI input'}
+  </button>
+  {#if midiStatus}<p role="status">{midiStatus}</p>{/if}
   <button type="button" class="gb-text-key" disabled={recording} onclick={() => {
     settings.close();
     showScreensaver();

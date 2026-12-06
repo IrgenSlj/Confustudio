@@ -33,7 +33,7 @@
     onVelocity: (step: number, velocity: number) => void;
     /** A note's own gate in steps; `null` goes back to the track's. */
     onLength: (step: number, length: number | null) => void;
-    onPlay: (row: number) => void;
+    onPlay: (row: number, time: number) => void;
     onOctave: (octave: number) => void;
   } = $props();
 
@@ -179,7 +179,7 @@
             {@const row = pitch}
             <button type="button" class="cf-roll-key" class:is-black={dark(pitch)} class:is-white={!dark(pitch)} class:is-scale={inScale(pitch)} class:is-key={isKey(pitch)} class:is-bound={pitch >= start && pitch < start + 12}
               style:height={rowHeight + 'px'} aria-label={`Play ${noteName(lane, row)}`} tabindex="-1"
-              onclick={() => onPlay(row)}>
+              onclick={(event) => onPlay(row, event.timeStamp)}>
               <span class="value-11">{noteName(lane, row)}</span>
               <span class="cf-roll-bind value-11" aria-hidden="true">{bindings[pitch - start] ?? ''}</span>
             </button>
@@ -270,7 +270,7 @@
     <div class="gb-piano" style:--cf-led={light(toneOf(lane))} aria-label="Piano keyboard" role="group">
       {#each keys as { i, row } (i)}
         <button type="button" class="gb-piano-key" class:is-black={dark(start + i)}
-          disabled={!playable(row)} aria-label={playable(row) ? `Keyboard ${noteName(lane, row)}` : 'Outside the MIDI range'} onclick={() => onPlay(row)}>
+          disabled={!playable(row)} aria-label={playable(row) ? `Keyboard ${noteName(lane, row)}` : 'Outside the MIDI range'} onclick={(event) => onPlay(row, event.timeStamp)}>
           <kbd aria-hidden="true">{bindings[i] ?? ''}</kbd>
         </button>
       {/each}

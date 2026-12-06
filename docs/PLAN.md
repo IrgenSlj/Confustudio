@@ -405,26 +405,27 @@ the order. This list holds each row's scope.
      provides an instrumented worklet and a WAV gap detector. Record WASM
      transfer sizes and control-queue limits.
 2. **Close R4 (§9 row 6).**
-   - **Live record:** the pads capture notes, chords and velocity in one
-     undoable step edit. Remaining work maps pad timing to the audio clock
-     and adds a one-bar count-in and runtime metronome.
+   - **Live record:** pads, computer keys and MIDI record against the same
+     audible sample clock. Rust keeps rendered pattern and step transitions
+     for each lane, including short loops and queued pattern changes. A
+     chromatic pad chord is one undoable edit. Count-in and the runtime
+     metronome remain open.
    - **Module readouts:** a small state record per module on the ~30 Hz
      telemetry frame, from preallocated buffers. It carries the loudest
      voice's envelope stage, the kick's pitch sweep, the delay taps and
      the limiter's gain reduction.
-   - **Input layer and MIDI learn.** `app/src/actions.ts` already holds
-     the action map and the Web MIDI adapter. What's left:
-     - Wire MIDI note-on/off and velocity to the selected instrument.
-       Verify zero-velocity note-on, releases on port disconnect and track
-       switch, and repeated notes from multiple inputs. Preserve the input
-       event timestamp for the same recording clock used by the pads.
-       [Web MIDI API](https://www.w3.org/TR/webmidi/)
-     - Route GB-1's gestures through the map and generate the keyboard
-       overlay from it.
-     - Learn: arm, touch a control, move the hardware control.
-     - Pickup for absolute CCs; relative encoders and 14-bit pairs.
-     - Store maps per device in IndexedDB, never in the song.
-     - Supported in Chrome, Edge and Firefox (not Safari or iOS).
+   - **MIDI input:** enable it in Settings on a platform with Web MIDI.
+     All open inputs address the selected track. Melodic tracks receive
+     pitched notes, drums play the selected lane's voice, and both capture
+     velocity. A melodic step captures the last note pressed at that step
+     when playing MIDI. Chrome desktop and emulated Android tests cover
+     permission wiring with a simulated input, recording velocity, disconnect
+     and track change. Physical controller and device checks remain open.
+     [Web MIDI API](https://www.w3.org/TR/webmidi/)
+   - **MIDI follow-ups:** sustain pedal control, grouping simultaneous MIDI
+     notes into a recorded chord, action-map integration and keyboard overlay,
+     learn with pickup, relative encoders and 14-bit pairs, per-device mappings
+     in IndexedDB, MIDI output and external sync.
    - **The rest of the screen.** The Band as a track picker, the
      drum-voice envelope phase dot (needs per-voice telemetry), lanes on
      effect and mixer params, and the automation precedence rules.

@@ -337,6 +337,13 @@ struct Decision {
     lap: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct RecordStep {
+    first: u64,
+    pattern: u8,
+    step: u8,
+}
+
 /// The sequencer.
 #[derive(Debug)]
 pub struct Seq {
@@ -355,6 +362,9 @@ pub struct Seq {
     song: [(u8, u32); SONG_ROWS],
     /// The step under the playhead at the end of the last block, if playing.
     now: Option<Decision>,
+    record_steps: [RecordStep; MEMORY],
+    record_count: usize,
+    record_end: u64,
 }
 
 /// Values [`Seq`] writes from [`Module::telemetry`]: pattern, step index in
@@ -382,6 +392,9 @@ impl Seq {
             memory: [Decision::default(); MEMORY],
             song: [(0, 0); SONG_ROWS],
             now: None,
+            record_steps: [RecordStep::default(); MEMORY],
+            record_count: 0,
+            record_end: 0,
         }
     }
 
@@ -493,6 +506,26 @@ impl Seq {
         }
     }
 
+    fn remember_record_step(&mut self, first: u64, decision: Decision) {
+        if self.record_count > 0 {
+            let previous = self.record_steps[(self.record_count - 1) % MEMORY];
+            if (previous.pattern, previous.step) == (decision.pattern, decision.index) {
+                return;
+            }
+        }
+        self.record_steps[self.record_count % MEMORY] = RecordStep {
+            first,
+            pattern: decision.pattern,
+            step: decision.index,
+        };
+        self.record_count += 1;
+    }
+
+    fn remembered_decision(&self, k: u64) -> Option<Decision> {
+        let d = self.memory[(k % MEMORY as u64) as usize];
+        (k < self.decided_until && d.k == k).then_some(d)
+    }
+
     /// Pattern, step index and lap for global step `k`, deciding steps in
     /// order so pattern switches happen exactly at loop boundaries.
     fn decide(&mut self, k: u64, len: u64, st: f64, song_mode: bool, param: u8) -> Decision {
@@ -533,6 +566,18 @@ impl Module for Seq {
         self.started_at = 0;
         self.decided_until = 0;
         self.now = None;
+        self.record_count = 0;
+    }
+
+    fn record_target(&self, frame: u64) -> Option<(u8, u8)> {
+        if frame >= self.record_end {
+            return None;
+        }
+        (self.record_count.saturating_sub(MEMORY)..self.record_count)
+            .rev()
+            .map(|index| self.record_steps[index % MEMORY])
+            .find(|step| step.first <= frame)
+            .map(|step| (step.pattern, step.step))
     }
 
     fn telemetry(&self, out: &mut [f32]) -> usize {
@@ -589,6 +634,7 @@ impl Module for Seq {
         // through every step since tick zero.
         if !t.playing || t.restarted || self.decided_until == 0 {
             self.release_all(ctx);
+            self.record_count = 0;
             // Start (or restart) on the requested pattern, aligned to the
             // loop grid from tick 0, so a seek lands mid-pattern correctly.
             let now = libm::floor(t.tick_at(t.frame) / st).max(0.0) as u64;
@@ -662,13 +708,20 @@ impl Module for Seq {
             }
         }
 
-        // The step the block ends in (already decided: k1 covers it).
-        let last = libm::floor(t.tick_at(end - 1) / st).max(0.0) as u64;
-        self.now = (last >= self.started_at && last < self.decided_until).then(|| {
-            let d = self.memory[(last % MEMORY as u64) as usize];
-            debug_assert_eq!(d.k, last);
-            d
-        });
+        // Save grid transitions, using the same sample boundary as the
+        // sequencer scheduler. Most blocks extend the latest entry only.
+        let first_step = libm::floor(t0 / st).max(0.0) as u64;
+        let last_step = libm::floor(t.tick_at(end - 1) / st).max(0.0) as u64;
+        for k in first_step..=last_step {
+            if let Some(decision) = self.remembered_decision(k) {
+                self.remember_record_step(
+                    t.frame_of(k as f64 * st).clamp(first, end - 1),
+                    decision,
+                );
+            }
+        }
+        self.record_end = end;
+        self.now = self.remembered_decision(last_step);
 
         // Releases due in this block (after the steps, which release a held
         // pitch themselves when they retrigger it).
@@ -745,6 +798,29 @@ mod tests {
             frame += n;
         }
         out
+    }
+
+    #[test]
+    fn recording_uses_rendered_short_lane_decisions_at_sample_boundaries() {
+        for block in [127, 128, 257] {
+            let mut seq = Seq::new();
+            run(&mut seq, 5 * STEP_FRAMES, block, |frame| {
+                let mut p = params();
+                p[LENGTH] = 3.0;
+                if frame > 0 {
+                    p[PATTERN] = 2.0;
+                }
+                p
+            });
+            assert_eq!(seq.record_target(0), Some((0, 0)));
+            assert_eq!(seq.record_target(STEP_FRAMES - 1), Some((0, 0)));
+            assert_eq!(seq.record_target(STEP_FRAMES), Some((0, 1)));
+            assert_eq!(seq.record_target(3 * STEP_FRAMES - 1), Some((0, 2)));
+            assert_eq!(seq.record_target(3 * STEP_FRAMES), Some((2, 0)));
+            assert_eq!(seq.record_target(5 * STEP_FRAMES), None);
+            seq.reset(&params());
+            assert_eq!(seq.record_target(3 * STEP_FRAMES), None);
+        }
     }
 
     fn ons(events: &[(u64, EventKind)]) -> Vec<u64> {

@@ -5,12 +5,14 @@ import engineWasmUrl from './wasm/confu_web.wasm?url';
 import type { BlockId, DocumentUpdate } from './document';
 import { MAX_SUBSCRIPTIONS, type EngineStartup, type FromWorklet, type KeepAudio, type SignalTap, type Telemetry, type ToWorklet } from './messages';
 import { unpackTelemetry } from './telemetry-packet';
-import { OutputTelemetry } from './output-telemetry';
+import { inputOutputTime, OutputTelemetry } from './output-telemetry';
 import { PatchCompiler } from './patch-compiler';
 import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
 
 type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
+type Audition = { timer: ReturnType<typeof setTimeout> | undefined; holds: number };
+type RecordTarget = { pattern: number; step: number };
 type EngineBinary = { module: WebAssembly.Module; bytes: ArrayBuffer };
 
 export class AudioRecoveryError extends Error {}
@@ -79,7 +81,9 @@ export class EngineHost {
   private subscriptions: MonitorTap[] = [];
   private readonly output = new OutputTelemetry();
   private readonly lifecycle = new AbortController();
-  private readonly auditions = new Map<BlockId, Map<number, ReturnType<typeof setTimeout>>>();
+  private readonly auditions = new Map<BlockId, Map<number, Audition>>();
+  private recordId = 0;
+  private readonly recordRequests = new Map<number, (target?: RecordTarget) => void>();
   onError: ((error: Error) => void) | null = null;
   onWarning: ((message: string) => void) | null = null;
   onStateChange: ((state: AudioContextState) => void) | null = null;
@@ -273,6 +277,10 @@ export class EngineHost {
           this.post({ type: 'recycleTelemetry', buffer: m.buffer }, [m.buffer]);
         }
       }
+    } else if (m.type === 'recordTarget') {
+      this.recordRequests.get(m.id)?.(m.target < 0 ? undefined : {
+        pattern: m.target >>> 8, step: m.target & 255,
+      });
     } else if (m.type === 'controlsDrained') {
       const before = this.inFlight.size;
       for (const [ticket, bytes] of this.inFlight) {
@@ -310,11 +318,31 @@ export class EngineHost {
     return this.output.read(this.context, performance.now());
   }
 
+  recordTarget(block: BlockId, timestamp: number): Promise<RecordTarget | undefined> {
+    const slot = this.slots[block];
+    const graph = this.acknowledgedLoad;
+    const time = inputOutputTime(this.context, timestamp, performance.now());
+    if (slot === undefined || graph !== this.loadId || time === undefined ||
+        this.lifecycle.signal.aborted || this.recordRequests.size >= 64) return Promise.resolve(undefined);
+    const id = ++this.recordId;
+    return new Promise((resolve) => {
+      const finish = (target?: RecordTarget) => {
+        clearTimeout(timeout);
+        this.recordRequests.delete(id);
+        resolve(graph === this.loadId ? target : undefined);
+      };
+      const timeout = setTimeout(finish, 1000);
+      this.recordRequests.set(id, finish);
+      this.post({ type: 'recordTarget', id, graph, slot, frame: Math.floor(time * this.context.sampleRate) });
+    });
+  }
+
   private fail(error: Error): void {
     if (this.lifecycle.signal.aborted) return;
     this.lifecycle.abort();
     this.compiler?.close();
     this.clearAuditions();
+    for (const finish of this.recordRequests.values()) finish();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
     this.clearOrdered(error);
@@ -328,6 +356,7 @@ export class EngineHost {
     this.lifecycle.abort();
     this.compiler?.close();
     this.clearAuditions();
+    for (const finish of this.recordRequests.values()) finish();
     const error = new Error('audio engine closed');
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
@@ -501,25 +530,62 @@ export class EngineHost {
     this.sendOrdered({ type: 'control', records, previewKey: slot * 65536 + param });
   }
 
-  /** Audition a source by stable block ID so note-off follows a live move. */
+  /** Audition by stable block ID so note-off follows a live move. */
   audition(block: BlockId, pitch: number, velocity: number, gateMs?: number): void {
     const slot = this.slots[block];
     if (slot === undefined || this.lifecycle.signal.aborted) return;
-    this.queue((e) => e.note(slot, true, pitch, velocity));
-    if (gateMs === undefined) return;
+    if (gateMs === undefined) {
+      this.queue((e) => e.note(slot, true, pitch, velocity));
+      return;
+    }
+    pitch = Math.fround(pitch);
+    const note = this.liveNote(block, slot, pitch, velocity);
+    if (!note.holds && note.timer !== undefined) this.queue((e) => e.note(slot, true, pitch, velocity));
+    clearTimeout(note.timer);
+    note.timer = setTimeout(() => {
+      note.timer = undefined;
+      this.releaseNote(block, pitch, note);
+    }, gateMs);
+  }
+
+  /** Hold a live pitch until its last owner releases it. */
+  holdNote(block: BlockId, pitch: number, velocity: number): (() => void) | undefined {
+    const slot = this.slots[block];
+    if (slot === undefined || this.lifecycle.signal.aborted) return;
+    pitch = Math.fround(pitch);
+    const note = this.liveNote(block, slot, pitch, velocity);
+    note.holds++;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      note.holds--;
+      this.releaseNote(block, pitch, note);
+    };
+  }
+
+  private liveNote(block: BlockId, slot: number, pitch: number, velocity: number): Audition {
     let pitches = this.auditions.get(block);
     if (!pitches) {
       pitches = new Map();
       this.auditions.set(block, pitches);
     }
-    const notes = pitches;
-    clearTimeout(notes.get(pitch));
-    notes.set(pitch, setTimeout(() => {
-      notes.delete(pitch);
-      if (!notes.size) this.auditions.delete(block);
-      const current = this.slots[block];
-      if (current !== undefined) this.queue((e) => e.note(current, false, pitch, 0));
-    }, gateMs));
+    let note = pitches.get(pitch);
+    if (!note) {
+      note = { holds: 0, timer: undefined };
+      pitches.set(pitch, note);
+      this.queue((e) => e.note(slot, true, pitch, velocity));
+    }
+    return note;
+  }
+
+  private releaseNote(block: BlockId, pitch: number, note: Audition): void {
+    const pitches = this.auditions.get(block);
+    if (note.holds || note.timer !== undefined || pitches?.get(pitch) !== note) return;
+    pitches.delete(pitch);
+    if (!pitches.size) this.auditions.delete(block);
+    const slot = this.slots[block];
+    if (slot !== undefined) this.queue((e) => e.note(slot, false, pitch, 0));
   }
 
   releaseAuditions(): void {
@@ -532,8 +598,8 @@ export class EngineHost {
     }
   }
 
-  private clearAudition(block: BlockId, pitches: Map<number, ReturnType<typeof setTimeout>>): void {
-    for (const timer of pitches.values()) clearTimeout(timer);
+  private clearAudition(block: BlockId, pitches: Map<number, Audition>): void {
+    for (const note of pitches.values()) clearTimeout(note.timer);
     this.auditions.delete(block);
   }
 

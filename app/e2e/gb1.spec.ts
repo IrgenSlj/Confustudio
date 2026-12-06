@@ -1276,6 +1276,87 @@ test('one chromatic pad gesture records a playable chord and undoes it together'
   await expect(chord).toHaveValue('none');
 });
 
+test('MIDI input records velocity and releases held notes on disconnect and track changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    class Port extends EventTarget {
+      readonly id: string;
+      state = 'connected';
+      connection = 'closed';
+      constructor(id: string) { super(); this.id = id; }
+      async open() { this.connection = 'open'; }
+      async close() { this.connection = 'closed'; }
+    }
+    const input = new Port('keyboard');
+    const inputs = new Map([[input.id, input]]);
+    const access = Object.assign(new EventTarget(), { inputs });
+    Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access });
+    const notes: { slot: number; on: number; velocity: number }[] = [];
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (message, transfer) {
+      if (message?.type === 'control') {
+        const bytes = message.records as Uint8Array;
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        for (let at = 0; at < view.byteLength; at += 4 + view.getUint16(at + 2, true)) {
+          if (view.getUint16(at, true) === 2) notes.push({
+            slot: view.getUint16(at + 4, true), on: view.getUint8(at + 6), velocity: view.getFloat32(at + 12, true),
+          });
+        }
+      }
+      Reflect.apply(post, this, transfer === undefined ? [message] : [message, transfer]);
+    };
+    Object.assign(window, {
+      midiFixture: {
+        notes,
+        send: (status: number, note: number, velocity: number) =>
+          input.dispatchEvent(Object.assign(new Event('midimessage'), { data: Uint8Array.of(status, note, velocity) })),
+        connect(connected: boolean) {
+          input.state = connected ? 'connected' : 'disconnected';
+          if (connected) inputs.set(input.id, input);
+          else inputs.delete(input.id);
+          access.dispatchEvent(new Event('statechange'));
+        },
+      },
+    });
+  });
+  type Fixture = {
+    send(status: number, note: number, velocity: number): void;
+    connect(connected: boolean): void;
+    notes: { slot: number; on: number; velocity: number }[];
+  };
+  const notes = () => page.evaluate(() => (window as unknown as { midiFixture: Fixture }).midiFixture.notes);
+  const send = (data: [number, number, number]) => page.evaluate((data) =>
+    (window as unknown as { midiFixture: Fixture }).midiFixture.send(...data), data);
+  const connect = (connected: boolean) => page.evaluate((connected) =>
+    (window as unknown as { midiFixture: Fixture }).midiFixture.connect(connected), connected);
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await gear(page).getByRole('button', { name: 'Settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('button', { name: 'Enable MIDI input' }).click();
+  await expect(settings.getByRole('button', { name: 'Disable MIDI input' })).toBeVisible();
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await send([0x90, 48, 64]);
+  await expect(pad(page, 1)).toHaveAccessibleName('Step 1, on, velocity 50%');
+  await expect.poll(notes).toHaveLength(1);
+  const bass = (await notes())[0]!;
+  expect(bass).toMatchObject({ on: 1, velocity: Math.fround(64 / 127) });
+  await connect(false);
+  await expect.poll(notes).toHaveLength(2);
+  expect((await notes()).at(-1)).toMatchObject({ slot: bass.slot, on: 0 });
+  await connect(true);
+  await send([0x90, 49, 100]);
+  await expect.poll(notes).toHaveLength(3);
+  await trackKey(page, 'Kick').click();
+  await expect.poll(notes).toHaveLength(4);
+  expect((await notes()).at(-1)).toMatchObject({ slot: bass.slot, on: 0 });
+  await send([0x90, 49, 0]);
+  expect(await notes()).toHaveLength(4);
+  await send([0x90, 36, 100]);
+  await expect.poll(notes).toHaveLength(5);
+  expect((await notes()).at(-1)).not.toMatchObject({ slot: bass.slot });
+});
+
 test('Partizan compresses the bass and its meter shows the gain reduction', async ({ page }, info) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();

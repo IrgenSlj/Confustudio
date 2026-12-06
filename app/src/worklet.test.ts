@@ -119,6 +119,40 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
   }
 });
 
+test('looks up the rendered sample independently of telemetry and rejects a stale graph', async () => {
+  try {
+    const { create, messages } = await harness(false);
+    const { processor, receive } = create();
+    const patch = new TextEncoder().encode(JSON.stringify({
+      tempo: 187.5,
+      modules: [{ slot: 2, type: 'confu.seq', params: { length: 3 } }],
+    }));
+    receive({ type: 'load', id: 11, patch, live: false, taps: [], records: new Encoder().play().take() });
+    let cursor = 64_000;
+    const start = cursor;
+    const render = (frames: number) => {
+      vi.stubGlobal('currentFrame', cursor);
+      processor.process([], [[new Float32Array(frames), new Float32Array(frames)]]);
+      cursor += frames;
+    };
+    for (let i = 0; i < 20; i++) render(257);
+    const target = (graph: number, frame: number) => {
+      receive({ type: 'recordTarget', id: 1, graph, frame, slot: 2 });
+      return messages.at(-1);
+    };
+    expect(target(11, start + 3839)).toEqual({ type: 'recordTarget', id: 1, target: 0 });
+    expect(target(11, start + 3840)).toEqual({ type: 'recordTarget', id: 1, target: 1 });
+    expect(target(10, start + 3840)).toMatchObject({ target: -1 });
+    expect(target(11, cursor)).toMatchObject({ target: -1 });
+    receive({ type: 'control', records: new Encoder().seek(960).take() });
+    render(128);
+    expect(target(11, start + 3840)).toMatchObject({ target: -1 });
+    expect(target(11, cursor - 1)).toMatchObject({ target: 1 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('audio QA puts the pilot on the right output, across transport stop and a phase wrap', async () => {
   try {
     const render = async (mode: string) => {

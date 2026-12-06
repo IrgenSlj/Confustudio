@@ -23,6 +23,7 @@ interface Exports {
   confu_process(e: number, frames: number): number;
   confu_output_ptr(e: number, channel: number): number;
   confu_position(e: number): number;
+  confu_record_target(e: number, slot: number, framesBack: number): number;
   confu_capture_clock(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
   confu_dropped_events(e: number): number;
@@ -96,6 +97,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private noteCount = 0;
   private soundCount = 0;
   private graphId = 0;
+  private renderedEnd = 0;
   private skippedTelemetry = 0;
   private availablePackets = TELEMETRY_BUFFERS;
   private readonly packets: (PacketBuffer | undefined)[] =
@@ -162,6 +164,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private receive(m: ToWorklet): void {
     if (m.type === 'control') {
       this.enqueueControls(m.records, m.previewKey, m.ticket);
+    } else if (m.type === 'recordTarget') {
+      const back = this.renderedEnd - m.frame;
+      const target = m.graph === this.graphId && back > 0 && back <= 2 * sampleRate
+        ? this.x.confu_record_target(this.engine, m.slot, back) : -1;
+      this.post({ type: 'recordTarget', id: m.id, target });
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
     } else if (m.type === 'recycleTelemetry') {
@@ -340,6 +347,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.copyKeep();
     const n = this.x.confu_process(this.engine, frames);
     this.refreshViews();
+    if (n) this.renderedEnd = currentFrame + offset + n;
     const left = out?.[0];
     const right = out?.[1];
     if (n === BLOCK) {

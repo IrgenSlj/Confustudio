@@ -7,6 +7,26 @@ Physical touch-device playback and live editing remain the release gate.
 Instrument expansion follows that gate. The acoustic calibration of the
 current instruments is tracked separately. [Instrument acoustics](INSTRUMENT-ACOUSTICS.md)
 
+## Performance recording clock
+
+Web Audio's output timestamp maps pointer, key and MIDI event time to an
+AudioContext sample. While the output clock is starting, the host uses
+current time, the reported base and output latencies, and the event's age.
+The worklet translates that sample to an engine frame and asks the lane for
+its rendered pattern and step. Rust keeps up to 64 grid transitions per lane,
+and the worklet accepts at most the last two seconds. Seek, transport restart
+and graph identity changes guard against stale writes. An event without a
+valid target can still be auditioned. The recording grid uses nominal step
+boundaries, with swing and microtiming applied at playback. Display throttling
+and the animation frame do not enter the calculation.
+[Web Audio output timestamps](https://www.w3.org/TR/webaudio/#dom-audiocontext-getoutputtimestamp)
+
+MIDI note-on velocity follows the source's existing response. Settings opens
+the input ports without SysEx. Note releases follow the originating port and
+channel, with overlapping input sources sharing one held pitch on a block.
+The selected drum lane responds as a one-shot. Physical MIDI, wireless output
+latency, and low-latency device changes still need measurement.
+
 ## Baseline and acceptance
 
 - At 128 frames the interval is 2.90 ms at 44.1 kHz and 2.67 ms at 48 kHz.

@@ -169,18 +169,91 @@ export class MidiActions {
   }
 }
 
-/** Connect to current and future Web MIDI inputs. Call in response to a user gesture. */
-export async function connectMidi(actions: MidiActions): Promise<() => void> {
-  if (typeof navigator.requestMIDIAccess !== 'function') throw new Error('MIDI input is unavailable in this browser');
+interface MidiInputSink {
+  receive(port: string, data: Uint8Array, time: number): void;
+  disconnect(port: string): void;
+}
+
+/** Owns the notes started by each input port and MIDI channel. */
+export class MidiNotes implements MidiInputSink {
+  private readonly held = new Map<string, Map<number, () => void>>();
+
+  constructor(private readonly press: (note: number, velocity: number, time: number) => (() => void) | undefined) {}
+
+  receive(port: string, data: Uint8Array, time: number): void {
+    if (data.length !== 3) return;
+    const status = data[0]!;
+    const note = data[1]!;
+    const velocity = data[2]!;
+    if (note > 127 || velocity > 127) return;
+    const command = status & 0xf0;
+    const channel = status & 15;
+    if (command === 0xb0 && (note === 120 || note === 123)) {
+      this.release(port, channel);
+      return;
+    }
+    const key = channel * 128 + note;
+    let input = this.held.get(port);
+    if (command === 0x80 || (command === 0x90 && velocity === 0)) {
+      input?.get(key)?.();
+      input?.delete(key);
+      if (!input?.size) this.held.delete(port);
+    } else if (command === 0x90 && !input?.has(key)) {
+      const release = this.press(note, velocity / 127, time);
+      if (!release) return;
+      if (!input) this.held.set(port, input = new Map());
+      input.set(key, release);
+    }
+  }
+
+  disconnect(port: string): void {
+    this.release(port);
+  }
+
+  clear(): void {
+    for (const port of this.held.keys()) this.disconnect(port);
+  }
+
+  private release(port: string, channel?: number): void {
+    const input = this.held.get(port);
+    if (!input) return;
+    for (const [key, release] of input) {
+      if (channel === undefined || Math.floor(key / 128) === channel) {
+        release();
+        input.delete(key);
+      }
+    }
+    if (!input.size) this.held.delete(port);
+  }
+}
+
+/** Connect to current and future Web MIDI inputs from a user gesture. */
+export async function connectMidi(
+  sink: MidiInputSink,
+  changed?: (connected: number, unavailable: number) => void,
+): Promise<() => void> {
+  if (typeof navigator.requestMIDIAccess !== 'function') throw new Error('MIDI input is unavailable in this browser.');
   const access = await navigator.requestMIDIAccess({ sysex: false });
-  const listeners = new Map<string, { input: MIDIInput; listener: (event: MIDIMessageEvent) => void }>();
+  const listeners = new Map<string, {
+    input: MIDIInput; listener: (event: MIDIMessageEvent) => void; failed: boolean;
+  }>();
+
+  function notify(): void {
+    let connected = 0;
+    let unavailable = 0;
+    for (const { input, failed } of listeners.values()) {
+      if (failed) unavailable++;
+      else if (input.connection === 'open') connected++;
+    }
+    changed?.(connected, unavailable);
+  }
 
   function detach(id: string): void {
     const item = listeners.get(id);
     if (!item) return;
     item.input.removeEventListener('midimessage', item.listener);
     listeners.delete(id);
-    actions.disconnect(id);
+    sink.disconnect(id);
     if (item.input.state === 'connected') void item.input.close().catch(() => {});
   }
 
@@ -189,15 +262,28 @@ export async function connectMidi(actions: MidiActions): Promise<() => void> {
     access.inputs.forEach((input) => {
       if (input.state !== 'connected') return;
       seen.add(input.id);
-      if (listeners.get(input.id)?.input === input) return;
+      if (listeners.get(input.id)?.input === input) {
+        if (input.connection === 'closed') sink.disconnect(input.id);
+        return;
+      }
       detach(input.id);
       const listener = (event: MIDIMessageEvent) => {
-        if (event.data) actions.receive(input.id, event.data);
+        if (event.data) sink.receive(input.id, event.data, event.timeStamp);
       };
-      listeners.set(input.id, { input, listener });
+      const entry = { input, listener, failed: false };
+      listeners.set(input.id, entry);
       input.addEventListener('midimessage', listener);
+      void input.open().then(() => {
+        if (listeners.get(input.id) === entry) notify();
+        else if (!listeners.has(input.id) && input.state === 'connected') void input.close().catch(() => {});
+      }, () => {
+        if (listeners.get(input.id) !== entry) return;
+        entry.failed = true;
+        notify();
+      });
     });
     for (const id of listeners.keys()) if (!seen.has(id)) detach(id);
+    notify();
   }
 
   refresh();

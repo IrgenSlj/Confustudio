@@ -62,6 +62,7 @@ export interface Telemetry {
 export type ToWorklet =
   | { type: 'load'; id: number; patch: Uint8Array<ArrayBuffer>; prepared?: boolean; live: boolean; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array; previewKey?: number; ticket?: number }
+  | { type: 'recordTarget'; id: number; graph: number; slot: number; frame: number }
   | { type: 'signals'; taps: SignalTap[] }
   | { type: 'recycleTelemetry'; buffer: ArrayBuffer }
   | { type: 'keep'; samples: Float32Array<ArrayBuffer>; reply: MessagePort };
@@ -69,6 +70,7 @@ export type ToWorklet =
 export type FromWorklet =
   | { type: 'ready' }
   | { type: 'loaded'; id: number }
+  | { type: 'recordTarget'; id: number; target: number }
   | { type: 'controlsDrained'; ticket: number }
   | { type: 'warning'; message: string }
   | { type: 'error'; id?: number; message: string }

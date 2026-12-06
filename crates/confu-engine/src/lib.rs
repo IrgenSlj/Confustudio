@@ -564,6 +564,11 @@ impl Engine {
         })
     }
 
+    /// Quantized recording destination in a sequencer's rendered history.
+    pub fn record_target(&self, slot: usize, frame: u64) -> Option<(u8, u8)> {
+        self.slot(slot)?.module.record_target(frame)
+    }
+
     /// Fundamental frequency of the monitored module.
     pub fn display_pitch(&self, slot: usize) -> f32 {
         self.slot(slot).map_or(0.0, |s| s.module.display_pitch())
