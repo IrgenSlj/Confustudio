@@ -1139,7 +1139,7 @@ fn a_missing_pedal_can_be_removed_and_restored_but_not_edited_or_added() {
     // Only inserts can be stand-ins: an unknown instrument still fails.
     let unknown_voice = Song::factory()
         .to_json()
-        .replacen("confu.drums", "confu.sampler", 1);
+        .replacen("confu.drums", "confu.nonesuch", 1);
     assert!(Song::from_json(&unknown_voice).is_err());
 }
 
