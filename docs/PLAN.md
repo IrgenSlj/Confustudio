@@ -672,8 +672,7 @@ Done: A1 limiter hold and two-stage release, A2 sinc sampler playback
 5. **A7** Keep clips as 24-bit (or TPDF dither, symmetric scaling).
    **E2** count and fade short engine output. **E3** repaint only on
    telemetry changes; `ResizeObserver` sizes; no per-frame allocation.
-6. Sampler S6 rest: the vintage converter mode. The 64 KB sinc table could
-   shrink to 256 points per sample if WASM size matters (measure first).
+6. Sampler S6 rest: the vintage converter mode.
 
 ### GB-1 UI fine-tuning checklist
 

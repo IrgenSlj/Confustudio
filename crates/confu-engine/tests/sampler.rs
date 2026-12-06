@@ -46,6 +46,7 @@ fn unity_preserves_each_channel_and_partial_pages_stay_silent() {
     // (half the source band), not the raw frames, which would alias.
     engine.note(4, true, 1.0, 0.5);
     engine.process(&mut l, &mut r);
+    confu_dsp::sinc::init();
     for (k, at) in [0, 2, 4].into_iter().enumerate() {
         let [el, er] = confu_dsp::sinc::read2([&left, &right], at, 0.0, 2.0);
         assert_eq!([l[k], r[k]], [el * 0.5, er * 0.5], "frame {at}");

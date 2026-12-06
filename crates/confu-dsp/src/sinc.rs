@@ -7,9 +7,63 @@
 //! so partials that would pass the output's Nyquist are removed instead of
 //! folding back. The stretch is capped at [`MAX_STRETCH`] (256 taps); above
 //! that the cutoff stays put. Positions outside the audio read as silence.
+//! Call [`init`] before the first read.
 
-mod tables {
-    include!(concat!(env!("OUT_DIR"), "/sinc_table.rs"));
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+/// Kernel half-width in source samples at unity stretch (64 taps).
+const ZERO_CROSSINGS: usize = 32;
+/// Table points per source sample (linearly interpolated).
+const PHASES: usize = 512;
+/// Kaiser shape: about 90 dB of stopband.
+const BETA: f64 = 9.0;
+
+/// One half (tau >= 0) of the kernel, as `f32` bits, plus a zero pad. It is
+/// computed by [`init`] into zeroed memory rather than shipped as data, which
+/// keeps 64 KB out of the WASM download. Integer points are exact (1 at 0,
+/// 0 elsewhere), so a read on a sample returns that sample.
+static KERNEL: [AtomicU32; ZERO_CROSSINGS * PHASES + 2] =
+    [const { AtomicU32::new(0) }; ZERO_CROSSINGS * PHASES + 2];
+static READY: AtomicBool = AtomicBool::new(false);
+
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term, half) = (1.0, 1.0, x / 2.0);
+    for k in 1..64 {
+        term *= half / k as f64;
+        sum += term * term;
+        if term * term < 1e-21 * sum {
+            break;
+        }
+    }
+    sum
+}
+
+/// Builds the kernel table once (with `libm`, so it is identical on every
+/// platform). Call outside the render path, e.g. in `prepare`; later calls
+/// return at once.
+pub fn init() {
+    if READY.load(Ordering::Acquire) {
+        return;
+    }
+    let z = ZERO_CROSSINGS as f64;
+    let norm = bessel_i0(BETA);
+    for (i, slot) in KERNEL.iter().enumerate().take(ZERO_CROSSINGS * PHASES + 1) {
+        let value = if i % PHASES == 0 {
+            if i == 0 { 1.0 } else { 0.0 }
+        } else {
+            let tau = i as f64 / PHASES as f64;
+            let x = core::f64::consts::PI * tau;
+            let r = tau / z;
+            (libm::sin(x) / x * bessel_i0(BETA * libm::sqrt((1.0 - r * r).max(0.0))) / norm) as f32
+        };
+        slot.store(value.to_bits(), Ordering::Relaxed);
+    }
+    READY.store(true, Ordering::Release);
+}
+
+#[inline]
+fn point(i: usize) -> f32 {
+    f32::from_bits(KERNEL[i].load(Ordering::Relaxed))
 }
 
 /// The widest kernel: two octaves above the source rate.
@@ -29,7 +83,7 @@ fn ceil(x: f32) -> isize {
 }
 
 /// Last table point a tap can reach (one past it is the zero pad).
-const LAST: usize = tables::ZERO_CROSSINGS * tables::PHASES;
+const LAST: usize = ZERO_CROSSINGS * PHASES;
 
 /// The kernel at `units` = |tau| · PHASES, linearly interpolated; zero at
 /// and beyond the kernel's edge.
@@ -37,8 +91,8 @@ const LAST: usize = tables::ZERO_CROSSINGS * tables::PHASES;
 fn kernel(units: f32) -> f32 {
     let i = (units as usize).min(LAST);
     let f = units - i as f32;
-    let a = tables::KERNEL[i];
-    a + (tables::KERNEL[i + 1] - a) * f
+    let a = point(i);
+    a + (point(i + 1) - a) * f
 }
 
 /// Both channels at `index + frac` (`frac` in `0..1`), band-limited to the
@@ -48,9 +102,10 @@ fn kernel(units: f32) -> f32 {
 /// Frames outside `pcm` read as silence.
 #[inline]
 pub fn read2(pcm: [&[f32]; 2], index: usize, frac: f32, stretch: f32) -> [f32; 2] {
+    debug_assert!(READY.load(Ordering::Relaxed), "sinc::init was not called");
     let len = pcm[0].len().min(pcm[1].len());
-    let reach = tables::ZERO_CROSSINGS as f32 * stretch;
-    let scale = tables::PHASES as f32 / stretch;
+    let reach = ZERO_CROSSINGS as f32 * stretch;
+    let scale = PHASES as f32 / stretch;
     // Taps at `index - m` (m = 1..=before) and `index + m` (m = 0..=after)
     // whose distance from the read position is inside the kernel.
     let before = ceil(reach - frac) - 1;
@@ -93,6 +148,7 @@ mod tests {
 
     #[test]
     fn a_read_on_a_sample_at_unity_returns_it_exactly() {
+        init();
         let a: [f32; 100] = core::array::from_fn(|i| (i as f32 * 0.37).sin());
         let b: [f32; 100] = core::array::from_fn(|i| (i as f32 * 0.11).cos());
         for i in [0, 1, 31, 50, 98, 99] {
@@ -102,6 +158,7 @@ mod tests {
 
     #[test]
     fn a_constant_reads_back_at_any_position_and_stretch() {
+        init();
         let x = [0.25_f32; 600];
         for stretch in [1.0, 1.5, 2.0, MAX_STRETCH] {
             for frac in [0.0, 0.1, 0.5, 0.93] {
@@ -116,6 +173,7 @@ mod tests {
 
     #[test]
     fn a_tone_below_the_cutoff_passes_and_one_above_it_is_removed() {
+        init();
         // Read a sine at fractional positions; compare with the true value.
         let tone = |hz: f32| -> [f32; 4096] {
             core::array::from_fn(|i| (core::f32::consts::TAU * hz * i as f32).sin())

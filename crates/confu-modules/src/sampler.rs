@@ -201,6 +201,7 @@ impl Module for Sampler {
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
+        sinc::init();
         self.rate = ctx.sample_rate;
         self.level = Smoother::new(
             DESCRIPTOR.params[LEVEL].smoothing,

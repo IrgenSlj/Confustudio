@@ -215,8 +215,9 @@ capture and exact whole-bar extraction for Keep → pad.
   the output is the stored samples bit for bit (an acceptance test).
 - **The HQ interpolator** (built) is a windowed sinc: 64 taps, a 512-point
   per-sample table, a Kaiser window (β 9) and linear interpolation between
-  points, normalized to unity DC gain. `build.rs` makes the table with
-  `libm`, like the BLEP tables. When played faster than the source rate the
+  points, normalized to unity DC gain. `sinc::init` computes the table with
+  `libm` in `prepare`, into zeroed memory, so it adds nothing to the WASM
+  download. When played faster than the source rate the
   kernel stretches and its cutoff follows 1/ratio, up to 256 taps (ratio 4);
   above that the cutoff stays put. Golden metrics: a 44.1 kHz source at
   48 kHz shows images at -105 dB and no top-end loss (Hermite: -14 dB and
