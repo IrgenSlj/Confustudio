@@ -5,8 +5,10 @@
   import type { KnobCap } from './knob-library';
   import type { FaceKind, FaceKit } from './faces';
   import Segments from './Segments.svelte';
-  let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hint = '', active = false, length, meter, onChange, onActive, onPress, onSwipe, skin, face }: {
+  let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hideValue = false, hint = '', active = false, length, meter, onChange, onActive, onPress, onSwipe, onPan, skin, face }: {
     control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean; touchscreen?: boolean;
+    hideValue?: boolean;
+    onPan?: (dx: number) => void;
     /** A fader's travel, any CSS length. */
     length?: string;
     /** A live level, 0–1: the fader's LED ladder shows it instead of the setting. */
@@ -71,6 +73,16 @@
   }
 
   let drag: { pointer: number; x: number; y: number; value: number; start?: number; rect?: DOMRect; moved?: boolean; axis?: 'horizontal' | 'vertical' } | null = null;
+  // Mixer drag deltas use the centroid. Re-anchor it when a finger joins or leaves.
+  const fingers = new Map<number, { x: number; y: number }>();
+  function centroid() {
+    let x = 0, y = 0;
+    for (const point of fingers.values()) { x += point.x; y += point.y; }
+    return { x: x / fingers.size, y: y / fingers.size };
+  }
+  function reanchor() {
+    if (drag && fingers.size) Object.assign(drag, centroid());
+  }
   let slideFrame = 0;
   let keyEdit: { id: string; at: number; value: number } | null = null;
   let lastTap = 0;
@@ -98,7 +110,15 @@
   $effect(() => () => { if (slideFrame) cancelAnimationFrame(slideFrame); });
 
   function down(event: PointerEvent) {
-    if (event.button !== 0 || control.disabled || drag) return;
+    if (event.button !== 0 || control.disabled) return;
+    if (drag) {
+      if (onPan && event.pointerType === 'touch' && fingers.size > 0) {
+        (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+        fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        reanchor();
+      }
+      return;
+    }
     keyEdit = null;
     const target = event.currentTarget as HTMLElement;
     if (!cell) event.preventDefault();
@@ -111,12 +131,13 @@
     lastTap = event.timeStamp;
     target.setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value: control.normal,
-      ...(touchscreen || (face && fader) ? { rect: target.getBoundingClientRect(), start: control.normal } : {}) };
+      ...(touchscreen || fader ? { rect: target.getBoundingClientRect(), start: control.normal } : {}) };
+    if (onPan && event.pointerType === 'touch') fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     onActive(true);
   }
 
   function move(event: PointerEvent) {
-    if (!drag || drag.pointer !== event.pointerId) return;
+    if (!drag || (drag.pointer !== event.pointerId && !fingers.has(event.pointerId))) return;
     if (touchscreen) {
       // The first 8 px decide: up/down sets the value, sideways turns the
       // wheel, so a swipe never nudges the sound.
@@ -130,6 +151,29 @@
       }
       if (drag.axis === 'horizontal') onSwipe?.(event.clientX - drag.x, false);
       else slide(event.clientY);
+      return;
+    }
+    if (onPan) {
+      const point = { x: event.clientX, y: event.clientY };
+      if (fingers.has(event.pointerId)) fingers.set(event.pointerId, point);
+      const position = fingers.size ? centroid() : point;
+      const x = position.x - drag.x;
+      const y = position.y - drag.y;
+      if (!drag.axis) {
+        if (Math.max(Math.abs(x), Math.abs(y)) < 6) return;
+        drag.axis = Math.abs(x) > Math.abs(y) ? 'horizontal' : 'vertical';
+      }
+      if (drag.axis === 'horizontal') {
+        onPan(x * (event.currentTarget as HTMLElement).clientHeight / (drag.rect?.height || 1));
+      } else {
+        const delta = -y / Math.max(1, (drag.rect?.height ?? 170) * 0.9);
+        drag.value = Math.max(0, Math.min(1, drag.value + delta * (event.shiftKey ? 0.1 : 1)));
+        if (!slideFrame) slideFrame = requestAnimationFrame(flushSlide);
+      }
+      lastTap = 0;
+      drag.moved = true;
+      drag.x = position.x;
+      drag.y = position.y;
       return;
     }
     if (cell && !drag.axis) {
@@ -157,7 +201,14 @@
   }
 
   function finish(event: PointerEvent) {
-    if (drag?.pointer !== event.pointerId) return;
+    if (!drag) return;
+    if (fingers.delete(event.pointerId)) {
+      if (fingers.size) {
+        drag.pointer = fingers.keys().next().value!;
+        reanchor();
+        return;
+      }
+    } else if (drag.pointer !== event.pointerId) return;
     if (touchscreen && drag.axis === 'horizontal') {
       onSwipe?.(event.type === 'pointerup' ? event.clientX - drag.x : 0, true);
       drag.moved = true;
@@ -170,14 +221,29 @@
     if (pressed) onPress?.();
   }
 
+  function cancelDrag() {
+    if (!drag) return;
+    if (slideFrame) flushSlide();
+    fingers.clear();
+    drag = null;
+    live = null;
+    onActive(false);
+  }
+
   function wheelControl(node: HTMLElement) {
     let last = 0;
     let pending = 0;
     let remainder = 0;
     let lastId: string | undefined;
     let wheelFrame = 0;
+    const stopBlur = on(window, 'blur', cancelDrag);
     const stop = on(node, 'wheel', (event) => {
-      if (control.disabled || cell || (fader && !face) || event.ctrlKey || event.metaKey) return;
+      if (control.disabled || cell || (fader && !face && !onPan) || event.ctrlKey || event.metaKey) return;
+      if (onPan && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        event.preventDefault();
+        onPan(-event.deltaX);
+        return;
+      }
       // A sideways scroll over a touchscreen slider turns the wheel instead.
       if (touchscreen && onSwipe && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       const axis = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? -event.deltaY : event.deltaX;
@@ -202,7 +268,7 @@
       // A trackpad scrolls many events a frame: one edit a frame.
       if (!wheelFrame) wheelFrame = requestAnimationFrame(() => { wheelFrame = 0; onChange(pending); });
     }, { passive: false });
-    return { destroy: () => { stop(); if (wheelFrame) cancelAnimationFrame(wheelFrame); } };
+    return { destroy: () => { stopBlur(); stop(); if (wheelFrame) cancelAnimationFrame(wheelFrame); } };
   }
 
   function key(event: KeyboardEvent) {
@@ -283,7 +349,7 @@
       <span class="cf-face-cap" aria-hidden="true"><span class="cf-face-dial"><i></i></span></span>
     {:else if fader}
       {#if control.marks}
-        <span class="cf-fader-ticks is-scale" aria-hidden="true">{#each control.marks as mark (mark.at)}<i class:is-major={mark.major} style:bottom={`${mark.at * 100}%`}></i>{/each}</span>
+        <span class="cf-fader-ticks is-scale" aria-hidden="true">{#each control.marks as mark (mark.at)}<i class:is-major={mark.major} class:is-unity={onPan && mark.major} style:bottom={`${mark.at * 100}%`}></i>{/each}</span>
       {:else}
         <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       {/if}
@@ -354,6 +420,6 @@
     class:is-active={active} class:is-disabled={control.disabled} class:cf-knob--stepped={wing}
     style:--cf-angle={`${-135 + 270 * view.normal}deg`} style:--cf-led={control.light} style:--cf-cap={control.cap}>
     {@render surface('cf-knob-body')}
-    {#if !bare}<div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !control.disabled}<span class="gb-knob-value value-11">{view.text}</span>{/if}</div>{/if}
+    {#if !bare}<div class="cf-legend-block"><span class="label-11 cf-label cf-legend">{control.label}</span>{#if compact && !hideValue && !control.disabled}<span class="gb-knob-value value-11">{view.text}</span>{/if}</div>{/if}
   </div>
 {/if}

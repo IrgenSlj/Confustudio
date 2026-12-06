@@ -18,7 +18,7 @@
   import microphoneIcon from './design/icons/mic.svg';
   import midiIcon from './design/icons/midi.svg';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onSample, onAuditionSample, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, confirmingDelete, onConfirmDelete, onCancelDelete, onSample, onAuditionSample, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -29,6 +29,9 @@
     onMachine: (machine: TrackMachine, name: string, module?: string) => void;
     onRename: (name: string) => void;
     onDelete: () => void;
+    confirmingDelete: boolean;
+    onConfirmDelete: () => void;
+    onCancelDelete: () => void;
     onSample: (file: File) => void;
     onAuditionSample: () => void;
     face?: Snippet | undefined;
@@ -212,8 +215,15 @@
       <div class="gb-panel-actions">
         <button type="button" class="gb-text-key" disabled={!song.params[voice.instrument.id]} onclick={reset}>Reset sound</button>
       </div>
-      <button type="button" class="gb-text-key" disabled={busy || song.tracks.length < 2} onclick={onDelete}>Delete track</button>
-    <div class="gb-panel-actions">
+      <div class="cx-delete-actions" role="group" aria-label="Delete track">
+        <button type="button" class="gb-text-key is-red" disabled={busy || song.tracks.length < 2}
+          onclick={confirmingDelete ? onConfirmDelete : onDelete}>{confirmingDelete ? 'Confirm delete' : 'Delete track'}</button>
+        {#if confirmingDelete}<button type="button" class="gb-text-key" onclick={(event) => {
+          (event.currentTarget.previousElementSibling as HTMLButtonElement)?.focus({ preventScroll: true });
+          onCancelDelete();
+        }}>Cancel</button>{/if}
+      </div>
+    <div class="gb-panel-actions cx-preset-actions">
       <button type="button" class="gb-text-key" disabled={!presetLibrary.user.length} onclick={exportPresets}>Export presets</button>
       <label class="gb-text-key cx-preset-import">Import presets<input type="file" accept="application/json,.json" class="gb-sr-only"
         onchange={(event) => { void importPresets(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>

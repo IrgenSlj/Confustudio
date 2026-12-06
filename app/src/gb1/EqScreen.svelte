@@ -155,3 +155,10 @@
     </g>
   {/each}
 </svg>
+
+<div class="cf-eq-bands" role="group" aria-label="EQ band switches">
+  {#each nodes as node (node.band)}
+    <button type="button" aria-label={`Band ${node.band + 1} enabled`} aria-pressed={node.on}
+      onclick={() => onSet({ [key(node.band, 'on')]: node.on ? 0 : 1 })}>{node.band + 1}</button>
+  {/each}
+</div>

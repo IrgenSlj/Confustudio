@@ -41,12 +41,12 @@
   import { freeChannels, freshIds, splitCommands } from './studio-document';
   import { groupAfterMove, groupName, groupOf, members } from './groups';
   import { CHORDS, chordId, chordLabel } from './chords';
-  import { blankStep, controls, light, noteName, noteRange, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, controls, light, noteName, midiNoteRange, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
   import recordIcon from './design/icons/record.svg';
-  import instrumentIcon from './design/icons/sliders.svg';
+  import instrumentIcon from './design/icons/keyboard.svg';
   import closeIcon from './design/icons/close.svg';
 
   const soundGroups = [
@@ -60,7 +60,6 @@
   const SIDE_WIDTH = 360;
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
-  const controlMarks = '●■▲◆';
   const seqParam = descriptor('confu.seq').params;
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
@@ -190,7 +189,7 @@
   let pendingMachine: TrackMachine | null = null;
   /** The instrument module a pending replacement installs (the synth when absent). */
   let pendingModule: string | undefined;
-  let selectedForConfirm: number | null = null;
+  let selectedForConfirm = $state<number | null>(null);
   let deleteNotice = $state(false);
   let deleteUndoRevision = $state(-1);
   let deleteTimer: ReturnType<typeof setTimeout> | undefined;
@@ -913,7 +912,11 @@
     const index = song?.tracks.findIndex((lane) => lane.id === id) ?? -1;
     const lane = song?.tracks[index];
     if (!lane) return;
-    if (lane.kind === 'melodic') lastMelodic = id;
+    if (lane.kind === 'melodic') {
+      lastMelodic = id;
+      const [low, high] = midiNoteRange(lane);
+      octave = Math.max(Math.floor(low / 12), Math.min(Math.ceil((high - 23) / 12), octave));
+    }
     if (selectedTrack !== id) {
       stick?.release();
       midiNotes.clear();
@@ -936,7 +939,7 @@
   function toggleMute(lane: Track, immediate = false) {
     const next = new Set(muted);
     if (next.has(lane.id)) next.delete(lane.id);
-    else next.add(lane.id);
+    else { next.add(lane.id); solo = new Set(); }
     muted = next;
     speakerMessage = `${lane.name} ${next.has(lane.id) ? 'MUTE' : 'ON'}`;
     applyMute(immediate);
@@ -1140,7 +1143,7 @@
 
   async function audition(lane: Track, note = 0) {
     if (lane.kind === 'melodic') {
-      const [low, high] = noteRange(lane);
+      const [low, high] = midiNoteRange(lane);
       if (note < low || note > high) return;
     }
     const audio = await startAudio();
@@ -1150,7 +1153,7 @@
 
   function playPiano(note: number, time: number) {
     if (track?.kind !== 'melodic') return;
-    const [low, high] = noteRange(track);
+    const [low, high] = midiNoteRange(track);
     if (note < low || note > high) return;
     if (recording) {
       playNotes(track, [note], 0.8, time);
@@ -1394,15 +1397,17 @@
     const next = new Set(muted);
     for (const lane of lanes) if (allMuted) next.delete(lane.id); else next.add(lane.id);
     muted = next;
+    if (!allMuted) solo = new Set();
     speakerMessage = `${lanes.length > 1 ? 'KIT' : lanes[0]!.name} ${allMuted ? 'ON' : 'MUTE'}`;
     applyMute(immediate);
   }
 
   function soloLanes(lanes: Track[], immediate: boolean) {
-    const anySolo = lanes.some((lane) => solo.has(lane.id));
+    const allSolo = lanes.every((lane) => solo.has(lane.id));
     const next = new Set(solo);
-    for (const lane of lanes) if (anySolo) next.delete(lane.id); else next.add(lane.id);
+    for (const lane of lanes) if (allSolo) next.delete(lane.id); else next.add(lane.id);
     solo = next;
+    if (!allSolo) muted = new Set();
     applyMute(immediate);
   }
 
@@ -1443,7 +1448,6 @@
     picker = null;
     confirming = 'delete';
     selectedForConfirm = track.id;
-    void openInstrument();
   }
 
   function addTrack(trigger?: HTMLButtonElement) {
@@ -1621,7 +1625,11 @@
       return;
     }
     if (key === '[' || key === ']') { choosePattern(pattern + (key === '[' ? -1 : 1)); return; }
-    if (key === '-' || key === '=') { octave = Math.max(-2, Math.min(2, octave + (key === '-' ? -1 : 1))); return; }
+    if (key === '-' || key === '=') {
+      const [low, high] = track ? midiNoteRange(track) : [-24, 36] as const;
+      octave = Math.max(Math.floor(low / 12), Math.min(Math.ceil((high - 23) / 12), octave + (key === '-' ? -1 : 1)));
+      return;
+    }
     if (key === 'arrowleft' || key === 'arrowright') {
       event.preventDefault();
       const length = track?.length ?? 16;
@@ -1914,15 +1922,15 @@
   <div class="cx-screen cf-screen">
     {@render transport()}
     <div class="cx-screen-content" role="region" aria-label="Screen" inert={screensaver}>
-      <div class="cx-screen-nav">
-        <div class="gb-scr-status">
-          <span style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
-          <span>{Math.round(song?.tempo ?? 0)} BPM</span>
-          <span class="gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
-        </div>
-      </div>
       <div class="cx-screen-panel">
         <div class="cx-screen-detail">
+          <div class="cx-screen-nav">
+            <div class="gb-scr-status">
+              <span style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
+              <span>{Math.round(song?.tempo ?? 0)} BPM</span>
+              <span class="gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
+            </div>
+          </div>
           <div class="cx-main-head">
             <span class="cx-position" role="group" aria-label="Transport position">
               <span class="cx-position-label">Bar · Beat</span>
@@ -1946,15 +1954,14 @@
           <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
           <div class="cx-context-readout">
             {#if readout}
-              {@const index = visibleSliders.findIndex((control) => control.id === readout?.id)}
-              <span>{index >= 0 ? controlMarks[index] + ' ' : ''}{readout.caption}</span>
+              <span>{readout.caption}</span>
               <strong class="cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
             {:else}
               {#each areaContext as item (item)}<span>{item}</span>{/each}
             {/if}
           </div>
         </div>
-        <ScreenWheel {banks} index={bankIndex} controls={visibleSliders} marks={controlMarks} {linkedControl} onTurn={turnTo}
+        <ScreenWheel {banks} index={bankIndex} controls={visibleSliders} {linkedControl} onTurn={turnTo}
           onChange={applyControl} onActive={holdControl} />
       </div>
     </div>
@@ -1982,7 +1989,7 @@
         <button type="button" class="cx-tap" aria-label="Tap tempo" onclick={tapTempo}>BPM · TAP</button>
       {/if}
     </div>
-    {#if swing}<Control control={swing} phone={false} compact skin={physicalCaps[1]} active={linkedControl === swing.id}
+    {#if swing}<Control control={swing} phone={false} compact hideValue skin={physicalCaps[1]} active={linkedControl === swing.id}
       onChange={(value) => { if (swing) applyControl(swing, value); }} onActive={(held) => { if (swing) holdControl(swing, held); }} />{/if}
     <HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
       onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
@@ -1990,7 +1997,7 @@
       onHold={(pressed, source) => performanceActions.dispatch('repeat', source, pressed ? 'press' : 'release')} />
     <HoldButton label="Tape" pressed={tape} disabled={punchBlock === undefined} hint="Hold to stop the tape (H)"
       onHold={(pressed, source) => performanceActions.dispatch('tape', source, pressed ? 'press' : 'release')} />
-    <button type="button" class="gb-text-key" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>
+    <button type="button" class="gb-text-key is-red cx-keep" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>
     <Crossfader position={sceneMix} storedA={Object.keys(song?.scenes[0]?.params ?? {}).length > 0} storedB={Object.keys(song?.scenes[1]?.params ?? {}).length > 0}
       onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED. HOLD ON TO THAT ONE.`; }} />
   </div>
@@ -2020,7 +2027,7 @@
           onGroupEffects={(group, trigger) => groupKey(group, 'tap', trigger, false)} onUngroup={(group) => void ungroup(group)} {folded} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
-        <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} phone={false} bind:scale={rollScale}
+        <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} bind:scale={rollScale}
           onSelect={(index) => { selectedStep = index; }} onPlace={placeNote} onRemove={(index) => updateStep(index, null)}
           onVelocity={setNoteVelocity} onLength={setNoteLength} onPlay={playPiano} onOctave={(value) => { octave = value; }} />
         </section>
@@ -2047,17 +2054,21 @@
 
 {#snippet tabs()}
   <nav class="cx-tabs" aria-label="Gear">
-    {#each areas as item (item.id)}
-      <button type="button" class="cx-tab label-11" aria-pressed={area === item.id}
-        title={item.id === 'roll' ? 'Piano roll' : undefined}
-        disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
-        onclick={() => showArea(item.id)}>{item.label}</button>
-    {/each}
-    <button type="button" class="cx-tab label-11" aria-haspopup="dialog" aria-controls="gb-settings"
+    <button type="button" class="cx-tab label-11 is-settings" aria-haspopup="dialog" aria-controls="gb-settings"
       onclick={() => settings.showModal()}>Settings</button>
-    {#if !sidesInline}
-      <button type="button" class="cx-tab label-11 is-fx" aria-pressed={drawer === 'right'} onclick={(event) => showEffects(chainTarget, event.currentTarget)}>FX</button>
-    {/if}
+    <div class="cx-view-tabs" class:has-effects={!sidesInline}>
+      {#each areas as item (item.id)}
+        <button type="button" class="cx-tab label-11" aria-pressed={area === item.id}
+          aria-label={item.id === 'seq' ? 'Seq' : item.label}
+          title={item.id === 'roll' ? 'Piano roll' : undefined}
+          disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
+          onclick={() => showArea(item.id)}>{item.id === 'seq' ? 'Sequencer' : item.label}</button>
+      {/each}
+      {#if !sidesInline}
+        <button type="button" class="cx-tab label-11 is-fx" aria-label="FX" aria-pressed={drawer === 'right'}
+          onclick={(event) => showEffects(chainTarget, event.currentTarget)}>Effects</button>
+      {/if}
+    </div>
   </nav>
 {/snippet}
 
@@ -2078,7 +2089,8 @@
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
-        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded} onFold={fold}
+        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} onExtend={(group, track) => void editGraph({ type: 'setTrackGroup', track, group })} {folded} onFold={fold}
+        onMuteLanes={muteLanes} onSoloLanes={soloLanes} onUngroup={(group) => void ungroup(group)}
         onReturns={(bus) => void showReturn(bus)} onMaster={(trigger) => showEffects('master', trigger)} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
@@ -2096,21 +2108,21 @@
       <header class="cf-encl-head">
         <strong class="cf-label label-11">Instrument · {track?.name ?? ''}</strong>
         <div class="cx-instrument-actions">
-          {#if track && !picker && !confirming}
-            <button type="button" class="gb-text-key" disabled={graphBusy} onclick={(event) => {
+          {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
+        </div>
+      </header>
+          {#if track && !picker && confirming !== 'replace'}
+            <button type="button" class="gb-text-key is-red cx-replace" disabled={graphBusy} onclick={(event) => {
               picker = 'replace';
               const panel = event.currentTarget.closest<HTMLElement>('.cx-side');
               panel?.scrollTo(0, 0);
               panel?.focus({ preventScroll: true });
-            }}>Replace</button>
+            }}>Replace instrument</button>
           {/if}
-          {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
-        </div>
-      </header>
-      {#if confirming}
+      {#if confirming === 'replace'}
         <div class="gb-confirmation" role="group" aria-label="Confirm track edit">
-          <span>{confirming === 'delete' ? 'Delete' : 'Replace the machine on'} {song.tracks.find((row) => row.id === selectedForConfirm)?.name}?</span>
-          <button type="button" class="gb-text-key" onclick={() => void confirmTrackEdit()}>{confirming === 'delete' ? 'Confirm delete' : 'Confirm replace'}</button>
+          <span>Replace the machine on {song.tracks.find((row) => row.id === selectedForConfirm)?.name}?</span>
+          <button type="button" class="gb-text-key" onclick={() => void confirmTrackEdit()}>Confirm replace</button>
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
@@ -2118,10 +2130,8 @@
         {#if face && module && workspace && track}
           {#key `${track.instrument}:${module}`}
             <InstrumentFace {face} {workspace} {track} {module} revision={wsState?.revision ?? 0}
-              phone={!sidesInline} busy={graphBusy} status={status || audioStatus} live={liveValues} {liveCutoff} {pattern} {lane}
-              held={heldStep} {playhead} {playing} {locked}
-              onStep={(index) => { if (index === null) heldStep = null; else holdStep(index); }}
-              onPlay={() => void playPause().catch(report)}
+              phone={!sidesInline} busy={graphBusy} live={liveValues} {liveCutoff} held={heldStep} lockStep={heldStep === null ? null : lane[heldStep]} {locked}
+              onDone={() => changePage('main')}
               onAudition={() => { if (track) void audition(track, lane[selectedStep]?.note ?? 0).catch(report); }}
               onChange={applyControl} onActive={holdControl} onCommand={submit} />
           {/key}
@@ -2137,7 +2147,8 @@
         onMachine={(machine, name, module) => void chooseMachine(machine, name, module)}
         onSample={(file) => void loadSample(file).catch(report)}
         onAuditionSample={() => { if (track) void audition(track).catch(report); }}
-        onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
+        onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack} confirmingDelete={confirming === 'delete' && selectedForConfirm === track?.id}
+        onConfirmDelete={() => void confirmTrackEdit()} onCancelDelete={() => { confirming = null; }}
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
         onChange={(control, value, group) => { inspectSound(control, group); applyControl(control, value); }}
         onActive={(control, held, group) => { if (held) inspectSound(control, group); holdControl(control, held); }} />

@@ -189,7 +189,8 @@
   }
 
   function key(event: KeyboardEvent, index: number) {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggle(index, fixed ? FIXED : undefined); }
+    if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); onHold(index); }
+    else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggle(index, fixed ? FIXED : undefined); }
     else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); onReset(index); }
     else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
@@ -231,14 +232,12 @@
       <button type="button" class="cx-len-step" aria-label="One step longer" disabled={length >= MAX_STEPS} onclick={() => onLength(length + 1, false)}>+</button>
     </div>
     {@render actions?.()}
-    {#if paged}
-      <div class="cx-pages" role="group" aria-label="Step pages">
-        {#each Array(pages) as _, i (i)}
-          <button type="button" class="cx-page" aria-pressed={page === i} class:is-playing={playhead >= 0 && Math.floor(playhead / PAGE) === i}
+      <div class="cx-pages" class:is-inactive={!paged} role="group" aria-label="Step pages">
+        {#each Array(Math.ceil(MAX_STEPS / PAGE)) as _, i (i)}
+          <button type="button" class="cx-page" disabled={i >= pages} aria-pressed={page === i} class:is-playing={playhead >= 0 && Math.floor(playhead / PAGE) === i}
             aria-label={`Steps ${i * PAGE + 1} to ${Math.min(length, (i + 1) * PAGE)}`} onclick={() => { page = i; pinnedPage = true; }}><i></i></button>
         {/each}
       </div>
-    {/if}
   </div>
   <div class="cx-pads" class:is-chromatic={chromatic} role="group" aria-label="Pads">
     {#if chromatic}
@@ -262,7 +261,7 @@
       {@const out = index >= length}
       {@const trig = out ? null : lane[index] ?? null}
       {@const [kind, plays] = lights[index] ?? ['empty', false]}
-      <button type="button" class="cx-pad" data-gesture data-kind={kind} class:is-on={!!trig} class:is-plays={plays} class:is-out={out} disabled={out}
+      <button type="button" class="cx-pad" title="Hold or Shift+Enter to edit step locks" aria-keyshortcuts="Shift+Enter" data-gesture data-kind={kind} class:is-on={!!trig} class:is-plays={plays} class:is-out={out} disabled={out}
         class:is-selected={!out && index === selected} class:is-held={index === held} class:is-now={index === playhead}
         class:is-beat={index % 4 === 0} class:is-accent={!!trig?.accent}
         style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}

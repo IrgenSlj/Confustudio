@@ -19,6 +19,14 @@ async function closeDrawer(page: Page) {
   if (await close.count()) await close.click();
 }
 
+async function editFirstStep(page: Page) {
+  await closeDrawer(page);
+  await page.getByRole('navigation', { name: 'Gear' }).getByRole('button', { name: 'Seq', exact: true }).click();
+  await page.getByRole('button', { name: /^Step 1,/ }).press('Shift+Enter');
+  if (!await instrumentPanel(page).count()) await page.getByRole('button', { name: 'Instrument controls' }).click();
+  await expect(instrumentPanel(page).getByRole('status', { name: '' }).filter({ hasText: 'Editing step 1 locks' })).toBeVisible();
+}
+
 async function reloadFace(page: Page, name: string, track: string) {
   await closeDrawer(page);
   await page.getByRole('navigation', { name: 'Gear' }).getByRole('button', { name: 'Song', exact: true }).click();
@@ -41,19 +49,18 @@ test('Acid saves a base sound and a separate sequence lock', async ({ page, hasT
   const cutoff = face.getByRole('slider', { name: 'Cutoff', exact: true });
   await cutoff.press('End');
   await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
-  const step = face.getByRole('button', { name: 'Lock step 1', exact: true });
-  if (hasTouch) await step.tap(); else await step.click();
+  await editFirstStep(page);
   await cutoff.press('Home');
   await expect(cutoff).toHaveAttribute('aria-valuenow', '0');
-  await expect(face.getByRole('button', { name: 'Lock step 1', exact: true })).toHaveClass(/has-lock/);
+  await expect(face.getByRole('combobox', { name: 'Remove a step lock' })).toBeVisible();
   await face.getByRole('button', { name: 'Done' }).click();
   await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
   const accent = face.getByRole('switch', { name: 'Accent Note', exact: true });
   await accent.scrollIntoViewIfNeeded();
-  await expect(face.getByRole('figure', { name: 'Envelope preview' }).locator('.cx-preview-trace')).toBeVisible();
+  await expect(face.getByRole('figure', { name: 'Envelope preview' })).toHaveCount(0);
   await accent.click();
   await expect(accent).toBeChecked();
-  await step.click();
+  await editFirstStep(page);
   await expect(accent).not.toBeChecked();
   await accent.click();
   await expect(accent).toBeChecked();
@@ -61,7 +68,7 @@ test('Acid saves a base sound and a separate sequence lock', async ({ page, hasT
   await reloadFace(page, 'AcidLove', 'Acid');
   await expect(original).toHaveAttribute('aria-pressed', 'true');
   await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
-  await face.getByRole('button', { name: 'Lock step 1', exact: true }).click();
+  await editFirstStep(page);
   await expect(cutoff).toHaveAttribute('aria-valuenow', '0');
   await face.getByRole('combobox', { name: 'Remove a step lock' }).selectOption({ label: 'Cutoff' });
   await expect(cutoff).toHaveAttribute('aria-valuenow', '100');
@@ -118,20 +125,15 @@ test('Piano plays and preserves its touch controls', async ({ page, hasTouch }) 
   const pedal = face.getByRole('button', { name: 'Sustain Pedal: Down', exact: true });
   if (hasTouch) await pedal.tap(); else await pedal.click();
   await expect(pedal).toHaveAttribute('aria-pressed', 'true');
-  await face.getByRole('button', { name: 'Lock step 1', exact: true }).click();
+  await editFirstStep(page);
   await face.getByRole('button', { name: 'Sustain Pedal: Up', exact: true }).click();
-  await expect(face.getByRole('button', { name: 'Lock step 1', exact: true })).toHaveClass(/has-lock/);
+  await expect(face.getByRole('combobox', { name: 'Remove a step lock' })).toBeVisible();
   await face.getByRole('button', { name: 'Done' }).click();
   await expect(pedal).toHaveAttribute('aria-pressed', 'true');
-  const phonePlay = face.getByRole('button', { name: 'Play instrument pattern', exact: true });
-  const drawer = await phonePlay.count() > 0;
-  const play = drawer ? phonePlay : page.getByRole('button', { name: 'Play', exact: true });
-  const pause = drawer ? face.getByRole('button', { name: 'Pause instrument pattern', exact: true })
-    : page.getByRole('button', { name: 'Pause', exact: true });
-  await play.click();
-  await expect(pause).toBeVisible();
-  await expect(face.locator('.cf-face-steps .is-playing')).toHaveCount(1);
-  await pause.click();
+  await expect(face.getByRole('button', { name: 'Play instrument pattern' })).toHaveCount(0);
+  await closeDrawer(page);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await reloadFace(page, 'Piano', 'Piano');
   await expect(bridge).toHaveAttribute('aria-valuenow', '100');
   await expect(felt).toHaveAttribute('aria-valuenow', '100');

@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { duckGain, duckPhase, duckShape, type DuckParams } from './duck';
+  import { duckGain, duckPhase, duckShape, shapeAtMidpoint, type DuckParams } from './duck';
 
   /** RonaldDuck's screen: the ducking curve over one period, drawn from the
    * pedal's params, with three handles to reshape it and a dot riding the
    * curve while the song plays. */
-  let { params, tick, playing, gain, name, onDrag, onHold }: {
+  let { params, tempo, tick, playing, gain, name, onDrag, onHold }: {
     params: DuckParams;
+    tempo: number;
     tick: number;
     playing: boolean;
     /** The live gain from the engine (Notes source: the beat says nothing
@@ -24,13 +25,13 @@
   const y = (gain: number) => PAD + (1 - gain) * (H - 2 * PAD);
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-  const shape = $derived(duckShape(params));
-  const path = $derived(Array.from({ length: 81 }, (_, i) => i / 80)
-    .map((phase, i) => `${i ? 'L' : 'M'}${x(phase).toFixed(1)} ${y(duckGain(shape, Math.min(phase, 0.9999))).toFixed(1)}`).join(' '));
+  const shape = $derived(duckShape(params, tempo));
+  const path = $derived([...Array.from({ length: 81 }, (_, i) => i / 80), shape.attack, shape.hold, shape.release].sort((a, b) => a - b)
+    .map((phase, i) => `${i ? 'L' : 'M'}${x(phase).toFixed(1)} ${y(duckGain(shape, phase)).toFixed(1)}`).join(' '));
   const mid = $derived((shape.hold + shape.release) / 2);
   const phase = $derived(duckPhase(tick, params.rate));
   const notes = $derived(params.source >= 0.5);
-  const dot = $derived(playing && !notes ? { x: x(phase), y: y(duckGain(shape, phase) * params.mix + (1 - params.mix)) } : null);
+  const dot = $derived(playing && !notes ? { x: x(phase), y: y(duckGain(shape, phase)) } : null);
 
   let svg: SVGSVGElement;
   let dragging = $state<'floor' | 'release' | 'shape' | null>(null);
@@ -54,15 +55,13 @@
     const p = point(event);
     if (dragging === 'floor') {
       // The bottom of the duck: down for depth, right for a longer hold.
-      onDrag({ depth: clamp(1 - p.gain, 0, 1), hold: clamp(p.phase - shape.attack, 0, 0.5) });
+      onDrag({ depth: params.mix > 0 ? clamp((1 - p.gain) / params.mix, 0, 1) : params.depth, hold: clamp(p.phase - shape.attack, 0, 0.5) });
     } else if (dragging === 'release') {
       onDrag({ release: clamp(p.phase - shape.hold, 0.05, 1) });
     } else {
       // Middle of the release: sideways stretches the release so the handle
       // stays under the finger; above the straight line snaps back, below swells.
-      const straight = shape.floor + (1 - shape.floor) * 0.5;
-      const span = Math.max(0.05, 1 - shape.floor) / 2;
-      onDrag({ release: clamp(2 * (p.phase - shape.hold), 0.05, 1), shape: clamp((p.gain - straight) / span, -1, 1) });
+      onDrag({ release: clamp(2 * (p.phase - shape.hold), 0.05, 1), shape: shapeAtMidpoint(p.gain, shape.floor, params.shape) });
     }
   }
 
@@ -85,7 +84,7 @@
 </script>
 
 <div class="cf-duck-box">
-<svg bind:this={svg} class="cf-duck" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${name} curve`}
+<svg bind:this={svg} class="cf-duck" preserveAspectRatio="none" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${name} curve`}
   onpointermove={move} onpointerup={drop} onpointercancel={drop}>
   <line class="cf-duck-unity" x1={PAD} x2={W - PAD} y1={y(1)} y2={y(1)} />
   <path class="cf-duck-fill" d={`${path} L${x(1)} ${y(0)} L${x(0)} ${y(0)} Z`} />

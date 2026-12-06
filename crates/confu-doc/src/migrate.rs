@@ -21,15 +21,21 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        // v13 added step chords (absent: none).
-        15.0 | 13.0 | 12.0 => Song::from_value_current(value),
+        16.0 => Song::from_value_current(value),
+        // v13 added step chords (absent: none); v15 sampler sources; v16
+        // turns the EQ's inner bands off.
+        15.0 | 13.0 | 12.0 => Song::from_value_current(&eq_inner_bands_off(value)),
         // v9 added track automation (absent: none); v10 insert bypass
         // (absent: on); v11 groups (absent: none); v12 stores a melodic
         // step's note in semitones instead of a row of the track's scale.
-        11.0 | 10.0 | 9.0 | 8.0 => Song::from_value_current(&rows_to_notes(value)),
+        11.0 | 10.0 | 9.0 | 8.0 => {
+            Song::from_value_current(&eq_inner_bands_off(&rows_to_notes(value)))
+        }
         // v6 added track lengths (absent reads as 16) and longer patterns;
         // v7 per-track patterns in arrangement sections (absent: none).
-        7.0 | 6.0 | 5.0 => Song::from_value_current(&rows_to_notes(&v7_to_v8(value))),
+        7.0 | 6.0 | 5.0 => Song::from_value_current(&eq_inner_bands_off(&rows_to_notes(
+            &v7_to_v8(value),
+        ))),
         4.0 => v4(value),
         3.0 => v4(&v3_to_v4(value)),
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
@@ -218,6 +224,77 @@ fn v7_to_v8(value: &Value) -> Value {
     // Out-of-range IDs fail validation later, with a proper error.
     if bus >= 0.0 && bus <= f64::from(u32::MAX) && bus.fract() == 0.0 {
         move_ceiling(&mut out, bus as u32, limiter);
+    }
+    Value::Object(out)
+}
+
+/// The eight-band EQ's inner bands, off from v16 on.
+const EQ_INNER_BANDS: [&str; 4] = ["b2_on", "b4_on", "b5_on", "b7_on"];
+
+/// v15 and older: every `confu.eq` block leaves bands 2, 4, 5 and 7 off,
+/// in the song params and in every scene, so each EQ starts from the same
+/// four bands a new one has (1, 3, 6 and 8). The owner chose this knowing
+/// that a song which used an inner band loses that move.
+fn eq_inner_bands_off(value: &Value) -> Value {
+    fn eq_blocks(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(fields) => {
+                let module = fields.iter().find(|(k, _)| k == "module").map(|(_, v)| v);
+                let id = fields.iter().find(|(k, _)| k == "id").and_then(|(_, v)| v.as_f64());
+                if let (Some(Value::String(module)), Some(id)) = (module, id)
+                    && module == "confu.eq"
+                    && id >= 0.0
+                    && id.fract() == 0.0
+                {
+                    out.push((id as u64).to_string());
+                }
+                for (_, v) in fields {
+                    eq_blocks(v, out);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|v| eq_blocks(v, out)),
+            _ => {}
+        }
+    }
+    fn in_params(params: &mut Value, blocks: &[String]) {
+        let Value::Object(entries) = params else {
+            return;
+        };
+        for (id, block) in entries.iter_mut() {
+            if blocks.contains(id)
+                && let Value::Object(values) = block
+            {
+                values.retain(|(k, _)| !EQ_INNER_BANDS.contains(&k.as_str()));
+            }
+        }
+        entries.retain(|(id, block)| !blocks.contains(id) || block.as_object().is_none_or(|v| !v.is_empty()));
+    }
+    let mut blocks = Vec::new();
+    if let Some(routing) = value.get("routing") {
+        eq_blocks(routing, &mut blocks);
+    }
+    let (Value::Object(fields), false) = (value, blocks.is_empty()) else {
+        return value.clone();
+    };
+    let mut out = fields.clone();
+    for (key, v) in out.iter_mut() {
+        match key.as_str() {
+            "params" => in_params(v, &blocks),
+            "scenes" => {
+                if let Value::Array(scenes) = v {
+                    for scene in scenes {
+                        if let Value::Object(scene) = scene {
+                            for (k, params) in scene.iter_mut() {
+                                if k == "params" {
+                                    in_params(params, &blocks);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
     Value::Object(out)
 }
@@ -426,6 +503,7 @@ fn v1(value: &Value) -> Result<Song, DocError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::format;
 
     #[test]
     fn a_v1_song_becomes_pattern_1() {
@@ -564,11 +642,33 @@ mod tests {
         // A v11 save: row 3 of the minor scale is 5 semitones up.
         let v11 = song
             .to_json()
-            .replacen("\"version\":13", "\"version\":11", 1)
+            .replacen(&format!("\"version\":{}", crate::song::VERSION), "\"version\":11", 1)
             .replace("\"note\":25", "\"row\":3");
         let old = Song::from_json(&v11).unwrap();
         let lane = old.tracks().iter().find(|t| t.seq == bass).unwrap();
         assert_eq!(lane.patterns[0][3].as_ref().unwrap().note, Some(5));
+    }
+
+    #[test]
+    fn a_v15_eq_turns_its_inner_bands_off_in_params_and_scenes() {
+        let json = Song::factory().to_json();
+        assert!(json.contains("\"effects\":[]"));
+        let on: String = ["b1_on", "b2_on", "b4_on", "b5_on", "b6_on", "b7_on"]
+            .iter()
+            .map(|k| format!("\"{k}\":1"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let v15 = json
+            .replacen(&format!("\"version\":{}", crate::song::VERSION), "\"version\":15", 1)
+            .replacen("\"effects\":[]", "\"effects\":[{\"id\":900,\"module\":\"confu.eq\"}]", 1)
+            .replacen("\"params\":{", &format!("\"params\":{{\"900\":{{{on}}},"), 1);
+        let saved = Song::from_json(&v15).unwrap().to_json();
+        for (band, kept) in [("b1_on", true), ("b2_on", false), ("b4_on", false), ("b5_on", false), ("b6_on", true), ("b7_on", false)] {
+            assert_eq!(saved.contains(&format!("\"{band}\":1")), kept, "{band}");
+        }
+        // A current save is read as it is.
+        let current = saved.replace("\"b6_on\":1", "\"b6_on\":1,\"b2_on\":1");
+        assert!(Song::from_json(&current).unwrap().to_json().contains("\"b2_on\":1"));
     }
 
     #[test]

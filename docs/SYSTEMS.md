@@ -604,7 +604,9 @@ validation. Up to 32 KiB is copied and checked per acknowledged message
 between render calls. Neither asset lookup nor allocation runs per sample.
 
 The v15 document includes a digest, name, size and instrument ID for each
-sampler assignment. Projects without sampler sources continue to write v13.
+sampler assignment; `samples` is optional from v15 on. Every project now
+writes v16, which switches EQ bands 2, 4, 5 and 7 off on load from older
+versions, in params and scenes.
 The web app stores canonical PCM in IndexedDB and uses the same WASM
 loader for live and offline WAV export. Asset-bearing project files carry
 the song and PCM. Native CLI verifies the same hashes and reads the same

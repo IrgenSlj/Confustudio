@@ -92,7 +92,8 @@ button:disabled { cursor: default; }
 .gb-piano-key kbd { position: absolute; bottom: 6px; left: 0; right: 0; text-align: center; font: 10px var(--font-value); }
 .gb-octave { display: grid; gap: 4px; justify-items: center; }
 .gb-roll-selection { padding: 10px; min-width: 0; box-sizing: border-box; }
-.gb-roll-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 7px; }
+.gb-roll-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 6px; margin-top: 7px; align-items: end; }
+.gb-roll-fields :disabled { opacity: .45; }
 .gb-roll-fields label { display: grid; gap: 4px; min-width: 0; color: var(--led); font: 11px var(--font-value); }
 .gb-roll-fields input, .gb-roll-fields select { width: 100%; min-height: 28px; box-sizing: border-box; padding: 3px 4px; background: var(--screen); color: var(--milk-100); border: 1px solid var(--edge); font: 700 14px var(--font-value); }
 

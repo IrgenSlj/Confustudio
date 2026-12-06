@@ -68,11 +68,17 @@ export const blankStep = (note?: number): Step => ({
   ...(note === undefined ? {} : { note }),
 });
 
+/** Semitone offsets that fit both MIDI and the song's signed note field. */
+export function midiNoteRange(track: Track): [number, number] {
+  const root = track.kind === 'melodic' ? 60 + track.root * 12 : 60;
+  return [Math.max(-128, Math.ceil(-root)), Math.min(127, Math.floor(127 - root))];
+}
+
 /** A melodic step's note range, in semitones from the root: two octaves
  * down to three up, inside the MIDI range. */
 export function noteRange(track: Track): [number, number] {
-  const root = track.kind === 'melodic' ? 60 + Math.round(track.root * 12) : 60;
-  return [Math.max(-24, -root), Math.min(36, 127 - root)];
+  const [low, high] = midiNoteRange(track);
+  return [Math.max(-24, low), Math.min(36, high)];
 }
 
 /** Name of a note given in semitones above the track's root. */
@@ -152,7 +158,7 @@ export const tempoControl = (song: SongDocument) =>
   numberControl('bpm', 'BPM', 'Tempo', 'ink', song.tempo, 40, 240, 122, String, (v) => ({ type: 'setTempo', value: v }));
 /** Song swing. */
 export const swingControl = (song: SongDocument) =>
-  numberControl('swing', 'Swing', 'Swing', 'ink', song.swing * 100, 0, 100, 0, (v) => `${v}%`, (v) => ({ type: 'setSwing', value: v / 100 }));
+  numberControl('swing', 'Swing', 'Swing', 'ink', song.swing * 100, 0, 100, 0, (v) => `${Math.round(v)}%`, (v) => ({ type: 'setSwing', value: v / 100 }));
 
 export function mixerControl(ws: BlocksWorkspace, song: SongDocument, channel: number, id: string, label: string, tone: Tone, name?: string) {
   return paramControl(ws, song.routing.mixer, 'confu.mixer', `ch${channel + 1}_${id}`, label, tone, name);

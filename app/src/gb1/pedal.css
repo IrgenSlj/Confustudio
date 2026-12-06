@@ -43,6 +43,10 @@
 }
 /* The open part of the print: it takes the slack, so the foot stays at the bottom. */
 .cf-pedal-face > .cf-pedal-window { flex: 1 0 auto; min-height: 96px; display: grid; align-content: end; }
+/* One body height for every pedal in a row: the print fills the face, so a
+ * pedal with fewer controls shows more of its illustration. Pedals with a
+ * screen (duck, EQ) grow below the shared height. */
+.cf-pedal-face { min-height: 172cqi; }
 .cf-pedal-face > .cf-pedal-window.is-stacked { align-content: center; justify-content: end; }
 /* A print with a dark top: the title prints light. */
 .cf-pedal-face.is-dark { --cf-pedal-title-ink: #f6f0e2; }
@@ -145,15 +149,33 @@
 /* One big knob on the print itself (Marsattack's cockpit, Punch's target). */
 .cf-pedal-hero {
   position: absolute; z-index: 2; --cf-pedal-knob: var(--cf-pedal-knob-hero, 72px);
-  left: calc(var(--cf-art-x, 0px) + var(--cf-at-x) * var(--cf-art-s, 1px));
-  top: calc(var(--cf-art-top, 0px) + var(--cf-at-y) * var(--cf-art-s, 1px) - var(--cf-pedal-knob) / 2);
+  left: calc(var(--cf-at-x) * 100% / 240);
+  top: calc(var(--cf-art-top, 0px) + var(--cf-at-y) * 100cqi / 240 - var(--cf-pedal-knob) / 2);
   transform: translateX(-50%);
 }
 .cf-pedal-hero .cf-knob { --cf-cap: var(--cf-pedal-hero-cap, var(--ink-900)) !important; }
-/* The window under a hero keeps clear of it and its legend. */
-.cf-pedal-face:has(.cf-pedal-hero) > .cf-pedal-window { min-height: calc(var(--cf-art-top, 0px) + var(--cf-hero-bottom) * var(--cf-art-s, 1px) + var(--cf-pedal-knob-hero, 72px) / 2 - 36px); }
-.cf-pedal[data-pedal="marsecho"] { --cf-hero-bottom: 150; --cf-pedal-knob-hero: clamp(76px, 40cqi, 112px); }
-.cf-pedal[data-pedal="punch"] { --cf-hero-bottom: 120; --cf-pedal-knob-hero: clamp(52px, 24cqi, 72px); }
+/* Anchor hero controls to the width of the printed 240-unit illustration. */
+.cf-pedal[data-pedal="marsecho"] { --cf-art-top: 40px; --cf-pedal-knob-hero: clamp(68px, 30cqi, 96px); }
+.cf-pedal[data-pedal="punch"] { --cf-pedal-hero-cap: #c33325; --cf-pedal-knob-hero: clamp(84px, 46cqi, 128px); }
+.cf-pedal:is([data-pedal="marsecho"], [data-pedal="punch"]) .cf-pedal-art > img { height: auto; }
+.cf-pedal[data-pedal="marsecho"] .cf-pedal-art { background: #e85a35; }
+.cf-pedal[data-pedal="punch"] .cf-pedal-art { background: #e9b65b; }
+.cf-pedal[data-pedal="punch"] .cf-pedal-window { min-height: 0; align-content: center; }
+.cf-pedal[data-pedal="marsecho"] .cf-pedal-knobs.is-stack { gap: 6px; --cf-pedal-knob: clamp(46px, 20cqi, 64px); }
+.cf-pedal[data-pedal="marsecho"] .is-stack .cf-knob { grid-template-columns: auto; gap: 2px; }
+.cf-pedal[data-pedal="marsecho"] .is-stack .cf-knob-body { order: 0; --cf-cap: #272627; }
+.cf-pedal[data-pedal="marsecho"] .cf-legend-block { justify-items: center; }
+.cf-pedal[data-pedal="marsecho"] .cf-pedal-keys, .cf-pedal .gb-punch-sliders {
+  padding: 8px; border-radius: 6px; background: #bcb7ad; box-shadow: var(--shadow-well);
+}
+.cf-pedal:is([data-pedal="delay"], [data-pedal="reverb"]) .cf-pedal-window { min-height: 12px; }
+.cf-pedal:is([data-pedal="delay"], [data-pedal="reverb"]) .cf-pedal-knobs {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px;
+  --cf-pedal-knob: clamp(66px, 31cqi, 100px);
+}
+.cf-pedal[data-pedal="delay"] .cf-pedal-knobs > :nth-child(2) { grid-row: 1; grid-column: 1 / -1; }
+.cf-pedal[data-pedal="reverb"] .cf-pedal-knobs > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knobs { gap: 0; --cf-pedal-knob: clamp(52px, 30cqi, 94px); }
 /* The blend knob (every pedal's mix, by the footswitch): an aluminium cap
    with a face split dry | wet along its pointer, turning with it. */
 .cf-pedal-knob.is-blend { --cf-pedal-blend-cap: #c9c6bf; }
@@ -190,8 +212,6 @@
 .cf-pedal-keys .cf-echo-heads { padding: 0; grid-template-columns: 7ch repeat(auto-fit, minmax(0, 1fr)); gap: 4px; align-items: center; }
 .cf-pedal-keys .cf-echo-heads > .label-11 { justify-self: start; padding: 3px 5px 2px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); }
 .cf-pedal-keys .cf-echo-head { min-height: 36px; }
-.cf-pedal-holds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.cf-pedal-holds .gb-text-key { touch-action: none; min-height: 44px; }
 /* Punch's sliders: the face's full width, thick enough for a thumb. */
 .cf-pedal-keys .gb-punch-sliders { display: grid; gap: 6px; }
 .cf-pedal-keys .gb-punch-sliders label { display: grid; gap: 3px; justify-items: start; font-family: var(--font-label); font-weight: 700; font-size: var(--text-11); letter-spacing: var(--tracking-label); text-transform: uppercase; }
@@ -240,7 +260,7 @@
 /* The LED on the left, the footswitch, and the pedal's foot knob (the blend) on the right. */
 .cf-pedal-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--space-2); min-height: var(--cf-pedal-foot-h); }
 .cf-pedal-foot[hidden] { display: none; }
-.cf-pedal-foot > .cf-pedal-knob { justify-self: end; --cf-pedal-knob: clamp(48px, 22cqi, 64px); }
+.cf-pedal-foot > .cf-pedal-knob { justify-self: end; --cf-pedal-knob: clamp(56px, 27cqi, 82px); }
 .cf-pedal-state { justify-self: start; display: inline-grid; justify-items: center; gap: 4px; }
 .cf-pedal-legend {
   padding: 2px 5px 1px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade);
@@ -364,3 +384,20 @@
 .cf-pedal-card-type { color: var(--ink-muted); font-family: var(--font-label); font-weight: 600; font-variation-settings: "wdth" 125; font-size: var(--text-11); letter-spacing: var(--tracking-label); text-transform: uppercase; line-height: 1.2; }
 @media (prefers-reduced-motion: reduce) { .cf-pedal-card { transition: none; } }
 .cf-pedal-screen .cf-duck-hit { fill: transparent; cursor: grab; }
+
+.cf-pedal-foot .cf-knob, .cf-pedal[data-pedal="punch"] .cf-pedal-hero .cf-knob {
+  display: grid; grid-template-rows: 18px auto 18px; justify-items: center; align-items: center; gap: 2px;
+}
+:is(.cf-pedal-foot, .cf-pedal[data-pedal="punch"] .cf-pedal-hero) .cf-legend-block { display: contents; }
+:is(.cf-pedal-foot, .cf-pedal[data-pedal="punch"] .cf-pedal-hero) .cf-knob-body { grid-row: 2; }
+:is(.cf-pedal-foot, .cf-pedal[data-pedal="punch"] .cf-pedal-hero) :is(.cf-label, .gb-knob-value) {
+  grid-column: 1; padding-inline: 5px; background: var(--cf-pedal-decal); border-radius: 3px;
+}
+:is(.cf-pedal-foot, .cf-pedal[data-pedal="punch"] .cf-pedal-hero) .cf-label { grid-row: 1; }
+.cf-punch-deck { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
+.cf-punch-deck .cf-pedal-hero { position: static; transform: none; }
+.cf-punch-deck .gb-text-key { touch-action: none; min-height: 64px; padding: 0 2px; white-space: normal; line-height: 1.15; overflow-wrap: anywhere; }
+.cf-eq-bands { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; margin-top: 3px; }
+.cf-eq-bands button { border: 0; border-radius: 3px; background: #343331; color: #e4dccb; min-height: 32px; padding: 0; font: 700 12px var(--font-value); }
+.cf-eq-bands button[aria-pressed="true"] { background: var(--cf-pedal-light); color: #110e0c; }
+@media (pointer: coarse) { .cf-eq-bands { grid-template-columns: repeat(4, 1fr); } .cf-eq-bands button { min-height: 44px; } }

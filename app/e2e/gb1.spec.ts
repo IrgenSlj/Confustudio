@@ -218,10 +218,10 @@ test('Marsattack switches its tape heads', async ({ page }) => {
   await expect.poll(() => pedal.evaluate((el) => {
     const art = el.querySelector('.cf-pedal-art')!.getBoundingClientRect();
     const knob = el.querySelector('.cf-pedal-hero .cf-knob-body')!.getBoundingClientRect();
-    const scale = Math.max(art.width / 240, art.height / 360);
-    // The cockpit is at the horizontal centre and 150 units down the print.
-    return Math.max(Math.abs(knob.x + knob.width / 2 - (art.x + art.width / 2)),
-      Math.abs(knob.y + knob.height / 2 - (art.y + 150 * scale)));
+    const scale = art.width / 240;
+    // The pilot sits inside the canopy of the 240-unit illustration.
+    return Math.max(Math.abs(knob.x + knob.width / 2 - (art.x + 148 * scale)),
+      Math.abs(knob.y + knob.height / 2 - (art.y + 88 * scale)));
   })).toBeLessThan(2);
   const heads = board.getByRole('group', { name: 'Marsattack heads' });
   const head = (n: number) => heads.getByRole('button', { name: `Head ${n}` });
@@ -497,7 +497,7 @@ test('portrait drawers open at native size without moving the device', async ({ 
   await expect(page.locator('.cx-bench-content')).toHaveAttribute('inert', '');
   await expect.poll(async () => (await instrument.boundingBox())?.x).toBeCloseTo(0);
   expect((await instrument.boundingBox())!.width).toBeGreaterThan(300);
-  await instrument.getByRole('button', { name: 'Replace', exact: true }).click();
+  await instrument.getByRole('button', { name: 'Replace instrument', exact: true }).click();
   await expect(instrument.getByRole('region', { name: 'Machine picker' })).toBeVisible();
   await instrument.getByRole('button', { name: 'Cancel' }).click();
   await expect(instrument.getByRole('textbox', { name: 'Track name' })).toHaveValue('Kick');
@@ -675,7 +675,7 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
   expect(patternKey.height).toBeGreaterThanOrEqual(31.5);
   const sliders = display.getByRole('group', { name: 'Screen sliders' });
-  await expect(sliders.locator('.cx-slide-mark')).toHaveText(['●', '■', '▲', '◆']);
+  await expect(sliders.locator('.cx-slide-mark')).toHaveCount(0);
   await expect(sliders.getByRole('slider').first()).toHaveAttribute('aria-orientation', 'vertical');
   const tune = sliders.getByRole('slider').first();
   const tuneBox = (await tune.boundingBox())!;
@@ -1005,7 +1005,7 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const settingsKey = gear(page).getByRole('button', { name: 'Settings', exact: true });
   const open = settings.getByRole('button', { name: 'Swap knobs', exact: true });
-  await expect(gear(page).locator('button:has-text("Song") + button')).toHaveText('Settings');
+  await expect(gear(page).locator(':scope > button.is-settings')).toHaveText('Settings');
   await expect(page.locator('.cx-screen').getByRole('button', { name: 'Swap knobs' })).toHaveCount(0);
   await settingsKey.click();
   await open.click();
@@ -1191,10 +1191,16 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   const outline = strip.getByRole('group', { name: 'Group group' });
   await expect(outline).toBeVisible();
   await expect(outline.getByRole('button', { name: 'Group group, bus A' })).toBeVisible();
+  await expect(outline.getByRole('button', { name: 'Extend Group left' })).toBeDisabled();
+  await outline.getByRole('button', { name: 'Extend Group right' }).click();
+  await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toBeVisible();
+  await openArea(page, 'Song');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toHaveCount(0);
   // The tracks move together, in order, where the first one was.
   await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
   await openArea(page, 'Mixer');
-  const column = page.getByRole('group', { name: 'Group group', exact: true }).filter({ has: page.getByRole('button', { name: 'Mute Group group' }) });
+  const column = panel(page, 'Mixer channels').getByRole('group', { name: 'Group group', exact: true });
   await expect(column).toBeVisible();
   // Its column sits right above its own key.
   const key = (await outline.getByRole('button', { name: 'Group group, bus A' }).boundingBox())!;
@@ -1427,15 +1433,21 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await board.getByRole('button', { name: 'Fabulous EQ', exact: true }).click();
   const screen = board.getByRole('group', { name: 'Fabulous EQ curve' });
   await expect(screen).toBeVisible();
+  const switches = board.getByRole('group', { name: 'EQ band switches' }).getByRole('button');
+  for (let i = 0; i < 8; i++) {
+    await expect(switches.nth(i)).toHaveAttribute('aria-pressed', String([0, 2, 5, 7].includes(i)));
+  }
+  await switches.nth(0).click();
+  await expect(screen.getByRole('slider', { name: 'Fabulous EQ Low cut' })).toHaveAttribute('aria-valuetext', /off,/);
   const flat = await screen.locator('.cf-eq-line').getAttribute('d');
   // Tap high on the screen at about 1 kHz: a free bell switches on there, boosted.
   const box = (await screen.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.2);
   const on = screen.getByRole('slider', { name: /^Fabulous EQ Bell/ }).filter({ has: page.locator('xpath=self::*[contains(@aria-valuetext, " on,")]') });
-  await expect(on).toHaveCount(1);
+  await expect(on).toHaveCount(3);
   await expect.poll(async () => screen.locator('.cf-eq-line').getAttribute('d')).not.toBe(flat);
   // The knobs follow that band; arrow keys move it.
-  const node = on.first();
+  const node = screen.locator('.cf-eq-node.is-selected');
   const label = (await node.getAttribute('aria-label'))!;
   const before = (await node.getAttribute('aria-valuetext'))!;
   await node.focus();
@@ -1972,4 +1984,71 @@ test('sampler plays and sequences a WAV that survives reopening and portable exp
     expect(amplitude(250, 0)).toBeGreaterThan(10 * amplitude(500, 0));
     expect(amplitude(500, 1)).toBeGreaterThan(10 * amplitude(250, 1));
   } finally { await other.close(); }
+});
+
+test('turns the bank wheel during a drag without editing the sound', async ({ page }) => {
+  await page.goto('/');
+  const wheel = screen(page).getByRole('tablist', { name: 'Slider banks' });
+  const first = wheel.getByRole('tab', { selected: true });
+  const name = await first.getAttribute('aria-label');
+  const box = (await first.boundingBox())!;
+  const value = await screen(page).getByRole('slider').first().getAttribute('aria-valuetext');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - box.width / 3, box.y + box.height / 2, { steps: 4 });
+  await expect(first).not.toHaveAttribute('aria-label', name!);
+  await page.mouse.up();
+  await wheel.getByRole('tab', { name: name! }).click();
+  await expect(screen(page).getByRole('slider').first()).toHaveAttribute('aria-valuetext', value!);
+});
+
+test('mixer isolates drag direction and switches between additive mutes and solos', async ({ page }) => {
+  await page.goto('/');
+  await openArea(page, 'Mixer');
+  const mixer = panel(page, 'Mixer channels');
+  const key = (name: string) => mixer.getByRole('button', { name });
+  await key('Solo Kick channel').click();
+  await key('Solo Snare channel').click();
+  await expect(key('Solo Kick channel')).toHaveAttribute('aria-pressed', 'true');
+  await key('Mute Clap channel').click();
+  await expect(key('Solo Kick channel')).toHaveAttribute('aria-pressed', 'false');
+  await expect(key('Solo Snare channel')).toHaveAttribute('aria-pressed', 'false');
+  await key('Mute Kick channel').click();
+  await expect(key('Mute Clap channel')).toHaveAttribute('aria-pressed', 'true');
+  await key('Solo Snare channel').click();
+  await expect(key('Mute Kick channel')).toHaveAttribute('aria-pressed', 'false');
+  await expect(key('Mute Clap channel')).toHaveAttribute('aria-pressed', 'false');
+  await key('Solo Snare channel').click();
+  const fader = mixer.getByRole('slider', { name: 'Snare Level' });
+  await fader.scrollIntoViewIfNeeded();
+  const level = await fader.getAttribute('aria-valuetext');
+  const box = (await fader.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 30, y + 2, { steps: 3 });
+  await page.mouse.up();
+  await expect(fader).toHaveAttribute('aria-valuetext', level!);
+  const moved = (await fader.boundingBox())!;
+  await page.mouse.move(moved.x + moved.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(moved.x + moved.width / 2 + 1, y - 22, { steps: 4 });
+  await page.mouse.up();
+  await expect(fader).not.toHaveAttribute('aria-valuetext', level!);
+});
+
+test('roll reveals the selected MIDI endpoints in its two-octave viewport', async ({ page }) => {
+  await page.goto('/');
+  await openArea(page, 'Roll');
+  const roll = panel(page, 'Piano roll');
+  const pitch = roll.getByLabel('Pitch', { exact: true });
+  const keys = roll.getByRole('group', { name: 'Piano keyboard' }).getByRole('button');
+  await expect(keys).toHaveCount(24);
+  for (const index of [0, 127]) {
+    const option = pitch.locator('option').nth(index);
+    const name = await option.textContent();
+    await pitch.selectOption(await option.getAttribute('value') as string);
+    await expect(roll.getByRole('button', { name: 'Keyboard ' + name, exact: true })).toBeEnabled();
+    await expect(roll.locator('[data-note-index="0"]')).toBeInViewport();
+  }
 });

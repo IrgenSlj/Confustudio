@@ -60,10 +60,10 @@ const LAYOUTS: Record<string, PedalLayout> = {
   'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },
   'confu.distortion': { knobs: ['dist', 'tone', 'level'] },
   // Intensity is the knob a dub engineer rides: it sits on the cockpit.
-  'confu.echo': { knobs: ['time', 'wear'], foot: 'echo', hero: { id: 'intensity', at: [120, 150] } },
+  'confu.echo': { knobs: ['time', 'wear'], stack: true, foot: 'echo', hero: { id: 'intensity', at: [148, 88] } },
   'confu.delay': { knobs: ['time', 'feedback', 'tone'], foot: 'mix' },
   'confu.reverb': { knobs: ['size', 'decay', 'damping'], foot: 'mix' },
-  'confu.punch': { knobs: [], foot: 'tape_time', hero: { id: 'repeat_div', at: [120, 120] } },
+  'confu.punch': { knobs: [], foot: 'tape_time', hero: { id: 'repeat_div', at: [120, 148] } },
 };
 
 /** A pedal's layout; an effect without one shows its first four controls. */
@@ -85,28 +85,6 @@ export function focusOf(module: string): number {
 
 /** Prints whose top is dark: their title prints light. */
 export const DARK_PRINTS = new Set(['batcat', 'fabulous-eq', 'marsecho']);
-
-/** Keeps the print's box (the `cover`ed print in the art frame `node`) in
- * CSS variables on the face, so a knob can sit on a point of the print:
- * `--cf-art-s` px per print unit and `--cf-art-x` its left edge. */
-export function printBox(focus: number) {
-  return (node: HTMLElement) => {
-    const face = node.parentElement!;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
-      const scale = Math.max(width / 240, height / 360);
-      face.style.setProperty('--cf-art-s', `${scale}px`);
-      face.style.setProperty('--cf-art-x', `${(width - 240 * scale) * focus}px`);
-    });
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      face.style.removeProperty('--cf-art-s');
-      face.style.removeProperty('--cf-art-x');
-    };
-  };
-}
 
 const faces = import.meta.glob<string>(['./design/pedals/*.svg', '!./design/pedals/*-mini.svg'], { eager: true, query: '?url', import: 'default' });
 const minis = import.meta.glob<string>('./design/pedals/*-mini.svg', { eager: true, query: '?url', import: 'default' });

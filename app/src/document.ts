@@ -133,7 +133,7 @@ export interface SampleReference {
 }
 
 export interface SongDocument {
-  version: 13 | 15;
+  version: 16;
   samples?: (SampleReference & { block: BlockId })[];
   tempo: number;
   swing: number;

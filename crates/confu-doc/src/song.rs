@@ -1,4 +1,4 @@
-//! The song document (format `VERSION`, currently 13) and its JSON form.
+//! The song document (format `VERSION`, currently 16) and its JSON form.
 //! Reading validates everything the engine and the commands rely on, and
 //! names the offending path on failure.
 
@@ -19,11 +19,12 @@ use crate::error::DocError;
 use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Topology, Voice};
 
-/// Document version for songs containing a sampler source.
+/// First document version that may carry sampler sources.
 pub const SAMPLER_VERSION: u32 = 15;
 
-/// Current document version.
-pub const VERSION: u32 = 13;
+/// Current document version. v16 leaves the eight-band EQ's inner bands
+/// (2, 4, 5 and 7) off; see `migrate`.
+pub const VERSION: u32 = 16;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -749,7 +750,7 @@ impl Song {
         let mut fields = vec![
             (
                 "version",
-                int(if sampler { SAMPLER_VERSION } else { VERSION }),
+                int(VERSION),
             ),
             ("tempo", num(self.tempo)),
             ("swing", num(self.swing)),
@@ -835,8 +836,10 @@ impl Song {
             .voices
             .iter()
             .any(|voice| voice.instrument.module == "confu.sampler");
-        if r.field("version")?.number()? == f64::from(SAMPLER_VERSION) {
-            for entry in r.field("samples")?.items()? {
+        if r.field("version")?.number()? >= f64::from(SAMPLER_VERSION) {
+            // Written only when a sampler holds a sample (absent: none).
+            let samples = r.optional("samples");
+            for entry in samples.as_ref().map(|s| s.items()).transpose()?.unwrap_or_default() {
                 let block = entry.field("block")?.block_id()?;
                 if song.samples.contains_key(&block) {
                     return Err(entry.error("duplicate sample assignment"));
@@ -846,7 +849,7 @@ impl Song {
                     .map_err(|why| entry.error(why))?;
             }
         } else if sampler || r.optional("samples").is_some() {
-            return Err(r.error("sampler sources require song version 15"));
+            return Err(r.error("sampler sources require song version 15 or later"));
         }
         song.params = r
             .field("params")?
@@ -1632,10 +1635,9 @@ mod tests {
     }
 
     #[test]
-    fn a_v12_song_loads_without_chords_and_saves_as_v13() {
-        let v12 = Song::factory()
-            .to_json()
-            .replacen("\"version\":13", "\"version\":12", 1);
+    fn a_v12_song_loads_without_chords_and_saves_as_current() {
+        let current = format!("\"version\":{VERSION}");
+        let v12 = Song::factory().to_json().replacen(&current, "\"version\":12", 1);
         let song = Song::from_json(&v12).unwrap();
         assert!(
             song.tracks()
@@ -1643,7 +1645,7 @@ mod tests {
                 .flat_map(|t| t.patterns.iter().flatten().flatten())
                 .all(|s| s.chord.is_empty())
         );
-        assert!(song.to_json().contains("\"version\":13"));
+        assert!(song.to_json().contains(&current));
     }
 
     #[test]

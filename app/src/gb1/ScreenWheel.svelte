@@ -5,13 +5,12 @@
   /** The screen's slider wheel, on the right for the thumb: a vertical drag
    * changes a slider, a sideways drag (or scroll) turns to the next bank of
    * four, and the carousel strip below turns it too, by tap or drag. The wheel wraps. */
-  let { banks, index, controls, marks, linkedControl, onTurn, onChange, onActive }: {
+  let { banks, index, controls, linkedControl, onTurn, onChange, onActive }: {
     banks: Bank[];
     /** The bank showing. */
     index: number;
     /** That bank's controls, as the screen shows them (step locks, live values). */
     controls: ControlModel[];
-    marks: string;
     linkedControl: string | null;
     onTurn: (id: string) => void;
     onChange: (control: ControlModel, value: number | null) => void;
@@ -48,33 +47,64 @@
     });
   }
 
-  /** The carousel strip scrolls natively (swipe or sideways scroll to
-   * browse the names, tap one to turn to it); the current bank stays centred. */
   let rail = $state<HTMLDivElement>();
+  let drag: { pointer: number; x: number; stride: number } | null = null;
+  let suppressClick = false;
   $effect(() => {
     const current = index;
     const strip = rail;
-    if (!strip) return;
-    const tab = strip.querySelectorAll<HTMLElement>('.cx-bank-tab')[current];
-    if (!tab) return;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    strip.scrollTo({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
+    const tab = strip?.querySelectorAll<HTMLElement>('.cx-bank-tab')[current];
+    if (!strip || !tab) return;
+    strip.scrollLeft = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
   });
+
+  function grab(event: PointerEvent) {
+    if (event.button !== 0 || drag) return;
+    const first = rail?.querySelector('.cx-bank-tab');
+    if (!first) return;
+    (event.target as Element).setPointerCapture(event.pointerId);
+    suppressClick = false;
+    drag = { pointer: event.pointerId, x: event.clientX, stride: first.getBoundingClientRect().width };
+  }
+
+  function rotate(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const travel = drag.x - event.clientX;
+    const stride = drag.stride * 0.65;
+    const steps = Math.trunc(travel / stride);
+    if (!steps) return;
+    suppressClick = true;
+    drag.x -= steps * stride;
+    turnWheel(steps);
+  }
+
+  function release(event: PointerEvent) {
+    if (drag?.pointer === event.pointerId) drag = null;
+  }
+
+  function pick(id: string, event: MouseEvent) {
+    if (suppressClick && event.detail > 0) { suppressClick = false; return; }
+    onTurn(id);
+  }
 
   /** Trackpads and mice turn the wheel with a sideways scroll. */
   function wheelBanks(node: HTMLElement) {
     let travel = 0;
     let last = 0;
     const listener = (event: WheelEvent) => {
-      if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      if (event.ctrlKey || event.metaKey) return;
+      const railTarget = event.target instanceof Node && rail?.contains(event.target);
+      if (!railTarget && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
       event.preventDefault();
       if (event.timeStamp - last > 400) travel = 0;
       last = event.timeStamp;
-      travel += event.deltaX;
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      travel += delta * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientWidth : 1);
       if (Math.abs(travel) < 60) return;
-      turnWheel(travel > 0 ? 1 : -1);
-      travel = 0;
-      last = event.timeStamp + 250;
+      const steps = Math.trunc(travel / 60);
+      turnWheel(steps);
+      travel -= steps * 60;
+
     };
     node.addEventListener('wheel', listener, { passive: false });
     return { destroy: () => node.removeEventListener('wheel', listener) };
@@ -85,20 +115,19 @@
   use:wheelBanks>
   <div class="cx-screen-sliders" class:is-settling={settling} style:transform={swipe ? `translateX(${swipe}px)` : undefined}
     style:opacity={swipe ? Math.max(0.35, 1 - Math.abs(swipe) / 240) : undefined}>
-    {#each controls as control, i (control.id)}
+    {#each controls as control (control.id)}
       <div class="cx-slide">
-        <span class="cx-slide-mark" aria-hidden="true">{marks[i]}</span>
         <Control {control} phone={false} touchscreen active={linkedControl === control.id} onSwipe={swipeBanks}
           onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
       </div>
     {/each}
   </div>
-  <!-- The bank carousel: a thin strip under the sliders. Tap a name, or drag
-       the strip sideways, to turn the wheel without touching a slider. -->
-  <div class="cx-bank-rail" role="tablist" tabindex="-1" aria-label="Slider banks" bind:this={rail}>
+  <!-- The bank wheel updates as the finger passes each detent. -->
+  <div class="cx-bank-rail" role="tablist" tabindex="-1" aria-label="Slider banks" bind:this={rail}
+    onpointerdown={grab} onpointermove={rotate} onpointerup={release} onpointercancel={release} onlostpointercapture={release}>
     {#each banks as entry, i (entry.id)}
       <button type="button" role="tab" class="cx-bank-tab" aria-selected={i === index} aria-label={`${entry.name} bank`}
-        onclick={() => onTurn(entry.id)}>{entry.name}</button>
+        onclick={(event) => pick(entry.id, event)}>{entry.name}</button>
     {/each}
   </div>
 </div>
