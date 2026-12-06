@@ -1,8 +1,9 @@
 # CONFUstudio Platform Plan
 
-Start with the [engineering handoff](#engineering-before-detailed-uiux-tuning)
-and the [status table](#8-status). Update this plan when implementation changes
-a release milestone or acceptance criterion.
+The [GB-1 UI checklist](#gb-1-ui-fine-tuning-checklist) records the annotated
+feedback. The [engineering handoff](#engineering-before-detailed-uiux-tuning)
+and [status table](#8-status) track release work. Update this plan when
+implementation changes a milestone or acceptance criterion.
 
 ## 1. What we are building
 
@@ -621,20 +622,15 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 | Live graph edits (21) | Worker prepares and validates routing and execution order. New lanes receive runtime controls in the load transaction. Carried lanes preserve scheduled controls. | Measure live slot construction and reclamation on physical stress runs before changing the ownership model |
 | Controls and telemetry (22–23) | Bounded queues, coalescing, overload resync and local counters. Visible-chain analyzers, staggered FFTs and recyclable telemetry buffers. | Check combined callback behavior on physical devices |
 | Browser interaction (18, 27–29) | Reproducible demo and stress traces. Tempo command fast path and cheaper effect drawer mount. | Profile mixer opening separately and use device traces to prioritize follow-up |
-| Capture and project continuity (12, 24, 39–41, 46) | Bounded Keep readout with engine-timed bar cues. 24-bit arrangement WAV with cancellation, editable song interchange and retryable autosave with quota and two-tab recovery. | Sharing and stems. The sample bank and wet-only Return A are planned migrations |
+| Capture and project continuity (12, 24, 39–41, 46) | Bounded Keep readout with engine-timed bar cues. 24-bit arrangement WAV with cancellation, editable song interchange, Sampler S1 PCM bundles and retryable autosave with quota and two-tab recovery. | Sharing, stems, the lockable sample bank and wet-only Return A |
 | Sound and navigation (20, 30, 54) | FireFighter detector fix, independent peak check and both portrait Master entries | Second loudness implementation and level-matched listening |
 
 ### Engineering before detailed UI/UX tuning
 
-- **Next software slice:** map live note and chord input to the audio clock.
-  Atomic chord and velocity capture is in place. While playing it still
-  uses the last visible sequencer head. Capture the input timestamp in the
-  browser, map it to context output time, and resolve pattern and step
-  against the Rust transport and the sequencer's actual decisions. Clear
-  or reject old timing data after a stop, seek, song switch or audio recovery.
-  Verify a pad input across a step boundary, a tempo change, short lanes and
-  an arrangement section change. Preserve stopped step entry. Add the
-  one-bar count-in and runtime metronome after that timing contract is tested.
+- **Live record:** note and chord recording now resolves the event timestamp
+  against rendered Rust sequencer history, including MIDI note input. Retest
+  that contract through the new keyboard, pad and transport layouts. The
+  one-bar count-in and runtime metronome remain separate work.
   [Web Audio output timestamp](https://www.w3.org/TR/webaudio/#dom-audiocontext-getoutputtimestamp)
 - **Physical release gate:** run wired demo and stress captures on iPhone 11
   and the older Surface first, then iPad and Android. Check interruption,
@@ -654,9 +650,219 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
   integration in TypeScript, and share musical timing, document commands and
   DSP in Rust. Move work across the WASM boundary when it removes duplicated
   rules or measured cost.
-- **Detailed UI/UX:** take the owner's feedback after the engineering pass.
-  Start from the integrated Sound rack and check complete R4 workflows on
-  phone and tablet, including scroll access, focus and keyboard alternatives.
+- **Detailed UI/UX:** the owner supplied three annotated screenshots and
+  written requirements. Use the checklist below as the source for the pass.
+  The current checkpoint is documentation only. Begin implementation when
+  the owner resumes after compaction.
+
+### GB-1 UI fine-tuning checklist
+
+The annotations are numbered in the order supplied. Image 1 shows shared
+console controls, the sequencer, AcidLove, Punch FX and RonaldDuck. Image 2
+shows the mixer, the generic drum panel, Marsattack and Fabulous EQ. Image 3
+shows the piano roll, PolyPragmon, Delay and Reverb. The visual notes below
+combine the sketches with the written requirements so the checklist can be
+used without the image attachments. Items are open until verified in the
+production build.
+
+Preserve the fixed GB-1 chassis, the left instrument and right effects racks,
+the existing artwork and finish, and the sequencer and signal-path contracts.
+Prefer the current component language, Confu instrument titles, clear labels,
+larger controls and usable contrast. Fit the existing device silhouette on
+desktop and keep the side drawers reachable on touch layouts.
+
+#### Shared screen and performance strip · Image 1
+
+- [ ] **Transport stack.** Make the four keys meet edge to edge, with larger
+  icons and the same overall bank geometry across views. Add the vertical bar
+  beside the Play triangle. Keep separate Stop and Record keys and preserve
+  Play/Pause behavior and accessible names. Make the bottom instrument-rack
+  key red with a keyboard or synth pictogram.
+- [ ] **Screen sliders and bank wheel.** Remove the small white symbols above
+  the four sliders. Put the control names at the screen's upper edge, with the
+  tracks close underneath and as tall as the area allows. Keep the four values
+  legible. Make the horizontal bank wheel about twice its current height.
+  Dragging it or using a trackpad must change banks as the wheel passes them,
+  during the gesture. Keep tap, keyboard access and the existing per-bank
+  editing behavior. Turning the wheel should send no audio parameter edits.
+- [ ] **Expression stick.** Enlarge the stick and give its cap a red finish.
+  Move the vertical-axis caption to the left and the horizontal-axis caption
+  above the cap. Verify that captions describe the connected destinations for
+  both drum and melodic tracks. Preserve diagonal input, spring-back, focus,
+  pointer cancel and loss-of-focus release.
+- [ ] **Tempo and swing.** Enlarge both knobs. Hide the swing amount printed
+  beneath its knob while leaving the Swing label and screen readout. Format
+  the screen, focused readout and accessibility value as a readable rounded
+  percentage, including values such as 0.240000005 from a saved song. Keep tap
+  tempo and the existing swing range and musical timing.
+- [ ] **Keep and scenes.** Use a red Keep key with white text, with clear
+  availability and busy states. Make A and B narrow black keys with white
+  text, roughly half their current width and as tall as the adjacent
+  performance keys. Give the reclaimed width to the crossfader and add a red
+  center marker. Retain tap-to-recall, hold-to-store, and keyboard and pointer
+  fader operation.
+- [ ] **Right edge.** Stack five equal tall view tabs from the top of the
+  performance strip down to the bottom of the pads. Use Sequencer, Mixer,
+  Roll, Automation and Song. In the mobile layout fit six tabs into that same
+  span, with a red Effects tab and black text. Give Settings its own large,
+  deep marine-blue cartridge aligned to the screen above the stack. Give it
+  the same protrusion as the tabs. Treat the cartridge as the Settings entry
+  for both layouts. Retest focus, stage fit, zoom, labels and drawer access.
+
+#### Sequencer, groups and instrument rack · Images 1–3
+
+- [ ] **Pad tray.** Carry the mixer's dark group bezel onto the sequencer.
+  Keep Length, bar buttons, step count, page controls, and Copy, Paste,
+  Clear and New in fixed places when availability changes. Reserve their
+  footprint so disabled actions and page changes leave the 4×4 pads in the
+  same position. Give the four function pads a permanent dark finish,
+  larger symbols and lettering, and clear backlight on press or toggle.
+  Retain page, chromatic, chord and fixed-velocity behavior.
+- [ ] **Group keys and Main.** Put a black nameplate or command strip beneath
+  the group channel keys only. Give it direct access to adding the immediately
+  adjacent track on either side. Use one undoable routing edit with the current
+  group capacity, ordering and shared-instrument rules. Disable unavailable
+  edges. Keep fold, mute, group FX, and track selection reachable. Visually
+  group Delay and Reverb returns with Main by default in the footer and mixer
+  so they read as an output section. Preserve separate return levels, access
+  to both returns and Master, and the current send/return signal paths.
+- [ ] **Replace and unify the instrument rack.** Put a prominent red
+  **REPLACE INSTRUMENT** key with white text at the top. Give each synth one
+  continuous faceplate with logical sections printed into it. Favor larger
+  knobs and faders and a clear hierarchy where it helps recognition. Stack
+  related controls vertically in the narrow rack and keep each instrument's
+  color, Confu title and appropriately sized touch controls. Realign the
+  PolyPragmon oscillator controls marked in Image 3 so Range, Pulse, PWM and
+  Saw read as intentional groups with consistent gaps and switch alignment.
+- [ ] **One sequencer and transport.** Remove the instrument face's pattern
+  footer, duplicate step picker and instrument-pattern Play/Pause. Play
+  instruments from the central sequencer, MIDI or main note controls. Keep the
+  existing sound preview where useful and the one-shot audition action as a
+  direct check of a sound or preset. Remove the crossed-out AcidLove Accent
+  plot from the face and keep the Accent controls. Start lock editing from
+  the main sequencer, preserve base versus locked values and provide a clear
+  exit. Update the face tests that currently use the duplicate step picker.
+- [ ] **Track actions.** Make Delete Track red on every left instrument page.
+  Show Confirm Delete in the same position, with a clear Cancel action and a
+  predictable focus return. Keep Undo Delete and the guard against deleting
+  the last track. Pair Export Presets and Import Presets as equal, wide keys
+  in one row. Keep instrument-replacement confirmation distinct from
+  deletion.
+
+#### Mixer · Image 2
+
+- [ ] **Unity and travel.** Add a prominent red 0 dB mark at the actual
+  unity position for every mixer fader, including groups, returns and Master
+  where their ranges permit unity. Keep a readable dB scale, tall fader
+  travel, usable fine adjustments around unity, headroom above unity on
+  dB faders and a true off at the bottom. Keep the meter independent of
+  fader position and preserve the existing Rust fader law, parameter
+  smoothing and signal routing. Compare normalized travel, displayed dB
+  and rendered gain at unity, at the ends, and during a smooth move.
+  [Mackie Onyx fader and unity reference](https://mackie.com/img/file_resources/Onyx_Series_OM.pdf#page=16)
+- [ ] **Mute and Solo.** Stack two full-width controls, Mute above Solo,
+  on channels and group strips with independent active states. The requested
+  interaction is exclusive **between modes** and additive **within a mode**.
+  Turning on the first mute clears active solos, and turning on the first
+  solo clears active mutes. Further presses add or remove channels in that
+  mode. Removing the last selection restores normal monitoring. Use one
+  coherent engine update, including double-tap track mute, group membership,
+  shared drum voices and the existing immediate or quantized timing. Test
+  while stopped and while running, with sends and tails in the mix.
+  [Ableton mixing and Solo in Place reference](https://www.ableton.com/en/manual/mixing/)
+- [ ] **Lock gesture direction.** Holding and dragging horizontally over
+  mixer channel strips or faders scrolls the channel rail without moving a
+  fader. Vertical fader motion adjusts only the captured channel. Support
+  vertical pointer drag, trackpad vertical scroll over the fader and the
+  requested two-finger touchscreen vertical adjustment. Handle the latter
+  as one gesture with no gain jump when a finger joins or leaves. Preserve
+  keyboard operation and fine adjustment. Sync the track rail with the mixer,
+  keep returns and Main pinned, suppress accidental selection on drag, and
+  release pointer capture cleanly. Test diagonal starts, touch cancellation
+  and loss of focus. [W3C Pointer Events](https://www.w3.org/TR/pointerevents3/)
+
+#### Piano roll · Image 3
+
+- [ ] **Vertical order and space.** From top to bottom use the note grid,
+  a horizontal velocity lane, a black scale and selected-note strip, and
+  a large two-octave keyboard. Give the note grid less total height than
+  before while showing only two octaves at once so the notes and pitch lanes
+  are taller and easier to hit. Align velocity bars with their step columns
+  and keep their drag targets easy to find.
+- [ ] **Piano keys and pitch navigation.** Put octave up and down at the
+  right side of the keyboard. Use properly overlaid black keys, large white
+  keys and clear playing feedback. Keep the keyboard and two-octave note
+  view in sync when stepping octaves, selecting an outside note, or reaching
+  MIDI limits. All pitches reachable today should remain editable through
+  octave navigation or the precise pitch field. Note audition should respond
+  promptly on touch and preserve the existing shared input clock.
+- [ ] **Black edit strip.** Put Key, Scale, and the selected note's pitch,
+  step, velocity and length together above the keyboard. Keep precise inputs,
+  selection, undo, length handles, drag placement, follow and longer-pattern
+  paging. Verify both two-octave octave navigation and note access at the
+  ends of the full MIDI range.
+
+#### Pedal fine-tuning · Images 1–3
+
+- [ ] **Shared foot row.** Enlarge each secondary foot-row knob and align
+  its dial center vertically with the main footswitch. Put the knob name
+  above and numeric value below. Keep the footswitch, LED, Trails where
+  present, preset and reorder affordances clear at narrow widths.
+- [ ] **Punch FX.** Enlarge the central knob substantially and make it red.
+  Place its name above and digits below. Recess the two performance sliders
+  in gray using Partizan's inset as a material reference. Keep Repeat and
+  Tape Stop reachable and preserve their hold and release behavior.
+- [ ] **RonaldDuck.** Enlarge the three main knobs. Tuck the far headphone
+  cup behind the duck's head and enlarge the near cup on both full and
+  thumbnail prints where it appears. Check the displayed curve against
+  Rust's gain formula, tempo-derived minimum attack, trigger mode and Mix.
+  Keep the curve, handles and riding dot in agreement, and show actual
+  engine gain in note-triggered mode. Verify the release handle's inverse
+  mapping as well as drawing the line. Use the existing DSP envelope as the
+  reference for this visual fix.
+- [ ] **Marsattack.** Bring the enclosure closer to the height of the other
+  singles and crop the art to frame the UFO cleanly. Place the green
+  Intensity knob at the pilot seat. Stack the two black Time and Wear knobs
+  on the right. Recess Mode and Heads in gray to match the Partizan inset.
+  Preserve separate head toggles, Tape/BBD selection and Trails.
+- [ ] **Fabulous EQ.** Add eight clear, individually backlit band on/off
+  keys beneath the graph. Use bands 1, 3, 6 and 8 on for newly inserted EQs.
+  Preserve each saved pedal and preset's band states and keep the toggles
+  consistent with the curve, selected-band knobs, bypass and audible response.
+- [ ] **Delay and Reverb.** Enlarge both pedals' knobs and arrange them around
+  their respective artwork. For Delay, use the concentric print to support a
+  central Feedback focal control with Time and Tone flanking it. For Reverb,
+  use the stepped print to place Size and Damping in the upper pair with
+  Decay lower and central. Keep the original illustrations readable and
+  apply the shared foot-row Mix treatment to both.
+
+#### Implementation order and verification
+
+1. Capture current Seq, Mixer and Roll views with the same tracks and pedal
+   chains as the annotations. Use the fixed stage as the layout reference.
+2. Update the shared transport, screen, bank wheel and performance controls.
+   Verify gesture routing before changing the sequencer and right-edge tabs.
+3. Stabilize the pad controls and track footer. Apply the mixer gain and mute
+   changes with runtime state tests. Verify group-extension undo and that
+   return and master routing load as before.
+4. Rebuild the roll footer and two-octave note view. Update the integrated
+   instrument racks and move track confirmation into the action position.
+5. Refine the pedals in isolation, then inspect the full effects rack.
+   Check the ducker and EQ visually and against engine behavior. Reload an
+   existing EQ preset and compare its curve and output before and after.
+6. Review production screenshots from desktop, narrow phone portrait and
+   tablet or landscape. Check drawer scroll, control reach, keyboard focus,
+   accessible names, reduced motion and a playing stress project. Use
+   existing Rust and browser tests where possible. Add regressions for
+   bank-wheel changes during drag, fader axis isolation, additive mute/solo,
+   inline confirmation, two-octave editing and per-band enable state. Preserve
+   audio clock, automation, save/reload and graph-recovery behavior.
+
+Two interpretation choices to carry into implementation are the visual
+grouping of the already separate Main/return controls and preserving the
+one-shot instrument audition action while removing the duplicate pattern
+transport. A local exploratory implementation was stashed at this
+documentation checkpoint. Review it against this checklist before reuse.
 
 ### Instruments
 
