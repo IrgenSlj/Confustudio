@@ -4,6 +4,7 @@ use crate::math;
 
 const HISTORY: usize = 4096;
 const FFT: usize = 2048;
+const OUTSIDE_BANDS: u8 = u8::MAX;
 /// Min/max pairs across the oscilloscope display.
 pub const SCOPE_COLUMNS: usize = 160;
 /// Logarithmic display bands between 20 Hz and 20 kHz.
@@ -103,12 +104,14 @@ pub struct Spectrum {
     roots: [[f32; 2]; FFT / 2],
     work: [[f32; 2]; FFT],
     power: [f32; FFT / 2 + 1],
-    rate: f32,
+    nominal_bands: [u8; FFT / 2 + 1],
+    hz_per_bin: f32,
 }
 
 impl Spectrum {
     /// Prepare a spectrum for this sample rate.
     pub fn new(rate: f32) -> Self {
+        let hz_per_bin = rate / FFT as f32;
         Self {
             window: core::array::from_fn(|i| {
                 0.5 - 0.5 * math::cos(math::TAU * i as f32 / (FFT - 1) as f32)
@@ -119,13 +122,22 @@ impl Spectrum {
             }),
             work: [[0.0; 2]; FFT],
             power: [0.0; FFT / 2 + 1],
-            rate,
+            nominal_bands: core::array::from_fn(|i| Self::display_band(i as f32 * hz_per_bin)),
+            hz_per_bin,
         }
     }
 
     /// The display band of a frequency between 20 Hz and 20 kHz.
     pub fn band_of(hz: f32) -> usize {
         (math::log10(hz / 20.0) * (SPECTRUM_BANDS as f32 / 3.0)) as usize
+    }
+
+    fn display_band(hz: f32) -> u8 {
+        if (20.0..20_000.0).contains(&hz) {
+            Self::band_of(hz).min(SPECTRUM_BANDS - 1) as u8
+        } else {
+            OUTSIDE_BANDS
+        }
     }
 
     /// Peak amplitude per log band in dBFS. Three-bin interpolation
@@ -158,25 +170,35 @@ impl Spectrum {
         for (value, [re, im]) in self.power.iter_mut().zip(self.work.iter().copied()) {
             *value = (re * re + im * im) * scale * scale;
         }
-        let hz_per_bin = self.rate / FFT as f32;
         let db = |p: f32| 10.0 * math::log10(p.max(1e-16));
+        // Only local peaks need logarithms before bin reduction. Other
+        // bins keep their nominal band and compete in linear power.
+        let mut band_power = [0.0_f32; SPECTRUM_BANDS];
         for (i, &[left, mid, right]) in self.power.array_windows::<3>().enumerate() {
             let i = i + 1;
-            let mut estimate = db(mid);
-            let mut offset = 0.0;
+            let mut band = self.nominal_bands[i];
             if mid > 1e-12 && mid >= left && mid >= right {
+                let mut estimate = db(mid);
                 let (l, r) = (db(left), db(right));
                 let curvature = l - 2.0 * estimate + r;
                 if curvature < -1e-5 {
-                    offset = (0.5 * (l - r) / curvature).clamp(-0.5, 0.5);
+                    let offset = (0.5 * (l - r) / curvature).clamp(-0.5, 0.5);
                     estimate -= 0.25 * (l - r) * offset;
+                    if offset != 0.0 {
+                        band = Self::display_band((i as f32 + offset) * self.hz_per_bin);
+                    }
                 }
+                if band != OUTSIDE_BANDS {
+                    let level = &mut out[usize::from(band)];
+                    *level = level.max(estimate);
+                }
+            } else if band != OUTSIDE_BANDS {
+                let power = &mut band_power[usize::from(band)];
+                *power = power.max(mid);
             }
-            let hz = (i as f32 + offset) * hz_per_bin;
-            if (20.0..20_000.0).contains(&hz) {
-                let band = Self::band_of(hz).min(SPECTRUM_BANDS - 1);
-                out[band] = out[band].max(estimate);
-            }
+        }
+        for (level, power) in out.iter_mut().zip(band_power) {
+            *level = level.max(db(power));
         }
     }
 }
@@ -231,6 +253,50 @@ mod tests {
                     bands[band]
                 );
                 assert_eq!(bands[band], bands.into_iter().fold(FLOOR_DB, f32::max));
+            }
+        }
+    }
+
+    #[test]
+    fn reducing_power_before_db_matches_bin_by_bin_conversion() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let mut spectrum = Spectrum::new(rate);
+            for noise in [0.0, 1e-4, 0.1] {
+                let mut seed = 41_u32;
+                let signal: [f32; FFT] = core::array::from_fn(|i| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let t = i as f32 / rate;
+                    let tone = |hz: f32| math::sin(math::TAU * hz * t);
+                    0.3 * tone(21.3)
+                        + 0.2 * tone(1001.1)
+                        + 0.03 * tone(19_990.0)
+                        + noise * (seed as f32 / u32::MAX as f32 - 0.5)
+                });
+                let mut scope = Scope::new();
+                scope.push(&signal);
+                let mut actual = [FLOOR_DB; SPECTRUM_BANDS];
+                spectrum.bands(&scope, &mut actual);
+
+                let mut expected = [FLOOR_DB; SPECTRUM_BANDS];
+                let db = |p: f32| 10.0 * math::log10(p.max(1e-16));
+                for (i, &[left, mid, right]) in spectrum.power.array_windows::<3>().enumerate() {
+                    let mut estimate = db(mid);
+                    let mut offset = 0.0;
+                    if mid > 1e-12 && mid >= left && mid >= right {
+                        let (l, r) = (db(left), db(right));
+                        let curvature = l - 2.0 * estimate + r;
+                        if curvature < -1e-5 {
+                            offset = (0.5 * (l - r) / curvature).clamp(-0.5, 0.5);
+                            estimate -= 0.25 * (l - r) * offset;
+                        }
+                    }
+                    let hz = ((i + 1) as f32 + offset) * (rate / FFT as f32);
+                    if (20.0..20_000.0).contains(&hz) {
+                        let band = Spectrum::band_of(hz).min(SPECTRUM_BANDS - 1);
+                        expected[band] = expected[band].max(estimate);
+                    }
+                }
+                assert_eq!(actual, expected, "{rate} Hz, noise {noise}");
             }
         }
     }

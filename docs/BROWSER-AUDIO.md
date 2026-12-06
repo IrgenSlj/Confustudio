@@ -159,6 +159,14 @@ and note events keep their existing engine paths. Buffer-return handlers
 rebind views on the audio thread, and physical-device dropout and browser
 packaging timing still need measurement.
 
+Rust spectrum analysis now groups non-peak FFT bins by linear power before
+converting the band maxima to dB. Bin interpolation and the band display
+floor are unchanged. Tone and noise fixtures at 44.1, 48 and 96 kHz match
+the previous spectra exactly. In ARM64 Node, 13 taps on the same oscillator
+averaged 50.0 → 38.2 µs per render block across 8,192 blocks. On the full
+stress graph the 13-analyzer all-block p99 was 1.565 → 1.544 ms in one
+paired run, and the publishing-block p95 was about 1.49 ms in both builds.
+
 ## 3. Prepare the graph off the audio thread
 
 Startup compiles engine WASM asynchronously before constructing the
