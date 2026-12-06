@@ -68,7 +68,9 @@ impl History {
 struct Stage {
     up: History,
     down_even: History,
-    down_odd: History,
+    /// The odd decimation branch contains only the center tap.
+    down_odd: [f32; CENTER_DELAY + 1],
+    down_odd_pos: usize,
 }
 
 impl Stage {
@@ -76,7 +78,8 @@ impl Stage {
         Self {
             up: History::new(),
             down_even: History::new(),
-            down_odd: History::new(),
+            down_odd: [0.0; CENTER_DELAY + 1],
+            down_odd_pos: 0,
         }
     }
 
@@ -92,14 +95,18 @@ impl Stage {
     #[inline]
     fn down(&mut self, even: f32, odd: f32) -> f32 {
         self.down_even.push(even);
-        self.down_odd.push(odd);
-        self.down_even.fir() + 0.5 * self.down_odd.window()[CENTER_DELAY + 1]
+        let delayed_odd = core::mem::replace(&mut self.down_odd[self.down_odd_pos], odd);
+        self.down_odd_pos += 1;
+        if self.down_odd_pos == self.down_odd.len() {
+            self.down_odd_pos = 0;
+        }
+        self.down_even.fir() + 0.5 * delayed_odd
     }
 
     fn reset(&mut self) {
         self.up.clear();
         self.down_even.clear();
-        self.down_odd.clear();
+        self.down_odd.fill(0.0);
     }
 }
 

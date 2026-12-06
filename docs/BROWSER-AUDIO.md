@@ -263,6 +263,12 @@ The wet-only digital delay return keeps the direct path at unity while
 its left and right repeats arrive at 250 ms and 500 ms in the tested
 120 BPM patch.
 
+The odd branch of each half-band decimator is a single delayed center
+tap. It now stores 12 samples per stage instead of using the 48-sample
+mirrored FIR history. The even FIR and the delay are unchanged. In a
+48 kHz ARM64 Node probe with 16 stereo distortion pedals, p95 fell
+from 1.46–1.47 to 1.45 ms for 128-frame blocks, with identical output.
+
 Preserve current song timing. Prioritize a phase-aligned transition
 prototype for oversampled inserts before changing bus sums. Measure a
 coherent parallel null and the bypass transition at low and high
