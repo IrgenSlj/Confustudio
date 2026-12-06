@@ -444,6 +444,9 @@ the order. This list holds each row's scope.
      - Tape: prototype the hysteresis stage at 4×. Measure hysteresis loops,
        alias energy and CPU before integrating the pedal.
        [Chowdhury, DAFx 2019](https://dafx.de/paper-archive/2019/DAFx2019_paper_3.pdf)
+       The [tape lab](TAPE-LAB.md) has two loop widths and a level-matched
+       soft-clip control. The 4× alias and CPU measurements inform the
+       listening round before a model is chosen for the pedal.
      - Tube: an asymmetric triode curve with bias shift.
      - Transformer: low-frequency-weighted drive.
      - Each with auto-gain and a tone tilt.
