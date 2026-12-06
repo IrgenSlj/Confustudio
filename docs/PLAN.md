@@ -241,9 +241,9 @@ docs/                   PLAN.md (this file), SYSTEMS.md, INSTRUMENT-FACES.md,
 - **Blocks backend API.** `app/src/document.ts` loads `confu_doc_web.wasm`.
   `DocumentCore.open()` migrates a saved song and returns its engine update.
   `preview()` and `apply()` use the same Rust command validation. Read the
-  canonical v13 document with `snapshot()` and routing-specific control values
+  canonical song document with `snapshot()` and routing-specific control values
   with `parameters()`. The IndexedDB library in `app/src/store.ts` passes
-  stored payloads to the document reader for validation and saves v13
+  stored payloads to the document reader for validation and saves canonical
   snapshots directly. Send updates in order to
   `EngineHost.applyDocumentUpdate()`. Binary records keep the playhead
   running. A graph edit is a live replacement: the patch carries
@@ -470,8 +470,9 @@ the order. This list holds each row's scope.
      Prototype phase-aligned oversampled insert bypass before bus compensation.
    - **A demo song and factory sounds** that say who we are in seconds,
      using the new instruments.
-4. **R5, the sampler (§9 rows 8–9).** Scheme, critique and phases S1–S7:
-   `docs/SAMPLER.md`. Sample bank is song v15.
+4. **R5, the sampler (§9 rows 8–9).** The S1 WAV workflow is available in
+   [sampler projects](SAMPLER.md). Next, measure large imports and playback
+   on physical devices, then add multi-slot selection, shaping and Keep-to-pad.
    - **Playback:** Hermite by default, plus a polyphase windowed-sinc HQ
      mode whose cutoff follows the pitch ratio. Start, end and a crossfaded
      loop, reverse, a modulatable start. Envelope, filter, velocity and
@@ -580,8 +581,8 @@ prototype is either ported or superseded.
 | R2 Sequencer | done | |
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
-| R5 Sampler | planned | Scheme in `docs/SAMPLER.md`; next: S1 (pool, `confu.sampler` v1, assets) |
-| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator with round-robin, BBD chorus; next (after the instruments): saturator, fuzz, echo return, shared voice core |
+| R5 Sampler | S1 test release | Stereo WAV, pad and step playback, local save and portable project import/export. Next are device acceptance, a lockable bank and sample shaping. [Sampler](SAMPLER.md) |
+| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator with round-robin, BBD chorus; next: tape audition, saturator voicing, fuzz, echo return and shared voice core |
 | Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon use scrollable direction C faces in the left instrument rack. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
@@ -607,8 +608,8 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 | 4 | Add song-only export/import and worker-rendered stereo WAV. Track dirty revisions immediately, recover interrupted saves, handle two-tab conflicts and validate round-trips. | Reopen exported and migrated projects, verify the arrangement plus tails in WAV, and preserve the last committed edit across reload. | 10, 12, 39–41, 46 |
 | 5 | **Song v13 and the instrument family.** Chord steps, gate-overlap slide, AcidLove, MonoCeros, PolyPragmon and the modelled piano have landed with [faces](INSTRUMENT-FACES.md). Keep [instrument calibration](INSTRUMENT-ACOUSTICS.md) scoped to the current voices until the browser audio gate passes. | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
 | 6 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record with a one-bar count-in and a metronome (runtime only), module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note and chord recording and MIDI on supported devices. | 2–11, 50–51 |
-| 7 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Build the saturator, fuzz, wet-only Return A conversion (song v14), voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
-| 8 | Ship R5 S1–S3 in order (sample bank: song v15). Add Sample as a track source, canonical PCM storage and bounded loading, then shaping and engine tap capture. Deliver asset-bearing project interchange with S1. | Import, sequence, save, reopen and move a sample project. Verify unity playback, asset lifetimes, memory pressure and captured timing before shipping resampling. | 42–48 |
+| 7 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Choose saturator voicing after the tape bench, then build fuzz, wet-only Return A conversion, voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
+| 8 | Validate the R5 S1 release on physical hardware. Continue with per-step sample selection, shaping and engine tap capture. | Desktop and emulated Android cover WAV import, sequence, reload and a portable project round-trip in clean storage. Verify memory pressure and physical audio, then captured timing before shipping resampling. | 42–48 |
 | 9 | Continue with chops, tempo playback and the HQ interpolation path. Complete mixer and effect automation, stems, MIDI interchange and MIDI out when their preceding workflow gates pass. | Test slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
 | 10 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |
 

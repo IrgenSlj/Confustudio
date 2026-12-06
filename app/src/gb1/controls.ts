@@ -188,6 +188,11 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
   const kit = song.tracks.filter((lane) => lane.instrument === track.instrument).length > 1;
   const drive = () => instrument('drive', kit ? 'Kit Drv' : 'Drive');
   const volume = () => instrument('level', kit ? 'Kit Vol' : 'Volume', kit ? 'Drum Kit Volume' : `${track.name} Volume`);
+  if (voice.instrument.module === 'confu.sampler') {
+    return page === 'sound'
+      ? [instrument('tune', 'Tune'), instrument('gate', 'Playback'), instrument('release', 'Release'), instrument('level', 'Volume')]
+      : [];
+  }
   if (voice.instrument.module === 'confu.piano') {
     if (page === 'sound') return [instrument('hardness', 'Felt'), instrument('body', 'Body'), instrument('width', 'Width'), instrument('level', 'Volume')];
     if (page === 'amp') return [instrument('sustain', 'Pedal')];

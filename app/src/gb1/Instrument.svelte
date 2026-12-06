@@ -8,7 +8,6 @@
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { AudioRecoveryError, EngineHost } from '../engine';
   import { Encoder } from '../protocol';
-  import { renderSong } from '../song-render';
   import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS } from '../wav';
   import { descriptor, format, toNormalized } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry, type SongSave } from '../store';
@@ -257,7 +256,7 @@
   const mainControls = $derived.by(() => {
     if (!workspace || !song || !track) return [];
     const usable = (list: ControlModel[]) => list.filter((control) => !control.disabled);
-    const sound = usable(controls(workspace, song, track.kind === 'drum' || trackVoice?.instrument.module === 'confu.piano' ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
+    const sound = usable(controls(workspace, song, track.kind === 'drum' || ['confu.piano', 'confu.sampler'].includes(trackVoice?.instrument.module ?? '') ? 'sound' : 'filter', track, pattern, selectedStep)).slice(0, 3);
     // The master filter gesture; a song without Punch FX gets the
     // track's volume there instead of an empty knob.
     const volume = usable(controls(workspace, song, 'amp', track, pattern, selectedStep)).filter((control) => control.label.endsWith('Vol') || control.label === 'Volume');
@@ -1488,7 +1487,7 @@
     const params = newInstrumentParams(module, instrument);
     if (await editGraph(params.length ? { type: 'batch', commands: [command, ...params] } : command)) {
       selectTrack(id);
-      if (faceOf(module)) {
+      if (faceOf(module) || module === 'confu.sampler') {
         picker = null;
         void openInstrument();
       } else renameTrack();
@@ -1684,12 +1683,15 @@
   async function importSong(file: File) {
     if (!workspace || graphBusy) return;
     pendingGraph = true;
+    status = '';
     try {
-      if (file.size > 32 * 1024 * 1024) throw new Error('Song files must be 32 MiB or smaller');
-      let document: unknown;
-      try { document = JSON.parse(await file.text()); }
-      catch { throw new Error('This file is not a readable song JSON file'); }
-      const name = file.name.replace(/(?:\.confu-song)?\.json$/i, '').trim() || 'Imported song';
+      const { readProject } = await import('../sample-project');
+      const document = await readProject(file, async (value) => {
+        const validation = await DocumentCore.load();
+        try { validation.open(value); return validation.snapshot().song; }
+        finally { validation.close(); }
+      });
+      const name = file.name.replace(/(?:\.confu-song)?\.json$|\.confu-project$/i, '').trim() || 'Imported song';
       const identity = { id: newId(), name, updated: Date.now() };
       const opened = workspace.open({ ...identity, song: document }, true);
       library = [{ ...identity, song: workspace.snapshot().song }, ...library];
@@ -1700,10 +1702,29 @@
     } finally { pendingGraph = false; }
   }
 
-  function exportSong() {
+  async function exportSong() {
     if (!workspace || !wsState?.song) return;
     const snapshot = workspace.snapshot().song;
-    downloadProjectFile(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }), wsState.song.name, 'confu-song.json');
+    const name = wsState.song.name;
+    if (snapshot.samples?.length) {
+      const { packProject } = await import('../sample-project');
+      downloadProjectFile(await packProject(snapshot), name, 'confu-project');
+    } else downloadProjectFile(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }), name, 'confu-song.json');
+  }
+
+  async function loadSample(file: File) {
+    if (!workspace || !track || graphBusy) return;
+    const block = track.instrument;
+    const generation = workspace.audioSongGeneration;
+    pendingGraph = true;
+    status = '';
+    try {
+      const { importWave } = await import('../wave-import');
+      const sample = await importWave(file);
+      if (disposed || generation !== workspace.audioSongGeneration) return;
+      await workspace.apply({ type: 'setSample', block, sample });
+      refresh();
+    } finally { pendingGraph = false; }
   }
 
   function downloadProjectFile(file: Blob, title: string, extension: string) {
@@ -1743,9 +1764,12 @@
     wavProgress = 0;
     status = '';
     try {
+      const [{ renderSong }, { assetsFor, sampleSizes }] = await Promise.all([
+        import('../song-render'), import('../sample-project'),
+      ]);
       const blob = await renderSong({
         engineUrl: new URL(engineWasmUrl, document.baseURI).href,
-        patch, controls: controls.play().take(), musicalFrames: Math.ceil(seconds * SONG_WAV_RATE),
+        patch, assets: await assetsFor(sampleSizes(current)), controls: controls.play().take(), musicalFrames: Math.ceil(seconds * SONG_WAV_RATE),
       }, controller.signal, (percent) => wavProgress = percent);
       wavFile = { blob, title };
     } catch (error) {
@@ -2011,7 +2035,7 @@
           saveStatus={wsState?.saveStatus ?? ''} canRetrySave={!!wsState?.canRetrySave} canUndo={!!wsState?.canUndo} canRedo={!!wsState?.canRedo} busy={graphBusy} {theme} {hints}
           onArrangement={(rows) => submit({ type: 'setArrangement', rows })} onArrangementMode={setArrangementMode}
           onSwitchSong={(id) => void switchSong(id).catch(report)} onNewSong={() => void createSong(`Song ${library.length + 1}`).catch(report)}
-          onImportSong={(file) => void importSong(file).catch(report)} onExportSong={exportSong}
+          onImportSong={(file) => void importSong(file).catch(report)} onExportSong={() => void exportSong().catch(report)}
           onRetrySave={() => void workspace?.retrySave()}
           {wavProgress} wavReady={wavFile !== null} onWav={() => void exportWav().catch(report)}
           onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
@@ -2111,6 +2135,8 @@
           document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.scrollTo(0, 0);
         }}
         onMachine={(machine, name, module) => void chooseMachine(machine, name, module)}
+        onSample={(file) => void loadSample(file).catch(report)}
+        onAuditionSample={() => { if (track) void audition(track).catch(report); }}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack}
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
         onChange={(control, value, group) => { inspectSound(control, group); applyControl(control, value); }}

@@ -1527,7 +1527,10 @@ test('retries a full-storage save on the cached connection and yields to a schem
     const open = IDBFactory.prototype.open;
     IDBFactory.prototype.open = function (name, version) {
       const root = document.documentElement.dataset;
-      if (name === 'confustudio' && version === 2) root.storageOpens = String(Number(root.storageOpens ?? 0) + 1);
+      if (name === 'confustudio' && version !== undefined) {
+        root.storageVersion ??= String(version);
+        if (String(version) === root.storageVersion) root.storageOpens = String(Number(root.storageOpens ?? 0) + 1);
+      }
       return open.call(this, name, version);
     };
     const put = IDBObjectStore.prototype.put;
@@ -1553,15 +1556,16 @@ test('retries a full-storage save on the cached connection and yields to a schem
   await expect(status).toHaveText('saved');
   await expect(root).toHaveAttribute('data-storage-opens', '1');
 
-  await expect(page.evaluate(() => new Promise<number>((resolve, reject) => {
-    const upgrade = indexedDB.open('confustudio', 3);
+  const nextVersion = Number(await root.getAttribute('data-storage-version')) + 1;
+  await expect(page.evaluate((version) => new Promise<number>((resolve, reject) => {
+    const upgrade = indexedDB.open('confustudio', version);
     upgrade.onblocked = () => reject(new Error('The previous connection blocked the upgrade'));
     upgrade.onerror = () => reject(upgrade.error);
     upgrade.onsuccess = () => {
       resolve(upgrade.result.version);
       upgrade.result.close();
     };
-  }))).resolves.toBe(3);
+  }), nextVersion)).resolves.toBe(nextVersion);
   await openArea(page, 'Seq');
   await pad(page, 2).click();
   await openArea(page, 'Song');
@@ -1871,3 +1875,101 @@ for (const paused of [false, true]) {
     await expect(page.locator('.cx-pad.is-now')).toBeVisible();
   });
 }
+
+test('sampler plays and sequences a WAV that survives reopening and portable export', async ({ page, browser }) => {
+  const song = JSON.parse(await readFile(new URL('../../examples/gb1-demo.confu-song.json', import.meta.url), 'utf8'));
+  for (const track of song.tracks) track.patterns = track.patterns.map(() => [null]);
+  song.arrangement = [{ pattern: 0, bars: 1 }];
+  await page.goto('/');
+  await openArea(page, 'Song');
+  await page.getByLabel('Song file', { exact: true }).setInputFiles({
+    name: 'Sample test.confu-song.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(song)),
+  });
+  await expect(page.getByRole('combobox', { name: 'Song', exact: true }).locator('option:checked')).toHaveText('Sample test');
+  await openArea(page, 'Seq');
+  await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
+  const instrument = panel(page, 'Instrument');
+  await instrument.getByRole('button', { name: 'Sampler', exact: true }).click();
+
+  const frames = 24_000;
+  const wave = Buffer.alloc(44 + 4 * frames);
+  wave.write('RIFF', 0);
+  wave.writeUInt32LE(wave.length - 8, 4);
+  wave.write('WAVEfmt ', 8);
+  wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20);
+  wave.writeUInt16LE(2, 22);
+  wave.writeUInt32LE(48_000, 24);
+  wave.writeUInt32LE(192_000, 28);
+  wave.writeUInt16LE(4, 32);
+  wave.writeUInt16LE(16, 34);
+  wave.write('data', 36);
+  wave.writeUInt32LE(4 * frames, 40);
+  for (let i = 0; i < frames; i++) {
+    const gain = Math.min(1, i / 240, (frames - i - 1) / 240);
+    wave.writeInt16LE(Math.round(gain * 12000 * Math.sin(i * Math.PI * 2 * 250 / 48000)), 44 + i * 4);
+    wave.writeInt16LE(Math.round(gain * 6000 * Math.sin(i * Math.PI * 2 * 500 / 48000)), 46 + i * 4);
+  }
+  await instrument.getByLabel('Sample WAV').setInputFiles({ name: 'Stereo test.wav', mimeType: 'audio/wav', buffer: wave });
+  await expect(instrument.getByText('Stereo test.wav', { exact: true })).toBeVisible();
+  await instrument.getByRole('button', { name: 'Audition sample' }).click();
+  if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
+    await instrument.getByRole('button', { name: 'Close panel' }).click();
+  }
+  await pad(page, 1).click();
+  await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'true');
+  await openArea(page, 'Song');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+  await page.reload();
+  await trackKey(page, 'Sampler').click();
+  await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'true');
+  const instrumentControls = page.getByRole('button', { name: 'Instrument controls', exact: true });
+  if (await instrumentControls.count() && !await instrument.isVisible()) await instrumentControls.click();
+  await expect(instrument.getByText('Stereo test.wav', { exact: true })).toBeVisible();
+  await expect(instrument.getByRole('button', { name: 'Audition sample' })).toBeEnabled();
+  if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
+    await instrument.getByRole('button', { name: 'Close panel' }).click();
+  }
+  await openArea(page, 'Song');
+  const [project] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: 'Export song', exact: true }).click(),
+  ]);
+  expect(project.suggestedFilename()).toBe('Sample test.confu-project');
+  const contents = await readFile((await project.path())!);
+
+  const other = await browser.newContext();
+  try {
+    const copy = await other.newPage();
+    await copy.goto(page.url());
+    await openArea(copy, 'Song');
+    const damaged = Buffer.from(contents);
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 0x04;
+    await copy.getByLabel('Song file', { exact: true }).setInputFiles({
+      name: 'Damaged.confu-project', mimeType: 'application/octet-stream', buffer: damaged,
+    });
+    await expect(copy.getByText('Project sample failed its content hash.', { exact: true })).toBeVisible();
+    await expect(copy.getByRole('combobox', { name: 'Song', exact: true }).locator('option:checked')).toHaveText('Demo');
+    await copy.getByLabel('Song file', { exact: true }).setInputFiles({
+      name: project.suggestedFilename(), mimeType: 'application/octet-stream', buffer: contents,
+    });
+    await expect(copy.getByRole('combobox', { name: 'Song', exact: true }).locator('option:checked')).toHaveText('Sample test');
+    await copy.getByRole('button', { name: 'Export WAV', exact: true }).click();
+    const ready = copy.getByRole('button', { name: 'Download WAV', exact: true });
+    const [download] = await Promise.all([copy.waitForEvent('download'), ready.click()]);
+    const rendered = await readFile((await download.path())!);
+    const amplitude = (hz: number, channel: number) => {
+      let sin = 0;
+      let cos = 0;
+      for (let i = 4800; i < 14400; i++) {
+        const sample = rendered.readIntLE(44 + 6 * i + 3 * channel, 3) / 8388608;
+        sin += sample * Math.sin(i * Math.PI * 2 * hz / 48000);
+        cos += sample * Math.cos(i * Math.PI * 2 * hz / 48000);
+      }
+      return Math.hypot(sin, cos) * 2 / 9600;
+    };
+    expect(amplitude(250, 0)).toBeGreaterThan(0.04);
+    expect(amplitude(500, 1)).toBeGreaterThan(0.02);
+    expect(amplitude(250, 0)).toBeGreaterThan(10 * amplitude(500, 0));
+    expect(amplitude(500, 1)).toBeGreaterThan(10 * amplitude(250, 1));
+  } finally { await other.close(); }
+});

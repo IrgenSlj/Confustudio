@@ -35,6 +35,14 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
     };
     let topology = |edit| Ok(Command::Topology(edit));
     match kind.string()? {
+        "setSample" => Ok(Command::SetSample {
+            block: id("block")?,
+            sample: r
+                .field("sample")?
+                .non_null()
+                .map(|v| v.sample_ref())
+                .transpose()?,
+        }),
         "setTempo" => Ok(Command::SetTempo(r.field("value")?.number()?)),
         "setSwing" => Ok(Command::SetSwing(r.field("value")?.number()?)),
         "setTrackName" => Ok(Command::SetTrackName {

@@ -1,8 +1,9 @@
 import { Encoder } from './protocol';
+import { applySamplePage, sendSample, type SampleExports } from './sample-transfer';
 import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS, stereoPcmHeader } from './wav';
 import type { SongRenderReply, SongRenderRequest } from './song-render';
 
-interface EngineExports {
+interface EngineExports extends SampleExports {
   memory: WebAssembly.Memory;
   confu_create(rate: number, block: number): number;
   confu_destroy(engine: number): void;
@@ -23,7 +24,7 @@ function pcm24(bytes: Uint8Array, offset: number, sample: number) {
   bytes[offset + 2] = value >> 16;
 }
 
-async function render({ engineUrl, patch, controls, musicalFrames }: SongRenderRequest, send: (reply: SongRenderReply) => void) {
+async function render({ engineUrl, patch, assets, controls, musicalFrames }: SongRenderRequest, send: (reply: SongRenderReply) => void) {
   const frames = musicalFrames + SONG_WAV_RATE * SONG_WAV_TAIL_SECONDS;
   if (!Number.isSafeInteger(frames) || musicalFrames <= 0 || frames > SONG_WAV_RATE * MAX_SONG_WAV_SECONDS) {
     throw new Error('WAV export supports up to ten minutes including the effect tail');
@@ -45,6 +46,7 @@ async function render({ engineUrl, patch, controls, musicalFrames }: SongRenderR
     if (x.confu_load_patch(engine, put(new TextEncoder().encode(JSON.stringify(patch)))) !== 0) {
       throw new Error('The song patch could not be loaded for WAV export');
     }
+    for (const { hash, pcm } of assets) await sendSample(hash, pcm, (page) => applySamplePage(x, engine, page, put));
     apply(controls);
     const stop = new Encoder().stop().take();
     const left = new Float32Array(x.memory.buffer, x.confu_output_ptr(engine, 0), BLOCK);

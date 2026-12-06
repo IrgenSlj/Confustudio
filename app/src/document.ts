@@ -126,8 +126,15 @@ export type TrigKind = 'empty' | 'plain' | 'fill' | 'loop' | 'chance';
 export type StepLight = [TrigKind, boolean];
 type BlockParams = Record<BlockId, Record<string, number>>;
 
+export interface SampleReference {
+  hash: string;
+  name: string;
+  bytes: number;
+}
+
 export interface SongDocument {
-  version: 13;
+  version: 13 | 15;
+  samples?: (SampleReference & { block: BlockId })[];
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
@@ -169,6 +176,7 @@ export type DocumentCommand =
   | { type: 'setKey'; block: BlockId; key: BlockId | null }
   | { type: 'moveBlock'; block: BlockId; chain: Chain; index: number }
   | { type: 'replaceInstrument'; block: BlockId; module: string }
+  | { type: 'setSample'; block: BlockId; sample: SampleReference | null }
   | { type: 'replaceTrackMachine'; track: BlockId; machine: TrackMachine }
   | { type: 'insertTrack'; index: number; track: TrackSettings; voice?: Voice }
   | { type: 'moveTrack'; track: BlockId; index: number }
@@ -207,6 +215,8 @@ interface Exports extends WebAssembly.Exports {
   confu_doc_create(): number;
   confu_doc_input(handle: number, size: number): number;
   confu_doc_request(handle: number): number;
+  confu_doc_decode_wave(handle: number): number;
+  confu_doc_check_sample(handle: number): number;
   confu_doc_output(handle: number): number;
   confu_doc_output_len(handle: number): number;
   confu_doc_records(handle: number): number;
@@ -233,6 +243,17 @@ export class DocumentCore {
   static async instantiate(bytes: BufferSource): Promise<DocumentCore> {
     const { instance } = await WebAssembly.instantiate(bytes, {});
     return new DocumentCore(instance.exports as Exports);
+  }
+
+  sampleFile(bytes: Uint8Array, operation: 'decode' | 'validate'): Uint8Array<ArrayBuffer> {
+    const ptr = this.wasm.confu_doc_input(this.handle, bytes.length);
+    if (!ptr) throw new DocumentError('WAV exceeds the import limit.');
+    new Uint8Array(this.wasm.memory.buffer, ptr, bytes.length).set(bytes);
+    const status = operation === 'decode' ? this.wasm.confu_doc_decode_wave(this.handle)
+      : this.wasm.confu_doc_check_sample(this.handle);
+    const sample = new Uint8Array(this.wasm.memory.buffer, this.wasm.confu_doc_output(this.handle), this.wasm.confu_doc_output_len(this.handle));
+    if (status !== 0) throw new DocumentError(this.decoder.decode(sample));
+    return sample.slice();
   }
 
   open(song: unknown): DocumentUpdate {

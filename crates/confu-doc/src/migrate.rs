@@ -22,7 +22,7 @@ pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
         // v13 added step chords (absent: none).
-        13.0 | 12.0 => Song::from_value_current(value),
+        15.0 | 13.0 | 12.0 => Song::from_value_current(value),
         // v9 added track automation (absent: none); v10 insert bypass
         // (absent: on); v11 groups (absent: none); v12 stores a melodic
         // step's note in semitones instead of a row of the track's scale.

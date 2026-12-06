@@ -1,6 +1,8 @@
 //! Every registered module must pass the generic quality bar and render
 //! deterministically. New modules are covered automatically.
 
+mod support;
+
 use confu_render::{measure, quality, render_module};
 use confu_sdk::PrepareContext;
 
@@ -16,6 +18,7 @@ fn render_defaults(id: &str, sample_rate: f32) -> Vec<f32> {
     });
     let params: Vec<f32> = descriptor.params.iter().map(|p| p.default).collect();
     module.reset(&params);
+    support::bind_test_sample(module.as_mut());
     render_module(module.as_mut(), &params, sample_rate as usize, BLOCK)
 }
 

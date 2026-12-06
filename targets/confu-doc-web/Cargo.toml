@@ -10,6 +10,7 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+confu-assets.workspace = true
 confu-doc.workspace = true
 confu-engine.workspace = true
 confu-json.workspace = true

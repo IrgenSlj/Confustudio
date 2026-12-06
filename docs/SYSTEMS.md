@@ -14,7 +14,7 @@ Update a schematic in the same change that alters the circuit it draws.
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
  │                  │                       │ records  │     Engine::process(quantum)         │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
- │   Song v13 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
+ │   Song ───── compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
  │                                          │          │   display taps ─► telemetry frame    │
  │ EngineHost (engine.ts) ◄─────────────────┼──────────┤   (~30 Hz, output-clock stamped)     │
@@ -585,10 +585,27 @@ Presets are a library, never part of a song (a song stores its params).
   black; tap adds a point, drag moves it, double-tap removes it, the
   diamond bends the segment; a drag commits once on release.
 
-## 13. Sampler (planned, R5)
+## 13. Sampler
 
-Sample playback, resampling of tracks and master, asset storage and a
-factory kit. Nothing exists yet. The planned circuits (an engine-level
-sample pool of fixed pages, engine capture, the sampler voice and the
-asset pipeline) are drawn in `docs/SAMPLER.md` §4 and move here as each
-phase lands.
+A sampler's C4 plays the source at its original pitch, including when source
+and output sample rates differ. The voice advances a 32.32 phase, preserving
+each decoded channel at unity in its unshaped region. Fractional reads use
+four-point Hermite interpolation. The monophonic player fades the previous
+note on retrigger, tapers a nonzero file ending, and can either play one
+shot or follow the note gate with a release ramp. Velocity scales the audio
+and the level control smooths during playback.
+
+Each sampler voice holds an immutable reference to shared PCM. The engine
+retains a single copy per digest and discards unreferenced allocations on a
+graph change. A copy remains bound when a live edit carries the associated
+module. Changing a sampler's digest replaces that voice and keeps the
+sequencer running. A pending upload publishes only after all pages pass
+validation. Up to 32 KiB is copied and checked per acknowledged message
+between render calls. Neither asset lookup nor allocation runs per sample.
+
+The v15 document includes a digest, name, size and instrument ID for each
+sampler assignment. Projects without sampler sources continue to write v13.
+The web app stores canonical PCM in IndexedDB and uses the same WASM
+loader for live and offline WAV export. Asset-bearing project files carry
+the song and PCM. Native CLI verifies the same hashes and reads the same
+PCM layout. [Sampler workflow and remaining phases](SAMPLER.md)

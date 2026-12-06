@@ -9,9 +9,10 @@ import {
   type TelemetryPacket, type ToWorklet,
 } from './messages';
 import { RecentAudio } from './recent-audio';
+import { applySamplePage, type SampleExports } from './sample-transfer';
 import { TELEMETRY_BYTES, TELEMETRY_HEADER } from './telemetry-packet';
 
-interface Exports {
+interface Exports extends SampleExports {
   memory: WebAssembly.Memory;
   confu_create(sampleRate: number, maxBlock: number): number;
   confu_buffer(e: number, len: number): number;
@@ -164,6 +165,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private receive(m: ToWorklet): void {
     if (m.type === 'control') {
       this.enqueueControls(m.records, m.previewKey, m.ticket);
+    } else if (m.type === 'samplePage') {
+      const status = applySamplePage(this.x, this.engine, m.page, (bytes) => this.put(bytes));
+      this.post({ type: 'samplePage', id: m.id, status });
     } else if (m.type === 'recordTarget') {
       const back = this.renderedEnd - m.frame;
       const target = m.graph === this.graphId && back > 0 && back <= 2 * sampleRate

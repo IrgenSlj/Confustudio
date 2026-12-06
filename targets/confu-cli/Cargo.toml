@@ -12,6 +12,8 @@ name = "confu"
 path = "src/main.rs"
 
 [dependencies]
+confu-assets.workspace = true
+sha2 = "0.10"
 confu-doc.workspace = true
 confu-sdk.workspace = true
 confu-engine.workspace = true

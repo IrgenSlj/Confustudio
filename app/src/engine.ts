@@ -9,6 +9,7 @@ import { inputOutputTime, OutputTelemetry } from './output-telemetry';
 import { PatchCompiler } from './patch-compiler';
 import { stereoWav } from './recent-audio';
 import { Encoder } from './protocol';
+import type { SamplePage } from './sample-transfer';
 
 type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
 type Audition = { timer: ReturnType<typeof setTimeout> | undefined; holds: number };
@@ -82,6 +83,9 @@ export class EngineHost {
   private readonly output = new OutputTelemetry();
   private readonly lifecycle = new AbortController();
   private readonly auditions = new Map<BlockId, Map<number, Audition>>();
+  private samplePageId = 0;
+  private sampleReply: { id: number; finish(status: number): void } | undefined;
+  private readonly residentSamples = new Set<string>();
   private recordId = 0;
   private readonly recordRequests = new Map<number, (target?: RecordTarget) => void>();
   onError: ((error: Error) => void) | null = null;
@@ -277,6 +281,8 @@ export class EngineHost {
           this.post({ type: 'recycleTelemetry', buffer: m.buffer }, [m.buffer]);
         }
       }
+    } else if (m.type === 'samplePage') {
+      if (this.sampleReply?.id === m.id) this.sampleReply.finish(m.status);
     } else if (m.type === 'recordTarget') {
       this.recordRequests.get(m.id)?.(m.target < 0 ? undefined : {
         pattern: m.target >>> 8, step: m.target & 255,
@@ -343,6 +349,7 @@ export class EngineHost {
     this.compiler?.close();
     this.clearAuditions();
     for (const finish of this.recordRequests.values()) finish();
+    this.sampleReply?.finish(1);
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
     this.clearOrdered(error);
@@ -357,6 +364,7 @@ export class EngineHost {
     this.compiler?.close();
     this.clearAuditions();
     for (const finish of this.recordRequests.values()) finish();
+    this.sampleReply?.finish(1);
     const error = new Error('audio engine closed');
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
@@ -448,6 +456,7 @@ export class EngineHost {
       }
       this.slots = update.slots;
       await loading;
+      await this.hydrateSamples(update.patch);
       if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
     } else if (update.records.length) {
       this.flush();
@@ -528,6 +537,33 @@ export class EngineHost {
     this.flush();
     const records = new Encoder().setParam(slot, param, value).take();
     this.sendOrdered({ type: 'control', records, previewKey: slot * 65536 + param });
+  }
+
+  private async hydrateSamples(patch: object): Promise<void> {
+    const assets = (patch as { assets?: Record<string, number> }).assets ?? {};
+    for (const hash of this.residentSamples) if (!(hash in assets)) this.residentSamples.delete(hash);
+    for (const [hash, bytes] of Object.entries(assets)) {
+      if (this.residentSamples.has(hash)) continue;
+      const { loadSampleAudio } = await import('./sample-transfer');
+      if (await loadSampleAudio(hash, bytes, (page) => this.sendSamplePage(page), (message) => this.onWarning?.(message))) {
+        this.residentSamples.add(hash);
+      }
+    }
+  }
+
+  private sendSamplePage(page: SamplePage): Promise<number> {
+    if (this.lifecycle.signal.aborted || this.sampleReply) return Promise.resolve(1);
+    const id = ++this.samplePageId;
+    return new Promise((resolve) => {
+      const finish = (status: number) => {
+        clearTimeout(timeout);
+        this.sampleReply = undefined;
+        resolve(status);
+      };
+      const timeout = setTimeout(() => finish(1), RESPONSE_TIMEOUT_MS);
+      this.sampleReply = { id, finish };
+      this.post({ type: 'samplePage', id, page }, page.operation === 'commit' ? [] : [page.bytes.buffer]);
+    });
   }
 
   /** Audition by stable block ID so note-off follows a live move. */

@@ -22,6 +22,13 @@ use crate::{BlockId, TopologyEdit};
 /// A change to a song.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
+    /// Bind one immutable PCM asset to a sampler.
+    SetSample {
+        /// Stable instrument ID.
+        block: BlockId,
+        /// New sample or none.
+        sample: Option<crate::song::SampleRef>,
+    },
     /// Tempo in BPM, within [`TEMPO_RANGE`].
     SetTempo(f64),
     /// Swing, `0..=1`.
@@ -218,7 +225,11 @@ impl Command {
             Self::SetAutomation { track, .. } => Target::Automation(*track),
             Self::SetArrangement(_) => Target::Arrangement,
             Self::SetScene { index, .. } => Target::Scene(*index),
-            Self::Batch(_) | Self::MoveNote { .. } | Self::Topology(_) | Self::RestoreSong(_) => {
+            Self::SetSample { .. }
+            | Self::Batch(_)
+            | Self::MoveNote { .. }
+            | Self::Topology(_)
+            | Self::RestoreSong(_) => {
                 return None;
             }
         })
@@ -228,6 +239,12 @@ impl Command {
     /// unchanged (a batch rolls back the commands it already applied).
     pub fn apply(self, song: &mut Song) -> Result<Command, DocError> {
         match self {
+            Self::SetSample { block, sample } => Ok(Self::SetSample {
+                block,
+                sample: song
+                    .set_sample(block, sample)
+                    .map_err(|why| invalid(why.into()))?,
+            }),
             Self::SetTempo(bpm) => {
                 if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&bpm) {
                     return Err(invalid(format!("tempo {bpm} outside {TEMPO_RANGE:?}")));

@@ -19,6 +19,9 @@ use crate::error::DocError;
 use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Topology, Voice};
 
+/// Document version for songs containing a sampler source.
+pub const SAMPLER_VERSION: u32 = 15;
+
 /// Current document version.
 pub const VERSION: u32 = 13;
 /// Scenes per song.
@@ -341,6 +344,28 @@ pub struct Scene {
 }
 
 /// The document. Read it through the accessors; change it only with
+/// A stored sample assignment. PCM lives in the project's asset store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SampleRef {
+    /// Lowercase hex SHA-256 of the canonical PCM file.
+    pub hash: String,
+    /// File name for display.
+    pub name: String,
+    /// Canonical file size including its header.
+    pub bytes: usize,
+}
+
+impl SampleRef {
+    fn value(&self, block: BlockId) -> Value {
+        Value::Object(vec![
+            ("block".to_owned(), Value::Number(f64::from(block))),
+            ("hash".to_owned(), Value::from(self.hash.as_str())),
+            ("name".to_owned(), Value::from(self.name.as_str())),
+            ("bytes".to_owned(), Value::Number(self.bytes as f64)),
+        ])
+    }
+}
+
 /// [`crate::Command`]s, which keep every invariant checked here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Song {
@@ -351,6 +376,7 @@ pub struct Song {
     pub(crate) topology: Topology,
     /// Param overrides: block ID → param ID → value. Never holds an empty map.
     pub(crate) params: BTreeMap<u32, BTreeMap<String, f64>>,
+    pub(crate) samples: BTreeMap<BlockId, SampleRef>,
     /// Exactly [`SCENES`] scenes.
     pub(crate) scenes: Vec<Scene>,
 }
@@ -569,6 +595,7 @@ impl Song {
             topology: Topology::legacy(),
             arrangement: Vec::new(),
             params,
+            samples: BTreeMap::new(),
             scenes: vec![Scene::default(); SCENES],
         }
     }
@@ -714,8 +741,16 @@ impl Song {
                     .collect(),
             )
         };
-        obj(vec![
-            ("version", int(VERSION)),
+        let sampler = self
+            .topology
+            .voices
+            .iter()
+            .any(|voice| voice.instrument.module == "confu.sampler");
+        let mut fields = vec![
+            (
+                "version",
+                int(if sampler { SAMPLER_VERSION } else { VERSION }),
+            ),
             ("tempo", num(self.tempo)),
             ("swing", num(self.swing)),
             (
@@ -757,7 +792,19 @@ impl Song {
                         .collect(),
                 ),
             ),
-        ])
+        ];
+        if sampler {
+            fields.push((
+                "samples",
+                Value::Array(
+                    self.samples
+                        .iter()
+                        .map(|(&block, sample)| sample.value(block))
+                        .collect(),
+                ),
+            ));
+        }
+        obj(fields)
     }
 
     /// Reads a song value of the current version (no migration).
@@ -780,8 +827,27 @@ impl Song {
             topology,
             arrangement: r.field("arrangement")?.arrangement()?,
             params: BTreeMap::new(),
+            samples: BTreeMap::new(),
             scenes: Vec::new(),
         };
+        let sampler = song
+            .topology
+            .voices
+            .iter()
+            .any(|voice| voice.instrument.module == "confu.sampler");
+        if r.field("version")?.number()? == f64::from(SAMPLER_VERSION) {
+            for entry in r.field("samples")?.items()? {
+                let block = entry.field("block")?.block_id()?;
+                if song.samples.contains_key(&block) {
+                    return Err(entry.error("duplicate sample assignment"));
+                }
+                let sample = entry.sample_ref()?;
+                song.set_sample(block, Some(sample))
+                    .map_err(|why| entry.error(why))?;
+            }
+        } else if sampler || r.optional("samples").is_some() {
+            return Err(r.error("sampler sources require song version 15"));
+        }
         song.params = r
             .field("params")?
             .params(|block, id, value| song.check_stored_param(block, id, value))?;
@@ -806,6 +872,51 @@ impl Song {
                 .map_err(|m| r.field("arrangement").unwrap().error(&m))?;
         }
         Ok(song)
+    }
+
+    pub(crate) fn set_sample(
+        &mut self,
+        block: BlockId,
+        sample: Option<SampleRef>,
+    ) -> Result<Option<SampleRef>, &'static str> {
+        if self
+            .block_descriptor(block)
+            .is_none_or(|d| d.id != "confu.sampler")
+        {
+            return Err("Sample assignment requires a sampler.");
+        }
+        let Some(sample) = sample else {
+            return Ok(self.samples.remove(&block));
+        };
+        if confu_assets::parse_key(&sample.hash).is_none()
+            || sample.name.is_empty()
+            || sample.name.chars().count() > 120
+            || sample.name.chars().any(char::is_control)
+            || !(confu_assets::HEADER_BYTES + 4
+                ..=confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES)
+                .contains(&sample.bytes)
+            || !sample.bytes.is_multiple_of(4)
+        {
+            return Err("Invalid sample reference.");
+        }
+
+        let mut unique = BTreeMap::new();
+        unique.insert(&sample.hash, sample.bytes);
+        for (&id, other) in &self.samples {
+            if id == block {
+                continue;
+            }
+            if unique
+                .insert(&other.hash, other.bytes)
+                .is_some_and(|size| size != other.bytes)
+            {
+                return Err("Duplicate sample hash has inconsistent size.");
+            }
+        }
+        if unique.values().sum::<usize>() > confu_assets::MAX_PROJECT_BYTES {
+            return Err("Project samples exceed 32 MiB.");
+        }
+        Ok(self.samples.insert(block, sample))
     }
 
     /// Checks a step against `track` (used by reading and by commands).
@@ -1137,6 +1248,14 @@ impl<'a> Reader<'a> {
         self.value
             .as_str()
             .ok_or_else(|| self.error("expected a string"))
+    }
+
+    pub(crate) fn sample_ref(&self) -> Result<SampleRef, DocError> {
+        Ok(SampleRef {
+            hash: self.field("hash")?.string()?.to_owned(),
+            name: self.field("name")?.string()?.to_owned(),
+            bytes: self.field("bytes")?.integer_in(0, u32::MAX)? as usize,
+        })
     }
 
     pub(crate) fn block_id(&self) -> Result<BlockId, DocError> {

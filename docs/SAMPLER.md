@@ -1,9 +1,57 @@
-# Sampler (R5): engineering scheme and plan
+# Sampler (R5)
 
-The design for R5. PLAN §4 says when it is built; this file says what and
-how. When a phase lands, its circuit moves into `SYSTEMS.md` §13 and its row
-in the status table changes. References and the products behind the
-principles are in the local, gitignored research notes, not here.
+## S1 test release
+
+Add a **Sampler** track and select **Load WAV** in its instrument panel.
+**Audition sample** plays the loaded sound. Sequence it with the pads or
+piano roll. C4 plays the file at its original pitch. Tune offsets pitched
+notes, Playback switches between one-shot and gate, and Release sets
+the gate's fade. Export song downloads a .confu-project when there are
+sample assignments. Import that file on a fresh browser to recover the
+editable song and its audio. Arrangement WAV export includes sampler tracks.
+
+- Mono and stereo WAV from 8 to 192 kHz. Import supports 8-, 16-, 24- and
+  32-bit integer PCM and 32-bit float, including extensible headers. Compressed
+  WAV, multichannel sources, RF64 and AIFF are outside this first workflow.
+  [Microsoft RIFF specification](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/Docs/riffmci.pdf)
+- One sample per sampler instrument, mono choke, fixed-point playback, stereo
+  preserved. This first voice uses Hermite interpolation. Ratio-aware
+  anti-alias filters remain in S6.
+- The decoder uses a worker and preserves source rate. A 16-byte header
+  (CFP1, rate, channel count, frame count) plus planar little-endian f32
+  determines the SHA-256 asset ID. The browser stores blobs by digest in
+  IndexedDB. A portable bundle begins with CFP-BND1, a little-endian 32-bit
+  manifest size, then UTF-8 JSON and the canonical assets in manifest order.
+  Import verifies sizes, hashes and PCM before publishing the stored assets. WAV import normalizes signed zero.
+- The engine accepts acknowledged 32 KiB PCM pages, publishes complete assets
+  and shares them by digest. Limits are 16 MiB per WAV, 8 MiB per decoded
+  sample, and 32 MiB of canonical assets per song. At 48 kHz, the per-sample
+  limit holds about 21.8 seconds of stereo. A missing asset is silent and
+  has a label in the instrument panel. Overwritten assets remain in the
+  browser store for undo and other songs. Storage reclamation is future work.
+- Songs with sampler sources write v15, and songs without them still write
+  v13. This v15 slice retains the existing Return A routing. The reserved
+  Return A migration must account for both legacy song forms when it lands.
+- The native CLI reads a bundle directly with
+  `cargo run --release --locked -p confu-cli -- render Take.confu-project --seconds 8 --out take.wav`.
+- Tests cover unity stereo output, gated release across block sizes, partial
+  upload silence, realtime allocation and a clean-browser portable project
+  round-trip through arrangement WAV export. A 44.1 kHz stereo fixture
+  played at three pitches and rendered at 48 kHz matched native and WASM
+  over 192,000 stereo frames. On ARM64 Node, 16 fresh maximum-size loads
+  took up to 0.065 ms to reserve, 0.015 ms p95 per 32 KiB page and
+  0.098 ms to publish in the measured run. The longest page took 0.384 ms.
+  This measures WASM calls and heap growth between renders. Physical
+  device dropout and upload timing remain open. The active stereo sampler,
+  including fractional reads and frequent retriggers, measured 0.05% of one
+  native ARM64 core against the 0.5% regression budget.
+
+[S1 engine details](SYSTEMS.md#13-sampler)
+
+The remaining sections describe the later multi-slot, shaping and capture
+design. The first release uses bounded contiguous assets, per-instrument
+assignment and an IndexedDB store. The fixed-page pool, shared sample
+selection and OPFS options below are candidates for the later phases.
 
 ## 0. What you can do, in the order it arrives
 
@@ -81,11 +129,9 @@ capture and exact whole-bar extraction for Keep → pad.
 - Track kind: a sampler track is melodic. Its root is the slot's `root`, and
   a step with no note plays the root. Drum-kind lanes can still point several
   lanes at one sampler, like the drum kit.
-- The planned v14 → v15 migration adds an empty bank after the planned
-  v14 Return A conversion. The current shipped format is v13.
-  A missing asset loads as silence
-  with a "missing sample" badge and saves back unchanged, the same rule as
-  the unknown-insert stand-in.
+- The lockable sample bank extends the sampler assignment stored in v15.
+  Keep older sampler projects playable by migrating their assignments.
+  A missing asset stays silent with its original reference intact.
 
 ## 4. Engine scheme
 
@@ -249,7 +295,7 @@ capture and exact whole-bar extraction for Keep → pad.
 
 | Phase | You can | Builds | Accept |
 | --- | --- | --- | --- |
-| **S1 play** | Add a sampler track, drop a WAV or pick the factory kit, play it from steps and pads, pitch and envelope it | Pool + exports; `confu.sampler` v1; voice core; WAV/AIFF decode and peaks; OPFS/IDB store; song v15 bank; CLI `--assets`; kit render; asset-bearing project export/import | Ratio-1 bit-exact; native = WASM with samples; zero allocations; reload and project round-trip keep the sample |
+| **S1 play** | Load, audition and sequence a mono or stereo WAV. Save, reopen and share the editable project | S1 test release above. Factory kit, waveform overview and AIFF remain follow-ups | Unity PCM, native/WASM parity, realtime allocation and browser round-trip passed. Physical playback and large-upload regression runs remain open |
 | **S2 shape** | Edit region, loop and crossfade on the screen; filter; velocity; lock sample per step; mono choke | Editor canvas; loop fwd/ping-pong + crossfade; Svf; sample locks | Loop-seam metric; editor holds the frame budget at 4× slowdown |
 | **S3 resample** | Keep → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
 | **S4 chop** | Slice by grid, transients or hand; play slices on pads; record slice locks | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; Slices pad mode | Onset F-measure ≥ 0.9 on our set |
@@ -303,5 +349,4 @@ capture and exact whole-bar extraction for Keep → pad.
   the document and ignored by compile, so switching back restores them.
 - **Empty** is the default for a new track. The screen offers the three
   sources as large buttons.
-- The MIDI out source arrives with the R4 MIDI work. The `Empty` and
-  `Sampler` sources land in S1.
+- The sampler source is available in S1. Empty and MIDI output remain planned.

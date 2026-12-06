@@ -47,6 +47,7 @@ pub struct WebEngine {
     /// Count, then `[param, value]` pairs of a slot's modulated params.
     modulated: [f32; 1 + 2 * MODULATED],
     last_frames: usize,
+    sample_upload: Option<(confu_assets::Key, confu_assets::SampleBuilder)>,
 }
 
 /// Most telemetry values a module reports.
@@ -71,6 +72,7 @@ pub extern "C" fn confu_create(sample_rate: f32, max_block: u32) -> *mut WebEngi
         readout: [0.0; 1 + READOUT],
         modulated: [0.0; 1 + 2 * MODULATED],
         last_frames: 0,
+        sample_upload: None,
     }))
 }
 
@@ -186,6 +188,7 @@ fn accept_patch<T>(
             }
             e.display_due = false;
             e.last_frames = 0;
+            e.sample_upload = None;
             e.error.clear();
             0
         }
@@ -194,6 +197,77 @@ fn accept_patch<T>(
             1
         }
     }
+}
+
+/// Sample upload: input is 32 digest bytes and a 16-byte canonical header.
+/// Returns 0 to begin, 2 if already resident, and 1 on error.
+///
+/// # Safety
+/// `engine` must be a live engine with exclusive access.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_sample_begin(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees exclusive access.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return 1;
+    };
+    e.sample_upload = None;
+    let Some((key, header)) = e.input.split_first_chunk::<32>() else {
+        return 1;
+    };
+    let Ok(meta) = confu_assets::Header::parse(header) else {
+        return 1;
+    };
+    if e.engine.has_sample(key) {
+        return 2;
+    }
+    if !e.engine.can_install_sample(meta.pcm_bytes()) {
+        return 1;
+    }
+    let Ok(builder) = confu_assets::SampleBuilder::new(header) else {
+        return 1;
+    };
+    e.sample_upload = Some((*key, builder));
+    0
+}
+
+/// Append at most 32 KiB of canonical sample values from the input buffer.
+///
+/// # Safety
+/// `engine` must be a live engine with exclusive access.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_sample_append(engine: *mut WebEngine, len: u32) -> u32 {
+    // SAFETY: the caller guarantees exclusive access.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return 1;
+    };
+    let result = e
+        .input
+        .get(..len as usize)
+        .filter(|b| b.len() <= 32768)
+        .zip(e.sample_upload.as_mut())
+        .is_some_and(|(bytes, (_, builder))| builder.append(bytes).is_ok());
+    if !result {
+        e.sample_upload = None;
+    }
+    u32::from(!result)
+}
+
+/// Publish the sample only when the full declared payload has been validated.
+///
+/// # Safety
+/// `engine` must be a live engine with exclusive access.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_sample_commit(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees exclusive access.
+    let Some(e) = (unsafe { engine.as_mut() }) else {
+        return 1;
+    };
+    let success = e
+        .sample_upload
+        .take()
+        .and_then(|(key, builder)| builder.finish().ok().map(|sample| (key, sample)))
+        .is_some_and(|(key, sample)| e.engine.install_sample(key, sample));
+    u32::from(!success)
 }
 
 /// Address of the last error message.
@@ -316,6 +390,7 @@ pub unsafe extern "C" fn confu_record_target(
     slot: u32,
     frames_back: u32,
 ) -> i32 {
+    // SAFETY: the caller guarantees the engine is live.
     let Some(e) = (unsafe { engine.as_ref() }).filter(|e| e.last_frames > 0) else {
         return -1;
     };

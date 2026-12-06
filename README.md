@@ -102,7 +102,7 @@ See the [face guide](./docs/INSTRUMENT-FACES.md) and the
   - All transcendental math goes through `libm`.
   - CI renders the reference patches natively and in WASM and requires
     identical bits.
-- **The song lives in Rust:** `confu-doc` owns the document (format v13).
+- **The song lives in Rust.** `confu-doc` owns v13 songs and v15 sampler projects.
   It handles migrations from v1, commands with exact inverses, compiling to
   an engine patch, and live graph edits. Those edits keep the surviving
   modules' state and land bit-identically on a fresh load.
@@ -136,6 +136,10 @@ Use [GB-1 demo](./examples/gb1-demo.confu-song.json) for the two-minute
 arrangement and [GB-1 stress](./examples/gb1-stress.confu-song.json) for
 live editing and playback checks.
 
+For external notes, enable MIDI input in Settings and select a track. To use
+a WAV, add a Sampler track, open its instrument panel, and choose Load WAV.
+Export song includes the PCM when the song uses samples.
+
 ## Layout
 
 | Path | What |
@@ -162,7 +166,7 @@ live editing and playback checks.
 - [Systems](./docs/SYSTEMS.md) documents signal flow and browser wiring.
 - [Instrument faces](./docs/INSTRUMENT-FACES.md) covers the integrated rack.
   [Instrument acoustics](./docs/INSTRUMENT-ACOUSTICS.md) covers calibration.
-- [Sampler](./docs/SAMPLER.md) is the R5 design.
+- [Sampler](./docs/SAMPLER.md) covers WAV playback, portable projects and the remaining R5 work.
 - [Architecture decisions](./docs/adr/) record the platform and interaction
   choices. The JavaScript prototype is archived at the git tag `prototype-final`.
 

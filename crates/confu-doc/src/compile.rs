@@ -19,6 +19,8 @@ pub type Endpoint = (u32, &'static str);
 /// A compiled patch, typed. [`Compiled::to_json`] gives the patch text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Compiled {
+    /// Referenced canonical PCM assets by digest and file size.
+    pub assets: BTreeMap<String, usize>,
     /// Beats per minute.
     pub tempo: f64,
     /// Stable document identities mapped to engine slots.
@@ -288,7 +290,15 @@ pub fn compile(song: &Song) -> Compiled {
             slot: slots[&block.id],
             kind: block.module,
             params,
-            data: Vec::new(),
+            data: song.samples.get(&block.id).map_or_else(Vec::new, |sample| {
+                let key = confu_assets::parse_key(&sample.hash).expect("validated sample hash");
+                vec![(
+                    0,
+                    key.chunks_exact(2)
+                        .map(|p| f64::from(u16::from_le_bytes([p[0], p[1]])))
+                        .collect(),
+                )]
+            }),
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
             bypass: bypass_code(block.module, block.bypass, block.trails),
         }
@@ -374,6 +384,11 @@ pub fn compile(song: &Song) -> Compiled {
     }
     let right = output.1.expect("master chain is always stereo");
     Compiled {
+        assets: song
+            .samples
+            .values()
+            .map(|sample| (sample.hash.clone(), sample.bytes))
+            .collect(),
         tempo: song.tempo,
         slots,
         modules,
@@ -472,19 +487,15 @@ impl Compiled {
     /// to `next`: `(old slot, new slot)` for every block present in both
     /// with the same module type, in new-slot order.
     pub fn carry(&self, next: &Self) -> Vec<(u32, u32)> {
-        let kind = |patch: &Self, slot: u32| {
-            patch
-                .modules
-                .iter()
-                .find(|m| m.slot == slot)
-                .map(|m| m.kind)
-        };
         let mut carry: Vec<_> = next
             .slots
             .iter()
             .filter_map(|(id, &new)| {
                 let old = *self.slots.get(id)?;
-                (kind(self, old)? == kind(next, new)?).then_some((old, new))
+                let a = self.modules.iter().find(|m| m.slot == old)?;
+                let b = next.modules.iter().find(|m| m.slot == new)?;
+                (a.kind == b.kind && (a.kind != "confu.sampler" || a.data == b.data))
+                    .then_some((old, new))
             })
             .collect();
         carry.sort_unstable_by_key(|&(_, new)| new);
@@ -499,11 +510,22 @@ impl Compiled {
             && self
                 .modules
                 .iter()
-                .map(|m| (m.slot, m.kind, &m.modulation))
-                .eq(other
-                    .modules
-                    .iter()
-                    .map(|m| (m.slot, m.kind, &m.modulation)))
+                .map(|m| {
+                    (
+                        m.slot,
+                        m.kind,
+                        &m.modulation,
+                        (m.kind == "confu.sampler").then_some(&m.data),
+                    )
+                })
+                .eq(other.modules.iter().map(|m| {
+                    (
+                        m.slot,
+                        m.kind,
+                        &m.modulation,
+                        (m.kind == "confu.sampler").then_some(&m.data),
+                    )
+                }))
     }
 
     /// The patch as a JSON value.
@@ -586,6 +608,17 @@ impl Compiled {
                 Value::Array(vec![n(slot), Value::from(l), Value::from(r)]),
             ),
         ];
+        if !self.assets.is_empty() {
+            fields.push((
+                "assets",
+                Value::Object(
+                    self.assets
+                        .iter()
+                        .map(|(hash, &bytes)| (hash.clone(), Value::Number(bytes as f64)))
+                        .collect(),
+                ),
+            ));
+        }
         if !carry.is_empty() {
             let pairs = carry
                 .iter()

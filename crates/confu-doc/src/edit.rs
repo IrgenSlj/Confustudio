@@ -472,6 +472,7 @@ fn take(song: &mut Song, id: BlockId) -> Result<Block, DocError> {
 }
 
 fn forget_params(song: &mut Song, id: BlockId) {
+    song.samples.remove(&id);
     song.params.remove(&id);
     for scene in &mut song.scenes {
         scene.params.remove(&id);

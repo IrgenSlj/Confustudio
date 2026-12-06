@@ -25,6 +25,7 @@ pub mod piano;
 pub mod poly;
 pub mod punch;
 pub mod reverb;
+pub mod sampler;
 pub mod seq;
 pub mod synth;
 
@@ -51,6 +52,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &mono::DESCRIPTOR,
     &poly::DESCRIPTOR,
     &piano::DESCRIPTOR,
+    &sampler::DESCRIPTOR,
 ];
 
 /// Instantiates a module by descriptor id. Allocates; never call this on the
@@ -78,6 +80,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.mono" => Some(Box::new(mono::Mono::new())),
         "confu.poly" => Some(Box::new(poly::Poly::new())),
         "confu.piano" => Some(Box::new(piano::Piano::new())),
+        "confu.sampler" => Some(Box::new(sampler::Sampler::default())),
         _ => None,
     }
 }

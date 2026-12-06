@@ -1,6 +1,7 @@
 export interface SongRenderRequest {
   engineUrl: string;
   patch: object;
+  assets: { hash: string; pcm: Blob }[];
   controls: Uint8Array<ArrayBuffer>;
   musicalFrames: number;
 }

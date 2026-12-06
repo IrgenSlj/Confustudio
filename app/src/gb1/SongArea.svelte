@@ -169,7 +169,7 @@
       title="Render the arrangement as 24-bit WAV with a four-second tail" onclick={onWav}>
       {wavReady ? 'Download WAV' : wavProgress === null ? 'Export WAV' : `Cancel ${wavProgress}%`}
     </button>
-    <input type="file" accept=".json,application/json" hidden aria-label="Song file" bind:this={projectFile}
+    <input type="file" accept=".json,.confu-project,application/json" hidden aria-label="Song file" bind:this={projectFile}
       onchange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';

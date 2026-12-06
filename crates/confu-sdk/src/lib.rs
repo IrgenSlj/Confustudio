@@ -12,6 +12,11 @@
 #[cfg(test)]
 extern crate std;
 
+extern crate alloc;
+
+use alloc::sync::Arc;
+use confu_assets::{Key, Sample};
+
 mod descriptor;
 
 pub use confu_dsp::smooth::SmoothingKind as Smoothing;
@@ -94,6 +99,14 @@ pub trait Module: Send {
         let _ = (offset, data);
         false
     }
+
+    /// Optional asset this module binds to. Read during graph or asset updates.
+    fn sample_key(&self) -> Option<Key> {
+        None
+    }
+
+    /// Bind an immutable asset between host render calls.
+    fn bind_sample(&mut self, _sample: Arc<Sample>) {}
 
     /// Quantized recording destination at an already rendered engine frame.
     fn record_target(&self, _frame: u64) -> Option<(u8, u8)> {

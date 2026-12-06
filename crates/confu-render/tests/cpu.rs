@@ -7,6 +7,8 @@
 //! they exist to catch order-of-magnitude regressions (a lost early-out, an
 //! accidental per-sample `pow`). A phone is roughly 3–5× slower.
 
+mod support;
+
 use std::time::Instant;
 
 use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, ProcessContext, Transport};
@@ -35,6 +37,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
     ("confu.echo", 2.0),       // 0.82, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
+    ("confu.sampler", 0.5),    // stereo, fractional interpolation and retriggers
     ("confu.piano", 10.0),     // eight notes, three strings per note, soundboard
     ("confu.poly", 16.5),      // 3.28, six voices, OTA, chorus, all sources (2026-12-05)
     ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
@@ -202,6 +205,7 @@ fn cost(id: &str) -> f64 {
         }
     }
     m.reset(&params);
+    support::bind_test_sample(m.as_mut());
     let tone: Vec<f32> = (0..BLOCK).map(|i| (i as f32 * 0.07).sin() * 0.3).collect();
     let inputs: Vec<&[f32]> = d.inputs.iter().map(|_| &tone[..]).collect();
     let mut outs = vec![vec![0.0_f32; BLOCK]; d.outputs.len()];

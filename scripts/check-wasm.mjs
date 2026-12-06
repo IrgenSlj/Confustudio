@@ -4,13 +4,13 @@
 //   2. given a stereo WAV rendered by the native CLI from a patch (default: the
 //      one-oscillator tone), the WASM engine renders bit-identical samples.
 //
-// usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json [--prepared]]]
+// usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json [--prepared] [project.confu-project]]]
 
 import { readFileSync } from 'node:fs';
 
-const [wasmPath, wavPath, patchPath, mode] = process.argv.slice(2);
+const [wasmPath, wavPath, patchPath, mode, projectPath] = process.argv.slice(2);
 if (!wasmPath) {
-  console.error('usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json [--prepared]]]');
+  console.error('usage: node scripts/check-wasm.mjs <engine.wasm> [native.wav [patch.json [--prepared] [project.confu-project]]]');
   process.exit(2);
 }
 
@@ -46,6 +46,25 @@ const loaded = packed === undefined ? x.confu_load_patch(engine, len) : packed ?
 if (loaded !== 0) {
   const msg = new Uint8Array(x.memory.buffer, x.confu_error_ptr(engine), x.confu_error_len(engine));
   throw new Error(`patch failed to load: ${new TextDecoder().decode(msg)}`);
+}
+if (projectPath) {
+  const bundle = readFileSync(projectPath);
+  if (bundle.toString('ascii', 0, 8) !== 'CFP-BND1') throw new Error('not a project bundle');
+  const end = 12 + bundle.readUInt32LE(8);
+  const { assets } = JSON.parse(bundle.toString('utf8', 12, end));
+  let offset = end;
+  for (const { hash, bytes } of assets) {
+    const pcm = bundle.subarray(offset, offset + bytes);
+    write(Buffer.concat([Buffer.from(hash, 'hex'), pcm.subarray(0, 16)]));
+    if (x.confu_sample_begin(engine) !== 0) throw new Error('sample allocation failed');
+    for (let at = 16; at < pcm.length; at += 32768) {
+      if (x.confu_sample_append(engine, write(pcm.subarray(at, at + 32768))) !== 0) {
+        throw new Error('sample page rejected');
+      }
+    }
+    if (x.confu_sample_commit(engine) !== 0) throw new Error('sample commit failed');
+    offset += bytes;
+  }
 }
 // Control record: Play (type 3, empty payload).
 if (x.confu_apply(engine, write(new Uint8Array([3, 0, 0, 0]))) !== 1) throw new Error('play failed');

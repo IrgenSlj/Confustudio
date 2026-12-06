@@ -4,6 +4,8 @@
 //! while counting is switched on. Other tests in this binary run on other
 //! threads and are not counted.
 
+mod support;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -145,6 +147,7 @@ fn every_module_processes_without_allocating() {
         });
         let params: Vec<f32> = descriptor.params.iter().map(|p| p.default).collect();
         module.reset(&params);
+        support::bind_test_sample(module.as_mut());
 
         let mut outputs_storage: Vec<Vec<f32>> = descriptor
             .outputs

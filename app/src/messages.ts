@@ -1,3 +1,5 @@
+import type { SamplePage } from './sample-transfer';
+
 // Messages between the engine host (main thread) and the worklet.
 
 export type EngineStartup = { module: WebAssembly.Module } | { bytes: ArrayBuffer };
@@ -62,6 +64,7 @@ export interface Telemetry {
 export type ToWorklet =
   | { type: 'load'; id: number; patch: Uint8Array<ArrayBuffer>; prepared?: boolean; live: boolean; records: Uint8Array; taps: SignalTap[] }
   | { type: 'control'; records: Uint8Array; previewKey?: number; ticket?: number }
+  | { type: 'samplePage'; id: number; page: SamplePage }
   | { type: 'recordTarget'; id: number; graph: number; slot: number; frame: number }
   | { type: 'signals'; taps: SignalTap[] }
   | { type: 'recycleTelemetry'; buffer: ArrayBuffer }
@@ -70,6 +73,7 @@ export type ToWorklet =
 export type FromWorklet =
   | { type: 'ready' }
   | { type: 'loaded'; id: number }
+  | { type: 'samplePage'; id: number; status: number }
   | { type: 'recordTarget'; id: number; target: number }
   | { type: 'controlsDrained'; ticket: number }
   | { type: 'warning'; message: string }

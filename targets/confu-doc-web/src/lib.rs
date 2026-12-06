@@ -73,6 +73,50 @@ pub unsafe extern "C" fn confu_doc_request(handle: *mut DocHandle) -> u32 {
     }
 }
 
+/// Decode WAV into canonical PCM. Uses the same input/output buffers as a
+/// document request. Run this in the import worker.
+///
+/// # Safety
+/// `handle` must be a live document handle with exclusive access.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_doc_decode_wave(handle: *mut DocHandle) -> u32 {
+    // SAFETY: the caller guarantees exclusive access.
+    let Some(handle) = (unsafe { handle.as_mut() }) else {
+        return 1;
+    };
+    handle.records.clear();
+    match confu_assets::decode_wav(&handle.input) {
+        Ok(bytes) => {
+            handle.output = bytes;
+            0
+        }
+        Err(message) => {
+            handle.output = message.as_bytes().to_vec();
+            1
+        }
+    }
+}
+
+/// Validate an incoming canonical sample file on the import worker.
+///
+/// # Safety
+/// `handle` must be a live document handle with exclusive access.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_doc_check_sample(handle: *mut DocHandle) -> u32 {
+    // SAFETY: the caller guarantees exclusive access.
+    let Some(handle) = (unsafe { handle.as_mut() }) else {
+        return 1;
+    };
+    handle.output.clear();
+    match confu_assets::check_canonical(&handle.input) {
+        Ok(()) => 0,
+        Err(message) => {
+            handle.output.extend_from_slice(message.as_bytes());
+            1
+        }
+    }
+}
+
 macro_rules! buffer_exports {
     ($ptr:ident, $len:ident, $field:ident) => {
         /// Returns the start of this result buffer.

@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+confu-assets.workspace = true
 confu-dsp.workspace = true
 confu-sdk.workspace = true
 libm.workspace = true

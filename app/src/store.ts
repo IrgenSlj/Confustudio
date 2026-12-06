@@ -19,6 +19,7 @@ export interface SongSave<T> {
 
 const DB = 'confustudio';
 const STORE = 'songs';
+export const ASSETS = 'assets';
 /** Sound presets: a user library, never part of a song. */
 export const PRESETS = 'presets';
 const LAST = 'confu.lastSong';
@@ -28,9 +29,9 @@ let connection: Promise<IDBDatabase> | undefined;
 function open(): Promise<IDBDatabase> {
   if (connection) return connection;
   const pending = new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(DB, 2);
+    const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = () => {
-      for (const name of [STORE, PRESETS]) {
+      for (const name of [STORE, PRESETS, ASSETS]) {
         if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
       }
     };

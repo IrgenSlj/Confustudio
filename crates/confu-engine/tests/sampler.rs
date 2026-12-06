@@ -1,0 +1,73 @@
+//! Playback and asset publication through the engine.
+
+use confu_assets::{Sample, SampleBuilder};
+use confu_engine::{Engine, Patch};
+
+const SOURCE: &str = r#"{"modules":[{"slot":4,"type":"confu.sampler",
+    "params":{"level":1},"data":[[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]}],
+    "output":[4,"l","r"]}"#;
+
+fn source(left: &[f32], right: &[f32]) -> Vec<u8> {
+    let mut bytes = b"CFP1".to_vec();
+    for word in [48_000_u32, 2, left.len() as u32] {
+        bytes.extend(word.to_le_bytes());
+    }
+    for value in left.iter().chain(right) {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn unity_preserves_each_channel_and_partial_pages_stay_silent() {
+    let patch = Patch::from_json(SOURCE).unwrap();
+    let mut engine = Engine::with_patch(48_000.0, 3, &patch);
+    let left = [0.125, -0.5, 0.25, 0.125, 0.0];
+    let right = [0.25, 0.625, -0.5, 0.25, 0.0];
+    let bytes = source(&left, &right);
+    let mut sample = SampleBuilder::new(&bytes[..16]).unwrap();
+    sample.append(&bytes[16..24]).unwrap();
+    engine.note(4, true, 0.0, 1.0);
+    let (mut l, mut r) = ([1.0; 8], [1.0; 8]);
+    engine.process(&mut l, &mut r);
+    assert_eq!(l, [0.0; 8]);
+    assert_eq!(r, [0.0; 8]);
+    sample.append(&bytes[24..]).unwrap();
+    assert!(engine.install_sample([0; 32], sample.finish().unwrap()));
+
+    engine.note(4, true, 0.0, 1.0);
+    engine.process(&mut l, &mut r);
+    assert_eq!(&l[..5], &left);
+    assert_eq!(&r[..5], &right);
+    assert_eq!(&l[5..], &[0.0; 3]);
+    assert_eq!(&r[5..], &[0.0; 3]);
+
+    engine.note(4, true, 1.0, 0.5);
+    engine.process(&mut l, &mut r);
+    assert_eq!(&l[..3], &[left[0] * 0.5, left[2] * 0.5, 0.0]);
+    assert_eq!(&r[..3], &[right[0] * 0.5, right[2] * 0.5, 0.0]);
+}
+
+#[test]
+fn gate_release_and_tail_are_independent_of_render_block_size() {
+    let patch = Patch::from_json(SOURCE).unwrap();
+    let render = |block| {
+        let steady = [0.75; 1024];
+        let bytes = source(&steady, &steady);
+        let mut engine = Engine::with_patch(48_000.0, block, &patch);
+        assert!(engine.install_sample([0; 32], Sample::from_canonical(&bytes).unwrap()));
+        engine.set_param_by_id(4, "gate", 1.0);
+        engine.set_param_by_id(4, "release", 2.0);
+        engine.note(4, true, 0.0, 1.0);
+        let (mut l, mut r) = ([0.0; 500], [0.0; 500]);
+        engine.process(&mut l[..173], &mut r[..173]);
+        engine.note(4, false, 0.0, 0.0);
+        engine.process(&mut l[173..], &mut r[173..]);
+        assert_eq!(l, r);
+        assert_eq!(l[172], 0.75);
+        assert!(l[220] < 0.5 && l[220] > 0.25);
+        assert!(l[271..].iter().all(|&x| x == 0.0));
+        l
+    };
+    assert_eq!(render(64), render(257));
+}

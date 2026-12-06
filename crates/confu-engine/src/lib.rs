@@ -18,7 +18,9 @@ pub mod modulation;
 pub mod patch;
 pub mod protocol;
 
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
+
+use confu_assets::{Key, MAX_PROJECT_BYTES, Sample};
 
 use confu_sdk::{
     Event, EventKind, EventQueue, Module, ModuleDescriptor, ModuleKind, PrepareContext,
@@ -102,6 +104,7 @@ pub struct Engine {
     scheduled: Vec<Scheduled>,
     /// Events lost to full queues since the engine was created.
     dropped_events: u64,
+    samples: Vec<(Key, Arc<Sample>)>,
 }
 
 impl Engine {
@@ -125,6 +128,7 @@ impl Engine {
             module_events: Box::default(),
             scheduled: Vec::with_capacity(MAX_SCHEDULED),
             dropped_events: 0,
+            samples: Vec::new(),
         }
     }
 
@@ -272,6 +276,13 @@ impl Engine {
                     for (offset, values) in &m.data {
                         module.write_data(*offset, values);
                     }
+                    if let Some(sample) = module
+                        .sample_key()
+                        .and_then(|key| self.samples.iter().find(|(id, _)| *id == key))
+                        .map(|(_, sample)| sample)
+                    {
+                        module.bind_sample(Arc::clone(sample));
+                    }
                     Slot {
                         module,
                         params: m.params.clone(),
@@ -314,6 +325,48 @@ impl Engine {
         self.order = order
             .unwrap_or_else(|| execution_order(len, &patch.cables, |i| self.slots[i].is_some()));
         self.output = patch.output;
+        self.samples.retain(|(key, _)| {
+            self.slots
+                .iter()
+                .flatten()
+                .any(|slot| slot.module.sample_key().as_ref() == Some(key))
+        });
+    }
+
+    /// Whether this canonical asset is already resident.
+    pub fn has_sample(&self, key: &Key) -> bool {
+        self.samples.iter().any(|(id, _)| id == key)
+    }
+
+    /// Check the sample budget before reserving an upload buffer.
+    pub fn can_install_sample(&self, bytes: usize) -> bool {
+        bytes
+            <= MAX_PROJECT_BYTES.saturating_sub(
+                self.samples
+                    .iter()
+                    .map(|(_, sample)| sample.header().pcm_bytes())
+                    .sum(),
+            )
+    }
+
+    /// Publish an immutable asset and bind it to each matching instrument.
+    /// Call between engine renders.
+    pub fn install_sample(&mut self, key: Key, sample: Sample) -> bool {
+        if self.has_sample(&key) {
+            return true;
+        }
+        if self.samples.len() >= MAX_SLOTS || !self.can_install_sample(sample.header().pcm_bytes())
+        {
+            return false;
+        }
+        let sample = Arc::new(sample);
+        for slot in self.slots.iter_mut().flatten() {
+            if slot.module.sample_key() == Some(key) {
+                slot.module.bind_sample(Arc::clone(&sample));
+            }
+        }
+        self.samples.push((key, sample));
+        true
     }
 
     /// Sample rate.

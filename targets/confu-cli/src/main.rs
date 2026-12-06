@@ -1,6 +1,7 @@
 //! `confu`: render audio, measure it, and export module descriptors.
 
 mod json;
+mod project;
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -16,7 +17,7 @@ const USAGE: &str = "\
 confu — CONFUstudio command line
 
 USAGE:
-    confu render [PATCH.json | SONG.json] [--out PATH] [--seconds S] [--sample-rate HZ]
+    confu render [PATCH.json | SONG.json | SONG.confu-project] [--out PATH] [--seconds S] [--sample-rate HZ]
                  [--freq HZ] [--level 0..1] [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
         Render a patch, or a song saved by the web app (any version), playing
         from the start, to a stereo 32-bit float WAV and check it against the
@@ -148,16 +149,37 @@ fn render(args: &[String]) -> Result<(), String> {
         return Err("oscillator flags only apply without a patch file".to_owned());
     }
 
+    let mut bundle = Vec::new();
     let patch = if performance_demo {
         Patch::from_json(&confu_doc::compile(&confu_doc::Song::factory()).to_json())?
     } else if let Some(path) = patch_path {
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("cannot read {path}: {e}"))?;
-        Patch::from_json(&patch_text(&text)?)?
+        let bytes = project::read_file(&path)?;
+        if bytes.starts_with(project::TAG) {
+            let (patch, assets) = project::read_bundle(&bytes)?;
+            bundle = assets;
+            patch
+        } else {
+            let text =
+                std::str::from_utf8(&bytes).map_err(|why| format!("cannot read {path}: {why}"))?;
+            let patch = Patch::from_json(&patch_text(text)?)?;
+            if patch
+                .modules
+                .iter()
+                .any(|m| m.descriptor.id == "confu.sampler" && !m.data.is_empty())
+            {
+                return Err("Sample audio is required. Render the .confu-project bundle.".into());
+            }
+            patch
+        }
     } else {
         Patch::from_json(TONE_PATCH)?
     };
     let mut engine = Engine::with_patch(sample_rate as f32, DEFAULT_MAX_BLOCK, &patch);
+    for (key, asset) in bundle {
+        if !engine.install_sample(key, asset) {
+            return Err("Project exceeds the engine sample budget".into());
+        }
+    }
     for (id, value) in params {
         engine.set_param_by_id(0, id, value);
     }

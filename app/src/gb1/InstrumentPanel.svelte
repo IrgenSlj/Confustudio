@@ -4,6 +4,7 @@
   import { presetLibrary } from './preset-library.svelte';
   import { presetFile, readPresets } from '../presets';
   import { newId } from '../store';
+  import { resolveAsset } from '../sample-assets';
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
@@ -17,7 +18,7 @@
   import microphoneIcon from './design/icons/mic.svg';
   import midiIcon from './design/icons/midi.svg';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, onSample, onAuditionSample, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -28,6 +29,8 @@
     onMachine: (machine: TrackMachine, name: string, module?: string) => void;
     onRename: (name: string) => void;
     onDelete: () => void;
+    onSample: (file: File) => void;
+    onAuditionSample: () => void;
     face?: Snippet | undefined;
     onCommand: (command: DocumentCommand) => void;
     onChange: (control: ControlModel, value: number | null, group: 'sound' | 'filter' | 'amp') => void;
@@ -57,6 +60,21 @@
     presetNotice = incoming.length ? `${incoming.length} preset${incoming.length === 1 ? '' : 's'} imported` : 'No presets in that file';
   }
   const withLive = (list: ControlModel[]) => list.map(liveOf(live));
+
+  const sample = $derived(song.samples?.find((ref) => ref.block === track?.instrument));
+  let sampleMissing = $state(false);
+  let sampleInput = $state<HTMLInputElement>();
+  $effect(() => {
+    const current = sample;
+    sampleMissing = false;
+    if (!current) return;
+    let active = true;
+    void resolveAsset(current.hash, current.bytes).then(
+      (asset) => { if (active) sampleMissing = !asset; },
+      () => { if (active) sampleMissing = true; },
+    );
+    return () => { active = false; };
+  });
 
   const drumNames = ['Kick', 'Snare', 'Hat', 'Open', 'Clap'];
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
@@ -109,7 +127,9 @@
         <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && track?.kind === 'drum' && track.note === note)}
           onclick={() => onMachine({ kind: 'drum', note }, name)}><img src={drumIcon} alt="" /> {name}</button>
       {/each}
-      {#each [{ label: 'Sampler', icon: sampleIcon }, { label: 'Audio', icon: microphoneIcon }, { label: 'MIDI', icon: midiIcon }] as item (item.label)}
+      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.sampler'))}
+        onclick={() => onMachine({ ...synth, root: 0 }, 'Sampler', 'confu.sampler')}><img src={sampleIcon} alt="" /> Sampler</button>
+      {#each [{ label: 'Audio', icon: microphoneIcon }, { label: 'MIDI', icon: midiIcon }] as item (item.label)}
         <button type="button" class="gb-text-key cf-pending-zone" disabled><img src={item.icon} alt="" /><span>{item.label}</span><small>Proposed</small></button>
       {/each}
     </div>
@@ -130,7 +150,20 @@
       <span class="gb-sr-only" aria-live="polite">{presetNotice}</span>
     </section>
     <section class="st-block" aria-label="Sound source">
-      {@render heading(track.kind === 'drum' ? 'Drum voice' : voice.instrument.module === 'confu.piano' ? 'Piano tone' : 'Oscillator')}
+      {@render heading(voice.instrument.module === 'confu.sampler' ? 'Sample' : track.kind === 'drum' ? 'Drum voice' : voice.instrument.module === 'confu.piano' ? 'Piano tone' : 'Oscillator')}
+      {#if voice.instrument.module === 'confu.sampler'}
+        {#if sample}<p class="ui-13">{sample.name}{sampleMissing ? ' · Missing sample' : ''}</p>{/if}
+        <div class="st-presets">
+          <button type="button" class="gb-text-key" disabled={busy} onclick={() => sampleInput?.click()}>Load WAV</button>
+          <button type="button" class="gb-text-key" disabled={busy || !sample || sampleMissing} onclick={onAuditionSample}>Audition sample</button>
+        </div>
+        <input type="file" accept=".wav,.wave,audio/wav" aria-label="Sample WAV" hidden bind:this={sampleInput}
+          onchange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (file) onSample(file);
+          }} />
+      {/if}
       {#if track.kind === 'drum' && shared}
         <div class="st-presets" aria-label="Drum sounds">
           {#each drumNames as name, note (name)}
