@@ -339,6 +339,31 @@ on notes and drums, including rapid re-toggles and the return to exact dry.
 cargo test --release --locked -p confu-render --test bypass measure -- --ignored --nocapture
 ```
 
+The full-switch audition compares the current 10 ms linear fade, a 30 ms
+dry-delay ramp followed by a 10 ms wet fade, and a 4 ms smooth fade at
+the current timing. It runs both directions and reverses the switch twice
+mid-transition. Every version is bit-exact when bypassed and stays on
+the existing sample timeline at rest. The files use one gain per source
+and pedal across the three versions.
+
+At 660 Hz, the lowest 5 ms RMS during a switch fell about 6.7–8.7 dB
+below the quieter endpoint with the current fade, 0.2–0.3 dB with the
+aligned prototype and 1.5–2.3 dB with the short fade. The dry-delay
+ramp can shift pitch by approximately 63 cents during the ramp itself.
+It also increased distortion's first 10 ms drum attack on engagement
+by about 2.9 dB in this fixture. The short fade kept the original dry
+timing and produced a roughly 1.6 dB larger drum attack when switching
+distortion off. Keep the existing fade pending a listening comparison
+of these trade-offs.
+
+```sh
+cargo test --release --locked -p confu-render --test bypass_audition -- --ignored --nocapture
+```
+
+Compare the aligned, short and current WAVs in `target/bypass-review/`.
+Listen for the sustained 660 Hz dip, pitch motion during the return to
+dry and changes to the first snare or kick transient after each switch.
+
 ```sh
 cargo test -p confu-render --test latency --locked -- --nocapture
 cargo test -p confu-dsp four_x_identity --locked
