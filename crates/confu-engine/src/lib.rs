@@ -98,7 +98,7 @@ pub struct Engine {
     events_in: Box<EventQueue>,
     /// The current piece's non-param events, rebased to its first sample.
     module_events: Box<EventQueue>,
-    /// Capacity [`MAX_SCHEDULED`], reserved up front: never grows.
+    /// Ordered by tick. Capacity [`MAX_SCHEDULED`] is reserved up front.
     scheduled: Vec<Scheduled>,
     /// Events lost to full queues since the engine was created.
     dropped_events: u64,
@@ -406,10 +406,12 @@ impl Engine {
         if !known || !tick.is_finite() {
             return false;
         }
-        if let Some(pending) = self
-            .scheduled
+        let end = self.scheduled.partition_point(|p| p.tick <= tick);
+        if let Some(pending) = self.scheduled[..end]
             .iter_mut()
-            .find(|p| p.slot == slot && p.param == param && p.tick == tick)
+            .rev()
+            .take_while(|p| p.tick == tick)
+            .find(|p| p.slot == slot && p.param == param)
         {
             pending.value = value;
             return true;
@@ -417,12 +419,15 @@ impl Engine {
         if self.scheduled.len() == MAX_SCHEDULED {
             return false;
         }
-        self.scheduled.push(Scheduled {
-            slot,
-            param,
-            value,
-            tick,
-        });
+        self.scheduled.insert(
+            end,
+            Scheduled {
+                slot,
+                param,
+                value,
+                tick,
+            },
+        );
         true
     }
 
@@ -616,34 +621,32 @@ impl Engine {
         self.transport.restarted = core::mem::take(&mut self.pending_restart);
         let transport = self.transport;
 
-        // Scheduled changes due in this block become `Set` events on their
-        // sample (a full event queue keeps one waiting for the next block).
-        let mut k = 0;
-        while k < self.scheduled.len() {
-            let s = self.scheduled[k];
-            let at = if transport.playing {
+        // Musical order breaks ties when different ticks hit the same
+        // sample, including after a seek. A full event queue keeps changes
+        // that could not be delivered for the next block.
+        let frame = self.frame;
+        let when = |s: &Scheduled| {
+            if transport.playing {
                 transport.frame_of(s.tick)
             } else {
-                self.frame
-            };
-            let due = at < self.frame + n as u64;
+                frame
+            }
+        };
+        let due = self
+            .scheduled
+            .partition_point(|s| when(s) < frame + n as u64);
+        for _ in self.scheduled.extract_if(..due, |s| {
             let event = Event {
-                offset: at.saturating_sub(self.frame) as u32,
+                offset: when(s).saturating_sub(frame) as u32,
                 kind: EventKind::Set {
                     param: s.param,
                     value: s.value,
                 },
             };
-            let delivered = due
-                && self.slots[s.slot]
-                    .as_mut()
-                    .is_none_or(|slot| slot.host_events.push(event));
-            if delivered {
-                self.scheduled.swap_remove(k);
-            } else {
-                k += 1;
-            }
-        }
+            self.slots[s.slot]
+                .as_mut()
+                .is_none_or(|slot| slot.host_events.push(event))
+        }) {}
 
         for k in 0..self.order.len() {
             let i = self.order[k];

@@ -324,6 +324,29 @@ fn relabelled(patch: &Patch, by: usize) -> Patch {
 }
 
 #[test]
+fn scheduled_changes_that_land_on_one_sample_keep_musical_order() {
+    let patch = Patch::from_json(r#"{"modules":[{"slot":0,"type":"confu.osc"}]}"#).unwrap();
+    let mut engine = Engine::with_patch(SR, 128, &patch);
+    engine.play();
+    for (tick, value) in [(1.0, 110.0), (2.0, 220.0), (3.0, 330.0)] {
+        assert!(engine.schedule(0, 0, value, tick));
+    }
+    // All three changes are due on the first frame after the seek.
+    engine.seek(4.0);
+    render_sliced(&mut engine, 128, 128);
+    assert_eq!(engine.params(0).unwrap()[0], 330.0);
+
+    // Distinct ticks can also round to the same frame at the current tempo.
+    // The edit at the last tick wins regardless of arrival order.
+    engine.seek(0.0);
+    for (tick, value) in [(1.02, 440.0), (1.01, 550.0), (1.001, 660.0)] {
+        assert!(engine.schedule(0, 0, value, tick));
+    }
+    render_sliced(&mut engine, 128, 128);
+    assert_eq!(engine.params(0).unwrap()[0], 440.0);
+}
+
+#[test]
 fn scheduled_changes_follow_only_modules_that_are_actually_carried() {
     let start = Patch::from_json(
         r#"{"modules":[{"slot":0,"type":"confu.osc"},{"slot":1,"type":"confu.osc"}]}"#,

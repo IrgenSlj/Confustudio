@@ -350,3 +350,9 @@ parameter changes follow their original slot only when that module is
 actually reused. A pending frequency edit can no longer land on a
 replacement instrument's unrelated parameter. The prepared stress swap
 still measured about 0.06 ms at p95 in the local ARM64 Node harness.
+
+Pending timed controls stay in tick order. If a seek or sample rounding
+puts several changes to one parameter on the same frame, the latest
+musical tick takes effect. The renderer visits only the due prefix of the
+queue and retains events it cannot deliver. Frame conversion saturates
+for ticks beyond the representable frame range.

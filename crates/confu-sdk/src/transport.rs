@@ -54,13 +54,13 @@ impl Transport {
         self.anchor_tick + (frame as f64 - self.anchor_frame as f64) * self.ticks_per_frame()
     }
 
-    /// First engine frame at or after `tick` (never before the anchor).
+    /// First engine frame at or after `tick`, clamped to the frame range.
     pub fn frame_of(&self, tick: f64) -> u64 {
         let frames = (tick - self.anchor_tick) / self.ticks_per_frame();
         if frames <= 0.0 {
             self.anchor_frame
         } else {
-            self.anchor_frame + libm::ceil(frames) as u64
+            self.anchor_frame.saturating_add(libm::ceil(frames) as u64)
         }
     }
 }
@@ -78,5 +78,6 @@ mod tests {
         assert_eq!(t.frame_of(PPQ), 1_000 + 24_000);
         assert_eq!(t.tick_at(1_000 + 24_000), PPQ);
         assert_eq!(t.frame_of(-5.0), 1_000);
+        assert_eq!(t.frame_of(f64::MAX), u64::MAX);
     }
 }
