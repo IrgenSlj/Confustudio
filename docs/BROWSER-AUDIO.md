@@ -1,8 +1,9 @@
 # Browser audio release plan
 
 [PLAN](PLAN.md#9-implementation-sequence) owns release order. This document
-defines the work and acceptance checks for review items 21–23. The first
-release gate is reliable playback and live editing on physical touch devices.
+records the implementation and acceptance checks for review items 21–23.
+Worker preparation, bounded controls and scoped telemetry are on main.
+Physical touch-device playback and live editing remain the release gate.
 Instrument expansion follows that gate. The acoustic calibration of the
 current instruments is tracked separately. [Instrument acoustics](INSTRUMENT-ACOUSTICS.md)
 
@@ -75,15 +76,6 @@ current instruments is tracked separately. [Instrument acoustics](INSTRUMENT-ACO
    clicks, repeated buffers, phase errors and graph errors with a
    continuous pilot. Save the JSON report with the device details and
    record the confirmed dropout and interruption counts separately.
-
-## 0. Finish the current piano slice
-
-Use zero Bridge Coupling as the model-wide default. Preserve omitted v1
-settings and make the experimental amount directly editable. Keep the 65%
-chord fixture, the C4 decay regression, the max-level eight-note headroom
-test and native/WASM parity for both voicings. Snap the allocator envelope
-before it reaches subnormal values. Fit the provisional loss constant to
-recordings before setting a nonzero default.
 
 ## 1. Bound controls and recover while playing
 

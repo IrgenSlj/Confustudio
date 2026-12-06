@@ -20,7 +20,9 @@ must remain focused on evidence and project outcomes.
 
 ## Reporting
 
-If you witness or experience behavior that goes against this code, contact the project maintainer by opening a private issue or emailing the maintainer at the address listed in `package.json`.
+Report abusive GitHub content using the report option on the content or
+account. Contact the project maintainer privately when you have a direct
+channel. Keep personal information out of public issues.
 
 ## Enforcement
 

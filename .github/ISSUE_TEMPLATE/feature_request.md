@@ -12,9 +12,7 @@ What workflow are you trying to support? What can you not do today?
 
 ## Plan alignment
 
-- Owning phase in `docs/DEVELOPMENT_PLAN.md`:
-- Prerequisite gate already passed:
-- Product priority served (integrity, sound, ease of use, advanced, AI, external):
+Which release or workflow in `docs/PLAN.md` would this improve?
 
 ## Proposal
 
@@ -27,10 +25,7 @@ Any other approaches you thought about, and why they fall short.
 ## Acceptance and cost
 
 How will this be tested or measured? Note project-format, command, audio,
-accessibility, performance, security, provider-cost, and migration impact.
-
-Features outside the currently open phase will normally remain parked until their
-prerequisites pass.
+accessibility, performance, security and migration impact where relevant.
 
 ## Additional context
 

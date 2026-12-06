@@ -3,12 +3,11 @@
 CONFUstudio is in early development. Only the latest commit on `main` is
 supported.
 
-The current codebase is a Rust audio engine, a command line tool and a WASM
-module. It has no network service and no AI provider integration. When the web
-app (M3) and any hosted service (M8) arrive, their threat models will be added
-here. The prototype's provider-egress, browser-boundary and abuse-control
-policies are preserved at the `prototype-final` tag under `docs/security/` as
-the starting point for that work.
+The browser instrument is published as a static site. Song and preset
+autosaves use IndexedDB. Imported songs and presets cross a validation
+boundary before the engine applies them. Include the relevant entry point,
+browser and build when reporting a problem with input handling, local
+storage or the Rust/WASM boundary.
 
 ## Reporting a vulnerability
 

@@ -116,11 +116,6 @@ export function fromNormalized(p: Param, normalized: number): number {
   }
 }
 
-/** Mirrors `confu_sdk::fits`: `lower` can stand directly under `upper`. */
-export function fits(upper: ModuleDescriptor, lower: ModuleDescriptor): boolean {
-  return upper.block.output !== null && upper.block.output === lower.block.input;
-}
-
 export function format(p: Param, v: number): string {
   if (p.curve.type === 'stepped' && p.labels.length > 0) return p.labels[Math.round(v - p.min)] ?? String(v);
   if (p.curve.type === 'stepped' && p.curve.steps === 2) return v >= 0.5 ? 'on' : 'off';

@@ -1,8 +1,8 @@
 # CONFUstudio Platform Plan
 
-**Status table is at the bottom. This file is the single source of truth for
-direction and progress.** If code and this file disagree, fix one of them in the
-same change.
+Start with the [engineering handoff](#engineering-before-detailed-uiux-tuning)
+and the [status table](#8-status). Update this plan when implementation changes
+a release milestone or acceptance criterion.
 
 ## 1. What we are building
 
@@ -91,45 +91,16 @@ The JavaScript prototype that preceded this plan is preserved at the git tag
 
 ## 2. Architecture
 
-```
-┌──────────────────────── main thread ────────────────────────┐
-│ UI (Svelte 5 runes, TS) thin view: renders document +       │
-│   │ dispatch(command)   telemetry; runtime state only       │
-│ Document core (Rust → WASM, second module)                  │
-│   │                     schema · migrations · commands with │
-│   │                     exact inverses · undo/redo ·        │
-│   │                     compile → EnginePatch · diff → ops  │
-│ Persistence (TS)        IndexedDB, bytes from the core      │
-│ Engine host (TS)        writes ops to the control ring,     │
-│                         reads telemetry ring                │
-└───────────│──────────────────────────────▲──────────────────┘
-            │ SharedArrayBuffer SPSC rings │
-┌───────────▼──────── audio thread ────────│──────────────────┐
-│ AudioWorklet (thin JS)  copies ring bytes into WASM memory  │
-│ Engine (Rust → WASM)    transport · graph · sequencer ·     │
-│                         modules · voices · mixer · meters   │
-└─────────────────────────────────────────────────────────────┘
+See [Systems](SYSTEMS.md#1-the-whole) for the browser signal and data flow.
 
-Native builds of the same engine:  confu-cli (render, measure, descriptors)
-                                   plugin (later, via nih-plug: CLAP/VST3)
-```
-
-Rules that follow from the diagram:
-
-0. **Rust is the brain, the web is the skin** (owner decision, 2026-11-30).
-   Everything that must be correct is Rust. See §2.5.
-
-1. **One engine owns time and DSP.** No other code schedules audio. The UI shows
-   transport position; it never determines it.
-2. **The engine never reads the document.** The document compiles into an
-   `EnginePatch`; changes cross the boundary as ops. Undo, persistence, and any
-   future AI work on the document only.
-3. **Descriptors are the source of truth.** Each module declares its params and
-   ports in Rust. `confu-cli descriptors` exports them as JSON, and the TS schema,
-   UI controls, MIDI learn, and automation targets are generated from that file.
-4. **Runtime state is never persisted.** Transport state, playhead, meters and
-   selection live outside the document. (The prototype saved `isPlaying` and
-   booted into a phantom transport; an e2e test checks this; see M3.)
+1. The engine owns musical time and DSP. The UI presents telemetry against
+   the device clock.
+2. The document core compiles songs into engine patches and binary updates.
+   The engine has no dependency on the song format.
+3. Rust descriptors define module parameters, ports and Blocks metadata.
+   The app builds its controls from the exported descriptors.
+4. Transport state, playhead, meters and selection live outside the
+   persisted document.
 
 ### 2.1 Engine internals
 
@@ -200,25 +171,21 @@ does not go in.
 
 ### 2.3 The host protocol
 
-Two single-producer/single-consumer ring buffers in one `SharedArrayBuffer`
-(the server already sends COOP/COEP; `crossOriginIsolated` is required):
+The browser host and worklet exchange messages over a `MessagePort`.
+Ordered control batches contain little-endian binary records. The worklet
+validates and applies those batches between engine renders. The host
+coalesces replaceable previews and bounds the backlog. Patch loads form
+ordering barriers and acknowledge graph initialization before subsequent
+controls use its slots.
 
-- **Control (main → engine):** `SetParam{slot, param, value}`, `Note{slot, on,
-  pitch, velocity, offset}`, `Transport{play|stop|seek|tempo}`,
-  `AddModule{slot, type}`, `RemoveModule`, `Connect`, `Disconnect`,
-  `SetPattern{slot, chunk}`, `SampleChunk{id, offset, frames}`.
-- **Telemetry (engine → main):** playhead (sample, tick), meters per slot
-  (peak, RMS), engine CPU load, xrun count.
+The patch compiler worker resolves and validates graph data and execution
+order before sending the prepared bytes to the render instance. Telemetry
+returns in recyclable buffers stamped with render time. The
+[browser audio plan](BROWSER-AUDIO.md) records limits, recovery and the
+remaining device checks.
 
-Messages are fixed little-endian records with a `u16` type and `u16` length. The
-worklet drains the control ring into a buffer inside WASM memory at the start of
-each block; WASM memory itself is not shared, which avoids needing threaded
-WASM. `postMessage` is used only for boot and bulk transfers that are not
-time-critical.
-
-The engine is built as a plain `cdylib` with `extern "C"` exports and **no
-`wasm-bindgen`**: its glue needs `TextDecoder`, which the AudioWorklet scope does
-not reliably provide. CI asserts that the WASM module has zero imports.
+The engine exports a plain C ABI from an import-free WASM module. CI checks
+imports and native/WASM parity.
 
 ### 2.4 Repository layout
 
@@ -241,7 +208,8 @@ app/                    Svelte 5 + TS + Vite: host, GB-1 instrument
 tests/golden/           reference renders shared by native and WASM
 tests/doc/              song/patch fixtures shared by Rust and the app
 docs/                   PLAN.md (this file), SYSTEMS.md, INSTRUMENT-FACES.md,
-                        SAMPLER.md, GB1-REVIEW.md, KNOB-DESIGN.md, adr/, images/
+                        BROWSER-AUDIO.md, INSTRUMENT-ACOUSTICS.md, SAMPLER.md,
+                        KNOB-DESIGN.md, adr/, images/
 ```
 
 ### 2.5 Front-end stack (owner decision)
@@ -255,31 +223,27 @@ docs/                   PLAN.md (this file), SYSTEMS.md, INSTRUMENT-FACES.md,
   engine records stay binary (`protocol.rs`), and `confu-doc` emits them
   directly from `diff`. Reused later by Tauri and nih-plug.
 - **The UI is Svelte 5 + TypeScript + Vite, a thin view.** It renders
-  document state, sends commands, and never holds song logic. Runes only;
-  no Svelte 4 syntax.
+  document state and sends commands. Use Svelte 5 runes for component state.
 - **Styling:** plain CSS with design tokens as custom properties (names from
   the owner's Claude Design token sheet) plus Svelte scoped styles. No
   Tailwind, no UI kit. Fonts self-hosted via Fontsource (OFL).
 - **Rendering:** controls are DOM elements (focus, keyboard, screen
-  readers); meters, waveforms and the playhead are drawn on Canvas 2D in one
-  `requestAnimationFrame` loop.
-- **Input:** one input map (data) turns keyboard and pointer events into
-  commands. Pointer events only, acting on `pointerdown`. The keyboard
-  overlay is rendered from the same map.
+  readers). Use canvas and small SVG updates for the live displays, driven
+  by output-timed telemetry.
+- **Input:** `actions.ts` defines the action map and Web MIDI adapter.
+  Integrating the remaining gestures, keyboard overlay and MIDI learn is R4 work.
 - **Runtime state** (playing, playhead, meters, selection) lives in Svelte
   state, never in the document.
 - **Later:** a Tauri 2 desktop shell around the same UI; the nih-plug plugin.
-- **Rejected:** Rust UI frameworks (Leptos, Dioxus): slow iteration, weaker
-  AI output, no rendering gain. React: heavy. Canvas-only UI: inaccessible.
 - **Current app:** GB-1 uses Svelte 5 and the `confu-doc` bridge.
   Rust migrates older saves when the library opens them.
 
 - **Blocks backend API.** `app/src/document.ts` loads `confu_doc_web.wasm`.
   `DocumentCore.open()` migrates a saved song and returns its engine update.
   `preview()` and `apply()` use the same Rust command validation. Read the
-  canonical v5 document with `snapshot()` and routing-specific control values
+  canonical v13 document with `snapshot()` and routing-specific control values
   with `parameters()`. The IndexedDB library in `app/src/store.ts` passes
-  stored payloads to the document reader for validation and can save v5
+  stored payloads to the document reader for validation and saves v13
   snapshots directly. Send updates in order to
   `EngineHost.applyDocumentUpdate()`. Binary records keep the playhead
   running. A graph edit is a live replacement: the patch carries
@@ -380,7 +344,7 @@ in order.
   | **BadDog** | `confu.overdrive` | An op-amp soft clip added to the clean signal, the ~720 Hz loop high-pass's mid hump, and a tone low-pass. 4× with first-order ADAA: −65 dB aliasing on a 5 kHz tone. |
   | **BatCat** | `confu.distortion` | A transistor boost into a hard clip with a cubic knee, then a tilt stack. 4× with second-order ADAA: −75 dB (8× alone: −66 dB). |
   | **Marsattack** | `confu.echo` | Tape mode: three heads at 1×/2×/3×, saturation that holds self-oscillation, bandwidth falling with Time, one Wear knob. BBD mode: clocked buckets with modal Butterworth filters (Holters–Parker). |
-  | **FireFighter** | `confu.limiter` | The master limiter. It has art but no pedal yet. |
+  | **FireFighter** | `confu.limiter` | The master true-peak limiter and its master-only pedal face. |
 
   The synth gained glide (constant time, 0–1 s). The pedals have printed
   faces (`app/src/gb1/design/pedals/`).
@@ -388,7 +352,7 @@ in order.
   (diode ladder, accent sweep, slide), `confu.mono` v2 (three oscillators,
   transistor ladder, modulation section, velocity, bend) and `confu.poly`
   (six voices, OTA cascade, bucket-brigade chorus, voice modes, arpeggiator).
-  Details and measurements under [Instruments](#instruments-from-2026-12-05);
+  Details and measurements under [Instruments](#instruments);
   signal flow in SYSTEMS §5b–5d.
 - **Design track (owner-led).** These are integrated on Rust data:
   - the GB-1 v5 export (tokens, type, parts, both themes);
@@ -399,8 +363,8 @@ in order.
   - the knob-cap library;
   - the pedal faces.
 
-  The interaction rules are in memory notes and the code, and the owner
-  leads each next pass.
+  The owner leads each identity pass. The [face guide](INSTRUMENT-FACES.md)
+  records the integrated rack.
 
 ### Rules for new sound work
 
@@ -423,19 +387,19 @@ in order.
 The rows of the [implementation sequence](#9-implementation-sequence) are
 the order. This list holds each row's scope.
 
-1. **Browser audio and touch reliability, now (§9 rows 2–3, review 21–23).**
+1. **Browser audio and touch reliability (§9 rows 2–3, review 21–23).**
    - Implementation steps and device acceptance are in the
      [browser audio release plan](BROWSER-AUDIO.md).
    - The worker prepares graph data and execution order off the render thread.
      Verify live commit and reclamation costs on the device gate. Preserve
      stable-ID carry, transport and release ordering.
-   - Bound control backlogs and coalesce replaceable updates within a graph
-     revision. Recover from rejected batches while playback continues.
-   - Keep analyzers scoped to the visible chain, amortize their analysis and
-     recycle telemetry buffers. Report queue depth, rejected batches and
-     engine event loss locally. Use external device recordings to count
-     signal gaps. The ARM64 Node p95 is 2.08–2.58 ms for a whole
-     instrumented block against 1.44–1.47 ms without analyzers.
+   - Control backlogs are bounded and replaceable updates coalesce within a
+     graph revision. Rejected batches recover through canonical state resync.
+   - The visible chain scopes the analyzers. The worklet staggers analysis
+     and recycles telemetry buffers. Use the local queue counters and
+     external device recordings during acceptance. The baseline ARM64 Node
+     p95 was 2.08–2.58 ms for a whole instrumented block against
+     1.44–1.47 ms without analyzers.
    - Gate releases on repeatable phone and tablet playback plus interruption
      recovery. The [capture procedure](BROWSER-AUDIO.md#physical-capture-procedure)
      provides an instrumented worklet and a WAV gap detector. Record WASM
@@ -618,9 +582,10 @@ Keep first-session demo and touch activation in R4. Keep stems, swing, MIDI
 input and loudness targets scoped to producer workflows. Delay adding modules
 until the mobile gate is proven. [Acoustic calibration](INSTRUMENT-ACOUSTICS.md)
 
-The [GB-1 review](GB1-REVIEW.md) records the findings and source references.
-Its item numbers trace the work below. Changes touching several items can
-land independently if their player-facing behavior is complete and verified.
+The numbered references below trace back to the
+[December 5 review snapshot](https://github.com/IrgenSlj/Confustudio/blob/47ea86f281143695ff98cceae664cbf6fabb9b50/docs/GB1-REVIEW.md).
+The current implementation and remaining acceptance checks are recorded here
+and in the [browser audio release plan](BROWSER-AUDIO.md).
 
 | Order | Work on main | Evidence to advance | Review items |
 | --- | --- | --- | --- |
@@ -635,87 +600,54 @@ land independently if their player-facing behavior is complete and verified.
 | 9 | Continue with chops, tempo playback and the HQ interpolation path. Complete mixer and effect automation, stems, MIDI interchange and MIDI out when their preceding workflow gates pass. | Test slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
 | 10 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |
 
-### Review ledger (2026-12-05)
+### Review ledger (2026-12-06)
 
-Each review item checked against `main` at `8530a9b` and this change. *Done*
-means code plus a test; *partial* names what is still missing.
-
-| State | Items |
-| --- | --- |
-| Done | 20 limiter queue (`4fbc20b`) · 24 bounded Keep readout with bar cues · 25 full-quantum rendering (`b527390`) · 26 releases survive full engine queues and losses are counted and shown (this change) · 17 content-hashed WASM, so a cached engine never meets a newer protocol (this change) · 54 both portrait Master entries (`1bf85b2`) · 41 one migration per version: v13 steps, v14 Return A, v15 sample bank (this change) |
-| Partial | 1 demo and stress fixtures exist, listening pass open · 8 audition releases follow graph edits; record timing, count-in and metronome open · 12 24-bit arrangement WAV with progress and cancel; stems, 32-bit float and the share sheet open · 16 interruption resumed from a gesture and failed processors rebuilt in the same context; physical verification open · 21 worker-prepared graph and routing order; live slot construction, reclamation and device gate open · 22 per-block budget, preview coalescing, credits, graph barriers, bounded backlog and canonical resync; physical verification open · 23 visible-chain analyzers, staggered FFTs and recyclable telemetry; physical verification open · 30 independent peak check; second loudness implementation open · 39 1.5 s autosave deadline · 40 recovery copy on tab conflicts · 46 song-only export/import · 55 schema header fixed; SAMPLER capture wording open |
-| Open, software | 2–7, 9–11 (R4 close, row 6) · 18, 27–29 profiling · 31–38 sound work (row 7) · 42–49 R5 (rows 8–9) · 50–53 automation, MIDI, regression fixtures |
-| Owner | 13–15, 19 physical device runs: the owner tests on their iPhone 11 and Surface and reports device, browser, route and the gesture that stuttered · every listening pass |
-
-Where the review was wrong or now stale: item 41's collision was already
-resolved in `SAMPLER.md` and is now renumbered with the step format. Item 9
-assumed the single-note step was fine to keep. The owner chose chords. Item
-14's p99.9 budget cannot be measured inside an AudioWorklet in every browser
-(no high-resolution clock there), so the Node harness is the render-work
-proxy and device output capture is the dropout evidence.
-
-The Rust follow-up reduced graph-load allocations and event scratch storage,
-preserved note-retrigger timing across host blocks, and added a release
-fallback for a queue saturated entirely with note-offs. The
-[browser audio measurements](BROWSER-AUDIO.md) record the spectrum, graph
-swap and bypass results. The release gate remains physical-device capture.
-The host now bounds queued edits and direct controls. It reloads the
-latest document after overload and rebuilds failed processors inside the
-existing context. Chromium desktop and phone emulation exercise a real
-render exception while playing and paused. Physical capture still has to
-measure the effect of recovery and stress edits on audible output. Keep
-saved mix timing through the bypass experiments.
+| Scope | On main | Remaining |
+| --- | --- | --- |
+| Playback and recovery (13–19, 25–26) | Full-quantum output, releases under queue pressure, content-hashed WASM, interruption recovery and same-context processor rebuild | Wired physical runs and route recovery |
+| Live graph edits (21) | Worker prepares and validates routing and execution order. New lanes receive runtime controls in the load transaction. Carried lanes preserve scheduled controls. | Measure live slot construction and reclamation on physical stress runs before changing the ownership model |
+| Controls and telemetry (22–23) | Bounded queues, coalescing, overload resync and local counters. Visible-chain analyzers, staggered FFTs and recyclable telemetry buffers. | Check combined callback behavior on physical devices |
+| Browser interaction (18, 27–29) | Reproducible demo and stress traces. Tempo command fast path and cheaper effect drawer mount. | Profile mixer opening separately and use device traces to prioritize follow-up |
+| Capture and project continuity (12, 24, 39–41, 46) | Bounded Keep readout with engine-timed bar cues. 24-bit arrangement WAV with cancellation, editable song interchange and retryable autosave with quota and two-tab recovery. | Sharing and stems. The sample bank and wet-only Return A are planned migrations |
+| Sound and navigation (20, 30, 54) | FireFighter detector fix, independent peak check and both portrait Master entries | Second loudness implementation and level-matched listening |
 
 ### Engineering before detailed UI/UX tuning
 
-- Keep graph startup controls in the load transaction for new sequencers.
-  Live edits that carry a lane preserve its queued pattern and timed mute.
-  Verify newly added lanes, overload resync and processor recovery against
-  the production bundle.
-- Storage recovery, scene performance scope, export and Keep bar cues are
-  covered by the [browser audio release plan](BROWSER-AUDIO.md). The
-  document view, autosave and export share the parsed Rust snapshot for
-  each revision.
-- The [browser interaction profile](BROWSER-AUDIO.md#browser-interaction-profile)
-  covers cold startup, pad edits, tempo sweeps and the effects and mixer
-  paths during playback. Reuse it for the first mixer paint and for
-  physical-device measurements.
-- Hardware acceptance remains open. Run the wired demo and stress
-  captures, test interruption and route recovery, and audition the
-  oversampled bypass renders. Use the recordings and build details to
-  identify any remaining issues with live graph commits and cleanup.
-- The detailed UI/UX pass follows the engineering review. Start from the
-  integrated rack on phone and tablet, using the R4 touch, keyboard and
-  arrangement tasks above to check complete workflows.
+- **Next software slice:** clock-mapped live note and chord recording.
+  Capture input timestamps in the browser and resolve track, pattern and step
+  against Rust transport and sequencer state. Write a chord as one undoable
+  edit. Verify pad input across a step boundary, a tempo change, short lanes
+  and an arrangement section change. Preserve stopped step entry. Add the
+  one-bar count-in and runtime metronome after that timing contract is tested.
+- **Physical release gate:** run wired demo and stress captures on iPhone 11
+  and the older Surface first, then iPad and Android. Check interruption,
+  route changes and held releases. The
+  [capture procedure](BROWSER-AUDIO.md#physical-capture-procedure) defines the
+  test build, route and gap detector. The Chrome and Node measurements are
+  repeatable proxies. Acceptance still requires recordings from the devices.
+- **Audio review:** audition the
+  [oversampled bypass renders](BROWSER-AUDIO.md#signal-path-timing-baseline)
+  and use the [acoustic calibration renders](INSTRUMENT-ACOUSTICS.md) for
+  AcidLove and Piano. Preserve saved mix timing through the bypass experiments.
+- **Code and wiring pass:** exercise transport, graph initialization and
+  recovery, storage, scene scope, Keep and both exports through the production
+  bundle. Reuse the
+  [browser interaction profile](BROWSER-AUDIO.md#browser-interaction-profile)
+  for the mixer opening and drawer work. Keep browser clock and device API
+  integration in TypeScript, and share musical timing, document commands and
+  DSP in Rust. Move work across the WASM boundary when it removes duplicated
+  rules or measured cost.
+- **Detailed UI/UX:** take the owner's feedback after the engineering pass.
+  Start from the integrated Sound rack and check complete R4 workflows on
+  phone and tablet, including scroll access, focus and keyboard alternatives.
 
-### Instruments (from 2026-12-05)
+### Instruments
 
-The owner asked for four instruments built to producer standards. They are
-original takes on well-known circuit families. The reference hardware is
-named only in `.research/`. The owner names the instruments and designs
-their faces later. Until then the module IDs are `confu.acid`, `confu.mono`,
-`confu.poly` and `confu.piano`. Each ships alone, with the module quality
-suite at 44.1/48/96 kHz, golden metrics, a CPU figure and an A/B render. The
-DSP lives in `confu-dsp` so later instruments reuse it.
-
-**Faces, and the order from here (owner, 2026-12-05).** Each synthesizer
-gets its own playable face: an original panel that keeps a classic circuit
-family's working method (signal flow left to right, every important stage
-on a control) without copying any product's look. The working prompt is
-[`INSTRUMENT-FACES.md`](INSTRUMENT-FACES.md). It reuses the pedal machinery
-(printed SVG face, live controls placed by a layout table), and its
-sections are the descriptor pages. The order:
-1. Phase 1 of the brief: two visual directions as mockups. The owner
-   picks one (identity decision).
-2. The shared face system, proved on the acid face, then the mono face.
-3. Mono v2 engine controls before its face (landed, descriptor v2): modulation sources A/B
-   (Osc 3 or filter contour; noise, LFO or sample-and-hold), a synced LFO,
-   legato/retrigger, velocity to cutoff, contour and loudness, and bend
-   range. Defaults reproduce v1 bit-identically.
-4. The poly engine (landed: voice modes, a tempo-locked arpeggiator that
-   plays chord steps as figures, velocity and bender), then its face.
-   Delay and reverb stay pedals.
-5. The modelled piano.
+AcidLove, MonoCeros, PolyPragmon and Piano are playable in the integrated
+left rack. The [face guide](INSTRUMENT-FACES.md) describes the current layout
+and [instrument acoustics](INSTRUMENT-ACOUSTICS.md) tracks calibration.
+Each sound change needs the module quality suite at 44.1/48/96 kHz, a CPU
+measurement and a level-matched audition.
 
 **Song v13 before the poly.** Landed on 2026-12-05. A step gains `chord`:
 up to five extra notes in semitones from `note`, ascending, distinct,
@@ -762,7 +694,7 @@ change.
      - The ladder's model error and sustained saw aliasing baselines are
        in the golden file.
 2. **`confu.mono`: three oscillators into a transistor ladder.** Landed
-   on 2026-12-05 (SYSTEMS §5c). The owner's listening pass and a name are
+   on 2026-12-05 (SYSTEMS §5c). The MonoCeros listening pass is
    open. Measured: the ladder rings within 3.5 cents over three octaves;
    CPU is 1.49% of a core worst case; the reference phrase peaks at
    −7.1 dBFS (−20.9 LUFS). Two things changed from the spec below. The
@@ -778,9 +710,8 @@ change.
    - The mixer adds noise and a feedback loop. Its summing stage is a
      soft-saturating ADAA stage, so high mixer levels drive the filter
      input. That overdrive is the instrument's signature.
-   - The ladder gets per-stage `tanh` (an upgrade of `filter::Ladder`, kept
-     bit-compatible for the synth by a mode flag), 2× oversampled, with
-     keyboard tracking of 0, ⅓ and ⅔.
+   - `TransistorLadder` uses per-stage `tanh` at 2× oversampling and
+     keyboard tracking of 0, ⅓ and ⅔. The base synth retains `Ladder`.
    - Filter and loudness contours: attack, decay and sustain, with a switch
      that makes decay double as release.
    - Glide is constant-time. Low-note priority by default, with last- and
@@ -793,8 +724,8 @@ change.
      - Priority and legato tests in `voice.rs`.
 3. **`confu.poly`: six voices, one DCO each, a chorus.** Engine landed on
    2026-12-05 (SYSTEMS §5d), with voice modes, the arpeggiator,
-   velocity and the bender from the faces brief. Its face and the owner's
-   listening pass are open. Measured against the accept list below:
+   velocity and the bender from the faces brief. The PolyPragmon face is integrated. The owner's
+   listening pass is open. Measured against the accept list below:
    - chord steps play;
    - the chorus rates and sweeps are tested against the circuit
      measurements;

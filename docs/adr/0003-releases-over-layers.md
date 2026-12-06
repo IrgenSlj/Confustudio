@@ -2,6 +2,10 @@
 
 Date: 2026-11-30. Status: accepted. Reorders milestones M4–M8 of `docs/PLAN.md`.
 
+The original release numbers below record the decision at the time.
+[The current roadmap](../PLAN.md#4-roadmap) includes R4 Blocks, R5 Sampler
+and R6 Sound and character.
+
 ## Context
 
 M0–M3 built the platform bottom-up and ended with a playable browser

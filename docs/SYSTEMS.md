@@ -12,7 +12,7 @@ Update a schematic in the same change that alters the circuit it draws.
  ┌──────────────────────────────────────────┐          ┌──────────────────────────────────────┐
  │ Svelte view (app/src/gb1)                │          │ worklet.ts                           │
  │   gestures ─► DocumentCore.apply(cmd)    │          │   confu_web.wasm  (confu-engine)     │
- │                  │                       │ records  │     Engine::process(128 frames)      │
+ │                  │                       │ records  │     Engine::process(quantum)         │
  │ confu_doc_web.wasm (confu-doc, Rust)     │ ───────► │       ▲ control records between      │
  │   Song v13 ─ compile ─► Patch + diff      │  patch   │       │ blocks (protocol.rs)         │
  │   history (exact undo), previews         │ ───────► │       ▼                              │
@@ -28,10 +28,12 @@ Update a schematic in the same change that alters the circuit it draws.
   state, playhead, meters, performance gestures) never enters the document.
 - **Two paths into the engine.** A param edit becomes a few binary records
   (`protocol.rs` ⇄ `protocol.ts`, pinned by `tests/protocol/fixture.hex`). A
-  graph edit becomes a patch with `carry`, which swaps the graph while the
-  carried modules keep their state and the transport keeps running
-  (`Engine::replace`, proven bit-identical to a fresh load in
-  `confu-doc/tests/blocks.rs`).
+  graph edit becomes a patch with `carry`. The patch worker resolves the
+  graph and execution order, then sends prepared bytes for a live commit.
+  `Engine::replace` preserves carried modules and transport. The worklet
+  applies initial runtime controls to new sequencers ahead of their first
+  render and acknowledges the graph on success. A fresh song starts stopped.
+  See [browser audio](BROWSER-AUDIO.md) for ordering, recovery and budgets.
 - **Determinism.** Musical time is anchored (`Transport::tick_at` /
   `frame_of`), all transcendental math goes through `libm`, and nothing in
   `process` allocates. Native and WASM renders are bit-identical
@@ -57,6 +59,7 @@ Update a schematic in the same change that alters the circuit it draws.
        on ─► module │ cut ─► 10 ms fade to dry, then idle: dry copied, module skipped
                     │ trails (the Trails switch on delay/reverb/echo; cut is the default)
                     │   ─► input fades, tail rings over dry,
+                    │   switching Trails off fades a ringing tail over 10 ms
                     │   idle once silent 50 ms on the 1024-frame grid; waking resets
      peaks of outputs 0/1 for meters
      put slot back
@@ -482,7 +485,7 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
                                  ─► Spectrum: 2048 Hann FFT ─► 64 log bands, 4.5 dB/oct tilt
  limiter (last block) ─► output peaks, true peak, LUFS, limiter reduction
  frame (METRICS + scope + spectrum) per tap at ~30 Hz, stamped with the output clock
-   ─► worklet postMessage ─► output-telemetry.ts (aligns to currentTime − outputLatency)
+   ─► worklet postMessage ─► output-telemetry.ts (getOutputTimestamp, with latency fallback)
    ─► MainDisplay (scope, hits, pattern score), Mix meters, Speaker kick pulse
  sound graphics on touch: Rust `soundPreview` (filter, envelope, drum voice) and `eqCurve`
  sound taps: Module::telemetry of the selected instrument (synth: live cutoff, amp level)

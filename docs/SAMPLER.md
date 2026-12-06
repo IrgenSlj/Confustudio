@@ -43,21 +43,25 @@ principles are in the local, gitignored research notes, not here.
   phase vocoder with identity phase locking comes last, for tonal material.
   It resets phase at onsets to keep attacks.
 
-## 2. What the plan text in PLAN §4 got wrong (critique)
+## 2. Boundaries
 
-| PLAN said | Problem | Now |
-| --- | --- | --- |
-| Samples reach the engine as module data, like steps | Module data dies with every graph rebuild and is duplicated across tracks. A 20 MB break re-sent on every routing edit | An **engine-level sample pool** that survives `Engine::replace` and is shared by every module |
-| `SampleChunk` control records | Megabytes through the record parser and the control queue | Pages copied straight into WASM memory, a bounded number per render quantum |
-| Resample "through the Keep ring" | The ring lives in JS after the output: master only, not bar-aligned, and the CLI cannot render it | An **engine capture**: any tap, starting on a tick, sample-exact. The Keep ring moves into the engine and stays retroactive |
-| Decode with the browser | `decodeAudioData` resamples to the context rate, and each browser resamples differently. That breaks native/WASM identity | Decode in Rust (WAV and AIFF). Store **canonical PCM**: the asset is the decoded floats, hashed. Compressed files decode in the browser once, then become canonical PCM |
-| Assets in IndexedDB or OPFS | Best-effort browser storage can be evicted | Use local storage for working copies and ship project export/import with its samples in S1 |
-| HQ sinc in the first phase | Players feel chopping and resampling long before the last dB of aliasing | Hermite ships first. Sinc gets its own phase with its golden metric |
+An engine-owned sample pool survives graph replacement and shares audio
+across tracks. Transfer PCM directly to WASM in bounded pages. Small
+control records carry slot choices and parameters.
+
+Use the same canonical PCM in browser and native tools. Decode WAV and
+AIFF in Rust. Compressed imports may use browser decoding before
+canonicalization. Include samples in S1 project interchange so local
+storage eviction does not destroy the only copy.
+
+The existing [Keep WAV](BROWSER-AUDIO.md#keep-bar-cues) uses a rolling
+master ring in the worklet with engine-timed bar cues. S3 adds engine tap
+capture and exact whole-bar extraction for Keep → pad.
 
 ## 3. Data model
 
 ```
- Song v14
+ Song v15
  ├─ samples: [ SampleSlot; ≤128 ]          song-level bank, index = slot number
  │    SampleSlot { asset: Hash, name, root: semitones,
  │                 slices: [ (start, end) frames; ≤64 ],
@@ -76,8 +80,8 @@ principles are in the local, gitignored research notes, not here.
 - Track kind: a sampler track is melodic. Its root is the slot's `root`, and
   a step with no note plays the root. Drum-kind lanes can still point several
   lanes at one sampler, like the drum kit.
-- `migrate` v14 → v15 adds an empty bank, after the v13 step chords
-  and the v14 Return A migration.
+- The planned v14 → v15 migration adds an empty bank after the planned
+  v14 Return A conversion. The current shipped format is v13.
   A missing asset loads as silence
   with a "missing sample" badge and saves back unchanged, the same rule as
   the unknown-insert stand-in.
@@ -244,7 +248,7 @@ principles are in the local, gitignored research notes, not here.
 
 | Phase | You can | Builds | Accept |
 | --- | --- | --- | --- |
-| **S1 play** | Add a sampler track, drop a WAV or pick the factory kit, play it from steps and pads, pitch and envelope it | Pool + exports; `confu.sampler` v1; voice core; WAV/AIFF decode and peaks; OPFS/IDB store; song v14 bank; CLI `--assets`; kit render; asset-bearing project export/import | Ratio-1 bit-exact; native = WASM with samples; zero allocations; reload and project round-trip keep the sample |
+| **S1 play** | Add a sampler track, drop a WAV or pick the factory kit, play it from steps and pads, pitch and envelope it | Pool + exports; `confu.sampler` v1; voice core; WAV/AIFF decode and peaks; OPFS/IDB store; song v15 bank; CLI `--assets`; kit render; asset-bearing project export/import | Ratio-1 bit-exact; native = WASM with samples; zero allocations; reload and project round-trip keep the sample |
 | **S2 shape** | Edit region, loop and crossfade on the screen; filter; velocity; lock sample per step; mono choke | Editor canvas; loop fwd/ping-pong + crossfade; Svf; sample locks | Loop-seam metric; editor holds the frame budget at 4× slowdown |
 | **S3 resample** | Keep → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
 | **S4 chop** | Slice by grid, transients or hand; play slices on pads; record slice locks | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; Slices pad mode | Onset F-measure ≥ 0.9 on our set |

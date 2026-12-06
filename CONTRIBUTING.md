@@ -6,16 +6,29 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 
 ## Checks
 
-The same commands run in CI:
+Run the Rust checks from the repository root.
 
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build -p confu-web --target wasm32-unknown-unknown --release
-cargo run -p confu-cli --release -- render --seconds 1 --out target/tone.wav
-node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/tone.wav
+cargo run -p confu-cli --release -- render examples/beat.json --seconds 8 --out target/beat.wav
+node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/beat.wav examples/beat.json
 ```
+
+Run the browser checks from `app/`. Local Playwright uses the installed Chrome channel for both desktop and
+phone emulation. CI uses Node 22 and also installs Firefox and WebKit.
+
+```bash
+npm ci
+npm test
+npm run build
+npx playwright test
+```
+
+See the [CI workflow](./.github/workflows/ci.yml) for the full parity,
+performance and browser matrix.
 
 ## Rules
 

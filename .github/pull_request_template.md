@@ -14,6 +14,7 @@
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace`
 - [ ] WASM build + `scripts/check-wasm.mjs` (if the engine changed)
+- [ ] Browser unit tests, production build and relevant Playwright checks (if the app changed)
 
 ## Audio evidence
 

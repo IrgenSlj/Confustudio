@@ -9,11 +9,6 @@ export const TICKS_PER_STEP = PPQ / 4;
 export const TICKS_PER_BAR = TICKS_PER_STEP * STEPS;
 const BEATS_PER_BAR = TICKS_PER_BAR / PPQ;
 
-/** The sixteenth step within a bar. */
-export function stepAt(tick: number): number {
-  return Math.floor(tick / TICKS_PER_STEP) % STEPS;
-}
-
 /** The one-based bar and beat at the transport position. */
 export function positionAt(tick: number) {
   const beat = Math.floor(Math.max(0, tick) / PPQ);
@@ -40,12 +35,4 @@ export function arrangementAt(rows: readonly ArrangementRow[], tick: number): { 
 /** The pattern a track plays in a section. */
 export function sectionPattern(row: ArrangementRow, track: number): number {
   return row.lanes?.[String(track)] ?? row.pattern;
-}
-
-/** The pattern song mode plays at `tick` on `track` (every track when none). */
-export function arrangementPattern(rows: readonly ArrangementRow[], tick: number, track?: number): number | undefined {
-  const at = arrangementAt(rows, tick);
-  if (!at) return undefined;
-  const row = rows[at.index]!;
-  return track === undefined ? row.pattern : sectionPattern(row, track);
 }

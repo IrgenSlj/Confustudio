@@ -9,9 +9,9 @@ mixer with group buses, a performance strip and an arrangement.
 
 Underneath it is a realtime audio engine written in Rust. It runs in an
 AudioWorklet through WebAssembly and natively for command-line tools. Its
-sound is measured, not described: every module renders through a quality
-suite, nothing on the audio thread allocates, and the browser and native
-builds produce bit-identical audio.
+Rust render path runs through DSP quality and allocation tests. CI
+requires bit-identical native and WASM output on the reference fixtures.
+Physical browser playback has its own acceptance procedure.
 
 **Play it: https://irgenslj.github.io/Confustudio/**
 
@@ -75,7 +75,7 @@ See the [face guide](./docs/INSTRUMENT-FACES.md) and the
 - **Undo:** exact undo and redo for every edit.
 - **Saving:** songs autosave to the browser (IndexedDB). Every older save
   migrates forward.
-- **Sharing:** export and import song files, and render the arrangement to a
+- **Interchange:** export and import song files, and render the arrangement to a
   24-bit stereo WAV.
 - **Presets:** sound presets with import and export, and a knob-cap library
   where you can [design your own cap](./docs/KNOB-DESIGN.md).
@@ -130,13 +130,11 @@ cargo run -p confu-cli --release -- measure                                # qua
 cargo run -p confu-cli -- descriptors                                      # module descriptors as JSON
 ```
 
-These reference patches in `examples/` are each checked bit-identical
-between native and WASM in CI:
-- `beat.json` (the reference song);
-- `acid.json`, `mono.json`, `chords.json`, `poly.json` and `poly-arp.json`.
-
-Two importable GB-1 songs are there too: `gb1-demo` (a two-minute
-arrangement) and `gb1-stress`.
+CI checks native and WASM parity for `beat.json`, the AcidLove, MonoCeros,
+PolyPragmon and Piano reference patches, and both importable GB-1 songs.
+Use [GB-1 demo](./examples/gb1-demo.confu-song.json) for the two-minute
+arrangement and [GB-1 stress](./examples/gb1-stress.confu-song.json) for
+live editing and playback checks.
 
 ## Layout
 
@@ -157,17 +155,16 @@ arrangement) and `gb1-stress`.
 
 ## Documentation
 
-- [`docs/PLAN.md`](./docs/PLAN.md): direction, architecture, quality bar,
-  and the roadmap with its status table. Start here.
-- [`docs/SYSTEMS.md`](./docs/SYSTEMS.md): signal and data flow of every
-  subsystem.
-- [`docs/INSTRUMENT-FACES.md`](./docs/INSTRUMENT-FACES.md): the design brief
-  for the synth panels.
-- [`docs/SAMPLER.md`](./docs/SAMPLER.md): the sampler scheme (R5).
-- [`docs/GB1-REVIEW.md`](./docs/GB1-REVIEW.md): the product and engineering
-  review that orders the current work.
-- [`docs/adr/`](./docs/adr/): architecture decisions. The old JavaScript
-  prototype lives only at the git tag `prototype-final`.
+- [Plan and next session](./docs/PLAN.md) tracks release order, engineering
+  priorities and acceptance.
+- [Browser audio](./docs/BROWSER-AUDIO.md) covers callback measurements,
+  browser traces and physical-device capture.
+- [Systems](./docs/SYSTEMS.md) documents signal flow and browser wiring.
+- [Instrument faces](./docs/INSTRUMENT-FACES.md) covers the integrated rack.
+  [Instrument acoustics](./docs/INSTRUMENT-ACOUSTICS.md) covers calibration.
+- [Sampler](./docs/SAMPLER.md) is the R5 design.
+- [Architecture decisions](./docs/adr/) record the platform and interaction
+  choices. The JavaScript prototype is archived at the git tag `prototype-final`.
 
 ## License
 
