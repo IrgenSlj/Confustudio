@@ -582,8 +582,8 @@ prototype is either ported or superseded.
 | R2 Sequencer | done | |
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
-| R5 Sampler | S1 test release | Stereo WAV, pad and step playback, local save and portable project import/export. Next are device acceptance, a lockable bank and sample shaping. [Sampler](SAMPLER.md) |
-| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter, voice allocator with round-robin, BBD chorus; next: tape audition, saturator voicing, fuzz, echo return and shared voice core |
+| R5 Sampler | S1 test release | Stereo WAV, pad and step playback with band-limited sinc reads, local save and portable project import/export. Next are device acceptance, a lockable bank and sample shaping. [Sampler](SAMPLER.md) |
+| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter with hold and two-stage release, voice allocator with round-robin, BBD chorus; next: tape audition, saturator voicing, fuzz, echo return and shared voice core |
 | Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon use scrollable direction C faces in the left instrument rack. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
@@ -650,10 +650,30 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
   integration in TypeScript, and share musical timing, document commands and
   DSP in Rust. Move work across the WASM boundary when it removes duplicated
   rules or measured cost.
-- **Detailed UI/UX:** the owner supplied three annotated screenshots and
-  written requirements. Use the checklist below as the source for the pass.
-  The current checkpoint is documentation only. Begin implementation when
-  the owner resumes after compaction.
+- **Detailed UI/UX:** the annotated checklist below shipped in #110 and
+  #111. Open nits: RonaldDuck and Fabulous EQ faces are taller than the
+  other pedals (their screens), and mixer channel 7 is clipped by the
+  returns at the right edge.
+
+### Audio review queue (2026-12-06)
+
+Done: A1 limiter hold and two-stage release, A2 sinc sampler playback
+(golden metrics for both). Next, in order:
+
+1. **A1 rest:** 3–5 ms lookahead (today 1.33 ms) and a smoothed `ceiling`.
+2. **E1 audio-thread budget:** move spectrum and scope math to a worker
+   fed by a raw-sample ring; shed oversampling and chorus under load before
+   dropping audio; per-voice cost in the stress report.
+3. **A3** 2× oversampling for the `poly` OTA and `synth` ladders, with an
+   aliasing metric. **A4** per-sample cutoff interpolation between filter
+   envelope updates.
+4. **A5** reverb: slow line modulation, denser early diffusion, input
+   low-cut and a real Size. **A6** stereo sends with the wet-only Return A.
+5. **A7** Keep clips as 24-bit (or TPDF dither, symmetric scaling).
+   **E2** count and fade short engine output. **E3** repaint only on
+   telemetry changes; `ResizeObserver` sizes; no per-frame allocation.
+6. Sampler S6 rest: the vintage converter mode. The 64 KB sinc table could
+   shrink to 256 points per sample if WASM size matters (measure first).
 
 ### GB-1 UI fine-tuning checklist
 
