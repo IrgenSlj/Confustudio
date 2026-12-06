@@ -277,6 +277,7 @@ cargo test -p confu-dsp four_x_identity --locked
 - Prioritize adjustable swing, MIDI input, stems and an agreed loudness
   target before more instruments. Keep local measurements first. Any
   product analytics need a separately agreed event list and data policy.
+
 ### Render-graph event storage
 
 The engine reuses two preallocated event queues for incoming events and
@@ -300,3 +301,11 @@ events it took 5.0 → 3.5 µs. An empty control block took roughly 1.7 µs
 in both versions. The probe schedules alternating frequency and level
 changes at two records per frame, measures the render call alone and
 checks the final block against the previous engine byte-for-byte.
+
+Graph compilation walks each source's outgoing cables and uses the lowest
+ready slot to preserve the established order. Cycles still fall back to
+slot order. Live swaps index carry pairs by destination. Scheduled
+parameter changes follow their original slot only when that module is
+actually reused. A pending frequency edit can no longer land on a
+replacement instrument's unrelated parameter. The prepared stress swap
+still measured about 0.06 ms at p95 in the local ARM64 Node harness.

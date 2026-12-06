@@ -324,6 +324,29 @@ fn relabelled(patch: &Patch, by: usize) -> Patch {
 }
 
 #[test]
+fn scheduled_changes_follow_only_modules_that_are_actually_carried() {
+    let start = Patch::from_json(
+        r#"{"modules":[{"slot":0,"type":"confu.osc"},{"slot":1,"type":"confu.osc"}]}"#,
+    )
+    .unwrap();
+    let end = Patch::from_json(
+        r#"{"modules":[{"slot":1,"type":"confu.osc"},{"slot":0,"type":"confu.synth"}],
+            "carry":[[0,1],[1,0]]}"#,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(SR, 128, &start);
+    engine.play();
+    assert!(engine.schedule(0, 0, 220.0, 1.0));
+    assert!(engine.schedule(1, 0, 440.0, 1.0));
+    engine.load_prepared(Patch::from_prepared(&end.to_prepared().unwrap()).unwrap());
+
+    let rebuilt = engine.params(0).unwrap()[0];
+    render_sliced(&mut engine, 128, 128);
+    assert_eq!(engine.params(1).unwrap()[0], 220.0);
+    assert_eq!(engine.params(0).unwrap()[0], rebuilt);
+}
+
+#[test]
 fn a_live_replacement_that_carries_every_module_is_seamless() {
     let frames = 4 * 48_000;
     let reference = render_sliced(&mut beat(128), frames, 128);

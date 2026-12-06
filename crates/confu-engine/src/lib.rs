@@ -18,6 +18,8 @@ pub mod modulation;
 pub mod patch;
 pub mod protocol;
 
+use std::{cmp::Reverse, collections::BinaryHeap};
+
 use confu_sdk::{
     Event, EventKind, EventQueue, Module, ModuleDescriptor, ModuleKind, PrepareContext,
     ProcessContext, Transport,
@@ -182,20 +184,36 @@ impl Engine {
         order: Option<Vec<usize>>,
     ) {
         let mut old = core::mem::take(&mut self.slots);
-        let moved = |new: usize| carry.iter().find(|&&(_, n)| n == new).map(|&(o, _)| o);
+        let len = slot_span(patch);
+        let mut old_for_new = vec![None; len];
+        for &(from, to) in carry {
+            if let Some(entry) = old_for_new.get_mut(to) {
+                entry.get_or_insert(from);
+            }
+        }
+        let mut new_for_old = if self.scheduled.is_empty() {
+            Vec::new()
+        } else {
+            vec![None; old.len()]
+        };
         self.build(patch, order, |new, d| {
-            let slot = old.get_mut(moved(new)?)?;
-            let same = slot.as_ref()?.module.descriptor().id == d.id;
-            same.then(|| slot.take()).flatten()
+            let from = old_for_new[new]?;
+            let slot = old.get_mut(from)?;
+            if slot.as_ref()?.module.descriptor().id != d.id {
+                return None;
+            }
+            if let Some(entry) = new_for_old.get_mut(from) {
+                *entry = Some(new);
+            }
+            slot.take()
         });
-        self.scheduled
-            .retain_mut(|s| match carry.iter().find(|&&(o, _)| o == s.slot) {
-                Some(&(_, new)) if self.slots.get(new).is_some_and(Option::is_some) => {
-                    s.slot = new;
-                    true
-                }
-                _ => false,
-            });
+        self.scheduled.retain_mut(|s| {
+            let Some(new) = new_for_old[s.slot] else {
+                return false;
+            };
+            s.slot = new;
+            true
+        });
         if self.transport.tempo != patch.tempo {
             self.set_tempo(patch.tempo);
         }
@@ -213,7 +231,7 @@ impl Engine {
             sample_rate: self.sample_rate,
             max_block: self.max_block,
         };
-        let len = patch.modules.iter().map(|m| m.slot + 1).max().unwrap_or(0);
+        let len = slot_span(patch);
         self.slots = (0..len).map(|_| None).collect();
         for m in &patch.modules {
             let d = m.descriptor;
@@ -847,34 +865,48 @@ impl Engine {
     }
 }
 
+fn slot_span(patch: &Patch) -> usize {
+    patch.modules.iter().map(|m| m.slot + 1).max().unwrap_or(0)
+}
+
 /// Topological order of occupied slots (Kahn's algorithm, lowest slot first
 /// among ready ones, so the order is deterministic). Slots on cycles are
 /// appended in slot order; their back edges read the previous block.
 fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> bool) -> Vec<usize> {
-    let edges: Vec<(usize, usize)> = cables
-        .iter()
-        .map(|c| match *c {
+    // Each source links to its outgoing edges in a single allocation.
+    let mut first_edge = vec![None; len];
+    let mut edges = Vec::with_capacity(cables.len());
+    let mut indegree = vec![0_usize; len];
+    for cable in cables {
+        let (src, dst) = match *cable {
             Cable::Audio { from, to } => (from.0, to.0),
             Cable::Events { from, to } => (from, to),
-        })
-        .filter(|&(a, b)| a != b && occupied(a) && occupied(b))
-        .collect();
-    let mut indegree = vec![0_usize; len];
-    for &(_, b) in &edges {
-        indegree[b] += 1;
-    }
-    let mut done = vec![false; len];
-    let mut order = Vec::new();
-    while let Some(next) = (0..len).find(|&i| occupied(i) && !done[i] && indegree[i] == 0) {
-        done[next] = true;
-        order.push(next);
-        for &(a, b) in &edges {
-            if a == next {
-                indegree[b] -= 1;
-            }
+        };
+        if src != dst && occupied(src) && occupied(dst) {
+            edges.push((dst, first_edge[src].replace(edges.len())));
+            indegree[dst] += 1;
         }
     }
-    order.extend((0..len).filter(|&i| occupied(i) && !done[i]));
+    let mut ready = BinaryHeap::with_capacity(len);
+    ready.extend(
+        (0..len)
+            .filter(|&i| occupied(i) && indegree[i] == 0)
+            .map(Reverse),
+    );
+    let mut order = Vec::with_capacity(len);
+    while let Some(Reverse(slot)) = ready.pop() {
+        order.push(slot);
+        let mut edge = first_edge[slot];
+        while let Some(index) = edge {
+            let (dst, next) = edges[index];
+            indegree[dst] -= 1;
+            if indegree[dst] == 0 {
+                ready.push(Reverse(dst));
+            }
+            edge = next;
+        }
+    }
+    order.extend((0..len).filter(|&i| occupied(i) && indegree[i] != 0));
     order
 }
 
@@ -897,5 +929,17 @@ mod tests {
         // Empty slots are skipped.
         let order = execution_order(3, &[], |i| i != 1);
         assert_eq!(order, [0, 2]);
+        // Parallel edges count separately, and a self-edge reads the
+        // previous block without excluding its slot from the ready heap.
+        let cables = [
+            audio(3, 0),
+            Cable::Events { from: 3, to: 0 },
+            audio(3, 1),
+            audio(0, 0),
+            audio(5, 6),
+            audio(6, 5),
+            audio(6, 2),
+        ];
+        assert_eq!(execution_order(7, &cables, |i| i != 4), [3, 0, 1, 2, 5, 6]);
     }
 }
