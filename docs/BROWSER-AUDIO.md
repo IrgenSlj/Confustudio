@@ -270,6 +270,21 @@ frequencies, and retain the tempo-synced return timing. Check live
 carry, automation and the real-device budget before introducing delay
 state into routing.
 
+The steady-tone midpoint probe runs the actual pedal DSP at 48 kHz. It
+matches the dry and wet fundamental magnitudes to isolate cancellation.
+With default pedal controls at 660 Hz, the current midpoint lost 13.33 dB
+on overdrive and 28.92 dB on distortion. Delaying the dry branch by 34.5
+samples reduced the losses to 0.08 and 0.01 dB respectively. Overdrive
+still has frequency-dependent phase. At 8 kHz the delayed candidate lost
+3.46 dB, versus 0.01 dB with the current fade. A transition that inserts and
+removes the delay also changes the timing of the dry waveform. Keep the
+current bypass until a full switch in both directions can be auditioned
+on notes and drums, including rapid re-toggles and the return to exact dry.
+
+```sh
+cargo test --release --locked -p confu-render --test bypass measure -- --ignored --nocapture
+```
+
 ```sh
 cargo test -p confu-render --test latency --locked -- --nocapture
 cargo test -p confu-dsp four_x_identity --locked

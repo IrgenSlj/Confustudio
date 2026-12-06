@@ -137,3 +137,53 @@ fn only_effects_take_a_bypass() {
     .unwrap_err();
     assert!(err.contains("only effects"), "{err}");
 }
+
+/// Isolate the combing due to phase at the middle of a bypass crossfade.
+/// Run with `cargo test --release -p confu-render --test bypass measure -- --ignored --nocapture`.
+#[test]
+#[ignore = "prints the steady-tone phase characterization"]
+fn measure_oversampled_bypass_midpoint() {
+    let tone = |mut patch: Patch, hz| {
+        let source = &mut patch.modules[0];
+        for (id, value) in [("freq", hz), ("level", 0.3), ("waveform", 3.0)] {
+            source.params[source.descriptor.param_index(id).unwrap()] = value;
+        }
+        render(&mut Engine::with_patch(SR, 128, &patch), 28_800, 128)
+    };
+    let fundamental = |samples: &[f32], hz: f32, delay: f32| {
+        let whole = delay.floor() as usize;
+        let fraction = f64::from(delay.fract());
+        let mut re = 0.0;
+        let mut im = 0.0;
+        // The last 4,800 samples contain whole cycles at the frequencies
+        // below, keeping the harmonics out of the fundamental estimate.
+        for i in 24_000..28_800 {
+            let a = f64::from(samples[i - whole]);
+            let b = f64::from(samples[i - whole - 1]);
+            let sample = a + fraction * (b - a);
+            let (sin, cos) =
+                (std::f64::consts::TAU * f64::from(hz) * i as f64 / f64::from(SR)).sin_cos();
+            re += sample * cos;
+            im += sample * sin;
+        }
+        let level = re.hypot(im);
+        assert!(level > 1e-6);
+        (re / level, im / level)
+    };
+    for module in ["confu.overdrive", "confu.distortion"] {
+        for hz in [120.0, 440.0, 660.0, 700.0, 1_000.0, 3_000.0, 8_000.0] {
+            let dry = tone(dry(), hz);
+            let wet = tone(insert(module, "{}", ""), hz);
+            let wet = fundamental(&wet, hz, 0.0);
+            let midpoint = |delay| {
+                let d = fundamental(&dry, hz, delay);
+                20.0 * (0.5 * (wet.0 + d.0).hypot(wet.1 + d.1)).log10()
+            };
+            println!(
+                "{module:17} {hz:4.0} Hz  current {:6.2} dB  delayed {:6.2} dB",
+                midpoint(0.0),
+                midpoint(confu_dsp::oversample::LATENCY_4X)
+            );
+        }
+    }
+}
