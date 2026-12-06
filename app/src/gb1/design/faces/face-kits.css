@@ -1,9 +1,12 @@
 .cf-face {
+  --face-print: #f7f4ec;
+  --face-value: #d3ccbd;
+  --face-ring: #918a7f;
   --face-milk: #faf6ed;
   --face-ink: #171618;
   --face-edge: #8d8477;
-  --face-knob: clamp(58px, 24cqi, 86px);
-  --face-hero: clamp(78px, 36cqi, 126px);
+  --face-knob: clamp(68px, 31cqi, 104px);
+  --face-hero: clamp(84px, 40cqi, 138px);
   --face-fader-height: clamp(148px, 32dvh, 228px);
   position: relative;
   min-width: 0;
@@ -21,11 +24,11 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 10px 6px;
-  margin-bottom: 5px;
+  margin-bottom: 0;
   padding: 16px 13px 10px;
   background: var(--cf-pedal-metal);
   box-shadow: inset 0 0 0 2px #00000024;
-  border-radius: 9px 9px 13px 9px;
+  border-radius: 9px 9px 0 0;
 }
 .cf-face-header .cf-pedal-title {
   --cf-pedal-title-ink: #131314;
@@ -58,17 +61,12 @@
 .cf-face :is(button, select, [role="slider"]):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .cf-face-well {
   display: grid;
-  gap: 6px;
-  padding: 5px;
-  border-radius: 7px 7px 16px 7px;
-  background: var(--well);
-  box-shadow: var(--shadow-well);
+  overflow: hidden;
+  border-radius: 0 0 14px 7px;
 }
 .cf-face-panel {
   --edge: var(--face-edge);
-  --face-print: #f7f4ec;
-  --face-value: #d3ccbd;
-  --face-ring: #918a7f;
+
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -76,19 +74,19 @@
   box-sizing: border-box;
   padding: 12px;
   contain: paint;
-  border-radius: 8px 8px 14px 8px;
+  border-top: 1px solid var(--face-edge);
   color: var(--face-print);
-  box-shadow: inset 0 1px 0 #fff3, inset 0 0 0 1px #0004, 0 2px 3px #0005;
+
 }
-.cf-face.is-acid .cf-face-panel {
+.cf-face.is-acid .cf-face-well {
   --face-print: #171618;
   --face-value: #51493e;
   --face-ring: #51493e;
   background: url('./acid-stipple.svg') 0 0 / 180px 180px, linear-gradient(#eeeae2, #ded8cb);
 }
-.cf-face.is-piano .cf-face-panel { background: linear-gradient(160deg, #393532, #242224); }
-.cf-face.is-mono .cf-face-panel { background: #1b1a1c url('./mono-crinkle.svg') 0 0 / 240px 240px; }
-.cf-face.is-poly .cf-face-panel {
+.cf-face.is-piano .cf-face-well { background: linear-gradient(160deg, #393532, #242224); }
+.cf-face.is-mono .cf-face-well { background: #1b1a1c url('./mono-crinkle.svg') 0 0 / 240px 240px; }
+.cf-face.is-poly .cf-face-well {
   background: url('./poly-linen-noise.svg') 0 0 / 130px 130px,
     repeating-linear-gradient(90deg, #fff1 0 1px, transparent 1px 4px),
     repeating-linear-gradient(#0002 0 1px, transparent 1px 3px), #3d3a36;
@@ -238,20 +236,6 @@
   box-shadow: 0 -3px 14px #2319093b, inset 0 0 0 1px #5e4d3b38;
   color: #221e1a;
 }
-.cf-face-status { margin: 0 0 4px; color: #7d2723; font-weight: 700; }
-.cf-face-lock-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 32px; font: 650 12px var(--font-ui); }
-.cf-face-lock-head :is(button, select) { min-height: 44px; }
-.cf-face-lock-head select { max-width: 100%; }
-.cf-face-lock-head label { margin-left: auto; }
-.cf-face-steps { display: flex; gap: 5px; overflow-x: auto; padding: 3px 3px 5px; scrollbar-width: thin; }
-.cf-face-steps button { position: relative; flex: 1 0 44px; padding: 0 5px; font-family: var(--font-value); }
-.cf-face-steps .has-note { background: #f4e3bf; }
-.cf-face-steps :is(.has-lock, .is-playing)::before {
-  content: ''; position: absolute; top: 4px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: #74523a;
-}
-.cf-face-steps .is-playing::before { background: var(--cf-led); box-shadow: 0 0 5px var(--cf-led); }
-
-
 .cf-face.is-phone .cf-face-panel.is-envelope { --face-fader-height: clamp(185px, 42dvh, 302px); }
 .cf-face-control.has-printed-detents { gap: 8px; padding-inline: 8px; }
 .cf-face-detent-mark { fill: var(--face-value); font: 500 10px var(--font-value); }

@@ -7,7 +7,7 @@
   import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Chain, DocumentCommand, SongDocument } from '../document';
-  import { BLENDS, TRAILS, DARK_PRINTS, KINDS, PRINTS, cordPath, faceOf, focusOf, layoutOf, miniOf, printBox, rankOf } from './pedals';
+  import { BLENDS, TRAILS, DARK_PRINTS, KINDS, PRINTS, cordPath, faceOf, focusOf, layoutOf, miniOf, rankOf } from './pedals';
   import PresetBar from './PresetBar.svelte';
   import { dragSelect } from './drag-select';
   import DuckCurve from './DuckCurve.svelte';
@@ -43,7 +43,7 @@
 
   const captions: Record<string, string> = {
     feedback: 'Fdbk', damping: 'Damp', repeat_div: 'Div', tape_time: 'Time', pre_delay: 'Pre',
-    suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF', shape: 'Curve', intensity: 'Intens',
+    suppress: 'Press', output: 'Out', regime: 'Regime', sc_hpf: 'HPF', shape: 'Curve', intensity: 'Intensity',
   };
   /** Fabulous EQ: the band each pedal's knobs follow (view state). */
   let eqBand = $state<Record<number, number>>({});
@@ -174,6 +174,13 @@
     const commands = modules.filter((module) => available.some((entry) => entry.id === module)).map((module, i): DocumentCommand => ({
       type: 'insertBlock', chain: destination, index: items.length + i, block: { id: ids[i]!, module },
     }));
+    for (const command of [...commands]) {
+      if (command.type === 'insertBlock' && command.block.module === 'confu.eq') {
+        for (const band of [1, 3, 6, 8]) {
+          commands.push({ type: 'setParam', block: command.block.id, param: `b${band}_on`, value: 1 });
+        }
+      }
+    }
     const duplicates = modules.filter((module) => duplicateReturns.has(module)).map((module) => descriptor(module).name);
     const message = duplicates.length ? `This track already sends to ${duplicates.join(' and ')}. The insert adds another pass.`
       : 'Effect added';
@@ -238,7 +245,7 @@
           <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
           <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
           <div class="cf-pedal-face" class:is-dark={DARK_PRINTS.has(PRINTS[item.module] ?? '')}>
-            <figure class="cf-pedal-art" aria-hidden="true" {@attach layout.hero && printBox(focus)}>{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focus * 100}% 0`} />{/if}</figure>
+            <figure class="cf-pedal-art" aria-hidden="true">{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focus * 100}% 0`} />{/if}</figure>
             {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
             <header class="cf-pedal-head">
               <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
@@ -271,12 +278,15 @@
                 onclick={() => void edit({ type: 'removeBlock', block: item.id }, `${definition.name} removed`)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></button>
               <div class="cf-pedal-title"><strong class="cf-pedal-name">{definition.name}</strong><span class="cf-pedal-kind">{KINDS[item.module] ?? 'Effect'}</span></div>
             </header>
-            {#if layout.hero && !definition.missing}
+            {#if layout.hero && !definition.missing && !punch}
               {@const control = paramControl(workspace, item.id, item.module, layout.hero.id, captionOf(item.module, layout.hero.id), tone)}
               <div class="cf-pedal-hero" style:--cf-at-x={layout.hero.at[0]} style:--cf-at-y={layout.hero.at[1]}>
                 {@render knob(control, false)}
               </div>
             {/if}
+            {#snippet punchHold(id: 'repeat' | 'tape')}
+              <HoldButton label={id === 'repeat' ? 'Repeat' : 'Tape stop'} onHold={(pressed, source) => onPunch(item.id, id, pressed, source)} />
+            {/snippet}
             {#snippet knobs(stack: boolean)}
               <div class="cf-pedal-knobs" class:is-stack={stack}>
                 {#each item.module === 'confu.eq' ? eqKnobs(item.id) : layout.knobs as id (id)}
@@ -290,6 +300,15 @@
                   through, and its settings stay saved with the song.</p>
               {:else if layout.stack}
                 {@render knobs(true)}
+              {:else if punch && layout.hero}
+                <!-- The two hold pads flank the big target knob, played with two hands. -->
+                <div class="cf-punch-deck">
+                  {@render punchHold('repeat')}
+                  <div class="cf-pedal-hero">
+                    {@render knob(paramControl(workspace, item.id, item.module, layout.hero.id, captionOf(item.module, layout.hero.id), tone), false)}
+                  </div>
+                  {@render punchHold('tape')}
+                </div>
               {/if}
             </div>
             {#if !definition.missing && !layout.stack && layout.knobs.length}{@render knobs(false)}{/if}
@@ -302,7 +321,7 @@
             {/if}
             {#if item.module === 'confu.ducker'}
               <div class="cf-pedal-fn cf-pedal-screen">
-                <DuckCurve name={definition.name} params={duckParams(item.id)} {tick} {playing} gain={reductions[item.id] === undefined ? undefined : Math.pow(10, -reductions[item.id]! / 20)}
+                <DuckCurve name={definition.name} params={duckParams(item.id)} tempo={song.tempo} {tick} {playing} gain={reductions[item.id] === undefined ? undefined : Math.pow(10, -reductions[item.id]! / 20)}
                   onDrag={(values) => duckDrag(item.id, values)} onHold={(held) => onActive(duckControl(item.id, 'depth'), held)} />
                 <label class="cf-pedal-trigger"><span>Trigger</span>
                   <select value={item.key ?? ''} disabled={busy} aria-label={`${definition.name} trigger`} use:dragSelect
@@ -334,13 +353,6 @@
             {#if item.module === 'confu.compressor'}{@render lamps(item.id, definition.name, 2)}{/if}
             {#if punch}
               <div class="cf-pedal-fn cf-pedal-decal cf-pedal-keys">
-                <div class="cf-pedal-holds">
-                  {#each ['repeat', 'tape'] as action (action)}
-                    {@const id = action as 'repeat' | 'tape'}
-                    <HoldButton label={action === 'repeat' ? 'Repeat' : 'Tape stop'}
-                      onHold={(pressed, source) => onPunch(item.id, id, pressed, source)} />
-                  {/each}
-                </div>
                 <div class="gb-punch-sliders">
                   {#each ['filter', 'crush'] as param (param)}
                     {@const id = param as 'filter' | 'crush'}

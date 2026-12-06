@@ -1,12 +1,12 @@
 <script lang="ts">
   import { cap, light, toneOf, type Track } from './controls';
   import type { BlockId, Group, SongDocument } from '../document';
-  import { BUS_NAMES, segments } from './groups';
+  import { BUS_NAMES, groupOf, segments } from './groups';
   import drumIcon from './design/icons/drum.svg';
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onFold }: {
+  let { song, track, muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onExtend, onFold, onMuteLanes, onSoloLanes, onUngroup }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
@@ -27,6 +27,11 @@
     /** Group these tracks. */
     onGroup: (tracks: BlockId[]) => void;
     /** A group's own key: tap opens its effects, double tap mutes its tracks. */
+    onExtend: (group: number, track: number) => void;
+    /** The group label's Mute and Solo: the same rule as the mixer's keys. */
+    onMuteLanes: (lanes: Track[], immediate: boolean) => void;
+    onSoloLanes: (lanes: Track[], immediate: boolean) => void;
+    onUngroup: (group: BlockId) => void;
     onGroupKey: (group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) => void;
     /** Groups shown folded to their own key (a view setting, not the song). */
     folded: ReadonlySet<BlockId>;
@@ -239,14 +244,41 @@
   </div>
 {/snippet}
 
+{#snippet groupBar(group: Group, lanes: Track[])}
+  {@const shut = folded.has(group.strip.id)}
+  {@const left = lanes.length ? song.tracks[song.tracks.indexOf(lanes[0]!) - 1] : undefined}
+  {@const right = lanes.length ? song.tracks[song.tracks.indexOf(lanes.at(-1)!) + 1] : undefined}
+  {@const allMuted = lanes.length > 0 && lanes.every((lane) => muted.has(lane.id))}
+  {@const allSolo = lanes.length > 0 && lanes.every((lane) => solo.has(lane.id))}
+  <!-- The group's black label: quick keys under its bezel. Folded, only the
+       keys that act on the closed group stay. -->
+  <div class="cx-group-bar" class:is-folded={shut} role="toolbar" aria-label={`${group.name} group keys`}>
+    {#if !shut}<button type="button" disabled={busy || !left || !!groupOf(song, left)} aria-label={`Extend ${group.name} left`}
+      title="Add the track on the left" onclick={() => left && onExtend(group.strip.id, left.id)}>‹+</button>{/if}
+    <button type="button" class="is-mute" aria-pressed={allMuted} disabled={!lanes.length} aria-label={`Mute ${group.name} group`}
+      title="Mute the group (⇧ now, else at the bar)" onclick={(event) => onMuteLanes(lanes, event.shiftKey)}>M</button>
+    <button type="button" class="is-solo" aria-pressed={allSolo} disabled={!lanes.length} aria-label={`Solo ${group.name} group`}
+      title="Solo the group (⇧ now, else at the bar)" onclick={(event) => onSoloLanes(lanes, event.shiftKey)}>S</button>
+    {#if !shut}
+      <button type="button" disabled={busy} aria-label={`Ungroup ${group.name}`} title="Ungroup: the tracks stay, the group bus goes (undoable)"
+        onclick={() => onUngroup(group.strip.id)}>×</button>
+      <button type="button" disabled={busy || !right || !!groupOf(song, right)} aria-label={`Extend ${group.name} right`}
+        title="Add the track on the right" onclick={() => right && onExtend(group.strip.id, right.id)}>+›</button>
+    {/if}
+  </div>
+{/snippet}
+
 <section class="cx-strip" aria-label="Tracks" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
   <div class="cx-strip-rail" bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
     {#each runs as run, r (run.group ? `g${run.group.strip.id}` : `t${run.columns[0]?.kind === 'track' ? run.columns[0].lane.id : r}`)}
       {#if run.group}
         <div class="cx-group" role="group" aria-label={`${run.group.name} group`}>
-          {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}
-            {#if column.kind === 'group'}{@render groupKey(column.group, column.bus, column.members)}{:else}{@render key(column.lane, column.index)}{/if}
-          {/each}
+          <div class="cx-group-keys">
+            {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}
+              {#if column.kind === 'group'}{@render groupKey(column.group, column.bus, column.members)}{:else}{@render key(column.lane, column.index)}{/if}
+            {/each}
+          </div>
+          {@render groupBar(run.group, run.columns.flatMap((column) => column.kind === 'group' ? column.members : []))}
         </div>
       {:else}
         {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}

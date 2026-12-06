@@ -153,8 +153,9 @@ export const FACES: Record<string, Face> = {
       {
         name: "Oscillator", signal: 'sound',
         rows: [
-          [{ id: "range", kind: 'switch' }, [{ id: "pulse", kind: 'switch' }, { id: "saw", kind: 'switch' }],
-            { id: "pwm_source", kind: 'switch', legend: "PWM" }],
+          // Pulse sits under its width modulation source; saw under range.
+          [{ id: "range", kind: 'switch' }, { id: "pwm_source", kind: 'switch', legend: "PWM" }],
+          [{ id: "saw", kind: 'switch' }, { id: "pulse", kind: 'switch' }],
           [{ id: "osc_lfo", kind: 'fader', legend: "LFO" }, { id: "pw", kind: 'fader', legend: "WIDTH" },
             { id: "sub", kind: 'fader' }, { id: "noise", kind: 'fader' }],
         ],

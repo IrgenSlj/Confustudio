@@ -99,6 +99,44 @@
       b: paramControl(workspace, reverb, 'confu.reverb', 'decay', 'Decay', 'ink', 'Reverb Decay') },
   ]);
   const master = $derived(paramControl(workspace, song.routing.bus, 'confu.master', 'gain', 'Master', 'ink', 'Master Level'));
+  /** Mouse dragging on the channel surface pans like native touch scrolling. */
+  function panRail(node: HTMLElement) {
+    let start: { id: number; x: number; y: number; scroll: number } | null = null;
+    let moved = false;
+    function down(e: PointerEvent) {
+      if (e.pointerType === 'touch' || e.button !== 0 || (e.target as Element).closest('[role=slider]')) return;
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, scroll: node.scrollLeft };
+      moved = false;
+    }
+    function move(e: PointerEvent) {
+      if (e.pointerId !== start?.id) return;
+      const dx = e.clientX - start.x;
+      if (!moved && Math.abs(dx) < 6) return;
+      if (!moved && Math.abs(e.clientY - start.y) > Math.abs(dx)) { start = null; return; }
+      moved = true;
+      node.setPointerCapture(e.pointerId);
+      node.scrollLeft = start.scroll - dx * node.clientWidth / node.getBoundingClientRect().width;
+    }
+    function end() { start = null; }
+    function click(e: MouseEvent) {
+      if (moved && e.detail > 0) { e.preventDefault(); e.stopPropagation(); }
+      moved = false;
+    }
+    node.addEventListener('pointerdown', down);
+    node.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    node.addEventListener('click', click, true);
+    return { destroy() {
+      node.removeEventListener('pointerdown', down);
+      node.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+      node.removeEventListener('click', click, true);
+    } };
+  }
   const masterId = $derived(song.routing.limiter);
 </script>
 
@@ -110,6 +148,7 @@
 
 {#snippet fader(control: ControlModel, meter: number | undefined)}
   <Control {control} phone={false} fader compact length="var(--fader-len)" {meter}
+    onPan={(dx) => { if (scroller) scroller.scrollLeft -= dx; }}
     onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
 {/snippet}
 
@@ -118,7 +157,7 @@
 {/snippet}
 
 <div class="cx-mixer-area" class:is-narrow={columns.width < 80} style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
-  <div class="cx-console-rail" bind:this={scroller}>
+  <div class="cx-console-rail" bind:this={scroller} use:panRail>
   <section class="cx-console" aria-label="Mixer channels" style:--lanes={layout.length}>
     {#each outlines as outline (outline.group.strip.id)}
       <div class="cx-group-outline" style:grid-column={`${outline.start + 1} / span ${outline.span}`} aria-hidden="true"></div>
@@ -135,8 +174,8 @@
         </button>
         <div class="cx-ch-pan">{@render knob(column.pan)}</div>
         <div class="cx-ms">
-          <button type="button" class="is-mute" aria-pressed={isMuted} disabled={!lanes.length} aria-label={`Mute ${column.group.name} group`} onclick={(event) => onMute(lanes, event.shiftKey)}>M</button>
-          <button type="button" class="is-solo" aria-pressed={isSolo} disabled={!lanes.length} aria-label={`Solo ${column.group.name} group`} onclick={(event) => onSolo(lanes, event.shiftKey)}>S</button>
+          <button type="button" class="is-mute" aria-pressed={isMuted} disabled={!lanes.length} aria-label={`Mute ${column.group.name} group`} onclick={(event) => onMute(lanes, event.shiftKey)}>Mute</button>
+          <button type="button" class="is-solo" aria-pressed={isSolo} disabled={!lanes.length} aria-label={`Solo ${column.group.name} group`} onclick={(event) => onSolo(lanes, event.shiftKey)}>Solo</button>
         </div>
         {@render fader(column.gain, levels[column.group.strip.id] ?? 0)}
         {#if !lanes.length}
@@ -161,8 +200,8 @@
         {/if}
         <div class="cx-ch-pan">{@render knob(strip.pan)}</div>
         <div class="cx-ms">
-          <button type="button" class="is-mute" aria-pressed={isMuted} aria-label={`Mute ${strip.name} channel`} onclick={(event) => onMute(strip.lanes, event.shiftKey)}>M</button>
-          <button type="button" class="is-solo" aria-pressed={isSolo} aria-label={`Solo ${strip.name} channel`} onclick={(event) => onSolo(strip.lanes, event.shiftKey)}>S</button>
+          <button type="button" class="is-mute" aria-pressed={isMuted} aria-label={`Mute ${strip.name} channel`} onclick={(event) => onMute(strip.lanes, event.shiftKey)}>Mute</button>
+          <button type="button" class="is-solo" aria-pressed={isSolo} aria-label={`Solo ${strip.name} channel`} onclick={(event) => onSolo(strip.lanes, event.shiftKey)}>Solo</button>
         </div>
         {@render fader(strip.gain, levels[strip.meter] ?? 0)}
       </div>
