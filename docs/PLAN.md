@@ -636,7 +636,7 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    More owner notes will follow and join this round.
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.
-3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1, E3, S6 (E2 done).
+3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1 step 2–3, E3, S6 (E2 and E1 step 1 done).
 
 - **Live record:** note and chord recording now resolves the event timestamp
   against rendered Rust sequencer history, including MIDI note input. Retest
@@ -676,8 +676,14 @@ Done: A1 limiter hold and two-stage release, 4 ms S-curve lookahead
 (attack sidebands above 2 kHz −19.5 → −45.8 dB) and a gliding ceiling;
 A2 sinc sampler playback (golden metrics for all). Next, in order:
 
-1. **E1 audio-thread budget:** shed oversampling and chorus under load
-   before dropping audio; per-voice cost in the stress report. Moving the
+1. **E1 audio-thread budget.** Step 1 is done (2026-12-08). Chrome 146+
+   reports underruns in `AudioContext.playbackStats`. When it does, the
+   host pauses spectrum and track scopes; master meters keep running.
+   They return after 15 s without a dropout. That frees the 0.6–1.1 ms
+   per stress block that analysis costs, with no change to the sound.
+   Step 2, shedding oversampling and chorus, changes the sound. It waits
+   for the owner's call: it needs crossfaded switching and a listening
+   check. Step 3 adds per-voice cost to the stress report. Moving the
    spectrum to a worker is closed (2026-12-08): one 2048-point analysis
    takes 40 µs here, staggered across blocks at 30 Hz, about 0.12% of a
    core per visible analyser; a worker ring would save under 1% on a

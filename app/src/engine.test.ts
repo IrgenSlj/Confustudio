@@ -195,3 +195,42 @@ test('limits in-flight controls and waits for old slots before sending a live lo
     await host.close();
   }
 });
+
+test('reported underruns pause spectrum and track scopes, which return after a clean spell', async () => {
+  vi.useFakeTimers();
+  const postMessage = vi.fn();
+  const context = { state: 'running', currentTime: 0, playbackStats: { underrunEvents: 0 }, close: vi.fn(async () => {}) };
+  const host = Reflect.construct(EngineHost, [
+    context, { port: { postMessage, close: vi.fn() }, disconnect() {} },
+  ]) as EngineHost;
+  const onWarning = vi.fn();
+  host.onWarning = onWarning;
+  (host as unknown as { slots: Record<string, number> }).slots = { track: 3, main: 4 };
+  const lastTaps = () => postMessage.mock.calls.map(([m]) => m).filter((m) => m.type === 'signals').at(-1)?.taps;
+  try {
+    host.monitor([
+      { block: 'track', scope: true, spectrum: true },
+      { block: 'main', scope: true, master: true },
+    ]);
+    expect(lastTaps()).toMatchObject([{ scope: true, spectrum: true }, { scope: true }]);
+
+    context.currentTime = 1;
+    context.playbackStats.underrunEvents = 2;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.sheddingAnalysis).toBe(true);
+    expect(host.underrunEvents).toBe(2);
+    expect(onWarning).toHaveBeenCalledOnce();
+    expect(lastTaps()).toMatchObject([{ scope: false, spectrum: false }, { scope: true, master: true }]);
+
+    context.currentTime = 15;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.sheddingAnalysis).toBe(true);
+    context.currentTime = 16.5;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.sheddingAnalysis).toBe(false);
+    expect(lastTaps()).toMatchObject([{ scope: true, spectrum: true }, { scope: true }]);
+  } finally {
+    await host.close();
+    vi.useRealTimers();
+  }
+});

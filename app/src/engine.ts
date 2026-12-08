@@ -64,6 +64,12 @@ async function openAudioNode(context: AudioContext, processorOptions: EngineStar
   }
 }
 
+/** Seconds without a reported underrun before shed analysis returns. */
+const SHED_RECOVERY_SECONDS = 15;
+
+/** Chrome's playback statistics (146+); other browsers leave it undefined. */
+interface PlaybackStats { underrunEvents: number }
+
 export class EngineHost {
   private records = new Encoder();
   private flushQueued = false;
@@ -88,6 +94,10 @@ export class EngineHost {
   private readonly residentSamples = new Set<string>();
   private recordId = 0;
   private readonly recordRequests = new Map<number, (target?: RecordTarget) => void>();
+  private underruns = 0;
+  private lastUnderrun = -Infinity;
+  /** Spectrum and non-master scopes are paused after reported underruns. */
+  private shedding = false;
   onError: ((error: Error) => void) | null = null;
   onWarning: ((message: string) => void) | null = null;
   onStateChange: ((state: AudioContextState) => void) | null = null;
@@ -100,6 +110,40 @@ export class EngineHost {
     private readonly binary?: EngineBinary,
   ) {
     node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.receive(e.data);
+    const watch = setInterval(() => this.watchUnderruns(), 1000);
+    this.lifecycle.signal.addEventListener('abort', () => clearInterval(watch));
+  }
+
+  /** Dropouts the browser reported since audio started, where it reports them. */
+  get underrunEvents(): number {
+    return this.underruns;
+  }
+
+  /** Display analysis is paused to give the audio thread headroom. */
+  get sheddingAnalysis(): boolean {
+    return this.shedding;
+  }
+
+  // Audio first: the first thing an overloaded audio thread gives up is
+  // analysis the player only sees. Sound quality is never shed here.
+  private watchUnderruns(): void {
+    const stats = (this.context as AudioContext & { playbackStats?: PlaybackStats }).playbackStats;
+    const events = stats?.underrunEvents;
+    if (typeof events !== 'number') return;
+    const now = this.context.currentTime;
+    if (events > this.underruns) {
+      this.underruns = events;
+      this.lastUnderrun = now;
+      if (!this.shedding) this.setShedding(true);
+    } else if (this.shedding && now - this.lastUnderrun > SHED_RECOVERY_SECONDS) {
+      this.setShedding(false);
+    }
+  }
+
+  private setShedding(on: boolean): void {
+    this.shedding = on;
+    if (on) this.onWarning?.('Audio dropouts reported: spectrum and track scopes are paused.');
+    if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
   }
 
   /** Boots audio. Call from a user gesture (browsers require one). */
@@ -492,7 +536,9 @@ export class EngineHost {
   private taps(slots: Record<BlockId, number>): SignalTap[] {
     return this.subscriptions.flatMap(({ block, scope = false, spectrum = false, noteOns = false, sound = false, master = false, gainReduction = false }) => {
       const slot = slots[block];
-      return slot === undefined ? [] : [{ block, slot, scope, spectrum, noteOns, sound, master, gainReduction }];
+      if (slot === undefined) return [];
+      const shed = this.shedding;
+      return [{ block, slot, scope: scope && !(shed && !master), spectrum: spectrum && !shed, noteOns, sound, master, gainReduction }];
     });
   }
 
