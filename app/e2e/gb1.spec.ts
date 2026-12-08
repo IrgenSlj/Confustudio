@@ -26,6 +26,14 @@ async function openArea(page: Page, name: string) {
   if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
 }
 
+/** Opens the instrument panel: a drawer on phones, a closable side panel on wide windows. */
+async function openInstrument(page: Page) {
+  const instrument = panel(page, 'Instrument');
+  if (!await instrument.count()) await page.getByRole('button', { name: 'Instrument controls', exact: true }).click();
+  await expect(instrument).toBeVisible();
+  return instrument;
+}
+
 async function openEffects(page: Page) {
   const fx = gear(page).getByRole('button', { name: 'FX', exact: true });
   if (await fx.count() && await fx.getAttribute('aria-pressed') !== 'true') await fx.click();
@@ -200,6 +208,7 @@ test('the synth glides between notes when Glide is up', async ({ page, isMobile 
   test.skip(isMobile, 'the instrument panel is a drawer on phones');
   await page.goto('/');
   await trackKey(page, 'Lead').click();
+  await openInstrument(page);
   const glide = page.getByRole('slider', { name: /Glide/ }).first();
   await expect(glide).toBeVisible();
   await glide.focus();
@@ -870,6 +879,7 @@ test('saves a sound preset, loads it back in one undo step, and keeps it after a
   test.skip(info.project.name === 'phone-chrome', 'phones reach the panel through the drawer; the flow is the same');
   await page.goto('/');
   await trackKey(page, 'Bass').click();
+  await openInstrument(page);
   const cutoff = screen(page).getByRole('slider', { name: 'Cutoff', exact: true });
   const presets = page.getByRole('group', { name: 'Bass sound presets' });
   const picker = presets.getByRole('combobox', { name: 'Bass sound preset' });
@@ -889,6 +899,7 @@ test('saves a sound preset, loads it back in one undo step, and keeps it after a
   await expect(cutoff).not.toHaveAttribute('aria-valuetext', '20.0 kHz');
   await page.reload();
   await trackKey(page, 'Bass').click();
+  await openInstrument(page);
   // Once in the library; the picker's caption may also name it when the
   // reloaded sound still matches (the undo may not have autosaved yet).
   await expect(picker.locator('optgroup[label="Yours"] option', { hasText: 'Open wide' })).toHaveCount(1);
@@ -1531,6 +1542,37 @@ test('the portrait FX drawer switches between track and master', async ({ page, 
   await master.click();
   await expect(master).toHaveAttribute('aria-pressed', 'true');
   await expect(board.getByRole('article', { name: /FireFighter limiter/ })).toBeVisible();
+});
+
+test('wide side panels open on their keys and close on the key or their X', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone-chrome', 'phones use drawers');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const device = page.locator('.gb-device');
+  const fitted = (await device.boundingBox())!;
+  const instrument = panel(page, 'Instrument');
+  const rack = panel(page, 'Effects rack');
+  const sound = page.getByRole('button', { name: 'Instrument controls', exact: true });
+  const fx = gear(page).getByRole('button', { name: 'FX', exact: true });
+  await expect(instrument).toHaveCount(0);
+  await expect(rack).toHaveCount(0);
+  await sound.click();
+  await expect(instrument).toBeVisible();
+  await expect(sound).toHaveAttribute('aria-pressed', 'true');
+  await fx.click();
+  await expect(rack).toBeVisible();
+  await expect(instrument).toBeVisible();
+  // Opening panels never moves or rescales the box.
+  expect((await device.boundingBox())!).toEqual(fitted);
+  await sound.click();
+  await expect(instrument).toHaveCount(0);
+  await expect(sound).toBeFocused();
+  await rack.getByRole('button', { name: 'Close effects', exact: true }).click();
+  await expect(rack).toHaveCount(0);
+  await expect(fx).toBeFocused();
+  await sound.click();
+  await instrument.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await expect(instrument).toHaveCount(0);
 });
 
 test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {

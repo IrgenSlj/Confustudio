@@ -11,7 +11,7 @@
    * stage. Narrow (portrait) windows keep the device alone and show the side
    * gear as drawers at native size, so its controls stay finger-sized.
    */
-  let { width, height: baseHeight, grow = 0, sideWidth, left, right, device, onCloseDrawer, drawer = $bindable(null), sidesInline = $bindable(true), extra = $bindable(0) }: {
+  let { width, height: baseHeight, grow = 0, sideWidth, left, right, showLeft = true, showRight = true, device, onCloseDrawer, drawer = $bindable(null), sidesInline = $bindable(true), extra = $bindable(0) }: {
     width: number;
     /** The box's design height at rest. */
     height: number;
@@ -23,6 +23,10 @@
     sideWidth: number;
     left?: Snippet;
     right?: Snippet;
+    /** Wide windows: whether each side panel is open. Its place beside the
+     * box stays reserved, so opening one never moves or rescales the box. */
+    showLeft?: boolean;
+    showRight?: boolean;
     device: Snippet;
     onCloseDrawer: () => void;
     drawer?: 'left' | 'right' | null;
@@ -179,9 +183,9 @@
   <div class="cx-bench-content" inert={drawer !== null} style:width={`${contentWidth}px`} style:height={`${height}px`}
     style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${scale})`}
     style:--cx-scale={scale} style:--cx-side={`${sideWidth}px`} style:--cx-gap={`${GAP}px`} style:--cx-device-w={`${width}px`}>
-    {#if sidesInline && left}<div class="cx-bench-side is-left">{@render left()}</div>{/if}
+    {#if sidesInline && left}<div class="cx-bench-side is-left">{#if showLeft}{@render left()}{/if}</div>{/if}
     <div class="cx-bench-device">{@render device()}</div>
-    {#if sidesInline && right}<div class="cx-bench-side is-right">{@render right()}</div>{/if}
+    {#if sidesInline && right}<div class="cx-bench-side is-right">{#if showRight}{@render right()}{/if}</div>{/if}
   </div>
   {#if !sidesInline && drawer}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Escape and the close button also close the drawer.) -->

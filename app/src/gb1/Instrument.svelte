@@ -171,6 +171,11 @@
   /** Narrow windows show the side gear as drawers. */
   let drawer = $state<'left' | 'right' | null>(null);
   let sidesInline = $state(true);
+  /** Wide windows: the side panels open on their keys and close again on
+   * the key or their X. */
+  let panels = $state({ left: false, right: false });
+  const leftOpen = $derived(sidesInline ? panels.left : drawer === 'left');
+  const rightOpen = $derived(sidesInline ? panels.right : drawer === 'right');
   let drawerTrigger: HTMLElement | null = null;
   let heldStep = $state<number | null>(null);
   let seqOffset = $state(0);
@@ -372,7 +377,7 @@
   const trackInfo = $derived(workspace && song && track ? workspace.trackInfo(track.id) : null);
   const trackVoice = $derived(song?.routing.voices.find((voice) => voice.instrument.id === track?.instrument));
   const visiblePedals = $derived.by(() => {
-    if (!song || !(sidesInline || drawer === 'right') || screensaver) return [];
+    if (!song || !rightOpen || screensaver) return [];
     if (chainTarget === 'master') return song.routing.master;
     if (chainTarget === 'group') {
       return song.routing.groups?.find((group) => group.strip.id === trackVoice?.group)?.effects ?? [];
@@ -1315,7 +1320,8 @@
 
   async function openInstrument(trigger?: HTMLElement) {
     releasePunches();
-    if (!sidesInline) {
+    if (sidesInline) panels.left = true;
+    else {
       if (!drawer) drawerTrigger = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
       drawer = 'left';
     }
@@ -1325,7 +1331,21 @@
     panel?.focus({ preventScroll: true });
   }
 
-  function closeSide() {
+  /** Closes a drawer, or on wide windows the given side panel, and hands
+   * focus back to the key that opens it. */
+  function closeSide(side?: 'left' | 'right') {
+    if (sidesInline && side) {
+      if (side === 'left') {
+        commitControlGesture();
+        heldControl = null;
+        heldStep = null;
+        picker = null;
+        confirming = null;
+      }
+      panels[side] = false;
+      void tick().then(() => document.querySelector<HTMLElement>(side === 'left' ? '.cx-transport-key.is-browse' : '.cx-fx-key')?.focus({ preventScroll: true }));
+      return;
+    }
     const trigger = drawer ? drawerTrigger : null;
     if (drawer === 'left') {
       commitControlGesture();
@@ -1365,7 +1385,8 @@
   function showEffects(target: 'voice' | 'group' | 'master', trigger: HTMLButtonElement) {
     chainTarget = target;
     releasePunches();
-    if (!sidesInline) {
+    if (sidesInline) panels.right = true;
+    else {
       drawerTrigger = trigger;
       drawer = 'right';
     }
@@ -1875,8 +1896,8 @@
       <img src={recordIcon} width="28" height="28" alt="" />
       <kbd class="cf-keyhint value-11" aria-hidden="true">⇧R</kbd>
     </button>
-    <button type="button" class="cx-transport-key is-browse" aria-pressed={sidesInline ? undefined : drawer === 'left'} aria-label="Instrument controls"
-      onclick={(event) => { picker = null; void openInstrument(event.currentTarget); }}>
+    <button type="button" class="cx-transport-key is-browse" aria-pressed={leftOpen} aria-label="Instrument controls"
+      onclick={(event) => { if (leftOpen) closeSide('left'); else { picker = null; void openInstrument(event.currentTarget); } }}>
       <img src={instrumentIcon} width="54" height="36" alt="" />
     </button>
   </div>
@@ -2103,8 +2124,8 @@
       {/each}
     </div>
     <!-- The effects key: red like the instrument key, at the bottom-right edge. -->
-    <button type="button" class="cx-fx-key" aria-label="FX" title="Effects" aria-pressed={sidesInline ? undefined : drawer === 'right'}
-      onclick={(event) => showEffects(chainTarget, event.currentTarget)}><img src={effectsIcon} width="40" height="30" alt="" /></button>
+    <button type="button" class="cx-fx-key" aria-label="FX" title="Effects" aria-pressed={rightOpen}
+      onclick={(event) => { if (rightOpen) closeSide('right'); else showEffects(chainTarget, event.currentTarget); }}><img src={effectsIcon} width="40" height="30" alt="" /></button>
   </nav>
 {/snippet}
 
@@ -2157,7 +2178,7 @@
       <header class="cf-encl-head">
         <strong class="cf-label label-11">Instrument · {track?.name ?? ''}</strong>
         <div class="cx-instrument-actions">
-          {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
+          <button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={() => closeSide('left')}><img src={closeIcon} width="16" height="16" alt="" /></button>
         </div>
       </header>
           {#if track && !picker && confirming !== 'replace'}
@@ -2211,7 +2232,7 @@
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
       <header class="cf-encl-head">
         <strong class="cf-label label-11">{chainTarget === 'master' ? 'Master effects' : chainTarget === 'group' ? 'Group effects' : `${track?.name ?? ''} effects`}</strong>
-        {#if !sidesInline}<button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={closeSide}><img src={closeIcon} width="16" height="16" alt="" /></button>{/if}
+        <button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={() => closeSide('right')}><img src={closeIcon} width="16" height="16" alt="" /></button>
       </header>
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
         onUngroup={(group) => void ungroup(group)} {reductions} {spectra} tick={duckTick} {playing}
@@ -2224,7 +2245,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Studio shortcuts run when the instrument has focus.) -->
   <div class="gb gb-studio cx-studio" class:cf-show-keys={hints} class:is-shift={secondLayer}
     role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
-    <Stage width={DEVICE.width} height={DEVICE.height} grow={GROW} bind:extra sideWidth={SIDE_WIDTH} {left} {right} {device} onCloseDrawer={closeSide} bind:drawer bind:sidesInline />
+    <Stage width={DEVICE.width} height={DEVICE.height} grow={GROW} bind:extra sideWidth={SIDE_WIDTH} {left} {right} showLeft={panels.left} showRight={panels.right} {device} onCloseDrawer={() => closeSide()} bind:drawer bind:sidesInline />
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
       <div class="gb-delete-toast" role="status">Track deleted <button type="button" class="gb-text-key" onclick={() => void history()}>Undo delete</button></div>
     {/if}
