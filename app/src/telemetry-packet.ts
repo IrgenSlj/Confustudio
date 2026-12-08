@@ -5,7 +5,7 @@ import {
 
 // Fixed capacity, variable records. IDs and counts are u32 words. Audio
 // data use the same positions as f32 words, so stable IDs keep all 32 bits.
-export const TELEMETRY_HEADER = 10;
+export const TELEMETRY_HEADER = 11;
 const READOUT_VALUES = 8;
 const MODULATED_VALUES = 16;
 export const TELEMETRY_BYTES = 4 * (
@@ -18,7 +18,7 @@ export function unpackTelemetry(packet: TelemetryPacket): Telemetry {
   const words = new Uint32Array(packet.buffer);
   const values = new Float32Array(packet.buffer);
   const [signalCount, noteCount, headCount, soundCount, pending, deferredBlocks, droppedEvents,
-    rejectedBatches, coalescedPreviews, droppedPreviews] = words;
+    rejectedBatches, coalescedPreviews, droppedPreviews, shortFrames] = words;
   let at = TELEMETRY_HEADER;
   const signals: BlockSignal[] = [];
   for (let i = 0; i < signalCount!; i++) {
@@ -64,6 +64,7 @@ export function unpackTelemetry(packet: TelemetryPacket): Telemetry {
     controlQueue: {
       pending: pending!, deferredBlocks: deferredBlocks!, droppedEvents: droppedEvents!,
       rejectedBatches: rejectedBatches!, coalescedPreviews: coalescedPreviews!, droppedPreviews: droppedPreviews!,
+      shortFrames: shortFrames!,
     },
     skippedTelemetry: packet.skipped,
   };

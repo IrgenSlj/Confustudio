@@ -636,7 +636,7 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    More owner notes will follow and join this round.
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.
-3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1, E2, E3, S6.
+3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1, E3, S6 (E2 done).
 
 - **Live record:** note and chord recording now resolves the event timestamp
   against rendered Rust sequencer history, including MIDI note input. Retest
@@ -699,7 +699,10 @@ reverb and sampler now follow the 5× rule. **WASM SIMD** (`simd128`)
 stays off: bit-identical, but the stress song renders no faster, since
 the DSP is per-sample recursion the compiler cannot vectorise.
 3. **A7** done 2026-12-08: Keep clips are symmetric 24-bit, shared with the song export.
-   **E2** count and fade short engine output. **E3** repaint only on
+   **E2** done 2026-12-08: a short engine block ramps from the last heard
+   sample to silence over 64 frames and is counted (`shortFrames` in the
+   control-queue telemetry). A trapped engine fades its quantum out and
+   raises the fault one quantum later, so host recovery starts from silence. **E3** repaint only on
    telemetry changes; `ResizeObserver` sizes; no per-frame allocation.
 4. Sampler S6 rest: the vintage converter mode.
 

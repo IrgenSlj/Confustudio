@@ -353,3 +353,49 @@ test('bounds telemetry in flight, then resumes with fresh scopes after recycling
     vi.unstubAllGlobals();
   }
 });
+
+test('fades a short or faulted engine block out and raises the fault one quantum later', async () => {
+  try {
+    const { messages, patch, create } = await harness();
+    const { processor, receive } = create();
+    receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Encoder().play().take() });
+    const quantum = () => {
+      const l = new Float32Array(128).fill(NaN);
+      const r = new Float32Array(128).fill(NaN);
+      processor.process([], [[l, r]]);
+      return [l, r] as const;
+    };
+    for (let i = 0; i < 3; i++) quantum();
+    const [heardL, heardR] = quantum();
+    const lastL = heardL[127]!;
+    const lastR = heardR[127]!;
+    expect(Math.abs(lastL) + Math.abs(lastR)).toBeGreaterThan(0);
+
+    const engine = processor as unknown as { x: Record<string, unknown> };
+    const real = engine.x;
+    const swap = (process: (e: number, frames: number) => number) => {
+      engine.x = Object.assign(Object.create(null), real, { confu_process: process });
+    };
+
+    // A short block ramps from the last sample heard instead of stepping.
+    const process = real.confu_process as (e: number, frames: number) => number;
+    swap((e, frames) => process(e, frames - 28));
+    for (let i = 0; i < 8; i++) quantum();
+    swap(process);
+    for (let i = 0; i < 8; i++) quantum();
+    const short = messages.flatMap((m) => m.type === 'telemetry' ? [m.controlQueue?.shortFrames ?? 0] : []);
+    expect(short.at(-1)).toBe(8 * 28);
+
+    const [beforeL, beforeR] = quantum();
+    swap(() => { throw new WebAssembly.RuntimeError('unreachable'); });
+    const [l, r] = quantum();
+    const gain = (i: number) => Math.max(0, 1 - (i + 1) / 64);
+    for (let i = 0; i < 128; i++) {
+      expect(l[i]).toBeCloseTo(beforeL[127]! * gain(i), 6);
+      expect(r[i]).toBeCloseTo(beforeR[127]! * gain(i), 6);
+    }
+    expect(() => quantum()).toThrow('unreachable');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -39,6 +39,9 @@ interface Exports extends SampleExports {
 
 const BLOCK = 128;
 const TELEMETRY_FRAMES = BLOCK * TELEMETRY_EVERY;
+// Frames the output ramps over when the engine stops short: about 1.3 ms
+// at 48 kHz, long enough to remove the step and shorter than one block.
+const FADE_FRAMES = 64;
 // Copy at most 32 KiB before each engine block. That outruns the ring's
 // writer by at least 32×, even if the request takes the entire live history.
 const KEEP_COPY_SAMPLES = 8192;
@@ -110,6 +113,13 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private lastPlaying = false;
   private lastCounting = false;
   private framesSinceTelemetry = 0;
+  /** The last sample the player heard on each side, the start of a fade. */
+  private lastLeft = 0;
+  private lastRight = 0;
+  /** Frames the engine did not render since it started. */
+  private shortFrames = 0;
+  /** An engine fault, raised on the quantum after the fade-out. */
+  private fault: unknown;
   private memory!: Uint8Array<ArrayBuffer>;
   private wasmFloats!: Float32Array<ArrayBuffer>;
   private left!: Float32Array<ArrayBuffer>;
@@ -339,9 +349,19 @@ class ConfuProcessor extends AudioWorkletProcessor {
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const out = outputs[0];
     const frames = out?.[0]?.length ?? BLOCK;
+    // A trapped engine has unknown state: fade this quantum out, then raise
+    // the error on the next one so the host's processor-error recovery runs
+    // against silence instead of a step.
+    if (this.fault !== undefined) throw this.fault;
     for (let offset = 0; offset < frames; offset += BLOCK) {
-      this.applyQueue();
-      this.render(Math.min(frames - offset, BLOCK), out, offset);
+      try {
+        this.applyQueue();
+        this.render(Math.min(frames - offset, BLOCK), out, offset);
+      } catch (error) {
+        this.fault = error ?? new Error('the engine faulted');
+        this.fadeOut(out, offset, frames);
+        break;
+      }
     }
     if (pilot && out?.[1]) {
       const right = out[1];
@@ -366,6 +386,14 @@ class ConfuProcessor extends AudioWorkletProcessor {
     const click = this.click;
     if (left) for (let i = 0; i < n; i++) left[offset + i] = this.left[i]! + click[i]!;
     if (right) for (let i = 0; i < n; i++) right[offset + i] = this.right[i]! + click[i]!;
+    if (n) {
+      this.lastLeft = left ? left[offset + n - 1]! : 0;
+      this.lastRight = right ? right[offset + n - 1]! : 0;
+    }
+    if (n < frames) {
+      this.shortFrames += frames - n;
+      this.fadeOut(out, offset + n, offset + frames);
+    }
 
     const barOffset = this.x.confu_capture_clock(this.engine);
     const playing = barOffset !== -2;
@@ -390,6 +418,23 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.lastPlaying = playing;
       this.lastCounting = counting;
       this.framesSinceTelemetry = 0;
+    }
+  }
+
+  /** Ramps from the last heard sample to silence over `[from, to)`. */
+  private fadeOut(out: Float32Array[] | undefined, from: number, to: number): void {
+    const left = out?.[0];
+    const right = out?.[1];
+    for (let i = from; i < to; i++) {
+      const gain = Math.max(0, 1 - (i - from + 1) / FADE_FRAMES);
+      if (left) left[i] = this.lastLeft * gain;
+      if (right) right[i] = this.lastRight * gain;
+    }
+    if (to - from >= FADE_FRAMES) this.lastLeft = this.lastRight = 0;
+    else {
+      const gain = Math.max(0, 1 - (to - from) / FADE_FRAMES);
+      this.lastLeft *= gain;
+      this.lastRight *= gain;
     }
   }
 
@@ -456,6 +501,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     words[7] = this.rejectedBatches;
     words[8] = this.coalescedPreviews;
     words[9] = this.droppedPreviews;
+    words[10] = this.shortFrames;
     message.graph = this.graphId;
     message.renderTime = (currentFrame + quantumEnd) / sampleRate;
     message.position = this.x.confu_position(this.engine);

@@ -47,6 +47,8 @@ export interface Telemetry {
   controlQueue?: {
     pending: number; deferredBlocks: number; droppedEvents: number; rejectedBatches: number;
     coalescedPreviews: number; droppedPreviews: number;
+    /** Frames the engine left unrendered, faded out instead of cut. */
+    shortFrames?: number;
   };
   /** Visual frames skipped because the main thread had all packet buffers. */
   skippedTelemetry?: number;
