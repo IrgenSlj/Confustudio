@@ -29,7 +29,7 @@ async function editFirstStep(page: Page) {
 
 async function reloadFace(page: Page, name: string, track: string) {
   await closeDrawer(page);
-  await page.getByRole('navigation', { name: 'Gear' }).getByRole('button', { name: 'Song', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Gear' }).getByRole('button', { name: 'Project', exact: true }).click();
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await page.getByRole('region', { name: 'Tracks', exact: true }).getByRole('button', { name: track, exact: true }).click();

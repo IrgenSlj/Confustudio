@@ -97,7 +97,7 @@ test('edits and saves a real song through the designed controls', async ({ page 
   await tempo.focus();
   await page.keyboard.press('ArrowUp');
   await expect(tempo).toHaveAttribute('aria-valuetext', '123');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await expect(step).toHaveClass(/is-accent/);
@@ -105,7 +105,7 @@ test('edits and saves a real song through the designed controls', async ({ page 
   await trackKey(page, 'Bass').click();
   await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
   await expect(screen(page).getByRole('slider', { name: 'Cutoff', exact: true })).toBeVisible();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByRole('button', { name: 'Stage', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'stage');
   await openArea(page, 'Mixer');
@@ -252,7 +252,7 @@ test('pedalboard and arrangement use undoable Rust edits', async ({ page }) => {
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
   const closeEffects = board.getByRole('button', { name: 'Close effects' });
   if (await closeEffects.count()) await closeEffects.click();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   const sections = page.getByRole('listbox', { name: 'Sections' });
   await page.getByRole('button', { name: 'Start with A01' }).click();
   await expect(sections.getByRole('option')).toHaveCount(1);
@@ -373,7 +373,7 @@ test('track edits persist and undo restores the exact lane', async ({ page }) =>
   }
   await page.getByRole('button', { name: 'Undo delete' }).click();
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
@@ -399,7 +399,7 @@ test('initializes a newly added sequencer inside the live graph transaction', as
   });
   await page.goto('/');
   await screen(page).getByRole('button', { name: 'Next pattern' }).click();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByRole('button', { name: 'Start with A02', exact: true }).click();
   await page.getByRole('button', { name: 'Song mode', exact: true }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -428,7 +428,7 @@ test('adds an acid bass track with its own controls and keeps it through reload'
   if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
     await instrument.getByRole('button', { name: 'Close panel' }).click();
   }
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Acid', exact: true }).first()).toBeAttached();
@@ -456,7 +456,7 @@ test('a melodic step takes a chord from the step screen and keeps it through rel
   const chord = screen(page).getByRole('combobox', { name: 'Chord' });
   await chord.selectOption('m7');
   await expect(screen(page).getByText(/^MIN7 · /)).toBeVisible();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await trackKey(page, 'Bass').click();
@@ -558,7 +558,7 @@ test('opens an older browser song and saves edits through the Rust document', as
   await expect(tempo).toHaveAttribute('aria-valuetext', '99');
   await expect(page.getByRole('button', { name: /^Step 3, on/ })).toHaveAttribute('aria-pressed', 'true');
   await tempo.press('ArrowUp');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await expect(tempo).toHaveAttribute('aria-valuetext', '100');
@@ -641,7 +641,7 @@ test('holding a step turns sound edits into that step\'s locks', async ({ page }
   await page.keyboard.press('ControlOrMeta+z');
   await expect(screen(page).locator('.cx-touch-label').first()).toHaveText('Cut·L');
 
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await trackKey(page, 'Bass').click();
@@ -753,7 +753,7 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
 
 test('screensaver teaches both stopped and playing states and wakes without stopping playback', async ({ page }) => {
   await page.goto('/');
-  const settings = gear(page).getByRole('button', { name: 'Settings', exact: true });
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
   const preview = page.getByRole('button', { name: 'Preview screensaver' });
   const saver = page.getByRole('button', { name: 'Wake screen' });
   await settings.click();
@@ -775,7 +775,7 @@ test('screensaver teaches both stopped and playing states and wakes without stop
 
 test('tapping a Band member wakes the screen on that track', async ({ page }) => {
   await page.goto('/');
-  await gear(page).getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Preview screensaver' }).click();
   const saver = page.getByRole('button', { name: 'Wake screen' });
   const canvas = saver.locator('canvas');
@@ -938,7 +938,7 @@ test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ 
 
 test('records into the pattern the track plays in Song mode', async ({ page }) => {
   await page.goto('/');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByRole('button', { name: 'Start with A01' }).click();
   await page.getByRole('button', { name: 'Bass: next pattern' }).click();
   await page.getByRole('button', { name: 'Song mode', exact: true }).click();
@@ -1029,9 +1029,12 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   const tempo = await first.getByRole('slider').getAttribute('aria-valuetext');
   const dialog = page.getByRole('dialog', { name: 'Knob library' });
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const settingsKey = gear(page).getByRole('button', { name: 'Settings', exact: true });
+  const settingsKey = page.getByRole('button', { name: 'Settings', exact: true });
   const open = settings.getByRole('button', { name: 'Swap knobs', exact: true });
-  await expect(gear(page).locator(':scope > button.is-settings')).toHaveText('Settings');
+  await expect(gear(page).locator(':scope > button.is-project')).toHaveText('Project');
+  // Song mode lives in PROJECT; the yellow nut on the chassis opens Settings.
+  await expect(gear(page).getByRole('button', { name: 'Song', exact: true })).toHaveCount(0);
+  await expect(page.locator('.cx-settings-nut')).toHaveAccessibleName('Settings');
   await expect(page.locator('.cx-screen').getByRole('button', { name: 'Swap knobs' })).toHaveCount(0);
   await settingsKey.click();
   await open.click();
@@ -1220,7 +1223,7 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   await expect(outline.getByRole('button', { name: 'Extend Group left' })).toBeDisabled();
   await outline.getByRole('button', { name: 'Extend Group right' }).click();
   await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toBeVisible();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toHaveCount(0);
   // The tracks move together, in order, where the first one was.
@@ -1362,7 +1365,7 @@ test('MIDI input records velocity and releases held notes on disconnect and trac
     (window as unknown as { midiFixture: Fixture }).midiFixture.connect(connected), connected);
   await page.goto('/');
   await trackKey(page, 'Bass').click();
-  await gear(page).getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('button', { name: 'Enable MIDI input' }).click();
   await expect(settings.getByRole('button', { name: 'Disable MIDI input' })).toBeVisible();
@@ -1534,7 +1537,7 @@ test('exports the current song, imports a separate copy and keeps it through rel
   await page.goto('/');
   await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'true');
   await pad(page, 1).click();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -1556,7 +1559,7 @@ test('exports the current song, imports a separate copy and keeps it through rel
 
   await page.reload();
   await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'false');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(song.locator('option:checked')).toHaveText('Portable test');
 });
 
@@ -1580,14 +1583,14 @@ test('retries a full-storage save on the cached connection and yields to a schem
     };
   });
   await page.goto('/');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   const status = page.locator('.cx-song-tools output');
   const root = page.locator('html');
   await expect(status).toHaveText('saved');
   await root.evaluate((el) => el.setAttribute('data-storage-full', 'true'));
   await openArea(page, 'Seq');
   await pad(page, 1).click();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(status).toHaveText('not saved (storage full)');
   await root.evaluate((el) => el.removeAttribute('data-storage-full'));
   await page.getByRole('button', { name: 'Retry save' }).click();
@@ -1606,14 +1609,14 @@ test('retries a full-storage save on the cached connection and yields to a schem
   }), nextVersion)).resolves.toBe(nextVersion);
   await openArea(page, 'Seq');
   await pad(page, 2).click();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(status).toHaveText('not saved (storage unavailable)');
   await expect(root).toHaveAttribute('data-storage-opens', '2');
 });
 
 test('recovers the second of two tab edits without overwriting the first', async ({ page, context }) => {
   await page.goto('/');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   const second = await context.newPage();
   await second.goto('/');
@@ -1623,11 +1626,11 @@ test('recovers the second of two tab edits without overwriting the first', async
   await page.bringToFront();
   await openArea(page, 'Seq');
   await pad(page, 1).click();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await second.bringToFront();
   await pad(second, 2).click();
-  await openArea(second, 'Song');
+  await openArea(second, 'Project');
   await expect(second.locator('.cx-song-tools output')).toHaveText('saved as a recovery copy');
   const library = second.getByRole('combobox', { name: 'Song', exact: true });
   await expect(library.locator('option:checked')).toHaveText('Demo (recovered)');
@@ -1635,14 +1638,14 @@ test('recovers the second of two tab edits without overwriting the first', async
   // Another edit stays on the same recovery branch.
   await openArea(second, 'Seq');
   await pad(second, 3).click();
-  await openArea(second, 'Song');
+  await openArea(second, 'Project');
   await expect(second.locator('.cx-song-tools output')).toHaveText('saved as a recovery copy');
   await expect(library.locator('option')).toHaveCount(2);
   await second.reload();
   await expect(pad(second, 1)).toHaveAttribute('aria-pressed', 'true');
   await expect(pad(second, 2)).toHaveAttribute('aria-pressed', 'true');
   await expect(pad(second, 3)).toHaveAttribute('aria-pressed', 'true');
-  await openArea(second, 'Song');
+  await openArea(second, 'Project');
   await library.selectOption({ label: 'Demo' });
   await openArea(second, 'Seq');
   await expect(pad(second, 1)).toHaveAttribute('aria-pressed', 'false');
@@ -1663,7 +1666,7 @@ test('only requests spectrum data for the stress project’s visible pedal chain
   });
   await page.setViewportSize({ width: 414, height: 715 });
   await page.goto('/');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByLabel('Song file', { exact: true })
     .setInputFiles({ name: 'Stress.confu-song.json', mimeType: 'application/json', buffer: stress });
   await expect(page.getByRole('combobox', { name: 'Song', exact: true }).locator('option:checked')).toHaveText('Stress');
@@ -1686,7 +1689,7 @@ test('exports the arrangement as stereo 24-bit WAV with a tail without starting 
   demo.arrangement = [{ pattern: 15, bars: 1 }, { pattern: 0, bars: 1 }];
   const file = Buffer.from(JSON.stringify(demo));
   await page.goto('/');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByLabel('Song file', { exact: true })
     .setInputFiles({ name: 'Arrangement.confu-song.json', mimeType: 'application/json', buffer: file });
   await page.getByRole('button', { name: 'Export WAV', exact: true }).click();
@@ -1787,7 +1790,7 @@ test('a rejected song load recovers the new song stopped on the same context', a
   await screen(page).getByRole('button', { name: 'Next pattern' }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByLabel('Song file', { exact: true })
     .setInputFiles({ name: 'Recovered load.confu-song.json', mimeType: 'application/json', buffer: demo });
 
@@ -1919,7 +1922,7 @@ test('sampler plays and sequences a WAV that survives reopening and portable exp
   for (const track of song.tracks) track.patterns = track.patterns.map(() => [null]);
   song.arrangement = [{ pattern: 0, bars: 1 }];
   await page.goto('/');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await page.getByLabel('Song file', { exact: true }).setInputFiles({
     name: 'Sample test.confu-song.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(song)),
   });
@@ -1956,7 +1959,7 @@ test('sampler plays and sequences a WAV that survives reopening and portable exp
   }
   await pad(page, 1).click();
   await expect(pad(page, 1)).toHaveAttribute('aria-pressed', 'true');
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
   await page.reload();
   await trackKey(page, 'Sampler').click();
@@ -1968,7 +1971,7 @@ test('sampler plays and sequences a WAV that survives reopening and portable exp
   if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
     await instrument.getByRole('button', { name: 'Close panel' }).click();
   }
-  await openArea(page, 'Song');
+  await openArea(page, 'Project');
   const [project] = await Promise.all([
     page.waitForEvent('download'), page.getByRole('button', { name: 'Export song', exact: true }).click(),
   ]);
@@ -1979,7 +1982,7 @@ test('sampler plays and sequences a WAV that survives reopening and portable exp
   try {
     const copy = await other.newPage();
     await copy.goto(page.url());
-    await openArea(copy, 'Song');
+    await openArea(copy, 'Project');
     const damaged = Buffer.from(contents);
     damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 0x04;
     await copy.getByLabel('Song file', { exact: true }).setInputFiles({

@@ -157,15 +157,15 @@
   let reduced = $state(false);
   let speakerPulse = $state(0);
   let speakerMessage = $state('');
-  /** The middle of the box shows one of these; the gear tabs choose. */
+  /** The middle of the box shows one of these; the gear tabs choose. The
+   * PROJECT tab above them opens the song area ('song'). */
   const areas = [
     { id: 'seq', label: 'Seq' },
     { id: 'mixer', label: 'Mixer' },
     { id: 'roll', label: 'Roll' },
     { id: 'automation', label: 'Automation' },
-    { id: 'song', label: 'Song' },
   ] as const;
-  type Area = typeof areas[number]['id'];
+  type Area = typeof areas[number]['id'] | 'song';
   let area = $state<Area>('seq');
   /** Narrow windows show the side gear as drawers. */
   let drawer = $state<'left' | 'right' | null>(null);
@@ -2083,7 +2083,7 @@
           onRetrySave={() => void workspace?.retrySave()}
           {wavProgress} wavReady={wavFile !== null} onWav={() => void exportWav().catch(report)}
           onHistory={(redo) => void history(redo)} onTheme={() => setTheme(theme === 'studio' ? 'stage' : 'studio')}
-          onHints={() => { hints = !hints; }} onSelectTrack={selectTrack} {folded} bind:scroller={mixerScroll} />
+          onHints={() => { hints = !hints; }} onSettings={() => settings.showModal()} onSelectTrack={selectTrack} {folded} bind:scroller={mixerScroll} />
       {/if}
     </div>
   {/if}
@@ -2091,8 +2091,8 @@
 
 {#snippet tabs()}
   <nav class="cx-tabs" aria-label="Gear">
-    <button type="button" class="cx-tab label-11 is-settings" aria-haspopup="dialog" aria-controls="gb-settings"
-      onclick={() => settings.showModal()}>Settings</button>
+    <button type="button" class="cx-tab label-11 is-project" aria-pressed={area === 'song'}
+      title="Song mode, the song library and export" onclick={() => showArea('song')}>Project</button>
     <div class="cx-view-tabs" class:has-effects={!sidesInline}>
       {#each areas as item (item.id)}
         <button type="button" class="cx-tab label-11" aria-pressed={area === item.id}
@@ -2113,9 +2113,21 @@
   {#if song && workspace}
     <div class="gb-device cf-device has-grain cx-unit" style:width={`${DEVICE.width}px`} style:height={`${DEVICE.height + extra}px`}
       style:--cx-air={`${growth.air}px`} style:--cx-screen-grow={`${growth.screen}px`} style:--cx-strip-grow={`${growth.strip}px`}>
-      {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 62 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
+      {#each [{ corner: 'tl', angle: 18 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
         <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
       {/each}
+      <!-- Settings: a yellow plastic nut where the top-right screw would be. -->
+      <button type="button" class="cx-settings-nut" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="gb-settings"
+        onclick={() => settings.showModal()}>
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <path class="cx-nut-shadow" d="M32 6 54.5 19v26L32 58 9.5 45V19Z" transform="translate(1.5 3)" />
+          <path class="cx-nut-body" d="M32 4.5 55.8 18.25v27.5L32 59.5 8.2 45.75v-27.5Z" stroke-linejoin="round" />
+          <path class="cx-nut-face" d="M32 9 51.9 20.5v23L32 55 12.1 43.5v-23Z" stroke-linejoin="round" />
+          <circle class="cx-nut-ring" cx="32" cy="32" r="13" />
+          <circle class="cx-nut-hole" cx="32" cy="32" r="8.5" />
+          <path class="cx-nut-shine" d="M15 21.5 32 11.6l9 5.2" />
+        </svg>
+      </button>
       <header class="gb-head cx-head">
         <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
         <Speaker message={speakerMessage} pulse={speakerPulse} idle={!playing && !starting && !recording && !readout} {reduced} phone={false} wide {theme} disabled={!track}

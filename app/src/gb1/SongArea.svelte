@@ -15,7 +15,7 @@
    * Every change is one Rust `setArrangement`, so undo is exact.
    */
   let { song, pattern, columns, playing, arrangementMode, at, library, songId, saveStatus, canRetrySave, canUndo, canRedo, busy, theme, hints, wavProgress, wavReady,
-    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onRetrySave, onWav, onHistory, onTheme, onHints, onSelectTrack, folded, scroller = $bindable() }: {
+    onArrangement, onArrangementMode, onSwitchSong, onNewSong, onImportSong, onExportSong, onRetrySave, onWav, onHistory, onTheme, onHints, onSettings, onSelectTrack, folded, scroller = $bindable() }: {
     song: SongDocument;
     /** Folded groups: their tracks' tiles are hidden with their keys. */
     folded: ReadonlySet<number>;
@@ -48,6 +48,8 @@
     onHistory: (redo: boolean) => void;
     onTheme: () => void;
     onHints: () => void;
+    /** Opens the settings dialog (the yellow nut opens it too). */
+    onSettings?: () => void;
     onSelectTrack: (id: number) => void;
     /** The tile rail, scrolled together with the track keys. */
     scroller?: HTMLElement | undefined;
@@ -184,6 +186,7 @@
     <button type="button" class="cx-len-step is-word" disabled={!canRedo || busy} onclick={() => onHistory(true)}>Redo</button>
     <button type="button" class="cx-len-step is-word" aria-pressed={theme === 'stage'} onclick={onTheme}>Stage</button>
     <button type="button" class="cx-len-step is-word" aria-pressed={hints} onclick={onHints}>Keys</button>
+    {#if onSettings}<button type="button" class="cx-len-step is-word" aria-haspopup="dialog" aria-label="Open settings" onclick={onSettings}>Settings</button>{/if}
   </div>
 
   <div class="cx-timeline" role="listbox" aria-label="Sections" aria-orientation="horizontal">

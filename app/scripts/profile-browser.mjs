@@ -55,7 +55,7 @@ async function run(song) {
       fcpMs: performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
     }));
     if (song === 'stress') {
-      await tab('Song').tap();
+      await tab('Project').tap();
       await page.getByLabel('Song file', { exact: true }).setInputFiles({
         name: 'Stress.confu-song.json', mimeType: 'application/json', buffer: await readFile(stress),
       });
