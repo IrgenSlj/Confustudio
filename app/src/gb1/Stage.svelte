@@ -56,17 +56,20 @@
   const contentWidth = $derived(sidesInline ? width + 2 * (sideWidth + GAP) : width + TABS);
   /** Narrow: as tall as the window's shape asks, within `grow`; whole pixels
    * so the box's rows never land between two. */
+  /** Narrow windows keep a band of bench under the box for the zoom keys,
+   * so they never cover the keys at the box's bottom edge. */
+  const reserve = $derived(sidesInline ? 0 : 52);
   const height = $derived(sidesInline || !grow ? baseHeight : Math.round(Math.max(baseHeight, Math.min(baseHeight + grow,
-    (viewport.h - 2 * MARGIN) * contentWidth / Math.max(1, viewport.w - 2 * MARGIN)))));
+    (viewport.h - 2 * MARGIN - reserve) * contentWidth / Math.max(1, viewport.w - 2 * MARGIN)))));
   $effect(() => { extra = height - baseHeight; });
-  const fit = $derived(Math.min((viewport.w - 2 * MARGIN) / contentWidth, (viewport.h - 2 * MARGIN) / height));
+  const fit = $derived(Math.min((viewport.w - 2 * MARGIN) / contentWidth, (viewport.h - 2 * MARGIN - reserve) / height));
   const scale = $derived(fit * zoom);
   /** Centred, then panned; panning is clamped so the device never leaves. */
   const offset = $derived.by(() => {
     const w = contentWidth * scale;
     const h = height * scale;
     const cx = (viewport.w - w) / 2;
-    const cy = (viewport.h - h) / 2;
+    const cy = (viewport.h - reserve - h) / 2;
     const limitX = Math.max(0, (w - viewport.w) / 2 + MARGIN);
     const limitY = Math.max(0, (h - viewport.h) / 2 + MARGIN);
     return { x: cx + Math.max(-limitX, Math.min(limitX, pan.x)), y: cy + Math.max(-limitY, Math.min(limitY, pan.y)) };
@@ -92,7 +95,7 @@
     const py = (y - offset.y) / before;
     const w = contentWidth * after;
     const h = height * after;
-    pan = { x: x - px * after - (viewport.w - w) / 2, y: y - py * after - (viewport.h - h) / 2 };
+    pan = { x: x - px * after - (viewport.w - w) / 2, y: y - py * after - (viewport.h - reserve - h) / 2 };
     zoom = clamped;
   }
 

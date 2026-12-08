@@ -147,7 +147,7 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await expect(stomp).toHaveAttribute('aria-pressed', 'true');
   await board.getByRole('button', { name: 'Remove Delay' }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toHaveCount(0);
-  if (await gear(page).getByRole('button', { name: 'FX' }).count()) {
+  if (await board.getByRole('button', { name: 'Close effects' }).count()) {
     await board.getByRole('button', { name: 'Close effects' }).click();
   }
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
@@ -1531,6 +1531,20 @@ test('the portrait FX drawer switches between track and master', async ({ page, 
   await master.click();
   await expect(master).toHaveAttribute('aria-pressed', 'true');
   await expect(board.getByRole('article', { name: /FireFighter limiter/ })).toBeVisible();
+});
+
+test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {
+  for (const viewport of [{ width: 390, height: 640 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    const fx = gear(page).getByRole('button', { name: 'FX', exact: true });
+    const sound = page.getByRole('button', { name: 'Instrument controls', exact: true });
+    await expect(fx).toBeVisible();
+    await expect(fx).toHaveText('');
+    await expect(sound).toHaveText('');
+    await expect(fx.locator('img')).toBeVisible();
+    await expect(sound.locator('img')).toBeVisible();
+  }
 });
 
 test('exports the current song, imports a separate copy and keeps it through reload', async ({ page }) => {

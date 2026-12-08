@@ -46,7 +46,8 @@
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
   import recordIcon from './design/icons/record.svg';
-  import instrumentIcon from './design/icons/keyboard.svg';
+  import instrumentIcon from './design/icons/keyboard-keys.svg';
+  import effectsIcon from './design/icons/effects.svg';
   import closeIcon from './design/icons/close.svg';
 
   const soundGroups = [
@@ -1876,8 +1877,7 @@
     </button>
     <button type="button" class="cx-transport-key is-browse" aria-pressed={sidesInline ? undefined : drawer === 'left'} aria-label="Instrument controls"
       onclick={(event) => { picker = null; void openInstrument(event.currentTarget); }}>
-      <img src={instrumentIcon} width="24" height="24" alt="" />
-      <span>Sound</span>
+      <img src={instrumentIcon} width="54" height="36" alt="" />
     </button>
   </div>
 {/snippet}
@@ -2093,7 +2093,7 @@
   <nav class="cx-tabs" aria-label="Gear">
     <button type="button" class="cx-tab label-11 is-project" aria-pressed={area === 'song'}
       title="Song mode, the song library and export" onclick={() => showArea('song')}>Project</button>
-    <div class="cx-view-tabs" class:has-effects={!sidesInline}>
+    <div class="cx-view-tabs">
       {#each areas as item (item.id)}
         <button type="button" class="cx-tab label-11" aria-pressed={area === item.id}
           aria-label={item.id === 'seq' ? 'Seq' : item.label}
@@ -2101,11 +2101,10 @@
           disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
           onclick={() => showArea(item.id)}>{item.id === 'seq' ? 'Sequencer' : item.label}</button>
       {/each}
-      {#if !sidesInline}
-        <button type="button" class="cx-tab label-11 is-fx" aria-label="FX" aria-pressed={drawer === 'right'}
-          onclick={(event) => showEffects(chainTarget, event.currentTarget)}>Effects</button>
-      {/if}
     </div>
+    <!-- The effects key: red like the instrument key, at the bottom-right edge. -->
+    <button type="button" class="cx-fx-key" aria-label="FX" title="Effects" aria-pressed={sidesInline ? undefined : drawer === 'right'}
+      onclick={(event) => showEffects(chainTarget, event.currentTarget)}><img src={effectsIcon} width="40" height="30" alt="" /></button>
   </nav>
 {/snippet}
 

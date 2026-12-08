@@ -22,7 +22,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-bench-device { position: relative; flex: none; }
 .cx-bench-side { flex: none; width: var(--cx-side); display: grid; }
 .cx-bench-side > .cx-side { height: 100%; box-sizing: border-box; overflow: auto; }
-.cx-fit { position: absolute; right: 16px; bottom: 16px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--ink-900); color: var(--milk-50); box-shadow: var(--shadow-raise); cursor: pointer; text-transform: uppercase; }
+.cx-fit { position: absolute; right: 16px; bottom: 12px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--ink-900); color: var(--milk-50); box-shadow: var(--shadow-raise); cursor: pointer; text-transform: uppercase; }
 .cx-zoom-in.has-fit { right: 76px; }
 .cx-drawer-scrim { position: absolute; inset: 0; background: #0006; animation: cx-fade 160ms ease-out; }
 .cx-drawer { position: absolute; top: 0; bottom: 0; width: min(92vw, 420px); overflow: hidden; animation: cx-drawer 220ms var(--ease-snap, ease-out); }
@@ -77,7 +77,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-transport-key img { width: 58%; max-width: 60px; height: auto; }
 .cx-transport-key:first-child { border-radius: 6px 6px 2px 2px; }
 .cx-transport-key:last-child { border-radius: 2px 2px 6px 6px; }
-.cx-transport-key.is-browse { font: 700 11px var(--font-label); }
+.cx-transport-key.is-browse img { width: 74%; max-width: 84px; }
 .cx-transport-key.is-rec { border-color: var(--led-red); color: var(--led-red); }
 .cx-transport-key[aria-pressed="true"], .cx-transport-key:active { background: #ffbc6324; border-color: var(--led); }
 .cx-transport-key.is-browse, .cx-transport-key.is-browse[aria-pressed="true"], .cx-transport-key.is-browse:active { background: var(--gb-red); color: #fff; border-color: #fe8f76; }
@@ -450,13 +450,15 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Gear tabs: etiquettes on the right edge of the box */
 .cx-tabs { position: absolute; top: 114px; bottom: calc(126px + var(--cx-strip-grow, 0px)); right: -46px; display: grid; grid-template-rows: calc(380px + var(--cx-screen-grow, 0px)) minmax(0, 1fr); gap: 10px; z-index: 2; }
 .cx-view-tabs { display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 3px; }
-.cx-view-tabs.has-effects { grid-template-rows: repeat(5, minmax(0, 1fr)); }
 .cx-tab { writing-mode: vertical-rl; min-height: 0; width: 46px; padding: 12px 0; border: 0; border-radius: 0 12px 12px 0; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer; text-transform: uppercase; font-size: 13px; }
 .cx-tab[aria-pressed="true"] { background: var(--ink-900); color: var(--milk-50); box-shadow: inset 3px 0 0 var(--accent-led), var(--shadow-raise); }
 .cx-tab.is-project[aria-pressed="true"] { box-shadow: inset 4px 0 0 var(--accent-led), inset 0 0 0 3px #183960, var(--shadow-raise); }
 .cx-tab.is-project { background: linear-gradient(90deg, #0d1d39, var(--gb-marine) 20%, #143966); color: #fff; border: 1px solid #47719a; box-shadow: inset 0 0 0 3px #183960, inset 0 0 0 5px #0e2343, var(--shadow-raise); font-size: 16px; }
-.cx-tab.is-fx { background: var(--gb-red-bright); color: #1d1513; box-shadow: var(--shadow-raise); }
-.cx-tab.is-fx[aria-pressed="true"] { box-shadow: inset 4px 0 #250f0f, var(--shadow-raise); }
+.cx-fx-key { position: absolute; right: 0; top: calc(100% + 10px); width: 46px; height: calc(92px + var(--cx-strip-grow, 0px)); padding: 0;
+  display: grid; place-items: center; border: 1px solid #fe8f76; border-left: 0; border-radius: 0 12px 12px 0; background: var(--gb-red); box-shadow: var(--shadow-raise); cursor: pointer; }
+.cx-fx-key img { width: 40px; height: auto; filter: brightness(0) invert(1); }
+.cx-fx-key[aria-pressed="true"] { box-shadow: inset 4px 0 #250f0f, var(--shadow-raise); }
+.cx-fx-key:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
 .cx-tab:disabled { opacity: .58; cursor: default; }
 .cx-tab:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
 .cx-settings {
