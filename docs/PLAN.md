@@ -665,9 +665,12 @@ Done: A1 limiter hold and two-stage release, 4 ms S-curve lookahead
 (attack sidebands above 2 kHz −19.5 → −45.8 dB) and a gliding ceiling;
 A2 sinc sampler playback (golden metrics for all). Next, in order:
 
-1. **E1 audio-thread budget:** move spectrum and scope math to a worker
-   fed by a raw-sample ring; shed oversampling and chorus under load before
-   dropping audio; per-voice cost in the stress report.
+1. **E1 audio-thread budget:** shed oversampling and chorus under load
+   before dropping audio; per-voice cost in the stress report. Moving the
+   spectrum to a worker is closed (2026-12-08): one 2048-point analysis
+   takes 40 µs here, staggered across blocks at 30 Hz, about 0.12% of a
+   core per visible analyser; a worker ring would save under 1% on a
+   phone.
 2. **A6** stereo sends with the wet-only Return A.
 
 Measured and closed without a change (2026-12-08): **A3** PolyPragmon at
@@ -679,6 +682,10 @@ cutoff updates stay −61 to −75 dB from a per-sample reference on a
 **A5** reverb shipped: line drift with Hermite reads (noise coloration
 3.99 → 1.43 dB), a 100 Hz input low cut (40 Hz against 1 kHz
 +3.6 → −12.9 dB), denser diffusers that scale with Size.
+Its Hermite reads cost 0.34% of a core here (CI 0.74%); budgets for
+reverb and sampler now follow the 5× rule. **WASM SIMD** (`simd128`)
+stays off: bit-identical, but the stress song renders no faster, since
+the DSP is per-sample recursion the compiler cannot vectorise.
 3. **A7** done 2026-12-08: Keep clips are symmetric 24-bit, shared with the song export.
    **E2** count and fade short engine output. **E3** repaint only on
    telemetry changes; `ResizeObserver` sizes; no per-frame allocation.
