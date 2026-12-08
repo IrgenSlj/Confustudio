@@ -664,15 +664,21 @@ A2 sinc sampler playback (golden metrics for all). Next, in order:
 1. **E1 audio-thread budget:** move spectrum and scope math to a worker
    fed by a raw-sample ring; shed oversampling and chorus under load before
    dropping audio; per-voice cost in the stress report.
-2. **A3** 2× oversampling for the `poly` OTA and `synth` ladders, with an
-   aliasing metric. **A4** per-sample cutoff interpolation between filter
-   envelope updates.
-3. **A5** reverb: slow line modulation, denser early diffusion, input
-   low-cut and a real Size. **A6** stereo sends with the wet-only Return A.
-4. **A7** Keep clips as 24-bit (or TPDF dither, symmetric scaling).
+2. **A6** stereo sends with the wet-only Return A.
+
+Measured and closed without a change (2026-12-08): **A3** PolyPragmon at
+resonance 0.9 aliases at −82 dB, below the oversampled AcidLove and
+MonoCeros (golden `voice.*.saw_1khz_resonant`); the floor is the
+oscillators, so 2× would only double the voice cost. **A4** stepped
+cutoff updates stay −61 to −75 dB from a per-sample reference on a
+10 kHz → 300 Hz sweep in 15 ms; interpolating lags and measures worse.
+**A5** reverb shipped: line drift with Hermite reads (noise coloration
+3.99 → 1.43 dB), a 100 Hz input low cut (40 Hz against 1 kHz
++3.6 → −12.9 dB), denser diffusers that scale with Size.
+3. **A7** Keep clips as 24-bit (or TPDF dither, symmetric scaling).
    **E2** count and fade short engine output. **E3** repaint only on
    telemetry changes; `ResizeObserver` sizes; no per-frame allocation.
-5. Sampler S6 rest: the vintage converter mode.
+4. Sampler S6 rest: the vintage converter mode.
 
 ### GB-1 UI fine-tuning checklist
 

@@ -1,11 +1,21 @@
 //! `confu.reverb`: an eight-line feedback delay network reverb.
 //!
-//! Mono in, stereo out. Pre-delay → four series all-pass diffusers → eight
-//! delay lines mixed by a Householder matrix (lossless, so decay is set
-//! exactly by the per-line gains) with a damping low-pass in each line.
-//! Decay time is the RT60 at low frequencies.
+//! Mono in, stereo out. Low cut → pre-delay → four series all-pass
+//! diffusers that grow with Size → eight slowly moving delay lines mixed
+//! by a Householder matrix (lossless, so decay is set exactly by the
+//! per-line gains) with a damping low-pass in each line. Decay time is the
+//! RT60 at low frequencies.
+//!
+//! Each line's length drifts by a fraction of a millisecond at its own slow
+//! rate. A static network colours a sustained sound with a fixed comb of
+//! resonances; moving lines let those resonances wander, so pads and vocals
+//! bloom instead of ringing metallic.
 
-use confu_dsp::{math, smooth::OnePole};
+use confu_dsp::{
+    filter::{Svf, SvfMode},
+    math,
+    smooth::OnePole,
+};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
@@ -17,8 +27,9 @@ const DAMPING: usize = 2;
 const PREDELAY: usize = 3;
 const MIX: usize = 4;
 const DRY: usize = 5;
+const LOW_CUT: usize = 6;
 
-const PARAMS: [ParamDescriptor; 6] = [
+const PARAMS: [ParamDescriptor; 7] = [
     ParamDescriptor {
         id: "size",
         name: "Size",
@@ -85,6 +96,17 @@ const PARAMS: [ParamDescriptor; 6] = [
         smoothing: Smoothing::Exponential { ms: 20.0 },
         labels: &[],
     },
+    ParamDescriptor {
+        id: "low_cut",
+        name: "Low Cut",
+        unit: Unit::Hz,
+        min: 20.0,
+        max: 600.0,
+        default: 100.0,
+        curve: Curve::Exponential,
+        smoothing: Smoothing::None,
+        labels: &[],
+    },
 ];
 
 const fn input(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -121,7 +143,7 @@ const OUTPUTS: [PortDescriptor; 2] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.reverb",
     name: "Reverb",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -133,7 +155,9 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         controls: &["size", "decay", "damping", "mix", "dry"],
         pages: &[Page {
             name: "Reverb",
-            params: &["size", "decay", "damping", "predelay", "mix", "dry"],
+            params: &[
+                "size", "decay", "damping", "predelay", "low_cut", "mix", "dry",
+            ],
         }],
     },
 };
@@ -141,46 +165,20 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 const LINES: usize = 8;
 /// Line lengths in ms at size 1 (mutually prime in samples at common rates).
 const LINE_MS: [f32; LINES] = [43.1, 51.7, 59.3, 67.9, 74.3, 83.9, 91.1, 101.3];
-/// Diffuser lengths in ms.
-const DIFFUSER_MS: [f32; 4] = [4.77, 3.59, 2.73, 1.73];
-const DIFFUSION: f32 = 0.6;
+/// Diffuser lengths in ms at size 1; size 0 halves them.
+const DIFFUSER_MS: [f32; 4] = [6.37, 4.79, 3.61, 2.33];
+/// All-pass coefficients: dense first, gentler after, so a snare smears
+/// into a wash without the diffusers ringing on their own.
+const DIFFUSION: [f32; 4] = [0.75, 0.75, 0.625, 0.625];
+/// Line drift rates in Hz: slow, and unrelated so no beat repeats.
+const DRIFT_HZ: [f32; LINES] = [0.31, 0.47, 0.23, 0.61, 0.37, 0.53, 0.29, 0.71];
+/// Line drift depth in ms (each way). About two cents of pitch wander at
+/// the fastest rate: heard as life, never as chorus.
+const DRIFT_MS: f32 = 0.30;
 const MAX_PREDELAY_MS: f32 = 200.0;
 /// Size and pre-delay glide over this time constant: turning them while the
 /// tail rings bends its pitch slightly, like tape, instead of clicking.
 const GLIDE_MS: f32 = 60.0;
-
-#[derive(Debug, Default)]
-struct Line {
-    buf: Vec<f32>,
-    len: usize,
-    pos: usize,
-}
-
-impl Line {
-    fn with_capacity(samples: usize) -> Self {
-        Self {
-            buf: vec![0.0; samples.max(1)],
-            len: samples.max(1),
-            pos: 0,
-        }
-    }
-    #[inline]
-    fn read(&self) -> f32 {
-        self.buf[self.pos]
-    }
-    #[inline]
-    fn write_advance(&mut self, x: f32) {
-        self.buf[self.pos] = x;
-        self.pos += 1;
-        if self.pos >= self.len {
-            self.pos = 0;
-        }
-    }
-    fn clear(&mut self) {
-        self.buf.fill(0.0);
-        self.pos = 0;
-    }
-}
 
 /// A delay line whose length glides: written every sample, read with linear
 /// interpolation `delay` samples behind the write head.
@@ -189,22 +187,29 @@ struct Glide {
     buf: Vec<f32>,
     write: usize,
     delay: OnePole,
+    /// Samples kept free beyond the longest length for `read_moved`.
+    margin: f32,
 }
 
 impl Glide {
     fn with_capacity(samples: usize, sample_rate: f32) -> Self {
+        Self::with_margin(samples, 0, sample_rate)
+    }
+
+    fn with_margin(samples: usize, margin: usize, sample_rate: f32) -> Self {
         let mut delay = OnePole::new(1.0);
         delay.set_time(GLIDE_MS, sample_rate);
         Self {
-            buf: vec![0.0; samples.max(3)],
+            buf: vec![0.0; (samples + margin).max(3)],
             write: 0,
             delay,
+            margin: margin as f32,
         }
     }
 
     /// Sets the length to glide to, clamped to what the buffer holds.
     fn set_length(&mut self, samples: f32) {
-        let max = (self.buf.len() - 2) as f32;
+        let max = (self.buf.len() - 2) as f32 - self.margin;
         self.delay.set_target(samples.clamp(1.0, max));
     }
 
@@ -221,6 +226,30 @@ impl Glide {
     /// Reads the line's output and advances its length by one sample.
     #[inline]
     fn read(&mut self) -> f32 {
+        self.read_linear()
+    }
+
+    /// As [`Glide::read`], `offset` samples further back (up to the
+    /// margin), with 4-point Hermite interpolation: inside the feedback
+    /// loop a linear read would be a low-pass whose depth follows the
+    /// drift, a slow tremolo on the highs.
+    #[inline]
+    fn read_moved(&mut self, offset: f32) -> f32 {
+        let delay = (self.delay.tick() + offset).max(2.0);
+        let len = self.buf.len();
+        let whole = delay as usize;
+        let t = delay - whole as f32;
+        let at = |d: usize| self.buf[(self.write + 2 * len - d) % len];
+        let (y0, y1, y2, y3) = (at(whole - 1), at(whole), at(whole + 1), at(whole + 2));
+        let c1 = 0.5 * (y2 - y0);
+        let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+        ((c3 * t + c2) * t + c1) * t + y1
+    }
+
+    /// Reads at the gliding length with linear interpolation.
+    #[inline]
+    fn read_linear(&mut self) -> f32 {
         let delay = self.delay.tick();
         let len = self.buf.len();
         let whole = delay as usize;
@@ -248,16 +277,29 @@ impl Glide {
 /// The reverb.
 #[derive(Debug, Default)]
 pub struct Reverb {
+    low_cut: Svf,
     predelay: Glide,
-    diffusers: [Line; 4],
+    diffusers: [Glide; 4],
     lines: [Glide; LINES],
+    /// Drift phases in cycles, their increments and depth in samples.
+    drift: [f32; LINES],
+    drift_step: [f32; LINES],
+    drift_depth: f32,
     gains: [f32; LINES],
     damp_state: [f32; LINES],
     damp: f32,
     mix: OnePole,
     dry: OnePole,
     sample_rate: f32,
-    applied: [f32; 4],
+    applied: [f32; 5],
+}
+
+/// A sine-like wave in `-1..=1` for a phase in cycles (`0..1`): two
+/// parabolas, smooth enough for a slow delay drift and cheap per sample.
+#[inline]
+fn drift_wave(phase: f32) -> f32 {
+    let x = 2.0 * phase - 1.0;
+    4.0 * x * (1.0 - math::abs(x))
 }
 
 impl Reverb {
@@ -266,9 +308,20 @@ impl Reverb {
         Self::default()
     }
 
+    fn settle(&mut self) {
+        self.predelay.settle();
+        for l in self.diffusers.iter_mut().chain(&mut self.lines) {
+            l.settle();
+        }
+    }
+
     fn configure(&mut self, p: &[f32]) {
         let sr = self.sample_rate;
         let scale = 0.35 + 0.65 * p[SIZE];
+        let spread = 0.5 + 0.5 * p[SIZE];
+        for (diffuser, ms) in self.diffusers.iter_mut().zip(DIFFUSER_MS) {
+            diffuser.set_length(libm::floorf(ms * spread * 0.001 * sr));
+        }
         for (line, ms) in self.lines.iter_mut().zip(LINE_MS) {
             // Whole samples keep the lines mutually prime once settled.
             line.set_length(libm::floorf(ms * scale * 0.001 * sr));
@@ -280,7 +333,9 @@ impl Reverb {
         self.damp = 1.0 - math::exp(-math::TAU * p[DAMPING] / sr);
         self.predelay
             .set_length(libm::floorf(p[PREDELAY] * 0.001 * sr));
-        self.applied = [p[SIZE], p[DECAY], p[DAMPING], p[PREDELAY]];
+        self.low_cut
+            .set(p[LOW_CUT], core::f32::consts::FRAC_1_SQRT_2, sr);
+        self.applied = [p[SIZE], p[DECAY], p[DAMPING], p[PREDELAY], p[LOW_CUT]];
     }
 }
 
@@ -294,15 +349,15 @@ impl Module for Reverb {
         self.sample_rate = sr;
         let samples = |ms: f32| (ms * 0.001 * sr) as usize + 2;
         self.predelay = Glide::with_capacity(samples(MAX_PREDELAY_MS), sr);
-        self.diffusers = DIFFUSER_MS.map(|ms| Line::with_capacity(samples(ms)));
-        self.lines = LINE_MS.map(|ms| Glide::with_capacity(samples(ms), sr));
+        self.diffusers = DIFFUSER_MS.map(|ms| Glide::with_capacity(samples(ms), sr));
+        self.drift_depth = DRIFT_MS * 0.001 * sr;
+        let margin = 2 * self.drift_depth as usize + 2;
+        self.lines = LINE_MS.map(|ms| Glide::with_margin(samples(ms), margin, sr));
+        self.drift_step = DRIFT_HZ.map(|hz| hz / sr);
         self.dry.set_time(20.0, ctx.sample_rate);
         self.mix.set_time(20.0, sr);
         self.configure(&PARAMS.map(|p| p.default));
-        self.predelay.settle();
-        for l in &mut self.lines {
-            l.settle();
-        }
+        self.settle();
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -316,12 +371,12 @@ impl Module for Reverb {
         self.damp_state = [0.0; LINES];
         self.mix.reset(params[MIX]);
         self.dry.reset(params[DRY]);
+        self.low_cut.reset();
+        // Lines start spread across their drift cycles.
+        self.drift = core::array::from_fn(|k| k as f32 / LINES as f32);
         if self.sample_rate > 0.0 {
             self.configure(params);
-            self.predelay.settle();
-            for l in &mut self.lines {
-                l.settle();
-            }
+            self.settle();
         }
     }
 
@@ -330,7 +385,7 @@ impl Module for Reverb {
             return;
         }
         let p = ctx.params;
-        if self.applied != [p[SIZE], p[DECAY], p[DAMPING], p[PREDELAY]] {
+        if self.applied != [p[SIZE], p[DECAY], p[DAMPING], p[PREDELAY], p[LOW_CUT]] {
             self.configure(p);
         }
         self.mix.set_target(p[MIX]);
@@ -349,18 +404,25 @@ impl Module for Reverb {
             } else {
                 send[i]
             };
-            self.predelay.write(input);
-            for d in &mut self.diffusers {
+            self.predelay
+                .write(self.low_cut.tick(input, SvfMode::Highpass));
+            for (d, g) in self.diffusers.iter_mut().zip(DIFFUSION) {
                 // Schroeder all-pass.
                 let delayed = d.read();
-                let v = x + DIFFUSION * delayed;
-                d.write_advance(v);
-                x = delayed - DIFFUSION * v;
+                let v = x + g * delayed;
+                d.write(v);
+                x = delayed - g * v;
             }
 
             let mut taps = [0.0_f32; LINES];
-            for (t, line) in taps.iter_mut().zip(&mut self.lines) {
-                *t = line.read();
+            let depth = self.drift_depth;
+            for (k, (t, line)) in taps.iter_mut().zip(&mut self.lines).enumerate() {
+                let phase = &mut self.drift[k];
+                *phase += self.drift_step[k];
+                if *phase >= 1.0 {
+                    *phase -= 1.0;
+                }
+                *t = line.read_moved(depth * (1.0 + drift_wave(*phase)));
             }
             let (mut l, mut r) = (0.0, 0.0);
             for (k, t) in taps.iter().enumerate() {

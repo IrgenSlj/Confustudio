@@ -274,6 +274,47 @@ const POLY_SAW: &[(&str, f32)] = &[
     ("amp_mode", 1.0),
 ];
 
+/// The saw settings with the filter at 3 kHz and resonance 0.9: the loop's
+/// saturation does the most folding here.
+const ACID_RESONANT: &[(&str, f32)] = &[
+    ("waveform", 0.0),
+    ("cutoff", 3_000.0),
+    ("resonance", 0.9),
+    ("env_mod", 0.0),
+    ("accented", 0.0),
+];
+const MONO_RESONANT: &[(&str, f32)] = &[
+    ("osc1_wave", 2.0),
+    ("osc1_range", 3.0),
+    ("osc1_level", 1.0),
+    ("osc2_level", 0.0),
+    ("osc3_level", 0.0),
+    ("noise_level", 0.0),
+    ("loop", 0.0),
+    ("drift", 0.0),
+    ("mod_amount", 0.0),
+    ("cutoff", 3_000.0),
+    ("emphasis", 0.9),
+    ("contour", 0.0),
+    ("key_track", 0.0),
+    ("a_sustain", 1.0),
+];
+const POLY_RESONANT: &[(&str, f32)] = &[
+    ("range", 1.0),
+    ("saw", 1.0),
+    ("pulse", 0.0),
+    ("sub", 0.0),
+    ("noise", 0.0),
+    ("chorus", 0.0),
+    ("osc_lfo", 0.0),
+    ("cutoff", 3_000.0),
+    ("resonance", 0.9),
+    ("env_amount", 0.0),
+    ("filter_lfo", 0.0),
+    ("key_track", 0.0),
+    ("amp_mode", 1.0),
+];
+
 /// Largest gap, in dB, between the diode ladder's measured small-signal
 /// response and its analog model, over cutoffs, resonances and frequencies
 /// where the response is above −70 dB.
@@ -410,6 +451,16 @@ pub fn dsp_metrics() -> Vec<Metric> {
             ));
         }
     }
+    for (module, settings) in [
+        ("confu.acid", ACID_RESONANT),
+        ("confu.mono", MONO_RESONANT),
+        ("confu.poly", POLY_RESONANT),
+    ] {
+        m.push(metric(
+            format!("voice.{module}.saw_1khz_resonant.audible_aliasing_db"),
+            voice_aliasing(module, OSC_BINS[0], settings),
+        ));
+    }
     m.push(metric(
         "filter.diode.model_error_db",
         diode_model_error_db(),
@@ -433,11 +484,91 @@ pub fn dsp_metrics() -> Vec<Metric> {
             limiter_thd_db(fundamental),
         ));
     }
+    let (coloration, low) = reverb_noise_response();
+    m.push(metric("reverb.noise.coloration_db", coloration));
+    m.push(metric("reverb.noise.wet_40hz_vs_1khz_db", low));
     m.push(metric(
         "limiter.attack_12db.sidebands_above_2khz_db",
         limiter_attack_sidebands_db(),
     ));
     m
+}
+
+/// The default reverb's steady response to white noise, Welch-averaged
+/// over 16 segments of 32768: `(coloration, low)`.
+///
+/// `coloration` is the spread (standard deviation, dB) of the averaged
+/// spectrum around its 1/6-octave mean between 500 Hz and 4 kHz. A static
+/// network leaves a fixed comb of resonances (about 5.6 dB of spread);
+/// moving delay lines average it out toward the estimator's own spread.
+/// `low` is the wet level at 40 Hz against 1 kHz: low end in a reverb
+/// return is mud.
+pub fn reverb_noise_response() -> (f64, f64) {
+    use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};
+    const SEG: usize = 32_768;
+    const SEGMENTS: usize = 16;
+    let mut m = confu_modules::create("confu.reverb").expect("registered");
+    let d = m.descriptor();
+    m.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: 128,
+    });
+    let params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    m.reset(&params);
+    let settle = 3 * SR as usize;
+    let length = settle + SEG * SEGMENTS;
+    let mut noise = confu_dsp::noise::Rng::new(0x5eed_1234);
+    let input: Vec<f32> = (0..length).map(|_| 0.25 * noise.next_bipolar()).collect();
+    let silence = vec![0.0; 128];
+    let (mut l, mut r) = (vec![0.0; length], vec![0.0; length]);
+    let mut events = EventQueue::new();
+    for start in (0..length).step_by(128) {
+        let end = (start + 128).min(length);
+        let (ol, or) = (&mut l[start..end], &mut r[start..end]);
+        m.process(&mut ProcessContext {
+            frames: end - start,
+            params: &params,
+            events: &[],
+            events_out: &mut events,
+            transport: &Transport::default(),
+            connected_inputs: 0b1,
+            inputs: &[
+                &input[start..end],
+                &silence[..end - start],
+                &silence[..end - start],
+            ],
+            outputs: &mut [ol, or],
+        });
+    }
+    let mut average = vec![0.0; SEG / 2];
+    for k in 0..SEGMENTS {
+        let mut segment = l[settle + k * SEG..settle + (k + 1) * SEG].to_vec();
+        for (i, x) in segment.iter_mut().enumerate() {
+            let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / SEG as f64).cos();
+            *x *= w as f32;
+        }
+        for (a, p) in average.iter_mut().zip(power_spectrum(&segment)) {
+            *a += p;
+        }
+    }
+    let hz_per_bin = f64::from(SR) / SEG as f64;
+    let smooth = |bin: usize| {
+        let half = ((bin as f64) * (2f64.powf(1.0 / 12.0) - 1.0)).max(1.0) as usize;
+        let range = bin.saturating_sub(half)..(bin + half + 1).min(average.len());
+        let count = range.len() as f64;
+        average[range].iter().sum::<f64>() / count
+    };
+    let (lo, hi) = (
+        (500.0 / hz_per_bin) as usize,
+        (4_000.0 / hz_per_bin) as usize,
+    );
+    let deviations: Vec<f64> = (lo..hi).map(|b| db(average[b] / smooth(b))).collect();
+    let mean = deviations.iter().sum::<f64>() / deviations.len() as f64;
+    let spread = (deviations.iter().map(|d| (d - mean).powi(2)).sum::<f64>()
+        / deviations.len() as f64)
+        .sqrt();
+    let low = db(smooth((40.0 / hz_per_bin) as usize) / smooth((1_000.0 / hz_per_bin) as usize));
+    (spread, low)
 }
 
 /// Highest gain-modulation sideband above 2 kHz, relative to the gain

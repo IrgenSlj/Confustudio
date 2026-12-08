@@ -365,7 +365,8 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 
 ```
  delay : mono in ─► L line ─► R line ─► damping LP ─► feedback into L; tempo-synced, time glides
- reverb: mono in ─► pre-delay ─► 4 series all-pass ─► 8-line FDN (Householder), LP per line ─► L/R
+ reverb: mono in ─► low cut (12 dB/oct, 100 Hz) ─► pre-delay ─► 4 series all-pass (scale with Size)
+         ─► 8-line FDN (Householder), each line drifting ±0.3 ms (Hermite read), LP per line ─► L/R
          size and pre-delay glide the line lengths (60 ms) instead of jumping
 ```
 
