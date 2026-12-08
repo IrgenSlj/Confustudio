@@ -113,6 +113,9 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-context-readout span + span::before { content: '· '; opacity: .5; }
 .cx-focus-value { color: var(--milk-100); white-space: nowrap; }
 .cx-screen .gb-scr-state { color: var(--milk-100); }
+.cx-screen .gb-scr-click { padding: 0 4px; color: var(--milk-100); opacity: .45; font: inherit; background: none; border: 1px solid transparent; border-radius: 2px; cursor: pointer; }
+.cx-screen .gb-scr-click[aria-pressed="true"] { color: var(--led); opacity: 1; border-color: currentColor; }
+.cx-screen .gb-scr-click:focus-visible { outline: var(--stroke-bold) solid var(--focus-led); outline-offset: 2px; }
 .cx-screen .gb-scr-state.is-rec { text-shadow: 0 0 8px var(--led-red); }
 .cx-screen .gb-scr-state.is-rec { color: var(--led-red); }
 .cx-main-wave { min-height: 0; color: var(--screen-track); }

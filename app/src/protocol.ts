@@ -12,6 +12,8 @@ export const Code = {
   WriteData: 7,
   SetParamAt: 8,
   Bypass: 9,
+  Click: 10,
+  CountIn: 11,
 } as const;
 
 export class Encoder {
@@ -71,6 +73,22 @@ export class Encoder {
     const p = this.header(Code.Bypass, 4);
     this.view.setUint16(p, slot, true);
     this.view.setUint16(p + 2, mode, true);
+    return this;
+  }
+
+  /** Clicks every beat while playing (runtime only, never saved). */
+  click(on: boolean): this {
+    const p = this.header(Code.Click, 4);
+    this.view.setUint16(p, on ? 1 : 0, true);
+    this.view.setUint16(p + 2, 0, true);
+    return this;
+  }
+
+  /** Clicks `beats` beats, then starts playback on the next beat's frame. */
+  countIn(beats: number): this {
+    const p = this.header(Code.CountIn, 4);
+    this.view.setUint16(p, beats, true);
+    this.view.setUint16(p + 2, 0, true);
     return this;
   }
 

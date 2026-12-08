@@ -34,6 +34,13 @@ Update a schematic in the same change that alters the circuit it draws.
   applies initial runtime controls to new sequencers ahead of their first
   render and acknowledges the graph on success. A fresh song starts stopped.
   See [browser audio](BROWSER-AUDIO.md) for ordering, recovery and budgets.
+- **Metronome beside the program.** `Click` and `CountIn` records
+  (types 10 and 11) drive `confu-engine/src/metronome.rs`. The click renders
+  into its own buffer on the anchored clock; the worklet adds it to the
+  device output after Keep reads the program, so it never passes the master
+  chain, Keep or an export. A count-in clicks four beats and starts the
+  transport on the exact frame of the fifth (the block splits there). Play
+  and Stop cancel it. Runtime only, never in the song.
 - **Determinism.** Musical time is anchored (`Transport::tick_at` /
   `frame_of`), all transcendental math goes through `libm`, and nothing in
   `process` allocates. Native and WASM renders are bit-identical

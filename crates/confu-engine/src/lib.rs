@@ -14,6 +14,7 @@
 //!   [`Engine::load`] does, and is called off the hot path.
 
 pub mod bypass;
+pub mod metronome;
 pub mod modulation;
 pub mod patch;
 pub mod protocol;
@@ -105,6 +106,8 @@ pub struct Engine {
     /// Events lost to full queues since the engine was created.
     dropped_events: u64,
     samples: Vec<(Key, Arc<Sample>)>,
+    /// Runtime click and count-in, beside the program.
+    metronome: metronome::Metronome,
 }
 
 impl Engine {
@@ -129,6 +132,7 @@ impl Engine {
             scheduled: Vec::with_capacity(MAX_SCHEDULED),
             dropped_events: 0,
             samples: Vec::new(),
+            metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
         }
     }
 
@@ -506,8 +510,9 @@ impl Engine {
             .is_some_and(|s| s.module.write_data(offset, data))
     }
 
-    /// Starts playback from the current position.
+    /// Starts playback from the current position (and cancels a count-in).
     pub fn play(&mut self) {
+        self.metronome.cancel();
         if !self.transport.playing {
             let tick = self.position();
             self.transport.playing = true;
@@ -515,8 +520,10 @@ impl Engine {
         }
     }
 
-    /// Stops playback, keeping the position, and releases every note.
+    /// Stops playback, keeping the position, and releases every note. Also
+    /// cancels a count-in.
     pub fn stop(&mut self) {
+        self.metronome.cancel();
         if self.transport.playing {
             let tick = self.position();
             self.transport.playing = false;
@@ -528,6 +535,38 @@ impl Engine {
                 });
             }
         }
+    }
+
+    /// Clicks every beat while playing (runtime only, never in a song).
+    pub fn set_click(&mut self, on: bool) {
+        self.metronome.enabled = on;
+    }
+
+    /// `true` when the beat click is on.
+    pub fn click(&self) -> bool {
+        self.metronome.enabled
+    }
+
+    /// Clicks `beats` beats at the current tempo, then starts playback on
+    /// the exact frame the next beat would fall. Ignored while playing; a
+    /// `Play` or `Stop` cancels it.
+    pub fn count_in(&mut self, beats: u64) {
+        if !self.transport.playing {
+            self.metronome
+                .count_in(self.frame, beats, self.transport.tempo);
+        }
+    }
+
+    /// `true` while a count-in runs.
+    pub fn counting_in(&self) -> bool {
+        self.metronome.counting()
+    }
+
+    /// The click rendered with the most recent [`Engine::process`] call,
+    /// aligned with its output when the call was at most `max_block`
+    /// frames. Hosts add it to the monitored output only.
+    pub fn click_buffer(&self) -> &[f32] {
+        self.metronome.buffer()
     }
 
     /// Moves the playhead to `tick` (960 per quarter note).
@@ -682,8 +721,18 @@ impl Engine {
         assert_eq!(left.len(), right.len(), "channel lengths differ");
         let mut done = 0;
         while done < left.len() {
-            let n = (left.len() - done).min(self.max_block);
+            if self.metronome.finish(self.frame) {
+                self.play();
+            }
+            let mut n = (left.len() - done).min(self.max_block);
+            if let Some(left) = self.metronome.frames_left(self.frame) {
+                // Split the block so playback starts on its exact frame.
+                n = n.min(usize::try_from(left).unwrap_or(usize::MAX).max(1));
+            }
             self.process_block(n);
+            let transport = self.transport;
+            self.metronome
+                .render(self.frame - n as u64, n, done, &transport);
             let (l, r) = (&mut left[done..done + n], &mut right[done..done + n]);
             match self.output.and_then(|o| self.slot(o.slot).map(|s| (o, s))) {
                 Some((o, s)) => {
@@ -1022,6 +1071,52 @@ mod tests {
         assert_eq!(render(&mut engine, 1), None);
         engine.play();
         assert_eq!(render(&mut engine, 1), Some(0));
+    }
+
+    #[test]
+    fn a_count_in_starts_playback_on_its_exact_frame_for_any_block_size() {
+        // 120 BPM at 48 kHz: four beats are 96000 frames.
+        for block in [1, 37, 128, 1000] {
+            let mut engine = Engine::new(48_000.0, block);
+            engine.process(&mut vec![0.0; 77], &mut vec![0.0; 77]);
+            engine.count_in(4);
+            assert!(engine.counting_in());
+            let mut clicked = 0;
+            let mut started = None;
+            let (mut l, mut r) = (vec![0.0; block], vec![0.0; block]);
+            while engine.frame() < 77 + 100_000 {
+                let before = engine.frame();
+                engine.process(&mut l, &mut r);
+                clicked += engine.click_buffer()[..block]
+                    .iter()
+                    .filter(|x| **x != 0.0)
+                    .count();
+                assert!(l.iter().chain(&r).all(|x| *x == 0.0), "click leaked");
+                if started.is_none() && engine.playing() {
+                    // The block where play began; the anchor is its frame.
+                    started = Some((before, engine.transport.anchor_frame));
+                }
+            }
+            let (_, anchor) = started.expect("playback started");
+            assert_eq!(anchor, 77 + 96_000, "block {block}");
+            assert!(!engine.counting_in());
+            assert!(
+                clicked > 4 * 1_000,
+                "block {block}: {clicked} click samples"
+            );
+        }
+    }
+
+    #[test]
+    fn stop_cancels_a_count_in() {
+        let mut engine = Engine::new(48_000.0, 128);
+        engine.count_in(4);
+        engine.process(&mut [0.0; 128], &mut [0.0; 128]);
+        engine.stop();
+        for _ in 0..1_000 {
+            engine.process(&mut [0.0; 128], &mut [0.0; 128]);
+        }
+        assert!(!engine.playing() && !engine.counting_in());
     }
 
     #[test]

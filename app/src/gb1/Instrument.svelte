@@ -218,6 +218,9 @@
   let playing = $state(false);
   let starting = $state(false);
   let recording = $state(false);
+  /** Runtime metronome: never saved in the song. */
+  let click = $state(false);
+  let countingIn = $state(false);
   let arrangementMode = $state(false);
   /** Where song mode is playing: section and progress through it. */
   let songAt = $state.raw<{ index: number; progress: number } | undefined>(undefined);
@@ -636,6 +639,7 @@
           if (transportSongGeneration !== workspace?.audioSongGeneration) return;
           lastPosition = telemetry.position;
           renderPlaying = telemetry.playing;
+          countingIn = telemetry.countingIn ?? false;
           // Overload is rare and audible: say so instead of losing notes quietly.
           const lost = telemetry.controlQueue?.droppedEvents ?? 0;
           if (lost > dropped && !status) status = 'Too many notes in one moment: some were skipped';
@@ -650,6 +654,7 @@
         await workspace.attachAudio(audio);
         host = audio;
         transportSongGeneration = workspace.audioSongGeneration;
+        audio.setClick(click);
         sendPattern();
         applyMute();
         applyFill();
@@ -731,8 +736,19 @@
     if (!workspace || starting || pendingGraph) return;
     const audio = await startAudio();
     playIntent = !playIntent;
-    if (playIntent) { sendPattern(); audio.play(); }
+    if (playIntent) { sendPattern(); start(audio); }
     else { midiNotes.clear(); audio.stop(); }
+  }
+
+  /** Armed record starts after a one-bar count-in; otherwise at once. */
+  function start(audio: EngineHost) {
+    if (recording) audio.countIn(4);
+    else audio.play();
+  }
+
+  function toggleClick() {
+    click = !click;
+    host?.setClick(click);
   }
 
   async function stopAll() {
@@ -753,7 +769,7 @@
       audio.seek(0);
     } else {
       sendPattern();
-      audio.play();
+      start(audio);
     }
   }
 
@@ -1616,6 +1632,7 @@
     if (key === 'f2') { event.preventDefault(); renameTrack(); return; }
     if (key === ' ' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); void togglePlay().catch(report); return; }
     if (event.shiftKey && key === 'r') { recording = !recording; return; }
+    if (event.shiftKey && key === 'k') { toggleClick(); return; }
     if (event.shiftKey && key === 'm' && track) { toggleMute(track, true); return; }
     const physicalStep = event.code.startsWith('Digit') ? event.code.slice(5) : event.code.startsWith('Key') ? event.code.slice(3).toLowerCase() : '';
     if (area === 'seq' && physicalStep.length === 1 && stepKeys.includes(physicalStep)) {
@@ -1928,7 +1945,8 @@
             <div class="gb-scr-status">
               <span style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
               <span>{Math.round(song?.tempo ?? 0)} BPM</span>
-              <span class="gb-scr-state" class:is-rec={recording}>{recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
+              <button type="button" class="gb-scr-click" aria-pressed={click} title="Metronome (Shift+K)" onclick={toggleClick}>CLICK</button>
+              <span class="gb-scr-state" class:is-rec={recording || countingIn}>{countingIn ? '◔ COUNT' : recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
             </div>
           </div>
           <div class="cx-main-head">

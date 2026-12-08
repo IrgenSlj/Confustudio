@@ -325,6 +325,27 @@ pub unsafe extern "C" fn confu_output_ptr(engine: *mut WebEngine, channel: u32) 
     }
 }
 
+/// The metronome click for the last [`confu_process`] call, aligned with
+/// its output. The host adds it to what the player hears only.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_click_ptr(engine: *mut WebEngine) -> *const f32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(std::ptr::null(), |e| e.engine.click_buffer().as_ptr())
+}
+
+/// `1` while a count-in runs.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_counting_in(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.engine.counting_in()))
+}
+
 /// Renders `frames` (clamped to the output buffers) and returns how many
 /// were written.
 ///

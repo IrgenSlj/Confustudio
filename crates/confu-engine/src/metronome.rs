@@ -1,0 +1,247 @@
+//! The metronome: a click on every beat and a count-in before playback.
+//!
+//! The click is runtime state, never part of a song. It renders into its own
+//! buffer beside the program, so it never passes the master chain and never
+//! reaches a capture or an export: the host adds it to what the player hears.
+
+use confu_dsp::math;
+use confu_sdk::{PPQ, Transport};
+
+/// Click level: −12 dBFS, clear over a mix without startling.
+const LEVEL: f32 = 0.25;
+/// Pitch of the bar's first beat and of the others.
+const ACCENT_HZ: f32 = 1_760.0;
+const BEAT_HZ: f32 = 1_320.0;
+/// The click's decay time constant.
+const DECAY_SECONDS: f32 = 0.012;
+/// Below this the click is silent and stops costing anything.
+const FLOOR: f32 = 1.0e-4;
+/// Beats in a bar (the engine's bars are 4/4).
+pub const BEATS_PER_BAR: u64 = 4;
+
+/// A pending count-in, in engine frames.
+#[derive(Clone, Copy, Debug)]
+struct CountIn {
+    /// Frame of the first click.
+    start: u64,
+    /// Beats to click before playback.
+    beats: u64,
+    /// Exact frames per beat at the tempo when the count-in began.
+    beat_frames: f64,
+}
+
+impl CountIn {
+    fn beat_frame(&self, beat: u64) -> u64 {
+        self.start + (beat as f64 * self.beat_frames).round() as u64
+    }
+
+    /// The frame playback starts on.
+    fn end(&self) -> u64 {
+        self.beat_frame(self.beats)
+    }
+}
+
+/// Click synthesis and count-in state. Allocates its buffer once.
+#[derive(Debug)]
+pub struct Metronome {
+    /// Click on every beat while playing.
+    pub enabled: bool,
+    count_in: Option<CountIn>,
+    buffer: Vec<f32>,
+    sample_rate: f32,
+    phase: f32,
+    step: f32,
+    envelope: f32,
+    decay: f32,
+}
+
+impl Metronome {
+    /// A silent metronome for blocks up to `max_block` frames.
+    pub fn new(sample_rate: f32, max_block: usize) -> Self {
+        Self {
+            enabled: false,
+            count_in: None,
+            buffer: vec![0.0; max_block.max(1)],
+            sample_rate,
+            phase: 0.0,
+            step: 0.0,
+            envelope: 0.0,
+            decay: math::exp(-1.0 / (DECAY_SECONDS * sample_rate)),
+        }
+    }
+
+    /// Starts a count-in of `beats` at `tempo` from engine frame `frame`.
+    pub fn count_in(&mut self, frame: u64, beats: u64, tempo: f64) {
+        self.count_in = (beats > 0).then(|| CountIn {
+            start: frame,
+            beats,
+            beat_frames: 60.0 / tempo * f64::from(self.sample_rate),
+        });
+    }
+
+    /// Cancels a pending count-in.
+    pub fn cancel(&mut self) {
+        self.count_in = None;
+    }
+
+    /// `true` while a count-in is running.
+    pub fn counting(&self) -> bool {
+        self.count_in.is_some()
+    }
+
+    /// Frames from `frame` until the count-in ends, if one is running.
+    pub fn frames_left(&self, frame: u64) -> Option<u64> {
+        self.count_in.map(|c| c.end().saturating_sub(frame))
+    }
+
+    /// Ends a count-in that reached its last frame. Returns `true` once,
+    /// on the frame playback must start.
+    pub fn finish(&mut self, frame: u64) -> bool {
+        if self.count_in.is_some_and(|c| frame >= c.end()) {
+            self.count_in = None;
+            return true;
+        }
+        false
+    }
+
+    /// The click for the most recent block.
+    pub fn buffer(&self) -> &[f32] {
+        &self.buffer
+    }
+
+    fn trigger(&mut self, accent: bool) {
+        let hz = if accent { ACCENT_HZ } else { BEAT_HZ };
+        self.step = hz / self.sample_rate;
+        self.phase = 0.0;
+        self.envelope = 1.0;
+    }
+
+    /// Renders the click for `n` frames that started at engine `frame` into
+    /// the buffer from `offset` (wrapping to the start when they would not
+    /// fit). `transport` is the state those frames played with. Never
+    /// allocates.
+    pub fn render(&mut self, frame: u64, n: usize, offset: usize, transport: &Transport) {
+        let offset = if offset + n <= self.buffer.len() {
+            offset
+        } else {
+            0
+        };
+        let end = frame + n as u64;
+        let mut next = self.next_beat(frame, end, transport);
+        for i in 0..n {
+            let now = frame + i as u64;
+            while let Some((at, accent)) = next
+                && at <= now
+            {
+                self.trigger(accent);
+                next = self.next_beat(at + 1, end, transport);
+            }
+            self.buffer[offset + i] = if self.envelope > FLOOR {
+                let y = LEVEL * self.envelope * math::sin(math::TAU * self.phase);
+                self.phase += self.step;
+                if self.phase >= 1.0 {
+                    self.phase -= 1.0;
+                }
+                self.envelope *= self.decay;
+                y
+            } else {
+                self.envelope = 0.0;
+                0.0
+            };
+        }
+    }
+
+    /// The first beat at or after `from` and before `end`, with its accent.
+    fn next_beat(&self, from: u64, end: u64, transport: &Transport) -> Option<(u64, bool)> {
+        if let Some(c) = self.count_in {
+            let beat = (0..c.beats).find(|&b| c.beat_frame(b) >= from)?;
+            let at = c.beat_frame(beat);
+            return (at < end).then_some((at, beat % BEATS_PER_BAR == 0));
+        }
+        if !self.enabled || !transport.playing {
+            return None;
+        }
+        // Beat lines before the anchor would clamp onto it: a seek into the
+        // middle of a beat waits for the next one.
+        let mut beat = (transport.tick_at(from) / PPQ).ceil();
+        loop {
+            let tick = beat * PPQ;
+            if tick >= transport.anchor_tick {
+                let at = transport.frame_of(tick);
+                if at >= end {
+                    return None;
+                }
+                if at >= from {
+                    return Some((at, (beat as u64).is_multiple_of(BEATS_PER_BAR)));
+                }
+            }
+            beat += 1.0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn onsets(m: &mut Metronome, transport: &mut Transport, frames: u64) -> Vec<u64> {
+        let mut out = Vec::new();
+        let mut was = 0.0_f32;
+        for start in (0..frames).step_by(128) {
+            transport.frame = start;
+            m.render(start, 128, 0, transport);
+            for (i, &x) in m.buffer().iter().enumerate() {
+                // A click starts at phase zero: its second sample rises.
+                if was == 0.0 && x != 0.0 {
+                    out.push(start + i as u64 - 1);
+                }
+                was = x;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn clicks_land_on_every_beat_of_the_anchored_clock() {
+        let mut m = Metronome::new(48_000.0, 128);
+        m.enabled = true;
+        let mut t = Transport {
+            playing: true,
+            tempo: 120.0,
+            ..Transport::default()
+        };
+        // 120 BPM at 48 kHz: a beat every 24000 frames.
+        assert_eq!(
+            onsets(&mut m, &mut t, 100_000),
+            [0, 24_000, 48_000, 72_000, 96_000]
+        );
+    }
+
+    #[test]
+    fn a_count_in_clicks_its_beats_and_reports_the_start() {
+        let mut m = Metronome::new(48_000.0, 128);
+        m.count_in(1_000, 4, 120.0);
+        let mut t = Transport::default();
+        assert_eq!(
+            onsets(&mut m, &mut t, 96_000),
+            [1_000, 25_000, 49_000, 73_000]
+        );
+        assert_eq!(m.frames_left(1_000), Some(96_000));
+        assert!(!m.finish(96_999));
+        assert!(m.finish(97_000));
+        assert!(!m.counting());
+    }
+
+    #[test]
+    fn silent_when_off_or_stopped() {
+        let mut m = Metronome::new(48_000.0, 128);
+        let mut t = Transport {
+            playing: true,
+            ..Transport::default()
+        };
+        assert!(onsets(&mut m, &mut t, 50_000).is_empty());
+        m.enabled = true;
+        t.playing = false;
+        assert!(onsets(&mut m, &mut t, 50_000).is_empty());
+    }
+}

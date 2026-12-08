@@ -39,6 +39,8 @@ export interface Telemetry {
   renderTime: number;
   position: number;
   playing: boolean;
+  /** A count-in is clicking before playback starts. */
+  countingIn?: boolean;
   /** Control transactions still waiting, engine blocks that deferred work,
    * and musical events lost to full engine queues since the engine started
    * (note releases are never the ones lost). */
@@ -87,6 +89,7 @@ export interface TelemetryPacket {
   renderTime: number;
   position: number;
   playing: boolean;
+  countingIn: boolean;
   skipped: number;
 }
 

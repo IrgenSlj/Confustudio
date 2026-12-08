@@ -24,6 +24,8 @@ interface Exports extends SampleExports {
   confu_process(e: number, frames: number): number;
   confu_output_ptr(e: number, channel: number): number;
   confu_position(e: number): number;
+  confu_click_ptr(e: number): number;
+  confu_counting_in(e: number): number;
   confu_record_target(e: number, slot: number, framesBack: number): number;
   confu_capture_clock(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
@@ -65,7 +67,9 @@ class PacketBuffer {
   constructor(buffer = new ArrayBuffer(TELEMETRY_BYTES)) {
     this.words = new Uint32Array(buffer);
     this.floats = new Float32Array(buffer);
-    this.message = { type: 'telemetry', buffer, graph: 0, renderTime: 0, position: 0, playing: false, skipped: 0 };
+    this.message = {
+      type: 'telemetry', buffer, graph: 0, renderTime: 0, position: 0, playing: false, countingIn: false, skipped: 0,
+    };
     this.transfer = [buffer];
   }
 }
@@ -104,11 +108,13 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private readonly packets: (PacketBuffer | undefined)[] =
     Array.from({ length: TELEMETRY_BUFFERS }, () => new PacketBuffer());
   private lastPlaying = false;
+  private lastCounting = false;
   private framesSinceTelemetry = 0;
   private memory!: Uint8Array<ArrayBuffer>;
   private wasmFloats!: Float32Array<ArrayBuffer>;
   private left!: Float32Array<ArrayBuffer>;
   private right!: Float32Array<ArrayBuffer>;
+  private click!: Float32Array<ArrayBuffer>;
 
   constructor(options: AudioWorkletNodeOptions) {
     super(options);
@@ -132,6 +138,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.wasmFloats = new Float32Array(buffer);
     this.left = new Float32Array(buffer, this.x.confu_output_ptr(this.engine, 0), BLOCK);
     this.right = new Float32Array(buffer, this.x.confu_output_ptr(this.engine, 1), BLOCK);
+    this.click = new Float32Array(buffer, this.x.confu_click_ptr(this.engine), BLOCK);
   }
 
   /** Copies bytes into the engine's input buffer; returns the length. */
@@ -354,13 +361,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
     if (n) this.renderedEnd = currentFrame + offset + n;
     const left = out?.[0];
     const right = out?.[1];
-    if (n === BLOCK) {
-      left?.set(this.left, offset);
-      right?.set(this.right, offset);
-    } else {
-      if (left) for (let i = 0; i < n; i++) left[offset + i] = this.left[i]!;
-      if (right) for (let i = 0; i < n; i++) right[offset + i] = this.right[i]!;
-    }
+    // The metronome joins what the player hears here, after the program
+    // was captured for Keep and never inside the master chain.
+    const click = this.click;
+    if (left) for (let i = 0; i < n; i++) left[offset + i] = this.left[i]! + click[i]!;
+    if (right) for (let i = 0; i < n; i++) right[offset + i] = this.right[i]! + click[i]!;
 
     const barOffset = this.x.confu_capture_clock(this.engine);
     const playing = barOffset !== -2;
@@ -373,19 +378,22 @@ class ConfuProcessor extends AudioWorkletProcessor {
       }
     }
     const display = this.x.confu_display_due(this.engine) === 1;
+    const counting = this.x.confu_counting_in(this.engine) === 1;
     this.framesSinceTelemetry += n;
-    if (this.framesSinceTelemetry >= TELEMETRY_FRAMES || playing !== this.lastPlaying || hit || display) {
-      if (this.availablePackets) this.publishTelemetry(display, playing, offset + n);
+    if (this.framesSinceTelemetry >= TELEMETRY_FRAMES || playing !== this.lastPlaying
+        || counting !== this.lastCounting || hit || display) {
+      if (this.availablePackets) this.publishTelemetry(display, playing, counting, offset + n);
       else {
         this.skippedTelemetry++;
         this.noteHits.fill(0);
       }
       this.lastPlaying = playing;
+      this.lastCounting = counting;
       this.framesSinceTelemetry = 0;
     }
   }
 
-  private publishTelemetry(display: boolean, playing: boolean, quantumEnd: number): void {
+  private publishTelemetry(display: boolean, playing: boolean, counting: boolean, quantumEnd: number): void {
     const index = --this.availablePackets;
     const packet = this.packets[index]!;
     this.packets[index] = undefined;
@@ -452,6 +460,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     message.renderTime = (currentFrame + quantumEnd) / sampleRate;
     message.position = this.x.confu_position(this.engine);
     message.playing = playing;
+    message.countingIn = counting;
     message.skipped = this.skippedTelemetry;
     this.port.postMessage(message, packet.transfer);
   }

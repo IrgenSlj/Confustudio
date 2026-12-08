@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 confu-assets.workspace = true
+confu-dsp.workspace = true
 confu-json.workspace = true
 confu-sdk.workspace = true
 confu-modules.workspace = true
@@ -16,5 +17,3 @@ confu-modules.workspace = true
 [lints]
 workspace = true
 
-[dev-dependencies]
-confu-dsp.workspace = true

@@ -59,6 +59,7 @@ export function unpackTelemetry(packet: TelemetryPacket): Telemetry {
   }
   return {
     renderTime: packet.renderTime, position: packet.position, playing: packet.playing,
+    countingIn: packet.countingIn,
     signals, noteOns, heads, sounds,
     controlQueue: {
       pending: pending!, deferredBlocks: deferredBlocks!, droppedEvents: droppedEvents!,

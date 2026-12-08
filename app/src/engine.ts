@@ -521,6 +521,14 @@ export class EngineHost {
   play(): void {
     this.queue((e) => e.play());
   }
+  /** Clicks `beats` beats, then starts playback on the next beat. */
+  countIn(beats: number): void {
+    this.queue((e) => e.countIn(beats));
+  }
+  /** Clicks every beat while playing. Runtime only, never saved. */
+  setClick(on: boolean): void {
+    this.queue((e) => e.click(on));
+  }
   stop(): void {
     this.releaseAuditions();
     this.queue((e) => e.stop());

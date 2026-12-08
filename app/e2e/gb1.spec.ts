@@ -957,6 +957,31 @@ test('records into the pattern the track plays in Song mode', async ({ page }) =
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button', { pressed: true })).toHaveCount(1);
 });
 
+test('armed record counts in one bar before playing, and the click toggles', async ({ page }) => {
+  await page.goto('/');
+  const status = screen(page).locator('.gb-scr-status');
+  const click = status.getByRole('button', { name: 'CLICK' });
+  await expect(click).toHaveAttribute('aria-pressed', 'false');
+  await click.click();
+  await expect(click).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(status).toContainText('◔ COUNT');
+  const position = screen(page).getByRole('group', { name: 'Transport position' });
+  await expect(position).toContainText('1.1');
+  await expect(status).toContainText('● REC', { timeout: 8000 });
+  await expect(position).not.toContainText('1.1', { timeout: 8000 });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  // Unarmed, play starts at once; the click stays a runtime toggle.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(status).toContainText('▶ PLAY');
+  await expect(status).not.toContainText('COUNT');
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('Shift+K');
+  await expect(click).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('Main shows the playing pattern until the selected track really switches', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '2 bar' }).click();
