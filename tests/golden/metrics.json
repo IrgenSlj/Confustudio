@@ -42,5 +42,6 @@
   "sampler.source_44k1.15khz.passband_loss_db": 0.0000,
   "sampler.octave_up.15khz.alias_db": -88.5538,
   "limiter.sine_40hz_6db_over.thd_db": -120.0000,
-  "limiter.sine_100hz_6db_over.thd_db": -120.0000
+  "limiter.sine_100hz_6db_over.thd_db": -120.0000,
+  "limiter.attack_12db.sidebands_above_2khz_db": -45.8082
 }

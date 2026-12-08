@@ -310,8 +310,9 @@ through a slot move in the prepared graph test.
 ## Signal-path timing baseline
 
 The current engine sums track and return paths at their rendered sample
-positions. The master limiter adds 88 samples to both channels at 44.1 and
-48 kHz and 152 at 96 kHz (a 1.33 ms ramp plus 24 samples of detector slack). Its output nulls against the delayed pre-limiter bus
+positions. The master limiter adds 216 samples to both channels at 44.1 and
+48 kHz and 408 at 96 kHz (two 2 ms smoothing stages plus 24 samples of
+detector slack). Its output nulls against the delayed pre-limiter bus
 below threshold. The oscillator has 16 samples of fixed DSP latency.
 The 2× and 4× oversamplers have 23 and 34.5 samples of round-trip delay
 respectively. The full pedal can add frequency-dependent phase shift.

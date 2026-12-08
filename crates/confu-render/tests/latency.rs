@@ -108,8 +108,8 @@ fn impulse_response(rate: usize, id: &str) -> Vec<f32> {
 
 #[test]
 fn instrument_onsets_and_master_lookahead_across_sample_rates() {
-    // Master timing contract: 1.33 ms of lookahead plus the detector's slack.
-    assert_eq!(Limiter::latency(48_000.0), 88);
+    // Master timing contract: 4 ms of lookahead plus the detector's slack.
+    assert_eq!(Limiter::latency(48_000.0), 216);
     for rate in RATES {
         for (module, params, stereo, onset_range) in [
             ("confu.osc", r#"{"waveform":1,"level":0.1}"#, false, 16..=16),

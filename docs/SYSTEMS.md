@@ -344,8 +344,9 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
  bus    : main + return A·gainA + return B·gainB ─► gain (dB)
  inserts: punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
           bit-exact passthrough at rest
- limiter: 4× oversampled peak detector ─► sliding min (2 ramps) ─► 1.33 ms ramp
-          audio delayed ramp + 24 samples (88 at 48 kHz); detector targets
+ limiter: 4× oversampled peak detector ─► sliding min ─► 2 ms ─► 2 ms averages
+          (S-curve attack); audio delayed 4 ms + 24 samples (216 at 48 kHz);
+          ceiling glides over 30 ms; detector targets
           0.2 dB below the setting; envelope = min(fast, slow):
           fast holds 20 ms then releases over 80 ms, slow follows sustained
           reduction (1 s) and releases over 500 ms

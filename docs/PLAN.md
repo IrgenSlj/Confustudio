@@ -657,22 +657,22 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 
 ### Audio review queue (2026-12-06)
 
-Done: A1 limiter hold and two-stage release, A2 sinc sampler playback
-(golden metrics for both). Next, in order:
+Done: A1 limiter hold and two-stage release, 4 ms S-curve lookahead
+(attack sidebands above 2 kHz −19.5 → −45.8 dB) and a gliding ceiling;
+A2 sinc sampler playback (golden metrics for all). Next, in order:
 
-1. **A1 rest:** 3–5 ms lookahead (today 1.33 ms) and a smoothed `ceiling`.
-2. **E1 audio-thread budget:** move spectrum and scope math to a worker
+1. **E1 audio-thread budget:** move spectrum and scope math to a worker
    fed by a raw-sample ring; shed oversampling and chorus under load before
    dropping audio; per-voice cost in the stress report.
-3. **A3** 2× oversampling for the `poly` OTA and `synth` ladders, with an
+2. **A3** 2× oversampling for the `poly` OTA and `synth` ladders, with an
    aliasing metric. **A4** per-sample cutoff interpolation between filter
    envelope updates.
-4. **A5** reverb: slow line modulation, denser early diffusion, input
+3. **A5** reverb: slow line modulation, denser early diffusion, input
    low-cut and a real Size. **A6** stereo sends with the wet-only Return A.
-5. **A7** Keep clips as 24-bit (or TPDF dither, symmetric scaling).
+4. **A7** Keep clips as 24-bit (or TPDF dither, symmetric scaling).
    **E2** count and fade short engine output. **E3** repaint only on
    telemetry changes; `ResizeObserver` sizes; no per-frame allocation.
-6. Sampler S6 rest: the vintage converter mode.
+5. Sampler S6 rest: the vintage converter mode.
 
 ### GB-1 UI fine-tuning checklist
 

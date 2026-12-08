@@ -2,7 +2,7 @@
 //!
 //! A lookahead limiter with a 4× reconstructed peak detector. It sits after
 //! the master bus and the master inserts and targets −1 dBTP by default.
-//! Latency is [`Limiter::latency`] samples (1.33 ms plus the detector's).
+//! Latency is [`Limiter::latency`] samples (4 ms plus the detector's).
 
 use confu_dsp::{math, oversample::Oversampler4x};
 use confu_sdk::{
@@ -59,17 +59,24 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     },
 };
 
-/// Gain ramp at 48 kHz: the limiter reaches full reduction over this many
-/// samples (1.33 ms) before a peak. Other rates scale it to the same time.
-const RAMP_48K: usize = 64;
-/// Longest ramp, for 192 kHz.
-const RAMP_MAX: usize = 4 * RAMP_48K;
+/// One smoothing stage at 48 kHz (2 ms). The gain passes through two
+/// such moving averages in series, so it reaches full reduction over two
+/// stages (4 ms) along an S-curve: its modulation sidebands fall off at
+/// 12 dB per octave instead of the 6 dB of a single linear ramp, so the
+/// attack does not click on dense mixes. Other rates scale it to the same
+/// time.
+const STAGE_48K: usize = 96;
+/// Longest stage, for 192 kHz.
+const STAGE_MAX: usize = 4 * STAGE_48K;
 /// Samples of detector latency the delay covers (the 4× interpolator's).
 const DETECTOR_SLACK: usize = 24;
-/// Longest sliding-minimum window: twice the longest ramp.
-const HOLD_MAX: usize = 2 * RAMP_MAX;
+/// Longest sliding-minimum window: both stages plus twice the slack.
+const HOLD_MAX: usize = 2 * STAGE_MAX + 2 * DETECTOR_SLACK;
 /// Longest audio delay.
-const DELAY_MAX: usize = RAMP_MAX + DETECTOR_SLACK;
+const DELAY_MAX: usize = 2 * STAGE_MAX + DETECTOR_SLACK;
+/// The ceiling glides to a new setting over this time constant, so a
+/// moving knob never steps the gain.
+const CEILING_SECONDS: f32 = 0.030;
 
 /// After a reduction, the gain holds this long before it releases. Longer
 /// than half a period of 40 Hz, so the gain cannot recover between the
@@ -135,15 +142,54 @@ impl SlidingMin {
     }
 }
 
+/// Moving average over the last `len` values, re-summed once per cycle so
+/// rounding never accumulates.
+#[derive(Clone, Copy, Debug)]
+struct MovingAverage {
+    values: [f32; STAGE_MAX],
+    len: usize,
+    pos: usize,
+    sum: f32,
+}
+
+impl MovingAverage {
+    fn new(len: usize) -> Self {
+        Self {
+            values: [1.0; STAGE_MAX],
+            len,
+            pos: 0,
+            sum: len as f32,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, v: f32) -> f32 {
+        let slot = self.pos;
+        self.pos = if slot + 1 == self.len { 0 } else { slot + 1 };
+        self.sum += v - self.values[slot];
+        self.values[slot] = v;
+        if slot == 0 {
+            self.sum = self.values[..self.len].iter().sum();
+        }
+        self.sum / self.len as f32
+    }
+
+    #[cfg(test)]
+    fn mean(&self) -> f32 {
+        self.sum / self.len as f32
+    }
+}
+
 /// Lookahead limiter.
 ///
-/// The gain applied to an output sample is a `ramp`-sample moving average
-/// of the envelope. The envelope never exceeds the held required gain (the
-/// minimum over the last `2 * ramp` detections), so every term of that
-/// average is at most the required gain of any sample detected within the
-/// window before it, and the audio delay places each output sample's
-/// detection inside every term's window: the output never exceeds the
-/// ceiling (up to the detector's accuracy).
+/// The gain applied to an output sample is the envelope through two
+/// `stage`-sample moving averages, a kernel `2 * stage - 1` samples long.
+/// The envelope never exceeds the held required gain (the minimum over the
+/// last `2 * stage + 2 * slack` detections), so every term of the kernel is
+/// at most the required gain of any sample detected within the window
+/// before it, and the audio delay places each output sample's detection
+/// inside every term's window: the output never exceeds the ceiling (up to
+/// the detector's accuracy).
 ///
 /// The envelope is the lower of two stages. The fast one drops at once,
 /// holds for [`HOLD_SECONDS`] after the last reduction and then recovers
@@ -161,24 +207,21 @@ struct Lookahead {
     fast_release: f32,
     slow_attack: f32,
     slow_release: f32,
-    ramp: [f32; RAMP_MAX],
-    ramp_len: usize,
-    ramp_sum: f32,
+    stages: [MovingAverage; 2],
     block_gain: f32,
     delay: [[f32; DELAY_MAX]; 2],
     delay_len: usize,
-    /// Write positions in the ramp and the delay line. Kept separately so
-    /// neither depends on a counter that wraps (usize is 32 bits in WASM).
-    ramp_pos: usize,
+    /// Write position in the delay line. Kept apart from any counter that
+    /// wraps (usize is 32 bits in WASM).
     delay_pos: usize,
 }
 
 impl Lookahead {
     fn new(sr: f32) -> Self {
-        let ramp_len = ramp_len(sr);
+        let stage = stage_len(sr);
         Self {
             detectors: [Oversampler4x::new(); 2],
-            hold: SlidingMin::new(2 * ramp_len),
+            hold: SlidingMin::new(2 * stage + 2 * DETECTOR_SLACK),
             fast: 1.0,
             slow: 1.0,
             hold_left: 0,
@@ -186,13 +229,10 @@ impl Lookahead {
             fast_release: coefficient(FAST_RELEASE_SECONDS, sr),
             slow_attack: coefficient(SLOW_ATTACK_SECONDS, sr),
             slow_release: coefficient(SLOW_RELEASE_SECONDS, sr),
-            ramp: [1.0; RAMP_MAX],
-            ramp_len,
-            ramp_sum: ramp_len as f32,
+            stages: [MovingAverage::new(stage); 2],
             block_gain: 1.0,
             delay: [[0.0; DELAY_MAX]; 2],
-            delay_len: ramp_len + DETECTOR_SLACK,
-            ramp_pos: 0,
+            delay_len: 2 * stage + DETECTOR_SLACK,
             delay_pos: 0,
         }
     }
@@ -227,19 +267,8 @@ impl Lookahead {
         self.slow += (self.fast - self.slow) * rate;
         let envelope = self.fast.min(self.slow);
 
-        let slot = self.ramp_pos;
-        self.ramp_pos = if slot + 1 == self.ramp_len {
-            0
-        } else {
-            slot + 1
-        };
-        self.ramp_sum += envelope - self.ramp[slot];
-        self.ramp[slot] = envelope;
-        if slot == 0 {
-            // Re-sum once per ramp so rounding never accumulates.
-            self.ramp_sum = self.ramp[..self.ramp_len].iter().sum();
-        }
-        let gain = (self.ramp_sum / self.ramp_len as f32).min(1.0);
+        let smoothed = self.stages[0].push(envelope);
+        let gain = self.stages[1].push(smoothed).min(1.0);
 
         self.block_gain = self.block_gain.min(gain);
         let at = self.delay_pos;
@@ -251,9 +280,14 @@ impl Lookahead {
     }
 }
 
-/// The ramp length at a sample rate: 1.33 ms, at least the 48 kHz length.
-fn ramp_len(sr: f32) -> usize {
-    ((sr / 48_000.0 * RAMP_48K as f32).round() as usize).clamp(RAMP_48K, RAMP_MAX)
+/// One stage's length at a sample rate: 2 ms, at least the 48 kHz length.
+fn stage_len(sr: f32) -> usize {
+    ((sr / 48_000.0 * STAGE_48K as f32).round() as usize).clamp(STAGE_48K, STAGE_MAX)
+}
+
+/// The detector threshold for a ceiling in dB.
+fn ceiling_gain(db: f32) -> f32 {
+    math::db_to_gain(db - DETECTOR_MARGIN_DB)
 }
 
 /// The final limiter.
@@ -261,6 +295,9 @@ fn ramp_len(sr: f32) -> usize {
 pub struct Limiter {
     state: Lookahead,
     sample_rate: f32,
+    /// The ceiling in use (linear, detector margin applied) and its glide.
+    ceiling: f32,
+    ceiling_glide: f32,
 }
 
 impl Default for Limiter {
@@ -272,7 +309,7 @@ impl Default for Limiter {
 impl Limiter {
     /// Latency in samples at a sample rate.
     pub fn latency(sample_rate: f32) -> usize {
-        ramp_len(sample_rate) + DETECTOR_SLACK
+        2 * stage_len(sample_rate) + DETECTOR_SLACK
     }
 
     /// A limiter at default params.
@@ -280,6 +317,8 @@ impl Limiter {
         Self {
             state: Lookahead::new(48_000.0),
             sample_rate: 48_000.0,
+            ceiling: ceiling_gain(PARAMS[CEILING].default),
+            ceiling_glide: coefficient(CEILING_SECONDS, 48_000.0),
         }
     }
 }
@@ -292,10 +331,14 @@ impl Module for Limiter {
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
         self.state = Lookahead::new(ctx.sample_rate);
+        self.ceiling_glide = coefficient(CEILING_SECONDS, ctx.sample_rate);
     }
 
-    fn reset(&mut self, _params: &[f32]) {
+    fn reset(&mut self, params: &[f32]) {
         self.state = Lookahead::new(self.sample_rate);
+        if let Some(&ceiling) = params.get(CEILING) {
+            self.ceiling = ceiling_gain(ceiling);
+        }
     }
 
     fn display_gain(&self) -> f32 {
@@ -304,13 +347,19 @@ impl Module for Limiter {
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         self.state.block_gain = 1.0;
-        let ceiling = math::db_to_gain(ctx.params[CEILING] - DETECTOR_MARGIN_DB);
+        let target = ceiling_gain(ctx.params[CEILING]);
         let inp = ctx.inputs;
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
         for i in 0..ctx.frames {
-            (out_l[i], out_r[i]) = self.state.tick(inp[0][i], inp[1][i], ceiling);
+            if self.ceiling != target {
+                self.ceiling += (target - self.ceiling) * self.ceiling_glide;
+                if math::abs(target - self.ceiling) < 1.0e-6 {
+                    self.ceiling = target;
+                }
+            }
+            (out_l[i], out_r[i]) = self.state.tick(inp[0][i], inp[1][i], self.ceiling);
         }
     }
 }
@@ -321,7 +370,7 @@ mod tests {
 
     #[test]
     fn sliding_min_matches_the_last_hold_samples_across_ring_wraps() {
-        const HOLD: usize = 2 * RAMP_48K;
+        const HOLD: usize = 2 * STAGE_48K + 2 * DETECTOR_SLACK;
         let count = 4 * HOLD;
         let mut seed = 0x1234_5678_u32;
         let random: Vec<_> = (0..count)
@@ -360,7 +409,7 @@ mod tests {
             };
             state.tick(x, x, ceiling);
         }
-        20.0 * (state.ramp_sum / state.ramp_len as f32).log10()
+        20.0 * state.stages[1].mean().log10()
     }
 
     #[test]
@@ -382,7 +431,7 @@ mod tests {
             let x = 2.0 * ceiling * math::sin(core::f32::consts::TAU * 40.0 * i as f32 / sr);
             state.tick(x, x, ceiling);
             if i > sr as usize {
-                let gain = state.ramp_sum / state.ramp_len as f32;
+                let gain = state.stages[1].mean();
                 (lo, hi) = (lo.min(gain), hi.max(gain));
             }
         }
@@ -391,9 +440,9 @@ mod tests {
 
     #[test]
     fn the_lookahead_is_the_same_time_at_every_rate() {
-        assert_eq!(Limiter::latency(48_000.0), 88);
-        assert_eq!(Limiter::latency(44_100.0), 88);
-        assert_eq!(Limiter::latency(96_000.0), 152);
-        assert_eq!(Limiter::latency(192_000.0), 280);
+        assert_eq!(Limiter::latency(48_000.0), 216);
+        assert_eq!(Limiter::latency(44_100.0), 216);
+        assert_eq!(Limiter::latency(96_000.0), 408);
+        assert_eq!(Limiter::latency(192_000.0), 792);
     }
 }

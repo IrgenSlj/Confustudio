@@ -433,7 +433,72 @@ pub fn dsp_metrics() -> Vec<Metric> {
             limiter_thd_db(fundamental),
         ));
     }
+    m.push(metric(
+        "limiter.attack_12db.sidebands_above_2khz_db",
+        limiter_attack_sidebands_db(),
+    ));
     m
+}
+
+/// Highest gain-modulation sideband above 2 kHz, relative to the gain
+/// step, when a held level jumps 12 dB over the ceiling.
+///
+/// A DC input makes the limiter's output its gain curve. The spectrum of
+/// that curve's derivative is the attack's modulation: what it adds around
+/// every partial of the music. A linear ramp leaves sinc sidelobes that
+/// click; a smoother attack keeps them far below the step.
+pub fn limiter_attack_sidebands_db() -> f64 {
+    use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};
+    let mut m = confu_modules::create("confu.limiter").expect("registered");
+    let d = m.descriptor();
+    m.prepare(&PrepareContext {
+        sample_rate: SR,
+        max_block: 128,
+    });
+    let params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    m.reset(&params);
+    let ceiling = 10f32.powf(params[0] / 20.0);
+    let (quiet, loud) = (0.5 * ceiling, 4.0 * ceiling);
+    let length = 8_192;
+    let step = 2_048;
+    let input: Vec<f32> = (0..length)
+        .map(|i| if i < step { quiet } else { loud })
+        .collect();
+    let mut out = vec![0.0; length];
+    let mut scratch = vec![0.0; length];
+    let mut events = EventQueue::new();
+    for start in (0..length).step_by(128) {
+        let end = start + 128;
+        m.process(&mut ProcessContext {
+            frames: 128,
+            params: &params,
+            events: &[],
+            events_out: &mut events,
+            transport: &Transport::default(),
+            connected_inputs: 0b11,
+            inputs: &[&input[start..end], &input[start..end]],
+            outputs: &mut [&mut out[start..end], &mut scratch[start..end]],
+        });
+    }
+    // Gain from the output over the delayed input, then its
+    // sample-to-sample change (the input's own jump divides out).
+    let delay = out.iter().position(|&x| x != 0.0).expect("output");
+    let gain: Vec<f64> = (delay..length)
+        .map(|i| f64::from(out[i]) / f64::from(input[i - delay]))
+        .collect();
+    let change: Vec<f64> = gain.windows(2).map(|w| w[1] - w[0]).collect();
+    let total: f64 = change.iter().sum::<f64>().abs();
+    let mut worst = f64::NEG_INFINITY;
+    for hz in (2_000..=20_000).step_by(50) {
+        let w = std::f64::consts::TAU * f64::from(hz) / f64::from(SR);
+        let (mut re, mut im) = (0.0, 0.0);
+        for (n, c) in change.iter().enumerate() {
+            re += c * (w * n as f64).cos();
+            im -= c * (w * n as f64).sin();
+        }
+        worst = worst.max(20.0 * (re.hypot(im) / total).log10());
+    }
+    worst
 }
 
 /// Output bin of the sampler tests' 15 kHz tone (odd, see [`OSC_BINS`]).
