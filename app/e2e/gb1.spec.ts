@@ -1641,6 +1641,19 @@ test('the mixer shows ten whole strips and the keyboard reaches the rest', async
   expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width + 1);
 });
 
+test('the transport glyphs match the instrument key and record turns red', async ({ page }) => {
+  await page.goto('/');
+  const glyph = (name: string) => page.getByRole('button', { name, exact: true }).locator('img');
+  const keyboard = (await glyph('Instrument controls').boundingBox())!;
+  for (const name of ['Play', 'Stop', 'Record']) {
+    expect(Math.abs((await glyph(name).boundingBox())!.height - keyboard.height)).toBeLessThan(2);
+  }
+  const idle = await glyph('Record').getAttribute('src');
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await expect(glyph('Record')).not.toHaveAttribute('src', idle!);
+  await expect(glyph('Record')).toHaveCSS('filter', 'none');
+});
+
 test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {
   for (const viewport of [{ width: 390, height: 640 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport);

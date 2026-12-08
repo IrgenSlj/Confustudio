@@ -74,10 +74,13 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-transport-key { position: relative; width: 100%; height: 100%; min-height: 56px; display: grid; place-items: center; align-content: center; gap: 4px;
   border: 1px solid #ffffff40; border-radius: 2px; background: #ffffff08; color: var(--milk-100); cursor: pointer; touch-action: manipulation; }
 .cx-transport-key img { filter: brightness(0) invert(1); }
-.cx-transport-key img { width: 58%; max-width: 60px; height: auto; }
+.cx-transport-key { container-type: size; }
+/* Every transport glyph stands as tall as the instrument key's keyboard. */
+.cx-transport-key img { width: auto; height: min(49cqw, 56px); }
+.cx-transport-key.is-rec[aria-pressed="true"] img { filter: none; }
 .cx-transport-key:first-child { border-radius: 6px 6px 2px 2px; }
 .cx-transport-key:last-child { border-radius: 2px 2px 6px 6px; }
-.cx-transport-key.is-browse img { width: 74%; max-width: 84px; }
+.cx-transport-key.is-browse img { width: min(74cqw, 84px); height: auto; }
 .cx-transport-key.is-rec { border-color: var(--led-red); color: var(--led-red); }
 .cx-transport-key[aria-pressed="true"], .cx-transport-key:active { background: #ffbc6324; border-color: var(--led); }
 .cx-transport-key.is-browse, .cx-transport-key.is-browse[aria-pressed="true"], .cx-transport-key.is-browse:active { background: var(--gb-red); color: #fff; border-color: #fe8f76; }

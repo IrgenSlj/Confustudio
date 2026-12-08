@@ -46,6 +46,7 @@
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
   import recordIcon from './design/icons/record.svg';
+  import recordOnIcon from './design/icons/record-on.svg';
   import instrumentIcon from './design/icons/keyboard-keys.svg';
   import effectsIcon from './design/icons/effects.svg';
   import closeIcon from './design/icons/close.svg';
@@ -1892,14 +1893,14 @@
   <div class="cx-transport" role="group" aria-label="Transport" inert={screensaver}>
     <button type="button" class="cx-transport-key is-play" aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}
       onclick={() => void playPause().catch(report)}>
-      <img src={playing ? pauseIcon : playIcon} width="34" height="34" alt="" />
+      <img src={playing ? pauseIcon : playIcon} width={playing ? 11 : 17} height={playing ? 14 : 18} alt="" />
       <kbd class="cf-keyhint value-11" aria-hidden="true">Space</kbd>
     </button>
     <button type="button" class="cx-transport-key is-stop" aria-label="Stop" onclick={() => void stopAll().catch(report)}>
-      <img src={stopIcon} width="26" height="26" alt="" />
+      <img src={stopIcon} width="12" height="12" alt="" />
     </button>
     <button type="button" class="cx-transport-key is-rec" aria-label="Record" aria-pressed={recording} onclick={() => { recording = !recording; }}>
-      <img src={recordIcon} width="28" height="28" alt="" />
+      <img src={recording ? recordOnIcon : recordIcon} width="13" height="13" alt="" />
       <kbd class="cf-keyhint value-11" aria-hidden="true">⇧R</kbd>
     </button>
     <button type="button" class="cx-transport-key is-browse" aria-pressed={leftOpen} aria-label="Instrument controls"
