@@ -627,6 +627,16 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 
 ### Engineering before detailed UI/UX tuning
 
+**Order from 2026-12-08:** the owner's UI round comes first.
+1. [UI notes U1–U7](UI-NOTES-2026-12-08.md) are in progress on main.
+   U1 (tall narrow windows) and U7 (recessed greys) are in. Next are U2
+   (performance strip), U3 (PROJECT tab and settings gear), U4
+   (icon-only keys), U5 (closable side panels) and U6 (speaker gestures).
+   More owner notes will follow and join this round.
+2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
+   (song v17). It waits for the owner's A/B listening check.
+3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1, E2, E3, S6.
+
 - **Live record:** note and chord recording now resolves the event timestamp
   against rendered Rust sequencer history, including MIDI note input. Retest
   that contract through the new keyboard, pad and transport layouts. The
@@ -671,7 +681,8 @@ A2 sinc sampler playback (golden metrics for all). Next, in order:
    takes 40 µs here, staggered across blocks at 30 Hz, about 0.12% of a
    core per visible analyser; a worker ring would save under 1% on a
    phone.
-2. **A6** stereo sends with the wet-only Return A.
+2. **A6** Return A as the tape echo: on branch `a6-return-a-echo`,
+   awaiting the owner's A/B. Stereo sends stay deferred.
 
 Measured and closed without a change (2026-12-08): **A3** PolyPragmon at
 resonance 0.9 aliases at −82 dB, below the oversampled AcidLove and
