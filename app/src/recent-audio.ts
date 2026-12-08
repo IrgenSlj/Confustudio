@@ -1,4 +1,4 @@
-import { stereoPcmHeader } from './wav';
+import { pcm24, stereoPcmHeader } from './wav';
 
 /** Rolling stereo output for the Keep button. Writes run on the audio thread. */
 export class RecentAudio {
@@ -53,14 +53,11 @@ export class RecentAudio {
   }
 }
 
-/** Encode the engine's interleaved stereo output as 16-bit PCM. */
+/** Encode the engine's interleaved stereo output as 24-bit PCM, like the
+ * song export, so a Keep clip loses nothing on its way into the sampler. */
 export function stereoWav(samples: Float32Array, rate: number, barFrames: readonly number[]): Blob {
-  const buffer = new ArrayBuffer(samples.length * 2);
-  const data = new DataView(buffer);
-  for (let i = 0; i < samples.length; i++) {
-    const sample = Math.max(-1, Math.min(1, samples[i]!));
-    data.setInt16(i * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
-  }
+  const buffer = new Uint8Array(samples.length * 3);
+  for (let i = 0; i < samples.length; i++) pcm24(buffer, i * 3, samples[i]!);
   const cues = new ArrayBuffer(barFrames.length ? 12 + barFrames.length * 24 : 0);
   if (barFrames.length) {
     const view = new DataView(cues);
@@ -75,5 +72,5 @@ export function stereoWav(samples: Float32Array, rate: number, barFrames: readon
       view.setUint32(offset + 20, frame, true);
     }
   }
-  return new Blob([stereoPcmHeader(samples.length / 2, rate, 16, cues.byteLength), buffer, cues], { type: 'audio/wav' });
+  return new Blob([stereoPcmHeader(samples.length / 2, rate, 24, cues.byteLength), buffer, cues], { type: 'audio/wav' });
 }

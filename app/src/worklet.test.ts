@@ -140,7 +140,9 @@ test('looks up the rendered sample independently of telemetry and rejects a stal
       receive({ type: 'recordTarget', id: 1, graph, frame, slot: 2 });
       return messages.at(-1);
     };
-    expect(target(11, start + 3839)).toEqual({ type: 'recordTarget', id: 1, target: 0 });
+    // Nearest step: the boundary is halfway through the 3840-frame step.
+    expect(target(11, start + 1919)).toEqual({ type: 'recordTarget', id: 1, target: 0 });
+    expect(target(11, start + 1920)).toEqual({ type: 'recordTarget', id: 1, target: 1 });
     expect(target(11, start + 3840)).toEqual({ type: 'recordTarget', id: 1, target: 1 });
     expect(target(10, start + 3840)).toMatchObject({ target: -1 });
     expect(target(11, cursor)).toMatchObject({ target: -1 });

@@ -803,6 +803,7 @@ test('Keep downloads recent stereo output after stopping', async ({ page }) => {
   expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
   expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
   expect(bytes.readUInt16LE(22)).toBe(2);
+  expect(bytes.readUInt16LE(34)).toBe(24);
   expect(bytes.readUInt32LE(4)).toBe(bytes.length - 8);
   const end = 44 + bytes.readUInt32LE(40);
   expect(bytes.subarray(44, end).some((byte) => byte !== 0)).toBe(true);

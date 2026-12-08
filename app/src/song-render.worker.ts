@@ -1,6 +1,6 @@
 import { Encoder } from './protocol';
 import { applySamplePage, sendSample, type SampleExports } from './sample-transfer';
-import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS, stereoPcmHeader } from './wav';
+import { MAX_SONG_WAV_SECONDS, pcm24, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS, stereoPcmHeader } from './wav';
 import type { SongRenderReply, SongRenderRequest } from './song-render';
 
 interface EngineExports extends SampleExports {
@@ -17,12 +17,6 @@ interface EngineExports extends SampleExports {
 const BLOCK = 128;
 const CHUNK_FRAMES = BLOCK * 128;
 
-function pcm24(bytes: Uint8Array, offset: number, sample: number) {
-  const value = Math.max(-8388608, Math.min(8388607, Math.round(sample * 8388608)));
-  bytes[offset] = value;
-  bytes[offset + 1] = value >> 8;
-  bytes[offset + 2] = value >> 16;
-}
 
 async function render({ engineUrl, patch, assets, controls, musicalFrames }: SongRenderRequest, send: (reply: SongRenderReply) => void) {
   const frames = musicalFrames + SONG_WAV_RATE * SONG_WAV_TAIL_SECONDS;
