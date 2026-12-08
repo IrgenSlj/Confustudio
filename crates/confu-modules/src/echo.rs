@@ -18,13 +18,20 @@
 //!   between heads, as on a real loop; worn tape is also darker. All seeded:
 //!   renders repeat exactly.
 //! - **Echo** adds the repeats to the dry signal, which passes untouched, so
-//!   Echo at zero is a wire.
+//!   Echo at zero is a wire. **Dry** at zero leaves only the repeats, for a
+//!   send return.
+//! - **Spread** pans head 1 left and head 2 right (head 3 stays centred),
+//!   so a two-head rhythm alternates sides. Each side has its own playback
+//!   filter; the tape is still one mono track, and the loop hears the mean
+//!   of the sides, which is the centred mix whatever the spread. The output
+//!   keeps the heads' total power as they spread; at zero it is the mono
+//!   echo, bit for bit.
 //!
 //! Time changes glide: the tape speeds up or slows down, and the repeats
 //! bend in pitch.
 
 use confu_dsp::{
-    bbd::Bbd,
+    bbd::BbdLine,
     filter::OnePole,
     interp, math,
     noise::Rng,
@@ -45,6 +52,8 @@ const TONE: usize = 3;
 const WEAR: usize = 4;
 const ECHO: usize = 5;
 const MODE: usize = 6;
+const SPREAD: usize = 7;
+const DRY: usize = 8;
 
 /// Active heads (bit 0 = head 1) for each `heads` position.
 const HEAD_SETS: [u8; 7] = [0b001, 0b010, 0b100, 0b011, 0b110, 0b101, 0b111];
@@ -72,7 +81,7 @@ const SEED: u32 = 0x7A9E;
 /// Coefficients follow the knobs every this many frames.
 const CHUNK: u64 = 16;
 
-const PARAMS: [ParamDescriptor; 7] = [
+const PARAMS: [ParamDescriptor; 9] = [
     ParamDescriptor {
         id: "time",
         name: "Time",
@@ -150,6 +159,28 @@ const PARAMS: [ParamDescriptor; 7] = [
         smoothing: Smoothing::None,
         labels: &["Tape", "BBD"],
     },
+    ParamDescriptor {
+        id: "spread",
+        name: "Spread",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Linear,
+        smoothing: Smoothing::Exponential { ms: 30.0 },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "dry",
+        name: "Dry",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        curve: Curve::Linear,
+        smoothing: Smoothing::Exponential { ms: 20.0 },
+        labels: &[],
+    },
 ];
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -167,7 +198,7 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.echo",
     name: "Marsattack",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &PORTS,
@@ -177,10 +208,16 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         input: Some(Notch::Sound),
         output: Some(Notch::Sound),
         controls: &["time", "intensity", "wear", "echo", "heads", "tone", "mode"],
-        pages: &[Page {
-            name: "Tape",
-            params: &["mode", "time", "heads", "intensity", "tone", "wear", "echo"],
-        }],
+        pages: &[
+            Page {
+                name: "Tape",
+                params: &["mode", "time", "heads", "intensity", "tone", "wear", "echo"],
+            },
+            Page {
+                name: "Output",
+                params: &["spread", "dry"],
+            },
+        ],
     },
 };
 
@@ -201,6 +238,37 @@ fn bbd_cutoff(clock_hz: f32) -> f32 {
     (0.6 * clock_hz).clamp(1_000.0, BBD_TOP_HZ)
 }
 
+/// Each head's left and right weights at a Spread, and the output gain that
+/// keeps the active heads' total power as they spread.
+#[derive(Debug)]
+struct SideWeights {
+    weights: [[f32; 2]; 3],
+    gain: f32,
+}
+
+/// Head 1 pans left, head 2 right, head 3 stays centred. The weights of a
+/// head sum to 2, so the mean of the sides is the centred mix; at zero
+/// spread every weight is exactly 1 and the gain exactly 1.
+fn side_weights(spread: f32, on: u8) -> SideWeights {
+    let pans = [-spread, spread, 0.0];
+    let mut power = 0.0;
+    let mut count = 0.0;
+    for (head, &p) in pans.iter().enumerate() {
+        if on & (1 << head) != 0 {
+            power += 1.0 + p * p;
+            count += 1.0;
+        }
+    }
+    SideWeights {
+        weights: pans.map(|p| [1.0 - p, 1.0 + p]),
+        gain: if power > 0.0 {
+            math::sqrt(count / power)
+        } else {
+            1.0
+        },
+    }
+}
+
 /// The heads on for a `heads` param value.
 pub fn heads(param: f32) -> u8 {
     HEAD_SETS[(libm::roundf(param).max(0.0) as usize).min(HEAD_SETS.len() - 1)]
@@ -218,8 +286,14 @@ pub struct Echo {
     tone: Smoother,
     wear: Smoother,
     echo: Smoother,
+    spread: Smoother,
+    dry: Smoother,
+    /// Side weights for `pan_spread`, the last Spread they were built for.
+    pan: SideWeights,
+    pan_spread: f32,
     record: Adaa<Tanh>,
-    playback: OnePole,
+    /// Left and right playback filters (one per side, for Spread).
+    playback: [OnePole; 2],
     loop_hp: OnePole,
     /// Wow and flutter phases (cycles) and the wow's random drift.
     wow: f32,
@@ -227,7 +301,7 @@ pub struct Echo {
     drift: f32,
     drift_target: f32,
     rng: Rng,
-    bbd: Bbd,
+    bbd: BbdLine<2>,
     buckets: Vec<f32>,
     /// The last wet sample (BBD mode's loop is one sample behind).
     last_wet: f32,
@@ -252,15 +326,19 @@ impl Echo {
             tone: smoother(TONE),
             wear: smoother(WEAR),
             echo: smoother(ECHO),
+            spread: smoother(SPREAD),
+            dry: smoother(DRY),
+            pan: side_weights(0.0, 0),
+            pan_spread: 0.0,
             record: Adaa::default(),
-            playback: OnePole::default(),
+            playback: [OnePole::default(); 2],
             loop_hp: OnePole::default(),
             wow: 0.0,
             flutter: 0.0,
             drift: 0.0,
             drift_target: 0.0,
             rng: Rng::new(SEED),
-            bbd: Bbd::default(),
+            bbd: BbdLine::default(),
             buckets: Vec::new(),
             last_wet: 0.0,
         };
@@ -290,7 +368,9 @@ impl Echo {
         } else {
             bandwidth(seconds, tone, wear)
         };
-        self.playback.set(corner, self.sample_rate);
+        for side in &mut self.playback {
+            side.set(corner, self.sample_rate);
+        }
     }
 
     /// Wow and flutter for the next sample, as a fraction of travel time.
@@ -324,6 +404,8 @@ impl Module for Echo {
         self.tone = Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, sr);
         self.wear = Smoother::new(PARAMS[WEAR].smoothing, PARAMS[WEAR].default, sr);
         self.echo = Smoother::new(PARAMS[ECHO].smoothing, PARAMS[ECHO].default, sr);
+        self.spread = Smoother::new(PARAMS[SPREAD].smoothing, PARAMS[SPREAD].default, sr);
+        self.dry = Smoother::new(PARAMS[DRY].smoothing, PARAMS[DRY].default, sr);
         self.loop_hp.set(LOOP_HP_HZ, sr);
     }
 
@@ -334,7 +416,9 @@ impl Module for Echo {
         self.last_wet = 0.0;
         self.write = 0;
         self.record.reset();
-        self.playback.reset();
+        for side in &mut self.playback {
+            side.reset();
+        }
         self.loop_hp.reset();
         (self.wow, self.flutter, self.drift, self.drift_target) = (0.0, 0.25, 0.0, 0.0);
         self.rng = Rng::new(SEED);
@@ -345,6 +429,8 @@ impl Module for Echo {
         self.tone.reset(params[TONE]);
         self.wear.reset(params[WEAR]);
         self.echo.reset(params[ECHO]);
+        self.spread.reset(params[SPREAD]);
+        self.dry.reset(params[DRY]);
         self.tune(travel, params[TONE], params[WEAR], params[MODE] >= 0.5);
     }
 
@@ -359,7 +445,11 @@ impl Module for Echo {
         self.tone.set_target(p[TONE]);
         self.wear.set_target(p[WEAR]);
         self.echo.set_target(p[ECHO]);
+        self.spread.set_target(p[SPREAD]);
+        self.dry.set_target(p[DRY]);
         let on = heads(p[HEADS]);
+        // The weights follow Spread; refresh them for the heads now on.
+        self.pan = side_weights(self.pan_spread, on);
         let bbd = p[MODE] >= 0.5;
         let mut taps = [0usize; 3];
         let mut active = 0;
@@ -381,6 +471,13 @@ impl Module for Echo {
             let (intensity, tone, wear) =
                 (self.intensity.tick(), self.tone.tick(), self.wear.tick());
             let echo = self.echo.tick();
+            let dry = self.dry.tick();
+            let spread = self.spread.tick();
+            if spread != self.pan_spread {
+                self.pan_spread = spread;
+                self.pan = side_weights(spread, on);
+            }
+            let (side, pan_gain) = (self.pan.weights, self.pan.gain);
             if (ctx.transport.frame + i as u64).is_multiple_of(CHUNK) {
                 self.tune(travel, tone, wear, bbd);
             }
@@ -392,20 +489,47 @@ impl Module for Echo {
                 let back = intensity * self.loop_hp.highpass(self.last_wet);
                 let written = TAPE_LEVEL * self.record.tick((0.5 * (l + r) + back) / TAPE_LEVEL);
                 let period = f64::from(travel * stretch) / SPAN as f64;
-                let line = self
-                    .bbd
-                    .tick(&mut self.buckets, written, period, &taps[..active], norm);
-                self.last_wet = self.playback.lowpass(line);
-                self.last_wet
+                let mut weights = [[1.0; 2]; 3];
+                for (w, &tap) in weights.iter_mut().zip(&taps[..active]) {
+                    *w = side[tap / SPAN - 1];
+                }
+                let [line_l, line_r] = self.bbd.tick_weighted(
+                    &mut self.buckets,
+                    written,
+                    period,
+                    &taps[..active],
+                    &weights,
+                    norm,
+                );
+                let left = self.playback[0].lowpass(line_l);
+                let sides = if spread == 0.0 {
+                    self.playback[1] = self.playback[0];
+                    [left, left]
+                } else {
+                    [left, self.playback[1].lowpass(line_r)]
+                };
+                self.last_wet = 0.5 * (sides[0] + sides[1]);
+                sides
             } else {
-                let mut sum = 0.0;
-                for head in 0..3 {
+                let (mut sum_l, mut sum_r) = (0.0, 0.0);
+                for (head, [wl, wr]) in side.into_iter().enumerate() {
                     if on & (1 << head) != 0 {
                         let delay = travel * (head + 1) as f32 * stretch;
-                        sum += interp::read_delay(&self.tape, self.write, delay);
+                        let y = interp::read_delay(&self.tape, self.write, delay);
+                        sum_l += wl * y;
+                        sum_r += wr * y;
                     }
                 }
-                let wet = self.playback.lowpass(sum * norm);
+                let left = self.playback[0].lowpass(sum_l * norm);
+                let sides = if spread == 0.0 {
+                    // Centred: one filter, the other follows its state.
+                    self.playback[1] = self.playback[0];
+                    [left, left]
+                } else {
+                    [left, self.playback[1].lowpass(sum_r * norm)]
+                };
+                // The loop hears the centred mix: the sides' weights sum to 2.
+                let wet = 0.5 * (sides[0] + sides[1]);
                 let back = intensity * self.loop_hp.highpass(wet);
                 let written = TAPE_LEVEL * self.record.tick((0.5 * (l + r) + back) / TAPE_LEVEL);
                 // Below the denormal range the tape is silent.
@@ -415,10 +539,10 @@ impl Module for Echo {
                     written
                 };
                 self.write = (self.write + 1) % len;
-                wet
+                sides
             };
-            out_l[i] = l + echo * wet;
-            out_r[i] = r + echo * wet;
+            out_l[i] = dry * l + echo * pan_gain * wet[0];
+            out_r[i] = dry * r + echo * pan_gain * wet[1];
         }
     }
 }
@@ -435,6 +559,14 @@ mod tests {
 
     /// Renders at 120 BPM in blocks of `block` frames.
     fn run(params: &[f32], input: &[f32], block: usize) -> Vec<f32> {
+        run_stereo(params, input, block).0
+    }
+
+    /// Both outputs; params past those given take their defaults.
+    fn run_stereo(given: &[f32], input: &[f32], block: usize) -> (Vec<f32>, Vec<f32>) {
+        let mut params = PARAMS.map(|p| p.default);
+        params[..given.len()].copy_from_slice(given);
+        let params = &params[..];
         let mut e = Echo::new();
         e.prepare(&PrepareContext {
             sample_rate: SR,
@@ -442,7 +574,7 @@ mod tests {
         });
         e.reset(params);
         let mut out = vec![0.0; input.len()];
-        let mut right = vec![0.0; block];
+        let mut right = vec![0.0; input.len()];
         let mut queue = confu_sdk::EventQueue::new();
         for (start, chunk) in (0..input.len()).step_by(block).zip(input.chunks(block)) {
             let transport = confu_sdk::Transport {
@@ -459,11 +591,11 @@ mod tests {
                 inputs: &[chunk, chunk],
                 outputs: &mut [
                     &mut out[start..start + chunk.len()],
-                    &mut right[..chunk.len()],
+                    &mut right[start..start + chunk.len()],
                 ],
             });
         }
-        out
+        (out, right)
     }
 
     fn impulse(n: usize) -> Vec<f32> {
@@ -501,6 +633,58 @@ mod tests {
         // Head 1 alone: nothing at 2×.
         let one = run(&[1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0], &impulse(48_000), 128);
         assert!(peak(&one, 23_000..25_000).1 < 1.0e-3);
+    }
+
+    #[test]
+    fn spread_pans_head_one_left_and_head_two_right_at_equal_power() {
+        // Heads 1+2, no feedback, no wear, full spread, wet only.
+        for mode in [0.0, 1.0] {
+            let params = [1.0, 3.0, 0.0, 0.5, 0.0, 1.0, mode, 1.0, 0.0];
+            let (l, r) = run_stereo(&params, &impulse(30_000), 128);
+            let (first_l, first_r) = (peak(&l, 11_500..12_500), peak(&r, 11_500..12_500));
+            let (second_l, second_r) = (peak(&l, 23_500..24_500), peak(&r, 23_500..24_500));
+            assert!(
+                first_r.1 < 1.0e-3 && second_l.1 < 1.0e-3,
+                "mode {mode}: leak"
+            );
+            // Each side carries its head at the level one centred head has.
+            let mono = run(&[1.0, 0.0, 0.0, 0.5, 0.0, 1.0, mode], &impulse(30_000), 128);
+            let centred = peak(&mono, 11_500..12_500).1;
+            for level in [first_l.1, second_r.1] {
+                assert!(
+                    (level / centred - 1.0).abs() < 0.02,
+                    "mode {mode}: {level} vs {centred}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn spread_keeps_the_loop_centred() {
+        // With feedback the repeats decay alike at any spread: the loop
+        // hears the mean of the sides.
+        let feed = |spread: f32| {
+            let params = [0.0, 3.0, 0.6, 0.5, 0.0, 1.0, 0.0, spread, 0.0];
+            let (l, r) = run_stereo(&params, &impulse(60_000), 128);
+            l.iter()
+                .zip(&r)
+                .map(|(a, b)| 0.5 * (a + b))
+                .collect::<Vec<_>>()
+        };
+        let (narrow, wide) = (feed(0.0), feed(1.0));
+        let energy = |x: &[f32]| x[30_000..].iter().map(|v| v * v).sum::<f32>();
+        // The centred sum of a spread echo is quieter (its sides differ),
+        // but the tail's decay must match: compare late against early.
+        let ratio = |x: &[f32]| energy(x) / x[..30_000].iter().map(|v| v * v).sum::<f32>();
+        assert!((ratio(&narrow) / ratio(&wide) - 1.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn dry_at_zero_leaves_only_the_repeats() {
+        let params = [1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0];
+        let out = run(&params, &impulse(13_000), 128);
+        assert!(out[..11_000].iter().all(|&y| y.abs() < 1.0e-6));
+        assert!(peak(&out, 11_500..12_500).1 > 0.05);
     }
 
     #[test]

@@ -438,13 +438,14 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 ## 9b4. Marsattack tape echo (`echo.rs`, `confu-dsp/src/interp.rs`)
 
 ```
- l,r ─┬─────────────────────────────────────────────────────────────(+)─► l, r
+ l,r ─┬──────────────────────────── × dry ───────────────────────────(+)─► l, r
       └► ½(l+r) ─(+)─► record: ADAA tanh ─► [tape loop, ≤ 4 s]               │
                   ▲                          heads 1×,2×,3× Time (Hermite)   │
                   │                          × (1 + wear·(wow + flutter))    │
-                  │                                  │ Σ on / √n             │
+                  │                          spread: head 1 L, head 2 R,     │
+                  │                          weights (1∓p, 1±p), Σ / √n      │
                   │                                  ▼                       │
-                  └── intensity · HP 90 Hz ◄── playback LP (bandwidth) ──► × echo
+                  └─ intensity · HP 90 Hz ◄─ ½(L+R) ◄─ playback LP L, R ─► × echo × gain
 ```
 
 - Time is tempo-synced (head 1, the delay's divisions); heads 2 and 3 sit at
@@ -463,10 +464,19 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
   modes (zero-order-hold input read at each tick, step-exact output),
   cut at 0.6 × clock up to 9 kHz, so long times lose top and alias a
   little, as a long BBD echo does.
+- **Spread** (v3) pans head 1 left and head 2 right; head 3 stays centred.
+  Each head's side weights sum to 2, so the loop hears ½(L+R), the
+  centred mix, at any spread: repeats decay alike. The output gain
+  `√(n / Σ(1 + p²))` keeps the active heads' power. At zero the sides
+  share one filter and the echo is the mono echo bit for bit; the BBD's
+  outputs (`BbdLine<2>`) likewise mirror one reconstruction filter.
+  **Dry** (default 1) at 0 leaves only the repeats, for a send return.
 - Tests: head positions (tape and BBD), wire at Echo 0, bounded
-  self-oscillation, darker with time, block-size invariance; `bbd::tests`
-  (unity at DC, delay = taps / clock, aliasing of a slow clock, silence).
-  CPU: 0.37% of a core on tape, 0.82% BBD at 1/16 with every tap.
+  self-oscillation, darker with time, block-size invariance, spread at
+  equal power in both modes, loop decay independent of spread, wet only;
+  `bbd::tests` (unity at DC, delay = taps / clock, aliasing of a slow
+  clock, silence, split outputs against single-tap lines).
+  CPU: 0.37% of a core on tape, 0.90% BBD at 1/16 with every tap.
 
 ## 9c. RonaldDuck ducker (`ducker.rs`, `app/src/gb1/duck.ts`)
 

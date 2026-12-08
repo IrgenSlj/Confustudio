@@ -144,49 +144,134 @@ impl Modes {
     }
 }
 
-/// A bucket-brigade line and its filters. See the module docs.
+/// One output: its reconstruction filter and the staircase it smooths.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Bbd {
-    input: Modes,
-    output: Modes,
-    /// The output filter's settled level: `H(0)` times the held output.
+struct Output {
+    modes: Modes,
+    /// The filter's settled level: `H(0)` times the held value.
     level: f64,
-    /// The held output (what the last tick read from the taps).
+    /// The held value (what the last tick read from the taps).
     held: f64,
+}
+
+impl Output {
+    /// A tick: the staircase steps to `value`.
+    fn hold(&mut self, value: f64) {
+        let delta = value - self.held;
+        self.held = value;
+        if delta != 0.0 {
+            for i in 0..2 {
+                let kick = self.modes.residue[i].div(self.modes.pole[i]).scale(delta);
+                self.modes.state[i] = Complex::new(
+                    self.modes.state[i].re + kick.re,
+                    self.modes.state[i].im + kick.im,
+                );
+            }
+            self.level += delta;
+        }
+    }
+
+    fn value(&self) -> f32 {
+        let y = self.level + self.modes.read(0.0, 0.0);
+        if y.abs() < 1.0e-20 { 0.0 } else { y as f32 }
+    }
+}
+
+/// A bucket-brigade line and its filters, read through `N` outputs (each
+/// with its own reconstruction filter and its own mix of the taps). See the
+/// module docs.
+#[derive(Clone, Copy, Debug)]
+pub struct BbdLine<const N: usize> {
+    input: Modes,
+    outputs: [Output; N],
     /// Samples from now to the next tick, `0..step`.
     next: f64,
     /// The next bucket to fill.
     write: usize,
+    /// Only the first output is filtered; the others mirror it.
+    mirrored: bool,
 }
 
-impl Bbd {
-    /// Sets both filters' cutoff. Call between samples; the states carry on.
+/// One output: the usual line.
+pub type Bbd = BbdLine<1>;
+
+impl<const N: usize> Default for BbdLine<N> {
+    fn default() -> Self {
+        Self {
+            input: Modes::default(),
+            outputs: [Output::default(); N],
+            next: 0.0,
+            write: 0,
+            mirrored: true,
+        }
+    }
+}
+
+/// Unit tap weights for the one-output [`Bbd::tick`].
+const UNIT: [[f32; 1]; 8] = [[1.0]; 8];
+
+impl<const N: usize> BbdLine<N> {
+    /// Sets every filter's cutoff. Call between samples; the states carry on.
     pub fn set_cutoff(&mut self, cutoff_hz: f32, sample_rate: f32) {
         // Both sides are exact at DC: `H(0) = −Σ r/p = 1`.
         let modes = butterworth(cutoff_hz, sample_rate);
         self.input.set(modes);
-        self.output.set(modes);
+        for output in &mut self.outputs {
+            output.modes.set(modes);
+        }
     }
 
     /// Clears the filters and the tick phase (not the buckets).
     pub fn reset(&mut self) {
         self.input.state = [Complex::default(); 2];
-        self.output.state = [Complex::default(); 2];
-        (self.level, self.held, self.next, self.write) = (0.0, 0.0, 0.0, 0);
+        for output in &mut self.outputs {
+            output.modes.state = [Complex::default(); 2];
+            (output.level, output.held) = (0.0, 0.0);
+        }
+        (self.next, self.write, self.mirrored) = (0.0, 0, true);
     }
 
     /// One audio sample. The line ticks every `period` samples (any
     /// positive value: several ticks a sample or one every few samples);
-    /// the output is the sum of the taps, each `tap` buckets behind the
-    /// input (`1..buckets.len()`), times `gain`.
-    pub fn tick(
+    /// output `c` is the sum of the taps, each `tap` buckets behind the
+    /// input (`1..buckets.len()`) and weighted by `weights[tap][c]`, times
+    /// `gain`. Outputs weighted alike cost one filter.
+    pub fn tick_weighted(
         &mut self,
         buckets: &mut [f32],
         x: f32,
         period: f64,
         taps: &[usize],
+        weights: &[[f32; N]],
         gain: f32,
-    ) -> f32 {
+    ) -> [f32; N] {
+        let mirror = weights[..taps.len()]
+            .iter()
+            .all(|w| w.iter().all(|&v| v == w[0]));
+        if self.mirrored && !mirror {
+            let first = self.outputs[0];
+            self.outputs.fill(first);
+        }
+        self.mirrored = mirror;
+        if mirror {
+            let [y] = self.run::<1>(buckets, x, period, taps, weights, gain);
+            [y; N]
+        } else {
+            self.run::<N>(buckets, x, period, taps, weights, gain)
+        }
+    }
+
+    /// The tick loop for the first `M` outputs (`M` is 1 or `N`).
+    #[inline(always)]
+    fn run<const M: usize>(
+        &mut self,
+        buckets: &mut [f32],
+        x: f32,
+        period: f64,
+        taps: &[usize],
+        weights: &[[f32; N]],
+        gain: f32,
+    ) -> [f32; M] {
         let len = buckets.len();
         let u = f64::from(x);
         let mut at = 0.0;
@@ -198,35 +283,47 @@ impl Bbd {
             } else {
                 sampled
             };
-            let out: f32 = taps
-                .iter()
-                .map(|&tap| buckets[(self.write + len - tap) % len])
-                .sum();
-            self.write = (self.write + 1) % len;
-            self.output.advance(self.next - at);
-            at = self.next;
-            let held = f64::from(out * gain);
-            let delta = held - self.held;
-            self.held = held;
-            if delta != 0.0 {
-                for i in 0..2 {
-                    let kick = self.output.residue[i].div(self.output.pole[i]).scale(delta);
-                    self.output.state[i] = Complex::new(
-                        self.output.state[i].re + kick.re,
-                        self.output.state[i].im + kick.im,
-                    );
+            let mut out = [0.0_f32; M];
+            for (&tap, weight) in taps.iter().zip(weights) {
+                let bucket = buckets[(self.write + len - tap) % len];
+                for (o, w) in out.iter_mut().zip(weight) {
+                    *o += bucket * w;
                 }
-                self.level += delta;
             }
+            self.write = (self.write + 1) % len;
+            for (output, value) in self.outputs.iter_mut().zip(out) {
+                output.modes.advance(self.next - at);
+                output.hold(f64::from(value * gain));
+            }
+            at = self.next;
             self.next += period;
         }
         self.next -= 1.0;
-        self.output.advance(1.0 - at);
         for i in 0..2 {
             self.input.state[i] = self.input.held(i, 1.0, u);
         }
-        let y = self.level + self.output.read(0.0, 0.0);
-        if y.abs() < 1.0e-20 { 0.0 } else { y as f32 }
+        let mut y = [0.0; M];
+        for (y, output) in y.iter_mut().zip(&mut self.outputs) {
+            output.modes.advance(1.0 - at);
+            *y = output.value();
+        }
+        y
+    }
+}
+
+impl Bbd {
+    /// [`BbdLine::tick_weighted`] with every tap at unit weight.
+    #[inline]
+    pub fn tick(
+        &mut self,
+        buckets: &mut [f32],
+        x: f32,
+        period: f64,
+        taps: &[usize],
+        gain: f32,
+    ) -> f32 {
+        debug_assert!(taps.len() <= UNIT.len());
+        self.tick_weighted(buckets, x, period, taps, &UNIT, gain)[0]
     }
 }
 
@@ -247,6 +344,56 @@ mod tests {
             .iter()
             .map(|&x| bbd.tick(&mut buckets, x, period, taps, 1.0))
             .collect()
+    }
+
+    #[test]
+    fn weighted_outputs_match_single_tap_lines_after_leaving_the_mirror() {
+        let x: Vec<f32> = (0..6_000).map(|i| math::sin(i as f32 * 0.013)).collect();
+        let taps = [700, 1_400];
+        let mut pair = BbdLine::<2>::default();
+        let mut one = Bbd::default();
+        one.set_cutoff(5_000.0, SR);
+        pair.set_cutoff(5_000.0, SR);
+        let mut buckets = [vec![0.0; 2_048], vec![0.0; 2_048]];
+        for (i, &v) in x.iter().enumerate() {
+            // Mirrored for the first half, then tap 1 left and tap 2 right.
+            let weights = if i < 3_000 {
+                [[1.0, 1.0], [1.0, 1.0]]
+            } else {
+                [[1.0, 0.0], [0.0, 1.0]]
+            };
+            let [l, r] = pair.tick_weighted(&mut buckets[0], v, 1.3, &taps, &weights, 0.5);
+            let both = one.tick(&mut buckets[1], v, 1.3, &taps, 0.5);
+            if i < 3_000 {
+                assert_eq!((l, r), (both, both));
+            }
+        }
+        // After the split each side settles to its own tap: compare against
+        // fresh single-tap lines over the same input.
+        let single = |tap: usize| {
+            let mut line = Bbd::default();
+            line.set_cutoff(5_000.0, SR);
+            let mut b = vec![0.0; 2_048];
+            x.iter()
+                .map(|&v| line.tick(&mut b, v, 1.3, &[tap], 0.5))
+                .collect::<Vec<_>>()
+        };
+        let (left, right) = (single(700), single(1_400));
+        let mut pair = BbdLine::<2>::default();
+        pair.set_cutoff(5_000.0, SR);
+        let mut b = vec![0.0; 2_048];
+        for (i, &v) in x.iter().enumerate() {
+            let weights = if i < 3_000 {
+                [[1.0, 1.0], [1.0, 1.0]]
+            } else {
+                [[1.0, 0.0], [0.0, 1.0]]
+            };
+            let [l, r] = pair.tick_weighted(&mut b, v, 1.3, &taps, &weights, 0.5);
+            if i > 4_000 {
+                assert!((l - left[i]).abs() < 1.0e-4, "{i}: {l} vs {}", left[i]);
+                assert!((r - right[i]).abs() < 1.0e-4, "{i}: {r} vs {}", right[i]);
+            }
+        }
     }
 
     #[test]
