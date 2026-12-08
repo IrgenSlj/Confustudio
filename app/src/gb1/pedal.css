@@ -76,7 +76,7 @@
 .cf-pedal-art { position: absolute; inset: var(--cf-art-top, 0px) 0 0; z-index: 0; margin: 0; transition: filter var(--dur-led) linear;
   transform: translateZ(0); /* own layer: the print rasterises once, a knob turn never redraws it (re-rasters on zoom, unlike will-change) */ }
 .cf-pedal-face:has(.cf-pedal-art) { background-color: var(--cf-art-sky, var(--cf-pedal-metal)); }
-/* Marsattack: the print sits a little lower, so its cockpit clears the title. */
+/* Marsattacks: the print sits a little lower, so its cockpit clears the title. */
 .cf-pedal[data-pedal="marsecho"] { --cf-art-top: 40px; --cf-art-sky: #3f0b3a; --cf-pedal-hero-cap: #4fae3a; }
 .cf-pedal-art > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
 
@@ -146,7 +146,7 @@
 .cf-pedal-knobs.is-stack .cf-knob { grid-template-columns: auto auto; align-items: center; column-gap: 6px; }
 .cf-pedal-knobs.is-stack .cf-knob-body { order: 2; }
 .cf-pedal-knobs.is-stack .cf-legend-block { order: 1; justify-items: end; text-align: right; max-width: none; }
-/* One big knob on the print itself (Marsattack's cockpit, Punch's target). */
+/* One big knob on the print itself (Marsattacks's cockpit, Punch's target). */
 .cf-pedal-hero {
   position: absolute; z-index: 2; --cf-pedal-knob: var(--cf-pedal-knob-hero, 72px);
   left: calc(var(--cf-at-x) * 100% / 240);
@@ -176,6 +176,9 @@
 .cf-pedal[data-pedal="delay"] .cf-pedal-knobs > :nth-child(2) { grid-row: 1; grid-column: 1 / -1; }
 .cf-pedal[data-pedal="reverb"] .cf-pedal-knobs > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
 .cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knobs { gap: 0; --cf-pedal-knob: clamp(52px, 30cqi, 94px); }
+/* RonaldDuck keeps the shared pedal height (U21): its low curve screen takes
+   the open print's place, so the knobs sit straight under the title. */
+.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-window { min-height: 0; }
 /* The blend knob (every pedal's mix, by the footswitch): an aluminium cap
    with a face split dry | wet along its pointer, turning with it. */
 .cf-pedal-knob.is-blend { --cf-pedal-blend-cap: #c9c6bf; }
@@ -207,7 +210,7 @@
 }
 .cf-pedal-trigger select option { color: initial; }
 .cf-pedal-trigger select:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
-/* Keys on a decal (Marsattack's mode and heads, Punch's holds). */
+/* Keys on a decal (Marsattacks's mode and heads, Punch's holds). */
 .cf-pedal-keys { display: grid; gap: 6px; }
 .cf-pedal-keys .cf-echo-heads { padding: 0; grid-template-columns: 7ch repeat(auto-fit, minmax(0, 1fr)); gap: 4px; align-items: center; }
 .cf-pedal-keys .cf-echo-heads > .label-11 { justify-self: start; padding: 3px 5px 2px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); }

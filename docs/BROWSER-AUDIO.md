@@ -451,7 +451,7 @@ renderer. Use the wired capture procedure for audio dropout evidence.
 [W3C Event Timing](https://www.w3.org/TR/event-timing/)
 
 The drawer trace found repeated size reads and style writes during effect
-mount. Only Marsattack and Punch position a knob on the print. Observe
+mount. Only Marsattacks and Punch position a knob on the print. Observe
 those two faces and reuse the dimensions from the observer callback.
 Three comparison runs reduced the largest drawer task from 64–73 ms
 to 51–56 ms for the demo and from 75–85 ms to 63–74 ms for stress.

@@ -219,13 +219,13 @@ test('the synth glides between notes when Glide is up', async ({ page, isMobile 
   await expect(glide).not.toHaveAttribute('aria-valuetext', /^0(\.0)? ?ms/);
 });
 
-test('Marsattack switches its tape heads', async ({ page }) => {
+test('Marsattacks switches its tape heads', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Lead').click();
   const board = await openEffects(page);
   await board.getByRole('button', { name: /Add effect/ }).click();
-  await board.getByRole('button', { name: 'Marsattack', exact: true }).click();
-  const pedal = board.getByRole('article', { name: /^Marsattack, slot/ });
+  await board.getByRole('button', { name: 'Marsattacks', exact: true }).click();
+  const pedal = board.getByRole('article', { name: /^Marsattacks, slot/ });
   await expect.poll(() => pedal.evaluate((el) => {
     const art = el.querySelector('.cf-pedal-art')!.getBoundingClientRect();
     const knob = el.querySelector('.cf-pedal-hero .cf-knob-body')!.getBoundingClientRect();
@@ -234,7 +234,7 @@ test('Marsattack switches its tape heads', async ({ page }) => {
     return Math.max(Math.abs(knob.x + knob.width / 2 - (art.x + 148 * scale)),
       Math.abs(knob.y + knob.height / 2 - (art.y + 88 * scale)));
   })).toBeLessThan(2);
-  const heads = board.getByRole('group', { name: 'Marsattack heads' });
+  const heads = board.getByRole('group', { name: 'Marsattacks heads' });
   const head = (n: number) => heads.getByRole('button', { name: `Head ${n}` });
   // Heads 1 and 3 by default; 2 joins, then 1 and 3 leave, and the last
   // head on stays on.
@@ -1462,6 +1462,11 @@ test('RonaldDuck draws its ducking curve, rides it in time and reshapes from a h
   const was = Number(await release.getAttribute('aria-valuenow'));
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => Number(await release.getAttribute('aria-valuenow'))).toBe(was + 2);
+  // U21: the duck pedal keeps the shared pedal height.
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.getByRole('button', { name: 'BadDog', exact: true }).click();
+  const height = (name: string) => board.locator(`.cf-pedal[data-pedal="${name}"]`).evaluate((el) => el.getBoundingClientRect().height);
+  await expect.poll(async () => Math.abs(await height('ronaldduck') - await height('baddog'))).toBeLessThan(2);
   await page.screenshot({ path: info.outputPath('ronaldduck.png') });
 });
 
@@ -2221,4 +2226,24 @@ test('roll reveals the selected MIDI endpoints in its two-octave viewport', asyn
     await expect(roll.getByRole('button', { name: 'Keyboard ' + name, exact: true })).toBeEnabled();
     await expect(roll.locator('[data-note-index="0"]')).toBeInViewport();
   }
+});
+
+test('return knobs match the pan knobs and every fader readout stays on one line', async ({ page }) => {
+  await page.goto('/');
+  await openArea(page, 'Mixer');
+  const mixer = panel(page, 'Mixer channels').locator('xpath=..');
+  const size = (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().width);
+  const pan = await size('.cx-ch-pan .cf-knob-body');
+  expect(Math.abs(await size('.cx-ch-bus .cf-knob-body') - pan)).toBeLessThan(1);
+  await expect(mixer).toBeVisible();
+  // U31: one line each, at any width (-10.5 dB on a track, +12.0 dB on the master).
+  const lines = await page.locator('.cx-strip-ch .cf-fader .cf-legend-block .value-11').evaluateAll((els) =>
+    els.map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+      return { text: el.textContent ?? '', lines: tops.size };
+    }));
+  expect(lines.length).toBeGreaterThan(5);
+  for (const line of lines) expect(line.lines, line.text).toBe(1);
 });

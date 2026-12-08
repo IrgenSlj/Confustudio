@@ -84,7 +84,7 @@
     const values = Object.fromEntries(workspace.parameters(block).map((p) => [p.id, p.value]));
     return Object.fromEntries(DUCK_KEYS.map((key) => [key, values[key] ?? 0])) as unknown as DuckParams;
   }
-  /** Marsattack's heads: the `heads` param's positions as head bits, the
+  /** Marsattacks's heads: the `heads` param's positions as head bits, the
    * same order as `HEAD_SETS` in echo.rs. */
   const HEAD_SETS = [0b001, 0b010, 0b100, 0b011, 0b110, 0b101, 0b111];
   function echoHeads(block: number): number {

@@ -389,8 +389,9 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-strip-ch .cf-knob .cf-legend { font-size: 10px; letter-spacing: .08em; }
 .cx-strip-ch .gb-knob-value { display: block; font-size: 10px; }
 .cx-ch-pan .cf-knob { --k: 52px; }
-.cx-ch-bus { display: grid; gap: 6px; justify-items: center; }
-.cx-ch-bus .cf-knob { --k: 42px; }
+/* Return knobs match the track strips' pan knobs (U20). */
+.cx-ch-bus { display: grid; gap: 4px; justify-items: center; }
+.cx-ch-bus .cf-knob { --k: 52px; }
 .cx-ch-screen { width: 100%; height: 62px; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; padding: 6px 7px; border: 0; border-radius: 5px; cursor: pointer; box-sizing: border-box; color: var(--cf-led, var(--led)); text-align: left; }
 .cx-ch-screen.is-static { cursor: default; }
 .cx-ch-head { font-weight: 800; display: flex; justify-content: space-between; align-items: baseline; gap: 4px; font-size: 11px; letter-spacing: .06em; min-width: 0; }
@@ -421,7 +422,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-mixer-area .cx-strip-ch .cf-fader-slot { left: calc(5px + min(48px, calc(var(--col) - 28px)) / 2 - 5px); }
 .cx-mixer-area .cx-strip-ch .cf-fader-ladder { left: calc(9px + min(48px, calc(var(--col) - 28px))); }
 .cx-strip-ch .cf-fader .cf-legend-block { min-width: 0; }
-.cx-strip-ch .cf-fader .cf-legend-block .value-11 { font-size: 11px; }
+.cx-strip-ch .cf-fader .cf-legend-block .value-11 { font-size: 11px; white-space: nowrap; letter-spacing: -.02em; }
 
 /* Joystick */
 .cx-stick { display: grid; justify-items: center; gap: 6px; --pad: 84px; }
@@ -728,7 +729,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-duck-handle { fill: var(--cf-screen, #0b0d0c); stroke: var(--accent, #e8a33a); stroke-width: 1.5; cursor: grab; }
 .cf-duck-handle.is-held, .cf-duck-handle:focus-visible { fill: var(--accent, #e8a33a); outline: none; }
 
-/* Marsattack: one lamp-key per playback head. */
+/* Marsattacks: one lamp-key per playback head. */
 .cf-echo-heads { display: grid; grid-template-columns: 44px repeat(auto-fit, minmax(0, 1fr)); align-items: center; gap: 6px; padding: 0 2px 4px; }
 .cf-echo-head { min-height: 32px; border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); border-radius: 6px; background: transparent;
   color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }

@@ -1,4 +1,4 @@
-//! `confu.echo`: Marsattack, a tape echo.
+//! `confu.echo`: Marsattacks, a tape echo.
 //!
 //! One loop of tape passes a record head and three playback heads spaced 1×,
 //! 2× and 3× the Time apart (Time is tempo-synced). The principles:
@@ -197,7 +197,7 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 /// Descriptor for `confu.echo`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.echo",
-    name: "Marsattack",
+    name: "Marsattacks",
     version: 3,
     kind: ModuleKind::Effect,
     params: &PARAMS,

@@ -61,7 +61,7 @@ See the [face guide](./docs/INSTRUMENT-FACES.md) and the
   - **Fabulous EQ**, eight analog-matched bands over a live spectrum;
   - **BadDog**, an overdrive;
   - **BatCat**, a distortion;
-  - **Marsattack**, a tape or bucket-brigade echo.
+  - **Marsattacks**, a tape or bucket-brigade echo.
 - **Mixer:** a 16-channel console with EQ, pan, mutes and solos quantized to
   the bar, two sends, and four group buses with their own inserts.
 - **Master:** ends in the **FireFighter** true-peak limiter.

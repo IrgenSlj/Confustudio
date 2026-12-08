@@ -19,7 +19,8 @@
   } = $props();
 
   const W = 200;
-  const H = 96;
+  // A low window (U21), so the pedal keeps the shared pedal height.
+  const H = 64;
   const PAD = 6;
   const x = (phase: number) => PAD + phase * (W - 2 * PAD);
   const y = (gain: number) => PAD + (1 - gain) * (H - 2 * PAD);

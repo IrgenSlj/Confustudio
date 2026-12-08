@@ -435,7 +435,7 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
 - Corners retune every 16 frames on the engine grid (block-size invariant).
 - Metrics: `pedal.*.audible_aliasing_db` (report.rs, golden ratchet).
 
-## 9b4. Marsattack tape echo (`echo.rs`, `confu-dsp/src/interp.rs`)
+## 9b4. Marsattacks tape echo (`echo.rs`, `confu-dsp/src/interp.rs`)
 
 ```
  l,r ─┬──────────────────────────── × dry ───────────────────────────(+)─► l, r

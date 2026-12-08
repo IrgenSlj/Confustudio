@@ -344,7 +344,7 @@ in order.
   | **Fabulous EQ** | `confu.eq` | Eight bands: HP, shelves, four bells and LP, every band an analog-matched section (Vicanek). At 8 kHz a shelf is 0.07 dB off the analog curve (bilinear: 0.62 dB). Shown over the live spectrum. |
   | **BadDog** | `confu.overdrive` | An op-amp soft clip added to the clean signal, the ~720 Hz loop high-pass's mid hump, and a tone low-pass. 4× with first-order ADAA: −65 dB aliasing on a 5 kHz tone. |
   | **BatCat** | `confu.distortion` | A transistor boost into a hard clip with a cubic knee, then a tilt stack. 4× with second-order ADAA: −75 dB (8× alone: −66 dB). |
-  | **Marsattack** | `confu.echo` | Tape mode: three heads at 1×/2×/3×, saturation that holds self-oscillation, bandwidth falling with Time, one Wear knob. BBD mode: clocked buckets with modal Butterworth filters (Holters–Parker). |
+  | **Marsattacks** | `confu.echo` | Tape mode: three heads at 1×/2×/3×, saturation that holds self-oscillation, bandwidth falling with Time, one Wear knob. BBD mode: clocked buckets with modal Butterworth filters (Holters–Parker). |
   | **FireFighter** | `confu.limiter` | The master true-peak limiter and its master-only pedal face. |
 
   The synth gained glide (constant time, 0–1 s). The pedals have printed
@@ -455,7 +455,7 @@ the order. This list holds each row's scope.
      values. Compare the nonlinear stage and the tone response independently
      before auditioning the full pedal.
      [Yeh, Abel and Smith, DAFx 2007](https://dafx.de/paper-archive/details/mIq7vlQKu6pUlF467vvhgw)
-   - **Echo:** Return A on the Marsattack engine, so there is one delay
+   - **Echo:** Return A on the Marsattacks engine, so there is one delay
      engine (migration approved; the echo first needs a `dry` param so a
      return is wet-only, then the v14 song migration). Then a BBD compander
      and its hiss.
@@ -724,7 +724,7 @@ greys).
 
 The annotations are numbered in the order supplied. Image 1 shows shared
 console controls, the sequencer, AcidLove, Punch FX and RonaldDuck. Image 2
-shows the mixer, the generic drum panel, Marsattack and Fabulous EQ. Image 3
+shows the mixer, the generic drum panel, Marsattacks and Fabulous EQ. Image 3
 shows the piano roll, PolyPragmon, Delay and Reverb. The visual notes below
 combine the sketches with the written requirements so the checklist can be
 used without the image attachments. Items are open until verified in the
@@ -886,7 +886,7 @@ desktop and keep the side drawers reachable on touch layouts.
   engine gain in note-triggered mode. Verify the release handle's inverse
   mapping as well as drawing the line. Use the existing DSP envelope as the
   reference for this visual fix.
-- [x] **Marsattack.** Bring the enclosure closer to the height of the other
+- [x] **Marsattacks.** Bring the enclosure closer to the height of the other
   singles and crop the art to frame the UFO cleanly. Place the green
   Intensity knob at the pilot seat. Stack the two black Time and Wear knobs
   on the right. Recess Mode and Heads in gray to match the Partizan inset.
