@@ -59,6 +59,13 @@ fn rich_song() -> Song {
             id: "size".into(),
             value: None,
         },
+        // Return A's tone was the delay's 4 kHz damping, which the v17
+        // migration reads against the song's tempo (3/16 at 97.5 BPM).
+        Command::SetParam {
+            block: Slot::DELAY,
+            id: "tone".into(),
+            value: Some(0.3783),
+        },
         Command::SetParam {
             block: Slot::DRUMS,
             id: "snare_snap".into(),

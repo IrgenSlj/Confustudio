@@ -92,8 +92,8 @@
   const [delay, reverb] = $derived(song.routing.returns);
   const returns = $derived([
     { name: 'Delay', short: 'A', block: delay, fader: paramControl(workspace, song.routing.bus, 'confu.master', 'return_a', 'Return', 'ink', 'Delay Return'),
-      a: paramControl(workspace, delay, 'confu.delay', 'time', 'Time', 'ink', 'Delay Time'),
-      b: paramControl(workspace, delay, 'confu.delay', 'feedback', 'Fdbk', 'ink', 'Delay Feedback') },
+      a: paramControl(workspace, delay, 'confu.echo', 'time', 'Time', 'ink', 'Delay Time'),
+      b: paramControl(workspace, delay, 'confu.echo', 'intensity', 'Fdbk', 'ink', 'Delay Feedback') },
     { name: 'Reverb', short: 'B', block: reverb, fader: paramControl(workspace, song.routing.bus, 'confu.master', 'return_b', 'Return', 'ink', 'Reverb Return'),
       a: paramControl(workspace, reverb, 'confu.reverb', 'size', 'Size', 'ink', 'Reverb Size'),
       b: paramControl(workspace, reverb, 'confu.reverb', 'decay', 'Decay', 'ink', 'Reverb Decay') },

@@ -142,7 +142,7 @@
   const duplicateReturns = $derived.by(() => {
     if (target !== 'voice' || !voice) return new Set<string>();
     const controls = workspace.parameters(song.routing.mixer);
-    return new Set([['send_a', 'confu.delay'], ['send_b', 'confu.reverb']].flatMap(([send, module]) =>
+    return new Set([['send_a', 'confu.echo'], ['send_b', 'confu.reverb']].flatMap(([send, module]) =>
       module && controls.some((value) => value.id === `ch${voice.channel + 1}_${send}` && value.value > 0) ? [module] : []));
   });
   let choosing = $state(false);

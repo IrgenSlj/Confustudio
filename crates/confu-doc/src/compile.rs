@@ -356,14 +356,16 @@ pub fn compile(song: &Song) -> Compiled {
             ((mix, send_b), (strip, "send_b")),
             ((strip, "l"), (bus, "l")),
             ((strip, "r"), (bus, "r")),
-            ((strip, "send_a"), (delay, "in")),
+            ((strip, "send_a"), (delay, "l")),
+            ((strip, "send_a"), (delay, "r")),
             ((strip, "send_b"), (reverb, "in")),
         ]);
     }
     cables.extend([
         ((mix, "l"), (bus, "l")),
         ((mix, "r"), (bus, "r")),
-        ((mix, "send_a"), (delay, "in")),
+        ((mix, "send_a"), (delay, "l")),
+        ((mix, "send_a"), (delay, "r")),
         ((mix, "send_b"), (reverb, "in")),
         ((delay, "l"), (bus, "return_a_l")),
         ((delay, "r"), (bus, "return_a_r")),

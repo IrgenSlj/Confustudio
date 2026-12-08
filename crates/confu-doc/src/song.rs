@@ -23,8 +23,8 @@ use crate::topology::{Block, BlockId, Group, MISSING, Topology, Voice};
 pub const SAMPLER_VERSION: u32 = 15;
 
 /// Current document version. v16 leaves the eight-band EQ's inner bands
-/// (2, 4, 5 and 7) off; see `migrate`.
-pub const VERSION: u32 = 16;
+/// (2, 4, 5 and 7) off; v17 makes Return A the tape echo; see `migrate`.
+pub const VERSION: u32 = 17;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -436,7 +436,13 @@ impl Song {
     pub fn parameter_default(&self, block: BlockId, param: &ParamDescriptor) -> f64 {
         let is_return = self.topology.returns.contains(&block);
         match param.id {
-            "dry" if !is_return => 1.0,
+            "dry" => {
+                if is_return {
+                    0.0
+                } else {
+                    1.0
+                }
+            }
             "mix"
                 if !is_return
                     && self
@@ -584,7 +590,7 @@ impl Song {
             (Slot::BASS, map(&[("waveform", 0.0), ("detune", 0.05), ("cutoff", 260.0), ("resonance", 0.45), ("env_amount", 3.5), ("filter_decay", 180.0), ("attack", 1.0), ("decay", 250.0), ("sustain", 0.4), ("release", 80.0), ("level", 1.0)])),
             (Slot::LEAD, map(&[("waveform", 1.0), ("pulse_width", 0.35), ("cutoff", 1400.0), ("resonance", 0.3), ("env_amount", 2.5), ("filter_decay", 220.0), ("attack", 2.0), ("decay", 220.0), ("sustain", 0.2), ("release", 300.0), ("level", 0.5)])),
             (Slot::MIXER, map(&[("ch1_send_b", 0.08), ("ch3_gain", -5.0), ("ch3_pan", 0.2), ("ch3_send_a", 0.35), ("ch3_send_b", 0.3)])),
-            (Slot::DELAY, map(&[("time", 2.0), ("feedback", 0.4)])),
+            (Slot::DELAY, crate::migrate::echo_from_delay(&[("time".to_owned(), 2.0), ("feedback".to_owned(), 0.4)], 2.0, 122.0, true).into_iter().collect()),
             (Slot::REVERB, map(&[("size", 0.7), ("decay", 2.5)])),
             (Slot::MASTER, map(&[("gain", 3.0)])),
         ]);

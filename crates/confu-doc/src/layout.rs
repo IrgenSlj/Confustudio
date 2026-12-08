@@ -39,7 +39,7 @@ impl Slot {
         (Self::BASS, "confu.synth"),
         (Self::LEAD, "confu.synth"),
         (Self::MIXER, "confu.mixer"),
-        (Self::DELAY, "confu.delay"),
+        (Self::DELAY, "confu.echo"),
         (Self::REVERB, "confu.reverb"),
         (Self::MASTER, "confu.master"),
         (Self::PUNCH, "confu.punch"),

@@ -230,6 +230,14 @@ pub fn bandwidth(seconds: f32, tone: f32, wear: f32) -> f32 {
     (7_000.0 * speed * tilt * (1.0 - 0.5 * wear)).clamp(800.0, 16_000.0)
 }
 
+/// The Tone that gives a playback corner of `hz` for a head-1 time in
+/// seconds and Wear: the inverse of [`bandwidth`], clamped to Tone's range.
+pub fn tone_for(seconds: f32, hz: f32, wear: f32) -> f32 {
+    let speed = math::sqrt(0.25 / seconds.max(0.01));
+    let tilt = hz / (7_000.0 * speed * (1.0 - 0.5 * wear));
+    (0.5 + libm::log2f(tilt.max(1.0e-6)) / 3.0).clamp(0.0, 1.0)
+}
+
 /// BBD mode's output corner: the line's filters are fixed parts in a real
 /// unit, sized for its shortest delays; here they follow the clock partway
 /// down (0.6 of it, so a slow clock still aliases a little, the grit of a
@@ -737,6 +745,16 @@ mod tests {
             .collect();
         let params = [2.0, 6.0, 0.7, 0.4, 1.0, 0.8, 1.0];
         assert_eq!(run(&params, &x, 128), run(&params, &x, 37));
+    }
+
+    #[test]
+    fn tone_for_inverts_bandwidth() {
+        for seconds in [0.25, 0.5, 1.0] {
+            for tone in [0.3, 0.5, 0.7] {
+                let hz = bandwidth(seconds, tone, 0.0);
+                assert!((tone_for(seconds, hz, 0.0) - tone).abs() < 1.0e-3);
+            }
+        }
     }
 
     #[test]

@@ -19,7 +19,7 @@ export function describeBlocks(song: SongDocument) {
     floor: {
       mixer: describeBlock({ id: mixer, module: 'confu.mixer' }),
       sends: [
-        describeBlock({ id: returns[0], module: 'confu.delay' }),
+        describeBlock({ id: returns[0], module: 'confu.echo' }),
         describeBlock({ id: returns[1], module: 'confu.reverb' }),
       ],
       bus: describeBlock({ id: bus, module: 'confu.master' }),

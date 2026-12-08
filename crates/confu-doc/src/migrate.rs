@@ -16,12 +16,21 @@ use crate::song::{
     topology_value,
 };
 use crate::topology::Topology;
+use confu_modules::delay::DIVISIONS;
 
 /// Reads a song value of any known version into the current one.
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
+    // v16 and older: Return A was the digital delay (see `return_a_to_echo`).
+    let converted;
+    let value = if version < 17.0 {
+        converted = return_a_to_echo(value);
+        &converted
+    } else {
+        value
+    };
     match version {
-        16.0 => Song::from_value_current(value),
+        17.0 | 16.0 => Song::from_value_current(value),
         // v13 added step chords (absent: none); v15 sampler sources; v16
         // turns the EQ's inner bands off.
         15.0 | 13.0 | 12.0 => Song::from_value_current(&eq_inner_bands_off(value)),
@@ -42,6 +51,144 @@ pub fn migrate(value: &Value) -> Result<Song, DocError> {
         1.0 => v1(value),
         other => Err(DocError::UnknownVersion(other.to_string())),
     }
+}
+
+/// v16 and older: Return A was `confu.delay`, a digital ping-pong (left at
+/// Time, right at twice Time, feedback through a low-pass). It is now the
+/// tape echo, wet only, set to keep what the delay did: the same Time,
+/// heads 1+2 spread fully (left at Time, right at twice Time), loop gain
+/// matched so the repeats fall at the same rate, the delay's damping as
+/// the playback corner at the song's tempo, no wear, and its wet level.
+/// Every song gets the full setting, since the defaults differ; a scene
+/// maps only the params it holds.
+fn return_a_to_echo(value: &Value) -> Value {
+    let tempo = value.get("tempo").and_then(Value::as_f64).unwrap_or(120.0);
+    let id = value
+        .get("routing")
+        .and_then(|r| r.get("returns"))
+        .and_then(Value::as_array)
+        .and_then(|ids| ids.first())
+        .and_then(Value::as_f64)
+        .map_or(Slot::DELAY, |id| id as u32)
+        .to_string();
+    let entry = |params: &Value| -> Vec<(String, f64)> {
+        params
+            .get(&id)
+            .and_then(Value::as_object)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_f64()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let song = value.get("params").map(entry).unwrap_or_default();
+    let song_time = song
+        .iter()
+        .find(|(k, _)| k == "time")
+        .map_or(DELAY_DEFAULTS[0].1, |(_, v)| *v);
+    let replace = |params: &mut Value, mapped: Vec<(String, f64)>| {
+        let Value::Object(blocks) = params else {
+            return;
+        };
+        blocks.retain(|(k, _)| *k != id);
+        if !mapped.is_empty() {
+            let mapped = mapped.into_iter().map(|(k, v)| (k, Value::Number(v)));
+            blocks.push((id.clone(), Value::Object(mapped.collect())));
+        }
+    };
+    let Value::Object(fields) = value else {
+        return value.clone();
+    };
+    let mut out = fields.clone();
+    for (key, v) in out.iter_mut() {
+        match key.as_str() {
+            "params" => replace(v, echo_from_delay(&song, song_time, tempo, true)),
+            "scenes" => {
+                if let Value::Array(scenes) = v {
+                    for scene in scenes {
+                        if let Value::Object(scene) = scene {
+                            for (k, params) in scene.iter_mut() {
+                                if k == "params" {
+                                    let held = entry(params);
+                                    if !held.is_empty() {
+                                        let mapped =
+                                            echo_from_delay(&held, song_time, tempo, false);
+                                        replace(params, mapped);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Value::Object(out)
+}
+
+/// The delay's defaults on a return, in the order `echo_from_delay` reads.
+const DELAY_DEFAULTS: [(&str, f64); 5] = [
+    ("time", 2.0),
+    ("feedback", 0.45),
+    ("tone", 4_000.0),
+    ("mix", 1.0),
+    ("dry", 0.0),
+];
+
+/// The tape-echo params that reproduce delay params `delay` (see
+/// [`return_a_to_echo`]). `full`: fill absent params from the delay's
+/// defaults and set every echo param; otherwise map only those present,
+/// reading Tone against `time` when the delay's own Time is absent.
+pub(crate) fn echo_from_delay(
+    delay: &[(String, f64)],
+    time: f64,
+    tempo: f64,
+    full: bool,
+) -> Vec<(String, f64)> {
+    let get = |id: &str| delay.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
+    let value = |id: &str| {
+        get(id).or_else(|| full.then(|| DELAY_DEFAULTS.iter().find(|(k, _)| *k == id).unwrap().1))
+    };
+    let mut out = Vec::new();
+    let time = value("time").unwrap_or(time);
+    if full || get("time").is_some() {
+        out.push(("time".to_owned(), time));
+    }
+    if full {
+        out.extend([
+            ("heads".to_owned(), 3.0),
+            ("wear".to_owned(), 0.0),
+            ("spread".to_owned(), 1.0),
+        ]);
+    }
+    if let Some(feedback) = value("feedback") {
+        // The delay's loop gains `f` per two Times; two spread heads
+        // summed at 1/√2 settle to that rate at `g = √2·f / (1 + √f)`.
+        let f = feedback.clamp(0.0, 0.95);
+        let g = core::f64::consts::SQRT_2 * f / (1.0 + libm::sqrt(f));
+        out.push(("intensity".to_owned(), round(g)));
+    }
+    if let Some(hz) = value("tone") {
+        let index = (libm::round(time).max(0.0) as usize).min(DIVISIONS.len() - 1);
+        let seconds = DIVISIONS[index] * 60.0 / tempo;
+        let tone = confu_modules::echo::tone_for(seconds as f32, hz as f32, 0.0);
+        out.push(("tone".to_owned(), round(f64::from(tone))));
+    }
+    if let Some(mix) = value("mix") {
+        out.push(("echo".to_owned(), mix));
+    }
+    if let Some(dry) = get("dry").filter(|&d| d != 0.0) {
+        out.push(("dry".to_owned(), dry));
+    }
+    out
+}
+
+/// Four decimals: what a knob can set, and stable in saved songs.
+fn round(x: f64) -> f64 {
+    libm::round(x * 10_000.0) / 10_000.0
 }
 
 /// v11 and older: a melodic step's `row` (an index into the track's
@@ -530,7 +677,9 @@ mod tests {
         // A voice v1 did not save is cleared, not left with the factory groove.
         let snare = song.tracks().iter().find(|t| t.name == "Snare").unwrap();
         assert!(snare.patterns[0].iter().all(Option::is_none));
-        assert!(song.params().is_empty());
+        // Only Return A's echo setting, which stands in for the delay's
+        // defaults (see `return_a_to_echo`).
+        assert!(song.params().keys().all(|&block| block == Slot::DELAY));
     }
 
     #[test]

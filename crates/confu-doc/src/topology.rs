@@ -242,7 +242,7 @@ impl Topology {
             })
             .chain([
                 Block::new(self.mixer, "confu.mixer"),
-                Block::new(self.returns[0], "confu.delay"),
+                Block::new(self.returns[0], "confu.echo"),
                 Block::new(self.returns[1], "confu.reverb"),
                 Block::new(self.bus, "confu.master"),
             ])
