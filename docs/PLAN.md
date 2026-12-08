@@ -633,7 +633,7 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    strip), U3 (PROJECT tab and settings nut), U4 (icon-only keys), U5
    (closable side panels), U6 (speaker gestures), U8 (FX key height) and
    U9 (ten mixer strips) are in.
-   Round 2 in so far: U10.
+   Round 2 in so far: U10, U11.
    Round 2 (U10–U18) and round 3 (U19–U31, the last UI round before sound
    engineering) are recorded and in progress: every item lands before
    step 2.

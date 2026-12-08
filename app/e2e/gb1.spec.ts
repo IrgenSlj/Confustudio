@@ -1659,6 +1659,19 @@ test('the transport glyphs match the instrument key and record turns red', async
   await expect(glyph('Record')).toHaveCSS('filter', 'none');
 });
 
+test('the performance strip centres on one axis with the joystick under the transport', async ({ page }) => {
+  await page.goto('/');
+  const centre = async (selector: string) => {
+    const box = (await page.locator(selector).first().boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const stick = await centre('.cx-stick-pad');
+  for (const part of ['.cx-tempo .cf-knob-body', '.cx-under > .cf-knob .cf-knob-body', '.cx-under .gb-text-key', '.cx-keep', '.cx-xfade-slot']) {
+    expect(Math.abs((await centre(part)).y - stick.y)).toBeLessThan(1.5);
+  }
+  expect(Math.abs((await centre('.cx-transport')).x - stick.x)).toBeLessThan(1.5);
+});
+
 test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {
   for (const viewport of [{ width: 390, height: 640 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport);
