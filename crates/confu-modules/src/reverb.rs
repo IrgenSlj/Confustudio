@@ -180,11 +180,18 @@ const MAX_PREDELAY_MS: f32 = 200.0;
 /// tail rings bends its pitch slightly, like tape, instead of clicking.
 const GLIDE_MS: f32 = 60.0;
 
+/// Samples mirrored past the ring's end for branch-free 4-point reads.
+const GUARD: usize = 3;
+
 /// A delay line whose length glides: written every sample, read with linear
 /// interpolation `delay` samples behind the write head.
 #[derive(Debug, Default)]
 struct Glide {
+    /// The ring, then a copy of its first [`GUARD`] samples so a
+    /// 4-point read never wraps.
     buf: Vec<f32>,
+    /// Ring length (without the guard).
+    len: usize,
     write: usize,
     delay: OnePole,
     /// Samples kept free beyond the longest length for `read_moved`.
@@ -199,8 +206,10 @@ impl Glide {
     fn with_margin(samples: usize, margin: usize, sample_rate: f32) -> Self {
         let mut delay = OnePole::new(1.0);
         delay.set_time(GLIDE_MS, sample_rate);
+        let len = (samples + margin).max(3);
         Self {
-            buf: vec![0.0; (samples + margin).max(3)],
+            buf: vec![0.0; len + GUARD],
+            len,
             write: 0,
             delay,
             margin: margin as f32,
@@ -209,7 +218,7 @@ impl Glide {
 
     /// Sets the length to glide to, clamped to what the buffer holds.
     fn set_length(&mut self, samples: f32) {
-        let max = (self.buf.len() - 2) as f32 - self.margin;
+        let max = (self.len - 2) as f32 - self.margin;
         self.delay.set_target(samples.clamp(1.0, max));
     }
 
@@ -236,34 +245,48 @@ impl Glide {
     #[inline]
     fn read_moved(&mut self, offset: f32) -> f32 {
         let delay = (self.delay.tick() + offset).max(2.0);
-        let len = self.buf.len();
         let whole = delay as usize;
         let t = delay - whole as f32;
-        let at = |d: usize| self.buf[(self.write + 2 * len - d) % len];
-        let (y0, y1, y2, y3) = (at(whole - 1), at(whole), at(whole + 1), at(whole + 2));
+        // Oldest of the four first: with the guard they are contiguous.
+        let start = self.index(whole + 2);
+        let [y3, y2, y1, y0] = self.buf[start..start + 4] else {
+            unreachable!()
+        };
         let c1 = 0.5 * (y2 - y0);
         let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
         let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
         ((c3 * t + c2) * t + c1) * t + y1
     }
 
+    /// Buffer index of the sample written `delay` samples ago (`1..=len`).
+    #[inline]
+    fn index(&self, delay: usize) -> usize {
+        let len = self.len;
+        let i = self.write + len - delay;
+        if i >= len { i - len } else { i }
+    }
+
     /// Reads at the gliding length with linear interpolation.
     #[inline]
     fn read_linear(&mut self) -> f32 {
         let delay = self.delay.tick();
-        let len = self.buf.len();
         let whole = delay as usize;
         let frac = delay - whole as f32;
-        let newer = self.buf[(self.write + len - whole) % len];
-        let older = self.buf[(self.write + 2 * len - whole - 1) % len];
+        let older = self.index(whole + 1);
+        let [older, newer] = self.buf[older..older + 2] else {
+            unreachable!()
+        };
         newer + (older - newer) * frac
     }
 
     #[inline]
     fn write(&mut self, x: f32) {
         self.buf[self.write] = x;
+        if self.write < GUARD {
+            self.buf[self.len + self.write] = x;
+        }
         self.write += 1;
-        if self.write == self.buf.len() {
+        if self.write == self.len {
             self.write = 0;
         }
     }
