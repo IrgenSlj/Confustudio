@@ -693,6 +693,11 @@ the DSP is per-sample recursion the compiler cannot vectorise.
 
 ### GB-1 UI fine-tuning checklist
 
+Open round 2026-12-08: [UI notes U1–U7](UI-NOTES-2026-12-08.md) (narrow
+layout space, performance strip, PROJECT tab and settings gear, icon-only
+instrument and FX keys, closable side panels, speaker gestures, recessed
+greys).
+
 The annotations are numbered in the order supplied. Image 1 shows shared
 console controls, the sequencer, AcidLove, Punch FX and RonaldDuck. Image 2
 shows the mixer, the generic drum panel, Marsattack and Fabulous EQ. Image 3
