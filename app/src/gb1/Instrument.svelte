@@ -3,7 +3,7 @@
   import engineWasmUrl from '../wasm/confu_web.wasm?url';
   import { ActionMap, connectMidi, MidiNotes } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
-  import { CONDITIONS, DocumentCore, GROUP_LIMITS, MAX_STEPS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
+  import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { AudioRecoveryError, EngineHost } from '../engine';
@@ -1005,16 +1005,30 @@
     }
   }
 
+  /** The bar the pads show: COPY and PASTE act on it, on every track. */
+  const currentBar = $derived(Math.floor(seqOffset / BAR_STEPS));
+
   function copyPattern() {
-    if (song) clipboard = new Map(song.tracks.map((lane) => [lane.id, structuredClone(lane.patterns[pattern] ?? [])]));
+    if (!song) return;
+    const from = currentBar * BAR_STEPS;
+    clipboard = new Map(song.tracks.map((lane) => {
+      const steps = lane.patterns[pattern] ?? [];
+      return [lane.id, Array.from({ length: BAR_STEPS }, (_, i) => structuredClone(steps[from + i] ?? null))];
+    }));
   }
 
+  /** One undoable edit. PASTE is Rust's `setBar` on every track, so steps outside the
+   *  bar are untouched; CLEAR still empties the whole pattern. */
   function editPattern(edit: 'paste' | 'clear') {
     if (!song || (edit === 'paste' && !clipboard)) return;
     const commands: DocumentCommand[] = [];
     for (const lane of song.tracks) {
-      const steps = edit === 'paste' ? clipboard?.get(lane.id) : Array<Step | null>(MAX_STEPS).fill(null);
-      if (steps) commands.push({ type: 'setPattern', track: lane.id, pattern, steps });
+      if (edit === 'clear') {
+        commands.push({ type: 'setPattern', track: lane.id, pattern, steps: Array<Step | null>(MAX_STEPS).fill(null) });
+        continue;
+      }
+      const steps = clipboard?.get(lane.id);
+      if (steps) commands.push({ type: 'setBar', track: lane.id, pattern, bar: currentBar, steps });
     }
     if (commands.length) submit({ type: 'batch', commands });
   }

@@ -14,8 +14,8 @@ use crate::automation::Automation;
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::error::DocError;
 use crate::song::{
-    ArrangementRow, MAX_LOCKS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step,
-    TEMPO_RANGE,
+    ArrangementRow, BAR_STEPS, BARS, MAX_LOCKS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene,
+    Song, Step, TEMPO_RANGE,
 };
 use crate::{BlockId, TopologyEdit};
 
@@ -95,6 +95,18 @@ pub enum Command {
         pattern: usize,
         /// The steps.
         steps: Box<Pattern>,
+    },
+    /// One bar of one track's pattern (bar paste). Only those
+    /// [`BAR_STEPS`] steps change; the rest of the pattern is kept.
+    SetBar {
+        /// Stable track ID.
+        track: BlockId,
+        /// Pattern index.
+        pattern: usize,
+        /// Bar index, `< BARS`.
+        bar: usize,
+        /// The bar's steps.
+        steps: Box<[Option<Step>; BAR_STEPS]>,
     },
     /// How many steps a track plays, `1..=STEPS`. Steps past the length
     /// are kept.
@@ -226,6 +238,7 @@ impl Command {
             Self::SetArrangement(_) => Target::Arrangement,
             Self::SetScene { index, .. } => Target::Scene(*index),
             Self::SetSample { .. }
+            | Self::SetBar { .. }
             | Self::Batch(_)
             | Self::MoveNote { .. }
             | Self::Topology(_)
@@ -334,6 +347,35 @@ impl Command {
                 Ok(Self::SetPattern {
                     track,
                     pattern,
+                    steps,
+                })
+            }
+            Self::SetBar {
+                track,
+                pattern,
+                bar,
+                mut steps,
+            } => {
+                let t = song
+                    .tracks
+                    .iter_mut()
+                    .find(|t| t.seq == track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                if pattern >= PATTERNS {
+                    return Err(invalid(format!("no pattern {pattern}")));
+                }
+                if bar >= BARS {
+                    return Err(invalid(format!("no bar {bar}")));
+                }
+                for s in steps.iter().flatten() {
+                    Song::check_step(t, s).map_err(invalid)?;
+                }
+                let start = bar * BAR_STEPS;
+                t.patterns[pattern][start..start + BAR_STEPS].swap_with_slice(&mut steps[..]);
+                Ok(Self::SetBar {
+                    track,
+                    pattern,
+                    bar,
                     steps,
                 })
             }
@@ -644,6 +686,44 @@ mod tests {
             inverse.apply(&mut song).unwrap();
             assert_eq!(song, original, "{c:?} was not undone exactly");
         }
+    }
+
+    #[test]
+    fn a_bar_paste_changes_only_that_bar_and_undoes_exactly() {
+        let mut song = Song::factory();
+        let track = song.tracks[0].seq;
+        let mut bar: Box<[Option<Step>; BAR_STEPS]> = Box::new([const { None }; BAR_STEPS]);
+        bar[3] = Some(Step::new(0.6));
+        let before = song.clone();
+        let inverse = Command::SetBar {
+            track,
+            pattern: 0,
+            bar: 2,
+            steps: bar.clone(),
+        }
+        .apply(&mut song)
+        .unwrap();
+        let pattern = &song.tracks[0].patterns[0];
+        assert_eq!(pattern[2 * BAR_STEPS + 3], Some(Step::new(0.6)));
+        for (i, (now, was)) in pattern
+            .iter()
+            .zip(before.tracks[0].patterns[0].iter())
+            .enumerate()
+        {
+            if !(2 * BAR_STEPS..3 * BAR_STEPS).contains(&i) {
+                assert_eq!(now, was, "step {i} outside the bar changed");
+            }
+        }
+        inverse.apply(&mut song).unwrap();
+        assert_eq!(song, before);
+        let past_end = Command::SetBar {
+            track,
+            pattern: 0,
+            bar: BARS,
+            steps: bar,
+        };
+        assert!(past_end.apply(&mut song).is_err());
+        assert_eq!(song, before);
     }
 
     #[test]

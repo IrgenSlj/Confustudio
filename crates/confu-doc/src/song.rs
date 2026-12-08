@@ -29,6 +29,10 @@ pub const VERSION: u32 = 16;
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
 pub const STEPS: usize = seq::STEPS;
+/// Steps in one bar of a pattern (sixteenth notes in 4/4).
+pub const BAR_STEPS: usize = 16;
+/// Bars a pattern holds.
+pub const BARS: usize = STEPS / BAR_STEPS;
 /// Velocity of a fresh or reset step.
 pub const DEFAULT_VELOCITY: f64 = 0.8;
 /// Track length of a new track and of songs saved before v6, in steps.
@@ -1430,6 +1434,26 @@ impl<'a> Reader<'a> {
             }
         }
         Ok(pattern)
+    }
+
+    /// Exactly one bar of steps, `null` for empty, each checked against
+    /// the track.
+    pub(crate) fn bar(&self, track: Option<&Track>) -> Result<[Option<Step>; BAR_STEPS], DocError> {
+        let steps = self.items()?;
+        if steps.len() != BAR_STEPS {
+            return Err(self.error(&format!("expected {BAR_STEPS} steps")));
+        }
+        let mut bar = [const { None }; BAR_STEPS];
+        for (slot, reader) in bar.iter_mut().zip(&steps) {
+            if let Some(reader) = reader.non_null() {
+                let step = reader.step()?;
+                if let Some(track) = track {
+                    Song::check_step(track, &step).map_err(|m| reader.error(&m))?;
+                }
+                *slot = Some(step);
+            }
+        }
+        Ok(bar)
     }
 
     pub(crate) fn arrangement(&self) -> Result<Vec<ArrangementRow>, DocError> {

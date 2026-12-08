@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
-import { DocumentCore, type DocumentUpdate } from './document';
+import { BAR_STEPS, DocumentCore, type DocumentUpdate } from './document';
 import { descriptor } from './params';
 import { CHORDS, chordId } from './gb1/chords';
 import { Encoder } from './protocol';
@@ -326,6 +326,30 @@ test('automation lanes and LFOs travel through Rust to the engine and undo exact
     expect(doc.snapshot().song.tracks.find((lane) => lane.id === bass.id)?.automation).toBeUndefined();
   } finally {
     engine.close();
+    doc.close();
+  }
+});
+
+test('bar paste replaces one bar on every track in one undo step', async () => {
+  const doc = await DocumentCore.instantiate(await artifact('confu_doc_web'));
+  try {
+    doc.factory();
+    const before = doc.snapshot().song;
+    const lanes = before.tracks.slice(0, 2);
+    const bar = (velocity: number) => Array.from({ length: BAR_STEPS }, (_, i) => (i === 0 ? { velocity, chance: 1, condition: 0, ratchet: 1, micro: 0, locks: {} } : null));
+    doc.apply({ type: 'batch', commands: lanes.map((lane) => ({ type: 'setBar', track: lane.id, pattern: 0, bar: 1, steps: bar(0.4) })) });
+    const after = doc.snapshot().song;
+    for (const lane of lanes) {
+      const steps = after.tracks.find((t) => t.id === lane.id)!.patterns[0]!;
+      expect(steps[BAR_STEPS]?.velocity).toBe(0.4);
+      for (let i = BAR_STEPS + 1; i < 2 * BAR_STEPS; i++) expect(steps[i] ?? null).toBeNull();
+      expect(steps.slice(0, BAR_STEPS)).toEqual(lane.patterns[0]!.slice(0, BAR_STEPS));
+    }
+    expect(() => doc.apply({ type: 'setBar', track: lanes[0]!.id, pattern: 0, bar: 4, steps: bar(0.4) })).toThrow();
+    expect(() => doc.apply({ type: 'setBar', track: lanes[0]!.id, pattern: 0, bar: 0, steps: bar(0.4).slice(1) })).toThrow();
+    doc.undo();
+    expect(doc.snapshot().song.tracks).toEqual(before.tracks);
+  } finally {
     doc.close();
   }
 });

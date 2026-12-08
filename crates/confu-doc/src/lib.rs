@@ -49,9 +49,9 @@ pub use lights::{StepLight, TrigKind, step_lights};
 pub use migrate::migrate;
 pub use morph::morph;
 pub use song::{
-    ArrangementRow, CHORD_SPAN, DEFAULT_LENGTH, DEFAULT_VELOCITY, MAX_BARS, MAX_CHORD, MAX_LOCKS,
-    MAX_RATCHET, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song, Step, TEMPO_RANGE,
-    Track, TrackKind, VERSION, condition_is_valid,
+    ArrangementRow, BAR_STEPS, BARS, CHORD_SPAN, DEFAULT_LENGTH, DEFAULT_VELOCITY, MAX_BARS,
+    MAX_CHORD, MAX_LOCKS, MAX_RATCHET, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene, Song,
+    Step, TEMPO_RANGE, Track, TrackKind, VERSION, condition_is_valid,
 };
 pub use sync::{EngineOp, EngineState, diff};
 

@@ -102,6 +102,8 @@ export type Automation = { lanes: AutomationLane[]; lfos: Lfo[] };
 export const AUTOMATION_LIMITS = { lanes: 4, lfos: 2, points: 32 } as const;
 /** Steps a pattern holds; a track plays the first `length`. */
 export const MAX_STEPS = 64;
+/** Steps in one bar of a pattern; matches Rust's `BAR_STEPS`. */
+export const BAR_STEPS = 16;
 
 /** A focused step edit (Rust `StepEdit`). */
 export type StepEdit =
@@ -167,6 +169,8 @@ export type DocumentCommand =
   | { type: 'setLength'; track: BlockId; length: number }
   | { type: 'setAutomation'; track: BlockId; automation: Automation }
   | { type: 'setPattern'; track: BlockId; pattern: number; steps: Pattern }
+  /** One bar (`BAR_STEPS` steps) of a track's pattern; the rest is kept. */
+  | { type: 'setBar'; track: BlockId; pattern: number; bar: number; steps: (Step | null)[] }
   | { type: 'setArrangement'; rows: ArrangementRow[] }
   | { type: 'setScene'; index: number; params: BlockParams }
   | { type: 'insertBlock'; chain: Chain; index: number; block: Block }

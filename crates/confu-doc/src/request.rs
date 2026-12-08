@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 
 use confu_json::Value;
 
-use crate::song::{Reader, registered};
+use crate::song::{BARS, Reader, registered};
 use crate::{
     Chain, Command, DocError, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, StepEdit, TopologyEdit,
 };
@@ -135,6 +135,12 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
                 edit,
             })
         }
+        "setBar" => Ok(Command::SetBar {
+            track: track()?,
+            pattern: pattern()?,
+            bar: r.field("bar")?.index(BARS)? as usize,
+            steps: Box::new(r.field("steps")?.bar(None)?),
+        }),
         "setLength" => Ok(Command::SetLength {
             track: track()?,
             length: r.field("length")?.integer_in(1, STEPS as u32)?,
