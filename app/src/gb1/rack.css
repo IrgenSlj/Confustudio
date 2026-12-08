@@ -217,7 +217,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-xfade-end::after { content: ""; position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--cf-socket, #0002); }
 .cx-xfade-end.is-stored::after { background: var(--led); box-shadow: 0 0 6px var(--led); }
 .cx-xfade-end.is-flash { background: var(--ink-900); color: var(--milk-50); }
-.cx-xfade-slot { position: relative; height: 82px; border-radius: 8px; background: color-mix(in srgb, var(--body) 75%, #000 10%); box-shadow: var(--shadow-well); touch-action: none; cursor: ew-resize; outline: none; }
+.cx-xfade-slot { position: relative; height: 82px; border-radius: 8px; background: var(--cx-recess); box-shadow: var(--shadow-well); touch-action: none; cursor: ew-resize; outline: none; }
 .cx-xfade-slot::before { content: ""; position: absolute; left: 20px; right: 20px; top: 50%; height: 8px; margin-top: -4px; border-radius: 4px; background: #14110f; box-shadow: inset 0 2px 3px #000; }
 .cx-xfade-slot::after { content: ""; position: absolute; left: calc(50% - 1px); top: 24%; bottom: 24%; width: 2px; background: var(--gb-red-bright); pointer-events: none; }
 .cx-xfade-slot:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
@@ -229,7 +229,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-xfade-cap::after { content: ""; position: absolute; left: 50%; top: 6px; bottom: 6px; width: 2px; margin-left: -1px; background: var(--milk-50); opacity: .8; }
 
 /* Middle area */
-.cx-middle { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 8px; background: color-mix(in srgb, var(--body) 72%, #000 7%); box-shadow: var(--shadow-well); padding: 12px 14px; overflow: hidden; }
+.cx-middle { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 8px; background: var(--cx-recess); box-shadow: var(--shadow-well); padding: 12px 14px; overflow: hidden; }
 .cx-middle[data-area="automation"], .cx-middle[data-area="song"] { overflow: auto; }
 .cx-roll-area { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 .cx-roll-area .cf-roll { flex: 1 1 0; min-height: 0; grid-template-rows: 22px minmax(0, 1fr) 52px; }
@@ -306,7 +306,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-page[aria-pressed="true"] i { background: var(--cf-led); box-shadow: 0 0 6px var(--cf-led); }
 .cx-page.is-playing:not([aria-pressed="true"]) i { background: color-mix(in srgb, var(--cf-led) 50%, transparent); }
 
-.cx-pads { background: #232224; padding: 5px; border-radius: 9px; box-sizing: border-box; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 10px; min-height: 0; height: 100%; }
+.cx-pads { background: var(--cx-recess); padding: 5px; border-radius: 9px; box-sizing: border-box; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 10px; min-height: 0; height: 100%; }
 .cx-pad { position: relative; overflow: hidden; border: 0; border-radius: 8px 8px 20px 8px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   --cf-dot: #3a373214;
   background-color: var(--raised); color: var(--ink);
@@ -355,7 +355,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-console-rail { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; display: flex; }
 .cx-console-rail::-webkit-scrollbar { display: none; }
 .cx-console { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(var(--lanes), var(--col)); column-gap: var(--col-gap); flex: 1 0 auto; padding: 5px calc(52px + var(--col-gap)) 5px var(--bezel-room); }
-.cx-console-pinned { display: grid; grid-template-columns: repeat(3, var(--col)); column-gap: var(--col-gap); padding: 5px 4px; background: #252426; border-radius: 9px; }
+.cx-console-pinned { display: grid; grid-template-columns: repeat(3, var(--col)); column-gap: var(--col-gap); padding: 5px 4px; background: var(--cx-recess); border-radius: 9px; }
 .cx-strip-ch { grid-row: 1; position: relative; display: grid; grid-template-rows: 62px auto auto minmax(0, 1fr); justify-items: center; align-content: start; gap: 10px; padding: 6px 5px 10px; border-radius: 8px 8px 12px 8px; min-height: 0; box-sizing: border-box;
   background: linear-gradient(180deg, color-mix(in srgb, var(--body) 80%, #fff 14%), color-mix(in srgb, var(--body) 92%, #000 4%));
   box-shadow: inset 0 1px 0 #ffffff80, inset 0 0 0 1px #00000012, 0 1px 2px #0000001a; transition: box-shadow 160ms ease, opacity 160ms ease; }
@@ -450,7 +450,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-roll-key.is-key, .gb-roll-row.is-key { box-shadow: inset 3px 0 0 var(--cf-led); }
 
 /* Track strip along the bottom of the box */
-.cx-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: stretch; padding: 8px 12px; border-radius: 10px 10px 26px 10px; background: color-mix(in srgb, var(--body) 72%, #000 7%); box-shadow: var(--shadow-well); min-height: 0; }
+.cx-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: stretch; padding: 8px 12px; border-radius: 10px 10px 26px 10px; background: var(--cx-recess); box-shadow: var(--shadow-well); min-height: 0; }
 .cx-strip-rail { display: flex; gap: var(--col-gap); overflow-x: auto; padding: 6px 0 6px var(--bezel-room); scrollbar-width: none; }
 .cx-strip-rail::-webkit-scrollbar { display: none; }
 .cx-strip-pinned { display: grid; grid-auto-flow: column; grid-auto-columns: var(--col); gap: var(--col-gap); padding: 2px 0 2px 10px; border-left: 2px dashed var(--grey-300, #0002); }
@@ -588,6 +588,10 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* Room at the rail's start so a bezel on the first column is not cut. */
 .cx-studio { --bezel-room: 6px; }
+/* Recessed areas (centre panel, pads, tracks stripe, scene slider) share the
+   speaker panel's darker grey; screens inside them stay dark. */
+.cx-studio { --cx-recess: color-mix(in srgb, var(--body) 88%, #000); }
+[data-theme="stage"] .cx-studio { --cx-recess: #0d0d0e; }
 
 /* Groups (group tracks in our hardware): a moulded black plastic
    bezel around the group's own key and its tracks, the same bezel around
@@ -658,7 +662,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* A group's key carries a fold tab: folded, the bezel closes around the key alone. */
 .cx-group-key { position: relative; display: flex; flex: 0 0 var(--col); z-index: 1; }
 .cx-group-key > .cx-tkey { flex: 1 1 auto; }
-.cx-strip-pinned { background: #252426; border-radius: 8px; padding: 3px; }
+.cx-strip-pinned { border-radius: 8px; padding: 3px; }
 .cx-fold { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
   background: #ffffff1a; color: var(--milk-50); font-size: 12px; cursor: pointer; }
 .cx-fold:hover { background: #ffffff33; }
