@@ -633,7 +633,9 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    strip), U3 (PROJECT tab and settings nut), U4 (icon-only keys), U5
    (closable side panels), U6 (speaker gestures), U8 (FX key height) and
    U9 (ten mixer strips) are in.
-   More owner notes will follow and join this round.
+   Round 2 (U10–U18) and round 3 (U19–U31, the last UI round before sound
+   engineering) are recorded and in progress: every item lands before
+   step 2.
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.
 3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1 step 2–3, E3, S6 (E2 and E1 step 1 done).
@@ -714,7 +716,7 @@ the DSP is per-sample recursion the compiler cannot vectorise.
 
 ### GB-1 UI fine-tuning checklist
 
-Open round 2026-12-08: [UI notes U1–U7](UI-NOTES-2026-12-08.md) (narrow
+Open round 2026-12-08: [UI notes U1–U31](UI-NOTES-2026-12-08.md) (narrow
 layout space, performance strip, PROJECT tab and settings gear, icon-only
 instrument and FX keys, closable side panels, speaker gestures, recessed
 greys).
