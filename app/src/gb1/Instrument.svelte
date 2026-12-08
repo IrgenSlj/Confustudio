@@ -58,6 +58,18 @@
   /** Fixed design size of the box, in CSS pixels before the stage scales it. */
   const DEVICE = { width: 980, height: 1340 };
   const SIDE_WIDTH = 360;
+  /** Narrow windows: at most this much more box height (design px). */
+  const GROW = 560;
+  /** How much taller the stage made the box for a tall, narrow window. The
+   * extra height goes to plain chassis above the performance strip and
+   * above the tracks stripe, and to a taller screen, pads and tracks stripe;
+   * the performance strip keeps its height. */
+  let extra = $state(0);
+  const growth = $derived({
+    air: Math.round(Math.min(64, extra * 0.12)),
+    screen: Math.round(Math.min(170, extra * 0.3)),
+    strip: Math.round(Math.min(56, extra * 0.1)),
+  });
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
   const seqParam = descriptor('confu.seq').params;
@@ -2099,7 +2111,8 @@
 
 {#snippet device()}
   {#if song && workspace}
-    <div class="gb-device cf-device has-grain cx-unit" style:width={`${DEVICE.width}px`} style:height={`${DEVICE.height}px`}>
+    <div class="gb-device cf-device has-grain cx-unit" style:width={`${DEVICE.width}px`} style:height={`${DEVICE.height + extra}px`}
+      style:--cx-air={`${growth.air}px`} style:--cx-screen-grow={`${growth.screen}px`} style:--cx-strip-grow={`${growth.strip}px`}>
       {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 62 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
         <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
       {/each}
@@ -2200,7 +2213,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Studio shortcuts run when the instrument has focus.) -->
   <div class="gb gb-studio cx-studio" class:cf-show-keys={hints} class:is-shift={secondLayer}
     role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
-    <Stage width={DEVICE.width} height={DEVICE.height} sideWidth={SIDE_WIDTH} {left} {right} {device} onCloseDrawer={closeSide} bind:drawer bind:sidesInline />
+    <Stage width={DEVICE.width} height={DEVICE.height} grow={GROW} bind:extra sideWidth={SIDE_WIDTH} {left} {right} {device} onCloseDrawer={closeSide} bind:drawer bind:sidesInline />
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
       <div class="gb-delete-toast" role="status">Track deleted <button type="button" class="gb-text-key" onclick={() => void history()}>Undo delete</button></div>
     {/if}

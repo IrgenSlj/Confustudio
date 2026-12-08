@@ -52,7 +52,11 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* The box */
 .gb-studio .cx-unit { position: relative; box-sizing: border-box; display: grid; overflow: visible;
-  grid-template-rows: 84px 380px 98px minmax(0, 1fr) 92px; gap: 10px; padding: 20px 26px 24px; }
+  grid-template-rows: 84px calc(380px + var(--cx-screen-grow, 0px)) calc(98px + var(--cx-air, 0px)) minmax(0, 1fr) calc(92px + var(--cx-air, 0px) + var(--cx-strip-grow, 0px));
+  gap: 10px; padding: 20px 26px 24px; }
+/* A tall, narrow window adds plain chassis above the performance strip and
+   above the tracks stripe (Stage grows the box; Instrument sets the vars). */
+.cx-unit > .cx-under, .cx-unit > .cx-strip { margin-top: var(--cx-air, 0px); }
 .cx-unit .gb-live-status { position: absolute; z-index: 8; bottom: 116px; left: 40px; right: 40px; padding: 8px 12px; border-radius: 6px; background: var(--raised); box-shadow: var(--shadow-raise); pointer-events: none; }
 
 /* Header: brand and the long speaker */
@@ -414,7 +418,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) { .cx-stick-cap { transition: none; } }
 
 /* Gear tabs: etiquettes on the right edge of the box */
-.cx-tabs { position: absolute; top: 114px; bottom: 126px; right: -46px; display: grid; grid-template-rows: 380px minmax(0, 1fr); gap: 10px; z-index: 2; }
+.cx-tabs { position: absolute; top: 114px; bottom: calc(126px + var(--cx-strip-grow, 0px)); right: -46px; display: grid; grid-template-rows: calc(380px + var(--cx-screen-grow, 0px)) minmax(0, 1fr); gap: 10px; z-index: 2; }
 .cx-view-tabs { display: grid; grid-template-rows: repeat(5, minmax(0, 1fr)); gap: 3px; }
 .cx-view-tabs.has-effects { grid-template-rows: repeat(6, minmax(0, 1fr)); }
 .cx-tab { writing-mode: vertical-rl; min-height: 0; width: 46px; padding: 12px 0; border: 0; border-radius: 0 12px 12px 0; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer; text-transform: uppercase; font-size: 13px; }

@@ -11,9 +11,15 @@
    * stage. Narrow (portrait) windows keep the device alone and show the side
    * gear as drawers at native size, so its controls stay finger-sized.
    */
-  let { width, height, sideWidth, left, right, device, onCloseDrawer, drawer = $bindable(null), sidesInline = $bindable(true) }: {
+  let { width, height: baseHeight, grow = 0, sideWidth, left, right, device, onCloseDrawer, drawer = $bindable(null), sidesInline = $bindable(true), extra = $bindable(0) }: {
     width: number;
+    /** The box's design height at rest. */
     height: number;
+    /** Narrow windows may make the box up to this much taller, to fill a
+     * tall screen with instrument instead of bench. */
+    grow?: number;
+    /** How much taller than `height` the box is now (out). */
+    extra?: number;
     sideWidth: number;
     left?: Snippet;
     right?: Snippet;
@@ -48,6 +54,11 @@
   /** The gear tabs hang this far off the box's right edge. */
   const TABS = 50;
   const contentWidth = $derived(sidesInline ? width + 2 * (sideWidth + GAP) : width + TABS);
+  /** Narrow: as tall as the window's shape asks, within `grow`; whole pixels
+   * so the box's rows never land between two. */
+  const height = $derived(sidesInline || !grow ? baseHeight : Math.round(Math.max(baseHeight, Math.min(baseHeight + grow,
+    (viewport.h - 2 * MARGIN) * contentWidth / Math.max(1, viewport.w - 2 * MARGIN)))));
+  $effect(() => { extra = height - baseHeight; });
   const fit = $derived(Math.min((viewport.w - 2 * MARGIN) / contentWidth, (viewport.h - 2 * MARGIN) / height));
   const scale = $derived(fit * zoom);
   /** Centred, then panned; panning is clamped so the device never leaves. */
