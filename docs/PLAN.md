@@ -679,7 +679,7 @@ cutoff updates stay −61 to −75 dB from a per-sample reference on a
 **A5** reverb shipped: line drift with Hermite reads (noise coloration
 3.99 → 1.43 dB), a 100 Hz input low cut (40 Hz against 1 kHz
 +3.6 → −12.9 dB), denser diffusers that scale with Size.
-3. **A7** Keep clips as 24-bit (or TPDF dither, symmetric scaling).
+3. **A7** done 2026-12-08: Keep clips are symmetric 24-bit, shared with the song export.
    **E2** count and fade short engine output. **E3** repaint only on
    telemetry changes; `ResizeObserver` sizes; no per-frame allocation.
 4. Sampler S6 rest: the vintage converter mode.
