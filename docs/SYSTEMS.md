@@ -83,7 +83,7 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
  track N:  [seq N] ─events─► [instrument] ─► [insert 1] ─► … ─► mixer ch k (mono or stereo)
                                                                      │
  mixer (16 ch) ── main L/R ─────────────────────────────────────────┼─► [master bus] ─► [master inserts, e.g. punch] ─► [limiter] ─► out
-               ── send A ─► [delay] ── L/R ─► master return A        │        ▲
+               ── send A ─► [echo]  ── L/R ─► master return A        │        ▲
                ── send B ─► [reverb] ─ L/R ─► master return B        │        │
                ── bus A–D L/R ─► [group inserts] ─► [group strip] ───────────┘ (sums with main L/R)
                ── bus A–D sends ─────────────────────► [group strip] ─ sends A/B ─► delay / reverb in
@@ -471,6 +471,11 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
   share one filter and the echo is the mono echo bit for bit; the BBD's
   outputs (`BbdLine<2>`) likewise mirror one reconstruction filter.
   **Dry** (default 1) at 0 leaves only the repeats, for a send return.
+  Return A is this echo (song v17). Send A feeds its L/R inputs with
+  Dry 0. Migration maps the old delay's time to the same division,
+  feedback f to intensity √2·f/(1+√f), and its tone at the song tempo
+  through `tone_for`. Heads 3, wear 0 and spread 1 keep a two-tap
+  ping-pong: L at t, R at 2t.
 - Tests: head positions (tape and BBD), wire at Echo 0, bounded
   self-oscillation, darker with time, block-size invariance, spread at
   equal power in both modes, loop decay independent of spread, wet only;

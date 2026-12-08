@@ -67,7 +67,7 @@ test('the document ABI validates Blocks and drives the real audio WASM', async (
     expect(opened.kind).toBe('patch');
     engine.respond(opened);
     const original = doc.snapshot().song;
-    expect(original.version).toBe(16);
+    expect(original.version).toBe(17);
     expect(original.routing.voices[0]?.instrument.module).toBe('confu.drums');
 
     const chain = { kind: 'voice', instrument: 8 } as const;
@@ -206,7 +206,7 @@ test('every chord the step screen offers is a canonical v13 chord the core accep
       expect(step.chord).toEqual(chord.intervals);
       expect(chordId(step.chord)).toBe(chord.id);
     }
-    expect(doc.snapshot().song.version).toBe(16);
+    expect(doc.snapshot().song.version).toBe(17);
     doc.apply({ type: 'editStep', track: bass.id, pattern: 0, step: 0, edit: { chord: [] } });
     expect(doc.snapshot().song.tracks.find((t) => t.id === bass.id)!.patterns[0]![0]!.chord).toBeUndefined();
     expect(() => doc.apply({ type: 'editStep', track: bass.id, pattern: 0, step: 0, edit: { chord: [7, 4] } })).toThrow();
