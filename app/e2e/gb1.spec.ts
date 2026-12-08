@@ -80,7 +80,9 @@ test('uses the deeper pad and mixer area while fitting a phone and tablet', asyn
     await openArea(page, 'Mixer');
     const fader = panel(page, 'Mixer channels').getByRole('slider', { name: /Kick Level/ });
     await expect(fader).toBeInViewport({ ratio: 0.999 });
-    await expect(fader).toHaveCSS('height', '288px');
+    // At least the designed throw; a taller phone box lengthens it.
+    expect(parseFloat(await fader.evaluate((node) => getComputedStyle(node).height))).toBeGreaterThanOrEqual(288);
+    if (viewport.width === 1280) await expect(fader).toHaveCSS('height', '288px');
   }
 });
 
@@ -1602,6 +1604,41 @@ test('the speaker undoes on a swipe left, redoes on a swipe right and auditions 
   await speaker.click();
   await expect.poll(level, { timeout: 8000 }).toBeGreaterThan(0);
   await expect(step).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the mixer shows ten whole strips and the keyboard reaches the rest', async ({ page }) => {
+  const stress = await readFile(new URL('../../examples/gb1-stress.confu-song.json', import.meta.url));
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('/');
+  await openArea(page, 'Project');
+  await page.getByLabel('Song file', { exact: true })
+    .setInputFiles({ name: 'Stress.confu-song.json', mimeType: 'application/json', buffer: stress });
+  await expect(page.getByRole('combobox', { name: 'Song', exact: true }).locator('option:checked')).toHaveText('Stress');
+  await openArea(page, 'Mixer');
+  const whole = () => page.evaluate(() => {
+    const rail = document.querySelector('.cx-console-rail')!.getBoundingClientRect();
+    const strips = [...document.querySelectorAll('.cx-console > .cx-strip-ch:not(.is-shared-link)')];
+    const shown = strips.filter((strip) => { const box = strip.getBoundingClientRect(); return box.left >= rail.left - 1 && box.right <= rail.right + 1; });
+    return { shown: shown.length + document.querySelectorAll('.cx-console-pinned > .cx-strip-ch').length, total: strips.length };
+  });
+  const first = await whole();
+  expect(first.shown).toBe(10);
+  expect(first.total).toBeGreaterThan(7);
+  // Faders are wider than a fingertip's minimum on a phone and stay long.
+  const fader = (await page.locator('.cx-console .cf-fader-body').first().boundingBox())!;
+  expect(fader.width).toBeGreaterThanOrEqual(23);
+  expect(fader.height).toBeGreaterThan(150);
+  // Tabbing onto the last channel scrolls it into view.
+  const mutes = page.getByRole('region', { name: 'Mixer channels' }).getByRole('button', { name: /^Mute .* channel$/ });
+  const last = mutes.last();
+  await last.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  const box = (await last.boundingBox())!;
+  const rail = (await page.locator('.cx-console-rail').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width + 1);
 });
 
 test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {

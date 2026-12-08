@@ -631,8 +631,8 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 1. [UI notes U1–U7](UI-NOTES-2026-12-08.md) are in progress on main.
    U1 (tall narrow windows), U7 (recessed greys), U2 (performance
    strip), U3 (PROJECT tab and settings nut), U4 (icon-only keys), U5
-   (closable side panels), U6 (speaker gestures) and U8 (FX key height)
-   are in. Next is U9 (ten mixer strips).
+   (closable side panels), U6 (speaker gestures), U8 (FX key height) and
+   U9 (ten mixer strips) are in.
    More owner notes will follow and join this round.
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.

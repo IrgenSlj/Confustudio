@@ -366,7 +366,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Mixer: one strip above each track key. Strips carry what a hand plays
    live (pan, mute, solo, a long fader with the live level in its ladder);
    the six screen knobs edit the current strip's EQ and sends. */
-.cx-mixer-area { --fader-len: 288px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; min-height: 0; min-width: 0; margin: -12px -14px; padding: 10px 12px; box-sizing: border-box; }
+.cx-mixer-area { --fader-len: calc(288px + var(--cx-middle-grow, 0px)); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; min-height: 0; min-width: 0; margin: -12px -14px; padding: 10px 12px; box-sizing: border-box; }
 .cx-console-rail { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; display: flex; }
 .cx-console-rail::-webkit-scrollbar { display: none; }
 .cx-console { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(var(--lanes), var(--col)); column-gap: var(--col-gap); flex: 1 0 auto; padding: 5px calc(52px + var(--col-gap)) 5px var(--bezel-room); }
@@ -385,7 +385,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-strip-ch .cf-knob { gap: 2px; }
 .cx-strip-ch .cf-knob .cf-legend { font-size: 10px; letter-spacing: .08em; }
 .cx-strip-ch .gb-knob-value { display: block; font-size: 10px; }
-.cx-ch-pan .cf-knob { --k: 48px; }
+.cx-ch-pan .cf-knob { --k: 52px; }
 .cx-ch-bus { display: grid; gap: 6px; justify-items: center; }
 .cx-ch-bus .cf-knob { --k: 42px; }
 .cx-ch-screen { width: 100%; height: 62px; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; padding: 6px 7px; border: 0; border-radius: 5px; cursor: pointer; box-sizing: border-box; color: var(--cf-led, var(--led)); text-align: left; }
@@ -411,6 +411,12 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-strip-ch .cf-fader { align-self: end; }
 .cx-strip-ch .cf-fader-ticks i.is-unity { width: 14px; height: 4px; margin-left: 0; background: var(--gb-red); }
 .cx-strip-ch .cf-fader-body { width: 56px; }
+/* Ten strips leave room for a wider fader: a bigger cap to grab, the slot
+   under its centre and the level ladder beside it. */
+.cx-mixer-area .cx-strip-ch .cf-fader-body { width: min(64px, calc(var(--col) - 12px)); }
+.cx-mixer-area .cx-strip-ch .cf-fader-cap { width: min(48px, calc(var(--col) - 28px)); }
+.cx-mixer-area .cx-strip-ch .cf-fader-slot { left: calc(5px + min(48px, calc(var(--col) - 28px)) / 2 - 5px); }
+.cx-mixer-area .cx-strip-ch .cf-fader-ladder { left: calc(9px + min(48px, calc(var(--col) - 28px))); }
 .cx-strip-ch .cf-fader .cf-legend-block { min-width: 0; }
 .cx-strip-ch .cf-fader .cf-legend-block .value-11 { font-size: 11px; }
 

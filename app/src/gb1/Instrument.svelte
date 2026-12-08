@@ -71,6 +71,9 @@
     screen: Math.round(Math.min(170, extra * 0.3)),
     strip: Math.round(Math.min(56, extra * 0.1)),
   });
+  /** What is left of the extra height lands in the middle area; the mixer's
+   * faders grow by it so tall phones get longer throws. */
+  const middleGrow = $derived(Math.max(0, extra - 2 * growth.air - growth.screen - growth.strip));
   const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
   const seqParam = descriptor('confu.seq').params;
@@ -361,11 +364,14 @@
     speakerMessage = next.name.toUpperCase();
   }
   /** Track keys and mixer strips share one column width: as wide as the box
-   * allows for every track, the add key and the three pinned keys, so nothing
-   * hides behind a scroll until the tracks really don't fit. */
+   * allows for the scrolling columns, the add key and the three pinned keys.
+   * At most RAIL_COLUMNS scroll into view at once (ten strips with the two
+   * returns and the master), so each strip keeps a hand-sized fader; more
+   * tracks or groups scroll in the rail beside the pinned strips. */
+  const RAIL_COLUMNS = 7;
   const COLUMNS = $derived.by(() => {
     const gap = 6;
-    const n = Math.max(1, song?.tracks.length ?? 1);
+    const n = Math.max(1, Math.min(RAIL_COLUMNS, (song?.tracks.length ?? 1) + (song?.routing.groups?.length ?? 0)));
     // Inner width of the strip (892) less the add key, pinned divider and gaps.
     const width = Math.floor((892 - 12 - 12 - 52 - gap * n) / (n + 3));
     return { width: Math.max(64, Math.min(96, width)), gap };
@@ -2132,7 +2138,7 @@
 {#snippet device()}
   {#if song && workspace}
     <div class="gb-device cf-device has-grain cx-unit" style:width={`${DEVICE.width}px`} style:height={`${DEVICE.height + extra}px`}
-      style:--cx-air={`${growth.air}px`} style:--cx-screen-grow={`${growth.screen}px`} style:--cx-strip-grow={`${growth.strip}px`}>
+      style:--cx-air={`${growth.air}px`} style:--cx-screen-grow={`${growth.screen}px`} style:--cx-strip-grow={`${growth.strip}px`} style:--cx-middle-grow={`${middleGrow}px`}>
       {#each [{ corner: 'tl', angle: 18 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
         <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
       {/each}
