@@ -448,13 +448,13 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-settings-nut:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
 
 /* Gear tabs: etiquettes on the right edge of the box */
-.cx-tabs { position: absolute; top: 114px; bottom: calc(126px + var(--cx-strip-grow, 0px)); right: -46px; display: grid; grid-template-rows: calc(380px + var(--cx-screen-grow, 0px)) minmax(0, 1fr); gap: 10px; z-index: 2; }
-.cx-view-tabs { display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 3px; }
+.cx-tabs { position: absolute; top: 114px; bottom: calc(126px + var(--cx-air, 0px) + var(--cx-strip-grow, 0px)); right: -46px; display: grid; grid-template-rows: calc(380px + var(--cx-screen-grow, 0px)) minmax(0, 1fr); gap: 10px; z-index: 2; }
+.cx-view-tabs { display: grid; grid-template-rows: repeat(5, minmax(0, 1fr)); gap: 3px; }
 .cx-tab { writing-mode: vertical-rl; min-height: 0; width: 46px; padding: 12px 0; border: 0; border-radius: 0 12px 12px 0; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer; text-transform: uppercase; font-size: 13px; }
 .cx-tab[aria-pressed="true"] { background: var(--ink-900); color: var(--milk-50); box-shadow: inset 3px 0 0 var(--accent-led), var(--shadow-raise); }
 .cx-tab.is-project[aria-pressed="true"] { box-shadow: inset 4px 0 0 var(--accent-led), inset 0 0 0 3px #183960, var(--shadow-raise); }
 .cx-tab.is-project { background: linear-gradient(90deg, #0d1d39, var(--gb-marine) 20%, #143966); color: #fff; border: 1px solid #47719a; box-shadow: inset 0 0 0 3px #183960, inset 0 0 0 5px #0e2343, var(--shadow-raise); font-size: 16px; }
-.cx-fx-key { position: absolute; right: 0; top: calc(100% + 10px); width: 46px; height: calc(92px + var(--cx-strip-grow, 0px)); padding: 0;
+.cx-fx-key { min-height: 0; width: 46px; padding: 0;
   display: grid; place-items: center; border: 1px solid #fe8f76; border-left: 0; border-radius: 0 12px 12px 0; background: var(--gb-red); box-shadow: var(--shadow-raise); cursor: pointer; }
 .cx-fx-key img { width: 40px; height: auto; filter: brightness(0) invert(1); }
 .cx-fx-key[aria-pressed="true"] { box-shadow: inset 4px 0 #250f0f, var(--shadow-raise); }

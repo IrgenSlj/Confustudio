@@ -1615,6 +1615,12 @@ test('the instrument and FX keys are icon-only red keys on every layout', async 
     await expect(sound).toHaveText('');
     await expect(fx.locator('img')).toBeVisible();
     await expect(sound.locator('img')).toBeVisible();
+    // The FX key matches the other side keys and ends with the pads panel.
+    const key = (await fx.boundingBox())!;
+    const mixer = (await gear(page).getByRole('button', { name: 'Mixer', exact: true }).boundingBox())!;
+    const middle = (await page.locator('.cx-middle').boundingBox())!;
+    expect(Math.abs(key.height - mixer.height)).toBeLessThan(1);
+    expect(key.y + key.height).toBeLessThanOrEqual(middle.y + middle.height + 1);
   }
 });
 

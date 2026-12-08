@@ -2122,10 +2122,10 @@
           disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
           onclick={() => showArea(item.id)}>{item.id === 'seq' ? 'Sequencer' : item.label}</button>
       {/each}
+      <!-- The effects key: red like the instrument key, the last of the side keys. -->
+      <button type="button" class="cx-fx-key" aria-label="FX" title="Effects" aria-pressed={rightOpen}
+        onclick={(event) => { if (rightOpen) closeSide('right'); else showEffects(chainTarget, event.currentTarget); }}><img src={effectsIcon} width="40" height="30" alt="" /></button>
     </div>
-    <!-- The effects key: red like the instrument key, at the bottom-right edge. -->
-    <button type="button" class="cx-fx-key" aria-label="FX" title="Effects" aria-pressed={rightOpen}
-      onclick={(event) => { if (rightOpen) closeSide('right'); else showEffects(chainTarget, event.currentTarget); }}><img src={effectsIcon} width="40" height="30" alt="" /></button>
   </nav>
 {/snippet}
 
