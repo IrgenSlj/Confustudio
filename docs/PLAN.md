@@ -629,8 +629,8 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 
 **Order from 2026-12-08:** the owner's UI round comes first.
 1. [UI notes U1–U7](UI-NOTES-2026-12-08.md) are in progress on main.
-   U1 (tall narrow windows) and U7 (recessed greys) are in. Next are U2
-   (performance strip), U3 (PROJECT tab and settings gear), U4
+   U1 (tall narrow windows), U7 (recessed greys) and U2 (performance
+   strip) are in. Next are U3 (PROJECT tab and settings gear), U4
    (icon-only keys), U5 (closable side panels) and U6 (speaker gestures).
    More owner notes will follow and join this round.
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`

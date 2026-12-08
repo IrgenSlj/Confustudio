@@ -2034,7 +2034,7 @@
       onHold={(pressed, source) => performanceActions.dispatch('repeat', source, pressed ? 'press' : 'release')} />
     <HoldButton label="Tape" pressed={tape} disabled={punchBlock === undefined} hint="Hold to stop the tape (H)"
       onHold={(pressed, source) => performanceActions.dispatch('tape', source, pressed ? 'press' : 'release')} />
-    <button type="button" class="gb-text-key is-red cx-keep" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>
+    <button type="button" class="gb-text-key cx-keep" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>
     <Crossfader position={sceneMix} storedA={Object.keys(song?.scenes[0]?.params ?? {}).length > 0} storedB={Object.keys(song?.scenes[1]?.params ?? {}).length > 0}
       onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED. HOLD ON TO THAT ONE.`; }} />
   </div>
