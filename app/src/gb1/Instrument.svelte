@@ -1195,9 +1195,16 @@
     const audio = host;
     const generation = workspace?.audioSongGeneration;
     if (!audio || generation !== transportSongGeneration) return;
-    void audio.recordTarget(lane.id, time).then((target) => {
-      if (target && host === audio && workspace?.audioSongGeneration === generation) write(target);
-    }).catch(report);
+    // Recording rounds to the nearest step, so a note late in a step may
+    // wait for the next one to render; a note leaning into the count-in's
+    // downbeat waits for playback (the engine snaps it). Ask again.
+    let retries = countingIn ? 12 : 4;
+    const resolve = (): Promise<void> => audio.recordTarget(lane.id, time).then((target) => {
+      if (host !== audio || workspace?.audioSongGeneration !== generation) return;
+      if (target) write(target);
+      else if (retries-- > 0) setTimeout(() => void resolve().catch(report), 100);
+    });
+    void resolve().catch(report);
   }
 
   function playNotes(lane: Extract<Track, { kind: 'melodic' }>, semitones: readonly number[], velocity: number, time: number, advance = false) {

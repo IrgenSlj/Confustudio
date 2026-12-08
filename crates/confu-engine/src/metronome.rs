@@ -47,6 +47,8 @@ pub struct Metronome {
     /// Click on every beat while playing.
     pub enabled: bool,
     count_in: Option<CountIn>,
+    /// The frame the last count-in started playback on.
+    last_start: Option<u64>,
     buffer: Vec<f32>,
     sample_rate: f32,
     phase: f32,
@@ -61,6 +63,7 @@ impl Metronome {
         Self {
             enabled: false,
             count_in: None,
+            last_start: None,
             buffer: vec![0.0; max_block.max(1)],
             sample_rate,
             phase: 0.0,
@@ -97,11 +100,19 @@ impl Metronome {
     /// Ends a count-in that reached its last frame. Returns `true` once,
     /// on the frame playback must start.
     pub fn finish(&mut self, frame: u64) -> bool {
-        if self.count_in.is_some_and(|c| frame >= c.end()) {
+        if let Some(c) = self.count_in
+            && frame >= c.end()
+        {
             self.count_in = None;
+            self.last_start = Some(c.end());
             return true;
         }
         false
+    }
+
+    /// The frame the most recent count-in started playback on.
+    pub fn last_start(&self) -> Option<u64> {
+        self.last_start
     }
 
     /// The click for the most recent block.

@@ -632,9 +632,9 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
   that contract through the new keyboard, pad and transport layouts. The
   one-bar count-in (armed Record + Play) and the runtime click (screen
   CLICK, Shift+K) shipped 2026-12-08, sample-accurate in Rust and outside
-  the master chain. Open: a note struck just before the downbeat during the
-  count-in is not recorded yet (no rendered history); snap the last
-  eighth of the count-in to step 1.
+  the master chain. Live record rounds to the nearest rendered step (it
+  floored before, so a note played just ahead landed a 16th early), and a
+  note up to an eighth before the count-in's downbeat records on step 1.
   [Web Audio output timestamp](https://www.w3.org/TR/webaudio/#dom-audiocontext-getoutputtimestamp)
 - **Physical release gate:** run wired demo and stress captures on iPhone 11
   and the older Surface first, then iPad and Android. Check interruption,

@@ -657,7 +657,16 @@ impl Engine {
     }
 
     /// Quantized recording destination in a sequencer's rendered history.
+    /// A note struck up to an eighth before a count-in's downbeat records
+    /// on the downbeat: players lean into the first note.
     pub fn record_target(&self, slot: usize, frame: u64) -> Option<(u8, u8)> {
+        let eighth = (30.0 / self.transport.tempo * f64::from(self.sample_rate)) as u64;
+        let frame = match self.metronome.last_start() {
+            Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {
+                start
+            }
+            _ => frame,
+        };
         self.slot(slot)?.module.record_target(frame)
     }
 
@@ -1105,6 +1114,24 @@ mod tests {
                 "block {block}: {clicked} click samples"
             );
         }
+    }
+
+    #[test]
+    fn a_note_just_before_the_count_in_downbeat_records_on_step_one() {
+        let patch = Patch::from_json(
+            r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"}],"cables":[]}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+        engine.count_in(4);
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        while !engine.playing() || engine.frame() < 96_000 + 24_000 {
+            engine.process(&mut l, &mut r);
+        }
+        // An eighth at 120 BPM is 12000 frames.
+        assert_eq!(engine.record_target(0, 96_000 - 11_000), Some((0, 0)));
+        assert_eq!(engine.record_target(0, 96_000 - 13_000), None);
+        assert_eq!(engine.record_target(0, 96_000 + 100), Some((0, 0)));
     }
 
     #[test]

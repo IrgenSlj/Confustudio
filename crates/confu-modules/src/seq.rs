@@ -569,15 +569,39 @@ impl Module for Seq {
         self.record_count = 0;
     }
 
+    /// The step nearest `frame`: a note played just ahead of a step lands
+    /// on it, as players lean into the beat. Boundaries are the rendered
+    /// steps' own frames, so swing and tempo changes move them too. `None`
+    /// when the frame is not rendered yet, or is past the middle of the last
+    /// rendered step (the next one decides; ask again once it renders).
     fn record_target(&self, frame: u64) -> Option<(u8, u8)> {
         if frame >= self.record_end {
             return None;
         }
-        (self.record_count.saturating_sub(MEMORY)..self.record_count)
+        let oldest = self.record_count.saturating_sub(MEMORY);
+        let index = (oldest..self.record_count)
             .rev()
-            .map(|index| self.record_steps[index % MEMORY])
-            .find(|step| step.first <= frame)
-            .map(|step| (step.pattern, step.step))
+            .find(|&index| self.record_steps[index % MEMORY].first <= frame)?;
+        let here = self.record_steps[index % MEMORY];
+        let target = if index + 1 < self.record_count {
+            let next = self.record_steps[(index + 1) % MEMORY];
+            if 2 * (frame - here.first) >= next.first - here.first {
+                next
+            } else {
+                here
+            }
+        } else if index > oldest {
+            // The newest rendered step: its length is not known yet, so
+            // judge by the step before it.
+            let previous = self.record_steps[(index - 1) % MEMORY];
+            if 2 * (frame - here.first) >= here.first - previous.first {
+                return None;
+            }
+            here
+        } else {
+            here
+        };
+        Some((target.pattern, target.step))
     }
 
     fn telemetry(&self, out: &mut [f32]) -> usize {
@@ -813,10 +837,16 @@ mod tests {
                 p
             });
             assert_eq!(seq.record_target(0), Some((0, 0)));
-            assert_eq!(seq.record_target(STEP_FRAMES - 1), Some((0, 0)));
+            // Nearest step: just ahead of a step is that step.
+            assert_eq!(seq.record_target(STEP_FRAMES / 2 - 1), Some((0, 0)));
+            assert_eq!(seq.record_target(STEP_FRAMES / 2), Some((0, 1)));
+            assert_eq!(seq.record_target(STEP_FRAMES - 1), Some((0, 1)));
             assert_eq!(seq.record_target(STEP_FRAMES), Some((0, 1)));
-            assert_eq!(seq.record_target(3 * STEP_FRAMES - 1), Some((0, 2)));
+            assert_eq!(seq.record_target(3 * STEP_FRAMES - 1), Some((2, 0)));
             assert_eq!(seq.record_target(3 * STEP_FRAMES), Some((2, 0)));
+            // The newest step's second half waits for the step after it.
+            assert_eq!(seq.record_target(4 * STEP_FRAMES + 100), Some((2, 1)));
+            assert_eq!(seq.record_target(5 * STEP_FRAMES - 1), None);
             assert_eq!(seq.record_target(5 * STEP_FRAMES), None);
             seq.reset(&params());
             assert_eq!(seq.record_target(3 * STEP_FRAMES), None);
