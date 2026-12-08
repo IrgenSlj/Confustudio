@@ -630,8 +630,9 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 **Order from 2026-12-08:** the owner's UI round comes first.
 1. [UI notes U1–U7](UI-NOTES-2026-12-08.md) are in progress on main.
    U1 (tall narrow windows), U7 (recessed greys), U2 (performance
-   strip), U3 (PROJECT tab and settings nut), U4 (icon-only keys) and
-   U5 (closable side panels) are in. Next is U6 (speaker gestures).
+   strip), U3 (PROJECT tab and settings nut), U4 (icon-only keys), U5
+   (closable side panels) and U6 (speaker gestures) are in; the round is
+   complete pending the owner's next notes.
    More owner notes will follow and join this round.
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.

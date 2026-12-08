@@ -1575,6 +1575,35 @@ test('wide side panels open on their keys and close on the key or their X', asyn
   await expect(instrument).toHaveCount(0);
 });
 
+test('the speaker undoes on a swipe left, redoes on a swipe right and auditions on a tap', async ({ page }) => {
+  await page.goto('/');
+  const speaker = page.getByRole('button', { name: 'Audition selected track' });
+  const step = pad(page, 2);
+  await expect(step).toHaveAttribute('aria-pressed', 'false');
+  await step.click();
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
+  const box = (await speaker.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const swipe = async (from: number, to: number) => {
+    await page.mouse.move(box.x + from, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + to, y + 3, { steps: 4 });
+    await page.mouse.up();
+  };
+  await swipe(box.width * 0.7, box.width * 0.3);
+  await expect(step).toHaveAttribute('aria-pressed', 'false');
+  await swipe(box.width * 0.3, box.width * 0.7);
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
+  // A tap plays the selected track: its key's level light rises.
+  const led = trackKey(page, 'Kick').locator('.cx-tkey-led');
+  const level = () => led.evaluate((node) => Number(getComputedStyle(node).getPropertyValue('--level')) || 0);
+  // The swipes did not also audition.
+  expect(await level()).toBe(0);
+  await speaker.click();
+  await expect.poll(level, { timeout: 8000 }).toBeGreaterThan(0);
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {
   for (const viewport of [{ width: 390, height: 640 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport);

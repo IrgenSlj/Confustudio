@@ -1,7 +1,7 @@
 <script lang="ts">
   import font from './design/dot-font.json';
 
-  let { message, pulse, phone, wide = false, reduced, idle = false, theme, disabled = false, onAudition }: {
+  let { message, pulse, phone, wide = false, reduced, idle = false, theme, disabled = false, onAudition, onUndo, onRedo }: {
     message: string;
     pulse: number;
     phone: boolean;
@@ -12,7 +12,37 @@
     theme: 'studio' | 'stage';
     disabled?: boolean;
     onAudition: () => void;
+    /** Hidden gestures: a short swipe left undoes, a swipe right redoes. */
+    onUndo?: () => void;
+    onRedo?: () => void;
   } = $props();
+
+  /** Where the current press started, and whether it became a swipe so
+   * the click that follows it does not also audition. */
+  let press: { id: number; x: number; y: number } | null = null;
+  let swiped = false;
+  const SWIPE = 24;
+
+  function pressDown(event: PointerEvent) {
+    if (!event.isPrimary) return;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    swiped = false;
+  }
+
+  function pressUp(event: PointerEvent) {
+    if (!press || event.pointerId !== press.id) return;
+    const dx = event.clientX - press.x;
+    const dy = event.clientY - press.y;
+    press = null;
+    if (Math.abs(dx) < SWIPE || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    swiped = true;
+    if (dx < 0) onUndo?.(); else onRedo?.();
+  }
+
+  function tap() {
+    if (swiped) { swiped = false; return; }
+    onAudition();
+  }
 
   let canvas = $state<HTMLCanvasElement>();
   let insert = $state<HTMLSpanElement>();
@@ -210,7 +240,8 @@
   const SPRITE = 32;
 </script>
 
-<button type="button" class="cf-speaker gb-v5-speaker" aria-label="Audition selected track" title="Audition selected track" {disabled} onclick={onAudition}>
+<button type="button" class="cf-speaker gb-v5-speaker" aria-label="Audition selected track" title="Audition selected track" {disabled}
+  onpointerdown={pressDown} onpointerup={pressUp} onpointercancel={() => { press = null; }} onclick={tap}>
   <span class="cf-speaker-insert" bind:this={insert}>
     <canvas bind:this={canvas} aria-hidden="true" data-message={displayMessage} style:width={wide ? '546px' : phone ? '168px' : 'min(329px, 30vw)'} style:height={wide ? '77px' : phone ? '49px' : '63px'}></canvas>
   </span>

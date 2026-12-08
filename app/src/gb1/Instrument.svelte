@@ -2151,7 +2151,8 @@
       <header class="gb-head cx-head">
         <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
         <Speaker message={speakerMessage} pulse={speakerPulse} idle={!playing && !starting && !recording && !readout} {reduced} phone={false} wide {theme} disabled={!track}
-          onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.note ?? 0).catch(report); }} />
+          onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.note ?? 0).catch(report); }}
+          onUndo={() => void history()} onRedo={() => void history(true)} />
       </header>
       {@render screen()}
       {@render under()}

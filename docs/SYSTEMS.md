@@ -541,7 +541,10 @@ hops, yawns or waves; a section change slides in a banner. While playing,
 the selected track's member surfs the scope trace. Tapping a member wakes
 the screen on that member's track, with an ember ripple from the tap. Reduced motion keeps
 everyone still (hits light a bar instead). The speaker grille speaks like a
-bandmate ("Scene A stored. Hold on to that one.").
+bandmate ("Scene A stored. Hold on to that one."). It also takes hidden
+gestures: a tap auditions the selected track (`audition` ─► worklet
+audition message), a short horizontal swipe left or right calls the same
+`workspace.undo` / `workspace.redo` as the Undo and Redo keys.
 
 ## 11. Piano roll and step editing (`app/src/gb1/PianoRoll.svelte`, `PadGrid.svelte`)
 
