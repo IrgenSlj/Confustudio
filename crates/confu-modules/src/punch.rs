@@ -15,6 +15,12 @@
 //!    reduction up to 16×.
 //! 4. **Filter** (`-1..1`): one knob. Left of centre a low-pass sweeps down
 //!    to 80 Hz, right of centre a high-pass sweeps up to 8 kHz.
+//! 5. **Cut** (`0..1`): blends the whole output into silence, gain
+//!    `(1 - cut)²`, so a held repeat can be played as a gate.
+//!
+//! Changing `repeat_div` while a repeat is held starts a new slice on the
+//! new grid line in a second slice buffer and crossfades into it, so the
+//! rate can be swept during a hold without a click.
 //!
 //! It sits on the master bus before `confu.limiter`, so the final true-peak
 //! ceiling holds while any effect plays (a resonant sweep or a crush can
@@ -42,6 +48,7 @@ const TAPE: usize = 2;
 const TAPE_TIME: usize = 3;
 const FILTER: usize = 4;
 const CRUSH: usize = 5;
+const CUT: usize = 6;
 
 /// Repeat lengths in beats for `repeat_div`: 1/32, 1/16, 1/8, 1/4 note.
 pub const REPEAT_DIVISIONS: [f64; 4] = [0.125, 0.25, 0.5, 1.0];
@@ -60,6 +67,8 @@ const FADE_IN_TRAVEL: f32 = 0.05;
 /// Filter knob glide. A sweep is a gesture: even a jump (a scene, a MIDI
 /// controller) glides, so the cutoff never rips across eight octaves.
 const FILTER_GLIDE_MS: f32 = 40.0;
+/// Cut glide: fast enough to play as a gate, slow enough not to click.
+const CUT_GLIDE_MS: f32 = 6.0;
 /// Filter cutoff is recomputed every this many samples.
 const CONTROL_RATE: usize = 16;
 
@@ -91,7 +100,7 @@ const fn choice(id: &'static str, name: &'static str, default: f32) -> ParamDesc
     }
 }
 
-const PARAMS: [ParamDescriptor; 6] = [
+const PARAMS: [ParamDescriptor; 7] = [
     switch("repeat", "Repeat"),
     ParamDescriptor {
         labels: &["1/32", "1/16", "1/8", "1/4"],
@@ -126,6 +135,17 @@ const PARAMS: [ParamDescriptor; 6] = [
         smoothing: Smoothing::Exponential { ms: 20.0 },
         labels: &[],
     },
+    ParamDescriptor {
+        id: "cut",
+        name: "Cut",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Linear,
+        smoothing: Smoothing::Exponential { ms: CUT_GLIDE_MS },
+        labels: &[],
+    },
 ];
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -143,7 +163,7 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.punch",
     name: "Punch FX",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &PORTS,
@@ -160,7 +180,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             },
             Page {
                 name: "Sweep",
-                params: &["filter", "crush"],
+                params: &["filter", "crush", "cut"],
             },
         ],
     },
@@ -216,6 +236,77 @@ impl Ring {
     }
 }
 
+/// One repeat slice: captured from the input history back to a grid line,
+/// then live until it holds a whole slice and the `fade` samples after it.
+#[derive(Debug, Default)]
+struct Slicer {
+    /// The slice and the `fade` samples after it.
+    data: [Vec<f32>; 2],
+    capturing: bool,
+    len: usize,
+    /// Samples since the slice start (kept below `2 * len` once the slice
+    /// is captured).
+    pos: usize,
+}
+
+impl Slicer {
+    fn allocate(&mut self, len: usize) {
+        self.data = [vec![0.0; len], vec![0.0; len]];
+        self.clear();
+    }
+
+    fn clear(&mut self) {
+        for d in &mut self.data {
+            d.fill(0.0);
+        }
+        self.capturing = false;
+        self.len = 0;
+        self.pos = 0;
+    }
+
+    /// Starts a slice of `len` samples whose first `back` samples are
+    /// already in `history`.
+    fn start(&mut self, history: &Ring, len: usize, back: usize) {
+        for ch in 0..2 {
+            for k in 0..back {
+                self.data[ch][k] = history.at(ch, back - 1 - k);
+            }
+        }
+        self.len = len;
+        self.pos = back;
+        self.capturing = true;
+    }
+
+    #[inline]
+    fn tick(&mut self, x: [f32; 2], fade: usize) -> [f32; 2] {
+        let len = self.len;
+        // Capture the slice and its continuation once. It continues through
+        // a release fade, so a release never reads samples not yet recorded.
+        if self.capturing {
+            for (ch, &v) in x.iter().enumerate() {
+                self.data[ch][self.pos] = v;
+            }
+            self.capturing = self.pos + 1 < len + fade;
+        }
+        let k = self.pos % len;
+        let mut out = [0.0; 2];
+        for (ch, o) in out.iter_mut().enumerate() {
+            let s = &self.data[ch];
+            *o = if self.pos >= len && k < fade {
+                let g = k as f32 / fade as f32;
+                s[len + k] + (s[k] - s[len + k]) * g
+            } else {
+                s[k]
+            };
+        }
+        self.pos += 1;
+        if self.pos >= 2 * len {
+            self.pos -= len;
+        }
+        out
+    }
+}
+
 /// The punch effects.
 #[derive(Debug)]
 pub struct Punch {
@@ -224,14 +315,15 @@ pub struct Punch {
 
     /// Input history, so a repeat can start on the last grid line.
     history: Ring,
-    /// The repeat slice and the `fade` samples after it.
-    slice: [Vec<f32>; 2],
+    /// Two slices: a rate change mid-hold crossfades into the other one.
+    slicers: [Slicer; 2],
+    /// The slicer being faded in (or playing).
+    active: usize,
+    /// `repeat_div` of the active slice.
+    division: f32,
+    /// 0 plays the other slicer, 1 the active one.
+    swap: LinearRamp,
     repeating: bool,
-    capturing: bool,
-    slice_len: usize,
-    /// Samples since the slice start (kept below `2 * slice_len` once the
-    /// slice is captured).
-    slice_pos: usize,
     repeat_mix: LinearRamp,
 
     /// Post-repeat history the tape reads from.
@@ -248,6 +340,7 @@ pub struct Punch {
     crush_phase: f32,
 
     filter: OnePole,
+    cut: OnePole,
     svf: [Svf; 2],
     filter_mode: SvfMode,
     filtering: bool,
@@ -260,11 +353,11 @@ impl Default for Punch {
             sample_rate: 48_000.0,
             fade: 1,
             history: Ring::default(),
-            slice: [Vec::new(), Vec::new()],
+            slicers: [Slicer::default(), Slicer::default()],
+            active: 0,
+            division: 0.0,
+            swap: LinearRamp::new(1.0),
             repeating: false,
-            capturing: false,
-            slice_len: 0,
-            slice_pos: 0,
             repeat_mix: LinearRamp::new(0.0),
             tape_ring: Ring::default(),
             taping: false,
@@ -277,6 +370,7 @@ impl Default for Punch {
             crush_held: [0.0; 2],
             crush_phase: 0.0,
             filter: OnePole::new(0.0),
+            cut: OnePole::new(0.0),
             svf: [Svf::default(); 2],
             filter_mode: SvfMode::Lowpass,
             filtering: false,
@@ -311,11 +405,13 @@ impl Punch {
         beats * 60.0 / tempo * f64::from(self.sample_rate)
     }
 
-    /// Starts a repeat at engine frame `frame`.
-    fn engage_repeat(&mut self, ctx: &ProcessContext<'_, '_>, frame: u64) {
+    /// Starts a slice in the active slicer at engine frame `frame`, on the
+    /// last grid line of the current `repeat_div`.
+    fn start_slice(&mut self, ctx: &ProcessContext<'_, '_>, frame: u64) {
         let t = ctx.transport;
-        let div = pick(&REPEAT_DIVISIONS, ctx.params[REPEAT_DIV]);
-        let max = self.slice[0].len() - self.fade;
+        self.division = ctx.params[REPEAT_DIV];
+        let div = pick(&REPEAT_DIVISIONS, self.division);
+        let max = self.slicers[self.active].data[0].len() - self.fade;
         let len = (self.beats_to_samples(div, t.tempo) as usize).clamp(2 * self.fade, max);
         // How far back the current grid line is (0 when stopped).
         let back = if t.playing {
@@ -326,49 +422,44 @@ impl Punch {
             0
         };
         let back = back.min(len - 1).min(self.history.len() - 1);
-        for ch in 0..2 {
-            for k in 0..back {
-                self.slice[ch][k] = self.history.at(ch, back - 1 - k);
-            }
-        }
-        self.slice_len = len;
-        self.slice_pos = back;
+        self.slicers[self.active].start(&self.history, len, back);
+    }
+
+    /// Starts a repeat at engine frame `frame`.
+    fn engage_repeat(&mut self, ctx: &ProcessContext<'_, '_>, frame: u64) {
+        self.slicers[1 - self.active].clear();
+        self.start_slice(ctx, frame);
+        self.swap.reset(1.0);
         self.repeating = true;
-        self.capturing = true;
         // The first pass is the live signal, so full mix at once is seamless.
         self.repeat_mix.reset(1.0);
         self.repeat_mix.set_target(1.0);
     }
 
+    /// A new rate mid-hold: a fresh slice in the other slicer, faded in.
+    fn change_rate(&mut self, ctx: &ProcessContext<'_, '_>, frame: u64) {
+        self.active = 1 - self.active;
+        self.start_slice(ctx, frame);
+        self.swap.reset(0.0);
+        self.swap.set_target(1.0);
+    }
+
     #[inline]
     fn repeat(&mut self, x: [f32; 2]) -> [f32; 2] {
-        let (len, fade) = (self.slice_len, self.fade);
-        // Capture the slice and its continuation once. It continues through
-        // a release fade, so a release never reads samples not yet recorded.
-        if self.capturing {
-            for (ch, &v) in x.iter().enumerate() {
-                self.slice[ch][self.slice_pos] = v;
-            }
-            self.capturing = self.slice_pos + 1 < len + fade;
-        }
-        let k = self.slice_pos % len;
-        let mut out = [0.0; 2];
-        for (ch, o) in out.iter_mut().enumerate() {
-            let s = &self.slice[ch];
-            *o = if self.slice_pos >= len && k < fade {
-                let g = k as f32 / fade as f32;
-                s[len + k] + (s[k] - s[len + k]) * g
-            } else {
-                s[k]
-            };
-        }
-        self.slice_pos += 1;
-        if self.slice_pos >= 2 * len {
-            self.slice_pos -= len;
-        }
+        let fade = self.fade;
+        let out = self.slicers[self.active].tick(x, fade);
+        let g = self.swap.tick();
+        let out = if g < 1.0 && self.slicers[1 - self.active].len > 0 {
+            let old = self.slicers[1 - self.active].tick(x, fade);
+            [mix(old[0], out[0], g), mix(old[1], out[1], g)]
+        } else {
+            out
+        };
         let m = self.repeat_mix.tick();
         if !self.repeating && m == 0.0 {
-            self.slice_len = 0;
+            for slicer in &mut self.slicers {
+                slicer.len = 0;
+            }
         }
         [mix(x[0], out[0], m), mix(x[1], out[1], m)]
     }
@@ -450,7 +541,10 @@ impl Module for Punch {
         self.fade = ((FADE_MS * 0.001 * sr) as usize).max(1);
         let slice = (MAX_SLICE_SECONDS * sr) as usize + self.fade + 1;
         self.history.allocate(slice);
-        self.slice = [vec![0.0; slice], vec![0.0; slice]];
+        for slicer in &mut self.slicers {
+            slicer.allocate(slice);
+        }
+        self.swap.set_time(FADE_MS, sr);
         // A linear stop of T seconds lags T/2 seconds behind live.
         self.tape_ring
             .allocate((MAX_TAPE_SECONDS * 0.5 * sr) as usize + 4);
@@ -458,18 +552,18 @@ impl Module for Punch {
         self.tape_mix.set_time(TAPE_RELEASE_MS, sr);
         self.crush.set_time(20.0, sr);
         self.filter.set_time(FILTER_GLIDE_MS, sr);
+        self.cut.set_time(CUT_GLIDE_MS, sr);
     }
 
     fn reset(&mut self, params: &[f32]) {
         self.history.clear();
-        for s in &mut self.slice {
-            s.fill(0.0);
+        for slicer in &mut self.slicers {
+            slicer.clear();
         }
+        self.active = 0;
+        self.swap.reset(1.0);
         self.tape_ring.clear();
         self.repeating = false;
-        self.capturing = false;
-        self.slice_len = 0;
-        self.slice_pos = 0;
         self.repeat_mix.reset(0.0);
         self.taping = false;
         self.tape_speed = 1.0;
@@ -479,6 +573,7 @@ impl Module for Punch {
         self.crush_held = [0.0; 2];
         self.crush_phase = 0.0;
         self.filter.reset(params[FILTER]);
+        self.cut.reset(params[CUT]);
         for f in &mut self.svf {
             f.reset();
         }
@@ -491,7 +586,7 @@ impl Module for Punch {
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
-        if self.slice[0].is_empty() {
+        if self.slicers[0].data[0].is_empty() {
             return;
         }
         self.tape_gain = 1.0;
@@ -499,6 +594,14 @@ impl Module for Punch {
         let repeat_on = ctx.params[REPEAT] >= 0.5;
         if repeat_on && !self.repeating {
             self.engage_repeat(ctx, frame);
+        } else if repeat_on
+            && pick(&REPEAT_DIVISIONS, ctx.params[REPEAT_DIV])
+                != pick(&REPEAT_DIVISIONS, self.division)
+            && self.swap.value() >= 1.0
+        {
+            // A change during a crossfade waits for it to finish (one or
+            // two blocks), so a slice is never replaced while audible.
+            self.change_rate(ctx, frame);
         } else if !repeat_on && self.repeating {
             self.repeating = false;
             self.repeat_mix.set_target(0.0);
@@ -520,13 +623,14 @@ impl Module for Punch {
         }
         self.crush.set_target(ctx.params[CRUSH]);
         self.filter.set_target(ctx.params[FILTER]);
+        self.cut.set_target(ctx.params[CUT]);
 
         let [in_l, in_r] = ctx.inputs else { return };
         let [out_l, out_r] = ctx.outputs else { return };
         for i in 0..ctx.frames {
             let mut x = [in_l[i], in_r[i]];
             self.history.push(x);
-            if self.slice_len > 0 {
+            if self.slicers[self.active].len > 0 {
                 x = self.repeat(x);
             }
             if self.taping || self.tape_mix.value() > 0.0 {
@@ -549,6 +653,11 @@ impl Module for Punch {
                 for f in &mut self.svf {
                     f.reset();
                 }
+            }
+            let cut = self.cut.tick();
+            if cut != 0.0 {
+                let g = (1.0 - cut) * (1.0 - cut);
+                x = [x[0] * g, x[1] * g];
             }
             out_l[i] = x[0];
             out_r[i] = x[1];
@@ -682,6 +791,7 @@ mod tests {
             ("crush", vec![(CRUSH, 0.8)]),
             ("low-pass", vec![(FILTER, -0.9)]),
             ("high-pass", vec![(FILTER, 0.7)]),
+            ("cut", vec![(CUT, 1.0)]),
             (
                 "all",
                 vec![(REPEAT, 1.0), (TAPE, 1.0), (CRUSH, 1.0), (FILTER, -1.0)],
@@ -736,6 +846,8 @@ mod tests {
             vec![(TAPE, 1.0)],
             vec![(FILTER, -1.0)],
             vec![(FILTER, 1.0)],
+            vec![(CUT, 1.0)],
+            vec![(REPEAT, 1.0), (CUT, 0.6)],
         ] {
             let [ol, _] = run(&s, &s, |f| {
                 if (press..3 * BEAT).contains(&f) {
@@ -753,5 +865,41 @@ mod tests {
                 "{changes:?}: step {worst} vs sine {slope}"
             );
         }
+    }
+
+    #[test]
+    fn a_rate_change_mid_hold_crossfades_into_the_new_grid() {
+        let (l, r) = (noise(5 * BEAT, 7), noise(5 * BEAT, 8));
+        let sixteenth = BEAT / 4;
+        let eighth = BEAT / 2;
+        // 1/16 held from the 1/16 line at 1 beat; at 2 beats + 512 frames the
+        // rate drops to 1/8 (index 2).
+        let press = BEAT;
+        let change = 2 * BEAT + 512;
+        let [ol, _] = run(&l, &r, |f| {
+            let div = if f >= change { 2.0 } else { 1.0 };
+            with(&[
+                (REPEAT, if f >= press { 1.0 } else { 0.0 }),
+                (REPEAT_DIV, div),
+            ])
+        });
+        // Before the change: the 1/16 slice from the press's line.
+        let pass = 3 * sixteenth;
+        for n in press + pass + fade()..press + pass + sixteenth {
+            assert_eq!(ol[n], l[n - pass], "1/16 frame {n}");
+        }
+        // After the change: the new slice starts on the 1/8 line at 2 beats
+        // (input there is live), then loops every 1/8, past each wrap fade.
+        let line = 2 * BEAT;
+        for n in line + eighth + fade()..line + 2 * eighth {
+            assert_eq!(ol[n], l[n - eighth], "1/8 frame {n}");
+        }
+    }
+
+    #[test]
+    fn full_cut_is_silence() {
+        let s = sine(BEAT, 220.0);
+        let [ol, _] = run(&s, &s, |_| with(&[(CUT, 1.0)]));
+        assert!(ol[4800..].iter().all(|&v| v == 0.0));
     }
 }
