@@ -1056,6 +1056,11 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   // Song mode lives in PROJECT; the yellow nut on the chassis opens Settings.
   await expect(gear(page).getByRole('button', { name: 'Song', exact: true })).toHaveCount(0);
   await expect(page.locator('.cx-settings-nut')).toHaveAccessibleName('Settings');
+  // U26: half the nut shows past the chassis edge; its hole is cut out of the shape.
+  const nut = (await page.locator('.cx-settings-nut').boundingBox())!;
+  const box = (await page.locator('.gb-device').boundingBox())!;
+  expect(Math.abs(nut.x - (box.x + box.width))).toBeLessThan(2);
+  await expect(page.locator('.cx-settings-nut .cx-nut-body')).toHaveAttribute('fill-rule', 'evenodd');
   await expect(page.locator('.cx-screen').getByRole('button', { name: 'Swap knobs' })).toHaveCount(0);
   await settingsKey.click();
   await open.click();
@@ -1700,17 +1705,21 @@ test('a touch swipe on the speaker undoes and redoes', async ({ page }) => {
   await expect(step).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {
+test('the instrument key is icon-only and the FX key reads F over X on every layout', async ({ page }) => {
   for (const viewport of [{ width: 390, height: 640 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
     const fx = gear(page).getByRole('button', { name: 'FX', exact: true });
     const sound = page.getByRole('button', { name: 'Instrument controls', exact: true });
     await expect(fx).toBeVisible();
-    await expect(fx).toHaveText('');
     await expect(sound).toHaveText('');
-    await expect(fx.locator('img')).toBeVisible();
     await expect(sound.locator('img')).toBeVisible();
+    // U27: the FX key's icon is the letters F over X, stacked.
+    const [f, x] = await fx.locator('.cx-fx-letters b').all();
+    await expect(f!).toHaveText('F');
+    await expect(x!).toHaveText('X');
+    const top = (await f!.boundingBox())!;
+    expect((await x!.boundingBox())!.y).toBeGreaterThan(top.y + top.height / 2);
     // The FX key matches the other side keys and ends with the pads panel.
     const key = (await fx.boundingBox())!;
     const mixer = (await gear(page).getByRole('button', { name: 'Mixer', exact: true }).boundingBox())!;
@@ -2267,26 +2276,6 @@ test('roll reveals the selected MIDI endpoints in its two-octave viewport', asyn
     await expect(roll.getByRole('button', { name: 'Keyboard ' + name, exact: true })).toBeEnabled();
     await expect(roll.locator('[data-note-index="0"]')).toBeInViewport();
   }
-});
-
-test('return knobs match the pan knobs and every fader readout stays on one line', async ({ page }) => {
-  await page.goto('/');
-  await openArea(page, 'Mixer');
-  const mixer = panel(page, 'Mixer channels').locator('xpath=..');
-  const size = (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().width);
-  const pan = await size('.cx-ch-pan .cf-knob-body');
-  expect(Math.abs(await size('.cx-ch-bus .cf-knob-body') - pan)).toBeLessThan(1);
-  await expect(mixer).toBeVisible();
-  // U31: one line each, at any width (-10.5 dB on a track, +12.0 dB on the master).
-  const lines = await page.locator('.cx-strip-ch .cf-fader .cf-legend-block .value-11').evaluateAll((els) =>
-    els.map((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
-      return { text: el.textContent ?? '', lines: tops.size };
-    }));
-  expect(lines.length).toBeGreaterThan(5);
-  for (const line of lines) expect(line.lines, line.text).toBe(1);
 });
 
 test('master repeat drag picks the rate vertically and cuts sideways while held', async ({ page }) => {

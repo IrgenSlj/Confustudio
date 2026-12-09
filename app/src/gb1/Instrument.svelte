@@ -48,7 +48,6 @@
   import recordIcon from './design/icons/record.svg';
   import recordOnIcon from './design/icons/record-on.svg';
   import instrumentIcon from './design/icons/keyboard-keys.svg';
-  import effectsIcon from './design/icons/effects.svg';
   import closeIcon from './design/icons/close.svg';
 
   const soundGroups = [
@@ -2181,7 +2180,7 @@
       {/each}
       <!-- The effects key: red like the instrument key, the last of the side keys. -->
       <button type="button" class="cx-fx-key" aria-label="FX" title="Effects" aria-pressed={rightOpen}
-        onclick={(event) => { if (rightOpen) closeSide('right'); else showEffects(chainTarget, event.currentTarget); }}><img src={effectsIcon} width="40" height="30" alt="" /></button>
+        onclick={(event) => { if (rightOpen) closeSide('right'); else showEffects(chainTarget, event.currentTarget); }}><span class="cx-fx-letters" aria-hidden="true"><b>F</b><b>X</b></span></button>
     </div>
   </nav>
 {/snippet}
@@ -2190,19 +2189,33 @@
   {#if song && workspace}
     <div class="gb-device cf-device has-grain cx-unit" style:width={`${DEVICE.width}px`} style:height={`${DEVICE.height + extra}px`}
       style:--cx-air={`${growth.air}px`} style:--cx-screen-grow={`${growth.screen}px`} style:--cx-strip-grow={`${growth.strip}px`} style:--cx-middle-grow={`${middleGrow}px`}>
-      {#each [{ corner: 'tl', angle: 18 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
+      {#each [{ corner: 'tl', angle: 18 }, { corner: 'tr', angle: 72 }, { corner: 'bl', angle: 105 }, { corner: 'br', angle: 40 }] as screw (screw.corner)}
         <i class={`cf-screw is-${screw.corner}`} style:--cf-a={`${screw.angle}deg`} aria-hidden="true"></i>
       {/each}
-      <!-- Settings: a yellow plastic nut where the top-right screw would be. -->
+      <!-- Settings: a bright-yellow satin nut, half of it tucked behind the
+           chassis edge like the side labels; its hole is cut through. -->
       <button type="button" class="cx-settings-nut" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="gb-settings"
         onclick={() => settings.showModal()}>
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <path class="cx-nut-shadow" d="M32 6 54.5 19v26L32 58 9.5 45V19Z" transform="translate(1.5 3)" />
-          <path class="cx-nut-body" d="M32 4.5 55.8 18.25v27.5L32 59.5 8.2 45.75v-27.5Z" stroke-linejoin="round" />
-          <path class="cx-nut-face" d="M32 9 51.9 20.5v23L32 55 12.1 43.5v-23Z" stroke-linejoin="round" />
-          <circle class="cx-nut-ring" cx="32" cy="32" r="13" />
-          <circle class="cx-nut-hole" cx="32" cy="32" r="8.5" />
-          <path class="cx-nut-shine" d="M15 21.5 32 11.6l9 5.2" />
+          <defs>
+            <filter id="cx-nut-satin" x="0" y="0" width="100%" height="100%">
+              <feTurbulence type="fractalNoise" baseFrequency="2.4" numOctaves="2" seed="7" result="grain" />
+              <feColorMatrix in="grain" type="matrix" values="0 0 0 0 .8  0 0 0 0 .62  0 0 0 0 0  0 0 0 -1.4 .78" result="specks" />
+              <feComposite in="specks" in2="SourceAlpha" operator="in" result="texture" />
+              <feBlend in="SourceGraphic" in2="texture" mode="multiply" />
+            </filter>
+            <linearGradient id="cx-nut-sheen" x1="0" y1="0" x2=".35" y2="1">
+              <stop offset="0" stop-color="#fff" stop-opacity=".34" />
+              <stop offset=".45" stop-color="#fff" stop-opacity="0" />
+              <stop offset="1" stop-color="#000" stop-opacity=".1" />
+            </linearGradient>
+          </defs>
+          <!-- One evenodd shape: the hexagon with its hole cut out. -->
+          <path class="cx-nut-body" fill-rule="evenodd" filter="url(#cx-nut-satin)"
+            d="M62 32 47 58H17L2 32 17 6h30ZM32 21a11 11 0 1 0 0 22a11 11 0 1 0 0-22Z" />
+          <path class="cx-nut-sheen" fill-rule="evenodd" fill="url(#cx-nut-sheen)"
+            d="M62 32 47 58H17L2 32 17 6h30ZM32 21a11 11 0 1 0 0 22a11 11 0 1 0 0-22Z" />
+          <path class="cx-nut-chamfer" fill="none" d="M57 32 44.5 53.5h-25L7 32 19.5 10.5h25Z" />
         </svg>
       </button>
       <header class="gb-head cx-head">
