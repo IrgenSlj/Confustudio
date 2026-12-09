@@ -192,6 +192,8 @@ export type DocumentCommand =
   | { type: 'groupTracks'; tracks: BlockId[]; strip: BlockId; name: string }
   | { type: 'ungroup'; group: BlockId }
   | { type: 'setTrackGroup'; track: BlockId; group: BlockId | null }
+  | { type: 'moveGroup'; group: BlockId; step: number }
+  | { type: 'resizeGroup'; group: BlockId; grow: boolean }
   | { type: 'renameGroup'; group: BlockId; name: string }
   | { type: 'batch'; commands: DocumentCommand[] };
 

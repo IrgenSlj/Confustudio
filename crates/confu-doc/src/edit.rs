@@ -124,6 +124,22 @@ pub enum TopologyEdit {
         /// Group strip ID.
         group: Option<BlockId>,
     },
+    /// Move a group's run of tracks one place left (`-1`) or right (`1`),
+    /// past the neighbouring track or the whole neighbouring group.
+    MoveGroup {
+        /// Group strip ID.
+        group: BlockId,
+        /// `-1` for left, `1` for right.
+        step: i32,
+    },
+    /// Grow a group by the next track on its right, or shrink it by its
+    /// right-most track, which then feeds the master and stays beside it.
+    ResizeGroup {
+        /// Group strip ID.
+        group: BlockId,
+        /// `true` to grow, `false` to shrink.
+        grow: bool,
+    },
     /// Rename a group.
     RenameGroup {
         /// Group strip ID.
@@ -412,6 +428,41 @@ impl TopologyEdit {
                     .ok_or_else(|| invalid(format!("no instrument block {target}")))?;
                 voice.group = *group;
             }
+            Self::MoveGroup { group, step } => {
+                let (start, end) = run(song, *group)?;
+                // The neighbour on that side: one track, or a whole group.
+                let unit = |at: usize| match group_of(song, at) {
+                    Some(g) => run(song, g),
+                    None => Ok((at, at + 1)),
+                };
+                let at = match *step {
+                    -1 if start > 0 => unit(start - 1)?.0,
+                    1 if end < song.tracks.len() => unit(end)?.1 - (end - start),
+                    -1 | 1 => return Err(invalid(format!("group {group} is at the edge"))),
+                    _ => return Err(invalid(format!("group step {step} is not -1 or 1"))),
+                };
+                let members: Vec<Track> = song.tracks.drain(start..end).collect();
+                song.tracks.splice(at..at, members);
+            }
+            Self::ResizeGroup { group, grow } => {
+                let (start, end) = run(song, *group)?;
+                if *grow {
+                    let next = song
+                        .tracks
+                        .get(end)
+                        .ok_or_else(|| invalid(format!("no track right of group {group}")))?;
+                    if group_of(song, end).is_some() {
+                        return Err(invalid(format!("track {} is in another group", next.seq)));
+                    }
+                    set_voice_group(song, next.target, Some(*group))?;
+                } else {
+                    if end - start < 2 {
+                        return Err(invalid(format!("group {group} has one track left")));
+                    }
+                    set_voice_group(song, song.tracks[end - 1].target, None)?;
+                }
+                gather(song, *group);
+            }
             Self::RenameGroup { group, name } => {
                 song.topology
                     .groups
@@ -444,6 +495,39 @@ fn gather(song: &mut Song, strip: BlockId) {
     let mut rest: Vec<Track> = rest.into_iter().map(|(_, t)| t).collect();
     rest.splice(before..before, members.into_iter().map(|(_, t)| t));
     song.tracks = rest;
+}
+
+/// The group a track (by position) belongs to.
+fn group_of(song: &Song, at: usize) -> Option<BlockId> {
+    song.topology.voice(song.tracks.get(at)?.target)?.group
+}
+
+/// A group's tracks as a range of positions; they are kept together.
+fn run(song: &Song, group: BlockId) -> Result<(usize, usize), DocError> {
+    if song.topology.group(group).is_none() {
+        return Err(invalid(format!("no group {group}")));
+    }
+    let start = (0..song.tracks.len())
+        .find(|&at| group_of(song, at) == Some(group))
+        .ok_or_else(|| invalid(format!("group {group} has no tracks")))?;
+    let end = (start..song.tracks.len())
+        .find(|&at| group_of(song, at) != Some(group))
+        .unwrap_or(song.tracks.len());
+    Ok((start, end))
+}
+
+fn set_voice_group(
+    song: &mut Song,
+    target: BlockId,
+    group: Option<BlockId>,
+) -> Result<(), DocError> {
+    song.topology
+        .voices
+        .iter_mut()
+        .find(|voice| voice.instrument.id == target)
+        .ok_or_else(|| invalid(format!("no instrument block {target}")))?
+        .group = group;
+    Ok(())
 }
 
 fn invalid(message: String) -> DocError {

@@ -1274,7 +1274,6 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   const outline = strip.getByRole('group', { name: 'Group group' });
   await expect(outline).toBeVisible();
   await expect(outline.getByRole('button', { name: 'Group group, bus A' })).toBeVisible();
-  await expect(outline.getByRole('button', { name: 'Extend Group left' })).toBeDisabled();
   await outline.getByRole('button', { name: 'Extend Group right' }).click();
   await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toBeVisible();
   await openArea(page, 'Project');
@@ -1305,6 +1304,49 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   await page.keyboard.press('ControlOrMeta+z');
   await expect(outline).toHaveCount(0);
   await expect.poll(names).toEqual(['Kick', 'Snare', 'Clap', 'Hat', 'Open', 'Bass', 'Lead']);
+});
+
+test('the group bar folds, moves, deletes with a confirm, and shrinks or grows the group', async ({ page }) => {
+  await page.goto('/');
+  const strip = panel(page, 'Tracks');
+  const names = () => strip.locator('[data-lane] .cx-tkey-name').allTextContents();
+  await trackKey(page, 'Kick').click();
+  await trackKey(page, 'Bass').click({ modifiers: ['ControlOrMeta'] });
+  await strip.getByRole('button', { name: 'Group 2 tracks' }).click();
+  const outline = strip.getByRole('group', { name: 'Group group' });
+  const bar = strip.getByRole('toolbar', { name: 'Group group keys' });
+  await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
+  // The bar floats: grouped keys keep the height of the others.
+  const inside = (await trackKey(page, 'Kick').boundingBox())!;
+  const outside = (await trackKey(page, 'Snare').boundingBox())!;
+  expect(Math.abs(inside.height - outside.height)).toBeLessThan(1);
+  const keys = await bar.getByRole('button').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+  expect(keys).toEqual(['Fold Group', 'Move Group', 'Delete Group', 'Shorten Group', 'Extend Group right']);
+  // Grow by the next track, shrink by the last.
+  await bar.getByRole('button', { name: 'Extend Group right' }).click();
+  await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toBeVisible();
+  await bar.getByRole('button', { name: 'Shorten Group' }).click();
+  await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toHaveCount(0);
+  // Move by keys, then drag back one place.
+  await bar.getByRole('button', { name: 'Move Group' }).press('ArrowRight');
+  await expect.poll(names).toEqual(['Snare', 'Kick', 'Bass', 'Clap', 'Hat', 'Open', 'Lead']);
+  const handle = (await bar.getByRole('button', { name: 'Move Group' }).boundingBox())!;
+  const place = (await trackKey(page, 'Bass').boundingBox())!.x - (await trackKey(page, 'Kick').boundingBox())!.x;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 - place, handle.y + handle.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
+  // Delete asks: CANCEL lands where the first click was.
+  const cross = (await bar.getByRole('button', { name: 'Delete Group' }).boundingBox())!;
+  await bar.getByRole('button', { name: 'Delete Group' }).click();
+  const cancel = (await bar.getByRole('button', { name: 'Cancel' }).boundingBox())!;
+  expect(cancel.x <= cross.x + cross.width / 2 && cross.x + cross.width / 2 <= cancel.x + cancel.width).toBe(true);
+  await bar.getByRole('button', { name: 'Cancel' }).click();
+  await expect(outline).toBeVisible();
+  await bar.getByRole('button', { name: 'Delete Group' }).click();
+  await bar.getByRole('button', { name: 'Delete Group group' }).click();
+  await expect(outline).toHaveCount(0);
 });
 
 test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', async ({ page }, info) => {

@@ -236,6 +236,14 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
                 .map(|g| g.block_id())
                 .transpose()?,
         }),
+        "moveGroup" => topology(TopologyEdit::MoveGroup {
+            group: id("group")?,
+            step: r.field("step")?.number()? as i32,
+        }),
+        "resizeGroup" => topology(TopologyEdit::ResizeGroup {
+            group: id("group")?,
+            grow: r.field("grow")?.boolean()?,
+        }),
         "renameGroup" => topology(TopologyEdit::RenameGroup {
             group: id("group")?,
             name: r.field("name")?.string()?.to_owned(),

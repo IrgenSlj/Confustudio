@@ -2328,8 +2328,9 @@
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
-        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} onExtend={(group, track) => void editGraph({ type: 'setTrackGroup', track, group })} {folded} onFold={fold}
-        onMuteLanes={muteLanes} onSoloLanes={soloLanes} onUngroup={(group) => void ungroup(group)}
+        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded} onFold={fold}
+        onMoveGroup={(group, steps) => void editGraph({ type: 'batch', commands: Array.from({ length: Math.abs(steps) }, () => ({ type: 'moveGroup' as const, group, step: Math.sign(steps) })) })}
+        onResizeGroup={(group, grow) => void editGraph({ type: 'resizeGroup', group, grow })} onUngroup={(group) => void ungroup(group)}
         onReturns={(bus) => void showReturn(bus)} onMaster={(trigger) => showEffects('master', trigger)} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}

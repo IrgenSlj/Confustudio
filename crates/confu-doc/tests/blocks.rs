@@ -1295,3 +1295,69 @@ fn a_stereo_instrument_reaches_its_mixer_channel_on_both_sides() {
     // The chorus makes the two sides differ.
     assert!(left.iter().zip(&right).any(|(l, r)| (l - r).abs() > 1.0e-4));
 }
+
+#[test]
+fn groups_move_past_neighbours_and_grow_or_shrink_at_their_right_edge() {
+    let mut song = Song::legacy_factory();
+    let original = song.clone();
+    let tracks = |song: &Song| song.tracks().iter().map(|t| t.seq).collect::<Vec<_>>();
+    let drums = Slot::DRUM_SEQS.to_vec();
+    let fails = |song: &mut Song, edit: TopologyEdit| Command::Topology(edit).apply(song).is_err();
+    let mv = |group, step| TopologyEdit::MoveGroup { group, step };
+    let resize = |group, grow| TopologyEdit::ResizeGroup { group, grow };
+    let mut order = drums.clone();
+    order.extend([Slot::BASS_SEQ, Slot::LEAD_SEQ]);
+    assert_eq!(tracks(&song), order);
+
+    let mut history = vec![edit(
+        &mut song,
+        TopologyEdit::GroupTracks {
+            tracks: vec![Slot::BASS_SEQ],
+            strip: 16,
+            name: "Low".into(),
+        },
+    )];
+    // Past one track left, then right again, then to the right edge.
+    history.push(edit(&mut song, mv(16, -1)));
+    let mut left = drums[..drums.len() - 1].to_vec();
+    left.extend([Slot::BASS_SEQ, *drums.last().unwrap(), Slot::LEAD_SEQ]);
+    assert_eq!(tracks(&song), left);
+    history.push(edit(&mut song, mv(16, 1)));
+    history.push(edit(&mut song, mv(16, 1)));
+    assert_eq!(tracks(&song).last(), Some(&Slot::BASS_SEQ));
+    assert!(fails(&mut song, mv(16, 1)), "the right edge holds");
+    assert!(fails(&mut song, mv(16, 2)), "one place at a time");
+    assert!(fails(&mut song, resize(16, true)), "nothing to grow into");
+    history.push(edit(&mut song, mv(16, -1)));
+    assert_eq!(tracks(&song), order);
+
+    // Grow by the lead, shrink back; the last track cannot leave.
+    history.push(edit(&mut song, resize(16, true)));
+    assert_eq!(song.topology().voice(Slot::LEAD).unwrap().group, Some(16));
+    history.push(edit(&mut song, resize(16, false)));
+    assert_eq!(song.topology().voice(Slot::LEAD).unwrap().group, None);
+    assert_eq!(tracks(&song), order);
+    assert!(fails(&mut song, resize(16, false)));
+
+    // A neighbouring group is passed whole and never grown into.
+    history.push(edit(
+        &mut song,
+        TopologyEdit::GroupTracks {
+            tracks: drums.clone(),
+            strip: 20,
+            name: "Kit".into(),
+        },
+    ));
+    history.push(edit(&mut song, mv(16, -1)));
+    let mut first = vec![Slot::BASS_SEQ];
+    first.extend(drums.iter().copied());
+    first.push(Slot::LEAD_SEQ);
+    assert_eq!(tracks(&song), first);
+    assert!(fails(&mut song, resize(16, true)));
+    assert!(fails(&mut song, mv(99, 1)), "no such group");
+
+    for undo in history.into_iter().rev() {
+        undo.apply(&mut song).unwrap();
+    }
+    assert_eq!(song, original);
+}

@@ -6,7 +6,7 @@
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onExtend, onFold, onMuteLanes, onSoloLanes, onUngroup }: {
+  let { song, track, muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onMoveGroup, onResizeGroup, onFold, onUngroup }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
@@ -26,12 +26,12 @@
     onMaster: (trigger: HTMLButtonElement) => void;
     /** Group these tracks. */
     onGroup: (tracks: BlockId[]) => void;
-    /** A group's own key: tap opens its effects, double tap mutes its tracks. */
-    onExtend: (group: number, track: number) => void;
-    /** The group label's Mute and Solo: the same rule as the mixer's keys. */
-    onMuteLanes: (lanes: Track[], immediate: boolean) => void;
-    onSoloLanes: (lanes: Track[], immediate: boolean) => void;
+    /** Move a group by this many places (each past a track or a whole group). */
+    onMoveGroup: (group: BlockId, steps: number) => void;
+    /** Grow a group by the next track on its right, or shrink it by its last. */
+    onResizeGroup: (group: BlockId, grow: boolean) => void;
     onUngroup: (group: BlockId) => void;
+    /** A group's own key: tap opens its effects, double tap mutes its tracks. */
     onGroupKey: (group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) => void;
     /** Groups shown folded to their own key (a view setting, not the song). */
     folded: ReadonlySet<BlockId>;
@@ -66,6 +66,37 @@
       onGroupKey(group, 'tap', button, false);
     }
   }
+
+  /** The group bar's handle: drag sideways, release to move by whole places. */
+  let groupDrag = $state<{ id: BlockId; pointer: number; x: number; dx: number; scale: number } | null>(null);
+  const place = $derived(columns.width + columns.gap);
+  function handleDown(event: PointerEvent, id: BlockId) {
+    if (event.button !== 0 || busy) return;
+    const handle = event.currentTarget as HTMLElement;
+    handle.setPointerCapture(event.pointerId);
+    // The device may be drawn scaled: work in its own pixels.
+    const scale = handle.getBoundingClientRect().width / (handle.offsetWidth || 1) || 1;
+    groupDrag = { id, pointer: event.pointerId, x: event.clientX, dx: 0, scale };
+  }
+  function handleMove(event: PointerEvent) {
+    if (groupDrag?.pointer === event.pointerId) groupDrag.dx = (event.clientX - groupDrag.x) / groupDrag.scale;
+  }
+  function handleUp(event: PointerEvent, commit: boolean) {
+    if (groupDrag?.pointer !== event.pointerId) return;
+    const { id, dx } = groupDrag;
+    groupDrag = null;
+    const steps = Math.round(dx / place);
+    if (commit && steps) onMoveGroup(id, steps);
+  }
+  function handleKey(event: KeyboardEvent, id: BlockId) {
+    const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!step || busy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onMoveGroup(id, step);
+  }
+  /** Delete asks once: CANCEL takes the place of the first click. */
+  let deleting = $state<BlockId | null>(null);
 
   const HOLD_MS = 380;
   const DOUBLE_MS = 320;
@@ -238,32 +269,35 @@
       <span class="cx-tkey-num value-11">GRP {BUS_NAMES[bus]}{#if shut} · {lanes.length}{/if}</span>
       <span class="cx-tkey-name label-11">{group.name}</span>
     </button>
-    <button type="button" class="cx-fold" aria-expanded={!shut} aria-label={`${shut ? 'Unfold' : 'Fold'} ${group.name}`}
-      title={shut ? 'Show the group\'s tracks' : 'Fold the group to its own key'} onclick={() => onFold(group.strip.id)}>
-      <span aria-hidden="true">{shut ? '▸' : '◂'}</span></button>
   </div>
 {/snippet}
 
 {#snippet groupBar(group: Group, lanes: Track[])}
   {@const shut = folded.has(group.strip.id)}
-  {@const left = lanes.length ? song.tracks[song.tracks.indexOf(lanes[0]!) - 1] : undefined}
   {@const right = lanes.length ? song.tracks[song.tracks.indexOf(lanes.at(-1)!) + 1] : undefined}
-  {@const allMuted = lanes.length > 0 && lanes.every((lane) => muted.has(lane.id))}
-  {@const allSolo = lanes.length > 0 && lanes.every((lane) => solo.has(lane.id))}
-  <!-- The group's black label: quick keys under its bezel. Folded, only the
-       keys that act on the closed group stay. -->
+  {@const id = group.strip.id}
+  <!-- The group's black bar floats under its keys: fold, move, delete,
+       shrink by the last track, grow by the next one. -->
   <div class="cx-group-bar" class:is-folded={shut} role="toolbar" aria-label={`${group.name} group keys`}>
-    {#if !shut}<button type="button" disabled={busy || !left || !!groupOf(song, left)} aria-label={`Extend ${group.name} left`}
-      title="Add the track on the left" onclick={() => left && onExtend(group.strip.id, left.id)}>‹+</button>{/if}
-    <button type="button" class="is-mute" aria-pressed={allMuted} disabled={!lanes.length} aria-label={`Mute ${group.name} group`}
-      title="Mute the group (⇧ now, else at the bar)" onclick={(event) => onMuteLanes(lanes, event.shiftKey)}>M</button>
-    <button type="button" class="is-solo" aria-pressed={allSolo} disabled={!lanes.length} aria-label={`Solo ${group.name} group`}
-      title="Solo the group (⇧ now, else at the bar)" onclick={(event) => onSoloLanes(lanes, event.shiftKey)}>S</button>
-    {#if !shut}
-      <button type="button" disabled={busy} aria-label={`Ungroup ${group.name}`} title="Ungroup: the tracks stay, the group bus goes (undoable)"
-        onclick={() => onUngroup(group.strip.id)}>×</button>
-      <button type="button" disabled={busy || !right || !!groupOf(song, right)} aria-label={`Extend ${group.name} right`}
-        title="Add the track on the right" onclick={() => right && onExtend(group.strip.id, right.id)}>+›</button>
+    <button type="button" aria-expanded={!shut} aria-label={`${shut ? 'Unfold' : 'Fold'} ${group.name}`}
+      title={shut ? 'Show the group\'s tracks' : 'Fold the group to its own key'} onclick={() => onFold(id)}>{shut ? '▸' : '◂'}</button>
+    <button type="button" class="is-handle" disabled={busy} aria-label={`Move ${group.name}`} title="Hold and drag sideways to move the group (or arrow keys)"
+      style:touch-action="none" onpointerdown={(event) => handleDown(event, id)} onpointermove={handleMove}
+      onpointerup={(event) => handleUp(event, true)} onpointercancel={(event) => handleUp(event, false)} onkeydown={(event) => handleKey(event, id)}>
+      <svg viewBox="0 0 16 10" width="16" height="10" aria-hidden="true"><g fill="currentColor">{#each [2, 8, 14] as x (x)}<circle cx={x} cy="2.5" r="1.4" /><circle cx={x} cy="7.5" r="1.4" />{/each}</g></svg></button>
+    {#if deleting === id}
+      <button type="button" class="is-cancel" aria-label="Cancel" onclick={() => { deleting = null; }}>Cancel</button>
+      <button type="button" class="is-delete" disabled={busy} aria-label={`Delete ${group.name} group`}
+        onclick={() => { deleting = null; onUngroup(id); }}>Delete</button>
+    {:else}
+      <button type="button" disabled={busy} aria-label={`Delete ${group.name}`} title="Delete the group: the tracks stay, the group bus goes (undoable)"
+        onclick={() => { deleting = id; }}>×</button>
+      {#if !shut}
+        <button type="button" disabled={busy || lanes.length < 2} aria-label={`Shorten ${group.name}`}
+          title="Let the right-most track out of the group" onclick={() => onResizeGroup(id, false)}>−</button>
+        <button type="button" disabled={busy || !right || !!groupOf(song, right)} aria-label={`Extend ${group.name} right`}
+          title="Add the next track on the right" onclick={() => onResizeGroup(id, true)}>+</button>
+      {/if}
     {/if}
   </div>
 {/snippet}
@@ -272,7 +306,8 @@
   <div class="cx-strip-rail" bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
     {#each runs as run, r (run.group ? `g${run.group.strip.id}` : `t${run.columns[0]?.kind === 'track' ? run.columns[0].lane.id : r}`)}
       {#if run.group}
-        <div class="cx-group" role="group" aria-label={`${run.group.name} group`}>
+        <div class="cx-group" class:is-moving={groupDrag?.id === run.group.strip.id} role="group" aria-label={`${run.group.name} group`}
+          style:--dx={groupDrag?.id === run.group.strip.id ? `${groupDrag.dx}px` : undefined}>
           <div class="cx-group-keys">
             {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}
               {#if column.kind === 'group'}{@render groupKey(column.group, column.bus, column.members)}{:else}{@render key(column.lane, column.index)}{/if}
