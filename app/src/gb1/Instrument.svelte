@@ -271,6 +271,17 @@
   const punchReduction = $derived(displaySignals.find((frame) => frame.block === punchBlock)?.reduction ?? 0);
   const toDb = (gain: number) => gain > 0.0001 ? (20 * Math.log10(gain)).toFixed(1) : '−∞';
   let readout = $state<{ id: string; caption: string; value: string } | null>(null);
+  /** U19: the screen's details (tempo, click, state, the area's status) show
+   * only while asked for and close on their own. */
+  let screenInfo = $state(false);
+  let screenInfoTimer: ReturnType<typeof setTimeout> | undefined;
+  function showInfo(open: boolean) {
+    clearTimeout(screenInfoTimer);
+    screenInfo = open;
+    if (open) screenInfoTimer = setTimeout(() => { screenInfo = false; }, 6000);
+  }
+  /** U19: the mix page shows one big meter; the rest on a tap. */
+  let meterInfo = $state(false);
 
   const track = $derived(song?.tracks.find((lane) => lane.id === selectedTrack) ?? song?.tracks[0]);
   const lane = $derived(track?.patterns[pattern] ?? []);
@@ -2085,12 +2096,18 @@
         </div>
         <span class="cx-eq-axis cf-doto" aria-hidden="true"><i>20</i><i>100</i><i>1K</i><i>10K</i><i>20K</i></span>
         <div class="cx-display-meters" role="group" aria-label="Mix meters">
-          <span>RMS {toDb(channelDisplay?.rms ?? 0)} dBFS</span>
-          <span>Peak {toDb(channelDisplay?.peak ?? 0)} dBFS</span>
-          <span>Master {toDb(masterDisplay?.truePeak ?? 0)} dBTP</span>
-          <span>{(masterDisplay?.lufs ?? -70) > -70 ? masterDisplay!.lufs.toFixed(1) : '−∞'} LUFS</span>
-          <span>Limit {limiterReduction.toFixed(1)} dB GR</span>
-          <span>Punch {punchReduction.toFixed(1)} dB GR</span>
+          <button type="button" class="cx-meter-main" aria-expanded={meterInfo} title="Show all meters" onclick={() => { meterInfo = !meterInfo; }}>
+            <span>Peak</span><strong>{toDb(channelDisplay?.peak ?? 0)}</strong><span>dBFS</span>
+          </button>
+          {#if meterInfo}
+            <div class="cx-meter-more">
+              <span>RMS {toDb(channelDisplay?.rms ?? 0)} dBFS</span>
+              <span>Master {toDb(masterDisplay?.truePeak ?? 0)} dBTP</span>
+              <span>{(masterDisplay?.lufs ?? -70) > -70 ? masterDisplay!.lufs.toFixed(1) : '−∞'} LUFS</span>
+              <span>Limit {limiterReduction.toFixed(1)} dB GR</span>
+              <span>Punch {punchReduction.toFixed(1)} dB GR</span>
+            </div>
+          {/if}
         </div>
       </div>
     {:else}
@@ -2112,41 +2129,48 @@
     <div class="cx-screen-content" role="region" aria-label="Screen" inert={screensaver}>
       <div class="cx-screen-panel">
         <div class="cx-screen-detail">
-          <div class="cx-screen-nav">
-            <div class="gb-scr-status">
-              <span style:color={track ? light(toneOf(track)) : undefined}>{track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' · MUTED' : ''}</span>
-              <span>{Math.round(song?.tempo ?? 0)} BPM</span>
-              <button type="button" class="gb-scr-click" aria-pressed={click} title="Metronome (Shift+K)" onclick={toggleClick}>CLICK</button>
-              <span class="gb-scr-state" class:is-rec={recording || countingIn}>{countingIn ? '◔ COUNT' : recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
-            </div>
-          </div>
-          <div class="cx-main-head">
+          <!-- U19: one wide zone of big text. The track name opens the
+               details (tempo, click, state and the area's status line). -->
+          <div class="cx-scr-head">
+            <button type="button" class="cx-scr-name" aria-expanded={screenInfo} aria-controls="cx-scr-info" title="Show screen details"
+              style:color={track ? light(toneOf(track)) : undefined} onclick={() => showInfo(!screenInfo)}>
+              {track?.name.toUpperCase() ?? 'NO TRACK'}{track && silenced.has(track.id) ? ' ·M' : ''}
+            </button>
             <span class="cx-position" role="group" aria-label="Transport position">
-              <span class="cx-position-label">Bar · Beat</span>
+              <span class="cx-scr-glyph" class:is-rec={recording || countingIn} aria-hidden="true">{countingIn ? '◔' : recording ? (playing ? '●' : '○') : playing ? '▶' : '■'}</span>
               <strong>{position.bar}.{position.beat}</strong>
             </span>
             <div class="gb-live-pattern" role="group" aria-label="Pattern being edited">
               <button type="button" aria-label="Previous pattern" onclick={() => choosePattern(pattern - 1)}>‹</button>
-              <span class="value-13" aria-label={`Pattern ${pattern + 1}`}>{patternLabel(pattern)}</span>
+              <span aria-label={`Pattern ${pattern + 1}`}>{patternLabel(pattern)}</span>
               <button type="button" aria-label="Next pattern" onclick={() => choosePattern(pattern + 1)}>›</button>
             </div>
           </div>
-          <div class="cx-main-playback" role="group" aria-label="Playback">
-            {#if playing}
-              {#if songAt}<span>Section {songAt.index + 1}</span>{/if}
-              {#if trackHead}
-                <span>Playing {patternLabel(trackHead.pattern)}</span>
-                {#if !songAt && trackHead.pattern !== pattern}<span>Queued {patternLabel(pattern)}</span>{/if}
-              {/if}
-            {/if}
+          <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>
+            {@render screenPage()}
+            <div id="cx-scr-info" class="cx-scr-info" hidden={!screenInfo}>
+              <div class="gb-scr-status">
+                <span>{Math.round(song?.tempo ?? 0)} BPM</span>
+                <button type="button" class="gb-scr-click" aria-pressed={click} title="Metronome (Shift+K)" onclick={toggleClick}>CLICK</button>
+                <span class="gb-scr-state" class:is-rec={recording || countingIn}>{countingIn ? '◔ COUNT' : recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
+              </div>
+              <div class="cx-scr-context">{#each areaContext as item (item)}<span>{item}</span>{/each}</div>
+            </div>
           </div>
-          <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>{@render screenPage()}</div>
           <div class="cx-context-readout">
             {#if readout}
               <span>{readout.caption}</span>
               <strong class="cx-focus-value">{readout.value}{readout.id === 'bpm' ? ' BPM' : ''}</strong>
             {:else}
-              {#each areaContext as item (item)}<span>{item}</span>{/each}
+              <div class="cx-main-playback" role="group" aria-label="Playback">
+                {#if playing}
+                  {#if songAt}<span>Section {songAt.index + 1}</span>{/if}
+                  {#if trackHead}
+                    <span>Playing {patternLabel(trackHead.pattern)}</span>
+                    {#if !songAt && trackHead.pattern !== pattern}<span class="is-queued">Queued {patternLabel(pattern)}</span>{/if}
+                  {/if}
+                {/if}
+              </div>
             {/if}
           </div>
         </div>

@@ -702,7 +702,11 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await page.goto('/');
   const display = screen(page);
   await expect(display.getByRole('img', { name: /Pattern map/ })).toBeVisible();
+  await expect(display.getByText('122 BPM')).toBeHidden();
+  // U19: the track name opens the details (tempo, click, state).
+  await display.locator('.cx-scr-name').click();
   await expect(display.getByText('122 BPM')).toBeVisible();
+  await display.locator('.cx-scr-name').click();
   const patternKey = (await display.getByRole('button', { name: 'Next pattern' }).boundingBox())!;
   expect(patternKey.width).toBeGreaterThanOrEqual(31.5);
   expect(patternKey.height).toBeGreaterThanOrEqual(31.5);
@@ -776,7 +780,7 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
     await expect(tempo).toHaveAttribute('aria-valuetext', '124');
     await page.mouse.wheel(0, 8);
     await expect(tempo).toHaveAttribute('aria-valuetext', '123');
-    await expect(display.getByText('123 BPM', { exact: true }).first()).toBeVisible();
+    await expect(display.locator('.cx-focus-value')).toHaveText('123 BPM');
   }
   await tempo.press('Enter');
   await expect(display.locator('.cx-focus-value')).toContainText('BPM');
@@ -996,6 +1000,7 @@ test('armed record counts in one bar before playing, and the click toggles', asy
   await page.goto('/');
   const status = screen(page).locator('.gb-scr-status');
   const click = status.getByRole('button', { name: 'CLICK' });
+  await screen(page).locator('.cx-scr-name').click();
   await expect(click).toHaveAttribute('aria-pressed', 'false');
   await click.click();
   await expect(click).toHaveAttribute('aria-pressed', 'true');
@@ -1203,6 +1208,8 @@ test('shows output-clock waveform, meters and spectrum from the Rust engine', as
   await page.mouse.up();
   await openArea(page, 'Mixer');
   const meters = screen(page).getByRole('group', { name: 'Mix meters' });
+  await expect(meters.getByText(/Master -[\d.]+ dBTP/)).toHaveCount(0);
+  await meters.getByRole('button', { name: /Peak/ }).click();
   await expect(meters.getByText(/Master -[\d.]+ dBTP/)).toBeVisible();
   await expect(meters.getByText(/-\d+\.\d LUFS/)).toBeVisible();
   const spectrum = screen(page).getByRole('img', { name: 'Track spectrum' });
