@@ -1033,6 +1033,14 @@ test('cycles musical prompts on the idle speaker', async ({ page }) => {
   })).toBe(true);
   await page.clock.fastForward(8000);
   await expect(grille).toHaveAttribute('data-message', "LET'S ROCK THIS PLACE");
+  // Among the prompts, the speaker teaches its own swipes.
+  const seen = new Set<string>();
+  for (let i = 0; i < 8; i++) {
+    seen.add((await grille.getAttribute('data-message'))!);
+    await page.clock.fastForward(9000);
+  }
+  expect(seen).toContain('<< UNDO <<');
+  expect(seen).toContain('>> REDO >>');
 });
 test('swaps independent knob caps and shares an imported design', async ({ page }) => {
   await page.goto('/');
@@ -1670,6 +1678,26 @@ test('the performance strip centres on one axis with the joystick under the tran
     expect(Math.abs((await centre(part)).y - stick.y)).toBeLessThan(1.5);
   }
   expect(Math.abs((await centre('.cx-transport')).x - stick.x)).toBeLessThan(1.5);
+});
+
+test('a touch swipe on the speaker undoes and redoes', async ({ page }) => {
+  await page.goto('/');
+  const step = pad(page, 3);
+  await step.click();
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
+  const swipe = (dx: number) => page.getByRole('button', { name: 'Audition selected track' }).evaluate((node, dx) => {
+    const box = node.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const init = { pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, clientY: y };
+    node.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: x }));
+    node.dispatchEvent(new PointerEvent('pointermove', { ...init, clientX: x + dx / 2 }));
+    node.dispatchEvent(new PointerEvent('pointerup', { ...init, clientX: x + dx }));
+  }, dx);
+  await swipe(-60);
+  await expect(step).toHaveAttribute('aria-pressed', 'false');
+  await swipe(60);
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the instrument and FX keys are icon-only red keys on every layout', async ({ page }) => {

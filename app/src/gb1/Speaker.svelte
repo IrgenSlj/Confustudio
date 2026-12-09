@@ -51,9 +51,11 @@
   let lastPulse = 0;
   let lastMessage = '';
   let idleCaption = $state('');
+  /** Idle phrases; the arrows teach the grille's hidden swipes (left undoes,
+   * right redoes). */
   const idleMessages = [
-    "LET'S MAKE SOME MUSIC", "LET'S ROCK THIS PLACE", 'TO MAKE MUSIC IS TO DARE',
-    'WRITE PLAY ERASE REWRITE', 'FOLLOW THE GROOVE', 'MAKE A LITTLE NOISE',
+    "LET'S MAKE SOME MUSIC", "LET'S ROCK THIS PLACE", 'TO MAKE MUSIC IS TO DARE', '<< UNDO <<',
+    'WRITE PLAY ERASE REWRITE', 'FOLLOW THE GROOVE', '>> REDO >>', 'MAKE A LITTLE NOISE',
   ];
   const displayMessage = $derived(idleCaption || message);
   const columns = $derived(wide ? 78 : phone ? 24 : 47);
