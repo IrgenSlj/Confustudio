@@ -6,7 +6,7 @@
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onMoveGroup, onResizeGroup, onFold, onUngroup }: {
+  let { song, track, chain = 'voice', mainsFolded = $bindable(false), muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onMoveGroup, onResizeGroup, onFold, onUngroup }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
@@ -24,6 +24,10 @@
     onAdd: (trigger: HTMLButtonElement) => void;
     onReturns: (bus: 'Delay' | 'Reverb') => void;
     onMaster: (trigger: HTMLButtonElement) => void;
+    /** Whose effects the FX key opens: the master and group keys light when theirs. */
+    chain?: 'voice' | 'group' | 'master';
+    /** The returns and main fold to MST, here and in the mixer. */
+    mainsFolded?: boolean;
     /** Group these tracks. */
     onGroup: (tracks: BlockId[]) => void;
     /** Move a group by this many places (each past a track or a whole group). */
@@ -40,7 +44,6 @@
 
   const runs = $derived(segments(song, folded));
   /** The returns fold behind MST (a view setting). */
-  let mainsFolded = $state(false);
   /** Tracks picked for grouping: ⇧-click picks the range
    * from the current track, Ctrl/⌘-click adds or removes one, and on touch
    * hold one key and tap others. The current track joins the pick. */
@@ -244,7 +247,7 @@
   {@const off = muted.has(lane.id) || (solo.size > 0 && !solo.has(lane.id))}
   {@const dragging = drag?.id === lane.id}
   <button type="button" class="cx-tkey" data-lane={lane.id}
-    class:is-current={track?.id === lane.id} class:is-off={off} class:is-dragging={dragging} class:is-picked={pick.includes(lane.id)}
+    class:is-current={chain === 'voice' && track?.id === lane.id} class:is-off={off} class:is-dragging={dragging} class:is-picked={pick.includes(lane.id)}
     class:is-gap-before={!!drag && !dragging && !chord && drag.target === index - (song.tracks.findIndex((l) => l.id === drag?.id) < index ? 1 : 0)}
     style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}
     style:--dx={dragging && !chord ? `${drag?.dx ?? 0}px` : '0px'}
@@ -265,7 +268,8 @@
   {@const shut = folded.has(group.strip.id)}
   <div class="cx-group-key" class:is-folded={shut}>
     <button type="button" class="cx-tkey is-group-key" class:is-off={off} data-group={group.strip.id}
-      aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap for its effects, double tap to mute its tracks`}
+      class:is-current={chain === 'group' && lanes.some((lane) => lane.id === track?.id)} aria-pressed={chain === 'group' && lanes.some((lane) => lane.id === track?.id)}
+      aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap to pick its effects for the FX key, double tap to mute its tracks`}
       onclick={(event) => tapGroup(event, group)}>
       <span class="cx-tkey-led" aria-hidden="true" style:--level={levels[group.strip.id] ?? 0}></span>
       <span class="cx-tkey-num value-11">GRP {BUS_NAMES[bus]}{#if shut} · {lanes.length}{/if}</span>
@@ -340,7 +344,7 @@
           <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Delay')} aria-label="Delay return"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
           <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Reverb')} aria-label="Reverb return"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
         {/if}
-        <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
+        <button type="button" class="cx-tkey is-master" class:is-current={chain === 'master'} aria-pressed={chain === 'master'} onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
       </div>
       <div class="cx-group-bar" role="toolbar" aria-label="Returns and main keys">
         <button type="button" aria-label={mainsFolded ? 'Show the returns' : 'Fold the returns'} aria-expanded={!mainsFolded}

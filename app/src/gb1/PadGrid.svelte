@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { CONDITIONS, MAX_STEPS, type Step, type StepEdit, type StepLight } from '../document';
   import { ARP_PATTERNS } from '../protocol';
   import { cap, light, noteName, noteRange, toneOf, type Track } from './controls';
@@ -8,16 +8,19 @@
    * The sequencer: one pad per step of the selected track.
    *
    * Tap toggles a step. Double tap resets it (root note, normal velocity).
-   * Hold selects it and opens its options on the screen. Press and drag up or
-   * down sets velocity; left or right sets the note (melodic), the pitch
+   * A slide paints: from an empty pad every empty pad it crosses turns on,
+   * from a filled pad every filled pad it crosses turns off (one undo).
+   * Hold selects a step and opens its options on the screen; hold, then drag
+   * up or down for velocity, left or right for the note (melodic), the pitch
    * (drums with a tune) or the timing. A pad's brightness is its velocity;
    * conditional steps flash in their own rhythm and go solid on loops where
    * they play.
    *
-   * Holding a pad starts a pick: while it is held, every pad touched or slid
-   * across joins it, and afterwards taps add or drop pads until the pick is
-   * empty. Picked steps share the MICRO and COND boxes, and COPY, PASTE and
-   * CLEAR act on them alone.
+   * Holding a pad starts a pick: while it is held, taps on other pads join
+   * it, and afterwards taps add or drop pads. The pick stays while you set
+   * step locks; a double tap on any pad, another pad mode or another track
+   * ends it. Picked steps share the MICRO and COND boxes, and COPY, PASTE
+   * and CLEAR act on them alone.
    */
   let { actions, track, lane, length, selected, held, picked, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onPick, onLocks, onPaint, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes, onRepeat, onLatch }: {
     /** Pattern keys (copy, paste, clear) above the function pads. */
@@ -50,8 +53,9 @@
     /** HOLD: notes keep sounding after the pads are released, until HOLD turns off. */
     onLatch: (on: boolean) => void;
     onReset: (index: number) => void;
-    /** A slide from an empty pad: these steps turn on (one undo step). */
-    onPaint: (steps: { index: number; velocity: number; accent: boolean }[]) => void;
+    /** A slide: these steps turn on (from an empty pad) or off (from a
+     * filled one), as one undo step. */
+    onPaint: (steps: { index: number; velocity: number; accent: boolean }[], erase: boolean) => void;
     onEdit: (index: number, edit: StepEdit, coalesce: boolean) => void;
     onHold: (index: number) => void;
     /** The pick changed; empty ends it. */
@@ -240,6 +244,8 @@
       cycleRepeat();
     }
   }
+  // Another pad mode ends the pick.
+  $effect(() => { void keyboard; if (untrack(() => picked.length)) untrack(() => onPick([])); });
   function cycleKeyboard() {
     keyboard = keyboard === 'off' ? 'chromatic' : keyboard === 'chromatic' ? 'chords' : 'off';
     onReadout('PADS', keyboard === 'off' ? 'STEPS' : keyboard.toUpperCase());
@@ -252,9 +258,7 @@
 
   type Press = { index: number; pointer: number; x: number; y: number; axis: 'x' | 'y' | null; held: boolean; timer: ReturnType<typeof setTimeout>; start: Step | null;
     /** Painting: the steps turned on so far, and the last sample for speed. */
-    paint: { index: number; velocity: number; accent: boolean }[] | null; last: { x: number; y: number; at: number };
-    /** A held pad slid onto another: the slide picks pads. */
-    picking: boolean };
+    paint: { index: number; velocity: number; accent: boolean }[] | null; last: { x: number; y: number; at: number } };
   let press: Press | null = null;
   let lastTap = { index: -1, at: 0 };
 
@@ -275,7 +279,7 @@
     const start = lane[index] ?? null;
     press = {
       index, pointer: event.pointerId, x: event.clientX, y: event.clientY, axis: null, held: false, start,
-      paint: null, last: { x: event.clientX, y: event.clientY, at: event.timeStamp }, picking: false,
+      paint: null, last: { x: event.clientX, y: event.clientY, at: event.timeStamp },
       timer: setTimeout(() => {
         if (!press || press.axis) return;
         press.held = true;
@@ -303,7 +307,9 @@
   function paint(event: PointerEvent) {
     if (!press) return false;
     const at = padAt(event);
-    if (!press.paint && (press.start || press.held || at < 0 || at === press.index)) return false;
+    if (!press.paint && (press.held || at < 0 || at === press.index)) return false;
+    // The first pad decides: a slide from an empty pad paints, from a filled one erases.
+    const erase = !!press.start;
     const dt = Math.max(1, event.timeStamp - press.last.at);
     const speed = Math.hypot(event.clientX - press.last.x, event.clientY - press.last.y) / dt;
     press.last = { x: event.clientX, y: event.clientY, at: event.timeStamp };
@@ -311,29 +317,21 @@
     const accent = velocityMode === 'accent';
     if (!press.paint) {
       clearTimeout(press.timer);
-      press.paint = lane[press.index] ? [] : [{ index: press.index, velocity, accent }];
+      press.paint = [{ index: press.index, velocity, accent }];
     }
-    if (at >= 0 && !lane[at] && !press.paint.some((step) => step.index === at)) {
+    if (at >= 0 && !lane[at] === !erase && !press.paint.some((step) => step.index === at)) {
       press.paint = [...press.paint, { index: at, velocity, accent }];
-      onPaint(press.paint);
-      onReadout('PAINT', `${press.paint.length} STEPS`);
+      onPaint(press.paint, erase);
+      onReadout(erase ? 'ERASE' : 'PAINT', `${press.paint.length} STEPS`);
     }
     return true;
   }
 
   function move(event: PointerEvent) {
     if (!press || press.pointer !== event.pointerId) return;
-    if (press.held) {
-      const at = padAt(event);
-      if (at >= 0 && (press.picking || at !== press.index)) {
-        press.picking = true;
-        pick(at);
-        return;
-      }
-    }
     if (paint(event)) return;
-    // An empty pad has nothing to drag-edit: its slide only paints.
-    if (!press.start) return;
+    // Only a held, filled pad drag-edits; before the hold a slide paints.
+    if (!press.start || !press.held) return;
     const dx = event.clientX - press.x;
     const dy = press.y - event.clientY;
     if (!press.axis) {
@@ -366,11 +364,17 @@
   function up(event: PointerEvent) {
     if (!press || press.pointer !== event.pointerId) return;
     clearTimeout(press.timer);
-    const { index, axis, held: wasHeld, paint: painted, picking } = press;
+    const { index, axis, held: wasHeld, paint: painted } = press;
     press = null;
-    if (painted || axis || wasHeld || picking || event.type === 'pointercancel') return;
-    // During a pick a tap adds or drops a pad instead of toggling its step.
-    if (picked.length) { onPick(picked.includes(index) ? picked.filter((i) => i !== index) : [...picked, index]); return; }
+    if (painted || axis || wasHeld || event.type === 'pointercancel') return;
+    // During a pick a tap adds or drops a pad instead of toggling its step;
+    // a double tap on any pad ends the pick.
+    if (picked.length) {
+      if (event.timeStamp - lastTap.at < DOUBLE_MS) { lastTap = { index: -1, at: 0 }; onPick([]); return; }
+      lastTap = { index, at: event.timeStamp };
+      onPick(picked.includes(index) ? picked.filter((i) => i !== index) : [...picked, index]);
+      return;
+    }
     if (lastTap.index === index && event.timeStamp - lastTap.at < DOUBLE_MS) {
       lastTap = { index: -1, at: 0 };
       onReset(index);

@@ -790,19 +790,21 @@ test('a held pad picks pads to share MICRO and COND locks and to copy and paste 
   await trackKey(page, 'Kick').click();
   const step = (n: number) => page.getByRole('button', { name: new RegExp(`^Step ${n},`) });
   const centre = async (n: number) => { const b = (await step(n).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
-  // Hold step 1, then slide onto step 5: both join the pick.
+  // Hold step 1 to start a pick, then tap step 5: both join it.
   await page.mouse.move(...await centre(1));
   await page.mouse.down();
   await page.waitForTimeout(500);
-  await page.mouse.move(...await centre(5), { steps: 6 });
   await page.mouse.up();
+  await step(5).click();
   await expect(step(1)).toHaveClass(/is-picked/);
   await expect(step(5)).toHaveClass(/is-picked/);
   const bar = page.locator('.cx-seq-bar');
   await expect(bar.getByText('2 steps')).toBeVisible();
   // A tap adds a pad to the pick, a second tap drops it, and its step stays on.
+  await page.waitForTimeout(350);
   await step(9).click();
   await expect(bar.getByText('3 steps')).toBeVisible();
+  await page.waitForTimeout(350);
   await step(9).click();
   await expect(bar.getByText('2 steps')).toBeVisible();
   await expect(step(9)).toHaveAttribute('aria-pressed', 'true');
@@ -1531,8 +1533,42 @@ test('mixer SHIFT swaps every channel fader for low, mid, high and filter', asyn
   await filter.focus();
   await page.keyboard.press('ArrowLeft');
   await expect(filter).not.toHaveAttribute('aria-valuetext', '0');
+  // Again: the send knobs, one per return.
   await shift.click();
+  await expect(kick.getByRole('group', { name: 'Kick sends' }).getByRole('slider')).toHaveCount(2);
+  await shift.click();
+  await expect(shift).toHaveAttribute('aria-pressed', 'false');
   await expect(kick.getByRole('slider', { name: 'Kick Level' })).toBeVisible();
+});
+
+test('a slide paints from an empty pad and erases from a filled one; a double tap ends a pick', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Kick').click();
+  const step = (n: number) => page.getByRole('button', { name: new RegExp(`^Step ${n},`) });
+  const centre = async (n: number) => { const b = (await step(n).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+  const slide = async (from: number, to: number) => {
+    await page.mouse.move(...await centre(from));
+    await page.mouse.down();
+    await page.mouse.move(...await centre(to), { steps: 8 });
+    await page.mouse.up();
+  };
+  // The factory kick plays steps 1, 5, 9 and 13; the pads in the top row are 1–4.
+  await expect(step(2)).toHaveAttribute('aria-pressed', 'false');
+  await slide(2, 4);
+  for (const n of [2, 3, 4]) await expect(step(n)).toHaveAttribute('aria-pressed', 'true');
+  await slide(1, 4);
+  for (const n of [1, 2, 3, 4]) await expect(step(n)).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(step(1)).toHaveAttribute('aria-pressed', 'true');
+  // A pick stays for the step locks until a double tap on any pad.
+  await page.mouse.move(...await centre(5));
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await expect(step(5)).toHaveClass(/is-picked/);
+  await step(10).dblclick();
+  await expect(step(5)).not.toHaveClass(/is-picked/);
+  await expect(step(10)).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', async ({ page }, info) => {
@@ -1869,8 +1905,11 @@ test('the master board ends on the FireFighter limiter, bolted on and always on'
   const trackStrip = (await panel(page, 'Tracks').boundingBox())!;
   const masterKey = (await master.boundingBox())!;
   expect(masterKey.x + masterKey.width).toBeLessThanOrEqual(trackStrip.x + trackStrip.width);
+  // A tap picks the master's chain; the FX key opens it.
   await master.click();
-  const board = panel(page, 'Effects rack');
+  await expect(master).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel(page, 'Effects rack')).toBeHidden();
+  const board = await openEffects(page);
   const limiter = board.getByRole('article', { name: /FireFighter limiter/ });
   await expect(limiter).toBeVisible();
   await expect(limiter.getByRole('button', { name: /Remove|Reorder/ })).toHaveCount(0);

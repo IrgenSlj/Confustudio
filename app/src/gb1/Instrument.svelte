@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import engineWasmUrl from '../wasm/confu_web.wasm?url';
   import { ActionMap, connectMidi, MidiNotes } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
@@ -185,6 +185,8 @@
   /** The pick a held pad starts; it ends with the hold (Escape, another page). */
   let picked = $state.raw<number[]>([]);
   $effect(() => { if (heldStep === null) picked = []; });
+  // Another track ends the pick (its steps are another lane's).
+  $effect(() => { void selectedTrack; untrack(() => { heldStep = null; }); });
   let seqOffset = $state(0);
   let mixerScroll = $state<HTMLElement>();
   let stripRail = $state<HTMLDivElement>();
@@ -208,6 +210,8 @@
   let liveValues = $state<Record<string, number>>({});
   let picker = $state<'add' | 'replace' | null>(null);
   let chainTarget = $state<'voice' | 'group' | 'master'>('voice');
+  /** The returns fold into the master's key and strip. */
+  let mainsFolded = $state(false);
   let pendingGraph = $state(false);
   let linkedControl = $state<string | null>(null);
   let confirming = $state<'delete' | 'replace' | null>(null);
@@ -932,13 +936,15 @@
     } else editStep(index, { reset: true });
   }
 
-  /** A slide across the pads: each empty step it enters turns on. The
-   * whole slide is one pattern edit, so one undo takes it back. */
-  function paintSteps(steps: { index: number; velocity: number; accent: boolean }[]) {
+  /** A slide across the pads: each empty step it enters turns on, or with
+   * `erase` each filled one turns off. The whole slide is one pattern edit,
+   * so one undo takes it back. */
+  function paintSteps(steps: { index: number; velocity: number; accent: boolean }[], erase: boolean) {
     if (!workspace || !track || secondLayer) return;
     const next = [...lane];
     for (const { index, velocity, accent } of steps) {
-      if (!next[index]) next[index] = { ...blankStep(track.kind === 'melodic' ? 0 : undefined), velocity, ...(accent ? { accent: true } : {}) };
+      if (erase) next[index] = null;
+      else if (!next[index]) next[index] = { ...blankStep(track.kind === 'melodic' ? 0 : undefined), velocity, ...(accent ? { accent: true } : {}) };
     }
     void workspace.apply({ type: 'setPattern', track: track.id, pattern, steps: next }, { coalesce: true }).catch(report);
     changed();
@@ -1664,13 +1670,22 @@
     }
   }
 
-  function groupKey(group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) {
+  function groupKey(group: Group, gesture: 'tap' | 'double', _trigger: HTMLButtonElement, immediate: boolean) {
     if (!song) return;
     const lanes = members(song, group);
     if (gesture === 'double') { if (lanes.length) muteLanes(lanes, immediate); return; }
     if (!lanes.length) { status = `${group.name} has no tracks: drag one in, or ungroup it from the mixer`; return; }
     if (!lanes.some((lane) => lane.id === track?.id)) selectTrack(lanes[0]!.id);
-    showEffects('group', trigger);
+    pickChain('group');
+    speakerMessage = `${group.name.toUpperCase()} GROUP`;
+  }
+
+  /** A tap on a group or master key makes its chain current without opening
+   * the effects; the FX key then opens it, or an open rack follows it. */
+  function pickChain(target: 'voice' | 'group' | 'master') {
+    if (chainTarget === target) return;
+    chainTarget = target;
+    releasePunches();
   }
 
   function muteLanes(lanes: Track[], immediate: boolean) {
@@ -2370,7 +2385,7 @@
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
           canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
           onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
-          onGroupEffects={(group, trigger) => groupKey(group, 'tap', trigger, false)} onUngroup={(group) => void ungroup(group)} {folded} />
+          onGroupEffects={(group, trigger) => { groupKey(group, 'tap', trigger, false); if (members(song!, group).length) showEffects('group', trigger); }} onUngroup={(group) => void ungroup(group)} {folded} {mainsFolded} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} bind:scale={rollScale}
@@ -2461,11 +2476,11 @@
       {@render middle()}
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
-        onSelect={selectTrack} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
+        chain={chainTarget} bind:mainsFolded onSelect={(id) => { pickChain('voice'); selectTrack(id); }} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
         onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded} onFold={fold}
         onMoveGroup={(group, steps) => void editGraph({ type: 'batch', commands: Array.from({ length: Math.abs(steps) }, () => ({ type: 'moveGroup' as const, group, step: Math.sign(steps) })) })}
         onResizeGroup={(group, grow) => void editGraph({ type: 'resizeGroup', group, grow })} onUngroup={(group) => void ungroup(group)}
-        onReturns={(bus) => void showReturn(bus)} onMaster={(trigger) => showEffects('master', trigger)} />
+        onReturns={(bus) => void showReturn(bus)} onMaster={() => { pickChain('master'); speakerMessage = 'MASTER'; }} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
       {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}

@@ -15,7 +15,7 @@
    * then edit its EQ and sends. A shared kit spans its lanes until it is
    * split into one channel per drum.
    */
-  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, folded, scroller = $bindable() }: {
+  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, folded, mainsFolded = false, scroller = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -37,6 +37,8 @@
     onUngroup: (group: number) => void;
     /** Folded groups show only their own column. */
     folded: ReadonlySet<number>;
+    /** The returns are folded into the master (the track stripe's mains group). */
+    mainsFolded?: boolean;
     scroller?: HTMLElement | undefined;
   } = $props();
 
@@ -78,6 +80,7 @@
         meter: voice.effects.at(-1)?.id ?? voice.instrument.id,
         gain: control('gain', 'Level'), pan: control('pan', 'Pan'),
         tone3: [control('eq_low', 'Low'), control('eq_mid', 'Mid'), control('eq_high', 'High'), control('filter', 'Filter')],
+        sends: [control('send_a', 'Delay'), control('send_b', 'Reverb')],
         eq: eqSettings(voice.channel),
       };
     }));
@@ -140,8 +143,11 @@
     } };
   }
   const masterId = $derived(song.routing.limiter);
-  /** SHIFT on the master: every channel's fader becomes its tone knobs. */
-  let shift = $state(false);
+  /** SHIFT on the master steps every channel's fader place through its tone
+   * knobs, then its send knobs, then back to the fader. */
+  const SHIFT_MODES = ['fader', 'tone', 'sends'] as const;
+  let shift = $state<(typeof SHIFT_MODES)[number]>('fader');
+  const SHIFT_LABEL = { fader: 'Shift', tone: 'EQ', sends: 'Send' };
 </script>
 
 {#snippet meter(value: number, name: string)}
@@ -207,8 +213,10 @@
           <button type="button" class="is-mute" aria-pressed={isMuted} aria-label={`Mute ${strip.name} channel`} onclick={(event) => onMute(strip.lanes, event.shiftKey)}>Mute</button>
           <button type="button" class="is-solo" aria-pressed={isSolo} aria-label={`Solo ${strip.name} channel`} onclick={(event) => onSolo(strip.lanes, event.shiftKey)}>Solo</button>
         </div>
-        {#if shift}
+        {#if shift === 'tone'}
           <div class="cx-ch-tone" role="group" aria-label={`${strip.name} tone`}>{#each strip.tone3 as control (control.id)}{@render knob(control)}{/each}</div>
+        {:else if shift === 'sends'}
+          <div class="cx-ch-tone is-sends" role="group" aria-label={`${strip.name} sends`}>{#each strip.sends as control (control.id)}{@render knob(control)}{/each}</div>
         {:else}
           {@render fader(strip.gain, levels[strip.meter] ?? 0)}
         {/if}
@@ -222,7 +230,7 @@
   </section>
   </div>
   <section class="cx-console-pinned" aria-label="Returns and master">
-    {#each returns as bus (bus.name)}
+    {#each mainsFolded ? [] : returns as bus (bus.name)}
       <div class="cx-strip-ch is-bus" data-return={bus.name} role="group" aria-label={`${bus.name} return`}>
         <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>{bus.name.toUpperCase()}</b><i>{bus.short}</i></span></div>
         <div class="cx-ch-bus">{@render knob(bus.a)}{@render knob(bus.b)}</div>
@@ -231,8 +239,10 @@
     {/each}
     <div class="cx-strip-ch is-master" role="group" aria-label="Master">
       <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>MASTER</b><i>LR</i></span>{@render meter(levels[masterId] ?? 0, 'Output level')}</div>
-      <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift} title="Shift: every channel shows Low, Mid, High and Filter knobs instead of its fader"
-        onclick={() => { shift = !shift; }}>Shift</button>
+      <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift !== 'fader'} data-mode={shift}
+        aria-label={`Shift: ${shift === 'fader' ? 'faders' : shift === 'tone' ? 'tone knobs' : 'send knobs'}`}
+        title="Shift: every channel's fader becomes its Low, Mid, High and Filter knobs, then its send knobs, then the fader again"
+        onclick={() => { shift = SHIFT_MODES[(SHIFT_MODES.indexOf(shift) + 1) % SHIFT_MODES.length]!; }}>{SHIFT_LABEL[shift]}</button>
       {@render fader(master, levels[masterId] ?? 0)}
     </div>
   </section>

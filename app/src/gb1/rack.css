@@ -408,7 +408,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) { .cx-pad::after { transition: none; } }
 .cx-pad.is-selected { outline: 3px solid var(--ink-900); outline-offset: 2px; }
 /* A pick: dashed LED ring, so it reads apart from the selected step. */
-.cx-pad.is-picked { outline: 3px dashed var(--cf-led); outline-offset: 2px; }
+.cx-pad.is-picked { outline: 3px solid #121214; outline-offset: 2px; }
 .cx-lock-box { min-width: 64px; }
 .cx-lock-box[aria-disabled="true"] { opacity: .55; }
 .cx-pad.is-selected::before { content: ''; position: absolute; left: 50%; top: 8px; width: 18px; height: 4px; margin-left: -9px; border-radius: 2px; background: var(--ink-900); opacity: .7; }
@@ -446,21 +446,27 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Return knobs match the track strips' pan knobs (U20). */
 .cx-ch-bus { display: grid; gap: 4px; justify-items: center; }
 .cx-ch-bus .cf-knob { --k: 52px; }
-/* SHIFT: the fader's place holds the four tone knobs, near pan size and
+/* SHIFT: the fader's place holds the four tone knobs, pan size, small type, and
    spread evenly down the whole throw: black EQ caps, the Filter white. */
 .cx-ch-tone { display: grid; grid-auto-rows: 1fr; justify-items: center; align-items: center; align-self: stretch; width: 100%; min-height: 0; }
-.cx-ch-tone .cf-knob { --k: 46px; }
+.cx-ch-tone .cf-knob { --k: 52px; gap: 0; }
+.cx-ch-tone .cf-knob .cf-legend, .cx-ch-tone .gb-knob-value { font-size: 9px; letter-spacing: .04em; line-height: 1.1; }
 .cx-ch-tone .cf-knob > * { --cf-cap: #1d1c1a; }
 .cx-ch-tone .cf-knob .cf-knob-ptr { background: var(--milk-50); }
-.cx-ch-tone .cf-knob:last-child > * { --cf-cap: #f1ede4; }
-.cx-ch-tone .cf-knob:last-child .cf-knob-ptr { background: var(--ink-900); }
-.cx-shift { align-self: center; height: 32px; min-height: 0; margin: 4px 0; padding: 0 6px; color: var(--ink); border-color: #0003; background: var(--raised); box-shadow: var(--shadow-raise); }
-.cx-shift[aria-pressed="true"] { background: #ffd60a; color: #111; box-shadow: var(--shadow-press); }
+.cx-ch-tone:not(.is-sends) .cf-knob:last-child > * { --cf-cap: #f1ede4; }
+.cx-ch-tone:not(.is-sends) .cf-knob:last-child .cf-knob-ptr { background: var(--ink-900); }
+/* Send knobs sit at the top of the throw, return-coloured caps to come with the returns. */
+.cx-ch-tone.is-sends { grid-auto-rows: max-content; align-content: start; gap: 10px; padding-top: 6px; }
+.cx-shift.cx-screen-key { align-self: center; height: 32px; min-height: 0; margin: 4px 0; padding: 0 6px; color: var(--milk-50); border-color: #000; background: linear-gradient(180deg, #2b2b2f, #121214); box-shadow: var(--shadow-raise); }
+.cx-shift.cx-screen-key[aria-pressed="true"] { background: #121214; color: #ffd60a; box-shadow: var(--shadow-press), 0 0 10px -2px #ffd60a; }
 .cx-ch-screen { width: 100%; height: 62px; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; padding: 6px 7px; border: 0; border-radius: 5px; cursor: pointer; box-sizing: border-box; color: var(--cf-led, var(--led)); text-align: left; }
 .cx-ch-screen.is-static { cursor: default; }
 .cx-ch-head { font-weight: 800; display: flex; justify-content: space-between; align-items: baseline; gap: 4px; font-size: 11px; letter-spacing: .06em; min-width: 0; }
 .cx-ch-head b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cx-ch-head i { font-style: normal; opacity: .55; }
+.cx-ch-head i { font-style: normal; }
+/* Channel screens: the name and number in a solid face, as bright as the
+   EQ trace (the dot face is too thin to light at this size). */
+.cx-ch-screen .cx-ch-head.cf-doto { font: 800 10px/1 var(--font-value); letter-spacing: .04em; color: var(--cf-led, var(--led)); text-shadow: 0 0 3px var(--cf-led, var(--led)); }
 .cx-mixer-area.is-narrow .cx-strip-ch:not(.is-wide) .cx-ch-head b { display: none; }
 .cx-mixer-area.is-narrow .cx-strip-ch:not(.is-wide) .cx-ch-head { justify-content: center; }
 .cx-ch-screen .cx-eq-curve { height: 100%; min-height: 0; --led: var(--cf-led); }
@@ -490,7 +496,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* Joystick */
 .cx-stick { display: grid; justify-items: center; gap: 6px; --pad: 84px; }
-.cx-stick-pad { position: relative; width: var(--pad); height: var(--pad); border-radius: 50%; background: var(--well, color-mix(in srgb, var(--body) 70%, #000 10%)); box-shadow: var(--shadow-well); touch-action: none; cursor: grab; outline: none; }
+.cx-stick-pad { scale: 1.1; position: relative; width: var(--pad); height: var(--pad); border-radius: 50%; background: var(--well, color-mix(in srgb, var(--body) 70%, #000 10%)); box-shadow: var(--shadow-well); touch-action: none; cursor: grab; outline: none; }
 .cx-stick-pad:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 3px; }
 .cx-stick.is-held .cx-stick-pad { cursor: grabbing; }
 .cx-stick-cross { position: absolute; inset: 14%; background:
