@@ -32,7 +32,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.punch", 0.5),      // 0.11, every effect on
     ("confu.group", 0.5),      // 0.02
     ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
-    ("confu.eq", 2.0),         // 0.32, every band on, 48 dB cuts
+    ("confu.eq", 2.0),         // 0.44, every band on, 48 dB cuts, six dynamic bands
     ("confu.overdrive", 6.0),  // 2.09, 4x loop with an ADAA clip
     ("confu.saturator", 8.0),  // 3.27, 4x tape RK2/RK4 at default drive (RK4 throughout: 5.5)
     ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
@@ -129,6 +129,12 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
         &[
             ("b1_on", 1.0),
             ("b1_slope", 2.0),
+            ("b2_dyn", -12.0),
+            ("b3_dyn", 6.0),
+            ("b4_dyn", -12.0),
+            ("b5_dyn", -12.0),
+            ("b6_dyn", 6.0),
+            ("b7_dyn", -12.0),
             ("b2_on", 1.0),
             ("b2_gain", 3.0),
             ("b3_on", 1.0),

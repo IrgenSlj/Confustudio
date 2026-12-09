@@ -6,13 +6,24 @@
 //! shape it was set to instead of the bilinear transform's cramped one; the
 //! cuts cascade Butterworth sections for 12, 24 or 48 dB/octave.
 //!
+//! **Dynamics.** The shelves and bells (bands 2–7) each have a Dyn range
+//! and a Threshold. A stereo-linked detector listens to the EQ's input
+//! through the band's own shape (a band-pass at a bell's frequency and Q,
+//! a low- or high-pass at a shelf's corner), follows it with a 3 ms attack
+//! and a 100 ms release, and once it crosses Threshold moves the band 1 dB
+//! for every 2 dB over (a 6 dB soft knee), up to Dyn: negative Dyn cuts a
+//! resonance or a harsh note only while it rings, positive Dyn lifts a band
+//! only while it is there to lift. The dynamic gain adds to the static
+//! gain on the same coefficient grid, so a band below its threshold sounds
+//! exactly as a static one, and Dyn 0 is bit-exact with the static EQ.
+//!
 //! Parameter moves glide over 20 ms. Coefficients are recomputed every
 //! [`CHUNK`] frames on the engine's frame grid (not the host's blocks), so a
 //! render is the same at any block size. A band that is off or flat is
 //! skipped; with every band out of the way and Output at 0 dB the signal
 //! passes bit-exact.
 
-use confu_dsp::{matched, math, smooth::Smoother};
+use confu_dsp::{filter::Svf, matched, math, smooth::Smoother};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
@@ -27,6 +38,17 @@ const OUTPUT: usize = BANDS * PER_BAND;
 pub const CHUNK: u64 = 32;
 /// Glide time for frequency, gain, Q and the On fade.
 const GLIDE_S: f32 = 0.02;
+/// The bands with dynamics: the shelves and bells (slots 1..=6), and the
+/// index of the first of their params, after Output: Dyn, then Threshold.
+const DYNAMIC: core::ops::RangeInclusive<usize> = 1..=6;
+const DYN_BASE: usize = OUTPUT + 1;
+/// Detector attack and release, in ms.
+const ATTACK_MS: f32 = 3.0;
+const RELEASE_MS: f32 = 100.0;
+/// Above threshold the band moves 1 dB per this many dB over.
+const RATIO: f32 = 2.0;
+/// Soft-knee width, dB.
+const KNEE_DB: f32 = 6.0;
 
 /// What a slot does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +161,7 @@ const fn flatten(
     out
 }
 
-const PARAMS: [ParamDescriptor; OUTPUT + 1] = flatten(
+const STATIC: [ParamDescriptor; OUTPUT + 1] = flatten(
     [
         band!("1", Kind::LowCut, 30.0, core::f32::consts::FRAC_1_SQRT_2),
         band!("2", Kind::LowShelf, 100.0, core::f32::consts::FRAC_1_SQRT_2),
@@ -173,6 +195,62 @@ const PARAMS: [ParamDescriptor; OUTPUT + 1] = flatten(
     },
 );
 
+macro_rules! dynamics {
+    ($n:literal) => {
+        [
+            ParamDescriptor {
+                id: concat!("b", $n, "_dyn"),
+                name: concat!("Band ", $n, " Dyn"),
+                unit: Unit::Db,
+                min: -24.0,
+                max: 24.0,
+                default: 0.0,
+                curve: Curve::Linear,
+                smoothing: Smoothing::None,
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("b", $n, "_thresh"),
+                name: concat!("Band ", $n, " Thresh"),
+                unit: Unit::Db,
+                min: -60.0,
+                max: 0.0,
+                default: -30.0,
+                curve: Curve::Linear,
+                smoothing: Smoothing::None,
+                labels: &[],
+            },
+        ]
+    };
+}
+
+const DYNAMICS: [[ParamDescriptor; 2]; 6] = [
+    dynamics!("2"),
+    dynamics!("3"),
+    dynamics!("4"),
+    dynamics!("5"),
+    dynamics!("6"),
+    dynamics!("7"),
+];
+
+const fn with_dynamics() -> [ParamDescriptor; DYN_BASE + 12] {
+    let mut out = [STATIC[0]; DYN_BASE + 12];
+    let mut i = 0;
+    while i < DYN_BASE {
+        out[i] = STATIC[i];
+        i += 1;
+    }
+    let mut b = 0;
+    while b < 6 {
+        out[DYN_BASE + 2 * b] = DYNAMICS[b][0];
+        out[DYN_BASE + 2 * b + 1] = DYNAMICS[b][1];
+        b += 1;
+    }
+    out
+}
+
+const PARAMS: [ParamDescriptor; DYN_BASE + 12] = with_dynamics();
+
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     PortDescriptor {
         id,
@@ -188,7 +266,7 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.eq",
     name: "Fabulous EQ",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &PORTS,
@@ -212,6 +290,23 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
                 params: &[
                     "b5_on", "b5_freq", "b5_gain", "b5_q", "b6_on", "b6_freq", "b6_gain", "b6_q",
                     "b7_on", "b7_freq", "b7_gain", "b7_q", "b8_on", "b8_freq", "b8_slope", "b8_q",
+                ],
+            },
+            Page {
+                name: "Dynamics",
+                params: &[
+                    "b2_dyn",
+                    "b2_thresh",
+                    "b3_dyn",
+                    "b3_thresh",
+                    "b4_dyn",
+                    "b4_thresh",
+                    "b5_dyn",
+                    "b5_thresh",
+                    "b6_dyn",
+                    "b6_thresh",
+                    "b7_dyn",
+                    "b7_thresh",
                 ],
             },
             Page {
@@ -328,6 +423,36 @@ struct Slot {
     coefs: [matched::Coefs; 4],
     /// Per channel.
     state: [[matched::Section; 4]; 2],
+    /// The detector: the band's shape on the input mid, its envelope, and
+    /// the dynamic gain it sets, in dB.
+    detector: Svf,
+    envelope: f32,
+    dynamic: f32,
+}
+
+/// Dyn range and Threshold of band `b`, if it has dynamics.
+fn dynamics(p: &[f32], b: usize) -> Option<(f32, f32)> {
+    if !DYNAMIC.contains(&b) {
+        return None;
+    }
+    let i = DYN_BASE + 2 * (b - DYNAMIC.start());
+    Some((p[i].clamp(-24.0, 24.0), p[i + 1].clamp(-60.0, 0.0)))
+}
+
+/// The dynamic gain for a detector level over the threshold, dB: a 6 dB
+/// soft knee, then 1 dB per [`RATIO`] dB over, up to the Dyn range.
+pub fn dynamic_db(level_db: f32, threshold: f32, range: f32) -> f32 {
+    let over = level_db - threshold;
+    let half = 0.5 * KNEE_DB;
+    let effective = if over <= -half {
+        0.0
+    } else if over < half {
+        (over + half) * (over + half) / (2.0 * KNEE_DB)
+    } else {
+        over
+    };
+    let moved = (effective / RATIO).min(range.abs());
+    if range < 0.0 { -moved } else { moved }
 }
 
 impl Slot {
@@ -345,14 +470,39 @@ impl Slot {
             designed: None,
             coefs: [matched::Coefs::FLAT; 4],
             state: [[matched::Section::default(); 4]; 2],
+            detector: Svf::default(),
+            envelope: 0.0,
+            dynamic: 0.0,
         }
     }
 
-    /// What the filter plays: the glide position with the On fade applied.
+    /// Listens to one input sample (the mid) through the band's shape.
+    #[inline]
+    fn listen(&mut self, mid: f32, attack: f32, release: f32) {
+        let o = self.detector.process(mid);
+        let heard = math::abs(match self.kind {
+            Kind::LowShelf => o.low,
+            Kind::HighShelf => o.high,
+            // The band output at unity gain in the middle.
+            _ => o.band / self.now.q,
+        });
+        let k = if heard > self.envelope {
+            attack
+        } else {
+            release
+        };
+        self.envelope += k * (heard - self.envelope);
+        if self.envelope < 1.0e-12 {
+            self.envelope = 0.0;
+        }
+    }
+
+    /// What the filter plays: the glide position plus the dynamic gain,
+    /// with the On fade applied.
     fn playing(&self) -> Setting {
         let amount = match self.kind {
             Kind::LowCut | Kind::HighCut => self.fade,
-            _ => self.now.amount * self.fade,
+            _ => (self.now.amount + self.dynamic) * self.fade,
         };
         Setting { amount, ..self.now }
     }
@@ -429,6 +579,9 @@ pub struct Eq {
     output: Smoother,
     /// Glide factor per chunk.
     k: f32,
+    /// Detector attack and release factors per sample.
+    attack: f32,
+    release: f32,
 }
 
 impl Default for Eq {
@@ -445,6 +598,8 @@ impl Eq {
             slots: KINDS.map(Slot::new),
             output: Smoother::new(PARAMS[OUTPUT].smoothing, 0.0, 48_000.0),
             k: 0.0,
+            attack: 0.0,
+            release: 0.0,
         };
         eq.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -464,6 +619,8 @@ impl Module for Eq {
         self.sample_rate = ctx.sample_rate;
         self.output = Smoother::new(PARAMS[OUTPUT].smoothing, 0.0, ctx.sample_rate);
         self.k = 1.0 - math::exp(-(CHUNK as f32) / (GLIDE_S * ctx.sample_rate));
+        let per_sample = |ms: f32| 1.0 - math::exp(-1.0 / (ms * 1.0e-3 * ctx.sample_rate));
+        (self.attack, self.release) = (per_sample(ATTACK_MS), per_sample(RELEASE_MS));
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -479,6 +636,10 @@ impl Module for Eq {
         let p = ctx.params;
         self.output.set_target(p[OUTPUT]);
         let targets: [(Setting, f32); BANDS] = core::array::from_fn(|b| target(p, b));
+        // Which bands listen: on, with a Dyn range.
+        let dynamics: [Option<(f32, f32)>; BANDS] = core::array::from_fn(|b| {
+            dynamics(p, b).filter(|&(range, _)| range != 0.0 && targets[b].1 > 0.0)
+        });
         let inp = ctx.inputs;
         let [out_l, out_r] = ctx.outputs else {
             return;
@@ -486,11 +647,34 @@ impl Module for Eq {
         let frame = ctx.transport.frame;
         for i in 0..ctx.frames {
             if (frame + i as u64).is_multiple_of(CHUNK) {
-                for (slot, (t, on)) in self.slots.iter_mut().zip(&targets) {
+                for ((slot, (t, on)), d) in self.slots.iter_mut().zip(&targets).zip(&dynamics) {
+                    slot.dynamic = match d {
+                        Some((range, threshold)) => {
+                            let level = math::gain_to_db(slot.envelope.max(1.0e-9));
+                            dynamic_db(level, *threshold, *range)
+                        }
+                        None => 0.0,
+                    };
                     slot.step(*t, *on, Some(self.k), self.sample_rate);
+                    if d.is_some() {
+                        let shape = match slot.kind {
+                            Kind::Bell => slot.now.q,
+                            _ => core::f32::consts::FRAC_1_SQRT_2,
+                        };
+                        slot.detector.set(slot.now.freq, shape, self.sample_rate);
+                    }
                 }
             }
             let mut y = [inp[0][i], inp[1][i]];
+            let mid = 0.5 * (y[0] + y[1]);
+            for (slot, d) in self.slots.iter_mut().zip(&dynamics) {
+                if d.is_some() {
+                    slot.listen(mid, self.attack, self.release);
+                } else if slot.envelope != 0.0 {
+                    (slot.envelope, slot.dynamic) = (0.0, 0.0);
+                    slot.detector.reset();
+                }
+            }
             for slot in &mut self.slots {
                 y = slot.tick(y);
             }
@@ -664,5 +848,85 @@ mod tests {
             "the bell is in: {}",
             peak(&out[8_000..])
         );
+    }
+
+    fn rms(v: &[f32]) -> f32 {
+        (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt()
+    }
+
+    fn tone(f: f32, amplitude: f32, n: usize) -> Vec<f32> {
+        (0..n)
+            .map(|i| amplitude * math::sin(core::f32::consts::TAU * f * i as f32 / SR))
+            .collect()
+    }
+
+    /// Band 5 at 2.5 kHz, on and flat, with a Dyn range and a −30 dB threshold.
+    fn dynamic_bell(range: f32) -> Vec<f32> {
+        let mut p = defaults();
+        p[index("b5_on")] = 1.0;
+        p[index("b5_freq")] = 2_500.0;
+        p[index("b5_q")] = 2.0;
+        p[index("b5_dyn")] = range;
+        p[index("b5_thresh")] = -30.0;
+        p
+    }
+
+    fn gain_db(p: &[f32], f: f32, amplitude: f32) -> f32 {
+        let input = tone(f, amplitude, 24_000);
+        let out = run(p, &input, 128);
+        20.0 * math::log10(rms(&out[12_000..]) / rms(&input[12_000..]))
+    }
+
+    #[test]
+    fn the_knee_moves_a_band_one_db_per_two_over_up_to_the_range() {
+        assert_eq!(dynamic_db(-40.0, -30.0, -12.0), 0.0);
+        assert!((dynamic_db(-10.0, -30.0, -12.0) + 10.0).abs() < 1e-5);
+        assert!((dynamic_db(0.0, -30.0, -12.0) + 12.0).abs() < 1e-5);
+        assert!((dynamic_db(-10.0, -30.0, 6.0) - 6.0).abs() < 1e-5);
+        // Continuous through the knee.
+        let at = |o: f32| dynamic_db(-30.0 + o, -30.0, -24.0);
+        assert!((at(3.0) - at(2.999)).abs() < 1e-3 && at(-3.0) == 0.0);
+    }
+
+    #[test]
+    fn a_quiet_band_is_untouched_and_dyn_zero_is_the_static_eq() {
+        // −46 dBFS at 2.5 kHz: under the threshold, bit-exact.
+        let input = tone(2_500.0, 0.005, 9_600);
+        assert_eq!(run(&dynamic_bell(-12.0), &input, 128), input);
+        let mut p = dynamic_bell(0.0);
+        p[index("b5_gain")] = 6.0;
+        let mut static_eq = defaults();
+        static_eq[index("b5_on")] = 1.0;
+        static_eq[index("b5_freq")] = 2_500.0;
+        static_eq[index("b5_q")] = 2.0;
+        static_eq[index("b5_gain")] = 6.0;
+        let input = tone(2_500.0, 0.5, 9_600);
+        assert_eq!(run(&p, &input, 128), run(&static_eq, &input, 128));
+    }
+
+    #[test]
+    fn a_loud_band_is_cut_only_while_it_rings_and_lifted_when_asked() {
+        // −6 dBFS: 24 dB over, so −12 dB (the range) or +6 (the range).
+        let cut = gain_db(&dynamic_bell(-12.0), 2_500.0, 0.5);
+        assert!((cut + 12.0).abs() < 1.0, "cut {cut} dB");
+        let lift = gain_db(&dynamic_bell(6.0), 2_500.0, 0.5);
+        assert!((lift - 6.0).abs() < 1.0, "lift {lift} dB");
+        // −18 dBFS: 12 dB over, so about −6.
+        let half = gain_db(&dynamic_bell(-12.0), 2_500.0, 0.125);
+        assert!((half + 6.0).abs() < 1.0, "half {half} dB");
+        // A loud bass note does not trip the 2.5 kHz band.
+        let bass = gain_db(&dynamic_bell(-12.0), 100.0, 0.5);
+        assert!(bass.abs() < 0.2, "bass {bass} dB");
+    }
+
+    #[test]
+    fn dynamic_bands_render_the_same_at_any_block_size() {
+        let mut input = tone(2_500.0, 0.5, 20_000);
+        for (i, x) in input.iter_mut().enumerate() {
+            // A swell, so the band moves.
+            *x *= (i as f32 / 20_000.0).min(1.0);
+        }
+        let p = dynamic_bell(-12.0);
+        assert_eq!(run(&p, &input, 128), run(&p, &input, 37));
     }
 }
