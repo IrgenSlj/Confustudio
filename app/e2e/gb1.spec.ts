@@ -81,8 +81,8 @@ test('uses the deeper pad and mixer area while fitting a phone and tablet', asyn
     const fader = panel(page, 'Mixer channels').getByRole('slider', { name: /Kick Level/ });
     await expect(fader).toBeInViewport({ ratio: 0.999 });
     // At least the designed throw; a taller phone box lengthens it.
-    expect(parseFloat(await fader.evaluate((node) => getComputedStyle(node).height))).toBeGreaterThanOrEqual(204);
-    if (viewport.width === 1280) await expect(fader).toHaveCSS('height', '204px');
+    expect(parseFloat(await fader.evaluate((node) => getComputedStyle(node).height))).toBeGreaterThanOrEqual(288);
+    if (viewport.width === 1280) await expect(fader).toHaveCSS('height', '288px');
   }
 });
 
@@ -1524,9 +1524,10 @@ test('mixer SHIFT swaps every channel fader for low, mid, high and filter', asyn
   await expect(shift).toHaveAttribute('aria-pressed', 'true');
   await expect(kick.getByRole('slider', { name: 'Kick Level' })).toHaveCount(0);
   const tone = kick.getByRole('group', { name: 'Kick tone' }).getByRole('slider');
-  await expect(tone).toHaveCount(3);
-  // FILTER stays on every channel, as big as PAN.
-  const filter = kick.getByRole('slider', { name: 'Kick Filter' });
+  await expect(tone).toHaveCount(4);
+  // FILTER is the bottom tone knob.
+  const filter = tone.last();
+  await expect(filter).toHaveAccessibleName('Kick Filter');
   await filter.focus();
   await page.keyboard.press('ArrowLeft');
   await expect(filter).not.toHaveAttribute('aria-valuetext', '0');

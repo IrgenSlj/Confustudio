@@ -76,8 +76,8 @@
       return {
         voice, lanes, tone, name, first, number, span,
         meter: voice.effects.at(-1)?.id ?? voice.instrument.id,
-        gain: control('gain', 'Level'), pan: control('pan', 'Pan'), filter: control('filter', 'Filter'),
-        tone3: [control('eq_low', 'Low'), control('eq_mid', 'Mid'), control('eq_high', 'High')],
+        gain: control('gain', 'Level'), pan: control('pan', 'Pan'),
+        tone3: [control('eq_low', 'Low'), control('eq_mid', 'Mid'), control('eq_high', 'High'), control('filter', 'Filter')],
         eq: eqSettings(voice.channel),
       };
     }));
@@ -202,7 +202,7 @@
           <button type="button" class="cx-split cx-screen-key" disabled={!canSplit(strip.voice.instrument.id)}
             title="Give every drum in the kit its own mixer channel" onclick={() => onSplit(strip.voice.instrument.id)}>Split kit</button>
         {/if}
-        <div class="cx-ch-pan">{@render knob(strip.pan)}{@render knob(strip.filter)}</div>
+        <div class="cx-ch-pan">{@render knob(strip.pan)}</div>
         <div class="cx-ms">
           <button type="button" class="is-mute" aria-pressed={isMuted} aria-label={`Mute ${strip.name} channel`} onclick={(event) => onMute(strip.lanes, event.shiftKey)}>Mute</button>
           <button type="button" class="is-solo" aria-pressed={isSolo} aria-label={`Solo ${strip.name} channel`} onclick={(event) => onSolo(strip.lanes, event.shiftKey)}>Solo</button>
@@ -231,7 +231,7 @@
     {/each}
     <div class="cx-strip-ch is-master" role="group" aria-label="Master">
       <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>MASTER</b><i>LR</i></span>{@render meter(levels[masterId] ?? 0, 'Output level')}</div>
-      <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift} title="Shift: every channel shows Low, Mid and High knobs instead of its fader"
+      <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift} title="Shift: every channel shows Low, Mid, High and Filter knobs instead of its fader"
         onclick={() => { shift = !shift; }}>Shift</button>
       {@render fader(master, levels[masterId] ?? 0)}
     </div>
