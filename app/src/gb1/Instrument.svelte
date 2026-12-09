@@ -221,7 +221,7 @@
   let clipboard = $state.raw<Map<number, (Step | null)[]> | null>(null);
   const performanceActions = new ActionMap([
     { id: 'fill', label: 'Fill', kind: 'hold', run: (value) => { fill = value > 0; applyFill(); } },
-    { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => { repeat = value > 0; masterPunch('repeat', repeat); } },
+    { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => { repeat = value > 0; masterPunch('repeat', repeat); if (!repeat) endRepeatGesture(); } },
     { id: 'tape', label: 'Tape stop', kind: 'hold', run: (value) => { tape = value > 0; masterPunch('tape', tape); } },
   ]);
 
@@ -1649,7 +1649,43 @@
     }
   }
 
-  function setPerformanceParam(block: number, param: 'filter' | 'crush', value: number) {
+  /** Master REPEAT drag rates (`repeat_div` indices): down slower, up faster. */
+  const REPEAT_RATES = [{ index: 2, label: '1/8' }, { index: 1, label: '1/16' }, { index: 0, label: '1/32' }] as const;
+  /** Vertical travel per rate step and horizontal travel to a full cut, in CSS px. */
+  const REPEAT_RATE_PX = 28;
+  const REPEAT_CUT_PX = 140;
+  let repeatGesture: { block: number; div: number } | null = null;
+
+  /** While REPEAT is held: vertical drag picks the rate, horizontal drag blends to a full cut.
+   *  Both are live engine params only; release restores the saved rate and cuts nothing. */
+  function dragRepeat(dx: number, dy: number) {
+    const block = punchBlock;
+    if (block === undefined || !repeat) return;
+    if (!repeatGesture) {
+      const saved = song?.params[block]?.['repeat_div'];
+      repeatGesture = { block, div: saved ?? descriptor('confu.punch').params.find((p) => p.id === 'repeat_div')!.default };
+    }
+    const step = Math.max(-1, Math.min(1, Math.round(-dy / REPEAT_RATE_PX)));
+    const rate = REPEAT_RATES[1 + step]!;
+    const cut = Math.min(1, Math.abs(dx) / REPEAT_CUT_PX);
+    setPerformanceParam(block, 'repeat_div', rate.index);
+    setPerformanceParam(block, 'cut', cut);
+    clearTimeout(readoutTimer);
+    readout = { id: 'repeat', caption: 'Repeat', value: cut > 0 ? `${rate.label} · cut ${Math.round(cut * 100)}%` : rate.label };
+  }
+
+  function endRepeatGesture() {
+    const gesture = repeatGesture;
+    repeatGesture = null;
+    if (!gesture) return;
+    setPerformanceParam(gesture.block, 'repeat_div', gesture.div);
+    setPerformanceParam(gesture.block, 'cut', 0);
+    delete performanceValues[`${gesture.block}:repeat_div`];
+    delete performanceValues[`${gesture.block}:cut`];
+    readoutTimer = setTimeout(() => { readout = null; }, 600);
+  }
+
+  function setPerformanceParam(block: number, param: 'filter' | 'crush' | 'repeat_div' | 'cut', value: number) {
     const definition = descriptor('confu.punch').params.find((entry) => entry.id === param)!;
     if (!Number.isFinite(value)) return;
     const key = `${block}:${param}`;
@@ -2072,8 +2108,8 @@
       onChange={(value) => { if (swing) applyControl(swing, value); }} onActive={(held) => { if (swing) holdControl(swing, held); }} />{/if}
     <HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
       onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
-    <HoldButton label="Repeat" pressed={repeat} disabled={punchBlock === undefined} hint="Hold to repeat (G)"
-      onHold={(pressed, source) => performanceActions.dispatch('repeat', source, pressed ? 'press' : 'release')} />
+    <HoldButton label="Repeat" pressed={repeat} disabled={punchBlock === undefined} hint="Hold to repeat (G). Drag up or down for 1/8, 1/16, 1/32; sideways to cut"
+      onHold={(pressed, source) => performanceActions.dispatch('repeat', source, pressed ? 'press' : 'release')} onDrag={dragRepeat} />
     <HoldButton label="Tape" pressed={tape} disabled={punchBlock === undefined} hint="Hold to stop the tape (H)"
       onHold={(pressed, source) => performanceActions.dispatch('tape', source, pressed ? 'press' : 'release')} />
     <button type="button" class="gb-text-key cx-keep" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>

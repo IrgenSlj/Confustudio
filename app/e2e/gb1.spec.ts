@@ -2288,3 +2288,23 @@ test('return knobs match the pan knobs and every fader readout stays on one line
   expect(lines.length).toBeGreaterThan(5);
   for (const line of lines) expect(line.lines, line.text).toBe(1);
 });
+
+test('master repeat drag picks the rate vertically and cuts sideways while held', async ({ page }) => {
+  await page.goto('/');
+  const repeat = page.getByRole('group', { name: 'Performance' }).getByRole('button', { name: 'Repeat', exact: true });
+  const box = (await repeat.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const value = page.locator('.cx-screen .cx-focus-value');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(x, y - 40, { steps: 4 });
+  await expect(value).toContainText('1/32');
+  await page.mouse.move(x, y + 40, { steps: 8 });
+  await expect(value).toContainText('1/8');
+  await page.mouse.move(x + 200, y + 40, { steps: 8 });
+  await expect(value).toContainText('cut 100%');
+  await page.mouse.up();
+  await expect(repeat).toHaveAttribute('aria-pressed', 'false');
+  await expect(value).toHaveCount(0);
+});
