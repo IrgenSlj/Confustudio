@@ -127,6 +127,10 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
   At rest the strip is a wire; a song without groups compiles exactly as
   v10 did. Moving a channel between buses fades it out and in over ~5 ms.
 
+- **Track colour**: a track may carry `colour`, a palette name
+  (`green marine orange ember ice amber`) or a lowercase `#rrggbb`;
+  without it the role picks the colour. `SetTrackColour` is undoable and
+  validated in Rust; the field is optional, so no song version bump.
 - Drum lanes may share one `confu.drums` voice (older saves) or own one
   each (`SplitTrack`, factory song). Notes pick the drum voice by semitone.
 - A bypassed insert (song v10, the pedal's footswitch) keeps its slot and
@@ -440,6 +444,14 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
   prototype at 8 kHz (bilinear 0.62); near Nyquist the three terms run
   out (16 kHz: 0.83 vs 1.45 dB).
 - Cuts cascade Butterworth Qs; the Q knob scales the last section.
+- **Dynamic bands** (descriptor v2): shelves and bells (bands 2–7) carry
+  `bN_dyn` (±24 dB) and `bN_thresh` (−60…0 dB). A band-matched SVF on the
+  mid (band-pass ÷ Q for a bell, low- or high-pass for a shelf) feeds a
+  3 ms / 100 ms peak envelope; above threshold the band moves 1 dB per
+  2 dB through a 6 dB soft knee, capped at |Dyn| with Dyn's sign (cut or
+  lift). The move adds to the band's gain at the 32-frame redesign. Dyn 0
+  is the static EQ bit for bit; v1 songs need no migration.
+  CPU 0.44% of a core with every band on and six dynamic.
 - An off or flat band is skipped, so every band out of the way and Output
   at 0 dB passes bit-exact.
 - Tests: `matched::tests` (prototype match, slopes, the section plays its
@@ -505,6 +517,48 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
   `bbd::tests` (unity at DC, delay = taps / clock, aliasing of a slow
   clock, silence, split outputs against single-tap lines).
   CPU: 0.37% of a core on tape, 0.90% BBD at 1/16 with every tap.
+
+## 9b5. BananaMontana saturator (`saturator.rs`, `confu-dsp/src/saturate.rs`)
+
+```
+ x ─► [4×: pre-tone ─► Mode core ─► blend with dry (same closure) ] ─► tilt ±6 dB @1 kHz ─► Output
+       Tape: Langevin core (ADAA) + ⅙ Jiles–Atherton loop (RK4) ─► 90 Hz head bump
+       Tube: tanh(u + b) − tanh(b), b follows the envelope (grid conduction)
+       Iron: low-shelf pre-emphasis ─► soft clip ─► exact de-emphasis
+```
+
+- Drive is level-matched by `MAKEUP_DB` (a −18 dBFS sine keeps its dry
+  RMS); a test re-measures the table. Mode changes crossfade over 10 ms.
+- Full-drive aliasing: −86 dB tape, −61 tube, −62 iron. CPU 3.3% of a core.
+
+## 9b6. Psychotonic fuzz (`fuzz.rs`)
+
+```
+ x ─► [4×: input coupling ─► + Octave (polyBLAMP full-wave fold) ─► gain 12–54 dB
+           ─► Transistor(u + bias − shift) (ADAA2) ] ─► 2-pole Tone LP 1–14 kHz ─► DC 20 Hz ─► makeup
+ shift: peak follower, 1 ms charge / 150 ms discharge, scaled by Bias
+```
+
+- The transistor curve is piecewise quadratic (hard saturation knee, soft
+  cutoff toe), so both antiderivatives are exact. Starved bias gates and
+  sputters on decays. The dry path is delayed two 4× samples.
+- Full-fuzz aliasing at 5 kHz: −92 dB fat, −77 starved, −63 octave.
+  CPU 2.1% of a core.
+
+## 9b7. Ensemble chorus (`ensemble.rs`, `confu-dsp/src/bbd.rs`)
+
+```
+ mid ─► HP 150 Hz 12 dB/oct ─► 3 BBD lines (256 stages, clock 128/delay) ─► equal-power pans (Width) ─┐
+        delay = centre + slow LFO + ~6 Hz LFO, lines 120° apart (Wide: 2 at 180°)                     │
+ L/R dry ───────────────────────────────────────────────────────── × Dry ──(+ wet · Mix)·norm ──────┴─► L/R
+```
+
+- Modes Strings, Wide and Deep set centre, sweeps and filter corners. The
+  sum is power-normalised, `1/√(1 + (0.83·mix·dry)²)`, so chords keep their
+  loudness. Dry 0 leaves the lines alone for a return.
+- A seeded hiss about 85 dB down plays only while sound comes in; one
+  second after silence the lines clear and the pedal sleeps.
+  CPU 1.2% of a core (Strings, full mix).
 
 ## 9c. RonaldDuck ducker (`ducker.rs`, `app/src/gb1/duck.ts`)
 

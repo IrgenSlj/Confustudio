@@ -458,11 +458,9 @@ the order. This list holds each row's scope.
      listening round, and a component-value tone stack if the SVF low-pass
      sounds too plain next to it.
      [Yeh, Abel and Smith, DAFx 2007](https://dafx.de/paper-archive/details/mIq7vlQKu6pUlF467vvhgw)
-   - **Echo:** Return A on the Marsattacks engine, so there is one delay
-     engine (migration approved; the echo first needs a `dry` param so a
-     return is wet-only, then the v14 song migration). Then a BBD compander
-     and its hiss.
-   - **EQ:** dynamic EQ per band. **Ducker:** an audio key.
+   - **Echo:** done as returns: any return can hold Marsattacks (`dry`
+     param, song v17). Open: a BBD compander and its hiss.
+   - **EQ:** dynamic bands done (descriptor v2). **Ducker:** an audio key.
    - **Voice core** (`confu-dsp/src/voice.rs`: allocation, the 3 ms steal
      fade and opt-in round-robin are done; the poly has its own unison and
      the mono its own priority): move last, low and high note priority,
@@ -510,8 +508,6 @@ the order. This list holds each row's scope.
      - Per-voice key-synced phase, LFO-to-LFO depth.
    - **Amp and cab:** triode preamp, power-amp sag, a short
      minimum-phase IR (sources approved by the owner).
-   - **Ensemble:** three LFO phases over the chorus lines (the two-line
-     chorus is in `confu-dsp/src/chorus.rs`).
    - **Timeline lanes:**
      - Any `(block, param)`, with clip lanes per pattern and song lanes
        with curved segments.
@@ -586,7 +582,7 @@ prototype is either ported or superseded.
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | S1 test release | Stereo WAV, pad and step playback with band-limited sinc reads, local save and portable project import/export. Next are device acceptance, a lockable bank and sample shaping. [Sampler](SAMPLER.md) |
-| R6 Sound and character | in progress | Twelve pedals with saturator and fuzz, glide, fader law and tapers, trails, FireFighter with hold and two-stage release, voice allocator with round-robin, BBD chorus; next: saturator and fuzz prints and audition, ensemble chorus, dynamic EQ, echo return and shared voice core |
+| R6 Sound and character | in progress | Thirteen pedals: saturator, fuzz, ensemble chorus and a dynamic EQ joined on 2026-12-09; returns A–H from any pedal (song v17); per-track colour. Next: the [session queue](#session-queue-2026-12-09) |
 | Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon use scrollable direction C faces in the left instrument rack. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
@@ -627,6 +623,24 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 | Browser interaction (18, 27–29) | Reproducible demo and stress traces. Tempo command fast path and cheaper effect drawer mount. | Mixer opening profiled 2026-12-08 (Pixel 7 viewport, 4× CPU): stress 81 ms longest task, 200 ms interaction; demo 60–69 ms. Svelte mount is ~85 ms of JS samples, the rest is style and layout of the console DOM (16 LED elements per meter, two knob controls per strip). Removing the mount-time scroll read only moved the layout. Next: fewer meter nodes (one element with a gradient mask) and measure again |
 | Capture and project continuity (12, 24, 39–41, 46) | Timed Keep takes, streamed in pooled chunks, with engine-timed bar cues. 24-bit arrangement WAV with cancellation, editable song interchange, Sampler S1 PCM bundles and retryable autosave with quota and two-tab recovery. | Sharing, stems, the lockable sample bank and wet-only Return A |
 | Sound and navigation (20, 30, 54) | FireFighter detector fix, independent peak check and both portrait Master entries | Second loudness implementation and level-matched listening |
+
+### Session queue (2026-12-09)
+
+Start each session here, in order; strike items as they land.
+
+1. **DSP engineering review.** Finish the audit of instrument circuits,
+   effect circuits and Rust/WASM speed against the published state of the
+   art (local notes in `.research/dsp-engineering-review/`, gitignored).
+   Turn its ranked changes into numbered items below, each with a metric.
+2. Saturator and fuzz prints, then a level-matched listening round for
+   the saturator, fuzz, ensemble and dynamic EQ (A/B renders in `target/demo/`).
+3. U35 step selection and per-step locks (design first with the owner).
+4. Shared voice core (priority, unison, drift), ducker audio key, mix
+   gain-staging validation, demo song and factory sounds.
+5. Physical device gate (§9 rows 2–3), then close R4 (§9 row 6).
+6. R5 sampler: device acceptance, then shaping and resampling.
+7. Owner calls: PR #112, palette additions for track colours, the
+   Ensemble pedal's name.
 
 ### Engineering before detailed UI/UX tuning
 
