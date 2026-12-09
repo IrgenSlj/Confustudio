@@ -165,7 +165,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         controls: &["gain", "return_a", "return_b", "return_c"],
         pages: &[Page {
             name: "Master",
-            params: &["gain", "return_a", "return_b", "return_c", "return_d", "return_e", "return_f", "return_g", "return_h"],
+            params: &[
+                "gain", "return_a", "return_b", "return_c", "return_d", "return_e", "return_f",
+                "return_g", "return_h",
+            ],
         }],
     },
 };

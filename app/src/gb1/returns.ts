@@ -5,7 +5,7 @@ import { blockDescriptor } from '../params';
 /** Short pedal names for keys, strip heads and send knobs. */
 const SHORT: Record<string, string> = {
   'confu.delay': 'Delay', 'confu.reverb': 'Reverb', 'confu.echo': 'Echo', 'confu.saturator': 'Sat',
-  'confu.fuzz': 'Fuzz', 'confu.overdrive': 'Drive', 'confu.distortion': 'Dist', 'confu.compressor': 'Comp',
+  'confu.fuzz': 'Fuzz', 'confu.ensemble': 'Chorus', 'confu.overdrive': 'Drive', 'confu.distortion': 'Dist', 'confu.compressor': 'Comp',
   'confu.ducker': 'Duck', 'confu.eq': 'EQ', 'confu.punch': 'Punch',
 };
 

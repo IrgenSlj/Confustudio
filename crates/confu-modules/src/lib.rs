@@ -13,6 +13,7 @@ pub mod distortion;
 pub mod drums;
 pub mod ducker;
 pub mod echo;
+pub mod ensemble;
 pub mod eq;
 pub mod fuzz;
 pub mod group;
@@ -51,6 +52,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &saturator::DESCRIPTOR,
     &distortion::DESCRIPTOR,
     &fuzz::DESCRIPTOR,
+    &ensemble::DESCRIPTOR,
     &echo::DESCRIPTOR,
     &acid::DESCRIPTOR,
     &mono::DESCRIPTOR,
@@ -81,6 +83,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.saturator" => Some(Box::new(saturator::Saturator::new())),
         "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
         "confu.fuzz" => Some(Box::new(fuzz::Fuzz::new())),
+        "confu.ensemble" => Some(Box::new(ensemble::Ensemble::new())),
         "confu.echo" => Some(Box::new(echo::Echo::new())),
         "confu.acid" => Some(Box::new(acid::Acid::new())),
         "confu.mono" => Some(Box::new(mono::Mono::new())),

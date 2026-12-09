@@ -37,6 +37,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.saturator", 8.0),  // 3.27, 4x tape RK2/RK4 at default drive (RK4 throughout: 5.5)
     ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
     ("confu.fuzz", 6.0),       // 2.11, 4x rectifier, bias shift and ADAA2 transistor clip
+    ("confu.ensemble", 6.0),   // 1.23, three BBD lines with hiss, Strings at full mix
     ("confu.echo", 2.0),       // 0.90, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
     ("confu.sampler", 3.0),    // 0.60, stereo 64-tap sinc reads and retriggers

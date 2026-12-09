@@ -1224,7 +1224,11 @@ mod tests {
         }
         // Main fades out over SWITCH samples, then bus A fades in.
         let (main, bus) = (&reference[0], &reference[STRIDE]);
-        assert!(reference[STRIDE + 2..2 * STRIDE].iter().all(|o| o.iter().all(|&x| x == 0.0)));
+        assert!(
+            reference[STRIDE + 2..2 * STRIDE]
+                .iter()
+                .all(|o| o.iter().all(|&x| x == 0.0))
+        );
         let total: Vec<f32> = main.iter().zip(bus).map(|(a, b)| a + b).collect();
         let max_step = total
             .windows(2)

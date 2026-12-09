@@ -390,7 +390,10 @@ pub fn compile(song: &Song) -> Compiled {
         cables.extend(inputs.iter().map(|&input| ((mix, port), input)));
         if let Some((l, r)) = *output {
             let master = &confu_modules::master::DESCRIPTOR;
-            let (ml, mr) = (master.inputs[2 + 2 * send].id, master.inputs[3 + 2 * send].id);
+            let (ml, mr) = (
+                master.inputs[2 + 2 * send].id,
+                master.inputs[3 + 2 * send].id,
+            );
             cables.extend([(l, (bus, ml)), (r, (bus, mr))]);
         }
     }

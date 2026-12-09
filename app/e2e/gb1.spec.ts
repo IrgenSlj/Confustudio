@@ -247,7 +247,7 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await board.getByRole('button', { name: /Add effect/ }).click();
   // The picker lists the owner's order: space, performance, tone, dynamics, colour.
   const kinds = await board.locator('.cf-pedal-card-type').allTextContents();
-  expect(kinds.slice(0, 11)).toEqual(['House delay', 'House reverb', 'Performance FX', 'Eight-band EQ', 'Compressor', 'Tape echo', 'Saturator', 'Overdrive', 'Distortion', 'Fuzz', 'Ducker']);
+  expect(kinds.slice(0, 12)).toEqual(['House delay', 'House reverb', 'Performance FX', 'Eight-band EQ', 'Compressor', 'Tape echo', 'Saturator', 'Overdrive', 'Distortion', 'Fuzz', 'Ensemble chorus', 'Ducker']);
   await board.getByRole('button', { name: 'Delay', exact: true }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
   // The footswitch bypasses the pedal and keeps it on the board.
@@ -1920,6 +1920,20 @@ test('the fuzz wears Fuzz, Bias, Tone and Octave with the blend on the foot', as
   for (const name of ['Fuzz', 'Bias', 'Tone', 'Octave', 'Mix']) {
     await expect(pedal.getByRole('slider', { name: new RegExp(name) })).toBeVisible();
   }
+});
+
+test('the ensemble chorus wears Mode, Rate, Depth and Shimmer with the blend on the foot', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.locator('button:has(.cf-pedal-card-type)', { hasText: 'Ensemble chorus' }).first().click();
+  const pedal = board.locator('[data-effect="confu.ensemble"]');
+  await expect(pedal).toBeVisible();
+  for (const name of ['Mode', 'Rate', 'Depth', 'Shimmer', 'Mix']) {
+    await expect(pedal.getByRole('slider', { name: new RegExp(name) })).toBeVisible();
+  }
+  await expect(pedal.getByRole('slider', { name: /Mode/ })).toHaveAttribute('aria-valuetext', 'Strings');
 });
 
 test('the master board ends on the FireFighter limiter, bolted on and always on', async ({ page }) => {

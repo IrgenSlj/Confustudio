@@ -438,7 +438,9 @@ impl Song {
 
     /// The default in this routing context. Inserts keep a dry path; a
     /// return channel's pedal is wet only (the dry signal is already in the
-    /// mix).
+    /// mix). A space pedal built for returns (its dry rests at zero) starts
+    /// a third wet on an insert; a pedal built for inserts keeps its own
+    /// blend there.
     pub fn parameter_default(&self, block: BlockId, param: &ParamDescriptor) -> f64 {
         let is_return = self.topology.is_return(block);
         match param.id {
@@ -449,7 +451,8 @@ impl Song {
                 if !is_return
                     && self
                         .block_descriptor(block)
-                        .is_some_and(|d| d.param_index("dry").is_some()) =>
+                        .and_then(|d| d.param_index("dry").map(|i| d.params[i].default))
+                        .is_some_and(|dry| dry == 0.0) =>
             {
                 0.35
             }

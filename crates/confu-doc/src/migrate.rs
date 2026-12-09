@@ -31,9 +31,9 @@ pub fn migrate(value: &Value) -> Result<Song, DocError> {
         // v9 added track automation (absent: none); v10 insert bypass
         // (absent: on); v11 groups (absent: none); v12 stores a melodic
         // step's note in semitones instead of a row of the track's scale.
-        11.0 | 10.0 | 9.0 | 8.0 => Song::from_value_current(&return_channels(
-            &eq_inner_bands_off(&rows_to_notes(value)),
-        )),
+        11.0 | 10.0 | 9.0 | 8.0 => {
+            Song::from_value_current(&return_channels(&eq_inner_bands_off(&rows_to_notes(value))))
+        }
         // v6 added track lengths (absent reads as 16) and longer patterns;
         // v7 per-track patterns in arrangement sections (absent: none).
         7.0 | 6.0 | 5.0 => Song::from_value_current(&return_channels(&eq_inner_bands_off(

@@ -255,13 +255,9 @@ impl Topology {
             Chain::Group(id) => {
                 Some(&mut self.groups.iter_mut().find(|g| g.strip.id == id)?.effects)
             }
-            Chain::Return(send) => Some(
-                &mut self
-                    .returns
-                    .iter_mut()
-                    .find(|r| r.send == send)?
-                    .effects,
-            ),
+            Chain::Return(send) => {
+                Some(&mut self.returns.iter_mut().find(|r| r.send == send)?.effects)
+            }
         }
     }
 
@@ -402,7 +398,10 @@ impl Topology {
         }
         for r in &self.returns {
             if r.effects.len() > 1 {
-                return Err(format!("a return holds one pedal; return {} has more", r.send));
+                return Err(format!(
+                    "a return holds one pedal; return {} has more",
+                    r.send
+                ));
             }
             // A send is a mono sum, so the pedal starts as an insert would.
             check_chain(&confu_modules::mixer::DESCRIPTOR, &r.effects)?;

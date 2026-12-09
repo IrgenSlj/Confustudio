@@ -201,7 +201,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         controls: &["gain", "pan", "mute", "send_a", "send_b"],
         pages: &[Page {
             name: "Group",
-            params: &["gain", "pan", "mute", "send_a", "send_b", "send_c", "send_d", "send_e", "send_f", "send_g", "send_h"],
+            params: &[
+                "gain", "pan", "mute", "send_a", "send_b", "send_c", "send_d", "send_e", "send_f",
+                "send_g", "send_h",
+            ],
         }],
     },
 };

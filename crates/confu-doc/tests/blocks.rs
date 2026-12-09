@@ -1406,7 +1406,10 @@ fn any_pedal_opens_a_return_and_closing_it_forgets_its_sends_exactly() {
     let with_levels = song.clone();
     let undo_remove = edit(&mut song, TopologyEdit::RemoveReturn(2));
     let json = song.to_json();
-    assert!(!json.contains("send_c") && !json.contains("return_c"), "{json}");
+    assert!(
+        !json.contains("send_c") && !json.contains("return_c"),
+        "{json}"
+    );
     assert!(!compile(&song).slots.contains_key(&40));
     undo_remove.apply(&mut song).unwrap();
     assert_eq!(song, with_levels);

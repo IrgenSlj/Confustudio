@@ -31,7 +31,7 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             "master" => Ok(Chain::Master),
             "group" => Ok(Chain::Group(r.field("group")?.block_id()?)),
             "return" => Ok(Chain::Return(
-                r.field("send")?.index(crate::MAX_RETURNS)? as usize,
+                r.field("send")?.index(crate::MAX_RETURNS)? as usize
             )),
             _ => Err(r.error("expected a voice, group, return or master chain")),
         }
