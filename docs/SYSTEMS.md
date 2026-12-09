@@ -34,11 +34,20 @@ Update a schematic in the same change that alters the circuit it draws.
   applies initial runtime controls to new sequencers ahead of their first
   render and acknowledges the graph on success. A fresh song starts stopped.
   See [browser audio](BROWSER-AUDIO.md) for ordering, recovery and budgets.
+- **Keep takes.** KEEP records the next N bars (up to two hours) from the
+  next bar line that `confu_capture_clock` reports, and ends on the bar line
+  that completes the take, when the transport stops, on a new song or when
+  pressed again. The worklet's `TakeRecorder` (`app/src/take.ts`) fills
+  stereo chunks the page lends it over the take's own port and returns
+  after use; it never allocates sample memory, and frames it cannot place
+  are counted as dropped. The page's `TakeWriter` turns each chunk into
+  24-bit PCM in its own Blob part, so a long take never needs one buffer,
+  and writes a `cue ` point at every bar line.
 - **Metronome beside the program.** `Click` and `CountIn` records
   (types 10 and 11) drive `confu-engine/src/metronome.rs`. The click renders
   into its own buffer on the anchored clock; the worklet adds it to the
-  device output after Keep reads the program, so it never passes the master
-  chain, Keep or an export. A count-in clicks four beats and starts the
+  device output after a Keep take reads the program, so it never passes the
+  master chain, Keep or an export. A count-in clicks four beats and starts the
   transport on the exact frame of the fifth (the block splits there). Play
   and Stop cancel it. Runtime only, never in the song.
 - **Note repeat on the clock.** A `Repeat` record (type 12) gives a slot a

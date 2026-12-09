@@ -3,11 +3,11 @@
 import workletUrl from './worklet.ts?worker&url';
 import engineWasmUrl from './wasm/confu_web.wasm?url';
 import type { BlockId, DocumentUpdate } from './document';
-import { MAX_SUBSCRIPTIONS, type EngineStartup, type FromWorklet, type KeepAudio, type SignalTap, type Telemetry, type ToWorklet } from './messages';
+import { MAX_SUBSCRIPTIONS, type EngineStartup, type FromWorklet, type SignalTap, type Telemetry, type ToWorklet } from './messages';
 import { unpackTelemetry } from './telemetry-packet';
 import { inputOutputTime, OutputTelemetry } from './output-telemetry';
 import { PatchCompiler } from './patch-compiler';
-import { stereoWav } from './recent-audio';
+import { TAKE_CHUNK_FRAMES, TAKE_POOL, TakeWriter, type TakeMessage } from './take';
 import { Encoder } from './protocol';
 import type { SamplePage } from './sample-transfer';
 
@@ -448,25 +448,40 @@ export class EngineHost {
     }
   }
 
-  /** The most recent two bars of stereo output, at the current tempo. */
-  async keep(tempo: number): Promise<Blob | undefined> {
+  /**
+   * Records the next `bars` bars of stereo output, from the next bar line of
+   * the engine clock, as a 24-bit WAV. `stop` ends it early and keeps what was
+   * recorded; so do a stopped transport and a new song. `bar` reports each
+   * completed bar. Resolves undefined if nothing was recorded.
+   */
+  take(bars: number, bar?: (count: number) => void): { done: Promise<{ wav: Blob; dropped: number } | undefined>; stop: () => void } {
     const rate = this.context.sampleRate;
-    const frames = Math.round(8 * 60 / tempo * rate);
-    const destination = new Float32Array(2 * frames);
     const { port1, port2 } = new MessageChannel();
-    const capture = await new Promise<KeepAudio | null>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        port1.close();
-        reject(new Error('Audio capture timed out'));
-      }, 2000);
-      port1.onmessage = (event: MessageEvent<KeepAudio | null>) => {
-        clearTimeout(timeout);
-        port1.close();
-        resolve(event.data);
+    const writer = new TakeWriter();
+    const buffers = Array.from({ length: TAKE_POOL }, () => new Float32Array(2 * TAKE_CHUNK_FRAMES));
+    let count = 0;
+    const done = new Promise<{ wav: Blob; dropped: number } | undefined>((resolve, reject) => {
+      const signal = this.lifecycle.signal;
+      const closed = () => { port1.close(); reject(new Error('audio engine is closed')); };
+      signal.addEventListener('abort', closed, { once: true });
+      port1.onmessage = (event: MessageEvent<TakeMessage>) => {
+        const m = event.data;
+        if (m.type === 'chunk') {
+          writer.push(m.samples, m.frames);
+          port1.postMessage(m.samples, [m.samples.buffer]);
+        } else if (m.type === 'bar') {
+          writer.bar(m.frame);
+          bar?.(++count);
+        } else {
+          signal.removeEventListener('abort', closed);
+          port1.close();
+          const wav = writer.finish(rate);
+          resolve(wav && { wav, dropped: m.dropped / rate });
+        }
       };
-      this.post({ type: 'keep', samples: destination, reply: port2 }, [port2, destination.buffer]);
     });
-    if (capture?.samples.length) return stereoWav(capture.samples, rate, capture.barFrames);
+    this.post({ type: 'take', bars, buffers, reply: port2 }, [port2, ...buffers.map((b) => b.buffer)]);
+    return { done, stop: () => this.post({ type: 'takeStop' }) };
   }
 
   /** Replaces the patch. A live edit (the patch has `carry`) keeps the transport

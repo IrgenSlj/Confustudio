@@ -4,11 +4,11 @@
 // A patch load is an ordering barrier for records addressed to the old graph.
 
 import {
-  DISPLAY_METRICS, type EngineStartup, type FromWorklet, type KeepAudio, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
+  DISPLAY_METRICS, type EngineStartup, type FromWorklet, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
   SCOPE_VALUES, SPECTRUM_BANDS, TAP_FLAGS, type SignalTap, TELEMETRY_EVERY,
   type TelemetryPacket, type ToWorklet,
 } from './messages';
-import { RecentAudio } from './recent-audio';
+import { TakeRecorder } from './take';
 import { applySamplePage, type SampleExports } from './sample-transfer';
 import { TELEMETRY_BYTES, TELEMETRY_HEADER } from './telemetry-packet';
 
@@ -42,9 +42,6 @@ const TELEMETRY_FRAMES = BLOCK * TELEMETRY_EVERY;
 // Frames the output ramps over when the engine stops short: about 1.3 ms
 // at 48 kHz, long enough to remove the step and shorter than one block.
 const FADE_FRAMES = 64;
-// Copy at most 32 KiB before each engine block. That outruns the ring's
-// writer by at least 32×, even if the request takes the entire live history.
-const KEEP_COPY_SAMPLES = 8192;
 const CONTROL_BATCHES_PER_BLOCK = 16;
 const CONTROL_BYTES_PER_BLOCK = 12 * 1024;
 const MAX_QUEUED_BATCHES = 128;
@@ -80,8 +77,7 @@ class PacketBuffer {
 class ConfuProcessor extends AudioWorkletProcessor {
   private x: Exports;
   private engine: number;
-  private recent = new RecentAudio(sampleRate);
-  private keepRead: (KeepAudio & { start: number; end: number; offset: number; reply: MessagePort }) | undefined;
+  private readonly take = new TakeRecorder();
   private readonly queue = new Array<Uint8Array | undefined>(MAX_QUEUED_BATCHES);
   private readonly tickets: number[] = new Array(MAX_QUEUED_BATCHES).fill(0);
   private readonly drained: Extract<FromWorklet, { type: 'controlsDrained' }> = { type: 'controlsDrained', ticket: 0 };
@@ -196,11 +192,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
       if (m.buffer.byteLength === TELEMETRY_BYTES && this.availablePackets < TELEMETRY_BUFFERS) {
         this.packets[this.availablePackets++] = new PacketBuffer(m.buffer);
       }
-    } else if (m.type === 'keep') {
-      this.cancelKeep();
-      const { start, length, barFrames } = this.recent.range(m.samples.length);
-      this.keepRead = { start, end: length, offset: 0, samples: m.samples, barFrames, reply: m.reply };
-      this.copyKeep();
+    } else if (m.type === 'take') {
+      this.take.start(m.bars, m.buffers, m.reply);
+    } else if (m.type === 'takeStop') {
+      this.take.stop();
     } else if (m.type === 'load') {
       // The sender waits for old-graph credits before replacing the graph.
       // Keep that drain under the normal per-block control budget.
@@ -212,8 +207,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       const result = m.prepared ? this.x.confu_load_prepared(this.engine, size) : this.x.confu_load_patch(this.engine, size);
       if (result === 0) {
         if (!m.live) {
-          this.cancelKeep();
-          this.recent.clear();
+          this.take.stop();
         }
         this.enqueueControls(m.records);
         this.monitor(m.taps);
@@ -281,28 +275,6 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.previewKeys[index] = previewKey;
     this.tickets[index] = ticket;
     this.queuedBytes += records.length;
-  }
-
-  private cancelKeep(): void {
-    const pending = this.keepRead;
-    if (!pending) return;
-    this.keepRead = undefined;
-    pending.reply.postMessage(null);
-    pending.reply.close();
-  }
-
-  private copyKeep(): void {
-    const pending = this.keepRead;
-    if (!pending) return;
-    const next = Math.min(pending.offset + KEEP_COPY_SAMPLES, pending.end);
-    this.recent.read(pending.start, pending.samples, pending.offset, next);
-    pending.offset = next;
-    if (next === pending.end) {
-      const samples = pending.samples.subarray(0, next);
-      this.keepRead = undefined;
-      pending.reply.postMessage({ samples, barFrames: pending.barFrames } satisfies KeepAudio, [samples.buffer]);
-      pending.reply.close();
-    }
   }
 
   private applyQueue(): void {
@@ -375,14 +347,13 @@ class ConfuProcessor extends AudioWorkletProcessor {
   }
 
   private render(frames: number, out: Float32Array[] | undefined, offset: number): void {
-    this.copyKeep();
     const n = this.x.confu_process(this.engine, frames);
     this.refreshViews();
     if (n) this.renderedEnd = currentFrame + offset + n;
     const left = out?.[0];
     const right = out?.[1];
     // The metronome joins what the player hears here, after the program
-    // was captured for Keep and never inside the master chain.
+    // was captured for a Keep take and never inside the master chain.
     const click = this.click;
     if (left) for (let i = 0; i < n; i++) left[offset + i] = this.left[i]! + click[i]!;
     if (right) for (let i = 0; i < n; i++) right[offset + i] = this.right[i]! + click[i]!;
@@ -397,7 +368,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
 
     const barOffset = this.x.confu_capture_clock(this.engine);
     const playing = barOffset !== -2;
-    if (playing && left && right) this.recent.push(this.left, this.right, n, barOffset);
+    this.take.push(this.left, this.right, n, barOffset);
     let hit = false;
     for (let i = 0; i < this.noteCount; i++) {
       if (this.x.confu_emitted_note_on(this.engine, this.noteTaps[i]!.slot)) {

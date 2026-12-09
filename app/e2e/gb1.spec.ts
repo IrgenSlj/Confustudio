@@ -135,6 +135,62 @@ test('worklet drives the real playhead and output meter', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
 
+test('KEEP records the chosen bars from a bar line and downloads a 24-bit WAV', async ({ page }) => {
+  await page.goto('/');
+  const keep = page.getByRole('button', { name: /^Keep/ });
+  // Arrow keys pick the length; a drag sideways jumps by a quarter.
+  await keep.focus();
+  await keep.press('ArrowUp');
+  await expect(keep).toHaveAccessibleName('Keep 2 bars');
+  await keep.press('ArrowDown');
+  await expect(keep).toHaveAccessibleName('Keep 1 bar');
+  // Pressed while stopped, it waits for play.
+  await keep.click();
+  await expect(keep).toHaveAttribute('aria-pressed', 'true');
+  const download = page.waitForEvent('download', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('CONFUstudio-keep.wav');
+  const bytes = await readFile((await file.path())!);
+  expect(bytes.subarray(0, 4).toString()).toBe('RIFF');
+  expect(bytes.readUInt16LE(34)).toBe(24);
+  // One bar at the song's tempo, to the frame, and a cue at its start.
+  const tempo = Number(await page.getByRole('slider', { name: 'Tempo', exact: true }).getAttribute('aria-valuetext'));
+  const rate = bytes.readUInt32LE(24);
+  expect(Math.abs(bytes.readUInt32LE(40) / 6 - 240 / tempo * rate)).toBeLessThanOrEqual(1);
+  const cue = bytes.indexOf('cue ', 44 + bytes.readUInt32LE(40));
+  expect(bytes.readUInt32LE(cue + 8)).toBe(1);
+  await expect(keep).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
+test('KEEP: a sideways drag sets the length without starting; pressed again it stops early', async ({ page }) => {
+  await page.goto('/');
+  const keep = page.getByRole('button', { name: /^Keep/ });
+  const box = (await keep.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  // Sideways grows by a quarter a step (in the device's own pixels).
+  await expect(keep).toHaveAccessibleName(/^Keep (\d{1,2}) bars$/);
+  const length = Number((await keep.getAttribute('aria-label'))!.match(/\d+/)![0]);
+  expect(length).toBeGreaterThanOrEqual(4);
+  await expect(keep).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await keep.click();
+  await expect(keep).toHaveAccessibleName(`Keep: bar 1 of ${length}`, { timeout: 8000 });
+  const download = page.waitForEvent('download');
+  await keep.click();
+  const bytes = await readFile((await (await download).path())!);
+  const tempo = Number(await page.getByRole('slider', { name: 'Tempo', exact: true }).getAttribute('aria-valuetext'));
+  const frames = bytes.readUInt32LE(40) / 6;
+  const bar = 240 / tempo * bytes.readUInt32LE(24);
+  expect(frames).toBeGreaterThan(bar);
+  expect(frames).toBeLessThan(2 * bar);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
 test('edits the pedalboard live without stopping the groove', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
@@ -770,9 +826,10 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await sliders.getByRole('slider', { name: 'Attack', exact: true }).press('End');
   await expect(envelope).not.toHaveAttribute('d', before!);
 
-  for (const name of ['Fill', 'Repeat', 'Tape', 'Keep']) {
+  for (const name of ['Fill', 'Repeat', 'Tape']) {
     await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();
   }
+  await expect(strip.getByRole('button', { name: /^Keep/ })).toBeVisible();
   const tempo = strip.getByRole('slider', { name: 'Tempo' });
   if (!isMobile) {
     await tempo.hover();
@@ -822,32 +879,6 @@ test('tapping a Band member wakes the screen on that track', async ({ page }) =>
   await expect(trackKey(page, 'Hat')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.cx-wake-ripple')).toHaveCount(1);
   await expect(page.locator('.cx-wake-ripple')).toHaveCount(0);
-});
-
-test('Keep downloads recent stereo output after stopping', async ({ page }) => {
-  await page.goto('/');
-  const keep = page.getByRole('button', { name: 'Keep', exact: true });
-  await expect(keep).toBeDisabled();
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(keep).toBeEnabled({ timeout: 8000 });
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
-
-  const [download] = await Promise.all([page.waitForEvent('download'), keep.click()]);
-  expect(download.suggestedFilename()).toBe('CONFUstudio-keep.wav');
-  const bytes = await readFile((await download.path())!);
-  expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
-  expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
-  expect(bytes.readUInt16LE(22)).toBe(2);
-  expect(bytes.readUInt16LE(34)).toBe(24);
-  expect(bytes.readUInt32LE(4)).toBe(bytes.length - 8);
-  const end = 44 + bytes.readUInt32LE(40);
-  expect(bytes.subarray(44, end).some((byte) => byte !== 0)).toBe(true);
-  expect(bytes.toString('ascii', end, end + 4)).toBe('cue ');
-  expect(bytes.readUInt32LE(end + 4)).toBe(bytes.length - end - 8);
-  expect(bytes.readUInt32LE(end + 8)).toBeGreaterThanOrEqual(1);
-  expect(bytes.toString('ascii', end + 20, end + 24)).toBe('data');
-  expect(bytes.readUInt32LE(end + 32)).toBe(0);
 });
 
 test('keeps Roll in the same gear slot across track kinds', async ({ page }) => {

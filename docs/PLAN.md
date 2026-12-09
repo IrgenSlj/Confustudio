@@ -483,7 +483,7 @@ the order. This list holds each row's scope.
      OPFS. They stream to the worklet in chunks, into pools allocated at
      load time.
    - **Resampling:** record the master or any track or bus tap into a pad
-     through the engine capture path. Keep reuses frame-stamped master history.
+     through the engine capture path, reusing Keep's bar-aligned take chunks.
    - **Full sampler:**
      - Slicing by grid, transient (spectral flux) or hand, with chop to
        pads.
@@ -622,7 +622,7 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 | Live graph edits (21) | Worker prepares and validates routing and execution order. New lanes receive runtime controls in the load transaction. Carried lanes preserve scheduled controls. | Measure live slot construction and reclamation on physical stress runs before changing the ownership model |
 | Controls and telemetry (22–23) | Bounded queues, coalescing, overload resync and local counters. Visible-chain analyzers, staggered FFTs and recyclable telemetry buffers. | Check combined callback behavior on physical devices |
 | Browser interaction (18, 27–29) | Reproducible demo and stress traces. Tempo command fast path and cheaper effect drawer mount. | Mixer opening profiled 2026-12-08 (Pixel 7 viewport, 4× CPU): stress 81 ms longest task, 200 ms interaction; demo 60–69 ms. Svelte mount is ~85 ms of JS samples, the rest is style and layout of the console DOM (16 LED elements per meter, two knob controls per strip). Removing the mount-time scroll read only moved the layout. Next: fewer meter nodes (one element with a gradient mask) and measure again |
-| Capture and project continuity (12, 24, 39–41, 46) | Bounded Keep readout with engine-timed bar cues. 24-bit arrangement WAV with cancellation, editable song interchange, Sampler S1 PCM bundles and retryable autosave with quota and two-tab recovery. | Sharing, stems, the lockable sample bank and wet-only Return A |
+| Capture and project continuity (12, 24, 39–41, 46) | Timed Keep takes, streamed in pooled chunks, with engine-timed bar cues. 24-bit arrangement WAV with cancellation, editable song interchange, Sampler S1 PCM bundles and retryable autosave with quota and two-tab recovery. | Sharing, stems, the lockable sample bank and wet-only Return A |
 | Sound and navigation (20, 30, 54) | FireFighter detector fix, independent peak check and both portrait Master entries | Second loudness implementation and level-matched listening |
 
 ### Engineering before detailed UI/UX tuning
@@ -636,8 +636,8 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    Round 2 (U10–U18) and round 3 (U19–U31, the last UI round before sound
    engineering) are recorded; every item lands before step 2. Each note's
    **Done.** line is the status. Open on 2026-12-09: the U18 master
-   group bar (return from any pedal needs a Rust command), U28 (KEEP timed
-   WAV recording on the engine clock), U34 (mouse audit) and U35 (step
+   group bar (return from any pedal needs a Rust command), U34 (mouse
+   audit) and U35 (step
    selection and per-step locks, design first with the owner).
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.

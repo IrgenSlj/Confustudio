@@ -1,12 +1,32 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
-import type { FromWorklet, KeepAudio, Telemetry, TelemetryPacket, ToWorklet } from './messages';
+import type { FromWorklet, Telemetry, TelemetryPacket, ToWorklet } from './messages';
+import type { TakeMessage } from './take';
 import { unpackTelemetry } from './telemetry-packet';
 import { Encoder } from './protocol';
 
 type Processor = AudioWorkletProcessor & {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
+
+/** A take port that returns every chunk at once, as the page does. */
+function takePort(chunkFrames = 100) {
+  const samples: number[] = [];
+  const messages: TakeMessage[] = [];
+  const port = {
+    onmessage: null as ((event: MessageEvent) => void) | null,
+    postMessage(m: TakeMessage) {
+      messages.push(m);
+      if (m.type === 'chunk') {
+        samples.push(...m.samples.subarray(0, 2 * m.frames));
+        port.onmessage?.({ data: m.samples } as MessageEvent);
+      }
+    },
+    close() {},
+  };
+  const buffers = [0, 1].map(() => new Float32Array(2 * chunkFrames));
+  return { port: port as unknown as MessagePort, buffers, samples, messages };
+}
 
 async function harness(recycle = true) {
   const rate = 48_000;
@@ -54,12 +74,14 @@ async function harness(recycle = true) {
   return { rate, messages, packets, patch, create };
 }
 
-test('fills variable render quanta and clocks telemetry and Keep across engine blocks', async () => {
+test('fills variable render quanta and clocks telemetry and a Keep take across engine blocks', async () => {
   try {
     const { rate, messages, patch, create } = await harness();
-    function render(quanta: number[], drainBlocks = 0) {
+    function render(quanta: number[], bars = 1) {
       const { processor, receive } = create();
       receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Encoder().play().take() });
+      const take = takePort();
+      receive({ type: 'take', bars, buffers: take.buffers, reply: take.port });
       const left: number[] = [];
       const right: number[] = [];
       for (const frames of quanta) {
@@ -70,22 +92,7 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
         left.push(...l);
         right.push(...r);
       }
-      let keep: Float32Array | undefined;
-      let barFrames: number[] | undefined;
-      const reply = {
-        postMessage(capture: KeepAudio) {
-          keep = capture.samples;
-          barFrames = capture.barFrames;
-        },
-        close() {},
-      } as MessagePort;
-      receive({ type: 'keep', samples: new Float32Array(2 * left.length), reply });
-      const completedImmediately = keep !== undefined;
-      for (let i = 0; i < drainBlocks; i++) {
-        vi.stubGlobal('currentFrame', left.length + i * 128);
-        processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
-      }
-      return { left, right, keep, barFrames, completedImmediately };
+      return { left, right, keep: take.samples, messages: take.messages };
     }
 
     const reference = render([128, 128, 128, 128]);
@@ -95,25 +102,22 @@ test('fills variable render quanta and clocks telemetry and Keep across engine b
     expect(actual.right.every(Number.isFinite)).toBe(true);
     expect(actual.left).not.toEqual(actual.right);
     expect(actual).toEqual(reference);
-    expect(actual.keep).toHaveLength(2 * 512);
-    expect(actual.barFrames).toEqual([0]);
+    // Starts on the first bar line; whole chunks go out while it runs.
+    expect(actual.keep).toEqual(actual.left.slice(0, 500).flatMap((sample, i) => [sample, actual.right[i]]));
 
     const frames = messages.flatMap((message) => message.type === 'telemetry' ? [message.renderTime * rate] : []);
     expect(frames[0]).toBe(128);
     expect(frames).toEqual([...frames].sort((a, b) => a - b));
     expect(frames.every((frame) => frame <= 512)).toBe(true);
 
-    const long = render(Array<number>(96).fill(128), 2);
-    expect(long.completedImmediately).toBe(false);
-    expect(long.keep).toHaveLength(2 * long.left.length);
-    expect(Array.from(long.keep ?? [])).toEqual(long.left.flatMap((sample, i) => [sample, long.right[i]]));
-
-    // A small ring wraps quickly and is overwritten as playback continues.
+    // Two bars at 400 Hz (120 BPM, 800 frames a bar) end on the third bar
+    // line, with a cue at the second; the chunks recycle through the port.
     vi.stubGlobal('sampleRate', 400);
-    const wrapped = render(Array<number>(80).fill(128), 2);
-    const expected = wrapped.left.flatMap((sample, i) => [sample, wrapped.right[i]]);
-    expect(Array.from(wrapped.keep ?? [])).toEqual(expected.slice(-2 * 24 * 400));
-    expect(wrapped.barFrames).toEqual(Array.from({ length: 12 }, (_, i) => 160 + i * 800));
+    const timed = render(Array<number>(16).fill(128), 2);
+    expect(timed.keep).toEqual(timed.left.slice(0, 1600).flatMap((sample, i) => [sample, timed.right[i]]));
+    expect(timed.messages.filter((m) => m.type !== 'chunk')).toEqual([
+      { type: 'bar', frame: 800 }, { type: 'end', frames: 1600, dropped: 0 },
+    ]);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -162,29 +166,27 @@ test('audio QA puts the pilot on the right output, across transport stop and a p
       const { rate, patch, create } = await harness();
       const { processor, receive } = create();
       receive({ type: 'load', id: 1, patch, live: false, taps: [], records: new Encoder().play().take() });
+      const take = takePort(300);
+      receive({ type: 'take', bars: 1, buffers: take.buffers, reply: take.port });
       const first = rate - 100;
       const left = new Float32Array(257);
       const right = new Float32Array(257);
       vi.stubGlobal('currentFrame', first);
       processor.process([], [[left, right]]);
-      let keep: Float32Array | undefined;
-      const reply = {
-        postMessage(capture: KeepAudio) { keep = capture.samples; },
-        close() {},
-      } as MessagePort;
-      receive({ type: 'keep', samples: new Float32Array(2 * left.length), reply });
       receive({ type: 'control', records: new Encoder().stop().take() });
       const stopped = new Float32Array(17);
       vi.stubGlobal('currentFrame', first + left.length);
       processor.process([], [[new Float32Array(stopped.length), stopped]]);
-      return { rate, first, left, right, keep, stopped };
+      return { rate, first, left, right, keep: take.samples, end: take.messages.at(-1), stopped };
     };
 
     const normal = await render('production');
     const qa = await render('audio-qa');
     expect(qa.left).toEqual(normal.left);
-    expect(qa.keep).toBeDefined();
+    // The take holds the program, not the pilot, and the stop ends it.
+    expect(qa.keep).toHaveLength(2 * 257);
     expect(qa.keep).toEqual(normal.keep);
+    expect(qa.end).toEqual({ type: 'end', frames: 257, dropped: 0 });
     expect(qa.right).not.toEqual(normal.right);
     Array.from([...qa.right, ...qa.stopped]).forEach((value, i) => {
       expect(value).toBeCloseTo(0.125 * Math.sin(2 * Math.PI * 3_000 * (qa.first + i) / qa.rate), 7);

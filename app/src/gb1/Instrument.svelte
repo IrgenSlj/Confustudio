@@ -9,6 +9,7 @@
   import { AudioRecoveryError, EngineHost } from '../engine';
   import { Encoder } from '../protocol';
   import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS } from '../wav';
+  import { maxTakeBars } from '../take';
   import { descriptor, format, toNormalized } from '../params';
   import { loadLibrary, newId, rememberSong, lastSongId, type SongEntry, type SongSave } from '../store';
   import Automation from './Automation.svelte';
@@ -156,8 +157,10 @@
   let tapTimes: number[] = [];
   let repeat = $state(false);
   let tape = $state(false);
-  let canKeep = $state(false);
-  let keeping = $state(false);
+  /** KEEP: the take's length in bars, the running take, and bars done. */
+  let keepBars = $state(1);
+  let take = $state.raw<{ stop: () => void } | null>(null);
+  let takeDone = $state(0);
   let rollScale = $state({ key: 0, name: 'Chromatic' });
   let reduced = $state(false);
   let speakerPulse = $state(0);
@@ -730,7 +733,7 @@
   }
 
   function audioFailure(error: unknown) {
-    canKeep = false;
+    take = null;
     const failed = host;
     const now = performance.now();
     const recovery = failed && error instanceof AudioRecoveryError && !disposed && now - lastRecovery >= 5_000
@@ -857,7 +860,6 @@
     }
     if (sample) {
       const isPlaying = sample.playing;
-      if (isPlaying && !canKeep) canKeep = true;
       if (showsDucker && isPlaying) duckTick = sample.position;
       const next = positionAt(sample.position);
       if (next.bar !== position.bar || next.beat !== position.beat) position = next;
@@ -1078,21 +1080,91 @@
     sendPattern();
   }
 
-  async function keepAudio() {
-    if (!host || !song || keeping) return;
-    keeping = true;
-    try {
-      const audio = await host.keep(song.tempo);
-      if (!audio) return;
-      const url = URL.createObjectURL(audio);
+  const bars = (n: number) => `${n} BAR${n === 1 ? '' : 'S'}`;
+
+  /** KEEP: records the next `keepBars` bars from a bar line, then downloads
+   * them as a WAV. Pressed again, it stops early and keeps what it has. */
+  async function toggleTake() {
+    if (take) {
+      take.stop();
+      return;
+    }
+    if (!workspace || starting || pendingGraph) return;
+    const audio = await startAudio().catch(report);
+    if (!audio || take) return;
+    const length = keepBars;
+    const running = audio.take(length, (n) => { takeDone = n; });
+    take = running;
+    takeDone = 0;
+    speakerMessage = playing ? `KEEPING ${bars(length)} FROM THE NEXT BAR.` : `KEEP IS WAITING. PRESS PLAY.`;
+    running.done.then((result) => {
+      if (!result) {
+        speakerMessage = 'NOTHING TO KEEP YET.';
+        return;
+      }
+      const url = URL.createObjectURL(result.wav);
       const download = document.createElement('a');
       download.href = url;
       download.download = 'CONFUstudio-keep.wav';
       download.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      speakerMessage = 'KEPT THE LAST 2 BARS. IT IS IN YOUR DOWNLOADS.';
-    } catch (error) { report(error); }
-    finally { keeping = false; }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      speakerMessage = result.dropped > 0.01
+        ? `KEPT, BUT ${result.dropped.toFixed(1)} S WENT MISSING: THE PAGE WAS BUSY.`
+        : 'KEPT. IT IS IN YOUR DOWNLOADS.';
+    }).catch(report).finally(() => { if (take === running) take = null; });
+  }
+
+  /** Hold KEEP and drag: up and down step one bar, sideways scales by a quarter. */
+  const KEEP_PX = 14;
+  const KEEP_SLOP = 6;
+  let keepDrag: { pointer: number; x: number; y: number; scale: number; moved: boolean } | null = null;
+  let keepDragged = false;
+  function keepDown(event: PointerEvent) {
+    if (event.button !== 0 || take) return;
+    const key = event.currentTarget as HTMLElement;
+    try { key.setPointerCapture(event.pointerId); } catch { /* pointer gone */ }
+    // The device may be drawn scaled: work in its own pixels.
+    const scale = key.getBoundingClientRect().width / (key.offsetWidth || 1) || 1;
+    keepDrag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, scale, moved: false };
+    keepDragged = false;
+  }
+  function keepMove(event: PointerEvent) {
+    const drag = keepDrag;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const { scale } = drag;
+    const dx = (event.clientX - drag.x) / scale;
+    const dy = (drag.y - event.clientY) / scale;
+    if (!drag.moved && Math.hypot(dx, dy) < KEEP_SLOP) return;
+    drag.moved = true;
+    keepDragged = true;
+    let next = keepBars;
+    const along = Math.abs(dx) > Math.abs(dy);
+    const steps = Math.trunc((along ? dx : dy) / KEEP_PX);
+    if (!steps) return;
+    if (along) {
+      for (let i = 0; i < Math.abs(steps); i++) next = steps > 0 ? Math.max(next + 1, Math.round(next * 1.25)) : Math.min(next - 1, Math.round(next / 1.25));
+    } else next += steps;
+    keepBars = Math.max(1, Math.min(maxTakeBars(song?.tempo ?? 120), next));
+    drag.x += along ? steps * KEEP_PX * scale : 0;
+    drag.y -= along ? 0 : steps * KEEP_PX * scale;
+    showKeepLength();
+  }
+  function keepUp(event: PointerEvent) {
+    if (keepDrag?.pointer === event.pointerId) keepDrag = null;
+  }
+  function keepKey(event: KeyboardEvent) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    event.stopPropagation();
+    keepBars = Math.max(1, Math.min(maxTakeBars(song?.tempo ?? 120), keepBars + (event.key === 'ArrowUp' ? 1 : -1)));
+    showKeepLength();
+  }
+  function showKeepLength() {
+    const seconds = keepBars * 240 / (song?.tempo ?? 120);
+    const time = seconds < 60 ? `${seconds.toFixed(1)} s` : seconds < 3600 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}` : `${(seconds / 3600).toFixed(2)} h`;
+    clearTimeout(readoutTimer);
+    readout = { id: 'keep', caption: 'Keep', value: `${bars(keepBars)} · ${time}` };
+    readoutTimer = setTimeout(() => { readout = null; }, 1200);
   }
 
   function tapTempo() {
@@ -2013,7 +2085,6 @@
     hits = new Map();
     changePage(area === 'mixer' ? 'mix' : 'main');
     clipboard = null;
-    canKeep = false;
     tapTimes = [];
     lastMelodic = null;
     pattern = 0;
@@ -2222,7 +2293,11 @@
       onHold={(pressed, source) => performanceActions.dispatch('repeat', source, pressed ? 'press' : 'release')} onDrag={dragRepeat} />
     <HoldButton label="Tape" pressed={tape} disabled={punchBlock === undefined} hint="Hold to stop the tape (H)"
       onHold={(pressed, source) => performanceActions.dispatch('tape', source, pressed ? 'press' : 'release')} />
-    <button type="button" class="gb-text-key cx-keep" disabled={!canKeep || keeping || graphBusy} title="Save the last two bars as WAV" onclick={() => void keepAudio()}>Keep</button>
+    <button type="button" class="gb-text-key cx-keep" class:is-taking={take} aria-pressed={take !== null} disabled={!take && graphBusy}
+      aria-label={take ? `Keep: bar ${takeDone} of ${keepBars}` : `Keep ${bars(keepBars).toLowerCase()}`}
+      title="Record the next bars to a WAV from the next bar line. Hold and drag up or down for one bar, sideways for big jumps. Press again to stop early"
+      onpointerdown={keepDown} onpointermove={keepMove} onpointerup={keepUp} onpointercancel={keepUp} onkeydown={keepKey}
+      onclick={() => { if (keepDragged) keepDragged = false; else void toggleTake(); }}>Keep<i class="cx-keep-bars">{take ? `${takeDone}/${keepBars}` : keepBars}</i></button>
     <Crossfader position={sceneMix} storedA={Object.keys(song?.scenes[0]?.params ?? {}).length > 0} storedB={Object.keys(song?.scenes[1]?.params ?? {}).length > 0}
       onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED. HOLD ON TO THAT ONE.`; }} />
   </div>

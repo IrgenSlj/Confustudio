@@ -4,11 +4,6 @@ import type { SamplePage } from './sample-transfer';
 
 export type EngineStartup = { module: WebAssembly.Module } | { bytes: ArrayBuffer };
 
-export interface KeepAudio {
-  samples: Float32Array<ArrayBuffer>;
-  barFrames: number[];
-}
-
 export interface SignalTap {
   block: number;
   slot: number;
@@ -72,7 +67,8 @@ export type ToWorklet =
   | { type: 'recordTarget'; id: number; graph: number; slot: number; frame: number }
   | { type: 'signals'; taps: SignalTap[] }
   | { type: 'recycleTelemetry'; buffer: ArrayBuffer }
-  | { type: 'keep'; samples: Float32Array<ArrayBuffer>; reply: MessagePort };
+  | { type: 'take'; bars: number; buffers: Float32Array<ArrayBuffer>[]; reply: MessagePort }
+  | { type: 'takeStop' };
 
 export type FromWorklet =
   | { type: 'ready' }

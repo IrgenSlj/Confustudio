@@ -260,7 +260,13 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-under { --cx-perf-key: color-mix(in srgb, var(--grey-100) 70%, #fff); --cx-perf-ink: var(--grey-800); }
 .cx-under .gb-text-key { touch-action: none; min-height: 48px; font-size: 13px; align-self: center; height: 55px;
   background: var(--cx-perf-key); color: var(--cx-perf-ink); }
-.cx-under .cx-keep { background: var(--grey-200); }
+.cx-under .cx-keep { background: var(--grey-200); display: grid; place-content: center; gap: 1px; line-height: 1; }
+/* The take's length, or bars done while it records. */
+.cx-keep-bars { font: 600 9px var(--font-label); font-style: normal; opacity: .7; }
+/* A running take holds the key down; its text breathes. */
+.cx-under .cx-keep.is-taking { box-shadow: var(--shadow-press); color: var(--grey-900); animation: cx-keep-glow 1.6s ease-in-out infinite; }
+@keyframes cx-keep-glow { 50% { color: color-mix(in srgb, var(--cx-perf-ink) 35%, transparent); text-shadow: 0 0 6px var(--led); } }
+@media (prefers-reduced-motion: reduce) { .cx-under .cx-keep.is-taking { animation: none; } }
 .cx-xfade { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 7px; align-items: center; }
 .cx-xfade-end { height: 55px; border: 0; border-radius: 6px; background: var(--grey-300); box-shadow: var(--shadow-raise); font: 700 15px var(--font-label); cursor: pointer; color: var(--cx-perf-ink); position: relative; }
 .cx-xfade-end::after { content: ""; position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--cf-socket, #0002); }
