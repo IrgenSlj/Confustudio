@@ -14,7 +14,7 @@ const patchBytes = readFileSync(patchPath);
 const patch = JSON.parse(patchBytes);
 const master = patch.modules.find(({ type }) => type === 'confu.limiter');
 const meters = patch.modules.filter(({ type }) => [
-  'confu.limiter', 'confu.echo', 'confu.distortion', 'confu.overdrive', 'confu.saturator', 'confu.delay', 'confu.reverb',
+  'confu.limiter', 'confu.echo', 'confu.distortion', 'confu.overdrive', 'confu.saturator', 'confu.fuzz', 'confu.delay', 'confu.reverb',
 ].includes(type));
 const equalizers = patch.modules.filter(({ type, bypass }) => type === 'confu.eq' && !bypass);
 const block = 128;

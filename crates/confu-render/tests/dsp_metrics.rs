@@ -288,4 +288,15 @@ fn drive_pedals_keep_their_aliases_far_below_the_tone() {
         println!("confu.saturator {name} flat out at 5 kHz: audible aliasing {aliasing:.1} dB");
         assert!(aliasing < bound, "saturator {name}: {aliasing:.1} dB");
     }
+    // The fuzz flat out (54 dB into the transistor curve, ADAA2 at 4x), with
+    // the bias starved and with the octave rectifier (ADAA at 4x) in front.
+    for (name, settings) in [
+        ("full", &[("fuzz", 1.0)][..]),
+        ("starved", &[("fuzz", 1.0), ("bias", 0.0)][..]),
+        ("octave", &[("fuzz", 1.0), ("octave", 1.0)][..]),
+    ] {
+        let aliasing = pedal_aliasing_with("confu.fuzz", settings);
+        println!("confu.fuzz {name} flat out at 5 kHz: audible aliasing {aliasing:.1} dB");
+        assert!(aliasing < -60.0, "fuzz {name}: {aliasing:.1} dB");
+    }
 }

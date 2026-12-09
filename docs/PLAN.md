@@ -447,9 +447,16 @@ the order. This list holds each row's scope.
      Iron a pre-/de-emphasised core. Drive is level-matched by a measured
      table; full-drive aliasing is −86 (tape), −61 (tube) and −62 dB (iron);
      3.4% of a core. Open: the owner's print and a listening round.
-   - **Distortion:** the fuzz, then a tone stack modelled from component
-     values. Compare the nonlinear stage and the tone response independently
-     before auditioning the full pedal.
+   - **Fuzz** (`confu.fuzz`, Psychotonic): built. A two-transistor-style
+     gain stage into a piecewise-quadratic transistor curve (soft cutoff toe,
+     hard saturation knee) with second-order ADAA, at 4×. Bias sets the
+     resting point and a peak follower shifts it with the note, so a starved
+     bias gates and sputters on decays. Octave blends a polyBLAMP full-wave
+     fold (Esqueda, Välimäki and Bilbao, DAFx 2016). Level-matched by a
+     measured table. Full-fuzz aliasing at 5 kHz: −92 (fat), −77 (starved)
+     and −63 dB (octave); 2.1% of a core. Open: the owner's print, a
+     listening round, and a component-value tone stack if the SVF low-pass
+     sounds too plain next to it.
      [Yeh, Abel and Smith, DAFx 2007](https://dafx.de/paper-archive/details/mIq7vlQKu6pUlF467vvhgw)
    - **Echo:** Return A on the Marsattacks engine, so there is one delay
      engine (migration approved; the echo first needs a `dry` param so a
@@ -579,7 +586,7 @@ prototype is either ported or superseded.
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | S1 test release | Stereo WAV, pad and step playback with band-limited sinc reads, local save and portable project import/export. Next are device acceptance, a lockable bank and sample shaping. [Sampler](SAMPLER.md) |
-| R6 Sound and character | in progress | Eight pedals, glide, fader law and tapers, trails, FireFighter with hold and two-stage release, voice allocator with round-robin, BBD chorus; next: saturator print and audition, fuzz, echo return and shared voice core |
+| R6 Sound and character | in progress | Twelve pedals with saturator and fuzz, glide, fader law and tapers, trails, FireFighter with hold and two-stage release, voice allocator with round-robin, BBD chorus; next: saturator and fuzz prints and audition, ensemble chorus, dynamic EQ, echo return and shared voice core |
 | Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon use scrollable direction C faces in the left instrument rack. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence
@@ -605,7 +612,7 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 | 4 | Add song-only export/import and worker-rendered stereo WAV. Track dirty revisions immediately, recover interrupted saves, handle two-tab conflicts and validate round-trips. | Reopen exported and migrated projects, verify the arrangement plus tails in WAV, and preserve the last committed edit across reload. | 10, 12, 39–41, 46 |
 | 5 | **Song v13 and the instrument family.** Chord steps, gate-overlap slide, AcidLove, MonoCeros, PolyPragmon and the modelled piano have landed with [faces](INSTRUMENT-FACES.md). Keep [instrument calibration](INSTRUMENT-ACOUSTICS.md) scoped to the current voices until the browser audio gate passes. | Each instrument passes the module quality suite, has golden metrics for its signature behaviour, a CPU figure on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
 | 6 | Close R4. Improve first session, phone and tablet controls, arrangement and routing feedback. Finish action-map integration, MIDI learn, clock-mapped live record with a one-bar count-in and a metronome (runtime only), module readouts and the automation precedence rules. | Build a two-minute track by touch and keyboard. Validate focus, drag alternatives, note and chord recording and MIDI on supported devices. | 2–11, 50–51 |
-| 7 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Choose saturator voicing after the tape bench, then build fuzz, wet-only Return A conversion, voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
+| 7 | Finish R6. Validate mix gain, dry/wet alignment and transitions. Ship the demo and factory sounds. Choose saturator voicing after the tape bench, then build wet-only Return A conversion, voice features, audio-key ducking and dynamic EQ as separate audible increments. | Each sound change has a level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the current stress fixture. | 30–38, 41 |
 | 8 | Validate the R5 S1 release on physical hardware. Continue with per-step sample selection, shaping and engine tap capture. | Desktop and emulated Android cover WAV import, sequence, reload and a portable project round-trip in clean storage. Verify memory pressure and physical audio, then captured timing before shipping resampling. | 42–48 |
 | 9 | Continue with chops, tempo playback and the HQ interpolation path. Complete mixer and effect automation, stems, MIDI interchange and MIDI out when their preceding workflow gates pass. | Test slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
 | 10 | Extend the instrument family and assess S7 and R7+ from actual use. Consider a native host if the browser misses defined device or routing requirements. | Each feature adds an audible capability or closes an observed workflow gap and fits the device budget. | 19, 38, 49, 52, 56 |

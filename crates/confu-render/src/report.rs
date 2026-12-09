@@ -452,6 +452,16 @@ pub fn dsp_metrics() -> Vec<Metric> {
             pedal_aliasing_with("confu.saturator", &[("mode", mode), ("drive", 1.0)]),
         ));
     }
+    for (name, settings) in [
+        ("full", &[("fuzz", 1.0)][..]),
+        ("starved", &[("fuzz", 1.0), ("bias", 0.0)][..]),
+        ("octave", &[("fuzz", 1.0), ("octave", 1.0)][..]),
+    ] {
+        m.push(metric(
+            format!("pedal.fuzz.{name}.full_fuzz_5khz.audible_aliasing_db"),
+            pedal_aliasing_with("confu.fuzz", settings),
+        ));
+    }
     for (module, settings) in [
         ("confu.acid", ACID_SAW),
         ("confu.mono", MONO_SAW),

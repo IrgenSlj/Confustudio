@@ -247,7 +247,7 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await board.getByRole('button', { name: /Add effect/ }).click();
   // The picker lists the owner's order: space, performance, tone, dynamics, colour.
   const kinds = await board.locator('.cf-pedal-card-type').allTextContents();
-  expect(kinds.slice(0, 10)).toEqual(['House delay', 'House reverb', 'Performance FX', 'Eight-band EQ', 'Compressor', 'Tape echo', 'Saturator', 'Overdrive', 'Distortion', 'Ducker']);
+  expect(kinds.slice(0, 11)).toEqual(['House delay', 'House reverb', 'Performance FX', 'Eight-band EQ', 'Compressor', 'Tape echo', 'Saturator', 'Overdrive', 'Distortion', 'Fuzz', 'Ducker']);
   await board.getByRole('button', { name: 'Delay', exact: true }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
   // The footswitch bypasses the pedal and keeps it on the board.
@@ -290,12 +290,12 @@ test('keeps a pedal from a newer version and passes sound through it', async ({ 
   await page.goto('/');
   await expect.poll(async () => (await storedSongs(page)).length).toBeGreaterThan(0);
   await storedSongs(page, `
-    song.routing.voices.find((voice) => voice.instrument.id === 8).effects.push({ id: 40, module: 'confu.fuzz' });
-    song.params['40'] = { fuzz: 0.7 };`);
+    song.routing.voices.find((voice) => voice.instrument.id === 8).effects.push({ id: 40, module: 'confu.wah' });
+    song.params['40'] = { depth: 0.7 };`);
   await page.reload();
   await trackKey(page, 'Bass').click();
   const board = await openEffects(page);
-  await expect(board.getByRole('note')).toContainText('confu.fuzz');
+  await expect(board.getByRole('note')).toContainText('confu.wah');
   await expect(board.getByRole('button', { name: 'Missing pedal on' })).toBeHidden();
   // Other edits save the song with the pedal and its settings intact.
   await board.getByRole('button', { name: /Add effect/ }).click();
@@ -303,8 +303,8 @@ test('keeps a pedal from a newer version and passes sound through it', async ({ 
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
   await expect.poll(async () => JSON.stringify((await storedSongs(page))[0]?.song)).toContain('"module":"confu.delay"');
   const saved = JSON.stringify((await storedSongs(page))[0]?.song);
-  expect(saved).toContain('{"id":40,"module":"confu.fuzz"}');
-  expect(saved).toContain('"40":{"fuzz":0.7}');
+  expect(saved).toContain('{"id":40,"module":"confu.wah"}');
+  expect(saved).toContain('"40":{"depth":0.7}');
   await board.getByRole('button', { name: 'Remove Missing pedal' }).click();
   await expect(board.getByRole('note')).toHaveCount(0);
 });
@@ -1847,6 +1847,19 @@ test('the saturator wears Mode, Drive, Tone and Output with the blend on the foo
   await mode.focus();
   await page.keyboard.press('ArrowUp');
   await expect(mode).toHaveAttribute('aria-valuetext', 'Tube');
+});
+
+test('the fuzz wears Fuzz, Bias, Tone and Octave with the blend on the foot', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.locator('button:has(.cf-pedal-card-type)', { hasText: 'Fuzz' }).first().click();
+  const pedal = board.locator('[data-effect="confu.fuzz"]');
+  await expect(pedal).toBeVisible();
+  for (const name of ['Fuzz', 'Bias', 'Tone', 'Octave', 'Mix']) {
+    await expect(pedal.getByRole('slider', { name: new RegExp(name) })).toBeVisible();
+  }
 });
 
 test('the master board ends on the FireFighter limiter, bolted on and always on', async ({ page }) => {

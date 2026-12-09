@@ -14,6 +14,7 @@ pub mod drums;
 pub mod ducker;
 pub mod echo;
 pub mod eq;
+pub mod fuzz;
 pub mod group;
 pub mod limiter;
 pub mod master;
@@ -49,6 +50,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &overdrive::DESCRIPTOR,
     &saturator::DESCRIPTOR,
     &distortion::DESCRIPTOR,
+    &fuzz::DESCRIPTOR,
     &echo::DESCRIPTOR,
     &acid::DESCRIPTOR,
     &mono::DESCRIPTOR,
@@ -78,6 +80,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.overdrive" => Some(Box::new(overdrive::Overdrive::new())),
         "confu.saturator" => Some(Box::new(saturator::Saturator::new())),
         "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
+        "confu.fuzz" => Some(Box::new(fuzz::Fuzz::new())),
         "confu.echo" => Some(Box::new(echo::Echo::new())),
         "confu.acid" => Some(Box::new(acid::Acid::new())),
         "confu.mono" => Some(Box::new(mono::Mono::new())),

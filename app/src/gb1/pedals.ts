@@ -19,7 +19,7 @@ export const PRINTS: Record<string, string> = {
 
 /** The picker's order (owner's): the house space pedals, performance,
  * tone, dynamics, then the colour boxes; effects not listed follow by name. */
-export const ORDER = ['confu.delay', 'confu.reverb', 'confu.punch', 'confu.eq', 'confu.compressor', 'confu.echo', 'confu.saturator', 'confu.overdrive', 'confu.distortion', 'confu.ducker'];
+export const ORDER = ['confu.delay', 'confu.reverb', 'confu.punch', 'confu.eq', 'confu.compressor', 'confu.echo', 'confu.saturator', 'confu.overdrive', 'confu.distortion', 'confu.fuzz', 'confu.ducker'];
 
 /** Sort rank of an effect module in the picker. */
 export function rankOf(module: string): number {
@@ -35,6 +35,7 @@ export const KINDS: Record<string, string> = {
   'confu.saturator': 'Saturator',
   'confu.overdrive': 'Overdrive',
   'confu.distortion': 'Distortion',
+  'confu.fuzz': 'Fuzz',
   'confu.echo': 'Tape echo',
   'confu.limiter': 'Limiter',
   'confu.delay': 'House delay',
@@ -62,6 +63,8 @@ const LAYOUTS: Record<string, PedalLayout> = {
   'confu.saturator': { knobs: ['mode', 'drive', 'tone', 'output'], foot: 'mix' },
   'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },
   'confu.distortion': { knobs: ['dist', 'tone', 'level'] },
+  // Bias starves the transistor (gated sputter); Octave blends the rectified fold. Level is on the screen page.
+  'confu.fuzz': { knobs: ['fuzz', 'bias', 'tone', 'octave'], foot: 'mix' },
   // Intensity is the knob a dub engineer rides: it sits on the cockpit.
   'confu.echo': { knobs: ['time', 'wear'], stack: true, foot: 'echo', hero: { id: 'intensity', at: [148, 88] } },
   'confu.delay': { knobs: ['time', 'feedback', 'tone'], foot: 'mix' },

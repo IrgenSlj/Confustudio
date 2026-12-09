@@ -227,7 +227,12 @@ fn measure_oversampled_bypass_midpoint() {
         assert!(level > 1e-6);
         (re / level, im / level)
     };
-    for module in ["confu.overdrive", "confu.distortion", "confu.saturator"] {
+    for module in [
+        "confu.overdrive",
+        "confu.distortion",
+        "confu.saturator",
+        "confu.fuzz",
+    ] {
         for hz in [120.0, 440.0, 660.0, 700.0, 1_000.0, 3_000.0, 8_000.0] {
             let dry = tone(dry(), hz);
             let wet = tone(insert(module, "{}", ""), hz);

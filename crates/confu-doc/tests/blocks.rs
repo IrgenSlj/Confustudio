@@ -1063,20 +1063,20 @@ fn song_from_the_future() -> String {
     let factory = Song::factory().to_json();
     let with_insert = factory.replacen(
         r#""effects":[]"#,
-        r#""effects":[{"id":40,"module":"confu.fuzz","key":1}]"#,
+        r#""effects":[{"id":40,"module":"confu.wah","key":1}]"#,
         1,
     );
     let with_params = with_insert.replacen(
         r#""params":{"#,
-        r#""params":{"40":{"fuzz":0.7,"gate":-3},"#,
+        r#""params":{"40":{"depth":0.7,"gate":-3},"#,
         1,
     );
     let with_scene = with_params.replacen(
         r#""scenes":[{"params":{}}"#,
-        r#""scenes":[{"params":{"40":{"fuzz":0.2}}}"#,
+        r#""scenes":[{"params":{"40":{"depth":0.2}}}"#,
         1,
     );
-    assert!(with_scene.contains(r#""fuzz":0.7"#) && with_scene.contains(r#""fuzz":0.2"#));
+    assert!(with_scene.contains(r#""depth":0.7"#) && with_scene.contains(r#""depth":0.2"#));
     with_scene
 }
 
@@ -1086,15 +1086,15 @@ fn a_pedal_from_a_newer_build_loads_passes_sound_and_writes_back_unchanged() {
     let song = Song::from_json(&text).unwrap();
     let missing = song.topology().voices[0].effects[0];
     assert!(missing.is_missing());
-    assert_eq!(song.topology().missing[&40], "confu.fuzz");
+    assert_eq!(song.topology().missing[&40], "confu.wah");
     // Written back exactly: module ID, params and key.
     assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
     let saved = song.to_json();
     assert!(
-        saved.contains(r#"{"id":40,"module":"confu.fuzz","key":1}"#),
+        saved.contains(r#"{"id":40,"module":"confu.wah","key":1}"#),
         "{saved}"
     );
-    assert!(saved.contains(r#""40":{"fuzz":0.7,"gate":-3}"#), "{saved}");
+    assert!(saved.contains(r#""40":{"depth":0.7,"gate":-3}"#), "{saved}");
     // A hole in the chain: the engine gets exactly the song without it.
     assert_eq!(
         compile(&song).to_json(),
@@ -1109,7 +1109,7 @@ fn a_missing_pedal_can_be_removed_and_restored_but_not_edited_or_added() {
     assert!(
         Command::SetParam {
             block: 40,
-            id: "fuzz".into(),
+            id: "depth".into(),
             value: Some(0.2),
         }
         .apply(&mut song)
@@ -1127,13 +1127,13 @@ fn a_missing_pedal_can_be_removed_and_restored_but_not_edited_or_added() {
     }
     .apply(&mut song)
     .unwrap();
-    assert_eq!(song.scenes()[0].params[&40]["fuzz"], 0.2);
+    assert_eq!(song.scenes()[0].params[&40]["depth"], 0.2);
     undo_scene.apply(&mut song).unwrap();
     // The stand-in comes only from a stored song, never from an edit.
     assert!(Command::Topology(insert).apply(&mut song).is_err());
     let undo = edit(&mut song, TopologyEdit::RemoveBlock(40));
     assert!(song.topology().missing.is_empty());
-    assert!(!song.to_json().contains("confu.fuzz"));
+    assert!(!song.to_json().contains("confu.wah"));
     undo.apply(&mut song).unwrap();
     assert_eq!(song, before);
     // Only inserts can be stand-ins: an unknown instrument still fails.

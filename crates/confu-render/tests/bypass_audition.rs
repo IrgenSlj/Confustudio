@@ -167,7 +167,12 @@ fn compare_complete_pedal_switches() {
     let output =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/bypass-review");
     std::fs::create_dir_all(&output).unwrap();
-    for pedal in ["confu.overdrive", "confu.distortion", "confu.saturator"] {
+    for pedal in [
+        "confu.overdrive",
+        "confu.distortion",
+        "confu.saturator",
+        "confu.fuzz",
+    ] {
         for tone in [Some(120), Some(660), Some(8_000), None] {
             let label = tone.map_or_else(|| "drums".to_owned(), |hz| format!("{hz}hz"));
             let patch = source(tone);
