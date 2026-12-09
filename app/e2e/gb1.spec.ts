@@ -708,9 +708,10 @@ test('pattern tools copy, paste and undo a clear', async ({ page }) => {
 test('pages through a longer track and preserves steps when shortening it', async ({ page }) => {
   await page.goto('/');
   const length = page.getByRole('group', { name: 'Track length' });
-  const moreBars = length.getByRole('button', { name: 'One bar more' });
+  const moreBars = length.getByRole('button', { name: 'Longer length preset' });
   const steps = length.getByRole('slider', { name: 'Steps' });
-  for (let i = 0; i < 3; i++) await moreBars.click();
+  // BAR › steps through 16 → 32 → 64.
+  for (let i = 0; i < 2; i++) await moreBars.click();
   await expect(steps).toHaveAttribute('aria-valuenow', '64');
   await expect(moreBars).toBeDisabled();
   await length.getByRole('button', { name: 'Bar 4' }).click();
@@ -730,7 +731,7 @@ test('pages through a longer track and preserves steps when shortening it', asyn
   await moreBars.click({ delay: 550 });
   await trackKey(page, 'Bass').click();
   await expect(steps).toHaveAttribute('aria-valuenow', '32');
-  await length.getByRole('button', { name: 'One bar fewer' }).click();
+  await length.getByRole('button', { name: 'Shorter length preset' }).click();
   await expect(steps).toHaveAttribute('aria-valuenow', '16');
   // The step screen drags like a value display: up adds steps on release.
   const box = (await steps.boundingBox())!;
@@ -993,7 +994,7 @@ test('keeps Roll in the same gear slot across track kinds', async ({ page }) => 
 test('edits the last page of a long piano roll without hiding the note controls', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
-  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'One bar more' }).click();
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Longer length preset' }).click();
   await page.getByRole('button', { name: 'Bar 4', exact: true }).click();
   await page.locator('.cx-studio').focus();
   await page.keyboard.press('i');
@@ -1173,7 +1174,7 @@ test('armed record counts in one bar before playing, and the click toggles', asy
 
 test('Main shows the playing pattern until the selected track really switches', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'One bar more' }).click();
+  await page.getByRole('button', { name: 'Longer length preset' }).click();
   const display = screen(page);
   const position = display.getByRole('group', { name: 'Transport position' });
   const playback = display.getByRole('group', { name: 'Playback' });
@@ -1522,8 +1523,8 @@ test('a slide from an empty pad turns on every pad it crosses, in one undo', asy
 test('the bar dots follow a slide and the wheel', async ({ page, isMobile }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
-  await page.getByRole('button', { name: 'One bar more' }).click();
-  await page.getByRole('button', { name: 'One bar more' }).click();
+  await page.getByRole('button', { name: 'Longer length preset' }).click();
+  await page.getByRole('button', { name: 'Longer length preset' }).click();
   const dots = page.getByRole('group', { name: 'Bars' });
   const first = (await dots.getByRole('button', { name: 'Bar 1' }).boundingBox())!;
   const third = (await dots.getByRole('button', { name: 'Bar 3' }).boundingBox())!;

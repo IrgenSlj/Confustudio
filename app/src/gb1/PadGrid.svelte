@@ -429,20 +429,24 @@
     showBar(page + Math.sign(wheelRest));
     wheelRest = 0;
   }
+  /** BAR ‹ › jump between the usual lengths; − + fine-tune a step at a time. */
+  const PRESETS = [4, 16, 32, 64].filter((steps) => steps <= MAX_STEPS);
+  const presetLess = $derived([...PRESETS].reverse().find((steps) => steps < length) ?? null);
+  const presetMore = $derived(PRESETS.find((steps) => steps > length) ?? null);
   let barPress: { bar: number; timer: ReturnType<typeof setTimeout>; fired: boolean } | null = null;
   function barDown(event: PointerEvent, bar: number) {
     if (event.button !== 0) return;
-    const state = { bar, fired: false, timer: setTimeout(() => { state.fired = true; onLength(bar * PAGE, true); }, 500) };
+    const state = { bar, fired: false, timer: setTimeout(() => { state.fired = true; onLength(bar, true); }, 500) };
     barPress = state;
   }
   function barUp(bar: number) {
     if (!barPress || barPress.bar !== bar) return;
     clearTimeout(barPress.timer);
-    if (!barPress.fired) onLength(bar * PAGE, false);
+    if (!barPress.fired) onLength(bar, false);
     barPress = null;
   }
   function barKey(event: KeyboardEvent, bar: number) {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onLength(bar * PAGE, event.shiftKey); }
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onLength(bar, event.shiftKey); }
   }
 
   /** The step screen: drag up or down to preview a length, release to set it
@@ -545,19 +549,19 @@
       {/each}
       {:else}
       <span class="label-11 cx-seq-caption">Length</span>
-      <button type="button" class="cx-bar-key is-less" aria-label="One bar fewer" title="One bar fewer (hold: every track)" disabled={barCount <= 1} data-gesture
-        onpointerdown={(event) => barDown(event, barCount - 1)} onpointerup={() => barUp(barCount - 1)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
-        onkeydown={(event) => barKey(event, barCount - 1)}><span aria-hidden="true">‹</span>Bar</button>
+      <button type="button" class="cx-bar-key is-less" aria-label="Shorter length preset" title="Previous of 4, 16, 32, 64 steps (hold: every track)" disabled={presetLess === null} data-gesture
+        onpointerdown={(event) => presetLess && barDown(event, presetLess)} onpointerup={() => presetLess && barUp(presetLess)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
+        onkeydown={(event) => presetLess && barKey(event, presetLess)}><span aria-hidden="true">‹</span>Bar</button>
       <button type="button" class="cx-len-step" aria-label="One step shorter" disabled={length <= 1} onclick={() => onLength(length - 1, false)}>−</button>
       <div class="cf-screen cx-len-readout" role="slider" tabindex="0" aria-label="Steps" aria-valuemin={1} aria-valuemax={MAX_STEPS} aria-valuenow={shownSteps}
-        aria-valuetext={`${shownSteps} steps`} title="Drag up or down to set the steps" data-gesture
+        aria-valuetext={`${shownSteps} steps`} title="Drag up or down, or scroll, to set the steps" data-gesture style:touch-action="none"
         onpointerdown={screenDown} onpointermove={screenMove} onpointerup={screenUp} onpointercancel={() => { dragFrom = null; dragSteps = null; }} onkeydown={screenKey}>
-        <span class="cf-doto cf-doto--13">{String(shownSteps).padStart(2, '0')}</span><small class="cf-doto">STEPS</small>
+        <span class="cf-doto cf-doto--13">{shownSteps}</span>
       </div>
       <button type="button" class="cx-len-step" aria-label="One step longer" disabled={length >= MAX_STEPS} onclick={() => onLength(length + 1, false)}>+</button>
-      <button type="button" class="cx-bar-key is-more" aria-label="One bar more" title="One bar more (hold: every track)" disabled={barCount >= bars.length} data-gesture
-        onpointerdown={(event) => barDown(event, barCount + 1)} onpointerup={() => barUp(barCount + 1)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
-        onkeydown={(event) => barKey(event, barCount + 1)}>Bar<span aria-hidden="true">›</span></button>
+      <button type="button" class="cx-bar-key is-more" aria-label="Longer length preset" title="Next of 4, 16, 32, 64 steps (hold: every track)" disabled={presetMore === null} data-gesture
+        onpointerdown={(event) => presetMore && barDown(event, presetMore)} onpointerup={() => presetMore && barUp(presetMore)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
+        onkeydown={(event) => presetMore && barKey(event, presetMore)}>Bar<span aria-hidden="true">›</span></button>
       {/if}
       <div class="cx-bar-dots" role="group" aria-label="Bars" data-gesture style:touch-action="none"
         onpointerdown={dotsDown} onpointermove={dotsMove} onpointerup={dotsUp} onpointercancel={dotsUp} onwheel={dotsWheel}>
