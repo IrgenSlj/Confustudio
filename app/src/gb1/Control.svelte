@@ -2,7 +2,8 @@
   import { on } from 'svelte/events';
   import type { ControlModel } from './controls';
   import KnobArtwork from './KnobArtwork.svelte';
-  import type { KnobCap } from './knob-library';
+  import { dialOf, type KnobCap } from './knob-library';
+  import './design/dials.css';
   import type { FaceKind, FaceKit } from './faces';
   import Segments from './Segments.svelte';
   let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hideValue = false, hint = '', active = false, length, meter, onChange, onActive, onPress, onSwipe, onPan, skin, face }: {
@@ -27,6 +28,7 @@
     onChange: (value: number | null) => void; onActive: (held: boolean) => void;
   } = $props();
 
+  const dial = $derived(dialOf(skin));
   const wing = $derived(skin?.id === 'wing' || ((!skin || skin.id === 'factory') && control.stepped));
   /** Where a drag has the control right now: it shows this, and the host
    * plays it live, until the release commits it to the document. */
@@ -347,7 +349,9 @@
         {#if liveDot}<circle class="cf-face-live-dot" cx={liveDot.x} cy={liveDot.y} r="4.3" />{/if}
       </svg>
       {#if skin?.kind === 'art'}<KnobArtwork cap={skin} value={view.normal} />
-      {:else}<span class="cf-face-cap" aria-hidden="true"><span class="cf-face-dial"><i></i></span></span>{/if}
+      {:else if skin?.id === 'round' || skin?.id === 'wing'}
+        <div class="cf-knob-cap" aria-hidden="true"><span class={wing ? 'cf-knob-wing' : 'cf-knob-turn'}><span class="cf-knob-ptr"></span></span></div>
+      {:else}<span class="cf-face-cap" class:is-skin={!!dial} data-dial={dial ?? face?.kit} aria-hidden="true"><span class="cf-face-dial"><i></i></span></span>{/if}
     {:else if fader}
       {#if control.marks}
         <span class="cf-fader-ticks is-scale" aria-hidden="true">{#each control.marks as mark (mark.at)}<i class:is-major={mark.major} class:is-unity={onPan && mark.major} style:bottom={`${mark.at * 100}%`}></i>{/each}</span>
@@ -367,6 +371,8 @@
       {#if liveDot}<svg class="cf-knob-ring is-live" viewBox="0 0 100 100" aria-hidden="true"><circle cx={liveDot.x} cy={liveDot.y} r={phone ? 4.6 : 4.1} /></svg>{/if}
       {#if skin?.kind === 'art'}
         <KnobArtwork cap={skin} value={view.normal} />
+      {:else if dial}
+        <span class="cf-face-cap is-skin" data-dial={dial} aria-hidden="true"><span class="cf-face-dial"><i></i></span></span>
       {:else}
         <div class="cf-knob-cap" aria-hidden="true">
           <span class={wing ? 'cf-knob-wing' : 'cf-knob-turn'}><span class="cf-knob-ptr"></span></span>

@@ -14,7 +14,13 @@ type CapRecipe = {
 export type CapMotion =
   | { mode: 'faces'; steps: number; body: string; pips: string }
   | { mode: 'cutaway'; layers: [number, string][] };
-type NativeCap = { id: 'factory' | 'round' | 'wing'; name: string; kind: 'native' };
+/** The synths' own dials, by face kit. */
+export const DIALS = ['classic', 'acid', 'mono', 'poly', 'piano'] as const;
+export type Dial = typeof DIALS[number];
+type NativeCap = { id: 'factory' | 'round' | 'wing' | `dial-${Dial}`; name: string; kind: 'native' };
+/** The synth dial a cap draws, if it is one. */
+export const dialOf = (cap: KnobCap | undefined): Dial | null =>
+  cap?.kind === 'native' && cap.id.startsWith('dial-') ? cap.id.slice(5) as Dial : null;
 type ArtworkCap = {
   id: string;
   name: string;
@@ -60,6 +66,11 @@ export const factoryCaps: KnobCap[] = [
   { id: 'factory', name: 'Factory', kind: 'native' },
   { id: 'round', name: 'Studio Round', kind: 'native' },
   { id: 'wing', name: 'Studio Wing', kind: 'native' },
+  { id: 'dial-classic', name: 'Synth Dial', kind: 'native' },
+  { id: 'dial-acid', name: 'Acid Dial', kind: 'native' },
+  { id: 'dial-mono', name: 'Mono Dial', kind: 'native' },
+  { id: 'dial-poly', name: 'Poly Dial', kind: 'native' },
+  { id: 'dial-piano', name: 'Piano Dial', kind: 'native' },
   ...Object.entries(recipes).map(([path, recipe]): ArtworkCap => ({
     id: recipe.id, name: recipe.name, description: recipe.description, kind: 'art', author: recipe.author,
     art: artwork[path.replace('cap.json', 'art.svg')]!,

@@ -105,15 +105,15 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-knob-ring.is-lit path { fill: var(--cf-led); }
 .cf-knob-ring.is-lit .cf-knob-halo { stroke: color-mix(in srgb, var(--cf-led) 45%, transparent); stroke-width: 4; stroke-linejoin: round; }
 .cf-knob-cap {
-  /* As big as the inside of the LED dot ring (dots at r 45, 3.1 across). */
-  position: absolute; inset: 8.5%; border-radius: 50%;
+  /* 5% inside the LED dot ring (dots at r 45, 3.1 across), so it never touches it. */
+  position: absolute; inset: 10.6%; border-radius: 50%;
   background-color: var(--cf-cap);
   background-image: radial-gradient(circle at 34% 26%, var(--sheen), transparent 56%);
   box-shadow: inset 0 0 0 2px #0000001a, inset 0 3px 2px #ffffff40, inset 0 -4px 5px #00000033,
-    0 4px 0 color-mix(in srgb, var(--cf-cap) 52%, #000), 0 6px 3px -1px #00000040, 0 16px 20px -8px #00000080;
+    0 2px 0 color-mix(in srgb, var(--cf-cap) 52%, #000), 0 3px 2px -1px #00000040, 0 6px 8px -4px #00000066;
   transition: transform var(--dur-press) var(--ease-press);
 }
-.cf-cap--milk .cf-knob-cap { box-shadow: inset 0 0 0 2px #3a37321a, inset 0 3px 2px #ffffffb3, inset 0 -4px 5px #3a37321f, 0 4px 0 #d3cbbb, 0 6px 3px -1px #3a373238, 0 16px 20px -8px #3a373266; }
+.cf-cap--milk .cf-knob-cap { box-shadow: inset 0 0 0 2px #3a37321a, inset 0 3px 2px #ffffffb3, inset 0 -4px 5px #3a37321f, 0 2px 0 #d3cbbb, 0 3px 2px -1px #3a373238, 0 6px 8px -4px #3a373255; }
 /* knurled skirt: fine matte ridges round the edge */
 .cf-knob-cap::before {
   content: ""; position: absolute; inset: 0; border-radius: 50%;
@@ -128,12 +128,12 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-cap--lead .cf-knob-ptr, .cf-cap--accent .cf-knob-ptr { background: var(--ink-900); }
 .cf-knob.is-active .cf-knob-cap { transform: scale(0.97); }
 /* a stepped selector: chicken-head wing across a smaller cap */
-.cf-knob--stepped .cf-knob-cap { inset: 14%; }
+.cf-knob--stepped .cf-knob-cap { inset: 15.8%; }
 .cf-knob--stepped .cf-knob-cap::before { display: none; }
 .cf-knob-wing::before {
   content: ""; position: absolute; left: 34%; right: 34%; top: -16%; bottom: -6%; border-radius: 999px 999px 999px 999px;
   background-color: var(--cf-cap); background-image: radial-gradient(ellipse at 40% 20%, var(--sheen), transparent 60%);
-  box-shadow: inset 0 2px 1px #ffffff40, inset 0 -3px 3px #00000033, 0 3px 0 color-mix(in srgb, var(--cf-cap) 52%, #000), 0 8px 10px -4px #00000073;
+  box-shadow: inset 0 2px 1px #ffffff40, inset 0 -3px 3px #00000033, 0 2px 0 color-mix(in srgb, var(--cf-cap) 52%, #000), 0 4px 6px -3px #00000066;
 }
 .cf-knob-wing .cf-knob-ptr { top: -6%; height: 26%; }
 .cf-knob.is-disabled { opacity: 0.45; }

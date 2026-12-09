@@ -1,6 +1,6 @@
 <script lang="ts">
   import KnobArtwork from './KnobArtwork.svelte';
-  import { factoryCaps, KNOB_MARKS, MAX_IMPORTED, readKnob, shareKnob, type KnobPreferences } from './knob-library';
+  import { dialOf, factoryCaps, KNOB_MARKS, MAX_IMPORTED, readKnob, shareKnob, type KnobPreferences } from './knob-library';
   import { knobDevices } from './knob-devices';
 
   let { preferences, labels, onChange }: {
@@ -130,6 +130,8 @@
         <span class="swatch" aria-hidden="true">
           {#if cap.kind === 'art'}
             <KnobArtwork {cap} value={0.5} preview />
+          {:else if dialOf(cap)}
+            <span class="cf-face-cap is-skin" data-dial={dialOf(cap)}><span class="cf-face-dial"><i></i></span></span>
           {:else}
             <span class="cf-knob-cap" class:wing={cap.id === 'wing'}><span class={cap.id === 'wing' ? 'cf-knob-wing' : 'cf-knob-turn'}><span class="cf-knob-ptr"></span></span></span>
           {/if}

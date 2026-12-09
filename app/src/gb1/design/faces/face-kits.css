@@ -164,27 +164,7 @@
 .cf-face-ticks.is-lit { stroke: var(--cf-led); }
 .cf-face-dots { fill: var(--cf-led); }
 .cf-face-live-dot { fill: white; stroke: #191416; stroke-width: 1; }
-.cf-face-cap, .cf-face-dial { position: absolute; border-radius: 50%; pointer-events: none; }
-.cf-face-cap { inset: 17%; background: var(--dial-cap); box-shadow: inset 0 2px 1px #fff9, 0 3px 0 #7b725e, 0 7px 9px #0007; }
-.cf-face-dial { inset: 0; transform: rotate(var(--cf-angle)); }
-.cf-face-dial i { position: absolute; inset: 7% 47.5% 51%; border-radius: 2px; background: #212023; }
-.cf-face.is-acid .cf-face-cap {
-  background: repeating-conic-gradient(#1116 0deg 5deg, transparent 5deg 15deg), var(--dial-cap);
-  box-shadow: inset 0 0 0 1px #0005, 0 3px 0 #272326, 0 7px 9px #0005;
-}
-.cf-face.is-acid .cf-face-control:not(.is-encoder) .cf-face-cap { --dial-cap: #ff4fa3; } /* the print's pink heart */
-.cf-face.is-acid .cf-face-dial {
-  inset: 11%;
-  background: radial-gradient(circle at 38% 30%, #fff, #ebe6d9);
-  box-shadow: 0 2px 0 #bab2a2, inset 0 -3px 3px #0002;
-}
-.cf-face.is-acid .cf-face-dial::after { content: ''; position: absolute; inset: 20%; border-radius: 50%; background: #ede7db; box-shadow: inset 0 3px 5px #0004, inset 0 -2px 2px #fff9; }
-.cf-face.is-acid .cf-face-dial i { z-index: 1; inset: 7% 45% 74%; }
-.cf-face.is-mono .cf-face-cap { inset: 12%; background: radial-gradient(circle at 34% 26%, #545053, #171619 65%); box-shadow: inset 0 1px 1px #fff3, 0 4px 0 #080708, 0 8px 11px #0009; }
-.cf-face.is-mono .cf-face-dial::before { content: ''; position: absolute; inset: 21%; border-radius: 50%; background: radial-gradient(circle at 36% 25%, #fff6, transparent 60%), var(--dial-cap); box-shadow: inset 0 0 0 1px #0008, 0 1px 3px #000; }
-.cf-face.is-mono .cf-face-dial i { background: linear-gradient(#eee 0 27%, transparent 28% 42%, #211e20 44%); }
-.cf-face:is(.is-poly, .is-piano) .cf-face-cap { background: radial-gradient(circle at 35% 22%, #fff7, transparent 66%), var(--dial-cap); }
-.cf-face.is-poly .cf-face-dial::after { content: ''; position: absolute; inset: 21%; border: 1px solid #2e291b22; border-radius: 50%; }
+.cf-face.is-acid .cf-face-control:not(.is-encoder) .cf-face-cap:not(.is-skin) { --dial-cap: #ff4fa3; } /* the print's pink heart */
 .cf-face-choices { display: grid; gap: 4px; max-width: 100%; width: max-content; }
 .cf-face-choice {
   display: flex;

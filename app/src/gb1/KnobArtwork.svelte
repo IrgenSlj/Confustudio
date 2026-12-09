@@ -15,7 +15,7 @@
   ];
   /** Scale and lift that put the body's rim on the ring's inner edge
    * (radius 41.9 of a 100 box); the art is 200 units across. */
-  const fit = $derived(preview || !cap.body ? null : { scale: 83.8 / cap.body[0], cy: cap.body[1] / 2 });
+  const fit = $derived(preview || !cap.body ? null : { scale: 79.6 / cap.body[0], cy: cap.body[1] / 2 });
   const face = $derived(motion?.mode === 'faces' ? Math.round(value * (motion.steps - 1)) : 0);
   /** The open slice: from the knob's minimum to its value, clockwise. */
   const slice = $derived.by(() => {

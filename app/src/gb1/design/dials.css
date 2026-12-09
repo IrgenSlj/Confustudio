@@ -1,0 +1,30 @@
+/* The synths' dials: each face draws its own kit's, and the knob library
+   puts any of them on any knob (`data-dial` on the cap). */
+.cf-face-cap, .cf-face-dial { position: absolute; border-radius: 50%; pointer-events: none; }
+.cf-face-cap { inset: 17%; background: var(--dial-cap); box-shadow: inset 0 2px 1px #fff9, 0 2px 0 #7b725e, 0 3px 5px #0006; }
+.cf-face-dial { inset: 0; transform: rotate(var(--cf-angle)); }
+.cf-face-dial i { position: absolute; inset: 7% 47.5% 51%; border-radius: 2px; background: #212023; }
+.cf-face-cap[data-dial="acid"] {
+  background: repeating-conic-gradient(#1116 0deg 5deg, transparent 5deg 15deg), var(--dial-cap);
+  box-shadow: inset 0 0 0 1px #0005, 0 2px 0 #272326, 0 4px 6px #0005;
+}
+.cf-face-cap[data-dial="acid"] .cf-face-dial {
+  inset: 11%;
+  background: radial-gradient(circle at 38% 30%, #fff, #ebe6d9);
+  box-shadow: 0 2px 0 #bab2a2, inset 0 -3px 3px #0002;
+}
+.cf-face-cap[data-dial="acid"] .cf-face-dial::after { content: ''; position: absolute; inset: 20%; border-radius: 50%; background: #ede7db; box-shadow: inset 0 3px 5px #0004, inset 0 -2px 2px #fff9; }
+.cf-face-cap[data-dial="acid"] .cf-face-dial i { z-index: 1; inset: 7% 45% 74%; }
+.cf-face-cap[data-dial="mono"] { inset: 12%; background: radial-gradient(circle at 34% 26%, #545053, #171619 65%); box-shadow: inset 0 1px 1px #fff3, 0 2px 0 #080708, 0 4px 6px #0008; }
+.cf-face-cap[data-dial="mono"] .cf-face-dial::before { content: ''; position: absolute; inset: 21%; border-radius: 50%; background: radial-gradient(circle at 36% 25%, #fff6, transparent 60%), var(--dial-cap); box-shadow: inset 0 0 0 1px #0008, 0 1px 3px #000; }
+.cf-face-cap[data-dial="mono"] .cf-face-dial i { background: linear-gradient(#eee 0 27%, transparent 28% 42%, #211e20 44%); }
+.cf-face-cap:is([data-dial="poly"], [data-dial="piano"]) { background: radial-gradient(circle at 35% 22%, #fff7, transparent 66%), var(--dial-cap); }
+.cf-face-cap[data-dial="poly"] .cf-face-dial::after { content: ''; position: absolute; inset: 21%; border: 1px solid #2e291b22; border-radius: 50%; }
+/* A synth's dial chosen in the knob library carries its own colour onto any knob. */
+.cf-face-cap.is-skin { --dial-cap: #ebe6da; }
+.cf-face-cap.is-skin[data-dial="acid"] { --dial-cap: #ff4fa3; }
+.cf-face-cap.is-skin[data-dial="mono"] { --dial-cap: #ef6a2b; }
+.cf-face-cap.is-skin[data-dial="poly"] { --dial-cap: #d9a441; }
+.cf-face-cap.is-skin[data-dial="piano"] { --dial-cap: #a3262c; }
+/* On a studio knob a dial fills the LED ring as the studio caps do. */
+.cf-knob-body > .cf-face-cap { inset: 10.6%; }
