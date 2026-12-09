@@ -633,10 +633,14 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    strip), U3 (PROJECT tab and settings nut), U4 (icon-only keys), U5
    (closable side panels), U6 (speaker gestures), U8 (FX key height) and
    U9 (ten mixer strips) are in.
-   Round 2 in so far: U10, U11, U12, U13.
    Round 2 (U10–U18) and round 3 (U19–U31, the last UI round before sound
-   engineering) are recorded and in progress: every item lands before
-   step 2.
+   engineering) are recorded; every item lands before step 2. Each note's
+   **Done.** line is the status. Open at the end of 2026-12-08: U14 (view on
+   branch `wip/u14-function-pads`, two e2e tests to fix), U16, U17, U18
+   (view plus Rust group move/shrink/grow), U19, U25 (per-channel 3-band
+   EQ and filter in Rust, mixer SHIFT) and U28 (KEEP timed WAV recording
+   on the engine clock). Check `git log` first: background workers may have
+   landed some of these after this line was written.
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.
 3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1 step 2–3, E3, S6 (E2 and E1 step 1 done).
