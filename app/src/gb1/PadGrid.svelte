@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { MAX_STEPS, type Step, type StepEdit, type StepLight } from '../document';
+  import { ARP_PATTERNS } from '../protocol';
   import { cap, light, noteName, noteRange, toneOf, type Track } from './controls';
 
   /**
@@ -36,8 +37,9 @@
      * record the first, if the track holds that note). The notes sound
      * until the returned release runs. */
     onNotes: (semitones: number[], velocity: number, time: number) => (() => void) | undefined;
-    /** NOTE REPEAT: retrigger held notes every `ticks` on the engine clock; 0 is off. */
-    onRepeat: (ticks: number) => void;
+    /** NOTE REPEAT: retrigger held notes every `ticks` on the engine clock
+     * (0 is off), all together or one at a time as arpeggio `pattern`. */
+    onRepeat: (ticks: number, pattern: number) => void;
     /** HOLD: notes keep sounding after the pads are released, until HOLD turns off. */
     onLatch: (on: boolean) => void;
     onReset: (index: number) => void;
@@ -75,11 +77,19 @@
   let velocityMode = $state<'accent' | 'vel90' | null>(null);
   const fixed = $derived(velocityMode !== null);
   const fixedVelocity = $derived(velocityMode === 'accent' ? 1 : FIXED);
-  let repeatOn = $state(false);
+  /** The REPEAT key cycles off → repeat → arpeggio → off. */
+  let repeatMode = $state<'off' | 'repeat' | 'arp'>('off');
+  const repeatOn = $derived(repeatMode !== 'off');
   let rate = $state(2);
+  /** The arpeggio pattern, an index into ARP_PATTERNS. */
+  let arp = $state(0);
+  const repeatLabel = $derived(repeatMode === 'arp' ? `${ARP_PATTERNS[arp]!.label} ${RATES[rate]!.label}` : RATES[rate]!.label);
   let latch = $state(false);
   // Unmounting (another area, another track's pads) turns both off.
-  $effect(() => { onRepeat(repeatOn ? RATES[rate]!.ticks : 0); return () => onRepeat(0); });
+  $effect(() => {
+    onRepeat(repeatOn ? RATES[rate]!.ticks : 0, repeatMode === 'arp' ? ARP_PATTERNS[arp]!.code : 0);
+    return () => onRepeat(0, 0);
+  });
   $effect(() => { onLatch(latch); return () => onLatch(false); });
   /** Releases of the chromatic keys under a finger, by pointer. */
   const sounding = new Map<number, () => void>();
@@ -162,39 +172,61 @@
   }
   $effect(() => () => { for (const release of sounding.values()) release(); sounding.clear(); });
 
-  /** NOTE REPEAT key: a click latches it; a vertical drag picks the rate (and turns it on). */
-  let rateDrag: { pointer: number; y: number; from: number; moved: boolean } | null = null;
+  /** NOTE REPEAT key: a click cycles off → repeat → arpeggio; a vertical
+   * drag picks the rate (and turns repeat on), a sideways drag the
+   * arpeggio pattern (and turns the arpeggio on). The first clear direction
+   * of the drag decides which. */
+  let rateDrag: { pointer: number; x: number; y: number; rate: number; arp: number; axis: 'x' | 'y' | null } | null = null;
   function rateDown(event: PointerEvent) {
     if (event.button !== 0) return;
     try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* pointer gone */ }
-    rateDrag = { pointer: event.pointerId, y: event.clientY, from: rate, moved: false };
+    rateDrag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, rate, arp, axis: null };
   }
   function rateMove(event: PointerEvent) {
     if (!rateDrag || rateDrag.pointer !== event.pointerId) return;
+    const dx = event.clientX - rateDrag.x;
     const dy = rateDrag.y - event.clientY;
-    if (!rateDrag.moved && Math.abs(dy) < SLOP) return;
-    rateDrag.moved = true;
-    rate = Math.max(0, Math.min(RATES.length - 1, rateDrag.from + Math.round(dy / RATE_PX)));
-    repeatOn = true;
-    onReadout('REPEAT', RATES[rate]!.label);
+    if (!rateDrag.axis) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < SLOP) return;
+      rateDrag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    }
+    if (rateDrag.axis === 'y') {
+      rate = Math.max(0, Math.min(RATES.length - 1, rateDrag.rate + Math.round(dy / RATE_PX)));
+      if (repeatMode === 'off') repeatMode = 'repeat';
+    } else {
+      const n = ARP_PATTERNS.length;
+      arp = (((rateDrag.arp + Math.round(dx / RATE_PX)) % n) + n) % n;
+      repeatMode = 'arp';
+    }
+    onReadout(repeatMode === 'arp' ? 'ARP' : 'REPEAT', repeatLabel);
+  }
+  function cycleRepeat() {
+    repeatMode = repeatMode === 'off' ? 'repeat' : repeatMode === 'repeat' ? 'arp' : 'off';
+    onReadout(repeatMode === 'arp' ? 'ARP' : 'REPEAT', repeatOn ? repeatLabel : 'OFF');
   }
   function rateUp(event: PointerEvent) {
     if (!rateDrag || rateDrag.pointer !== event.pointerId) return;
-    const { moved } = rateDrag;
+    const { axis } = rateDrag;
     rateDrag = null;
-    if (moved || event.type === 'pointercancel') return;
-    repeatOn = !repeatOn;
-    onReadout('REPEAT', repeatOn ? RATES[rate]!.label : 'OFF');
+    if (axis || event.type === 'pointercancel') return;
+    cycleRepeat();
   }
   function rateKey(event: KeyboardEvent) {
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
       rate = Math.max(0, Math.min(RATES.length - 1, rate + (event.key === 'ArrowUp' ? 1 : -1)));
-      onReadout('REPEAT', RATES[rate]!.label);
+      onReadout(repeatMode === 'arp' ? 'ARP' : 'REPEAT', repeatLabel);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      event.stopPropagation();
+      const n = ARP_PATTERNS.length;
+      arp = (arp + (event.key === 'ArrowRight' ? 1 : n - 1)) % n;
+      repeatMode = 'arp';
+      onReadout('ARP', repeatLabel);
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      repeatOn = !repeatOn;
+      cycleRepeat();
     }
   }
   function cycleKeyboard() {
@@ -490,11 +522,12 @@
           <span class="cx-fn-icon" aria-hidden="true">▼</span><span class="label-11">{chromatic ? 'Oct' : 'Page'}</span></button>
       </div>
       <div class="cx-fn-split">
-        <button type="button" class="cx-pad is-function is-half" aria-pressed={repeatOn} data-gesture
-          aria-label={`Note repeat ${RATES[rate]!.label}`} title="Click to latch; drag up or down for the rate"
+        <button type="button" class="cx-pad is-function is-half" aria-pressed={repeatOn} data-gesture class:is-arp={repeatMode === 'arp'}
+          aria-label={repeatMode === 'arp' ? `Arpeggio ${repeatLabel}` : `Note repeat ${RATES[rate]!.label}`}
+          title="Click: off, repeat, arpeggio. Drag up or down for the rate, sideways for the arpeggio pattern"
           style:touch-action="none"
           data-wheel-keys onpointerdown={rateDown} onpointermove={rateMove} onpointerup={rateUp} onpointercancel={rateUp} onkeydown={rateKey}>
-          <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Repeat <b class="cx-fn-rate">{RATES[rate]!.label}</b></span></button>
+          <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">{repeatMode === 'arp' ? 'Arp' : 'Repeat'} <b class="cx-fn-rate">{repeatLabel}</b></span></button>
         <button type="button" class="cx-pad is-function is-half" aria-pressed={latch} aria-label="Hold notes"
           title="Played notes keep sounding until Hold is off" onclick={() => { latch = !latch; }}>
           <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Hold</span></button>

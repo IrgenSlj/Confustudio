@@ -55,9 +55,11 @@ Update a schematic in the same change that alters the circuit it draws.
   host notes (up to eight). Every grid line retriggers them inside the
   block, at a sample-accurate offset: the release sorts before the restart.
   A line within 30% of an interval after a press is skipped, so there is no
-  flam. Stopped, the grid runs from the press at the tempo. The host
-  re-sends the grid to slots a new patch creates. Runtime only, never in
-  the song.
+  flam. Stopped, the grid runs from the press at the tempo. The record's
+  `u16` pattern field turns it into an arpeggiator (1 up, 2 down, 3 up-down,
+  4 random, 5 as played; 0 repeats): each line releases the chord and plays
+  one held note. The host re-sends the grid to slots a new patch creates.
+  Runtime only, never in the song.
 - **Determinism.** Musical time is anchored (`Transport::tick_at` /
   `frame_of`), all transcendental math goes through `libm`, and nothing in
   `process` allocates. Native and WASM renders are bit-identical

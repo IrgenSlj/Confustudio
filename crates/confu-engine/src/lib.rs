@@ -516,11 +516,15 @@ impl Engine {
     }
 
     /// Retriggers the live notes held on `slot` every `interval` ticks on
-    /// the engine clock; `0` turns note repeat off (see [`repeat`]).
-    /// Returns false if the slot is empty.
-    pub fn set_repeat(&mut self, slot: usize, interval: f32) -> bool {
+    /// the engine clock, all of them or one at a time as `pattern` says;
+    /// `0` turns note repeat off (see [`repeat`]). Returns false if the
+    /// slot is empty.
+    pub fn set_repeat(&mut self, slot: usize, interval: f32, pattern: repeat::Pattern) -> bool {
         self.slot_mut(slot)
-            .map(|s| s.repeat.set_interval(interval))
+            .map(|s| {
+                s.repeat.set_interval(interval);
+                s.repeat.set_pattern(pattern);
+            })
             .is_some()
     }
 

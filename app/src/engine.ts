@@ -89,8 +89,8 @@ export class EngineHost {
   private readonly output = new OutputTelemetry();
   private readonly lifecycle = new AbortController();
   private readonly auditions = new Map<BlockId, Map<number, Audition>>();
-  /** Note repeat grids by block, in ticks; re-sent to slots a new patch creates. */
-  private readonly repeats = new Map<BlockId, number>();
+  /** Note repeat grids (ticks) and patterns by block; re-sent to slots a new patch creates. */
+  private readonly repeats = new Map<BlockId, [interval: number, pattern: number]>();
   private samplePageId = 0;
   private sampleReply: { id: number; finish(status: number): void } | undefined;
   private readonly residentSamples = new Set<string>();
@@ -516,9 +516,9 @@ export class EngineHost {
         this.clearAudition(block, pitches);
       }
       this.slots = update.slots;
-      for (const [block, interval] of this.repeats) {
+      for (const [block, [interval, pattern]] of this.repeats) {
         const slot = this.slots[block];
-        if (slot !== undefined) this.queue((e) => e.repeat(slot, interval));
+        if (slot !== undefined) this.queue((e) => e.repeat(slot, interval, pattern));
       }
       await loading;
       await this.hydrateSamples(update.patch);
@@ -593,12 +593,13 @@ export class EngineHost {
     this.queue((e) => e.countIn(beats));
   }
   /** Clicks every beat while playing. Runtime only, never saved. */
-  /** Retriggers the block's held live notes every `interval` ticks on the engine clock; 0 is off. */
-  setRepeat(block: BlockId, interval: number): void {
-    if (interval > 0) this.repeats.set(block, interval);
+  /** Retriggers the block's held live notes every `interval` ticks on the
+   * engine clock (0 is off), all together or as arpeggio `pattern`. */
+  setRepeat(block: BlockId, interval: number, pattern = 0): void {
+    if (interval > 0) this.repeats.set(block, [interval, pattern]);
     else this.repeats.delete(block);
     const slot = this.slots[block];
-    if (slot !== undefined) this.queue((e) => e.repeat(slot, interval));
+    if (slot !== undefined) this.queue((e) => e.repeat(slot, interval, pattern));
   }
 
   setClick(on: boolean): void {

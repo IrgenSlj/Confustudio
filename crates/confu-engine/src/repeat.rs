@@ -10,6 +10,10 @@
 //! A grid line that falls within [`GUARD`] of an interval after a press is
 //! skipped, so a press just before a line does not flam.
 //!
+//! In an arpeggio [`Pattern`] each grid line plays one held note in turn
+//! instead of all of them: it releases the held notes and the last arpeggio
+//! note, then starts the next, so a held chord becomes a stroke.
+//!
 //! Realtime-safe: fixed storage, no allocation.
 
 use confu_sdk::{Event, EventKind, EventQueue, Transport};
@@ -19,8 +23,41 @@ pub const MAX_HELD: usize = 8;
 /// Fraction of an interval after a press in which no grid line retriggers.
 pub const GUARD: f64 = 0.3;
 
+/// What a grid line plays: every held note again, or one of them in turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pattern {
+    /// Every held note retriggers (note repeat).
+    #[default]
+    Repeat,
+    /// Lowest to highest.
+    Up,
+    /// Highest to lowest.
+    Down,
+    /// Up then down, the ends played once.
+    UpDown,
+    /// A random held note, never the same one twice in a row.
+    Random,
+    /// In the order the notes were pressed.
+    Played,
+}
+
+impl Pattern {
+    /// The protocol code's pattern (0 repeat, 1 up, 2 down, 3 up-down,
+    /// 4 random, 5 as played); an unknown code from a newer host repeats.
+    pub fn from_code(code: u16) -> Self {
+        match code {
+            1 => Self::Up,
+            2 => Self::Down,
+            3 => Self::UpDown,
+            4 => Self::Random,
+            5 => Self::Played,
+            _ => Self::Repeat,
+        }
+    }
+}
+
 /// One slot's note repeat.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct NoteRepeat {
     /// Grid in ticks; 0 is off.
     interval: f64,
@@ -32,6 +69,29 @@ pub struct NoteRepeat {
     clock: f64,
     /// No retrigger before this tick.
     quiet_until: f64,
+    pattern: Pattern,
+    /// Arpeggio lines played since the chord began.
+    step: usize,
+    /// The sounding arpeggio note, released at the next line.
+    last: Option<f32>,
+    /// Xorshift state for [`Pattern::Random`]; never zero.
+    seed: u32,
+}
+
+impl Default for NoteRepeat {
+    fn default() -> Self {
+        Self {
+            interval: 0.0,
+            held: [(0.0, 0.0); MAX_HELD],
+            count: 0,
+            clock: 0.0,
+            quiet_until: 0.0,
+            pattern: Pattern::Repeat,
+            step: 0,
+            last: None,
+            seed: 0x9E37_79B9,
+        }
+    }
 }
 
 impl NoteRepeat {
@@ -44,6 +104,11 @@ impl NoteRepeat {
         } else {
             *self = Self::default();
         }
+    }
+
+    /// Sets what each grid line plays.
+    pub fn set_pattern(&mut self, pattern: Pattern) {
+        self.pattern = pattern;
     }
 
     /// The grid in ticks, 0 when off.
@@ -64,9 +129,12 @@ impl NoteRepeat {
         }
         let found = self.held().iter().position(|&(p, _)| p == pitch);
         if on {
-            if !playing && self.count == 0 {
-                // A free-running grid starts at the first press.
-                self.clock = 0.0;
+            if self.count == 0 {
+                self.step = 0;
+                if !playing {
+                    // A free-running grid starts at the first press.
+                    self.clock = 0.0;
+                }
             }
             let at = if playing { now } else { self.clock };
             self.quiet_until = at + GUARD * self.interval;
@@ -119,20 +187,74 @@ impl NoteRepeat {
                     ((line - start) / step).ceil() as u64
                 }
                 .min(frames as u64 - 1) as u32;
-                for &(pitch, velocity) in self.held() {
-                    fits &= out.push(Event {
-                        offset,
-                        kind: EventKind::NoteOff { pitch },
-                    });
+                if self.pattern == Pattern::Repeat {
+                    for &(pitch, velocity) in self.held() {
+                        fits &= out.push(Event {
+                            offset,
+                            kind: EventKind::NoteOff { pitch },
+                        });
+                        fits &= out.push(Event {
+                            offset,
+                            kind: EventKind::NoteOn { pitch, velocity },
+                        });
+                    }
+                } else {
+                    let (pitch, velocity) = self.next_arp();
+                    for p in self.held[..self.count]
+                        .iter()
+                        .map(|&(p, _)| p)
+                        .chain(self.last)
+                    {
+                        fits &= out.push(Event {
+                            offset,
+                            kind: EventKind::NoteOff { pitch: p },
+                        });
+                    }
                     fits &= out.push(Event {
                         offset,
                         kind: EventKind::NoteOn { pitch, velocity },
                     });
+                    self.last = Some(pitch);
                 }
             }
             line += self.interval;
         }
         fits
+    }
+
+    /// The next arpeggio note of the held ones (at least one is held).
+    fn next_arp(&mut self) -> (f32, f32) {
+        let n = self.count;
+        let mut sorted = self.held;
+        sorted[..n].sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let s = self.step;
+        self.step = self.step.wrapping_add(1);
+        let index = match self.pattern {
+            Pattern::Up | Pattern::Repeat => s % n,
+            Pattern::Down => n - 1 - s % n,
+            Pattern::UpDown if n > 1 => {
+                let i = s % (2 * n - 2);
+                if i < n { i } else { 2 * n - 2 - i }
+            }
+            Pattern::UpDown => 0,
+            Pattern::Played => return self.held[s % n],
+            Pattern::Random => {
+                let mut x = self.seed;
+                let mut pick;
+                loop {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    pick = x as usize % n;
+                    if n == 1 || Some(sorted[pick].0) != self.last {
+                        break;
+                    }
+                }
+                self.seed = x;
+                pick
+            }
+        };
+        sorted[index]
     }
 }
 
@@ -210,5 +332,82 @@ mod tests {
         r.set_interval(0.0);
         assert!(r.held().is_empty());
         assert!(hits(&mut r, &t, 0, 100).is_empty());
+    }
+
+    /// Pitches of the note-ons over `blocks` blocks.
+    fn arp(repeat: &mut NoteRepeat, blocks: u64) -> Vec<f32> {
+        let t = transport(true);
+        let mut found = Vec::new();
+        for b in 0..blocks {
+            let mut q = EventQueue::new();
+            assert!(repeat.render(&t, b * 128, 128, &mut q));
+            for e in q.as_slice() {
+                if let EventKind::NoteOn { pitch, .. } = e.kind {
+                    found.push(pitch);
+                }
+            }
+        }
+        found
+    }
+
+    fn chord(pattern: Pattern) -> NoteRepeat {
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        r.set_pattern(pattern);
+        // Pressed out of order: the middle, the top, then the root.
+        for pitch in [0.25, 0.5, 0.0] {
+            r.note(true, pitch, 0.8, 0.0, true);
+        }
+        r
+    }
+
+    #[test]
+    fn arpeggios_play_one_held_note_per_line() {
+        assert_eq!(
+            arp(&mut chord(Pattern::Up), 300)[..4],
+            [0.0, 0.25, 0.5, 0.0]
+        );
+        assert_eq!(
+            arp(&mut chord(Pattern::Down), 300)[..4],
+            [0.5, 0.25, 0.0, 0.5]
+        );
+        assert_eq!(
+            arp(&mut chord(Pattern::UpDown), 300)[..5],
+            [0.0, 0.25, 0.5, 0.25, 0.0]
+        );
+        assert_eq!(
+            arp(&mut chord(Pattern::Played), 300)[..4],
+            [0.25, 0.5, 0.0, 0.25]
+        );
+        let random = arp(&mut chord(Pattern::Random), 300);
+        assert!(random.len() >= 6);
+        assert!(random.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    #[test]
+    fn an_arpeggio_line_releases_the_chord_and_the_last_note() {
+        let t = transport(true);
+        let mut r = chord(Pattern::Up);
+        let mut offs = 0;
+        let mut ons = 0;
+        for b in 0..100 {
+            let mut q = EventQueue::new();
+            r.render(&t, b * 128, 128, &mut q);
+            for e in q.as_slice() {
+                match e.kind {
+                    EventKind::NoteOff { .. } => offs += 1,
+                    EventKind::NoteOn { .. } => ons += 1,
+                    _ => {}
+                }
+            }
+        }
+        // Two lines (6000 and 12000 frames): 3 then 3 + the last.
+        assert_eq!((ons, offs), (2, 7));
+    }
+
+    #[test]
+    fn unknown_pattern_codes_repeat() {
+        assert_eq!(Pattern::from_code(9), Pattern::Repeat);
+        assert_eq!(Pattern::from_code(3), Pattern::UpDown);
     }
 }

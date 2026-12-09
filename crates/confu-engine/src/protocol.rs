@@ -19,7 +19,7 @@
 //! | 9    | `Bypass`    | `u16 slot, u16 mode` (0 on, 1 cut, 2 trails)     |
 //! | 10   | `Click`     | `u16 on, u16 0`                                  |
 //! | 11   | `CountIn`   | `u16 beats, u16 0`                               |
-//! | 12   | `Repeat`    | `u16 slot, u16 0, f32 interval ticks` (0 off)    |
+//! | 12   | `Repeat`    | `u16 slot, u16 pattern, f32 interval ticks` (0 off) |
 //!
 //! [`Encoder`] is the reference encoder; the web host's TypeScript encoder
 //! mirrors it.
@@ -98,6 +98,8 @@ pub enum Op<'a> {
         slot: u16,
         /// Grid in ticks; 0 turns repeat off.
         interval: f32,
+        /// [`crate::repeat::Pattern`] code: 0 repeats every held note.
+        pattern: u16,
     },
     /// Write module data.
     WriteData {
@@ -221,6 +223,7 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 },
                 (code::REPEAT, 8) => Op::Repeat {
                     slot: u16_at(p, 0),
+                    pattern: u16_at(p, 2),
                     interval: f32_at(p, 4),
                 },
                 (code::SET_PARAM..=code::REPEAT, _) => {
@@ -273,8 +276,16 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             }
             Op::Click { on } => engine.set_click(on),
             Op::CountIn { beats } => engine.count_in(beats.into()),
-            Op::Repeat { slot, interval } => {
-                engine.set_repeat(slot.into(), interval);
+            Op::Repeat {
+                slot,
+                interval,
+                pattern,
+            } => {
+                engine.set_repeat(
+                    slot.into(),
+                    interval,
+                    crate::repeat::Pattern::from_code(pattern),
+                );
             }
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
@@ -366,11 +377,11 @@ impl Encoder {
         self
     }
 
-    /// Appends a `Repeat`.
-    pub fn repeat(&mut self, slot: u16, interval: f32) -> &mut Self {
+    /// Appends a `Repeat` (pattern code 0 repeats every held note).
+    pub fn repeat(&mut self, slot: u16, interval: f32, pattern: u16) -> &mut Self {
         self.header(code::REPEAT, 8);
         self.bytes.extend_from_slice(&slot.to_le_bytes());
-        self.bytes.extend_from_slice(&[0, 0]);
+        self.bytes.extend_from_slice(&pattern.to_le_bytes());
         self.bytes.extend_from_slice(&interval.to_le_bytes());
         self
     }
@@ -432,14 +443,15 @@ mod tests {
             .bypass(6, 2)
             .click(true)
             .count_in(4)
-            .repeat(7, 240.0);
+            .repeat(7, 240.0, 0);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
         assert_eq!(ops.len(), 12);
         assert_eq!(
             ops[11],
             Op::Repeat {
                 slot: 7,
-                interval: 240.0
+                interval: 240.0,
+                pattern: 0
             }
         );
         assert_eq!(ops[8], Op::Bypass { slot: 6, mode: 2 });
@@ -500,7 +512,7 @@ mod tests {
             .bypass(6, 2)
             .click(true)
             .count_in(4)
-            .repeat(7, 240.0);
+            .repeat(7, 240.0, 0);
         e
     }
 

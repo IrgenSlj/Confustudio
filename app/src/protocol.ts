@@ -93,11 +93,13 @@ export class Encoder {
     return this;
   }
 
-  /** Retriggers the slot's held live notes every `interval` ticks on the engine clock; 0 is off. */
-  repeat(slot: number, interval: number): this {
+  /** Retriggers the slot's held live notes every `interval` ticks on the
+   * engine clock (0 is off): all of them, or one per line as an arpeggio
+   * `pattern` (see `ARP_PATTERNS`). */
+  repeat(slot: number, interval: number, pattern = 0): this {
     const p = this.header(Code.Repeat, 8);
     this.view.setUint16(p, slot, true);
-    this.view.setUint16(p + 2, 0, true);
+    this.view.setUint16(p + 2, pattern, true);
     this.view.setFloat32(p + 4, interval, true);
     return this;
   }
@@ -142,3 +144,8 @@ export class Encoder {
     return out;
   }
 }
+
+/** Arpeggio patterns by protocol code (Rust `repeat::Pattern`); 0 repeats every held note. */
+export const ARP_PATTERNS = [
+  { code: 1, label: 'UP' }, { code: 2, label: 'DOWN' }, { code: 3, label: 'UP-DN' }, { code: 4, label: 'RAND' }, { code: 5, label: 'PLAYED' },
+] as const;
