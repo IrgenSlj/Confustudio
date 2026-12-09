@@ -927,6 +927,18 @@
     } else editStep(index, { reset: true });
   }
 
+  /** A slide across the pads: each empty step it enters turns on. The
+   * whole slide is one pattern edit, so one undo takes it back. */
+  function paintSteps(steps: { index: number; velocity: number; accent: boolean }[]) {
+    if (!workspace || !track || secondLayer) return;
+    const next = [...lane];
+    for (const { index, velocity, accent } of steps) {
+      if (!next[index]) next[index] = { ...blankStep(track.kind === 'melodic' ? 0 : undefined), velocity, ...(accent ? { accent: true } : {}) };
+    }
+    void workspace.apply({ type: 'setPattern', track: track.id, pattern, steps: next }, { coalesce: true }).catch(report);
+    changed();
+  }
+
   /** One property of a step, as Rust's `StepEdit` (reset is the track's
    * root note at normal velocity). */
   function editStep(index: number, edit: StepEdit, coalesce = false) {
@@ -2230,7 +2242,7 @@
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {playhead}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
           onPage={(first) => { seqOffset = first; }}
-          onToggle={toggleStep} onNotes={playPads} onRepeat={(ticks) => { padRepeat = ticks; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
+          onToggle={toggleStep} onPaint={paintSteps} onNotes={playPads} onRepeat={(ticks) => { padRepeat = ticks; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}

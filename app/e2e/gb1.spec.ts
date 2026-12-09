@@ -1349,6 +1349,46 @@ test('the group bar folds, moves, deletes with a confirm, and shrinks or grows t
   await expect(outline).toHaveCount(0);
 });
 
+test('a slide from an empty pad turns on every pad it crosses, in one undo', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Kick').click();
+  const pads = page.getByRole('group', { name: 'Pads' });
+  const onCount = () => pads.getByRole('button', { name: /^Step \d+, on/ }).count();
+  const before = await onCount();
+  const box = async (n: number) => (await pads.getByRole('button', { name: new RegExp(`^Step ${n},`) }).boundingBox())!;
+  // The kick plays the beats: steps 2 to 4 are empty.
+  await expect(pads.getByRole('button', { name: /^Step 2, off/ })).toBeVisible();
+  const a = await box(2);
+  const b = await box(4);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+  await page.mouse.up();
+  for (const n of [2, 3, 4]) await expect(pads.getByRole('button', { name: new RegExp(`^Step ${n}, on`) })).toBeVisible();
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(onCount).toBe(before);
+});
+
+test('the bar dots follow a slide and the wheel', async ({ page, isMobile }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: 'One bar more' }).click();
+  await page.getByRole('button', { name: 'One bar more' }).click();
+  const dots = page.getByRole('group', { name: 'Bars' });
+  const first = (await dots.getByRole('button', { name: 'Bar 1' }).boundingBox())!;
+  const third = (await dots.getByRole('button', { name: 'Bar 3' }).boundingBox())!;
+  await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(third.x + third.width / 2, third.y + third.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(dots.getByRole('button', { name: 'Bar 3' })).toHaveAttribute('aria-pressed', 'true');
+  if (isMobile) return;
+  await dots.hover();
+  await page.mouse.wheel(0, -60);
+  await expect(dots.getByRole('button', { name: 'Bar 2' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', async ({ page }, info) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();

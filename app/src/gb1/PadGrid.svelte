@@ -13,7 +13,7 @@
    * conditional steps flash in their own rhythm and go solid on loops where
    * they play.
    */
-  let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes, onRepeat, onLatch }: {
+  let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onPaint, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes, onRepeat, onLatch }: {
     /** Pattern keys (copy, paste, clear) above the function pads. */
     actions?: Snippet;
     track: Track;
@@ -41,6 +41,8 @@
     /** HOLD: notes keep sounding after the pads are released, until HOLD turns off. */
     onLatch: (on: boolean) => void;
     onReset: (index: number) => void;
+    /** A slide from an empty pad: these steps turn on (one undo step). */
+    onPaint: (steps: { index: number; velocity: number; accent: boolean }[]) => void;
     onEdit: (index: number, edit: StepEdit, coalesce: boolean) => void;
     onHold: (index: number) => void;
     onLength: (length: number, everyTrack: boolean) => void;
@@ -205,7 +207,9 @@
 
   const tone = $derived(toneOf(track));
 
-  type Press = { index: number; pointer: number; x: number; y: number; axis: 'x' | 'y' | null; held: boolean; timer: ReturnType<typeof setTimeout>; start: Step | null };
+  type Press = { index: number; pointer: number; x: number; y: number; axis: 'x' | 'y' | null; held: boolean; timer: ReturnType<typeof setTimeout>; start: Step | null;
+    /** Painting: the steps turned on so far, and the last sample for speed. */
+    paint: { index: number; velocity: number; accent: boolean }[] | null; last: { x: number; y: number; at: number } };
   let press: Press | null = null;
   let lastTap = { index: -1, at: 0 };
 
@@ -222,6 +226,7 @@
     const start = lane[index] ?? null;
     press = {
       index, pointer: event.pointerId, x: event.clientX, y: event.clientY, axis: null, held: false, start,
+      paint: null, last: { x: event.clientX, y: event.clientY, at: event.timeStamp },
       timer: setTimeout(() => {
         if (!press || press.axis) return;
         press.held = true;
@@ -230,8 +235,47 @@
     };
   }
 
+  /** A painted step's velocity: the fixed one, else the touch's pressure
+   * where the device reports it, else the slide's speed. */
+  function paintVelocity(event: PointerEvent, speed: number) {
+    if (fixed) return fixedVelocity;
+    const pressure = event.pointerType !== 'mouse' && event.pressure > 0 && event.pressure !== 0.5 ? event.pressure : null;
+    const v = pressure !== null ? 0.3 + 0.7 * pressure : 0.5 + 0.3 * speed;
+    return Math.round(Math.max(0.3, Math.min(1, v)) * 100) / 100;
+  }
+
+  /** The step pad under the pointer (the pointer is captured by the first). */
+  function padAt(event: PointerEvent) {
+    const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-step]');
+    return hit && !(hit as HTMLButtonElement).disabled ? Number(hit.dataset.step) : -1;
+  }
+
+  function paint(event: PointerEvent) {
+    if (!press) return false;
+    const at = padAt(event);
+    if (!press.paint && (press.start || press.held || at < 0 || at === press.index)) return false;
+    const dt = Math.max(1, event.timeStamp - press.last.at);
+    const speed = Math.hypot(event.clientX - press.last.x, event.clientY - press.last.y) / dt;
+    press.last = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    const velocity = paintVelocity(event, speed);
+    const accent = velocityMode === 'accent';
+    if (!press.paint) {
+      clearTimeout(press.timer);
+      press.paint = lane[press.index] ? [] : [{ index: press.index, velocity, accent }];
+    }
+    if (at >= 0 && !lane[at] && !press.paint.some((step) => step.index === at)) {
+      press.paint = [...press.paint, { index: at, velocity, accent }];
+      onPaint(press.paint);
+      onReadout('PAINT', `${press.paint.length} STEPS`);
+    }
+    return true;
+  }
+
   function move(event: PointerEvent) {
     if (!press || press.pointer !== event.pointerId) return;
+    if (paint(event)) return;
+    // An empty pad has nothing to drag-edit: its slide only paints.
+    if (!press.start) return;
     const dx = event.clientX - press.x;
     const dy = press.y - event.clientY;
     if (!press.axis) {
@@ -264,9 +308,9 @@
   function up(event: PointerEvent) {
     if (!press || press.pointer !== event.pointerId) return;
     clearTimeout(press.timer);
-    const { index, axis, held: wasHeld } = press;
+    const { index, axis, held: wasHeld, paint: painted } = press;
     press = null;
-    if (axis || wasHeld || event.type === 'pointercancel') return;
+    if (painted || axis || wasHeld || event.type === 'pointercancel') return;
     if (lastTap.index === index && event.timeStamp - lastTap.at < DOUBLE_MS) {
       lastTap = { index: -1, at: 0 };
       onReset(index);
@@ -290,6 +334,37 @@
 
   /** The track's bars, 1–4: BAR keys step them, tap for this track, hold for every track. */
   const barCount = $derived(Math.max(1, Math.ceil(length / PAGE)));
+  /** The bar dots: tap one, hold and slide across them, or scroll. */
+  function showBar(i: number) {
+    if (i < 0 || i >= barCount) return;
+    page = i;
+    pinnedPage = true;
+  }
+  let dotsPointer: number | null = null;
+  function dotsAt(event: PointerEvent) {
+    const dot = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-bar]');
+    if (dot) showBar(Number(dot.dataset.bar));
+  }
+  function dotsDown(event: PointerEvent) {
+    if (event.button !== 0) return;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    dotsPointer = event.pointerId;
+    dotsAt(event);
+  }
+  function dotsMove(event: PointerEvent) {
+    if (dotsPointer === event.pointerId) dotsAt(event);
+  }
+  function dotsUp(event: PointerEvent) {
+    if (dotsPointer === event.pointerId) dotsPointer = null;
+  }
+  let wheelRest = 0;
+  function dotsWheel(event: WheelEvent) {
+    event.preventDefault();
+    wheelRest += Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (Math.abs(wheelRest) < 40) return;
+    showBar(page + Math.sign(wheelRest));
+    wheelRest = 0;
+  }
   let barPress: { bar: number; timer: ReturnType<typeof setTimeout>; fired: boolean } | null = null;
   function barDown(event: PointerEvent, bar: number) {
     if (event.button !== 0) return;
@@ -355,11 +430,12 @@
       <button type="button" class="cx-bar-key is-more" aria-label="One bar more" title="One bar more (hold: every track)" disabled={barCount >= bars.length} data-gesture
         onpointerdown={(event) => barDown(event, barCount + 1)} onpointerup={() => barUp(barCount + 1)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
         onkeydown={(event) => barKey(event, barCount + 1)}>Bar<span aria-hidden="true">›</span></button>
-      <div class="cx-bar-dots" role="group" aria-label="Bars">
+      <div class="cx-bar-dots" role="group" aria-label="Bars" data-gesture style:touch-action="none"
+        onpointerdown={dotsDown} onpointermove={dotsMove} onpointerup={dotsUp} onpointercancel={dotsUp} onwheel={dotsWheel}>
         {#each bars as bar, i (bar)}
           <button type="button" class="cx-bar-dot" class:is-on={i < barCount} class:is-playing={playhead >= 0 && Math.floor(playhead / PAGE) === i}
             disabled={i >= barCount} aria-pressed={i < barCount ? page === i : undefined} aria-label={`Bar ${bar}`}
-            onclick={() => { page = i; pinnedPage = true; }}><i></i></button>
+            data-bar={i} onclick={() => showBar(i)}><i></i></button>
         {/each}
       </div>
     </div>
@@ -386,7 +462,7 @@
       {@const out = index >= length}
       {@const trig = out ? null : lane[index] ?? null}
       {@const [kind, plays] = lights[index] ?? ['empty', false]}
-      <button type="button" class="cx-pad" title="Hold or Shift+Enter to edit step locks" aria-keyshortcuts="Shift+Enter" data-gesture data-kind={kind} class:is-on={!!trig} class:is-plays={plays} class:is-out={out} disabled={out}
+      <button type="button" class="cx-pad" data-step={index} title="Hold or Shift+Enter to edit step locks; slide from an empty pad to turn on every pad it crosses" aria-keyshortcuts="Shift+Enter" data-gesture data-kind={kind} class:is-on={!!trig} class:is-plays={plays} class:is-out={out} disabled={out}
         class:is-selected={!out && index === selected} class:is-held={index === held} class:is-now={index === playhead}
         class:is-beat={index % 4 === 0} class:is-accent={!!trig?.accent}
         style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}
