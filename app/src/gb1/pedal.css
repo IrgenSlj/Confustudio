@@ -136,11 +136,11 @@
 .cf-pedal-knob .cf-knob--sm { --k: var(--cf-pedal-knob); }
 .cf-pedal-knob .cf-knob-body { border-radius: 50%; background: radial-gradient(circle, #0000002e 52%, transparent 71%); }
 .cf-pedal-knob .cf-legend-block {
-  grid-auto-rows: 14px; min-width: 0; max-width: calc(var(--k) + 12px); padding: 2px 6px 1px; text-align: center;
+  grid-auto-rows: 12px; min-width: 0; max-width: calc(var(--k) + 12px); padding: 1px 5px 1px; text-align: center;
   background: var(--cf-pedal-decal); border-radius: 5px; box-shadow: 0 2px 0 var(--cf-pedal-decal-shade);
 }
-.cf-pedal-knob .cf-label { font-size: var(--text-11); letter-spacing: 0.04em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cf-pedal-knob .gb-knob-value { font-size: var(--text-11); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cf-pedal-knob .cf-label { font-size: 9.5px; letter-spacing: 0.04em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-pedal-knob .gb-knob-value { font-size: 9.5px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Stacked down the print's right side, each legend to the left of its knob. */
 .cf-pedal-knobs.is-stack { flex-direction: column; align-items: end; gap: 8px; --cf-pedal-knob: clamp(48px, calc(26cqi), 76px); }
 .cf-pedal-knobs.is-stack .cf-knob { grid-template-columns: auto auto; align-items: center; column-gap: 6px; }
@@ -159,7 +159,10 @@
 .cf-pedal[data-pedal="punch"] { --cf-pedal-hero-cap: #8a3fd1; --cf-pedal-knob-hero: clamp(84px, 46cqi, 128px); }
 .cf-pedal:is([data-pedal="marsecho"], [data-pedal="punch"]) .cf-pedal-art > img { height: auto; }
 .cf-pedal[data-pedal="marsecho"] .cf-pedal-art { background: #e85a35; }
-.cf-pedal[data-pedal="punch"] .cf-pedal-art { background: #e9b65b; }
+.cf-pedal[data-pedal="punch"] .cf-pedal-art { background: #f7e0b5; overflow: hidden; }
+/* Punch's rays grow out from the target knob's centre until they fill the
+   face to its foot; the knob stays on its point. */
+.cf-pedal[data-pedal="punch"] .cf-pedal-art > img { transform: scale(1.45); transform-origin: 50% calc(148 * 100cqi / 240); }
 .cf-pedal[data-pedal="punch"] .cf-pedal-window { min-height: 0; align-content: center; }
 .cf-pedal[data-pedal="marsecho"] .cf-pedal-knobs.is-stack { gap: 6px; --cf-pedal-knob: clamp(46px, 20cqi, 64px); }
 .cf-pedal[data-pedal="marsecho"] .is-stack .cf-knob { grid-template-columns: auto; gap: 2px; }
@@ -175,7 +178,14 @@
 }
 .cf-pedal[data-pedal="delay"] .cf-pedal-knobs > :nth-child(2) { grid-row: 1; grid-column: 1 / -1; }
 .cf-pedal[data-pedal="reverb"] .cf-pedal-knobs > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
-.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knobs { gap: 0; --cf-pedal-knob: clamp(52px, 30cqi, 94px); }
+.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knobs { gap: 0; margin-top: 18px; --cf-pedal-knob: clamp(52px, 30cqi, 94px); }
+/* RonaldDuck: each name above its knob and the amount below, so the knobs
+   sit lower; the print rides higher to show more duck between them. */
+.cf-pedal[data-pedal="ronaldduck"] { --cf-art-top: -22px; }
+.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knob .cf-legend-block { display: contents; }
+.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knob .cf-label,
+.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knob .gb-knob-value { padding: 0 5px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade); line-height: 13px; }
+.cf-pedal[data-pedal="ronaldduck"] .cf-pedal-knob .cf-label { order: -1; }
 /* RonaldDuck keeps the shared pedal height (U21): its low curve screen takes
    the open print's place, so the knobs sit straight under the title. */
 .cf-pedal[data-pedal="ronaldduck"] .cf-pedal-window { min-height: 0; }

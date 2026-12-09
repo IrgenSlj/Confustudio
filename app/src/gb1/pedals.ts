@@ -17,9 +17,9 @@ export const PRINTS: Record<string, string> = {
   'confu.punch': 'punch',
 };
 
-/** The picker's order: tone shaping first, then space, colour, the
- * performance and dynamics tools; effects not listed follow by name. */
-export const ORDER = ['confu.eq', 'confu.compressor', 'confu.delay', 'confu.reverb', 'confu.echo', 'confu.punch', 'confu.overdrive', 'confu.distortion', 'confu.ducker', 'confu.limiter'];
+/** The picker's order (owner's): the house space pedals, performance,
+ * tone, dynamics, then the colour boxes; effects not listed follow by name. */
+export const ORDER = ['confu.delay', 'confu.reverb', 'confu.punch', 'confu.eq', 'confu.compressor', 'confu.echo', 'confu.overdrive', 'confu.distortion', 'confu.ducker'];
 
 /** Sort rank of an effect module in the picker. */
 export function rankOf(module: string): number {
@@ -55,8 +55,8 @@ export interface PedalLayout {
 const LAYOUTS: Record<string, PedalLayout> = {
   'confu.compressor': { knobs: ['suppress', 'output', 'regime'], foot: 'mix' },
   'confu.ducker': { knobs: ['depth', 'rate', 'shape'], foot: 'mix' },
-  // A row of three band knobs, which follow the selected band (see `eqKnobs`).
-  'confu.eq': { knobs: ['b4_freq', 'b4_gain', 'b4_q'], foot: 'output' },
+  // Three band knobs stacked down the right side, following the selected band (see `eqKnobs`).
+  'confu.eq': { knobs: ['b4_freq', 'b4_gain', 'b4_q'], stack: true, foot: 'output' },
   'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },
   'confu.distortion': { knobs: ['dist', 'tone', 'level'] },
   // Intensity is the knob a dub engineer rides: it sits on the cockpit.

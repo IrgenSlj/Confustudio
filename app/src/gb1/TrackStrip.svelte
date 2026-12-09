@@ -39,6 +39,8 @@
   } = $props();
 
   const runs = $derived(segments(song, folded));
+  /** The returns fold behind MST (a view setting). */
+  let mainsFolded = $state(false);
   /** Tracks picked for grouping: ⇧-click picks the range
    * from the current track, Ctrl/⌘-click adds or removes one, and on touch
    * hold one key and tap others. The current track joins the pick. */
@@ -331,8 +333,19 @@
         aria-label={`Group ${pick.length} track${pick.length === 1 ? '' : 's'}`} title="Group the picked tracks (⌘G); Esc clears the pick"
         onclick={group}><span class="cx-tkey-num value-11">⌘G</span><span class="cx-tkey-name label-11">Group {pick.length}</span></button>
     {/if}
-    <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Delay')} aria-label="Delay return"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
-    <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Reverb')} aria-label="Reverb return"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
-    <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
+    <!-- The returns and the main out: a permanent group, folding to MST. -->
+    <div class="cx-group is-mains" role="group" aria-label="Returns and main">
+      <div class="cx-group-keys">
+        {#if !mainsFolded}
+          <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Delay')} aria-label="Delay return"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
+          <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Reverb')} aria-label="Reverb return"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
+        {/if}
+        <button type="button" class="cx-tkey is-master" onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
+      </div>
+      <div class="cx-group-bar" role="toolbar" aria-label="Returns and main keys">
+        <button type="button" aria-label={mainsFolded ? 'Show the returns' : 'Fold the returns'} aria-expanded={!mainsFolded}
+          onclick={() => { mainsFolded = !mainsFolded; }}>{mainsFolded ? '◂' : '▸'}</button>
+      </div>
+    </div>
   </div>
 </section>

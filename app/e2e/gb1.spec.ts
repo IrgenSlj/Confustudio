@@ -245,9 +245,9 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
   const board = await openEffects(page);
   await board.getByRole('button', { name: /Add effect/ }).click();
-  // The picker lists tone, space, colour, then performance and dynamics.
+  // The picker lists the owner's order: space, performance, tone, dynamics, colour.
   const kinds = await board.locator('.cf-pedal-card-type').allTextContents();
-  expect(kinds.slice(0, 9)).toEqual(['Eight-band EQ', 'Compressor', 'House delay', 'House reverb', 'Tape echo', 'Performance FX', 'Overdrive', 'Distortion', 'Ducker']);
+  expect(kinds.slice(0, 9)).toEqual(['House delay', 'House reverb', 'Performance FX', 'Eight-band EQ', 'Compressor', 'Tape echo', 'Overdrive', 'Distortion', 'Ducker']);
   await board.getByRole('button', { name: 'Delay', exact: true }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
   // The footswitch bypasses the pedal and keeps it on the board.
@@ -905,7 +905,7 @@ test('screensaver teaches both stopped and playing states and wakes without stop
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await settings.click();
   await preview.click();
-  await expect(saver).toContainText('Keep saves the last two bars to WAV.');
+  await expect(saver).toContainText('Keep records the next bars to WAV; drag it for more.');
   // The Band draws on a canvas; the button reports the beat and live hits.
   await expect(saver).toHaveAttribute('data-beat', /^[1-4]$/);
   await expect.poll(async () => Number(await saver.getAttribute('data-hits'))).toBeGreaterThan(0);
@@ -1136,15 +1136,15 @@ test('cycles musical prompts on the idle speaker', async ({ page }) => {
     return false;
   })).toBe(true);
   await page.clock.fastForward(8000);
-  await expect(grille).toHaveAttribute('data-message', "LET'S ROCK THIS PLACE");
-  // Among the prompts, the speaker teaches its own swipes.
+  await expect(grille).toHaveAttribute('data-message', 'TAP HERE TO AUDITION THE TRACK');
+  // Among the prompts, the speaker teaches its own tap and slides.
   const seen = new Set<string>();
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 11; i++) {
     seen.add((await grille.getAttribute('data-message'))!);
     await page.clock.fastForward(9000);
   }
-  expect(seen).toContain('<< UNDO <<');
-  expect(seen).toContain('>> REDO >>');
+  expect(seen).toContain('<< SLIDE LEFT TO UNDO');
+  expect(seen).toContain('SLIDE RIGHT TO REDO >>');
 });
 test('swaps independent knob caps and shares an imported design', async ({ page }) => {
   await page.goto('/');
@@ -1508,8 +1508,9 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await pads.getByRole('button', { name: /^Step 3, off/ }).click();
   await expect(pads.getByRole('button', { name: /^Step 3, on, velocity 100%/ })).toBeVisible();
   await functions.getByRole('button', { name: 'Accent' }).click();
-  // NOTE REPEAT latches on a click; a drag up picks a faster rate. HOLD latches.
-  const repeat = functions.getByRole('button', { name: /^Note repeat / });
+  // NOTE REPEAT cycles off, repeat, arpeggio on a click; a drag up picks a
+  // faster rate, a sideways drag the arpeggio pattern. HOLD latches.
+  const repeat = functions.getByRole('button', { name: /^(Note repeat|Arpeggio) / });
   await expect(repeat).toHaveAccessibleName('Note repeat 1/16');
   await repeat.click();
   await expect(repeat).toHaveAttribute('aria-pressed', 'true');
@@ -1520,6 +1521,13 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await page.mouse.up();
   await expect(repeat).toHaveAccessibleName('Note repeat 1/32');
   await expect(repeat).toHaveAttribute('aria-pressed', 'true');
+  await repeat.click();
+  await expect(repeat).toHaveAccessibleName('Arpeggio UP 1/32');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(repeat).toHaveAccessibleName(/^Arpeggio (DOWN|UP-DN) 1\/32$/);
   await repeat.click();
   await expect(repeat).toHaveAttribute('aria-pressed', 'false');
   const hold = functions.getByRole('button', { name: 'Hold notes' });
@@ -2389,7 +2397,7 @@ test('sampler plays and sequences a WAV that survives reopening and portable exp
   }
   await instrument.getByLabel('Sample WAV').setInputFiles({ name: 'Stereo test.wav', mimeType: 'audio/wav', buffer: wave });
   await expect(instrument.getByText('Stereo test.wav', { exact: true })).toBeVisible();
-  await instrument.getByRole('button', { name: 'Audition sample' }).click();
+  await instrument.getByRole('button', { name: 'Audition sample', exact: true }).click();
   if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
     await instrument.getByRole('button', { name: 'Close panel' }).click();
   }

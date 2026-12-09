@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { deviceCap } from './knob-store.svelte';
   import { descriptor } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { DocumentCommand, Step } from '../document';
@@ -10,16 +11,14 @@
   import { light, paramControl, toneOf, withLive, type ControlModel, type Track } from './controls';
   import { stackedRows, type Face, type FaceControl } from './faces';
   import { FACE_ART } from './face-art';
-  import auditionIcon from './design/icons/saw.svg';
   import './design/faces/face-kits.css';
 
   let { face, workspace, track, module, revision, phone, busy, live, liveCutoff, held,
-    lockStep, onDone, locked, onAudition, onChange, onActive, onCommand }: {
+    lockStep, onDone, locked, onChange, onActive, onCommand }: {
     face: Face; workspace: BlocksWorkspace; track: Track; module: string; revision: number; phone: boolean; busy: boolean;
     live: Record<string, number>; liveCutoff: number; held: number | null;
     lockStep: Step | null | undefined; onDone: () => void;
     locked: (control: ControlModel) => ControlModel;
-    onAudition: () => void;
     onChange: (control: ControlModel, value: number | null) => void;
     onActive: (control: ControlModel, active: boolean) => void;
     onCommand: (command: DocumentCommand) => void;
@@ -74,7 +73,7 @@
   {@const control = held === null ? withLive(live)(model) : model}
   {@const printDetents = face.kit === 'mono' && /^osc[123]_/.test(item.id)
     ? item.legend === 'WAVE' ? 'wave' : item.legend === 'RANGE' ? 'range' : undefined : undefined}
-  <Control {control} {phone} fader={item.kind === 'fader'}
+  <Control {control} {phone} fader={item.kind === 'fader'} skin={item.kind === 'fader' ? undefined : deviceCap(module, item.id)}
     face={{ kit: face.kit, kind: item.kind, encoder: design.block.controls.includes(item.id), labels: param.labels, printDetents }}
     onChange={(value) => onChange(control, value)} onActive={(active) => onActive(control, active)} />
 {/snippet}
@@ -90,10 +89,6 @@
       <strong class="cf-pedal-name">{face.title}</strong>
       <span class="cf-pedal-kind">{face.kind}</span>
     </h2>
-    <div class="cf-face-actions">
-      <button type="button" class="cf-face-key cf-face-icon" aria-label="Audition instrument" title="Audition instrument"
-        disabled={busy} onclick={onAudition}><img src={auditionIcon} alt="" width="18" height="18" /></button>
-    </div>
     <div class="cf-face-presets">
       <PresetBar block={track.instrument} {module} label={`${track.name} sound`} {values} {busy} compact {onCommand}
         onNotice={(message) => { notice = message; }} />

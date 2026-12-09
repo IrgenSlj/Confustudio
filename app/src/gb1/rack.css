@@ -44,9 +44,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-delete-actions .gb-text-key { min-height: 44px; }
 .cx-preset-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .cx-preset-actions .gb-text-key { min-height: 44px; padding-inline: 5px; display: grid; place-items: center; text-align: center; margin: 0; box-sizing: border-box; }
-.cx-instrument-actions { display: flex; align-items: center; gap: 6px; }
 .cx-drawer.is-left .cf-chip-nav { width: 44px; height: 44px; }
-.cx-drawer.is-left .cx-instrument-actions .gb-text-key { min-height: 44px; }
 @keyframes cx-fade { from { opacity: 0; } }
 @keyframes cx-drawer { from { opacity: 0; transform: translateX(var(--from, -24px)); } }
 
@@ -165,14 +163,21 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-preview-trace.is-ghost { stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .6; }
 .cx-screen-controls { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4px; min-width: 0; min-height: 0;
   border-left: 1px solid #ffffff24; padding-left: 12px; overflow: hidden; touch-action: pan-y; }
-/* The bank carousel: the current name centred, neighbours fading out. */
-.cx-bank-rail { --bank-w: 72px; display: flex; height: 48px; position: relative; overflow-x: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
-  padding-inline: calc(50% - var(--bank-w) / 2); touch-action: none; user-select: none; cursor: grab; border-top: 1px solid #ffffff1c;
-  mask-image: linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent); }
+/* The bank carousel: LED arrows either side of three banks, the current
+   one centred and lit, its neighbours dim in their LED frames. */
+.cx-bank-wheel { container-type: inline-size; display: flex; align-items: center; gap: 4px; height: 44px; border-top: 1px solid #ffffff1c; padding-top: 4px; }
+.cx-bank-arrow { flex: none; width: 28px; height: 36px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--screen-track, var(--led)); }
+.cx-bank-arrow:disabled { opacity: .3; cursor: default; }
+.cx-bank-arrow:active { filter: brightness(1.4) drop-shadow(0 0 4px currentColor); }
+.cx-bank-arrow svg { width: 20px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-dasharray: 2.2 1.4; stroke-linecap: butt; }
+.cx-bank-rail { --bank-w: calc((100cqi - 64px) / 3); flex: 1 1 auto; min-width: 0; display: flex; height: 36px; position: relative; overflow-x: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+  padding-inline: var(--bank-w); touch-action: none; user-select: none; cursor: grab; }
 .cx-bank-rail::-webkit-scrollbar { display: none; }
-.cx-bank-tab { flex: 0 0 var(--bank-w); scroll-snap-align: center; padding: 0; border: 0; background: none; cursor: pointer; color: var(--milk-100); opacity: .45;
-  font: 700 12px var(--font-value); letter-spacing: .025em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
-.cx-bank-tab[aria-selected="true"] { opacity: 1; color: var(--screen-track, var(--led)); }
+.cx-bank-tab { flex: 0 0 var(--bank-w); box-sizing: border-box; padding: 0 4px; border: 2px solid transparent; background: none; background-clip: padding-box; border-radius: 5px; cursor: pointer; color: var(--milk-100); opacity: .5;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--screen-track, var(--led)) 40%, transparent);
+  font: 700 11px var(--font-value); letter-spacing: .025em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-bank-tab[aria-selected="true"] { opacity: 1; color: var(--screen-track, var(--led)); font-size: 12px;
+  background-color: color-mix(in srgb, var(--screen-track, var(--led)) 16%, transparent); box-shadow: inset 0 0 0 1px var(--screen-track, var(--led)); }
 .cx-bank-tab:focus-visible { outline: 2px solid var(--led); outline-offset: -2px; }
 .cx-screen-sliders { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; min-height: 0; will-change: transform; }
 .cx-screen-sliders.is-settling { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), opacity 160ms; }
@@ -197,17 +202,18 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center;
   color: #ff714d; background: radial-gradient(circle, #ff44221a 0 1px, transparent 1.4px) 0 0 / 5px 5px, #100b09; }
 .cx-attract:focus-visible { outline: 3px solid #fff3e0; outline-offset: -5px; }
-.cx-band { grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 6px; padding: 14px 18px; }
-.cx-band-head { display: flex; justify-content: space-between; color: #f2c48d; font: 700 13px var(--font-value); letter-spacing: .06em; }
-.cx-band-head span:last-child { color: #fff3e0; }
+.cx-band { grid-template-rows: minmax(0, 1fr) auto; gap: 8px; padding: 14px 18px 22px; }
 .cx-band canvas { width: 100%; height: 100%; min-height: 0; display: block; }
 .cx-attract-tip { color: #fff3e0; font: 700 max(18px, calc(10px / var(--cx-scale, 1))) var(--font-label); text-align: center; }
 .cx-attract-tip b { color: #ff4422; font: 700 11px var(--font-value); letter-spacing: .08em; margin-right: 8px; vertical-align: middle; }
-.cx-attract-wake { color: #b8ad9f; font: 600 max(12px, calc(8px / var(--cx-scale, 1))) var(--font-value); text-align: center; }
 
 /* Step page and EQ page on the screen */
 .cx-step-screen, .cx-eq-screen { --led: var(--screen-track); display: grid; align-content: start; gap: 8px; color: var(--screen-track); min-height: 0; }
-.cx-step-screen { grid-template-rows: auto auto auto auto auto minmax(24px, 1fr); }
+.cx-step-screen { display: flex; flex-direction: column; align-items: stretch; }
+.cx-step-screen > * { flex: none; }
+/* The velocity columns take most of what is left; the wave keeps a strip. */
+.cx-step-screen > .cx-pattern-map.is-compact { flex: 3 1 96px; height: auto; min-height: 88px; }
+.cx-step-screen > .cx-main-wave { flex: 1 1 16px; }
 .cx-acid-slide-hint { color: var(--milk-100); font: 500 11px/1.1 var(--font-ui); }
 .cx-spectrum-graph { position: relative; }
 .cx-spectrum { position: absolute; inset: 0; width: 100%; height: 150px; fill: currentColor; pointer-events: none; }
@@ -269,8 +275,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) { .cx-under .cx-keep.is-taking { animation: none; } }
 .cx-xfade { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 7px; align-items: center; }
 .cx-xfade-end { height: 55px; border: 0; border-radius: 6px; background: var(--grey-300); box-shadow: var(--shadow-raise); font: 700 15px var(--font-label); cursor: pointer; color: var(--cx-perf-ink); position: relative; }
-.cx-xfade-end::after { content: ""; position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--cf-socket, #0002); }
-.cx-xfade-end.is-stored::after { background: var(--led); box-shadow: 0 0 6px var(--led); }
+.cx-xfade-end::after { content: ""; position: absolute; top: 5px; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--cf-socket, #0002); }
+.cx-xfade-end.is-stored::after { background: var(--led); box-shadow: 0 0 8px var(--led), 0 0 2px var(--led); }
 .cx-xfade-end.is-flash { background: var(--grey-500); color: var(--milk-50); }
 .cx-xfade-slot { position: relative; height: 55px; border-radius: 8px; background: var(--cx-recess); box-shadow: var(--shadow-well); touch-action: none; cursor: ew-resize; outline: none; }
 .cx-xfade-slot::before { content: ""; position: absolute; left: 20px; right: 20px; top: 50%; height: 8px; margin-top: -4px; border-radius: 4px; background: var(--grey-600); box-shadow: inset 0 2px 3px #0008; }
@@ -551,9 +557,9 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* Track strip along the bottom of the box */
 .cx-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: stretch; padding: 8px 12px; border-radius: 10px 10px 26px 10px; background: var(--cx-recess); box-shadow: var(--shadow-well); min-height: 0; }
-.cx-strip-rail { display: flex; gap: var(--col-gap); overflow-x: auto; padding: 6px 0 22px var(--bezel-room); margin-bottom: -6px; scrollbar-width: none; }
-/* The rail always keeps the group bars' margin, so grouping never resizes keys. */
-.cx-strip-pinned { margin-bottom: 16px; }
+.cx-strip-rail { display: flex; gap: var(--col-gap); overflow-x: auto; padding: 6px 0 22px var(--bezel-room); margin-bottom: -30px; scrollbar-width: none; }
+/* Group bars hang below the strip in the rail's bottom padding, so keys keep full height. */
+.cx-strip-pinned { margin-bottom: -8px; }
 .cx-strip-rail::-webkit-scrollbar { display: none; }
 .cx-strip-pinned { display: grid; grid-auto-flow: column; grid-auto-columns: var(--col); gap: var(--col-gap); padding: 2px 0 2px 10px; border-left: 2px dashed var(--grey-300, #0002); }
 .cx-tkey { position: relative; flex: 0 0 var(--col); min-height: 0; display: grid; align-content: space-between; justify-items: start; gap: 4px; padding: 9px 9px 8px; border: 0; border-radius: 6px 6px 14px 6px;
@@ -821,3 +827,15 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cf-eq-node.is-on text { fill: var(--milk-50, #fff); }
 .cf-eq-node.is-selected circle, .cf-eq-node:focus-visible circle { fill: var(--accent, #e8a33a); }
 .cf-eq-node.is-selected text, .cf-eq-node:focus-visible text { fill: #0b0d0c; }
+/* One header for both side panels: chip, kind, X. */
+.cx-side-head { min-height: 52px; padding-block: 6px; }
+.cx-side-head > .cf-chip, .cx-side-bus { flex: 1 1 auto; min-width: 0; }
+.cx-side-bus { font: 700 var(--text-16)/1.1 var(--font-ui); color: var(--ink); }
+.cx-side-kind { flex: none; color: var(--ink-muted); }
+.cx-side-head button.cf-chip-cap { border: 0; padding: 0; cursor: pointer; }
+.cx-side-head button.cf-chip-cap:active { transform: translateY(1px); filter: brightness(1.1); }
+.cx-side[data-panel="effects"] > .cf-encl-head { position: sticky; top: 0; z-index: 6; background: var(--body); box-shadow: 0 -12px 0 var(--body); }
+/* Returns and main: the group bezel round A, B and MST, its bar folding the returns. */
+.cx-strip-pinned { grid-auto-columns: auto; }
+.cx-strip-pinned > .cx-tkey { width: var(--col); }
+.cx-group.is-mains { margin-inline: 6px 4px; }

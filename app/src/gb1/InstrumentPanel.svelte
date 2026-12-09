@@ -7,7 +7,6 @@
   import { resolveAsset } from '../sample-assets';
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
-  import TrackChip from './TrackChip.svelte';
   import SectionGrip from './SectionGrip.svelte';
   import { moved, ordered, readOrder, saveOrder } from './section-order';
   import { controls, paramControl, withLive as liveOf, light, toneOf, type ControlModel, type Track } from './controls';
@@ -212,7 +211,6 @@
   {#if face}
     {@render face()}
   {:else}
-    <div class="st-panel-chip"><TrackChip {track} {song} /><span class="value-11">→ MST</span></div>
     <section class="st-block" aria-label="Sound presets">
       {@render heading('Preset')}
       <PresetBar block={voice.instrument.id} module={voice.instrument.module} label={`${track.name} sound`} values={instrumentValues}

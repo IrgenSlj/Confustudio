@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { deviceCap } from './knob-store.svelte';
   import Control from './Control.svelte';
   import HoldButton from './HoldButton.svelte';
-  import TrackChip from './TrackChip.svelte';
   import { freshIds } from './studio-document';
   import { paramControl, toneOf, type ControlModel, type Track } from './controls';
   import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
@@ -212,16 +212,13 @@
   <button type="button" class="gb-text-key" aria-pressed={target === 'master'} onclick={() => { onTarget('master'); choosing = false; rejection = ''; }}>Master</button>
 </div>
 
-<div class="st-panel-chip">
-  {#if target === 'master'}<strong>Master inserts</strong>
-  {:else if target === 'group' && group}<strong>{group.name} group inserts</strong>
-    {#if onUngroup}<button type="button" class="gb-text-key" disabled={busy} onclick={() => onUngroup?.(group.strip.id)}>Ungroup</button>{/if}
-  {:else if track}<TrackChip {track} {song} />
-    {#if song.tracks.filter((candidate) => candidate.instrument === track?.instrument).length > 1}
-      <span class="value-11">SHARED</span>
-    {/if}
-  {/if}
-</div>
+<!-- The panel header names the track; only a group's Ungroup and a shared kit's note stay here. -->
+{#if target === 'group' && group && onUngroup}
+  <div class="st-panel-chip"><strong>{group.name} group inserts</strong>
+    <button type="button" class="gb-text-key" disabled={busy} onclick={() => onUngroup?.(group.strip.id)}>Ungroup</button></div>
+{:else if target === 'voice' && track && song.tracks.filter((candidate) => candidate.instrument === track?.instrument).length > 1}
+  <div class="st-panel-chip"><span class="value-11">Shared kit inserts</span></div>
+{/if}
 
 <div class="cf-pedal-board" bind:clientWidth={boardWidth}>
   <div class="cf-pedal-board-port cf-pedal-board-port--in">
@@ -245,7 +242,7 @@
           <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
           <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
           <div class="cf-pedal-face" class:is-dark={DARK_PRINTS.has(PRINTS[item.module] ?? '')}>
-            <figure class="cf-pedal-art" aria-hidden="true">{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focus * 100}% 0`} />{/if}</figure>
+            <figure class="cf-pedal-art" aria-hidden="true">{#if face}<img src={face} alt="" width="240" height="360" loading="lazy" decoding="async" style:object-position={`${focus * 100}% 0`} />{/if}</figure>
             {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
             <header class="cf-pedal-head">
               <button type="button" class="cf-pedal-grip" aria-label={`Reorder ${definition.name}`} disabled={busy || items.length < 2}
@@ -428,7 +425,7 @@
         <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
         <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
         <div class="cf-pedal-face" class:is-dark={DARK_PRINTS.has(PRINTS['confu.limiter'] ?? '')}>
-          <figure class="cf-pedal-art" aria-hidden="true">{#if face}<img src={face} alt="" loading="lazy" decoding="async" style:object-position={`${focusOf('confu.limiter') * 100}% 0`} />{/if}</figure>
+          <figure class="cf-pedal-art" aria-hidden="true">{#if face}<img src={face} alt="" width="240" height="360" loading="lazy" decoding="async" style:object-position={`${focusOf('confu.limiter') * 100}% 0`} />{/if}</figure>
           {#each SCREWS as [corner, angle] (corner)}<span class={`cf-screw cf-pedal-screw cf-pedal-screw--${corner}`} style:--cf-a={angle} aria-hidden="true"></span>{/each}
           <header class="cf-pedal-head">
             <div class="cf-pedal-presets">
@@ -476,8 +473,10 @@
 {/snippet}
 
 {#snippet knob(control: ControlModel, blend: boolean)}
+  {@const [block, param] = control.id.split(':')}
+  {@const module = block === String(song.routing.limiter) ? 'confu.limiter' : items.find((item) => String(item.id) === block)?.module}
   <div class="cf-pedal-knob" class:is-blend={blend}>
-    <Control control={blend ? { ...control, cap: 'var(--cf-pedal-blend-cap)' } : control} {phone} compact
+    <Control control={blend ? { ...control, cap: 'var(--cf-pedal-blend-cap)' } : control} {phone} compact skin={module && param ? deviceCap(module, param) : undefined}
       onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
   </div>
 {/snippet}

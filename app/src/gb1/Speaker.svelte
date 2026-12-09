@@ -17,26 +17,36 @@
     onRedo?: () => void;
   } = $props();
 
-  /** Where the current press started, and whether it became a swipe so
-   * the click that follows it does not also audition. */
-  let press: { id: number; x: number; y: number } | null = null;
+  /** A press that slides sideways scrubs the edit history: each STEP px
+   * left is one undo, right one redo, applied as the pointer moves. The
+   * click that ends a scrub does not also audition. */
+  let press: { id: number; x: number; y: number; steps: number } | null = null;
   let swiped = false;
-  const SWIPE = 24;
+  const STEP = 48;
 
   function pressDown(event: PointerEvent) {
-    if (!event.isPrimary) return;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    if (!event.isPrimary || disabled) return;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, steps: 0 };
     swiped = false;
   }
 
-  function pressUp(event: PointerEvent) {
+  function pressMove(event: PointerEvent) {
     if (!press || event.pointerId !== press.id) return;
     const dx = event.clientX - press.x;
-    const dy = event.clientY - press.y;
+    if (!swiped) {
+      if (Math.abs(dx) < STEP || Math.abs(dx) < 1.5 * Math.abs(event.clientY - press.y)) return;
+      swiped = true;
+      try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* pointer gone */ }
+    }
+    const steps = Math.trunc(dx / STEP);
+    for (; press.steps > steps; press.steps--) onUndo?.();
+    for (; press.steps < steps; press.steps++) onRedo?.();
+  }
+
+  function pressEnd(event: PointerEvent) {
+    if (press?.id !== event.pointerId) return;
+    if (event.type === 'pointerup') pressMove(event);
     press = null;
-    if (Math.abs(dx) < SWIPE || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
-    swiped = true;
-    if (dx < 0) onUndo?.(); else onRedo?.();
   }
 
   function tap() {
@@ -51,11 +61,12 @@
   let lastPulse = 0;
   let lastMessage = '';
   let idleCaption = $state('');
-  /** Idle phrases; the arrows teach the grille's hidden swipes (left undoes,
-   * right redoes). */
+  /** Idle phrases, with tips for the grille's own gestures: a tap
+   * auditions the track, a slide left undoes and right redoes. */
   const idleMessages = [
-    "LET'S MAKE SOME MUSIC", "LET'S ROCK THIS PLACE", 'TO MAKE MUSIC IS TO DARE', '<< UNDO <<',
-    'WRITE PLAY ERASE REWRITE', 'FOLLOW THE GROOVE', '>> REDO >>', 'MAKE A LITTLE NOISE',
+    "LET'S MAKE SOME MUSIC", 'TAP HERE TO AUDITION THE TRACK', 'TO MAKE MUSIC IS TO DARE', '<< SLIDE LEFT TO UNDO',
+    'WRITE PLAY ERASE REWRITE', 'SLIDE RIGHT TO REDO >>', 'FOLLOW THE GROOVE', 'HOLD A PAD TO LOCK ITS STEP',
+    "LET'S ROCK THIS PLACE", 'MAKE A LITTLE NOISE',
   ];
   const displayMessage = $derived(idleCaption || message);
   const columns = $derived(wide ? 78 : phone ? 24 : 47);
@@ -243,7 +254,7 @@
 </script>
 
 <button type="button" class="cf-speaker gb-v5-speaker" aria-label="Audition selected track" title="Audition selected track" {disabled}
-  onpointerdown={pressDown} onpointerup={pressUp} onpointercancel={() => { press = null; }} onclick={tap}>
+  onpointerdown={pressDown} onpointermove={pressMove} onpointerup={pressEnd} onpointercancel={pressEnd} onclick={tap}>
   <span class="cf-speaker-insert" bind:this={insert}>
     <canvas bind:this={canvas} aria-hidden="true" data-message={displayMessage} style:width={wide ? '546px' : phone ? '168px' : 'min(329px, 30vw)'} style:height={wide ? '77px' : phone ? '49px' : '63px'}></canvas>
   </span>

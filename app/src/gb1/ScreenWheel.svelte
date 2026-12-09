@@ -82,6 +82,18 @@
     if (drag?.pointer === event.pointerId) drag = null;
   }
 
+  /** The LED arrows turn one bank per press and keep turning while held. */
+  let repeat: ReturnType<typeof setTimeout> | undefined;
+  function holdArrow(direction: number, event: PointerEvent) {
+    if (event.button !== 0) return;
+    stopArrow();
+    turnWheel(direction);
+    const again = (delay: number) => { repeat = setTimeout(() => { turnWheel(direction); again(180); }, delay); };
+    again(420);
+  }
+  function stopArrow() { clearTimeout(repeat); repeat = undefined; }
+  $effect(() => stopArrow);
+
   function pick(id: string, event: MouseEvent) {
     if (suppressClick && event.detail > 0) { suppressClick = false; return; }
     onTurn(id);
@@ -122,12 +134,25 @@
       </div>
     {/each}
   </div>
-  <!-- The bank wheel updates as the finger passes each detent. -->
-  <div class="cx-bank-rail" role="tablist" tabindex="-1" aria-label="Slider banks" bind:this={rail}
-    onpointerdown={grab} onpointermove={rotate} onpointerup={release} onpointercancel={release} onlostpointercapture={release}>
-    {#each banks as entry, i (entry.id)}
-      <button type="button" role="tab" class="cx-bank-tab" aria-selected={i === index} aria-label={`${entry.name} bank`}
-        onclick={(event) => pick(entry.id, event)}>{entry.name}</button>
-    {/each}
+  <!-- The bank wheel: three banks showing, the current one centred, LED
+       arrows either side. It turns as the finger passes each detent, by a
+       sideways scroll, or by tapping (or holding) an arrow. -->
+  <div class="cx-bank-wheel">
+    {#snippet arrow(direction: number)}
+      <button type="button" class="cx-bank-arrow" aria-label={direction < 0 ? 'Previous bank' : 'Next bank'} disabled={banks.length < 2}
+        onpointerdown={(event) => holdArrow(direction, event)} onpointerup={stopArrow} onpointerleave={stopArrow} onpointercancel={stopArrow}
+        onclick={(event) => { if (event.detail === 0) turnWheel(direction); }}>
+        <svg viewBox="0 0 20 16" aria-hidden="true"><path d={direction < 0 ? 'M10 2L4 8l6 6M16 2l-6 6 6 6' : 'M4 2l6 6-6 6M10 2l6 6-6 6'} /></svg>
+      </button>
+    {/snippet}
+    {@render arrow(-1)}
+    <div class="cx-bank-rail" role="tablist" tabindex="-1" aria-label="Slider banks" bind:this={rail}
+      onpointerdown={grab} onpointermove={rotate} onpointerup={release} onpointercancel={release} onlostpointercapture={release}>
+      {#each banks as entry, i (entry.id)}
+        <button type="button" role="tab" class="cx-bank-tab" aria-selected={i === index} aria-label={`${entry.name} bank`}
+          onclick={(event) => pick(entry.id, event)}>{entry.name}</button>
+      {/each}
+    </div>
+    {@render arrow(1)}
   </div>
 </div>

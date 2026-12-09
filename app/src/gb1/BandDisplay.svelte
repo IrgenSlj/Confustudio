@@ -9,13 +9,12 @@
    * stretches, hops, yawns or waves. A section change slides in a banner.
    * Calm (reduced motion) keeps everyone still and lights a bar per hit.
    * Tapping a member wakes the screen on that member's track. */
-  let { tracks, hits, silenced, playing, bar, beat, section, tip, calm, onWake }: {
+  let { tracks, hits, silenced, playing, beat, section, tip, calm, onWake }: {
     tracks: Track[];
     /** Track id → when its current hit light ends (performance time). */
     hits: ReadonlyMap<number, number>;
     silenced: ReadonlySet<number>;
     playing: boolean;
-    bar: number;
     beat: number;
     /** The playing section's name, for the banner. */
     section: string;
@@ -85,6 +84,73 @@
     return () => cancelAnimationFrame(frame);
   });
 
+  const GAGS = ['chat', 'zap', 'leap', 'shove'] as const;
+  type Gag = (typeof GAGS)[number];
+
+  /** One member of a gag pair at `t` (0–1 through the slot): sets its
+   * pose and returns its lift. `left` is the pair's left member. */
+  function gagPose(gag: Gag, left: boolean, t: number, pose: Pose, c: number): number {
+    const arc = (a: number, b: number) => (t > a && t < b ? Math.sin(((t - a) / (b - a)) * Math.PI) : 0);
+    if (gag === 'chat') {
+      // They turn to each other and take turns talking, then face front.
+      pose.look = t < 0.85 ? (left ? 1 : -1) : 0;
+      const talker = Math.floor(t * 8) % 2 === (left ? 0 : 1);
+      pose.mouth = t < 0.85 && talker && (t * 24) % 1 < 0.6;
+      pose.tilt = t < 0.85 ? (left ? 0.08 : -0.08) : 0;
+      return 0;
+    }
+    if (gag === 'zap') {
+      if (!left) { pose.look = t > 0.2 && t < 0.7 ? -1 : 0; pose.mouth = t > 0.25 && t < 0.6 ? 'o' : false; return 0; }
+      // Struck: a jolt up, frizzled stretch, dizzy wobble, then a blink.
+      pose.stretch = arc(0.16, 0.4);
+      pose.mouth = t > 0.16 && t < 0.5 ? 'o' : false;
+      pose.tilt = t > 0.4 && t < 0.8 ? Math.sin(t * 40) * 0.18 : 0;
+      pose.blink = t > 0.8;
+      return arc(0.16, 0.34) * 6 * c;
+    }
+    if (gag === 'leap') {
+      // The left one leapfrogs high over its neighbour, who ducks.
+      if (left) { pose.tilt = arc(0.15, 0.55) * 0.5; pose.look = 1; return arc(0.15, 0.55) * 11 * c; }
+      pose.stretch = -arc(0.2, 0.5) * 0.6;
+      pose.blink = t > 0.25 && t < 0.45;
+      return 0;
+    }
+    // Shove: the right one bumps the left, who wobbles over and back.
+    if (left) { pose.tilt = -arc(0.3, 0.75) * 0.45; pose.mouth = t > 0.3 && t < 0.6 ? 'o' : false; return arc(0.3, 0.45) * 2 * c; }
+    pose.tilt = -arc(0.15, 0.35) * 0.3;
+    pose.look = -1;
+    pose.mouth = t > 0.4 && t < 0.7;
+    return 0;
+  }
+
+  /** A zig-zag lightning strike down to `y`, `t` 0–1 through its flash. */
+  function bolt(ctx: CanvasRenderingContext2D, x: number, y: number, t: number) {
+    ctx.save();
+    ctx.globalAlpha = t < 0.5 ? 1 : 2 - 2 * t;
+    ctx.strokeStyle = '#fff3a0';
+    ctx.shadowColor = '#ffd24a';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + 8, 0);
+    ctx.lineTo(x - 6, y * 0.4);
+    ctx.lineTo(x + 6, y * 0.55);
+    ctx.lineTo(x - 4, y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** A small speech bubble with three dots, over a talking member. */
+  function bubble(ctx: CanvasRenderingContext2D, x: number, y: number, left: boolean) {
+    const bx = x + (left ? 10 : -34);
+    ctx.fillStyle = BAND.sand;
+    ctx.beginPath();
+    ctx.roundRect(bx, y - 14, 24, 14, 5);
+    ctx.fill();
+    ctx.fillStyle = '#1c1714';
+    for (let d = 0; d < 3; d++) ctx.fillRect(bx + 5 + d * 6, y - 8, 3, 3);
+  }
+
   function paint(target: HTMLCanvasElement, now: number) {
     const dpr = devicePixelRatio || 1;
     const width = target.clientWidth;
@@ -123,11 +189,20 @@
     ctx.fillStyle = `${BAND.ember}59`;
     for (let x = 20; x < width - 20; x += 8) ctx.fillRect(x, ground + 4, 4, 2);
 
-    // Idle acts: every 3.2 s the next member does something.
+    // Idle acts: every 3.2 s the next member does something; every third
+    // slot two neighbours play a gag instead (a chat, a lightning strike, a
+    // leapfrog, a push-over). Gags also break out, rarely, while playing.
     const slot = Math.floor(seconds / 3.2);
     const actor = slot % n;
     const act = ['blink', 'look', 'stretch', 'hop', 'yawn', 'wave', 'look'][Math.floor(slot / n) % 7];
     const progress = (seconds % 3.2) / 1.4;
+    const gagSlot = !calm && n > 1 && slot % (playing ? 7 : 3) === 2;
+    const gag = gagSlot ? GAGS[Math.floor(slot / 3) % GAGS.length]! : null;
+    const pair = Math.floor(slot / 3) % (n - 1 || 1);
+    const gagT = (seconds % 3.2) / 3.2;
+    if (gag === 'zap' && gagT < 0.18) {
+      bolt(ctx, x0 + pair * span, ground - 16 * c - 8, gagT / 0.18);
+    }
     const nod = (now - beatAt) / 140;
     tracks.forEach((track, i) => {
       const member = memberOf(track);
@@ -165,7 +240,9 @@
           if (act === 'wave' && !calm) { pose.look = 1; pose.mouth = true; }
         } else pose.look = (i - (n - 1) / 2) / -(n - 1 || 1);
       }
+      if (gag && (i === pair || i === pair + 1) && !muted) lift += gagPose(gag, i === pair, gagT, pose, c);
       pose.lift = lift;
+      if (gag === 'chat' && (i === pair || i === pair + 1) && pose.mouth) bubble(ctx, cx, ground - 16 * c - lift - 14, i === pair);
       drawMember(ctx, member, cx, ground, c, light(toneOf(track)), pose, calm);
       ctx.font = '700 11px ui-monospace, monospace';
       ctx.textAlign = 'center';
@@ -204,11 +281,6 @@
 
 <button type="button" class="cx-attract cx-band" class:is-playing={playing} onclick={tap} aria-label="Wake screen" aria-describedby="gb-attract-tip"
   data-beat={playing ? beat : 0} data-hits={playing ? hits.size : 0}>
-  <span class="cx-band-head" aria-hidden="true">
-    <span>{playing ? `▶ ${section || 'PLAYING'}` : `■ ${section || 'STOPPED'}`}</span>
-    <span>{bar}.{beat}</span>
-  </span>
   <canvas bind:this={canvas} aria-hidden="true"></canvas>
   <span id="gb-attract-tip" class="cx-attract-tip"><b>TIP</b> {tip}</span>
-  <span class="cx-attract-wake">{playing ? 'Tap anywhere to wake. The music keeps playing.' : 'Tap anywhere to wake.'}</span>
 </button>

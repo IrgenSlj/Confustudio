@@ -13,7 +13,7 @@ button:disabled { cursor: default; }
 
 .gb-device { box-sizing: border-box; display: grid; gap: 20px; min-width: 0; padding: 22px 24px 28px; }
 .gb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 0 0 0 10px; }
-.gb-v5-speaker { border: 0; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.gb-v5-speaker { touch-action: pan-y; border: 0; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .gb-v5-speaker canvas { max-width: 100%; }
 .gb-v5-speaker:disabled { cursor: default; }
 

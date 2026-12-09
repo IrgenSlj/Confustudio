@@ -119,7 +119,8 @@ test('Piano plays and preserves its touch controls', async ({ page, hasTouch }) 
   await expect(felt).toBeVisible();
   await felt.press('End');
   await expect(felt).toHaveAttribute('aria-valuenow', '100');
-  const audition = face.getByRole('button', { name: 'Audition instrument', exact: true });
+  // The panel header's track cap auditions the instrument.
+  const audition = page.getByRole('region', { name: 'Instrument', exact: true }).getByRole('button', { name: /^Audition track / });
   if (hasTouch) await audition.tap(); else await audition.click();
   await expect(audition).toBeEnabled();
   const pedal = face.getByRole('button', { name: 'Sustain Pedal: Down', exact: true });

@@ -54,8 +54,11 @@
   margin: 0;
   gap: 4px;
 }
-.cf-face-header .cf-pedal-name { font-size: clamp(15px, 7.1cqi, 25px); }
-.cf-face-header .cf-pedal-kind { font-size: clamp(10px, 5cqi, 17px); }
+.cf-face-header .cf-pedal-name { font-size: clamp(13px, 5cqi, 18px); }
+.cf-face-header .cf-pedal-kind { font-size: clamp(9px, 3.4cqi, 12px); }
+/* A taller plate: more of the print shows between the decals and the presets. */
+.cf-face-header.has-art { min-height: clamp(170px, 52cqi, 250px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.cf-face-header.has-art > .cf-face-presets { grid-row: 3; align-self: end; }
 .cf-face-header .cf-pedal-title > * { white-space: normal; overflow-wrap: anywhere; }
 .cf-face-actions { display: flex; gap: 4px; place-self: start end; }
 .cf-face-presets { grid-column: 1 / -1; position: relative; z-index: 5; min-width: 0; }

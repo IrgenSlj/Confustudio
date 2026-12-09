@@ -23,7 +23,8 @@
   import { readTrackFile } from '../track-file';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
-  import { factoryCaps, loadKnobs, saveKnobs, type KnobPreferences } from './knob-library';
+  import { factoryCaps, type KnobPreferences } from './knob-library';
+  import { knobStore } from './knob-store.svelte';
   import Joystick from './Joystick.svelte';
   import Crossfader from './Crossfader.svelte';
   import EqCurve from './EqCurve.svelte';
@@ -51,13 +52,14 @@
   import recordOnIcon from './design/icons/record-on.svg';
   import instrumentIcon from './design/icons/keyboard-keys.svg';
   import closeIcon from './design/icons/close.svg';
+  import TrackChip from './TrackChip.svelte';
 
   const soundGroups = [
     { id: 'sound', label: 'Source' }, { id: 'filter', label: 'Filter' }, { id: 'amp', label: 'Envelope' },
   ] as const;
   const patternLabel = (index: number) => `A${String(index + 1).padStart(2, '0')}`;
   const idleTips = ['Tap a pad to start a beat.', 'Hold a pad to shape its hit.', 'Tap BPM to set the tempo.', 'Hold A or B to store a scene.'];
-  const playbackTips = ['Keep saves the last two bars to WAV.', 'Hold Fill to play fill trigs.', 'Try the crossfader after storing scenes A and B.', 'Double-tap a track key to mute it.'];
+  const playbackTips = ['Keep records the next bars to WAV; drag it for more.', 'Hold Fill to play fill trigs.', 'Try the crossfader after storing scenes A and B.', 'Double-tap a track key to mute it.'];
   /** Fixed design size of the box, in CSS pixels before the stage scales it. */
   const DEVICE = { width: 980, height: 1340 };
   const SIDE_WIDTH = 360;
@@ -139,19 +141,14 @@
   let lastInteraction = 0;
   let nextTip = 0;
   let stick: { release: () => void };
-  let knobPreferences = $state.raw(loadKnobs());
+  const knobPreferences = $derived(knobStore.preferences);
   const physicalCaps = $derived.by(() => {
     const caps = new Map([...factoryCaps, ...knobPreferences.imported].map((cap) => [cap.id, cap]));
     return knobPreferences.slots.map((id) => caps.get(id));
   });
   const knobLabels = ['BPM', 'Swing', 'Src 1', 'Src 2', 'Src 3', 'Src 4'];
   function changeCaps(next: KnobPreferences) {
-    try {
-      saveKnobs(next);
-    } catch {
-      status = 'The knob library could not be saved in this browser.';
-    }
-    knobPreferences = next;
+    if (!knobStore.set(next)) status = 'The knob library could not be saved in this browser.';
   }
 
   let tapTimes: number[] = [];
@@ -1342,16 +1339,19 @@
     }).catch(report);
   }
 
-  /** NOTE REPEAT grid of the pads, in ticks (0 off), on the selected track's instrument. */
+  /** NOTE REPEAT grid of the pads, in ticks (0 off), on the selected track's
+   * instrument, and its arpeggio pattern (0 repeats every held note). */
   let padRepeat = $state(0);
+  let padPattern = $state(0);
   /** HOLD: releases of pad notes wait here until HOLD turns off. */
   let padLatch = false;
   const latched: (() => void)[] = [];
   $effect(() => {
     const block = track?.instrument;
     const ticks = padRepeat;
+    const pattern = padPattern;
     if (block === undefined || ticks <= 0) return;
-    void startAudio().then((audio) => audio.setRepeat(block, ticks)).catch(report);
+    void startAudio().then((audio) => audio.setRepeat(block, ticks, pattern)).catch(report);
     return () => host?.setRepeat(block, 0);
   });
   function latchPads(on: boolean) {
@@ -2262,7 +2262,7 @@
       </div>
     </div>
     {#if screensaver && song}
-      <BandDisplay tracks={song.tracks} {hits} {silenced} {playing} bar={position.bar} beat={position.beat} calm={reduced}
+      <BandDisplay tracks={song.tracks} {hits} {silenced} {playing} beat={position.beat} calm={reduced}
         section={songAt ? `S${songAt.index + 1} · ${patternLabel(song.arrangement[songAt.index]?.pattern ?? 0)}` : patternLabel(trackHead?.pattern ?? pattern)}
         tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={(member, at) => wakeScreen(true, member, at)} />
     {/if}
@@ -2317,7 +2317,7 @@
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {playhead}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
           onPage={(first) => { seqOffset = first; }}
-          onToggle={toggleStep} onPaint={paintSteps} onNotes={playPads} onRepeat={(ticks) => { padRepeat = ticks; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
+          onToggle={toggleStep} onPaint={paintSteps} onNotes={playPads} onRepeat={(ticks, pattern) => { padRepeat = ticks; padPattern = pattern; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
@@ -2426,18 +2426,25 @@
   {/if}
 {/snippet}
 
+<!-- One header for both side panels: the track's chip (its cap auditions
+     the track), the panel's kind, and the X. A master or group chain shows
+     its name in place of the chip. -->
+{#snippet sideHead(kind: string, closeLabel: string, close: () => void, bus?: string)}
+  <header class="cf-encl-head cx-side-head">
+    {#if bus || !track || !song}<strong class="cx-side-bus">{bus ?? ''}</strong>
+    {:else}<TrackChip {track} {song} onAudition={() => { if (track) void audition(track, lane[selectedStep]?.note ?? 0).catch(report); }} />{/if}
+    <strong class="cf-label label-11 cx-side-kind">{kind}</strong>
+    <button type="button" class="cf-chip-nav" aria-label={closeLabel} onclick={close}><img src={closeIcon} width="16" height="16" alt="" /></button>
+  </header>
+{/snippet}
+
 {#snippet left()}
   {#if workspace && song}
     {@const module = trackVoice?.instrument.module}
     {@const face = module ? faceOf(module) : undefined}
     <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="instrument" data-stage-scroll aria-label="Instrument" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
-      <header class="cf-encl-head">
-        <strong class="cf-label label-11">Instrument · {track?.name ?? ''}</strong>
-        <div class="cx-instrument-actions">
-          <button type="button" class="cf-chip-nav" aria-label="Close panel" onclick={() => closeSide('left')}><img src={closeIcon} width="16" height="16" alt="" /></button>
-        </div>
-      </header>
+      {@render sideHead('Instrument', 'Close panel', () => closeSide('left'))}
           {#if track && !picker && confirming !== 'replace'}
             <button type="button" class="gb-text-key cx-replace" disabled={graphBusy} onclick={(event) => {
               picker = 'replace';
@@ -2447,9 +2454,8 @@
             }}>Replace instrument</button>
           {/if}
       {#if confirming === 'replace'}
-        <div class="gb-confirmation" role="group" aria-label="Confirm track edit">
-          <span>Replace the machine on {song.tracks.find((row) => row.id === selectedForConfirm)?.name}?</span>
-          <button type="button" class="gb-text-key" onclick={() => void confirmTrackEdit()}>Confirm replace</button>
+        <div class="cx-delete-actions" role="group" aria-label={`Replace the machine on ${song.tracks.find((row) => row.id === selectedForConfirm)?.name ?? 'this track'}`}>
+          <button type="button" class="gb-text-key is-red" onclick={() => void confirmTrackEdit()}>Confirm replace</button>
           <button type="button" class="gb-text-key" onclick={() => { confirming = null; }}>Cancel</button>
         </div>
       {/if}
@@ -2459,7 +2465,6 @@
             <InstrumentFace {face} {workspace} {track} {module} revision={wsState?.revision ?? 0}
               phone={!sidesInline} busy={graphBusy} live={liveValues} {liveCutoff} held={heldStep} lockStep={heldStep === null ? null : lane[heldStep]} {locked}
               onDone={() => changePage('main')}
-              onAudition={() => { if (track) void audition(track, lane[selectedStep]?.note ?? 0).catch(report); }}
               onChange={applyControl} onActive={holdControl} onCommand={submit} />
           {/key}
         {/if}
@@ -2488,10 +2493,7 @@
   {#if workspace && song}
     <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" aria-label="Effects rack" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
-      <header class="cf-encl-head">
-        <strong class="cf-label label-11">{chainTarget === 'master' ? 'Master effects' : chainTarget === 'group' ? 'Group effects' : `${track?.name ?? ''} effects`}</strong>
-        <button type="button" class="cf-chip-nav" aria-label="Close effects" onclick={() => closeSide('right')}><img src={closeIcon} width="16" height="16" alt="" /></button>
-      </header>
+      {@render sideHead('Effect', 'Close effects', () => closeSide('right'), chainTarget === 'master' ? 'Master' : chainTarget === 'group' ? 'Group' : undefined)}
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
         onUngroup={(group) => void ungroup(group)} {reductions} {spectra} tick={duckTick} {playing}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
