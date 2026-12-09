@@ -7,6 +7,7 @@
   import SoundPreview from './SoundPreview.svelte';
   import { light, paramControl, toneOf, withLive, type ControlModel, type Track } from './controls';
   import { stackedRows, type Face, type FaceControl } from './faces';
+  import { FACE_ART } from './face-art';
   import auditionIcon from './design/icons/saw.svg';
   import './design/faces/face-kits.css';
 
@@ -53,6 +54,7 @@
   const filter = $derived(['cutoff', 'resonance', 'emphasis'].flatMap((id) => models[id] ? [models[id]] : []));
 
   const symbols = { sound: '●', keys: '■', mod: '▲' };
+  const art = $derived(FACE_ART[face.kit]);
 </script>
 
 {#snippet widget(item: FaceControl)}
@@ -68,7 +70,9 @@
 
 <section class={`cf-face is-${face.kit}`} class:is-phone={phone}
   aria-labelledby="cf-face-title" style:--cf-led={light(tone)}>
-  <header class="cf-face-header">
+  <header class="cf-face-header has-art" class:is-dark-art={art.dark}>
+    <!-- The owner's print fills the top plate, under its decals and key. -->
+    <span class="cf-face-art" aria-hidden="true"><img src={art.src} alt="" style:object-position={art.focus} decoding="async" /></span>
     <i class="cf-screw cf-pedal-screw cf-pedal-screw--tl" aria-hidden="true"></i>
     <i class="cf-screw cf-pedal-screw cf-pedal-screw--tr" aria-hidden="true"></i>
     <h2 class="cf-pedal-title" id="cf-face-title">

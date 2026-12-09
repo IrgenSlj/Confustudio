@@ -370,7 +370,8 @@ test('track edits persist and undo restores the exact lane', async ({ page }) =>
   await page.goto('/');
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
   const instrument = panel(page, 'Instrument');
-  await instrument.getByRole('button', { name: 'Synth', exact: true }).click();
+  await instrument.getByRole('button', { name: 'Kick – Clap', exact: true }).click();
+  await instrument.getByRole('group', { name: 'Drum voices' }).getByRole('button', { name: 'Snare', exact: true }).click();
   const name = instrument.getByRole('textbox', { name: 'Track name' });
   await expect(name).toBeFocused();
   await name.fill('Pluck');
@@ -510,7 +511,7 @@ test('portrait drawers open at native size without moving the device', async ({ 
   expect((await instrument.boundingBox())!.width).toBeGreaterThan(300);
   await instrument.getByRole('button', { name: 'Replace instrument', exact: true }).click();
   await expect(instrument.getByRole('region', { name: 'Machine picker' })).toBeVisible();
-  await instrument.getByRole('button', { name: 'Cancel' }).click();
+  await instrument.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(instrument.getByRole('textbox', { name: 'Track name' })).toHaveValue('Kick');
   await page.keyboard.press('Escape');
   await expect(instrument).toHaveCount(0);

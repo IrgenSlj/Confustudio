@@ -30,6 +30,23 @@
   box-shadow: inset 0 0 0 2px #00000024;
   border-radius: 9px 9px 0 0;
 }
+/* The top plate carries the instrument's print (U24), like a pedal face:
+   cropped to cover, on its own layer so a knob turn never repaints it. The
+   decals and the audition key sit on the print and stay legible. */
+.cf-face-header.has-art { isolation: isolate; }
+.cf-face-art { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; transform: translateZ(0); }
+.cf-face-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cf-face-art::after { /* the plate's edge where it meets the rim */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px #00000024, inset 0 3px 0 #ffffff2e; }
+.cf-face-header.has-art > :is(.cf-pedal-title, .cf-face-actions, .cf-face-presets) { position: relative; z-index: 1; }
+.cf-face-header.has-art > .cf-pedal-screw { z-index: 2; }
+.cf-face-header.has-art .cf-pedal-name, .cf-face-header.has-art .cf-pedal-kind { box-shadow: 0 2px 0 #00000033, 0 0 0 1px #0000001f; }
+.cf-face-header.has-art .cf-face-presets :is(.cx-preset-select, .cx-preset-name) { box-shadow: 0 2px 6px #00000040; }
+/* Decal paper and knob accents follow each print. */
+.cf-face.is-piano { --cf-pedal-paper: #f4ead3; }
+.cf-face.is-mono { --cf-pedal-paper: #f5ede0; }
+.cf-face.is-poly { --cf-pedal-paper: #f1e5c9; }
+.cf-face.is-acid { --cf-pedal-paper: #ffd84a; }
 .cf-face-header .cf-pedal-title {
   --cf-pedal-title-ink: #131314;
   grid-area: auto;
@@ -152,7 +169,7 @@
   background: repeating-conic-gradient(#1116 0deg 5deg, transparent 5deg 15deg), var(--dial-cap);
   box-shadow: inset 0 0 0 1px #0005, 0 3px 0 #272326, 0 7px 9px #0005;
 }
-.cf-face.is-acid .cf-face-control:not(.is-encoder) .cf-face-cap { --dial-cap: #383436; }
+.cf-face.is-acid .cf-face-control:not(.is-encoder) .cf-face-cap { --dial-cap: #ff4fa3; } /* the print's pink heart */
 .cf-face.is-acid .cf-face-dial {
   inset: 11%;
   background: radial-gradient(circle at 38% 30%, #fff, #ebe6d9);
@@ -242,3 +259,10 @@
 .cf-face-wave-mark { fill: none; stroke: var(--face-value); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .cf-face-detent-mark.is-selected { fill: var(--face-print); }
 .cf-face-wave-mark.is-selected { stroke: var(--face-print); }
+
+/* Knob accents from each print (U24): the plain caps take a colour of the
+   artwork; encoders keep the track's colour, except on the piano, whose
+   caps all take the curtain red. */
+.cf-face.is-piano .cf-face-control { --dial-cap: #a3262c; } /* the stage curtain, encoders too */
+.cf-face.is-mono .cf-face-control:not(.is-encoder) { --dial-cap: #ef6a2b; } /* the rhino's orange */
+.cf-face.is-poly .cf-face-control:not(.is-encoder) { --dial-cap: #d9a441; } /* the archer's gold */

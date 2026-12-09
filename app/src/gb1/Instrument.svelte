@@ -19,6 +19,7 @@
   import Control from './Control.svelte';
   import InstrumentFace from './InstrumentFace.svelte';
   import { faceOf } from './faces';
+  import { readTrackFile } from '../track-file';
   import InstrumentPanel from './InstrumentPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
   import { factoryCaps, loadKnobs, saveKnobs, type KnobPreferences } from './knob-library';
@@ -1527,9 +1528,19 @@
     return [];
   }
 
-  async function chooseMachine(machine: TrackMachine, baseName: string, instrumentModule?: string) {
+  /** The picker's Import tile: a track file exported from an instrument
+   * panel becomes a new track with that instrument and its sound. */
+  async function importTrack(file: File) {
+    let read: ReturnType<typeof readTrackFile>;
+    try { read = readTrackFile(JSON.parse(await file.text())); } catch { read = undefined; }
+    if (!read) { status = 'That file is not a CONFUstudio track'; return; }
+    picker = 'add';
+    await chooseMachine(read.machine, read.name, read.module, read.params);
+  }
+
+  async function chooseMachine(machine: TrackMachine, baseName: string, instrumentModule?: string, imported?: Record<string, number>) {
     if (!song || !workspace) return;
-    if (picker === 'replace') {
+    if (picker === 'replace' && !imported) {
       if (!track) return;
       pendingMachine = machine;
       pendingModule = instrumentModule;
@@ -1553,7 +1564,9 @@
       track: { id, name, instrument, ...machine },
       voice: { channel, instrument: { id: instrument, module }, effects: [] },
     };
-    const params = newInstrumentParams(module, instrument);
+    const params = imported
+      ? Object.entries(imported).map(([param, value]): DocumentCommand => ({ type: 'setParam', block: instrument, param, value }))
+      : newInstrumentParams(module, instrument);
     if (await editGraph(params.length ? { type: 'batch', commands: [command, ...params] } : command)) {
       selectTrack(id);
       if (faceOf(module) || module === 'confu.sampler') {
@@ -2273,6 +2286,7 @@
           document.querySelector<HTMLElement>('.cx-side[data-panel="instrument"]')?.scrollTo(0, 0);
         }}
         onMachine={(machine, name, module) => void chooseMachine(machine, name, module)}
+        onImport={(file) => void importTrack(file)}
         onSample={(file) => void loadSample(file).catch(report)}
         onAuditionSample={() => { if (track) void audition(track).catch(report); }}
         onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack} confirmingDelete={confirming === 'delete' && selectedForConfirm === track?.id}

@@ -58,3 +58,48 @@ test('the performance strip sits centred above the pads and the function column 
   expect(step.x + step.width).toBeLessThan(panelBox.x);
   expect(await column.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
 });
+
+test('the instrument picker is two columns of square tiles with the owner artwork and a drum choice', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add track', exact: true }).click();
+  const picker = panel(page, 'Instrument').getByRole('region', { name: 'Machine picker' });
+  const names = ['Sampler', 'Piano', 'Kick – Clap', 'PolyPragmon', 'MonoCeros', 'AcidLove', 'MIDI', 'Return track', 'Import instrument or track'];
+  const tiles = picker.locator('.cx-machine-tile');
+  await expect(tiles).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) await expect(tiles.nth(index)).toHaveAccessibleName(name);
+  const [a, b, c] = await Promise.all([0, 1, 2].map((i) => tiles.nth(i).boundingBox().then((box) => box!)));
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(1);
+  expect(c!.y).toBeGreaterThan(a!.y + a!.height - 1);
+  const art = (await tiles.nth(1).locator('.cf-pedal-card-art').boundingBox())!;
+  expect(Math.abs(art.width - art.height)).toBeLessThan(2);
+  for (const name of ['Piano', 'PolyPragmon', 'MonoCeros', 'AcidLove']) {
+    await expect(picker.getByRole('button', { name, exact: true }).locator('img')).toHaveAttribute('src', /\.webp/);
+  }
+  await expect(picker.getByRole('button', { name: 'MIDI', exact: true })).toBeDisabled();
+  await picker.getByRole('button', { name: 'Kick – Clap', exact: true }).click();
+  await expect(picker.getByRole('group', { name: 'Drum voices' }).getByRole('button')).toHaveText(['Kick', 'Snare', 'Hat', 'Open', 'Clap', 'Back']);
+  await picker.getByRole('button', { name: 'Back', exact: true }).click();
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+});
+
+test('a track exported from its instrument panel imports as a new track with its sound and its face art', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add track', exact: true }).click();
+  const instrument = panel(page, 'Instrument');
+  await instrument.getByRole('button', { name: 'MonoCeros', exact: true }).click();
+  await expect(instrument.locator('.cf-face-header .cf-face-art img')).toHaveAttribute('src', /\.webp/);
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 5000 }),
+    instrument.getByRole('button', { name: 'Export track', exact: true }).click(),
+  ]);
+  const file = JSON.parse(await (await import('node:fs/promises')).readFile((await download.path())!, 'utf8'));
+  expect(file).toMatchObject({ format: 'confustudio-track', version: 1, module: 'confu.mono', machine: { kind: 'melodic' } });
+  // On a phone the open panel covers the track keys.
+  if (await instrument.getByRole('button', { name: 'Close panel' }).isVisible()) await instrument.getByRole('button', { name: 'Close panel' }).click();
+  await page.getByRole('button', { name: 'Add track', exact: true }).click();
+  await instrument.getByLabel('Track file').setInputFiles({ name: 'rhino.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...file, name: 'Rhino', params: { glide: 0.5 } })) });
+  await expect(instrument.getByRole('textbox', { name: 'Track name' })).toHaveValue('Rhino');
+  await expect(instrument.locator('.cf-face-header .cf-face-art img')).toHaveAttribute('src', /\.webp/);
+});

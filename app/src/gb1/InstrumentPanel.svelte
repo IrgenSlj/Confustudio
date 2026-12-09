@@ -13,12 +13,14 @@
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { DocumentCommand, SongDocument, TrackMachine } from '../document';
   import drumIcon from './design/icons/drum.svg';
-  import synthIcon from './design/icons/saw.svg';
   import sampleIcon from './design/icons/sample.svg';
-  import microphoneIcon from './design/icons/mic.svg';
   import midiIcon from './design/icons/midi.svg';
+  import sendIcon from './design/icons/return.svg';
+  import importIcon from './design/icons/import.svg';
+  import { FACE_ART } from './face-art';
+  import { trackFile } from '../track-file';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onRename, onDelete, confirmingDelete, onConfirmDelete, onCancelDelete, onSample, onAuditionSample, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onImport, onRename, onDelete, confirmingDelete, onConfirmDelete, onCancelDelete, onSample, onAuditionSample, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -27,6 +29,8 @@
     busy: boolean;
     onPicker: (next: 'add' | 'replace' | null) => void;
     onMachine: (machine: TrackMachine, name: string, module?: string) => void;
+    /** A track file chosen on the picker's Import tile. */
+    onImport: (file: File) => void;
     onRename: (name: string) => void;
     onDelete: () => void;
     confirmingDelete: boolean;
@@ -63,6 +67,20 @@
     presetNotice = incoming.length ? `${incoming.length} preset${incoming.length === 1 ? '' : 's'} imported` : 'No presets in that file';
   }
   const withLive = (list: ControlModel[]) => list.map(liveOf(live));
+
+  /** The picker's Kick – Clap tile opens the five drum voices. */
+  let drumChoice = $state(false);
+  let importInput = $state<HTMLInputElement>();
+  $effect(() => { if (!picker) drumChoice = false; });
+  function exportTrack() {
+    if (!track) return;
+    const file = trackFile(song, track.id);
+    if (!file) return;
+    const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${track.name.replace(/[^\w-]+/g, '_') || 'track'}.confutrack.json` });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
 
   const sample = $derived(song.samples?.find((ref) => ref.block === track?.instrument));
   let sampleMissing = $state(false);
@@ -112,34 +130,56 @@
   <div class="cf-section-head"><span class="cf-label label-11">{label}</span><span class="cf-section-rule" aria-hidden="true"></span></div>
 {/snippet}
 
+{#snippet tile(name: string, label: string, art: { src: string; alt: string; focus?: string } | null, icon: string | null, disabled: boolean, onclick: () => void, note = '')}
+  <button type="button" class="cf-pedal-card cx-machine-tile" aria-label={name} {disabled} {onclick}>
+    <span class="cf-pedal-card-art cx-machine-art" class:is-icon={!art}>
+      {#if art}<img src={art.src} alt="" style:object-position={art.focus} />{:else if icon}<img src={icon} alt="" />{/if}
+    </span>
+    <span class="cf-pedal-card-name">{label}</span>
+    {#if note}<span class="cf-pedal-card-type">{note}</span>{/if}
+  </button>
+{/snippet}
+
 {#if picker}
-  <section class="st-block" aria-label="Machine picker">
+  <section class="st-block cx-machine-picker" aria-label="Machine picker">
+    <!-- The panel's own X (top-right) closes it; the X key at the foot closes the list. -->
     {@render heading(picker === 'add' ? 'Add a track' : 'Replace machine')}
-    <div class="gb-machine-list">
-      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && !!track && (voice?.instrument.module === 'confu.synth' || shared))}
-        onclick={() => onMachine(synth, 'Synth', 'confu.synth')}><img src={synthIcon} alt="" /> Synth</button>
-      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.acid'))}
-        onclick={() => onMachine(acid, 'Acid', 'confu.acid')}><img src={synthIcon} alt="" /> {descriptor('confu.acid').name}</button>
-      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.mono'))}
-        onclick={() => onMachine(synth, 'Mono', 'confu.mono')}><img src={synthIcon} alt="" /> {descriptor('confu.mono').name}</button>
-      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.poly'))}
-        onclick={() => onMachine(synth, 'Poly', 'confu.poly')}><img src={synthIcon} alt="" /> {descriptor('confu.poly').name}</button>
-      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.piano'))}
-        onclick={() => onMachine(synth, 'Piano', 'confu.piano')}>Piano</button>
-      {#each drumNames as name, note (name)}
-        <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && track?.kind === 'drum' && track.note === note)}
-          onclick={() => onMachine({ kind: 'drum', note }, name)}><img src={drumIcon} alt="" /> {name}</button>
-      {/each}
-      <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && (shared || voice?.instrument.module === 'confu.sampler'))}
-        onclick={() => onMachine({ ...synth, root: 0 }, 'Sampler', 'confu.sampler')}><img src={sampleIcon} alt="" /> Sampler</button>
-      {#each [{ label: 'Audio', icon: microphoneIcon }, { label: 'MIDI', icon: midiIcon }] as item (item.label)}
-        <button type="button" class="gb-text-key cf-pending-zone" disabled><img src={item.icon} alt="" /><span>{item.label}</span><small>Proposed</small></button>
-      {/each}
-    </div>
+    {#if drumChoice}
+      <div class="cx-drum-choice" role="group" aria-label="Drum voices">
+        {#each drumNames as name, note (name)}
+          <button type="button" class="gb-text-key" disabled={busy || (picker === 'replace' && track?.kind === 'drum' && track.note === note)}
+            onclick={() => onMachine({ kind: 'drum', note }, name)}><img src={drumIcon} alt="" /> {name}</button>
+        {/each}
+        <button type="button" class="gb-text-key" onclick={() => { drumChoice = false; }}>Back</button>
+      </div>
+    {:else}
+      {@const replacing = picker === 'replace'}
+      {@const same = (module: string) => replacing && (shared || voice?.instrument.module === module)}
+      <div class="cx-machine-grid">
+        {@render tile('Sampler', 'Sampler', null, sampleIcon, busy || same('confu.sampler'), () => onMachine({ ...synth, root: 0 }, 'Sampler', 'confu.sampler'))}
+        {@render tile('Piano', 'Piano', FACE_ART.piano, null, busy || same('confu.piano'), () => onMachine(synth, 'Piano', 'confu.piano'))}
+        {@render tile('Kick – Clap', 'Kick – Clap', null, drumIcon, busy, () => { drumChoice = true; }, 'Drum voices')}
+        {@render tile(descriptor('confu.poly').name, descriptor('confu.poly').name, FACE_ART.poly, null, busy || same('confu.poly'), () => onMachine(synth, 'Poly', 'confu.poly'))}
+        {@render tile(descriptor('confu.mono').name, descriptor('confu.mono').name, FACE_ART.mono, null, busy || same('confu.mono'), () => onMachine(synth, 'Mono', 'confu.mono'))}
+        {@render tile(descriptor('confu.acid').name, descriptor('confu.acid').name, FACE_ART.acid, null, busy || same('confu.acid'), () => onMachine(acid, 'Acid', 'confu.acid'))}
+        {@render tile('MIDI', 'MIDI', null, midiIcon, true, () => {}, 'Proposed')}
+        {@render tile('Return track', 'Return track', null, sendIcon, true, () => {}, 'Proposed')}
+        {@render tile('Import instrument or track', 'Import', null, importIcon, busy || replacing, () => importInput?.click(), 'Instrument / track')}
+      </div>
+      <input type="file" accept="application/json,.json" aria-label="Track file" hidden bind:this={importInput}
+        onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) onImport(file);
+        }} />
+    {/if}
     {#if picker === 'replace' && shared}
       <p class="ui-13">This lane shares its drum kit. It can select another drum sound in that kit.</p>
     {/if}
-    <button type="button" class="gb-text-key" onclick={() => onPicker(null)}>Cancel</button>
+    <button type="button" class="cf-pedal-board-add cx-picker-close" onclick={() => onPicker(null)}>
+      <span class="cf-pedal-board-add-plus" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></span>
+      <span class="cf-pedal-board-add-label">Close</span>
+    </button>
   </section>
 {:else if track && voice}
   {#if face}
@@ -214,6 +254,7 @@
       {@render heading('Track actions')}
       <div class="gb-panel-actions">
         <button type="button" class="gb-text-key" disabled={!song.params[voice.instrument.id]} onclick={reset}>Reset sound</button>
+        <button type="button" class="gb-text-key" onclick={exportTrack}>Export track</button>
       </div>
       <div class="cx-delete-actions" role="group" aria-label="Delete track">
         <button type="button" class="gb-text-key is-red" disabled={busy || song.tracks.length < 2}
