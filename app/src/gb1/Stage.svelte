@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import { wheelOnControl } from './wheel';
 
   /**
    * The bench the instrument sits on. The device has a fixed design size and
@@ -104,7 +105,7 @@
   }
 
   function onWheel(event: WheelEvent) {
-    if (drawer) return;
+    if (wheelOnControl(event) || drawer) return;
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
       const box = element!.getBoundingClientRect();

@@ -303,7 +303,7 @@
 {/snippet}
 
 <section class="cx-strip" aria-label="Tracks" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
-  <div class="cx-strip-rail" bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
+  <div class="cx-strip-rail" data-wheel-x bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
     {#each runs as run, r (run.group ? `g${run.group.strip.id}` : `t${run.columns[0]?.kind === 'track' ? run.columns[0].lane.id : r}`)}
       {#if run.group}
         <div class="cx-group" class:is-moving={groupDrag?.id === run.group.strip.id} role="group" aria-label={`${run.group.name} group`}

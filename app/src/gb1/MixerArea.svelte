@@ -161,7 +161,7 @@
 {/snippet}
 
 <div class="cx-mixer-area" class:is-narrow={columns.width < 80} style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
-  <div class="cx-console-rail" bind:this={scroller} use:panRail>
+  <div class="cx-console-rail" bind:this={scroller} use:panRail data-wheel-x>
   <section class="cx-console" aria-label="Mixer channels" style:--lanes={layout.length}>
     {#each outlines as outline (outline.group.strip.id)}
       <div class="cx-group-outline" style:grid-column={`${outline.start + 1} / span ${outline.span}`} aria-hidden="true"></div>

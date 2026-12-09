@@ -493,7 +493,7 @@
         <button type="button" class="cx-pad is-function is-half" aria-pressed={repeatOn} data-gesture
           aria-label={`Note repeat ${RATES[rate]!.label}`} title="Click to latch; drag up or down for the rate"
           style:touch-action="none"
-          onpointerdown={rateDown} onpointermove={rateMove} onpointerup={rateUp} onpointercancel={rateUp} onkeydown={rateKey}>
+          data-wheel-keys onpointerdown={rateDown} onpointermove={rateMove} onpointerup={rateUp} onpointercancel={rateUp} onkeydown={rateKey}>
           <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Repeat <b class="cx-fn-rate">{RATES[rate]!.label}</b></span></button>
         <button type="button" class="cx-pad is-function is-half" aria-pressed={latch} aria-label="Hold notes"
           title="Played notes keep sounding until Hold is off" onclick={() => { latch = !latch; }}>

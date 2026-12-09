@@ -189,7 +189,7 @@
     {#if onSettings}<button type="button" class="cx-len-step is-word" aria-haspopup="dialog" aria-label="Open settings" onclick={onSettings}>Settings</button>{/if}
   </div>
 
-  <div class="cx-timeline" role="listbox" aria-label="Sections" aria-orientation="horizontal">
+  <div class="cx-timeline" data-wheel-x role="listbox" aria-label="Sections" aria-orientation="horizontal">
     {#each rows as r, i (i)}
       {@const now = playing && arrangementMode && at?.index === i}
       <button type="button" class="cx-section" role="option" aria-selected={i === index} class:is-now={now}

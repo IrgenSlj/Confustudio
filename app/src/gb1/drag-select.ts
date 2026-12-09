@@ -1,7 +1,8 @@
 /** A select that also steps through its options with a vertical drag (up for
  * the next one), like a stepped knob or a wheel, so a finger can scroll it without
  * opening the list. A click or tap still opens it. A drag lands once, on
- * release, as one `change` event. */
+ * release, as one `change` event; a mouse wheel steps it too (one notch, one
+ * option) and lands once it rests. */
 export function dragSelect(node: HTMLSelectElement) {
   /** Pixels of travel per option. */
   const STEP = 14;
@@ -21,10 +22,39 @@ export function dragSelect(node: HTMLSelectElement) {
     const steps = Math.trunc((drag.y - event.clientY) / STEP);
     if (!drag.moved && !steps) return;
     drag.moved = true;
-    // Disabled entries and actions (`data-action`, e.g. "Save as preset…") are not stops.
+    step(drag.start, steps);
+  }
+
+  /** Selects the option `steps` stops from `start`. Disabled entries and
+   * actions (`data-action`, e.g. "Save as preset…") are not stops. */
+  function step(start: number, steps: number) {
     const open = Array.from(node.options).flatMap((option, i) => option.disabled || 'action' in option.dataset ? [] : [i]);
-    const from = Math.max(0, open.indexOf(drag.start));
-    node.selectedIndex = open[Math.max(0, Math.min(open.length - 1, from + steps))] ?? drag.start;
+    const from = open.indexOf(start);
+    const at = from < 0 ? (steps > 0 ? -1 : open.length) : from;
+    node.selectedIndex = open[Math.max(0, Math.min(open.length - 1, at + steps))] ?? start;
+  }
+
+  /** Wheel: 40 px or one notch per option; the change lands 350 ms after the last. */
+  let wheelFrom: number | null = null;
+  let rest = 0;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  function wheel(event: WheelEvent) {
+    if (node.disabled || drag || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    wheelFrom ??= node.selectedIndex;
+    rest += -(event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 40 : event.deltaY);
+    const steps = Math.trunc(rest / 40);
+    if (steps) {
+      rest -= steps * 40;
+      step(node.selectedIndex, steps);
+    }
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      const start = wheelFrom;
+      wheelFrom = null;
+      rest = 0;
+      if (start !== null && node.selectedIndex !== start) node.dispatchEvent(new Event('change', { bubbles: true }));
+    }, 350);
   }
 
   function up(event: PointerEvent) {
@@ -49,8 +79,11 @@ export function dragSelect(node: HTMLSelectElement) {
   node.addEventListener('pointermove', move);
   node.addEventListener('pointerup', up);
   node.addEventListener('pointercancel', cancel);
+  node.addEventListener('wheel', wheel, { passive: false });
   return {
     destroy() {
+      clearTimeout(settle);
+      node.removeEventListener('wheel', wheel);
       node.removeEventListener('pointerdown', down);
       node.removeEventListener('pointermove', move);
       node.removeEventListener('pointerup', up);

@@ -636,8 +636,8 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    Round 2 (U10–U18) and round 3 (U19–U31, the last UI round before sound
    engineering) are recorded; every item lands before step 2. Each note's
    **Done.** line is the status. Open on 2026-12-09: the U18 master
-   group bar (return from any pedal needs a Rust command), U34 (mouse
-   audit) and U35 (step
+   group bar (return from any pedal needs a Rust command and more mixer
+   sends; decide with A6) and U35 (step
    selection and per-step locks, design first with the owner).
 2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
    (song v17). It waits for the owner's A/B listening check.

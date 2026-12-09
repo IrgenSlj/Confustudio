@@ -2296,7 +2296,7 @@
     <button type="button" class="gb-text-key cx-keep" class:is-taking={take} aria-pressed={take !== null} disabled={!take && graphBusy}
       aria-label={take ? `Keep: bar ${takeDone} of ${keepBars}` : `Keep ${bars(keepBars).toLowerCase()}`}
       title="Record the next bars to a WAV from the next bar line. Hold and drag up or down for one bar, sideways for big jumps. Press again to stop early"
-      onpointerdown={keepDown} onpointermove={keepMove} onpointerup={keepUp} onpointercancel={keepUp} onkeydown={keepKey}
+      data-wheel-keys onpointerdown={keepDown} onpointermove={keepMove} onpointerup={keepUp} onpointercancel={keepUp} onkeydown={keepKey}
       onclick={() => { if (keepDragged) keepDragged = false; else void toggleTake(); }}>Keep<i class="cx-keep-bars">{take ? `${takeDone}/${keepBars}` : keepBars}</i></button>
     <Crossfader position={sceneMix} storedA={Object.keys(song?.scenes[0]?.params ?? {}).length > 0} storedB={Object.keys(song?.scenes[1]?.params ?? {}).length > 0}
       onMove={moveScenes} onStore={(index) => { void workspace?.captureScene(index).catch(report); speakerMessage = `SCENE ${index ? 'B' : 'A'} STORED. HOLD ON TO THAT ONE.`; }} />

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 function gear(page: Page) {
   return page.getByRole('navigation', { name: 'Gear' });
@@ -189,6 +189,53 @@ test('KEEP: a sideways drag sets the length without starting; pressed again it s
   expect(frames).toBeGreaterThan(bar);
   expect(frames).toBeLessThan(2 * bar);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
+test('the mouse wheel steps sliders and keys and scrolls the rails sideways', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a mouse wheel');
+  await page.goto('/');
+  const wheelOver = async (target: Locator, dy: number, dx = 0) => {
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(dx, dy);
+  };
+  // Each notch (40 px) is one arrow step: up raises, down lowers.
+  const steps = page.getByRole('slider', { name: 'Steps' });
+  const before = Number(await steps.getAttribute('aria-valuenow'));
+  await wheelOver(steps, -80);
+  await expect(steps).toHaveAttribute('aria-valuenow', String(before + 2));
+  await wheelOver(steps, 40);
+  await expect(steps).toHaveAttribute('aria-valuenow', String(before + 1));
+  const keep = page.getByRole('button', { name: /^Keep/ });
+  await wheelOver(keep, -120);
+  await expect(keep).toHaveAccessibleName('Keep 4 bars');
+  const fader = page.getByRole('slider', { name: 'Morph from scene A to scene B' });
+  const morph = Number(await fader.getAttribute('aria-valuenow'));
+  await wheelOver(fader, 0, 40);
+  await expect.poll(async () => Number(await fader.getAttribute('aria-valuenow'))).toBeGreaterThan(morph);
+  // A vertical wheel over a sideways rail scrolls it.
+  await openArea(page, 'Mixer');
+  const rail = page.locator('.cx-console-rail');
+  // Narrow it so it overflows at any window size.
+  await rail.evaluate((node) => { node.style.maxWidth = '240px'; });
+  await wheelOver(page.locator('.cx-console-rail .cx-ch-head').first(), 100);
+  await expect.poll(() => rail.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  // The preset wheel steps on each notch and loads once it rests.
+  await trackKey(page, 'Bass').click();
+  await openInstrument(page);
+  const presets = page.getByRole('group', { name: 'Bass sound presets' });
+  const picker = presets.getByRole('combobox', { name: 'Bass sound preset' });
+  const cutoff = screen(page).getByRole('slider', { name: 'Cutoff', exact: true });
+  await screen(page).getByRole('tab', { name: 'Filter bank' }).click();
+  await cutoff.press('End');
+  await presets.getByRole('button', { name: 'Save the Bass sound as a preset' }).click();
+  await presets.getByRole('textbox', { name: 'Name for the Bass sound preset' }).fill('Open wide');
+  await presets.getByRole('button', { name: 'Save', exact: true }).click();
+  await cutoff.press('Home');
+  await expect(picker.locator('option:checked')).toHaveText('Custom sound');
+  await wheelOver(picker, -40);
+  await expect(cutoff).toHaveAttribute('aria-valuetext', '20.0 kHz');
+  await expect(picker.locator('option:checked')).toHaveText('Open wide');
 });
 
 test('edits the pedalboard live without stopping the groove', async ({ page }) => {
