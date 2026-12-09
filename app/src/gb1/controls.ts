@@ -11,7 +11,11 @@ const GAIN_MARKS = [0, -10, -20, -30, -40, -60].map((db) => ({ at: faderTravel(d
 
 export type Page = 'main' | 'seq' | 'sound' | 'filter' | 'amp' | 'fx' | 'mix' | 'mutes' | 'song';
 export type Track = SongDocument['tracks'][number];
-export type Tone = 'drums' | 'bass' | 'lead' | 'ink';
+/** The design palette a track colour can name (the Rust song checks the same list). */
+export const TRACK_COLOURS = ['green', 'marine', 'orange', 'ember', 'ice', 'amber'] as const;
+export type TrackColour = typeof TRACK_COLOURS[number];
+/** A role tone, a palette colour, or the owner's own `#rrggbb`. */
+export type Tone = 'drums' | 'bass' | 'lead' | 'ink' | TrackColour | `#${string}`;
 export type ControlModel = {
   id: string;
   label: string;
@@ -59,11 +63,33 @@ export function screenBanks(ws: BlocksWorkspace, song: SongDocument, track: Trac
   return mixer ? [...steps, ...mix, main, ...sound] : [...steps, main, ...sound, ...mix];
 }
 
-export const light = (tone: Tone) => tone === 'ink' ? 'var(--led)' : `var(--track-${tone}-led)`;
-export const cap = (tone: Tone) => tone === 'ink' ? 'var(--ink-900)' : `var(--track-${tone})`;
-/** Track colour: drums, or a melodic track's register (below C3 reads as bass). */
-export const toneOf = (track: Track): Tone => track.kind === 'drum'
+/** Each palette colour's cap (body) and light (LED on the black screens). */
+const SWATCHES: Record<TrackColour, [cap: string, light: string]> = {
+  green: ['var(--green)', 'var(--green-led)'],
+  marine: ['var(--marine)', 'var(--marine-led)'],
+  orange: ['var(--orange)', 'var(--orange-led)'],
+  ember: ['var(--orange-deep)', 'var(--led-red)'],
+  ice: ['var(--grey-600)', 'var(--ice-led)'],
+  amber: ['var(--grey-800)', 'var(--led)'],
+};
+const swatch = (tone: Tone) => SWATCHES[tone as TrackColour] as [string, string] | undefined;
+export const isHex = (tone: string): tone is `#${string}` => /^#[0-9a-f]{6}$/.test(tone);
+export const light = (tone: Tone) => tone === 'ink' ? 'var(--led)' : isHex(tone) ? tone : swatch(tone)?.[1] ?? `var(--track-${tone}-led)`;
+export const cap = (tone: Tone) => tone === 'ink' ? 'var(--ink-900)' : isHex(tone) ? tone : swatch(tone)?.[0] ?? `var(--track-${tone})`;
+/** Whether a cap is pale enough to want dark print on it. */
+export function paleCap(tone: Tone): boolean {
+  if (tone === 'lead' || tone === 'orange') return true;
+  if (!isHex(tone)) return false;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(tone.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.45;
+}
+/** The class a knob cap prints with: a role's own, or pale or dark for a chosen colour. */
+export const capClass = (tone: Tone) => tone === 'drums' || tone === 'bass' || tone === 'lead' || tone === 'ink' ? tone : paleCap(tone) ? 'lead' : 'custom';
+/** The role colour: drums, or a melodic track's register (below C3 reads as bass). */
+export const roleTone = (track: Track): Tone => track.kind === 'drum'
   ? 'drums' : track.root < -1.5 ? 'bass' : 'lead';
+/** Track colour: the owner's choice, else the role's. */
+export const toneOf = (track: Track): Tone => (track.colour as Tone | undefined) ?? roleTone(track);
 
 export const blankStep = (note?: number): Step => ({
   velocity: 0.8, chance: 1, condition: 0, ratchet: 1, micro: 0, locks: {},

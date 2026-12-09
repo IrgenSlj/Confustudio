@@ -160,7 +160,8 @@
   }
 
   function keys(event: KeyboardEvent) {
-    if (event.defaultPrevented || document.querySelector('dialog:modal')) return;
+    // An open popover (the colour window) takes Escape for itself.
+    if (event.defaultPrevented || document.querySelector('dialog:modal, :popover-open')) return;
     if (drawer) {
       // A drawer action can remove the focused element, leaving focus on the document.
       if (event.key === 'Escape') {

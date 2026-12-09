@@ -214,6 +214,29 @@ pub struct Track {
     pub patterns: Vec<Pattern>,
     /// Lanes and LFOs on the instrument's params (v9).
     pub automation: Automation,
+    /// The owner's colour for the track: a palette name from
+    /// [`TRACK_COLOURS`] or `#rrggbb`. `None` takes the colour of the
+    /// track's role (drums, bass or lead). Optional, so older songs read.
+    pub colour: Option<String>,
+}
+
+/// The design palette a track colour can name.
+pub const TRACK_COLOURS: [&str; 6] = ["green", "marine", "orange", "ember", "ice", "amber"];
+
+/// Checks a track colour: a palette name or lowercase `#rrggbb`.
+pub fn check_colour(colour: &str) -> Result<(), String> {
+    let hex = colour.len() == 7
+        && colour.starts_with('#')
+        && colour[1..]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if hex || TRACK_COLOURS.contains(&colour) {
+        Ok(())
+    } else {
+        Err(format!(
+            "colour {colour:?} is neither a palette name nor #rrggbb"
+        ))
+    }
 }
 
 impl Track {
@@ -229,6 +252,7 @@ impl Track {
             length: DEFAULT_LENGTH,
             patterns: vec![Pattern::default(); PATTERNS],
             automation: Automation::default(),
+            colour: None,
         }
     }
 
@@ -524,6 +548,7 @@ impl Song {
                 length: DEFAULT_LENGTH,
                 patterns,
                 automation: Automation::default(),
+                colour: None,
             }
         };
         let at = |hits: &'static [usize]| move |i| if hits.contains(&i) { 0.85 } else { 0.0 };
@@ -550,6 +575,7 @@ impl Song {
                 length: DEFAULT_LENGTH,
                 patterns,
                 automation: Automation::default(),
+                colour: None,
             }
         };
 
@@ -740,6 +766,9 @@ impl Song {
             f.push(("patterns", patterns));
             if !t.automation.is_empty() {
                 f.push(("automation", t.automation.to_value()));
+            }
+            if let Some(colour) = &t.colour {
+                f.push(("colour", Value::from(colour.as_str())));
             }
             obj(f)
         };
@@ -1395,6 +1424,11 @@ impl<'a> Reader<'a> {
         }
         if let Some(length) = r.optional("length") {
             track.length = length.integer_in(1, STEPS as u32)?;
+        }
+        if let Some(colour) = r.optional("colour") {
+            let named = colour.string()?;
+            check_colour(named).map_err(|m| colour.error(&m))?;
+            track.colour = Some(named.to_owned());
         }
         let patterns = r.field("patterns")?;
         let list = patterns.items()?;

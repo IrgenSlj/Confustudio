@@ -147,7 +147,7 @@ export interface SongDocument {
   tempo: number;
   swing: number;
   /** `patterns` are padded to MAX_STEPS by `snapshot()`. */
-  tracks: (TrackSettings & { length: number; patterns: Pattern[]; automation?: Automation })[];
+  tracks: (TrackSettings & { length: number; patterns: Pattern[]; automation?: Automation; colour?: string })[];
   routing: {
     voices: Voice[];
     mixer: BlockId;
@@ -170,6 +170,7 @@ export interface SongDocument {
 export type DocumentCommand =
   | { type: 'setTempo' | 'setSwing'; value: number }
   | { type: 'setTrackName'; track: BlockId; name: string }
+  | { type: 'setTrackColour'; track: BlockId; colour: string | null }
   | { type: 'setParam'; block: BlockId; param: string; value: number | null }
   | { type: 'setStep'; track: BlockId; pattern: number; step: number; value: Step | null }
   | { type: 'moveNote'; track: BlockId; pattern: number; from: number; to: number; note: number }

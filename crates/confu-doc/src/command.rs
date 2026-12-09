@@ -40,6 +40,13 @@ pub enum Command {
         /// Display name.
         name: String,
     },
+    /// Change a track's colour; `None` returns it to its role's colour.
+    SetTrackColour {
+        /// Stable track ID.
+        track: BlockId,
+        /// A palette name or `#rrggbb`.
+        colour: Option<String>,
+    },
     /// A param override for a block; `None` removes it (the
     /// descriptor default applies).
     SetParam {
@@ -192,6 +199,8 @@ pub enum Target {
     Swing,
     /// The display name of a track.
     TrackName(BlockId),
+    /// The colour of a track.
+    TrackColour(BlockId),
     /// One param override.
     Param(u32, String),
     /// One step.
@@ -215,6 +224,7 @@ impl Command {
             Self::SetTempo(_) => Target::Tempo,
             Self::SetSwing(_) => Target::Swing,
             Self::SetTrackName { track, .. } => Target::TrackName(*track),
+            Self::SetTrackColour { track, .. } => Target::TrackColour(*track),
             Self::SetParam { block, id, .. } => Target::Param(*block, id.clone()),
             Self::SetStep {
                 track,
@@ -279,6 +289,20 @@ impl Command {
                 Ok(Self::SetTrackName {
                     track,
                     name: core::mem::replace(&mut lane.name, name),
+                })
+            }
+            Self::SetTrackColour { track, colour } => {
+                if let Some(colour) = &colour {
+                    crate::song::check_colour(colour).map_err(invalid)?;
+                }
+                let lane = song
+                    .tracks
+                    .iter_mut()
+                    .find(|lane| lane.seq == track)
+                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                Ok(Self::SetTrackColour {
+                    track,
+                    colour: core::mem::replace(&mut lane.colour, colour),
                 })
             }
             Self::SetParam { block, id, value } => {

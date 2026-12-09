@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cap, light, toneOf, type Track } from './controls';
+  import { cap, light, paleCap, toneOf, type Track } from './controls';
   import type { SongDocument } from '../document';
   import drumIcon from './design/icons/drum.svg';
   import synthIcon from './design/icons/saw.svg';
@@ -9,7 +9,7 @@
   const tone = $derived(toneOf(track));
 </script>
 
-<span class="cf-chip is-compact" class:tone-lead={tone === 'lead'} style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}>
+<span class="cf-chip is-compact" class:tone-lead={paleCap(tone)} style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}>
   {#if onAudition}<button type="button" class="cf-chip-cap" aria-label={`Audition track ${track.name}`} title="Audition" onclick={onAudition}>{number}</button>
   {:else}<span class="cf-chip-cap" aria-hidden="true">{number}</span>{/if}
   <span class="cf-chip-text">

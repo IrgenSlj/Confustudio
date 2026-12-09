@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
@@ -76,8 +77,8 @@ pub enum TopologyEdit {
     InsertTrack {
         /// Display position.
         index: usize,
-        /// Sequencer settings and patterns.
-        track: Track,
+        /// Sequencer settings and patterns, boxed to keep the enum small.
+        track: Box<Track>,
         /// New voice, or none to use a shared instrument.
         voice: Option<Voice>,
     },
@@ -286,7 +287,7 @@ impl TopologyEdit {
                 if let Some(voice) = voice {
                     song.topology.voices.push(voice.clone());
                 }
-                let mut track = track.clone();
+                let mut track = (**track).clone();
                 track.target_type = song
                     .topology
                     .voice(track.target)

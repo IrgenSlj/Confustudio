@@ -469,6 +469,50 @@ test('links the channel screen to the mixer and edits a real piano-roll note', a
   await expect(first).toHaveCount(0);
 });
 
+test('the colour key picks a palette colour or a typed RGB, and it saves with the song', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const instrument = await openInstrument(page);
+  const key = instrument.getByRole('button', { name: /^Track colour:/ });
+  await expect(key).toHaveAccessibleName('Track colour: Auto');
+  await key.click();
+  const window = instrument.getByRole('dialog', { name: 'Track colour' });
+  await expect(window.getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true');
+  await window.getByRole('radio', { name: 'Ember' }).click();
+  await expect(window).toHaveCount(0);
+  await expect(key).toHaveAccessibleName('Track colour: Ember');
+  // The panel's knobs take the colour.
+  await expect(instrument.locator('.cf-knob').first()).not.toHaveClass(/cf-cap--bass/);
+  // RGB: a bad entry is flagged, a short hex expands.
+  await key.click();
+  await window.getByRole('button', { name: 'RGB' }).click();
+  const hex = window.getByRole('textbox', { name: 'Hex colour' });
+  await expect(hex).toBeFocused();
+  await hex.fill('#zz0');
+  await hex.press('Enter');
+  await expect(hex).toHaveAttribute('aria-invalid', 'true');
+  await hex.fill('3C9');
+  await hex.press('Enter');
+  await expect(key).toHaveAccessibleName('Track colour: #33cc99');
+  if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
+    await instrument.getByRole('button', { name: 'Close panel' }).click();
+  }
+  await openArea(page, 'Project');
+  await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
+  await page.reload();
+  await trackKey(page, 'Bass').click();
+  const after = (await openInstrument(page)).getByRole('button', { name: /^Track colour:/ });
+  await expect(after).toHaveAccessibleName('Track colour: #33cc99');
+  // Auto returns the role's colour; Escape closes without a change.
+  await after.click();
+  await expect(instrument.getByRole('dialog', { name: 'Track colour' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(instrument.getByRole('dialog', { name: 'Track colour' })).toHaveCount(0);
+  await after.click();
+  await instrument.getByRole('dialog', { name: 'Track colour' }).getByRole('radio', { name: 'Auto' }).click();
+  await expect(after).toHaveAccessibleName('Track colour: Auto');
+});
+
 test('track edits persist and undo restores the exact lane', async ({ page }) => {
   await page.goto('/');
   await panel(page, 'Tracks').getByRole('button', { name: 'Add track', exact: true }).click();
@@ -1870,6 +1914,9 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await page.keyboard.press('Shift+ArrowUp');
   await expect(screen.getByRole('slider', { name: label })).not.toHaveAttribute('aria-valuetext', before);
   await expect(board.getByRole('slider', { name: /^Band \d Gain/ }).first()).toBeVisible();
+  // A bell also has its dynamics: a range and a threshold.
+  await expect(board.getByRole('slider', { name: /^Band \d Dyn/ }).first()).toBeVisible();
+  await expect(board.getByRole('slider', { name: /^Band \d Thresh/ }).first()).toBeVisible();
   // Playing, the EQ's output spectrum rises behind the curve.
   await expect(screen.locator('.cf-eq-spectrum').first()).toBeAttached({ timeout: 10_000 });
   await page.screenshot({ path: info.outputPath('fabulous-eq.png') });

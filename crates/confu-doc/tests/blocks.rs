@@ -183,7 +183,7 @@ fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
         &mut song,
         TopologyEdit::InsertTrack {
             index: 0,
-            track,
+            track: Box::new(track),
             voice: None,
         },
     );
@@ -234,7 +234,7 @@ fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
         &mut song,
         TopologyEdit::InsertTrack {
             index: 0,
-            track: lane,
+            track: Box::new(lane),
             voice: Some(new_voice),
         },
     );
@@ -285,6 +285,24 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
     );
     restore_name.apply(&mut song).unwrap();
     assert_eq!(song, original);
+
+    // A colour is display-only too: undoable, saved, and checked.
+    let colour = |colour: Option<&str>| Command::SetTrackColour {
+        track: bass,
+        colour: colour.map(str::to_owned),
+    };
+    for bad in ["violet", "#FF0000", "#12345", "ff0000"] {
+        assert!(colour(Some(bad)).apply(&mut song).is_err(), "{bad}");
+    }
+    for good in ["ember", "#1a2b3c"] {
+        let restore = colour(Some(good)).apply(&mut song).unwrap();
+        assert_eq!(compile(&song), compiled);
+        let json = song.to_json();
+        assert!(json.contains(&format!("\"colour\":\"{good}\"")), "{good}");
+        assert_eq!(Song::from_json(&json).unwrap(), song);
+        restore.apply(&mut song).unwrap();
+        assert_eq!(song, original);
+    }
 
     let move_note = |to| Command::MoveNote {
         track: bass,

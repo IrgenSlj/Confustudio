@@ -1945,7 +1945,7 @@
   }
 
   function keyboard(event: KeyboardEvent) {
-    if (!workspace || event.defaultPrevented) return;
+    if (!workspace || event.defaultPrevented || document.querySelector(':popover-open')) return;
     const key = event.key.toLowerCase();
     if (key === 'escape' && (confirming || drawer || area !== 'seq' || heldStep !== null || soundOpen)) {
       event.preventDefault();
@@ -2560,7 +2560,8 @@
         onImport={(file) => void importTrack(file)}
         onSample={(file) => void loadSample(file).catch(report)}
         onAuditionSample={() => { if (track) void audition(track).catch(report); }}
-        onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }} onDelete={deleteTrack} confirmingDelete={confirming === 'delete' && selectedForConfirm === track?.id}
+        onRename={(name) => { if (track) submit({ type: 'setTrackName', track: track.id, name }); }}
+        onColour={(colour) => { if (track) submit({ type: 'setTrackColour', track: track.id, colour }); }} onDelete={deleteTrack} confirmingDelete={confirming === 'delete' && selectedForConfirm === track?.id}
         onConfirmDelete={() => void confirmTrackEdit()} onCancelDelete={() => { confirming = null; }}
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
         onChange={(control, value, group) => { inspectSound(control, group); applyControl(control, value); }}

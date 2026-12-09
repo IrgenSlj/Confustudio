@@ -1,6 +1,6 @@
 <script lang="ts">
   import { on } from 'svelte/events';
-  import type { ControlModel } from './controls';
+  import { capClass, type ControlModel } from './controls';
   import KnobArtwork from './KnobArtwork.svelte';
   import { dialOf, type KnobCap } from './knob-library';
   import './design/dials.css';
@@ -423,7 +423,7 @@
     <div class="cf-legend-block"><span class="value-11">{view.text}</span>{#if !compact}<span class="label-11 cf-label cf-legend">{control.label}</span>{/if}</div>
   </div>
 {:else}
-  <div class={`cf-knob cf-knob--${large ? 'lg' : phone || compact ? 'sm' : 'md'} cf-cap--${control.tone} cf-show--never`}
+  <div class={`cf-knob cf-knob--${large ? 'lg' : phone || compact ? 'sm' : 'md'} cf-cap--${capClass(control.tone)} cf-show--never`}
     class:is-active={active} class:is-disabled={control.disabled} class:cf-knob--stepped={wing}
     style:--cf-angle={`${-135 + 270 * view.normal}deg`} style:--cf-led={control.light} style:--cf-cap={control.cap}>
     {@render surface('cf-knob-body')}

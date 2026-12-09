@@ -8,7 +8,7 @@
   import Control from './Control.svelte';
   import HoldButton from './HoldButton.svelte';
   import { freshIds } from './studio-document';
-  import { paramControl, toneOf, type ControlModel, type Track } from './controls';
+  import { light, paramControl, toneOf, type ControlModel, type Track } from './controls';
   import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
   import { SEND_LETTERS, type Chain, type DocumentCommand, type SongDocument } from '../document';
@@ -55,7 +55,7 @@
   };
   /** Fabulous EQ: the band each pedal's knobs follow (view state). */
   let eqBand = $state<Record<number, number>>({});
-  const EQ_CAPTIONS: Record<string, string> = { freq: 'Freq', gain: 'Gain', slope: 'Slope', q: 'Q' };
+  const EQ_CAPTIONS: Record<string, string> = { freq: 'Freq', gain: 'Gain', slope: 'Slope', q: 'Q', dyn: 'Dyn', thresh: 'Thr' };
   /** A knob's legend: short words, and the EQ's band number. */
   function captionOf(module: string, id: string): string {
     const band = module === 'confu.eq' ? /^b(\d)_(\w+)$/.exec(id) : null;
@@ -64,7 +64,8 @@
   function eqKnobs(block: number): string[] {
     const band = (eqBand[block] ?? 3) + 1;
     const cut = band === 1 || band === 8;
-    return [`b${band}_freq`, cut ? `b${band}_slope` : `b${band}_gain`, `b${band}_q`];
+    // Shelves and bells also carry their dynamics: a range and a threshold.
+    return cut ? [`b${band}_freq`, `b${band}_slope`, `b${band}_q`] : [`b${band}_freq`, `b${band}_gain`, `b${band}_q`, `b${band}_dyn`, `b${band}_thresh`];
   }
   /** Params by id; reads `song` so the screen follows every edit. */
   function eqValues(block: number, _song: unknown): Record<string, number> {
@@ -283,7 +284,7 @@
       {@const focus = focusOf(item.module)}
       {@render cord(index === 0 ? PORT_JACK : PEDAL_JACK, PEDAL_JACK)}
       <div class="cf-pedal-board-item" class:gb-drop-target={dragged?.to === index && dragged.from !== index} data-board-slot>
-        <article class="cf-pedal" data-effect={item.module} data-pedal={PRINTS[item.module]} data-track={tone === 'ink' ? undefined : tone}
+        <article class="cf-pedal" data-effect={item.module} data-pedal={PRINTS[item.module]} data-track={tone === 'ink' ? undefined : 'track'} style:--cf-pedal-light={tone === 'ink' ? undefined : light(tone)}
           class:is-lifted={dragged?.from === index} class:is-bypassed={item.bypass} class:is-missing={definition.missing}
           aria-label={`${definition.name}, slot ${index + 1}, ${item.bypass ? 'bypassed' : 'on'}`}>
           <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>

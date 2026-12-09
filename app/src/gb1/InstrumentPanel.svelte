@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TrackColour from './TrackColour.svelte';
   import type { Snippet } from 'svelte';
   import PresetBar from './PresetBar.svelte';
   import { presetLibrary } from './preset-library.svelte';
@@ -21,7 +22,7 @@
   import { FACE_ART } from './face-art';
   import { trackFile } from '../track-file';
 
-  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onImport, onRename, onDelete, confirmingDelete, onConfirmDelete, onCancelDelete, onSample, onAuditionSample, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
+  let { workspace, song, track, phone, picker, busy, onPicker, onMachine, onImport, onRename, onColour, onDelete, confirmingDelete, onConfirmDelete, onCancelDelete, onSample, onAuditionSample, onCommand, onChange, onActive, face, sourceCaps = [], live = {}, scope = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -33,6 +34,7 @@
     /** A track file chosen on the picker's Import tile. */
     onImport: (file: File) => void;
     onRename: (name: string) => void;
+    onColour: (colour: string | null) => void;
     onDelete: () => void;
     confirmingDelete: boolean;
     onConfirmDelete: () => void;
@@ -284,6 +286,7 @@
       <div class="gb-panel-actions">
         <button type="button" class="gb-text-key" disabled={!song.params[voice.instrument.id]} onclick={reset}>Reset sound</button>
         <button type="button" class="gb-text-key" onclick={exportTrack}>Export track</button>
+        <TrackColour {track} {onColour} />
       </div>
       <div class="cx-delete-actions" role="group" aria-label="Delete track">
         <button type="button" class="gb-text-key is-red" disabled={busy || song.tracks.length < 2}

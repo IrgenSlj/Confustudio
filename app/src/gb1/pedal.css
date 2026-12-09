@@ -56,10 +56,8 @@
 .cf-pedal[data-pedal="marsecho"] { --cf-pedal-paper: #3f0b3a; }
 
 /* On a track, the screen light takes the track's colour (the knobs do too);
-   the print keeps its own inks, so every pedal stays itself. */
-.cf-pedal[data-track="drums"] { --cf-pedal-light: var(--track-drums-led); }
-.cf-pedal[data-track="bass"]  { --cf-pedal-light: var(--track-bass-led); }
-.cf-pedal[data-track="lead"]  { --cf-pedal-light: var(--track-lead-led); }
+   the print keeps its own inks, so every pedal stays itself.
+   The light is set inline from the track's colour (Pedalboard.svelte). */
 
 /* Screws at the face's corners (the GB-1 .cf-screw, smaller). */
 .cf-pedal-face > .cf-pedal-screw { position: absolute; z-index: 2; width: var(--cf-pedal-screw); height: var(--cf-pedal-screw); }

@@ -52,6 +52,13 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             track: track()?,
             name: r.field("name")?.string()?.to_owned(),
         }),
+        "setTrackColour" => Ok(Command::SetTrackColour {
+            track: track()?,
+            colour: r
+                .optional("colour")
+                .map(|c| c.string().map(str::to_owned))
+                .transpose()?,
+        }),
         "setParam" => Ok(Command::SetParam {
             block: id("block")?,
             id: r.field("param")?.string()?.to_owned(),
@@ -213,7 +220,7 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
         }),
         "insertTrack" => topology(TopologyEdit::InsertTrack {
             index: index()?,
-            track: r.field("track")?.empty_track()?,
+            track: Box::new(r.field("track")?.empty_track()?),
             voice: r.optional("voice").map(|v| v.voice()).transpose()?,
         }),
         "moveTrack" => topology(TopologyEdit::MoveTrack {
