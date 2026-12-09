@@ -16,6 +16,7 @@ test('encodes exactly the bytes of the shared Rust fixture', () => {
     .bypass(6, 2)
     .click(true)
     .countIn(4)
+    .repeat(7, 240)
     .take();
   expect(Buffer.from(bytes).toString('hex')).toBe(fixture);
 });

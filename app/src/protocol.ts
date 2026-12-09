@@ -14,6 +14,7 @@ export const Code = {
   Bypass: 9,
   Click: 10,
   CountIn: 11,
+  Repeat: 12,
 } as const;
 
 export class Encoder {
@@ -89,6 +90,15 @@ export class Encoder {
     const p = this.header(Code.CountIn, 4);
     this.view.setUint16(p, beats, true);
     this.view.setUint16(p + 2, 0, true);
+    return this;
+  }
+
+  /** Retriggers the slot's held live notes every `interval` ticks on the engine clock; 0 is off. */
+  repeat(slot: number, interval: number): this {
+    const p = this.header(Code.Repeat, 8);
+    this.view.setUint16(p, slot, true);
+    this.view.setUint16(p + 2, 0, true);
+    this.view.setFloat32(p + 4, interval, true);
     return this;
   }
 

@@ -89,6 +89,8 @@ export class EngineHost {
   private readonly output = new OutputTelemetry();
   private readonly lifecycle = new AbortController();
   private readonly auditions = new Map<BlockId, Map<number, Audition>>();
+  /** Note repeat grids by block, in ticks; re-sent to slots a new patch creates. */
+  private readonly repeats = new Map<BlockId, number>();
   private samplePageId = 0;
   private sampleReply: { id: number; finish(status: number): void } | undefined;
   private readonly residentSamples = new Set<string>();
@@ -499,6 +501,10 @@ export class EngineHost {
         this.clearAudition(block, pitches);
       }
       this.slots = update.slots;
+      for (const [block, interval] of this.repeats) {
+        const slot = this.slots[block];
+        if (slot !== undefined) this.queue((e) => e.repeat(slot, interval));
+      }
       await loading;
       await this.hydrateSamples(update.patch);
       if (this.pending.size === 0) this.post({ type: 'signals', taps: this.taps(this.slots) });
@@ -572,6 +578,14 @@ export class EngineHost {
     this.queue((e) => e.countIn(beats));
   }
   /** Clicks every beat while playing. Runtime only, never saved. */
+  /** Retriggers the block's held live notes every `interval` ticks on the engine clock; 0 is off. */
+  setRepeat(block: BlockId, interval: number): void {
+    if (interval > 0) this.repeats.set(block, interval);
+    else this.repeats.delete(block);
+    const slot = this.slots[block];
+    if (slot !== undefined) this.queue((e) => e.repeat(slot, interval));
+  }
+
   setClick(on: boolean): void {
     this.queue((e) => e.click(on));
   }

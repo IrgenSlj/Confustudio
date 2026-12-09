@@ -41,6 +41,14 @@ Update a schematic in the same change that alters the circuit it draws.
   chain, Keep or an export. A count-in clicks four beats and starts the
   transport on the exact frame of the fifth (the block splits there). Play
   and Stop cancel it. Runtime only, never in the song.
+- **Note repeat on the clock.** A `Repeat` record (type 12) gives a slot a
+  grid in ticks (`confu-engine/src/repeat.rs`). The slot follows its live
+  host notes (up to eight). Every grid line retriggers them inside the
+  block, at a sample-accurate offset: the release sorts before the restart.
+  A line within 30% of an interval after a press is skipped, so there is no
+  flam. Stopped, the grid runs from the press at the tempo. The host
+  re-sends the grid to slots a new patch creates. Runtime only, never in
+  the song.
 - **Determinism.** Musical time is anchored (`Transport::tick_at` /
   `frame_of`), all transcendental math goes through `libm`, and nothing in
   `process` allocates. Native and WASM renders are bit-identical

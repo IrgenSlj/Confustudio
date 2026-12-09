@@ -18,6 +18,7 @@ pub mod metronome;
 pub mod modulation;
 pub mod patch;
 pub mod protocol;
+pub mod repeat;
 
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 
@@ -31,6 +32,7 @@ use confu_sdk::{
 use bypass::Bypass;
 pub use bypass::Mode as BypassMode;
 use modulation::Live;
+use repeat::NoteRepeat;
 
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
@@ -85,6 +87,8 @@ struct Slot {
     stale_modulation: bool,
     /// Footswitch state of an insert (effects only).
     bypass: Option<Bypass>,
+    /// Live notes retriggered on the grid (see [`repeat`]).
+    repeat: NoteRepeat,
 }
 
 /// The engine.
@@ -306,6 +310,7 @@ impl Engine {
                         bypass: (d.kind == ModuleKind::Effect)
                             .then(|| Bypass::new(d, m.bypass, self.sample_rate, self.max_block))
                             .flatten(),
+                        repeat: NoteRepeat::default(),
                     }
                 }
             };
@@ -490,6 +495,12 @@ impl Engine {
 
     /// Plays or releases a note on `slot` at the start of the next block.
     pub fn note(&mut self, slot: usize, on: bool, pitch: f32, velocity: f32) -> bool {
+        let now = self.position();
+        let playing = self.transport.playing;
+        if let Some(s) = self.slot_mut(slot) {
+            s.repeat
+                .note(on, pitch, velocity.clamp(0.0, 1.0), now, playing);
+        }
         let kind = if on {
             EventKind::NoteOn {
                 pitch,
@@ -502,6 +513,15 @@ impl Engine {
             Some(s) => s.host_events.push(Event { offset: 0, kind }),
             None => false,
         }
+    }
+
+    /// Retriggers the live notes held on `slot` every `interval` ticks on
+    /// the engine clock; `0` turns note repeat off (see [`repeat`]).
+    /// Returns false if the slot is empty.
+    pub fn set_repeat(&mut self, slot: usize, interval: f32) -> bool {
+        self.slot_mut(slot)
+            .map(|s| s.repeat.set_interval(interval))
+            .is_some()
     }
 
     /// Writes module data (see [`Module::write_data`]).
@@ -788,6 +808,17 @@ impl Engine {
                 .as_mut()
                 .is_none_or(|slot| slot.host_events.push(event))
         }) {}
+
+        // Note repeat retriggers join the host notes of this block.
+        for slot in self.slots.iter_mut().flatten() {
+            if slot.repeat.interval() > 0.0
+                && !slot
+                    .repeat
+                    .render(&transport, frame, n, &mut slot.host_events)
+            {
+                self.dropped_events += 1;
+            }
+        }
 
         for k in 0..self.order.len() {
             let i = self.order[k];

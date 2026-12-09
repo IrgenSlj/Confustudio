@@ -19,6 +19,7 @@
 //! | 9    | `Bypass`    | `u16 slot, u16 mode` (0 on, 1 cut, 2 trails)     |
 //! | 10   | `Click`     | `u16 on, u16 0`                                  |
 //! | 11   | `CountIn`   | `u16 beats, u16 0`                               |
+//! | 12   | `Repeat`    | `u16 slot, u16 0, f32 interval ticks` (0 off)    |
 //!
 //! [`Encoder`] is the reference encoder; the web host's TypeScript encoder
 //! mirrors it.
@@ -91,6 +92,13 @@ pub enum Op<'a> {
         /// Beats before playback.
         beats: u16,
     },
+    /// Note repeat on a slot's live notes ([`Engine::set_repeat`]).
+    Repeat {
+        /// Slot.
+        slot: u16,
+        /// Grid in ticks; 0 turns repeat off.
+        interval: f32,
+    },
     /// Write module data.
     WriteData {
         /// Slot.
@@ -126,6 +134,8 @@ pub mod code {
     pub const CLICK: u16 = 10;
     /// `CountIn`.
     pub const COUNT_IN: u16 = 11;
+    /// `Repeat`.
+    pub const REPEAT: u16 = 12;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -209,7 +219,11 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 (code::COUNT_IN, 4) => Op::CountIn {
                     beats: u16_at(p, 0),
                 },
-                (code::SET_PARAM..=code::COUNT_IN, _) => {
+                (code::REPEAT, 8) => Op::Repeat {
+                    slot: u16_at(p, 0),
+                    interval: f32_at(p, 4),
+                },
+                (code::SET_PARAM..=code::REPEAT, _) => {
                     failed = true;
                     return Some(Err(start));
                 }
@@ -259,6 +273,9 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             }
             Op::Click { on } => engine.set_click(on),
             Op::CountIn { beats } => engine.count_in(beats.into()),
+            Op::Repeat { slot, interval } => {
+                engine.set_repeat(slot.into(), interval);
+            }
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
             Op::Seek { tick } => engine.seek(tick),
@@ -349,6 +366,15 @@ impl Encoder {
         self
     }
 
+    /// Appends a `Repeat`.
+    pub fn repeat(&mut self, slot: u16, interval: f32) -> &mut Self {
+        self.header(code::REPEAT, 8);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
+        self.bytes.extend_from_slice(&interval.to_le_bytes());
+        self
+    }
+
     /// Appends a `Play`.
     pub fn play(&mut self) -> &mut Self {
         self.header(code::PLAY, 0);
@@ -405,9 +431,17 @@ mod tests {
             .set_param_at(5, 8, 1.0, 3840.0)
             .bypass(6, 2)
             .click(true)
-            .count_in(4);
+            .count_in(4)
+            .repeat(7, 240.0);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 11);
+        assert_eq!(ops.len(), 12);
+        assert_eq!(
+            ops[11],
+            Op::Repeat {
+                slot: 7,
+                interval: 240.0
+            }
+        );
         assert_eq!(ops[8], Op::Bypass { slot: 6, mode: 2 });
         assert_eq!(ops[9], Op::Click { on: true });
         assert_eq!(ops[10], Op::CountIn { beats: 4 });
@@ -465,7 +499,8 @@ mod tests {
             .set_param_at(5, 8, 1.0, 3840.0)
             .bypass(6, 2)
             .click(true)
-            .count_in(4);
+            .count_in(4)
+            .repeat(7, 240.0);
         e
     }
 
