@@ -593,6 +593,7 @@ test('pattern tools copy, paste and undo a clear', async ({ page }) => {
   await expect(first).toHaveAttribute('aria-pressed', 'false');
   await tools.getByRole('button', { name: 'Paste', exact: true }).click();
   await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(tools.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
   await tools.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(first).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+z');
@@ -602,9 +603,12 @@ test('pattern tools copy, paste and undo a clear', async ({ page }) => {
 test('pages through a longer track and preserves steps when shortening it', async ({ page }) => {
   await page.goto('/');
   const length = page.getByRole('group', { name: 'Track length' });
-  const fourBars = length.getByRole('button', { name: '4 bar' });
-  await fourBars.click();
-  await page.getByRole('button', { name: 'Steps 49 to 64' }).click();
+  const moreBars = length.getByRole('button', { name: 'One bar more' });
+  const steps = length.getByRole('slider', { name: 'Steps' });
+  for (let i = 0; i < 3; i++) await moreBars.click();
+  await expect(steps).toHaveAttribute('aria-valuenow', '64');
+  await expect(moreBars).toBeDisabled();
+  await length.getByRole('button', { name: 'Bar 4' }).click();
   await expect(pad(page, 64)).toHaveAttribute('aria-pressed', 'false');
   await pad(page, 64).click();
 
@@ -615,10 +619,25 @@ test('pages through a longer track and preserves steps when shortening it', asyn
   await expect(pad(page, 64)).toHaveAttribute('aria-pressed', 'true');
 
   await trackKey(page, 'Snare').click();
-  await expect(length.getByRole('button', { name: '1 bar' })).toHaveAttribute('aria-pressed', 'true');
-  await fourBars.click({ delay: 550 });
+  await expect(steps).toHaveAttribute('aria-valuenow', '16');
+  await expect(length.getByRole('button', { name: 'Bar 2' })).toBeDisabled();
+  // Holding BAR › sets every track.
+  await moreBars.click({ delay: 550 });
   await trackKey(page, 'Bass').click();
-  await expect(fourBars).toHaveAttribute('aria-pressed', 'true');
+  await expect(steps).toHaveAttribute('aria-valuenow', '32');
+  await length.getByRole('button', { name: 'One bar fewer' }).click();
+  await expect(steps).toHaveAttribute('aria-valuenow', '16');
+  // The step screen drags like a value display: up adds steps on release.
+  const box = (await steps.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 40, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await steps.getAttribute('aria-valuenow'))).toBeGreaterThan(16);
+  await steps.focus();
+  const dragged = Number(await steps.getAttribute('aria-valuenow'));
+  await page.keyboard.press('ArrowDown');
+  await expect(steps).toHaveAttribute('aria-valuenow', String(dragged - 1));
 });
 
 test('holding a step turns sound edits into that step\'s locks', async ({ page }) => {
@@ -842,8 +861,8 @@ test('keeps Roll in the same gear slot across track kinds', async ({ page }) => 
 test('edits the last page of a long piano roll without hiding the note controls', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();
-  await page.getByRole('button', { name: '4 bar' }).click();
-  await page.getByRole('button', { name: 'Steps 49 to 64' }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'One bar more' }).click();
+  await page.getByRole('button', { name: 'Bar 4', exact: true }).click();
   await page.locator('.cx-studio').focus();
   await page.keyboard.press('i');
   await expect(pad(page, 64)).toHaveAttribute('aria-pressed', 'true');
@@ -998,7 +1017,7 @@ test('armed record counts in one bar before playing, and the click toggles', asy
 
 test('Main shows the playing pattern until the selected track really switches', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '2 bar' }).click();
+  await page.getByRole('button', { name: 'One bar more' }).click();
   const display = screen(page);
   const position = display.getByRole('group', { name: 'Transport position' });
   const playback = display.getByRole('group', { name: 'Playback' });

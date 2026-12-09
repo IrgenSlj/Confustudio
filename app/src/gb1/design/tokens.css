@@ -36,7 +36,7 @@
   --unresolved: var(--orange-deep);
   --screen: #0f0c0b;
   --screen-bezel: var(--ink-950);
-  --led: #ffbc63;
+  --led: #ffcd85;
   --led-ghost: #ffbc631a;
   --led-glow: #ffbc6399;
   --led-socket: var(--grey-400);
@@ -114,7 +114,7 @@
   --unresolved: var(--orange-led);
   --screen: #0f0c0b;
   --screen-bezel: #000000;
-  --led: #ffbc63;
+  --led: #ffcd85;
   --led-ghost: #ffbc631a;
   --led-glow: #ffbc6399;
   --led-socket: var(--ink-600);

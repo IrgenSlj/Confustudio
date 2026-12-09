@@ -195,7 +195,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-spectrum path.cx-spectrum-hold { opacity: .78; }
 .cx-spectrum-graph .cx-eq-curve { position: relative; }
 .cx-display-meters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 8px; font: 600 11px var(--font-value); }
-.cx-display-meters span:nth-child(n + 3) { color: #ffbc63; }
+.cx-display-meters span:nth-child(n + 3) { color: var(--led); }
 .cx-eq-curve { width: 100%; height: 150px; overflow: visible; }
 .cx-eq-curve.is-compact { height: 30px; }
 .cx-eq-grid { stroke: var(--led); stroke-width: 1; opacity: .14; vector-effect: non-scaling-stroke; }
@@ -311,27 +311,31 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* Sequencer */
 .cx-middle[data-area="seq"] { padding-block: 5px; }
 .cx-seq { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; }
-.cx-seq-bar { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; padding: 4px; border-radius: 8px; background: #242323; }
+.cx-seq-bar { display: grid; grid-template-columns: minmax(0, 1fr) calc((100% - 40px) / 5); gap: 10px; align-items: center; padding: 4px 5px; border-radius: 8px; background: #242323; }
+/* LENGTH, ‹ BAR, −, the step screen, +, BAR ›, then a dot per bar. */
+.cx-seq-length { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cx-seq-caption { color: var(--milk-100); text-transform: uppercase; margin-right: 2px; }
-.cx-bar-key { position: relative; display: inline-flex; align-items: baseline; gap: 4px; min-width: 60px; height: 44px; padding: 0 7px 0 21px; border: 0; border-radius: 6px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer; align-items: center; }
-.cx-bar-key i { position: absolute; left: 9px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--cf-socket, #0002); }
-.cx-bar-key[aria-pressed="true"] i { background: var(--cf-led); box-shadow: 0 0 6px var(--cf-led); }
-.cx-bar-key[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--cf-led), var(--shadow-raise); }
-.cx-len-fine { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+.cx-bar-key { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 70px; height: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); cursor: pointer;
+  font: 700 12px var(--font-label); letter-spacing: .06em; text-transform: uppercase; }
+.cx-bar-key span { font-size: 20px; line-height: 0; }
+.cx-bar-key:disabled { opacity: .4; cursor: default; }
+.cx-bar-dots { display: inline-flex; gap: 4px; margin-left: auto; padding-left: 4px; }
+.cx-bar-dot { width: 32px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+.cx-bar-dot:disabled { cursor: default; }
+.cx-bar-dot i { width: 20px; height: 20px; border-radius: 50%; background: #0d0d0e; box-shadow: inset 0 2px 3px #000, 0 1px 0 #ffffff1c; }
+.cx-bar-dot.is-on i { background: color-mix(in srgb, var(--cf-led) 45%, #1a1a1a); box-shadow: inset 0 1px 2px #0008, 0 1px 0 #ffffff1c; }
+.cx-bar-dot.is-on[aria-pressed="true"] i { background: var(--cf-led); box-shadow: 0 0 10px var(--cf-led), inset 0 1px 1px #ffffff80; }
+.cx-bar-dot.is-playing:not([aria-pressed="true"]) i { background: color-mix(in srgb, var(--cf-led) 70%, #1a1a1a); }
+.cx-bar-dot:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: -2px; border-radius: 8px; }
 .cx-len-step { min-width: 40px; height: 44px; border: 0; border-radius: 6px; background: var(--raised); box-shadow: var(--shadow-raise); font: 700 18px var(--font-label); color: var(--ink); cursor: pointer; }
 .cx-len-step.is-word { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 0 10px; }
 .cx-len-step:disabled { opacity: .4; cursor: default; }
-.cx-len-readout { display: grid; justify-items: center; align-content: center; gap: 1px; min-width: 70px; height: 44px; border-radius: 4px; color: var(--led); }
+.cx-len-readout { display: grid; justify-items: center; align-content: center; gap: 1px; min-width: 70px; height: 44px; border-radius: 4px; color: var(--led); cursor: ns-resize; touch-action: none; outline: none; }
+.cx-len-readout:focus-visible { outline: var(--stroke-bold) solid var(--focus); outline-offset: 2px; }
 .cx-len-readout .cf-doto--13 { font-size: 22px; line-height: 1; }
-.cx-len-readout small { font-size: 10px; opacity: .7; letter-spacing: .1em; }
-.cx-pattern-keys { display: inline-flex; gap: 4px; margin-left: auto; }
-.cx-pages { display: inline-flex; gap: 3px; margin-left: 3px; }
-.cx-pages.is-inactive { visibility: hidden; }
-.cx-page:disabled { visibility: hidden; }
-.cx-page { width: 20px; height: 44px; border: 0; border-radius: 5px; background: var(--raised); box-shadow: var(--shadow-raise); cursor: pointer; display: grid; place-items: center; }
-.cx-page i { width: 14px; height: 6px; border-radius: 3px; background: var(--cf-socket, #0002); }
-.cx-page[aria-pressed="true"] i { background: var(--cf-led); box-shadow: 0 0 6px var(--cf-led); }
-.cx-page.is-playing:not([aria-pressed="true"]) i { background: color-mix(in srgb, var(--cf-led) 50%, transparent); }
+.cx-len-readout small { font-size: 10px; letter-spacing: .1em; }
+.cx-pattern-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; min-width: 0; }
+.cx-pattern-keys .cx-len-step.is-word { min-width: 0; padding: 0 2px; font-size: 10px; letter-spacing: .03em; }
 
 .cx-pads { background: var(--cx-recess); padding: 5px; border-radius: 9px; box-sizing: border-box; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 10px; min-height: 0; height: 100%; }
 .cx-pad { position: relative; overflow: hidden; border: 0; border-radius: 8px 8px 20px 8px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;

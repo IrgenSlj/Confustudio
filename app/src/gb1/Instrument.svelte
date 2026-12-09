@@ -1054,18 +1054,6 @@
     sendPattern();
   }
 
-  function newPattern() {
-    const count = song?.tracks[0]?.patterns.length ?? 16;
-    for (let offset = 1; offset <= count; offset++) {
-      const candidate = (pattern + offset) % count;
-      if (song?.tracks.every((lane) => lane.patterns[candidate]?.every((step) => !step))) {
-        choosePattern(candidate);
-        return;
-      }
-    }
-    status = 'All pattern slots contain steps';
-  }
-
   async function keepAudio() {
     if (!host || !song || keeping) return;
     keeping = true;
@@ -2126,7 +2114,6 @@
             <button type="button" class="cx-len-step is-word" onclick={copyPattern}>Copy</button>
             <button type="button" class="cx-len-step is-word" disabled={!clipboard} onclick={() => editPattern('paste')}>Paste</button>
             <button type="button" class="cx-len-step is-word" onclick={() => editPattern('clear')}>Clear</button>
-            <button type="button" class="cx-len-step is-word" onclick={newPattern}>New</button>
           </div>
         {/snippet}
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {playhead}

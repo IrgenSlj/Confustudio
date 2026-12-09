@@ -14,7 +14,7 @@
    * they play.
    */
   let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes }: {
-    /** Pattern keys (copy, paste…) at the end of the length bar. */
+    /** Pattern keys (copy, paste, clear) above the function pads. */
     actions?: Snippet;
     track: Track;
     lane: (Step | null)[];
@@ -200,44 +200,82 @@
     }
   }
 
-  /** Bar keys: tap sets this track, hold sets every track. */
+  /** The track's bars, 1–4: BAR keys step them, tap for this track, hold for every track. */
+  const barCount = $derived(Math.max(1, Math.ceil(length / PAGE)));
   let barPress: { bar: number; timer: ReturnType<typeof setTimeout>; fired: boolean } | null = null;
   function barDown(event: PointerEvent, bar: number) {
     if (event.button !== 0) return;
-    const state = { bar, fired: false, timer: setTimeout(() => { state.fired = true; onLength(bar * 16, true); }, 500) };
+    const state = { bar, fired: false, timer: setTimeout(() => { state.fired = true; onLength(bar * PAGE, true); }, 500) };
     barPress = state;
   }
   function barUp(bar: number) {
     if (!barPress || barPress.bar !== bar) return;
     clearTimeout(barPress.timer);
-    if (!barPress.fired) onLength(bar * 16, false);
+    if (!barPress.fired) onLength(bar * PAGE, false);
     barPress = null;
+  }
+  function barKey(event: KeyboardEvent, bar: number) {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onLength(bar * PAGE, event.shiftKey); }
+  }
+
+  /** The step screen: drag up or down to preview a length, release to set it
+   * (one edit); arrow keys step it. */
+  let dragSteps = $state<number | null>(null);
+  let dragFrom: { id: number; y: number; length: number } | null = null;
+  const shownSteps = $derived(dragSteps ?? length);
+  const clampSteps = (value: number) => Math.max(1, Math.min(MAX_STEPS, value));
+  function screenDown(event: PointerEvent) {
+    if (event.button !== 0) return;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    dragFrom = { id: event.pointerId, y: event.clientY, length };
+  }
+  function screenMove(event: PointerEvent) {
+    if (dragFrom?.id !== event.pointerId) return;
+    const scale = (event.currentTarget as HTMLElement).offsetHeight / Math.max(1, (event.currentTarget as HTMLElement).getBoundingClientRect().height);
+    dragSteps = clampSteps(dragFrom.length + Math.round((dragFrom.y - event.clientY) * scale / 8));
+  }
+  function screenUp(event: PointerEvent) {
+    if (dragFrom?.id !== event.pointerId) return;
+    const next = dragSteps;
+    dragFrom = null;
+    dragSteps = null;
+    if (next !== null && next !== length) onLength(next, false);
+  }
+  function screenKey(event: KeyboardEvent) {
+    const delta = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: PAGE, PageDown: -PAGE }[event.key];
+    if (delta === undefined) return;
+    event.preventDefault();
+    const next = clampSteps(length + delta);
+    if (next !== length) onLength(next, event.shiftKey);
   }
 </script>
 
 <section class="cx-seq" aria-label={`${track.name} steps`} style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}>
-  <div class="cx-seq-bar" role="group" aria-label="Track length">
-    <span class="label-11 cx-seq-caption">Length</span>
-    {#each bars as bar (bar)}
-      <button type="button" class="cx-bar-key" aria-pressed={length === bar * 16} data-gesture
-        title={`${bar} bar${bar > 1 ? 's' : ''} (hold: every track)`}
-        onpointerdown={(event) => barDown(event, bar)} onpointerup={() => barUp(bar)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
-        onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onLength(bar * 16, event.shiftKey); } }}>
-        <i aria-hidden="true"></i><span class="value-13">{bar}</span><span class="label-11">bar</span>
-      </button>
-    {/each}
-    <div class="cx-len-fine">
+  <div class="cx-seq-bar">
+    <div class="cx-seq-length" role="group" aria-label="Track length">
+      <span class="label-11 cx-seq-caption">Length</span>
+      <button type="button" class="cx-bar-key is-less" aria-label="One bar fewer" title="One bar fewer (hold: every track)" disabled={barCount <= 1} data-gesture
+        onpointerdown={(event) => barDown(event, barCount - 1)} onpointerup={() => barUp(barCount - 1)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
+        onkeydown={(event) => barKey(event, barCount - 1)}><span aria-hidden="true">‹</span>Bar</button>
       <button type="button" class="cx-len-step" aria-label="One step shorter" disabled={length <= 1} onclick={() => onLength(length - 1, false)}>−</button>
-      <output class="cf-screen cx-len-readout" aria-label={`${length} steps`}><span class="cf-doto cf-doto--13">{String(length).padStart(2, '0')}</span><small class="cf-doto">STEPS</small></output>
+      <div class="cf-screen cx-len-readout" role="slider" tabindex="0" aria-label="Steps" aria-valuemin={1} aria-valuemax={MAX_STEPS} aria-valuenow={shownSteps}
+        aria-valuetext={`${shownSteps} steps`} title="Drag up or down to set the steps" data-gesture
+        onpointerdown={screenDown} onpointermove={screenMove} onpointerup={screenUp} onpointercancel={() => { dragFrom = null; dragSteps = null; }} onkeydown={screenKey}>
+        <span class="cf-doto cf-doto--13">{String(shownSteps).padStart(2, '0')}</span><small class="cf-doto">STEPS</small>
+      </div>
       <button type="button" class="cx-len-step" aria-label="One step longer" disabled={length >= MAX_STEPS} onclick={() => onLength(length + 1, false)}>+</button>
-    </div>
-    {@render actions?.()}
-      <div class="cx-pages" class:is-inactive={!paged} role="group" aria-label="Step pages">
-        {#each Array(Math.ceil(MAX_STEPS / PAGE)) as _, i (i)}
-          <button type="button" class="cx-page" disabled={i >= pages} aria-pressed={page === i} class:is-playing={playhead >= 0 && Math.floor(playhead / PAGE) === i}
-            aria-label={`Steps ${i * PAGE + 1} to ${Math.min(length, (i + 1) * PAGE)}`} onclick={() => { page = i; pinnedPage = true; }}><i></i></button>
+      <button type="button" class="cx-bar-key is-more" aria-label="One bar more" title="One bar more (hold: every track)" disabled={barCount >= bars.length} data-gesture
+        onpointerdown={(event) => barDown(event, barCount + 1)} onpointerup={() => barUp(barCount + 1)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
+        onkeydown={(event) => barKey(event, barCount + 1)}>Bar<span aria-hidden="true">›</span></button>
+      <div class="cx-bar-dots" role="group" aria-label="Bars">
+        {#each bars as bar, i (bar)}
+          <button type="button" class="cx-bar-dot" class:is-on={i < barCount} class:is-playing={playhead >= 0 && Math.floor(playhead / PAGE) === i}
+            disabled={i >= barCount} aria-pressed={i < barCount ? page === i : undefined} aria-label={`Bar ${bar}`}
+            onclick={() => { page = i; pinnedPage = true; }}><i></i></button>
         {/each}
       </div>
+    </div>
+    {@render actions?.()}
   </div>
   <div class="cx-pads" class:is-chromatic={chromatic} role="group" aria-label="Pads">
     {#if chromatic}
