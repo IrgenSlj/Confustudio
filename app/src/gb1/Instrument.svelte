@@ -182,6 +182,9 @@
   const rightOpen = $derived(sidesInline ? panels.right : drawer === 'right');
   let drawerTrigger: HTMLElement | null = null;
   let heldStep = $state<number | null>(null);
+  /** The pick a held pad starts; it ends with the hold (Escape, another page). */
+  let picked = $state.raw<number[]>([]);
+  $effect(() => { if (heldStep === null) picked = []; });
   let seqOffset = $state(0);
   let mixerScroll = $state<HTMLElement>();
   let stripRail = $state<HTMLDivElement>();
@@ -218,7 +221,10 @@
   const punches = new Map<string, Set<string>>();
   let fill = $state(false);
   let performanceValues = $state<Record<string, number>>({});
-  let clipboard = $state.raw<Map<number, (Step | null)[]> | null>(null);
+  /** COPY: the shown bar of every track, or the picked steps of one track
+   * (offsets from the first, with all their properties). */
+  type Clipboard = { kind: 'bar'; tracks: Map<number, (Step | null)[]> } | { kind: 'steps'; steps: [number, Step | null][] };
+  let clipboard = $state.raw<Clipboard | null>(null);
   const performanceActions = new ActionMap([
     { id: 'fill', label: 'Fill', kind: 'hold', run: (value) => { fill = value > 0; applyFill(); } },
     { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => { repeat = value > 0; masterPunch('repeat', repeat); if (!repeat) endRepeatGesture(); } },
@@ -377,10 +383,10 @@
   }
   /** Track keys and mixer strips share one column width: as wide as the box
    * allows for the scrolling columns, the add key and the three pinned keys.
-   * At most RAIL_COLUMNS scroll into view at once (ten strips with the two
+   * At most RAIL_COLUMNS scroll into view at once (nine strips with the two
    * returns and the master), so each strip keeps a hand-sized fader; more
    * tracks or groups scroll in the rail beside the pinned strips. */
-  const RAIL_COLUMNS = 7;
+  const RAIL_COLUMNS = 6;
   const COLUMNS = $derived.by(() => {
     const gap = 6;
     const n = Math.max(1, Math.min(RAIL_COLUMNS, (song?.tracks.length ?? 1) + (song?.routing.groups?.length ?? 0)));
@@ -1032,24 +1038,64 @@
 
   function copyPattern() {
     if (!song) return;
+    if (picked.length) {
+      const order = [...picked].sort((a, b) => a - b);
+      clipboard = { kind: 'steps', steps: order.map((i) => [i - order[0]!, structuredClone(lane[i] ?? null)]) };
+      speakerMessage = `${order.length} STEP${order.length > 1 ? 'S' : ''} COPIED`;
+      heldStep = null;
+      return;
+    }
     const from = currentBar * BAR_STEPS;
-    clipboard = new Map(song.tracks.map((lane) => {
+    clipboard = { kind: 'bar', tracks: new Map(song.tracks.map((lane) => {
       const steps = lane.patterns[pattern] ?? [];
       return [lane.id, Array.from({ length: BAR_STEPS }, (_, i) => structuredClone(steps[from + i] ?? null))];
-    }));
+    })) };
+  }
+
+  /** Copied steps land from the first picked pad, else where they were in
+   *  the shown bar; CLEAR with a pick empties only the picked steps. One
+   *  `setPattern`, so one undo. */
+  function editSteps(edit: 'paste' | 'clear') {
+    if (!track) return;
+    const next = [...lane];
+    if (edit === 'clear') for (const i of picked) next[i] = null;
+    else if (clipboard?.kind === 'steps') {
+      const anchor = picked.length ? Math.min(...picked) : currentBar * BAR_STEPS;
+      for (const [offset, step] of clipboard.steps) if (anchor + offset < track.length) next[anchor + offset] = structuredClone(step);
+    }
+    submit({ type: 'setPattern', track: track.id, pattern, steps: next });
+    if (edit === 'clear') heldStep = null;
+  }
+
+  /** MICRO or COND on every picked step that plays: one `setPattern`,
+   *  coalesced so a drag is one undo step. */
+  function lockSteps(edit: { micro: number } | { condition: number }) {
+    if (!workspace || !track) return;
+    const next = [...lane];
+    let changedAny = false;
+    for (const i of picked.length ? picked : heldStep === null ? [] : [heldStep]) {
+      const step = next[i];
+      if (step) { next[i] = { ...step, ...edit }; changedAny = true; }
+    }
+    if (!changedAny) return;
+    void workspace.apply({ type: 'setPattern', track: track.id, pattern, steps: next }, { coalesce: true }).catch(report);
+    changed();
+    if ('micro' in edit) speakerMessage = `MICRO ${edit.micro > 0 ? '+' : ''}${Math.round(edit.micro * 100)}%`;
+    else speakerMessage = `PLAYS ${(CONDITIONS.find((c) => c.code === edit.condition)?.label ?? 'always').toUpperCase()}`;
   }
 
   /** One undoable edit. PASTE is Rust's `setBar` on every track, so steps outside the
    *  bar are untouched; CLEAR still empties the whole pattern. */
   function editPattern(edit: 'paste' | 'clear') {
     if (!song || (edit === 'paste' && !clipboard)) return;
+    if (picked.length || (edit === 'paste' && clipboard?.kind === 'steps')) { editSteps(edit); return; }
     const commands: DocumentCommand[] = [];
     for (const lane of song.tracks) {
       if (edit === 'clear') {
         commands.push({ type: 'setPattern', track: lane.id, pattern, steps: Array<Step | null>(MAX_STEPS).fill(null) });
         continue;
       }
-      const steps = clipboard?.get(lane.id);
+      const steps = clipboard?.kind === 'bar' ? clipboard.tracks.get(lane.id) : undefined;
       if (steps) commands.push({ type: 'setBar', track: lane.id, pattern, bar: currentBar, steps });
     }
     if (commands.length) submit({ type: 'batch', commands });
@@ -2314,10 +2360,11 @@
             <button type="button" class="cx-len-step is-word" onclick={() => editPattern('clear')}>Clear</button>
           </div>
         {/snippet}
-        <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {playhead}
+        <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {picked} {playhead}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
           onPage={(first) => { seqOffset = first; }}
           onToggle={toggleStep} onPaint={paintSteps} onNotes={playPads} onRepeat={(ticks, pattern) => { padRepeat = ticks; padPattern = pattern; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
+          onPick={(steps) => { picked = steps; if (!steps.length) heldStep = null; else if (heldStep === null || !steps.includes(heldStep)) holdStep(steps[steps.length - 1]!); }} onLocks={lockSteps}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}

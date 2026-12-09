@@ -81,8 +81,8 @@ test('uses the deeper pad and mixer area while fitting a phone and tablet', asyn
     const fader = panel(page, 'Mixer channels').getByRole('slider', { name: /Kick Level/ });
     await expect(fader).toBeInViewport({ ratio: 0.999 });
     // At least the designed throw; a taller phone box lengthens it.
-    expect(parseFloat(await fader.evaluate((node) => getComputedStyle(node).height))).toBeGreaterThanOrEqual(288);
-    if (viewport.width === 1280) await expect(fader).toHaveCSS('height', '288px');
+    expect(parseFloat(await fader.evaluate((node) => getComputedStyle(node).height))).toBeGreaterThanOrEqual(204);
+    if (viewport.width === 1280) await expect(fader).toHaveCSS('height', '204px');
   }
 });
 
@@ -785,6 +785,52 @@ test('holding a step turns sound edits into that step\'s locks', async ({ page }
   await expect(screen(page).locator('.cx-touch-label').first()).toHaveText('Cut·L');
 });
 
+test('a held pad picks pads to share MICRO and COND locks and to copy and paste alone', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Kick').click();
+  const step = (n: number) => page.getByRole('button', { name: new RegExp(`^Step ${n},`) });
+  const centre = async (n: number) => { const b = (await step(n).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+  // Hold step 1, then slide onto step 5: both join the pick.
+  await page.mouse.move(...await centre(1));
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.move(...await centre(5), { steps: 6 });
+  await page.mouse.up();
+  await expect(step(1)).toHaveClass(/is-picked/);
+  await expect(step(5)).toHaveClass(/is-picked/);
+  const bar = page.locator('.cx-seq-bar');
+  await expect(bar.getByText('2 steps')).toBeVisible();
+  // A tap adds a pad to the pick, a second tap drops it, and its step stays on.
+  await step(9).click();
+  await expect(bar.getByText('3 steps')).toBeVisible();
+  await step(9).click();
+  await expect(bar.getByText('2 steps')).toBeVisible();
+  await expect(step(9)).toHaveAttribute('aria-pressed', 'true');
+  const micro = bar.getByRole('slider', { name: 'Step timing' });
+  for (let i = 0; i < 5; i++) await micro.press('ArrowUp');
+  await expect(micro).toHaveAttribute('aria-valuetext', '+5% of a step');
+  const cond = bar.getByRole('slider', { name: 'Step condition' });
+  await cond.press('ArrowUp');
+  await expect(cond).toHaveAttribute('aria-valuetext', 'first');
+  // COPY takes only the picked steps and ends the pick.
+  await bar.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(bar.getByText('Length')).toBeVisible();
+  await expect(step(3)).toHaveAttribute('aria-pressed', 'false');
+  // PASTE lands from the first picked pad.
+  await page.mouse.move(...await centre(3));
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await bar.getByRole('button', { name: 'Paste', exact: true }).click();
+  await expect(step(3)).toHaveAttribute('aria-pressed', 'true');
+  await expect(step(7)).toHaveAttribute('aria-pressed', 'true');
+  await expect(step(7)).toHaveAttribute('aria-label', /loop condition/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(step(3)).toHaveAttribute('aria-pressed', 'false');
+  await expect(step(7)).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('releases tape stop back to the running mix', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -1168,7 +1214,7 @@ test('swaps independent knob caps and shares an imported design', async ({ page 
   await expect(page.locator('.cx-screen').getByRole('button', { name: 'Swap knobs' })).toHaveCount(0);
   await settingsKey.click();
   await open.click();
-  await expect(dialog.getByRole('group', { name: 'Cap designs' }).getByRole('button')).toHaveCount(18);
+  await expect(dialog.getByRole('group', { name: 'Cap designs' }).getByRole('button')).toHaveCount(23);
   await dialog.getByRole('button', { name: 'Glazed Donut', exact: true }).click();
   await dialog.getByRole('button', { name: /^Knob 2,/ }).click();
   await dialog.getByRole('button', { name: 'Studio Wing' }).click();
@@ -1478,7 +1524,8 @@ test('mixer SHIFT swaps every channel fader for low, mid, high and filter', asyn
   await expect(shift).toHaveAttribute('aria-pressed', 'true');
   await expect(kick.getByRole('slider', { name: 'Kick Level' })).toHaveCount(0);
   const tone = kick.getByRole('group', { name: 'Kick tone' }).getByRole('slider');
-  await expect(tone).toHaveCount(4);
+  await expect(tone).toHaveCount(3);
+  // FILTER stays on every channel, as big as PAN.
   const filter = kick.getByRole('slider', { name: 'Kick Filter' });
   await filter.focus();
   await page.keyboard.press('ArrowLeft');
@@ -1872,7 +1919,7 @@ test('the speaker undoes on a swipe left, redoes on a swipe right and auditions 
   await expect(step).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the mixer shows ten whole strips and the keyboard reaches the rest', async ({ page }) => {
+test('the mixer shows nine whole strips and the keyboard reaches the rest', async ({ page }) => {
   const stress = await readFile(new URL('../../examples/gb1-stress.confu-song.json', import.meta.url));
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto('/');
@@ -1888,7 +1935,7 @@ test('the mixer shows ten whole strips and the keyboard reaches the rest', async
     return { shown: shown.length + document.querySelectorAll('.cx-console-pinned > .cx-strip-ch').length, total: strips.length };
   });
   const first = await whole();
-  expect(first.shown).toBe(10);
+  expect(first.shown).toBe(9);
   expect(first.total).toBeGreaterThan(7);
   // Faders are wider than a fingertip's minimum on a phone and stay long.
   const fader = (await page.locator('.cx-console .cf-fader-body').first().boundingBox())!;

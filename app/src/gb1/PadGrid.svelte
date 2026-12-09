@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { MAX_STEPS, type Step, type StepEdit, type StepLight } from '../document';
+  import { CONDITIONS, MAX_STEPS, type Step, type StepEdit, type StepLight } from '../document';
   import { ARP_PATTERNS } from '../protocol';
   import { cap, light, noteName, noteRange, toneOf, type Track } from './controls';
 
@@ -13,8 +13,13 @@
    * (drums with a tune) or the timing. A pad's brightness is its velocity;
    * conditional steps flash in their own rhythm and go solid on loops where
    * they play.
+   *
+   * Holding a pad starts a pick: while it is held, every pad touched or slid
+   * across joins it, and afterwards taps add or drop pads until the pick is
+   * empty. Picked steps share the MICRO and COND boxes, and COPY, PASTE and
+   * CLEAR act on them alone.
    */
-  let { actions, track, lane, length, selected, held, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onPaint, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes, onRepeat, onLatch }: {
+  let { actions, track, lane, length, selected, held, picked, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onPick, onLocks, onPaint, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes, onRepeat, onLatch }: {
     /** Pattern keys (copy, paste, clear) above the function pads. */
     actions?: Snippet;
     track: Track;
@@ -22,6 +27,8 @@
     length: number;
     selected: number;
     held: number | null;
+    /** Steps in the current pick (empty when no pad was held). */
+    picked: readonly number[];
     /** Step under this track's playhead, or -1. */
     playhead: number;
     lights: StepLight[];
@@ -47,6 +54,10 @@
     onPaint: (steps: { index: number; velocity: number; accent: boolean }[]) => void;
     onEdit: (index: number, edit: StepEdit, coalesce: boolean) => void;
     onHold: (index: number) => void;
+    /** The pick changed; empty ends it. */
+    onPick: (steps: number[]) => void;
+    /** MICRO or COND for every picked step that plays (one undo step per drag). */
+    onLocks: (edit: { micro: number } | { condition: number }) => void;
     onLength: (length: number, everyTrack: boolean) => void;
     onPage: (first: number) => void;
     onReadout: (caption: string, value: string) => void;
@@ -241,7 +252,9 @@
 
   type Press = { index: number; pointer: number; x: number; y: number; axis: 'x' | 'y' | null; held: boolean; timer: ReturnType<typeof setTimeout>; start: Step | null;
     /** Painting: the steps turned on so far, and the last sample for speed. */
-    paint: { index: number; velocity: number; accent: boolean }[] | null; last: { x: number; y: number; at: number } };
+    paint: { index: number; velocity: number; accent: boolean }[] | null; last: { x: number; y: number; at: number };
+    /** A held pad slid onto another: the slide picks pads. */
+    picking: boolean };
   let press: Press | null = null;
   let lastTap = { index: -1, at: 0 };
 
@@ -250,19 +263,24 @@
     return locked && pitchBase ? Math.round(12 * Math.log2(locked / pitchBase)) : 0;
   }
 
+  const pick = (index: number) => { if (!picked.includes(index)) onPick([...picked, index]); };
+
   function down(event: PointerEvent, index: number) {
-    if (event.button !== 0 || press) return;
+    if (event.button !== 0) return;
+    // A second finger while a pad is held joins the pick.
+    if (press) { if (press.held) pick(index); return; }
     const element = event.currentTarget as HTMLElement;
     // Capture keeps the drag on this pad; never let it abort the gesture.
     try { element.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
     const start = lane[index] ?? null;
     press = {
       index, pointer: event.pointerId, x: event.clientX, y: event.clientY, axis: null, held: false, start,
-      paint: null, last: { x: event.clientX, y: event.clientY, at: event.timeStamp },
+      paint: null, last: { x: event.clientX, y: event.clientY, at: event.timeStamp }, picking: false,
       timer: setTimeout(() => {
         if (!press || press.axis) return;
         press.held = true;
         onHold(index);
+        pick(index);
       }, HOLD_MS),
     };
   }
@@ -305,6 +323,14 @@
 
   function move(event: PointerEvent) {
     if (!press || press.pointer !== event.pointerId) return;
+    if (press.held) {
+      const at = padAt(event);
+      if (at >= 0 && (press.picking || at !== press.index)) {
+        press.picking = true;
+        pick(at);
+        return;
+      }
+    }
     if (paint(event)) return;
     // An empty pad has nothing to drag-edit: its slide only paints.
     if (!press.start) return;
@@ -340,9 +366,11 @@
   function up(event: PointerEvent) {
     if (!press || press.pointer !== event.pointerId) return;
     clearTimeout(press.timer);
-    const { index, axis, held: wasHeld, paint: painted } = press;
+    const { index, axis, held: wasHeld, paint: painted, picking } = press;
     press = null;
-    if (painted || axis || wasHeld || event.type === 'pointercancel') return;
+    if (painted || axis || wasHeld || picking || event.type === 'pointercancel') return;
+    // During a pick a tap adds or drops a pad instead of toggling its step.
+    if (picked.length) { onPick(picked.includes(index) ? picked.filter((i) => i !== index) : [...picked, index]); return; }
     if (lastTap.index === index && event.timeStamp - lastTap.at < DOUBLE_MS) {
       lastTap = { index: -1, at: 0 };
       onReset(index);
@@ -436,6 +464,58 @@
     dragSteps = null;
     if (next !== null && next !== length) onLength(next, false);
   }
+  /** Step locks while a pad is held: MICRO (timing, % of a step) and COND
+   * (when it plays). Drag up or down, scroll, or use the arrow keys; each
+   * edit reaches every picked step that plays. */
+  const heldStep = $derived(held === null ? null : lane[held] ?? null);
+  /** The last value sent, until the async edit comes back in `lane`. */
+  let pending = $state<{ micro: number | null; cond: number | null }>({ micro: null, cond: null });
+  const savedMicro = $derived(Math.round((heldStep?.micro ?? 0) * 100));
+  const savedCond = $derived(Math.max(0, CONDITIONS.findIndex((c) => c.code === (heldStep?.condition ?? 0))));
+  $effect(() => { if (pending.micro === savedMicro) pending.micro = null; if (pending.cond === savedCond) pending.cond = null; });
+  $effect(() => { void held; pending = { micro: null, cond: null }; });
+  const microValue = $derived(pending.micro ?? savedMicro);
+  const condIndex = $derived(pending.cond ?? savedCond);
+  const condShort = (label: string) => label === 'always' ? 'ALW' : label === 'first' ? '1ST' : label === 'not first' ? '!1ST'
+    : label === 'fill' ? 'FILL' : label === 'not fill' ? '!FILL' : label.replace(' of ', ':');
+  type Lock = { value: number; min: number; max: number; px: number; set: (value: number) => void };
+  const locks = $derived<Record<'micro' | 'cond', Lock>>({
+    micro: { value: microValue, min: -50, max: 50, px: 3, set: (v) => onLocks({ micro: v / 100 }) },
+    cond: { value: condIndex, min: 0, max: CONDITIONS.length - 1, px: 14, set: (v) => onLocks({ condition: CONDITIONS[v]!.code }) },
+  });
+  let lockDrag: { id: number; y: number; from: number; lock: 'micro' | 'cond' } | null = null;
+  function lockTo(which: 'micro' | 'cond', value: number) {
+    const lock = locks[which];
+    const next = Math.max(lock.min, Math.min(lock.max, Math.round(value)));
+    if (next === lock.value || !heldStep) return;
+    pending[which] = next;
+    lock.set(next);
+  }
+  function lockDown(event: PointerEvent, which: 'micro' | 'cond') {
+    if (event.button !== 0) return;
+    try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* gone */ }
+    lockDrag = { id: event.pointerId, y: event.clientY, from: locks[which].value, lock: which };
+  }
+  function lockMove(event: PointerEvent) {
+    if (lockDrag?.id !== event.pointerId) return;
+    lockTo(lockDrag.lock, lockDrag.from + (lockDrag.y - event.clientY) / locks[lockDrag.lock].px);
+  }
+  function lockKey(event: KeyboardEvent, which: 'micro' | 'cond') {
+    const delta = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
+    if (delta === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    lockTo(which, locks[which].value + delta * (which === 'micro' && event.shiftKey ? 10 : 1));
+  }
+  let lockRest = 0;
+  function lockWheel(event: WheelEvent, which: 'micro' | 'cond') {
+    event.preventDefault();
+    lockRest -= Math.abs(event.deltaX) > Math.abs(event.deltaY) ? -event.deltaX : event.deltaY;
+    if (Math.abs(lockRest) < 30) return;
+    lockTo(which, locks[which].value + Math.sign(lockRest));
+    lockRest = 0;
+  }
+
   function screenKey(event: KeyboardEvent) {
     const delta = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: PAGE, PageDown: -PAGE }[event.key];
     if (delta === undefined) return;
@@ -448,6 +528,18 @@
 <section class="cx-seq" aria-label={`${track.name} steps`} style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}>
   <div class="cx-seq-bar">
     <div class="cx-seq-length" role="group" aria-label="Track length">
+      {#if held !== null}
+      <span class="label-11 cx-seq-caption">{picked.length > 1 ? `${picked.length} steps` : `Step ${held + 1}`}</span>
+      {#each [['micro', 'Micro', `${microValue > 0 ? '+' : ''}${microValue}`, `${microValue > 0 ? '+' : ''}${microValue}% of a step`], ['cond', 'Cond', condShort(CONDITIONS[condIndex]!.label), CONDITIONS[condIndex]!.label]] as const as [which, caption, text, spoken] (which)}
+        <div class="cf-screen cx-len-readout cx-lock-box" role="slider" tabindex="0" aria-label={caption === 'Micro' ? 'Step timing' : 'Step condition'}
+          aria-valuemin={locks[which].min} aria-valuemax={locks[which].max} aria-valuenow={locks[which].value} aria-valuetext={spoken}
+          aria-disabled={!heldStep} title="Drag up or down, scroll or use the arrow keys" data-gesture style:touch-action="none"
+          onpointerdown={(event) => lockDown(event, which)} onpointermove={lockMove} onpointerup={() => { lockDrag = null; }} onpointercancel={() => { lockDrag = null; }}
+          onwheel={(event) => lockWheel(event, which)} onkeydown={(event) => lockKey(event, which)}>
+          <span class="cf-doto cf-doto--13">{heldStep ? text : '--'}</span><small class="cf-doto">{caption.toUpperCase()}</small>
+        </div>
+      {/each}
+      {:else}
       <span class="label-11 cx-seq-caption">Length</span>
       <button type="button" class="cx-bar-key is-less" aria-label="One bar fewer" title="One bar fewer (hold: every track)" disabled={barCount <= 1} data-gesture
         onpointerdown={(event) => barDown(event, barCount - 1)} onpointerup={() => barUp(barCount - 1)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
@@ -462,6 +554,7 @@
       <button type="button" class="cx-bar-key is-more" aria-label="One bar more" title="One bar more (hold: every track)" disabled={barCount >= bars.length} data-gesture
         onpointerdown={(event) => barDown(event, barCount + 1)} onpointerup={() => barUp(barCount + 1)} onpointercancel={() => { clearTimeout(barPress?.timer); barPress = null; }}
         onkeydown={(event) => barKey(event, barCount + 1)}>Bar<span aria-hidden="true">›</span></button>
+      {/if}
       <div class="cx-bar-dots" role="group" aria-label="Bars" data-gesture style:touch-action="none"
         onpointerdown={dotsDown} onpointermove={dotsMove} onpointerup={dotsUp} onpointercancel={dotsUp} onwheel={dotsWheel}>
         {#each bars as bar, i (bar)}
@@ -495,7 +588,7 @@
       {@const trig = out ? null : lane[index] ?? null}
       {@const [kind, plays] = lights[index] ?? ['empty', false]}
       <button type="button" class="cx-pad" data-step={index} title="Hold or Shift+Enter to edit step locks; slide from an empty pad to turn on every pad it crosses" aria-keyshortcuts="Shift+Enter" data-gesture data-kind={kind} class:is-on={!!trig} class:is-plays={plays} class:is-out={out} disabled={out}
-        class:is-selected={!out && index === selected} class:is-held={index === held} class:is-now={index === playhead}
+        class:is-selected={!out && index === selected} class:is-held={index === held} class:is-picked={picked.includes(index)} class:is-now={index === playhead}
         class:is-beat={index % 4 === 0} class:is-accent={!!trig?.accent}
         style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}
         style:--vel={trig?.velocity ?? 0} style:--micro={trig?.micro ?? 0}

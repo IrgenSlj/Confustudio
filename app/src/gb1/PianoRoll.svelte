@@ -41,6 +41,7 @@
   const steps = $derived(lane?.patterns[pattern] ?? []);
   const length = $derived(lane?.length ?? 0);
   const pageSize = 16;
+  const BARS = [1, 2, 3, 4];
   const firstStep = $derived(Math.floor(selected / pageSize) * pageSize);
   const columns = $derived(Array.from({ length: pageSize }, (_, i) => firstStep + i));
   const visibleSteps = $derived(steps.slice(firstStep, Math.min(firstStep + pageSize, length)));
@@ -275,7 +276,7 @@
     </div>
   </div>
 
-  <div class="gb-roll-lower">
+  <div class="gb-roll-lower" style:--cf-led={light(toneOf(lane))}>
     <div class="gb-roll-edit">
     <div class="gb-roll-scale" role="group" aria-label="Scale">
       <label><span class="label-11">Key</span>
@@ -304,6 +305,15 @@
           title={`Back to the track's ${fmtLength(lane.gate)}`}>Track length</button>
       </div>
     </div>
+    <!-- The sequencer's bar dots: one per bar, lit up to the track length. -->
+    <div class="cx-bar-dots" role="group" aria-label="Piano roll bars">
+      {#each BARS as bar, i (bar)}
+        <button type="button" class="cx-bar-dot" class:is-on={i * pageSize < length} class:is-playing={playhead >= 0 && Math.floor(playhead / pageSize) === i}
+          disabled={i * pageSize >= length} aria-pressed={i * pageSize < length ? firstStep === i * pageSize : undefined}
+          aria-label={`Bar ${bar}, steps ${i * pageSize + 1} to ${Math.min((i + 1) * pageSize, Math.max(length, (i + 1) * pageSize))}`}
+          onclick={() => onSelect(i * pageSize)}><i></i></button>
+      {/each}
+    </div>
     </div>
     <div class="gb-roll-keys">
     <div class="gb-piano" style:--cf-led={light(toneOf(lane))} aria-label="Piano keyboard" role="group">
@@ -322,16 +332,6 @@
     </div>
     </div>
   </div>
-  {#if length > pageSize}
-    <div class="cx-roll-pages" role="group" aria-label="Piano roll steps">
-      {#each Array(Math.ceil(length / pageSize)) as _, index (index)}
-        {@const first = index * pageSize}
-        <button type="button" class="gb-text-key" aria-pressed={firstStep === first}
-          aria-label={`Steps ${first + 1} to ${Math.min(first + pageSize, length)}`}
-          onclick={() => onSelect(first)}>{first + 1}–{Math.min(first + pageSize, length)}</button>
-      {/each}
-    </div>
-  {/if}
 {:else}
   <div class="gb-roll-unavailable cf-screen"><span class="cf-label label-11">Piano roll</span><p>Select a melodic track to edit notes.</p></div>
 {/if}
