@@ -35,8 +35,8 @@
   --cf-pedal-knob: 56px;
   --cf-pedal-knobs-h: 98px;
   --cf-pedal-screen-h: 76px;
-  --cf-pedal-foot-h: 56px;
-  --cf-pedal-foot: 56px;           /* footswitch nut, across the corners */
+  --cf-pedal-foot-h: 68px;
+  --cf-pedal-foot: 68px;           /* footswitch nut, across the corners */
   --cf-pedal-screw: 8px;
   --cf-pedal-screw-inset: 4px;
   --cf-pedal-jack-y: 76px;         /* jack centre from the top (in) and the bottom (out) */

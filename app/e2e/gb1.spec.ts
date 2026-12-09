@@ -1556,7 +1556,9 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
     await expect(switches.nth(i)).toHaveAttribute('aria-pressed', String([0, 2, 5, 7].includes(i)));
   }
   await switches.nth(0).click();
-  await expect(screen.getByRole('slider', { name: 'Fabulous EQ Low cut' })).toHaveAttribute('aria-valuetext', /off,/);
+  // The screen shows only the bands that are on.
+  await expect(screen.getByRole('slider', { name: 'Fabulous EQ Low cut' })).toHaveCount(0);
+  await expect(screen.getByRole('slider')).toHaveCount(3);
   const flat = await screen.locator('.cf-eq-line').getAttribute('d');
   // Tap high on the screen at about 1 kHz: a free bell switches on there, boosted.
   const box = (await screen.boundingBox())!;

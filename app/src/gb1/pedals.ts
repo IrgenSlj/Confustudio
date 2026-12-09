@@ -55,8 +55,8 @@ export interface PedalLayout {
 const LAYOUTS: Record<string, PedalLayout> = {
   'confu.compressor': { knobs: ['suppress', 'output', 'regime'], foot: 'mix' },
   'confu.ducker': { knobs: ['depth', 'rate', 'shape'], foot: 'mix' },
-  // The band knobs follow the selected band (see `eqKnobs`).
-  'confu.eq': { knobs: [], stack: true, foot: 'output' },
+  // A row of three band knobs, which follow the selected band (see `eqKnobs`).
+  'confu.eq': { knobs: ['b4_freq', 'b4_gain', 'b4_q'], foot: 'output' },
   'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },
   'confu.distortion': { knobs: ['dist', 'tone', 'level'] },
   // Intensity is the knob a dub engineer rides: it sits on the cockpit.

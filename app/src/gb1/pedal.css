@@ -156,7 +156,7 @@
 .cf-pedal-hero .cf-knob { --cf-cap: var(--cf-pedal-hero-cap, var(--ink-900)) !important; }
 /* Anchor hero controls to the width of the printed 240-unit illustration. */
 .cf-pedal[data-pedal="marsecho"] { --cf-art-top: 40px; --cf-pedal-knob-hero: clamp(68px, 30cqi, 96px); }
-.cf-pedal[data-pedal="punch"] { --cf-pedal-hero-cap: #c33325; --cf-pedal-knob-hero: clamp(84px, 46cqi, 128px); }
+.cf-pedal[data-pedal="punch"] { --cf-pedal-hero-cap: #8a3fd1; --cf-pedal-knob-hero: clamp(84px, 46cqi, 128px); }
 .cf-pedal:is([data-pedal="marsecho"], [data-pedal="punch"]) .cf-pedal-art > img { height: auto; }
 .cf-pedal[data-pedal="marsecho"] .cf-pedal-art { background: #e85a35; }
 .cf-pedal[data-pedal="punch"] .cf-pedal-art { background: #e9b65b; }
@@ -252,7 +252,7 @@
   box-shadow: inset 0 -1px 1px #00000080, 0 1px 0 #ffffff80;
   transition: background-color var(--dur-led) linear, box-shadow var(--dur-led) linear;
 }
-.cf-pedal-led { --cf-led: color-mix(in srgb, var(--on-led) 80%, #fff); --led-size: 14px; }
+.cf-pedal-led { --cf-led: color-mix(in srgb, var(--on-led) 80%, #fff); --led-size: 20px; }
 .cf-pedal-led.is-on { box-shadow: 0 0 0 2px #00000059, 0 0 8px var(--cf-led), 0 0 20px var(--cf-led), 0 0 36px color-mix(in srgb, var(--cf-led) 60%, transparent) !important; }
 .cf-pedal-lamp.is-on, .cf-pedal-led.is-on {
   background: radial-gradient(circle at 36% 30%, #ffffffcc 0 20%, transparent 48%), var(--cf-led);
@@ -263,7 +263,7 @@
 /* The LED on the left, the footswitch, and the pedal's foot knob (the blend) on the right. */
 .cf-pedal-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--space-2); min-height: var(--cf-pedal-foot-h); }
 .cf-pedal-foot[hidden] { display: none; }
-.cf-pedal-foot > .cf-pedal-knob { justify-self: end; --cf-pedal-knob: clamp(56px, 27cqi, 82px); }
+.cf-pedal-foot > .cf-pedal-knob { justify-self: end; --cf-pedal-knob: clamp(48px, 22cqi, 68px); }
 .cf-pedal-state { justify-self: start; display: inline-grid; justify-items: center; gap: 4px; }
 .cf-pedal-legend {
   padding: 2px 5px 1px; border-radius: 4px; background: var(--cf-pedal-decal); box-shadow: 0 2px 0 var(--cf-pedal-decal-shade);

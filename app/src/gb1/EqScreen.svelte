@@ -8,7 +8,7 @@
   const KIND = ['cut', 'shelf', 'bell', 'bell', 'bell', 'bell', 'shelf', 'cut'] as const;
   const RANGE = 24;
   const W = 200;
-  const H = 112;
+  const H = 72;
   const PAD = 6;
 
   type Values = Record<string, number>;
@@ -143,7 +143,8 @@
   <line class="cf-eq-zero" x1={PAD} x2={W - PAD} y1={yOf(0)} y2={yOf(0)} />
   <path class="cf-eq-fill" d={`${path} L${W - PAD} ${yOf(0)} L${PAD} ${yOf(0)} Z`} />
   <path class="cf-eq-line" d={path} />
-  {#each nodes as node (node.band)}
+  <!-- Only bands that are on show on the screen; the switches below add one. -->
+  {#each nodes.filter((node) => node.on) as node (node.band)}
     <g class="cf-eq-node" class:is-on={node.on} class:is-selected={selected === node.band} class:is-held={dragging === node.band}
       role="slider" tabindex="0" aria-label={`${name} ${label(node.band)}`} aria-valuemin={20} aria-valuemax={20000} aria-valuenow={Math.round(node.freq)}
       aria-valuetext={`${label(node.band)} ${node.on ? 'on' : 'off'}, ${hz(node.freq)}${KIND[node.band] === 'cut' ? '' : `, ${node.db > 0 ? '+' : ''}${node.db.toFixed(1)} dB`}`}
