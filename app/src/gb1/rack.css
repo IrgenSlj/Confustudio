@@ -721,6 +721,14 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-fn-icon { font-size: 30px; line-height: 1; color: currentColor; }
 .cx-fn-led { width: 28px; height: 6px; border-radius: 3px; background: var(--grey-300, #ccc); }
 .cx-pad.is-function[aria-pressed="true"] .cx-fn-led { background: var(--cf-led); box-shadow: 0 0 10px var(--cf-led); }
+/* Split function pads (U14): two keys share one pad cell, top and bottom. */
+.cx-fn-split { display: grid; grid-template-rows: 1fr 1fr; gap: 4px; min-height: 0; }
+.cx-pad.is-function.is-half { min-height: 0; gap: 4px; grid-auto-flow: column; align-items: center; }
+.cx-pad.is-function.is-half .label-11 { font-size: 13px; }
+.cx-pad.is-function.is-half .cx-fn-icon { font-size: 20px; }
+.cx-pad.is-function.is-half .cx-fn-led { width: 6px; height: 14px; }
+.cx-fn-rate { font-weight: inherit; opacity: .8; margin-left: 2px; }
+.cx-fn-led.is-chords { background: var(--cf-led); box-shadow: 0 0 10px var(--cf-led), 14px 0 0 var(--cf-led); }
 
 /* A group's key carries a fold tab: folded, the bezel closes around the key alone. */
 .cx-group-key { position: relative; display: flex; flex: 0 0 var(--col); z-index: 1; }

@@ -49,7 +49,7 @@ test('fits the fixed device and returns it to fit after zooming', async ({ page,
   const fitted = (await device.boundingBox())!;
   await expect(screen(page).getByRole('group', { name: 'Screen sliders' }).getByRole('slider')).toHaveCount(4);
   await expect(page.getByRole('group', { name: 'Pads' }).getByRole('button', { name: /^Step / })).toHaveCount(16);
-  await expect(page.getByRole('group', { name: 'Pad functions' }).getByRole('button')).toHaveCount(4);
+  await expect(page.getByRole('group', { name: 'Pad functions' }).getByRole('button')).toHaveCount(7);
   await expect(page.getByRole('group', { name: 'Transport' }).getByRole('button', { name: 'Play' })).toBeInViewport();
 
   if (isMobile) await page.getByRole('button', { name: 'Zoom in', exact: true }).tap();
@@ -1314,10 +1314,36 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await pads.getByRole('button', { name: /^Step 2, off/ }).click();
   await expect(pads.getByRole('button', { name: /^Step 2, on, velocity 90%/ })).toBeVisible();
   // Chromatic: the pads become keys, the root brighter, octaves on the arrows.
-  await functions.getByRole('button', { name: 'Chromatic keyboard' }).click();
+  // ACCENT and VEL 90 exclude each other; ACCENT lands full and accented.
+  await functions.getByRole('button', { name: 'Accent' }).click();
+  await expect(functions.getByRole('button', { name: 'Fixed velocity 90%' })).toHaveAttribute('aria-pressed', 'false');
+  await pads.getByRole('button', { name: /^Step 3, off/ }).click();
+  await expect(pads.getByRole('button', { name: /^Step 3, on, velocity 100%/ })).toBeVisible();
+  await functions.getByRole('button', { name: 'Accent' }).click();
+  // NOTE REPEAT latches on a click; a drag up picks a faster rate. HOLD latches.
+  const repeat = functions.getByRole('button', { name: /^Note repeat / });
+  await expect(repeat).toHaveAccessibleName('Note repeat 1/16');
+  await repeat.click();
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
+  const box = (await repeat.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 50, { steps: 5 });
+  await page.mouse.up();
+  await expect(repeat).toHaveAccessibleName('Note repeat 1/32');
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
+  await repeat.click();
+  await expect(repeat).toHaveAttribute('aria-pressed', 'false');
+  const hold = functions.getByRole('button', { name: 'Hold notes' });
+  await hold.click();
+  await expect(hold).toHaveAttribute('aria-pressed', 'true');
+  await hold.click();
+  // CHROMATIC cycles: chromatic, chords, off. The pads become keys, the root brighter.
+  const keyboard = functions.getByRole('button', { name: /^Pad keyboard/ });
+  await keyboard.click();
+  await expect(keyboard).toHaveAccessibleName('Pad keyboard: chromatic');
   await expect(pads.locator('.cx-pad.is-key')).toHaveCount(16);
   await expect(pads.locator('.cx-pad.is-key.is-root')).toHaveCount(2);
-  await expect(functions.getByRole('button', { name: 'Chords' })).toBeVisible();
   await functions.getByRole('button', { name: 'Octave up' }).click();
   await expect(functions.getByRole('button', { name: 'Octave down' })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('pads.png') });
@@ -1327,7 +1353,10 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   const name = (await off.getAttribute('aria-label'))!.replace(/^Play /, '').replace(/, off the scale$/, '');
   await off.dispatchEvent('pointerdown', { button: 0 });
   await page.getByRole('button', { name: 'Record' }).click();
-  await functions.getByRole('button', { name: 'Chromatic keyboard' }).click();
+  await keyboard.click();
+  await expect(keyboard).toHaveAccessibleName('Pad keyboard: chords');
+  await keyboard.click();
+  await expect(keyboard).toHaveAccessibleName('Pad keyboard: off');
   await expect(pads.locator('.cx-pad-note', { hasText: new RegExp(`^${name.replace('#', '\\#')}$`) })).toHaveCount(1);
 });
 
@@ -1337,9 +1366,10 @@ test('one chromatic pad gesture records a playable chord and undoes it together'
   const step = pad(page, 1);
   const before = await step.getAttribute('aria-label');
   const pads = page.getByRole('group', { name: 'Pads' });
-  const chromatic = pads.getByRole('button', { name: 'Chromatic keyboard' });
+  const chromatic = pads.getByRole('button', { name: /^Pad keyboard/ });
   await chromatic.click();
-  await pads.getByRole('button', { name: 'Chords' }).click();
+  await chromatic.click();
+  await expect(chromatic).toHaveAccessibleName('Pad keyboard: chords');
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const root = pads.locator('.cx-pad.is-key.is-root').last();
   if (hasTouch) await root.tap();

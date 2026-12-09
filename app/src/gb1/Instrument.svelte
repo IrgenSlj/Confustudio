@@ -902,7 +902,7 @@
     changed();
   }
 
-  function toggleStep(index: number, velocity?: number) {
+  function toggleStep(index: number, velocity?: number, accent = false) {
     selectedStep = index;
     if (!track) return;
     if (secondLayer) {
@@ -912,7 +912,7 @@
     }
     if (lane[index]) updateStep(index, null);
     else if (velocity !== undefined) {
-      updateStep(index, { ...blankStep(track.kind === 'melodic' ? 0 : undefined), velocity });
+      updateStep(index, { ...blankStep(track.kind === 'melodic' ? 0 : undefined), velocity, ...(accent ? { accent: true } : {}) });
     } else editStep(index, { reset: true });
   }
 
@@ -1247,8 +1247,82 @@
     }).catch(report);
   }
 
-  function playPads(semitones: number[], velocity: number, time: number) {
-    if (track?.kind === 'melodic') playNotes(track, semitones, velocity, time, true);
+  /** NOTE REPEAT grid of the pads, in ticks (0 off), on the selected track's instrument. */
+  let padRepeat = $state(0);
+  /** HOLD: releases of pad notes wait here until HOLD turns off. */
+  let padLatch = false;
+  const latched: (() => void)[] = [];
+  $effect(() => {
+    const block = track?.instrument;
+    const ticks = padRepeat;
+    if (block === undefined || ticks <= 0) return;
+    void startAudio().then((audio) => audio.setRepeat(block, ticks)).catch(report);
+    return () => host?.setRepeat(block, 0);
+  });
+  function latchPads(on: boolean) {
+    padLatch = on;
+    if (!on) for (const release of latched.splice(0)) release();
+  }
+
+  /** Pad notes sound while held (or latched). With NOTE REPEAT the engine retriggers them on its
+   *  grid, and recording writes each grid hit as a played note, as the press itself is. */
+  function playPads(semitones: number[], velocity: number, time: number): (() => void) | undefined {
+    const lane = track;
+    if (lane?.kind !== 'melodic') return;
+    const midiRoot = 60 + lane.root * 12;
+    const notes = semitones.filter((note) => note >= -midiRoot && note <= 127 - midiRoot);
+    const root = notes[0];
+    if (root === undefined || root !== semitones[0]) return;
+    const edit: StepEdit = { played: { note: root, chord: notes.slice(1).map((note) => note - root), velocity } };
+    recordPlayed(lane, edit, time, true);
+    const ticks = padRepeat;
+    let releases: (() => void)[] | null = [];
+    let done = false;
+    void startAudio().then((audio) => {
+      const held = notes.map((note) => audio.holdNote(lane.instrument, lane.root + note / 12, velocity));
+      if (done) for (const release of held) release?.();
+      else releases = held.filter((release) => release !== undefined);
+    }).catch(report);
+    // The repeats it played run until the notes stop: the finger's lift, or HOLD's end.
+    const end = () => {
+      if (done) return;
+      done = true;
+      if (ticks > 0) recordRepeats(lane, edit, time, performance.now(), ticks);
+      for (const release of releases ?? []) release();
+      releases = null;
+    };
+    return () => {
+      if (padLatch) latched.push(end);
+      else end();
+    };
+  }
+
+  /** The grid hits a held NOTE REPEAT played after its press, written like played notes. The
+   *  engine retriggers on absolute grid lines of `ticks` (skipping one within GUARD of the press),
+   *  so each line between press and release lands on its nearest step; lines sharing a step become
+   *  its ratchet (1/32 is 2, 1/32T 3, and 1/16T alternates 1 and 2 – three hits per two steps). */
+  function recordRepeats(lane: Track, edit: StepEdit, pressed: number, released: number, ticks: number) {
+    const audio = host;
+    if (!recording || !playIntent || !audio || !song || workspace?.audioSongGeneration !== transportSongGeneration) return;
+    const STEP_TICKS = 240;
+    const GUARD = 0.3;
+    const held = (released - pressed) / 60_000 * song.tempo * 960;
+    void audio.recordTarget(lane.id, pressed).then((target) => {
+      if (!target || !workspace) return;
+      const from = target.step * STEP_TICKS;
+      const span = lane.length * STEP_TICKS;
+      const hits = new Map<number, number>();
+      for (let line = Math.ceil((from + GUARD * ticks) / ticks) * ticks; line <= from + held && line < from + span; line += ticks) {
+        const step = Math.round(line / STEP_TICKS) % lane.length;
+        if (step !== target.step) hits.set(step, (hits.get(step) ?? 0) + 1);
+      }
+      const commands: DocumentCommand[] = [];
+      for (const [step, count] of hits) {
+        commands.push({ type: 'editStep', track: lane.id, pattern: target.pattern, step, edit });
+        if (count > 1) commands.push({ type: 'editStep', track: lane.id, pattern: target.pattern, step, edit: { ratchet: Math.min(count, 4) } });
+      }
+      if (commands.length) submit({ type: 'batch', commands });
+    }).catch(report);
   }
 
   function playMidi(midi: number, velocity: number, time: number) {
@@ -2132,7 +2206,7 @@
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {playhead}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
           onPage={(first) => { seqOffset = first; }}
-          onToggle={toggleStep} onNotes={playPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
+          onToggle={toggleStep} onNotes={playPads} onRepeat={(ticks) => { padRepeat = ticks; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
