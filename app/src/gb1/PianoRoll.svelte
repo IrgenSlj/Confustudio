@@ -16,7 +16,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import Segments from './Segments.svelte';
-  import { light, noteName, midiNoteRange, toneOf, type Track } from './controls';
+  import { light, noteName, midiNoteRange, octaveBase, toneOf, type Track } from './controls';
 
   let { track, pattern, selected, playhead, octave, scale = $bindable({ key: 0, name: 'Chromatic' }), onSelect, onPlace, onRemove, onVelocity, onLength, onPlay, onOctave }: {
     track: Track | undefined;
@@ -47,7 +47,9 @@
   const visibleSteps = $derived(steps.slice(firstStep, Math.min(firstStep + pageSize, length)));
   const columnWidth = 100 / pageSize;
   const current = $derived(steps[selected]);
-  const start = $derived(octave * 12);
+  // The keyboard and the rows start on a C, whatever the track's root.
+  const base = $derived(octaveBase(lane));
+  const start = $derived(octave * 12 + base);
   // The octave controls move the two-octave viewport together with the keys.
   const [lowest, highest] = $derived(lane ? midiNoteRange(lane) : [-24, 36] as const);
   const pitches = $derived(Array.from({ length: highest - lowest + 1 }, (_, i) => highest - i));
@@ -102,8 +104,8 @@
   }
 
   function revealPitch(row: number) {
-    if (row < start) onOctave(Math.floor(row / 12));
-    if (row > topPitch) onOctave(Math.floor(row / 12) - 1);
+    if (row < start) onOctave(Math.floor((row - base) / 12));
+    if (row > topPitch) onOctave(Math.floor((row - base) / 12) - 1);
   }
 
   const selectedPitch = $derived(current ? current.note ?? 0 : undefined);

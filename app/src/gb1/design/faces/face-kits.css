@@ -249,3 +249,7 @@
 .cf-face.is-piano .cf-face-control { --dial-cap: #a3262c; } /* the stage curtain, encoders too */
 .cf-face.is-mono .cf-face-control:not(.is-encoder) { --dial-cap: #ef6a2b; } /* the rhino's orange */
 .cf-face.is-poly .cf-face-control:not(.is-encoder) { --dial-cap: #d9a441; } /* the archer's gold */
+
+/* The signature synths keep their own print: knob rings stay warm white,
+ * not the track colour. Other faces take the track colour. */
+.cf-face:is(.is-acid, .is-mono, .is-poly) :is(.cf-knob, .cf-face-knob, .cf-face-control) { --cf-led: var(--led); }

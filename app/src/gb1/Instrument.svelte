@@ -46,7 +46,7 @@
   import type { ChainTarget } from './Pedalboard.svelte';
   import { groupAfterMove, groupName, groupOf, members } from './groups';
   import { CHORDS, chordId, chordLabel } from './chords';
-  import { blankStep, controls, light, noteName, midiNoteRange, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
+  import { blankStep, controls, light, noteName, midiNoteRange, octaveBase, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
   import playIcon from './design/icons/play.svg';
   import stopIcon from './design/icons/stop.svg';
   import pauseIcon from './design/icons/pause.svg';
@@ -1002,7 +1002,7 @@
     if (lane.kind === 'melodic') {
       lastMelodic = id;
       const [low, high] = midiNoteRange(lane);
-      octave = Math.max(Math.floor(low / 12), Math.min(Math.ceil((high - 23) / 12), octave));
+      octave = Math.max(Math.floor((low - octaveBase(lane)) / 12), Math.min(Math.ceil((high - 23 - octaveBase(lane)) / 12), octave));
     }
     if (selectedTrack !== id) {
       stick?.release();
@@ -1988,7 +1988,7 @@
     if (key === '[' || key === ']') { choosePattern(pattern + (key === '[' ? -1 : 1)); return; }
     if (key === '-' || key === '=') {
       const [low, high] = track ? midiNoteRange(track) : [-24, 36] as const;
-      octave = Math.max(Math.floor(low / 12), Math.min(Math.ceil((high - 23) / 12), octave + (key === '-' ? -1 : 1)));
+      octave = Math.max(Math.floor((low - octaveBase(track)) / 12), Math.min(Math.ceil((high - 23 - octaveBase(track)) / 12), octave + (key === '-' ? -1 : 1)));
       return;
     }
     if (key === 'arrowleft' || key === 'arrowright') {
@@ -2009,7 +2009,7 @@
         void audition(lane).catch(report);
       }
     } else if (key.length === 1 && noteKeys.includes(key) && track?.kind === 'melodic') {
-      playPiano(noteKeys.indexOf(key) + octave * 12, event.timeStamp);
+      playPiano(noteKeys.indexOf(key) + octave * 12 + octaveBase(track), event.timeStamp);
     }
   }
 

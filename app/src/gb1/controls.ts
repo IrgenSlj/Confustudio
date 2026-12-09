@@ -76,6 +76,13 @@ export function midiNoteRange(track: Track): [number, number] {
   return [Math.max(-128, Math.ceil(-root)), Math.min(127, Math.floor(127 - root))];
 }
 
+/** Semitones from the track's root down to the C at or below it, so the
+ * roll and keyboard show whole octaves from C to B like a hardware keyboard. */
+export function octaveBase(track: Track | null | undefined): number {
+  if (track?.kind !== 'melodic') return 0;
+  return -((Math.round(track.root * 12) % 12 + 12) % 12);
+}
+
 /** A melodic step's note range, in semitones from the root: two octaves
  * down to three up, inside the MIDI range. */
 export function noteRange(track: Track): [number, number] {

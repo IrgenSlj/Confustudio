@@ -8,7 +8,7 @@
   import SoundPreview from './SoundPreview.svelte';
   import SectionGrip from './SectionGrip.svelte';
   import { moved, ordered, readOrder, saveOrder } from './section-order';
-  import { light, paramControl, toneOf, withLive, type ControlModel, type Track } from './controls';
+  import { light, paramControl, toneOf, withLive, type ControlModel, type Tone, type Track } from './controls';
   import { stackedRows, type Face, type FaceControl } from './faces';
   import { FACE_ART } from './face-art';
   import './design/faces/face-kits.css';
@@ -39,6 +39,9 @@
   }
   const design = $derived(descriptor(module));
   const tone = $derived(toneOf(track));
+  /** The signature synths keep their own printed knob colours; the other
+   * faces take the track colour. */
+  const knobTone = $derived<Tone>(['acid', 'mono', 'poly'].includes(face.kit) ? 'ink' : tone);
   const values = $derived.by(() => {
     void revision;
     return workspace.parameters(track.instrument);
@@ -46,7 +49,7 @@
   const models = $derived.by(() => {
     void values;
     return Object.fromEntries(design.params.map((param) =>
-      [param.id, paramControl(workspace, track.instrument, module, param.id, param.name, tone)]));
+      [param.id, paramControl(workspace, track.instrument, module, param.id, param.name, knobTone)]));
   });
   const removable = $derived([
     ...(lockStep?.accent && models.accented ? ['accented'] : []),
