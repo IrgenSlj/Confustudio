@@ -22,6 +22,10 @@ pub enum Shape {
     Bell,
     /// Boost or cut above the corner.
     HighShelf,
+    /// Pass below the corner (gain unused).
+    LowPass,
+    /// Pass above the corner (gain unused).
+    HighPass,
 }
 
 /// Mixing coefficients for one band at one setting.
@@ -69,6 +73,11 @@ impl Coefs {
             Shape::HighShelf => {
                 let k = 1.0 / q;
                 (g0 * math::sqrt(a), k, a * a, k * (1.0 - a) * a, 1.0 - a * a)
+            }
+            Shape::LowPass => (g0, 1.0 / q, 0.0, 0.0, 1.0),
+            Shape::HighPass => {
+                let k = 1.0 / q;
+                (g0, k, 1.0, -k, -1.0)
             }
         };
         let a1 = 1.0 / (1.0 + g * (g + k));

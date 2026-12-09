@@ -1389,6 +1389,26 @@ test('the bar dots follow a slide and the wheel', async ({ page, isMobile }) => 
   await expect(dots.getByRole('button', { name: 'Bar 2' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('mixer SHIFT swaps every channel fader for low, mid, high and filter', async ({ page }) => {
+  await page.goto('/');
+  await openArea(page, 'Mixer');
+  const channels = panel(page, 'Mixer channels');
+  const kick = channels.getByRole('group', { name: 'Kick channel' });
+  await expect(kick.getByRole('slider', { name: 'Kick Level' })).toBeVisible();
+  const shift = page.getByRole('group', { name: 'Master' }).getByRole('button', { name: 'Shift' });
+  await shift.click();
+  await expect(shift).toHaveAttribute('aria-pressed', 'true');
+  await expect(kick.getByRole('slider', { name: 'Kick Level' })).toHaveCount(0);
+  const tone = kick.getByRole('group', { name: 'Kick tone' }).getByRole('slider');
+  await expect(tone).toHaveCount(4);
+  const filter = kick.getByRole('slider', { name: 'Kick Filter' });
+  await filter.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(filter).not.toHaveAttribute('aria-valuetext', '0');
+  await shift.click();
+  await expect(kick.getByRole('slider', { name: 'Kick Level' })).toBeVisible();
+});
+
 test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', async ({ page }, info) => {
   await page.goto('/');
   await trackKey(page, 'Bass').click();

@@ -5,7 +5,9 @@
 //! a sweepable frequency; the bell's width is adjustable) before the fader. Sends are post-fader. If any channel is soloed,
 //! unsoloed channels are silent. Every gain change, including mute, solo and
 //! EQ, is smoothed, so nothing clicks. A band resting at 0 dB is skipped, so
-//! a flat channel is bit-exact with no EQ at all.
+//! a flat channel is bit-exact with no EQ at all. After the EQ, one FILTER
+//! knob sweeps a low-pass (left of centre) or a high-pass (right); at the
+//! centre it is skipped too.
 //!
 //! Pan is constant power on a mono channel (−3 dB per side at centre) and a
 //! balance on a stereo channel: centre passes both sides at unity, and
@@ -32,8 +34,8 @@ use confu_sdk::{
 pub const CHANNELS: usize = 16;
 /// Params per channel, in order: gain, pan, mute, solo, send_a, send_b,
 /// eq_low, eq_mid, eq_mid_freq, eq_high, eq_low_freq, eq_mid_q,
-/// eq_high_freq, bus.
-pub const PER_CHANNEL: usize = 14;
+/// eq_high_freq, bus, filter.
+pub const PER_CHANNEL: usize = 15;
 /// Group buses a channel can be routed to instead of the main sum.
 pub const BUSES: usize = 4;
 /// Display labels of the output switch: the main sum, then buses A–D.
@@ -53,6 +55,17 @@ const EQ_LOW_FREQ: usize = 10;
 const EQ_MID_Q: usize = 11;
 const EQ_HIGH_FREQ: usize = 12;
 const BUS: usize = 13;
+const FILTER: usize = 14;
+
+/// The filter's low-pass corner at full left, and high-pass corner at full right.
+pub const FILTER_LOW_HZ: f32 = 80.0;
+/// See [`FILTER_LOW_HZ`].
+pub const FILTER_HIGH_HZ: f32 = 8_000.0;
+/// The filter's quality: a slight lift at the corner, like a DJ filter.
+pub const FILTER_Q: f32 = 1.0;
+/// Half-width of the filter knob's off zone around the centre, so a knob
+/// dragged back by hand switches the filter off.
+pub const FILTER_DEAD: f32 = 0.03;
 
 /// Default low shelf corner.
 pub const LOW_HZ: f32 = 120.0;
@@ -227,6 +240,17 @@ macro_rules! channel {
                 smoothing: Smoothing::None,
                 labels: &BUS_LABELS,
             },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_filter"),
+                name: concat!("Ch ", $n, " Filter"),
+                unit: Unit::None,
+                min: -1.0,
+                max: 1.0,
+                default: 0.0,
+                curve: Curve::Linear,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
         ]
     };
 }
@@ -371,6 +395,7 @@ macro_rules! page {
                 concat!("ch", $n, "_eq_mid_q"),
                 concat!("ch", $n, "_eq_high_freq"),
                 concat!("ch", $n, "_bus"),
+                concat!("ch", $n, "_filter"),
             ],
         }
     };
@@ -380,7 +405,7 @@ macro_rules! page {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 8,
+    version: 9,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -477,6 +502,8 @@ pub struct EqSettings {
     pub mid_q: f32,
     /// High shelf corner.
     pub high_freq: f32,
+    /// Filter sweep: below zero a low-pass, above zero a high-pass, zero off.
+    pub filter: f32,
 }
 
 impl EqSettings {
@@ -489,9 +516,10 @@ impl EqSettings {
         low_freq: LOW_HZ,
         mid_q: MID_Q,
         high_freq: HIGH_HZ,
+        filter: 0.0,
     };
 
-    const fn to_array(self) -> [f32; 7] {
+    const fn to_array(self) -> [f32; 8] {
         [
             self.low,
             self.mid,
@@ -500,10 +528,11 @@ impl EqSettings {
             self.low_freq,
             self.mid_q,
             self.high_freq,
+            self.filter,
         ]
     }
 
-    const fn from_array(a: [f32; 7]) -> Self {
+    const fn from_array(a: [f32; 8]) -> Self {
         Self {
             low: a[0],
             mid: a[1],
@@ -512,11 +541,28 @@ impl EqSettings {
             low_freq: a[4],
             mid_q: a[5],
             high_freq: a[6],
+            filter: a[7],
         }
     }
 
-    /// The three bands' coefficients: low shelf, bell, high shelf.
-    fn coefs(self, sample_rate: f32) -> [Coefs; 3] {
+    /// The filter's coefficients: flat at the centre.
+    fn filter_coefs(self, sample_rate: f32) -> Coefs {
+        let raw = self.filter.clamp(-1.0, 1.0);
+        // The sweep starts at the edge of the off zone, so it is continuous.
+        let f = raw.signum() * ((raw.abs() - FILTER_DEAD).max(0.0) / (1.0 - FILTER_DEAD));
+        if f < 0.0 {
+            let hz = 20_000.0 * math::pow(FILTER_LOW_HZ / 20_000.0, -f);
+            Coefs::new(Shape::LowPass, hz, FILTER_Q, 0.0, sample_rate)
+        } else if f > 0.0 {
+            let hz = 20.0 * math::pow(FILTER_HIGH_HZ / 20.0, f);
+            Coefs::new(Shape::HighPass, hz, FILTER_Q, 0.0, sample_rate)
+        } else {
+            Coefs::FLAT
+        }
+    }
+
+    /// The three bands' coefficients (low shelf, bell, high shelf), then the filter's.
+    fn coefs(self, sample_rate: f32) -> [Coefs; 4] {
         [
             Coefs::new(
                 Shape::LowShelf,
@@ -539,6 +585,7 @@ impl EqSettings {
                 self.high,
                 sample_rate,
             ),
+            self.filter_coefs(sample_rate),
         ]
     }
 
@@ -560,7 +607,7 @@ impl EqSettings {
             .map(move |freq_hz| Self::eval_response(&coefficients, freq_hz, sample_rate))
     }
 
-    fn eval_response(coefs: &[Coefs; 3], freq_hz: f32, sample_rate: f32) -> f32 {
+    fn eval_response(coefs: &[Coefs; 4], freq_hz: f32, sample_rate: f32) -> f32 {
         coefs
             .iter()
             .map(|c| c.response_db(freq_hz, sample_rate))
@@ -572,31 +619,31 @@ impl EqSettings {
 /// coefficients they give, and filter state for left and right.
 #[derive(Clone, Copy, Debug)]
 struct ChannelEq {
-    settings: [OnePole; 7],
-    coefs: [Coefs; 3],
-    bands: [[Band; 3]; 2],
+    settings: [OnePole; 8],
+    coefs: [Coefs; 4],
+    bands: [[Band; 4]; 2],
     /// Settings the coefficients were computed from.
-    computed: [f32; 7],
+    computed: [f32; 8],
 }
 
 impl ChannelEq {
     const NEW: Self = Self {
         settings: {
             let flat = EqSettings::FLAT.to_array();
-            let mut s = [OnePole::new(0.0); 7];
+            let mut s = [OnePole::new(0.0); 8];
             let mut i = 0;
-            while i < 7 {
+            while i < 8 {
                 s[i] = OnePole::new(flat[i]);
                 i += 1;
             }
             s
         },
-        coefs: [Coefs::FLAT; 3],
-        bands: [[Band::ZERO; 3]; 2],
+        coefs: [Coefs::FLAT; 4],
+        bands: [[Band::ZERO; 4]; 2],
         computed: EqSettings::FLAT.to_array(),
     };
 
-    fn targets(params: &[f32], ch: usize) -> [f32; 7] {
+    fn targets(params: &[f32], ch: usize) -> [f32; 8] {
         let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
         [
             p[EQ_LOW],
@@ -606,6 +653,7 @@ impl ChannelEq {
             p[EQ_LOW_FREQ],
             p[EQ_MID_Q],
             p[EQ_HIGH_FREQ],
+            p[FILTER],
         ]
     }
 
@@ -728,7 +776,7 @@ impl Module for Mixer {
                 s.set_time(SMOOTH_MS, ctx.sample_rate);
             }
             // Force a recompute at the new rate.
-            eq.computed = [f32::NAN; 7];
+            eq.computed = [f32::NAN; 8];
             eq.update(ctx.sample_rate);
         }
     }
@@ -762,8 +810,8 @@ impl Module for Mixer {
             for (s, t) in eq.settings.iter_mut().zip(ChannelEq::targets(params, ch)) {
                 s.reset(t);
             }
-            eq.bands = [[Band::ZERO; 3]; 2];
-            eq.computed = [f32::NAN; 7];
+            eq.bands = [[Band::ZERO; 4]; 2];
+            eq.computed = [f32::NAN; 8];
             eq.update(self.sample_rate);
         }
     }
@@ -1167,6 +1215,42 @@ mod tests {
         let tail = &x[x.len() / 2..];
         let e: f32 = tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32;
         10.0 * math::log10(e)
+    }
+
+    #[test]
+    fn filter_sweeps_low_pass_left_and_high_pass_right() {
+        let level = |params: &[f32], freq: f32| {
+            let out = render(params, freq);
+            let tail = &out[N / 2..];
+            math::sqrt(tail.iter().map(|x| x * x).sum::<f32>() / tail.len() as f32)
+        };
+        let set = |p: &mut Vec<f32>, id: &str, v: f32| {
+            p[DESCRIPTOR.param_index(id).unwrap()] = v;
+        };
+        let flat = defaults();
+        let mut lp = defaults();
+        set(&mut lp, "ch1_filter", -1.0);
+        let mut hp = defaults();
+        set(&mut hp, "ch1_filter", 1.0);
+        // Low-pass at 80 Hz: 5 kHz falls by more than 40 dB, 40 Hz passes.
+        assert!(level(&lp, 5_000.0) < level(&flat, 5_000.0) * 0.01);
+        assert!(level(&lp, 40.0) > level(&flat, 40.0) * 0.8);
+        // High-pass at 8 kHz: 200 Hz falls by more than 40 dB, 16 kHz passes.
+        assert!(level(&hp, 200.0) < level(&flat, 200.0) * 0.01);
+        assert!(level(&hp, 16_000.0) > level(&flat, 16_000.0) * 0.8);
+        // The drawn curve is the DSP's.
+        let curve = |f: f32| {
+            EqSettings {
+                filter: -1.0,
+                ..EqSettings::FLAT
+            }
+            .response_db(f, SR)
+        };
+        assert!(curve(5_000.0) < -40.0 && curve(30.0).abs() < 1.0);
+        // A knob left just off centre is off: bit-exact with no filter.
+        let mut near = defaults();
+        set(&mut near, "ch1_filter", FILTER_DEAD * 0.5);
+        assert_eq!(render(&near, 100.0), render(&flat, 100.0));
     }
 
     #[test]

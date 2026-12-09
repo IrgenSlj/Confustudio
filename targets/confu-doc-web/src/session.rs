@@ -153,6 +153,7 @@ impl Session {
                     low_freq: or("lowFreq", flat.low_freq),
                     mid_q: or("q", flat.mid_q),
                     high_freq: or("highFreq", flat.high_freq),
+                    filter: or("filter", flat.filter),
                 };
                 const RATE: f32 = 48_000.0;
                 let frequencies = (0..points).map(|i| {

@@ -77,6 +77,7 @@
         voice, lanes, tone, name, first, number, span,
         meter: voice.effects.at(-1)?.id ?? voice.instrument.id,
         gain: control('gain', 'Level'), pan: control('pan', 'Pan'),
+        tone3: [control('eq_low', 'Low'), control('eq_mid', 'Mid'), control('eq_high', 'High'), control('filter', 'Filter')],
         eq: eqSettings(voice.channel),
       };
     }));
@@ -86,6 +87,7 @@
     return {
       low: value('eq_low'), mid: value('eq_mid'), freq: value('eq_mid_freq') || 1000, high: value('eq_high'),
       lowFreq: value('eq_low_freq') || 120, q: value('eq_mid_q') || 0.8, highFreq: value('eq_high_freq') || 8000,
+      filter: value('filter'),
     };
   }
 
@@ -138,6 +140,8 @@
     } };
   }
   const masterId = $derived(song.routing.limiter);
+  /** SHIFT on the master: every channel's fader becomes its tone knobs. */
+  let shift = $state(false);
 </script>
 
 {#snippet meter(value: number, name: string)}
@@ -203,7 +207,11 @@
           <button type="button" class="is-mute" aria-pressed={isMuted} aria-label={`Mute ${strip.name} channel`} onclick={(event) => onMute(strip.lanes, event.shiftKey)}>Mute</button>
           <button type="button" class="is-solo" aria-pressed={isSolo} aria-label={`Solo ${strip.name} channel`} onclick={(event) => onSolo(strip.lanes, event.shiftKey)}>Solo</button>
         </div>
-        {@render fader(strip.gain, levels[strip.meter] ?? 0)}
+        {#if shift}
+          <div class="cx-ch-tone" role="group" aria-label={`${strip.name} tone`}>{#each strip.tone3 as control (control.id)}{@render knob(control)}{/each}</div>
+        {:else}
+          {@render fader(strip.gain, levels[strip.meter] ?? 0)}
+        {/if}
       </div>
       {#each strip.lanes.slice(strip.span).filter((lane) => columnOf.has(lane.id)) as lane (lane.id)}
         <div class="cx-strip-ch is-shared-link" style:grid-column={(columnOf.get(lane.id) ?? 0) + 1}>
@@ -223,6 +231,8 @@
     {/each}
     <div class="cx-strip-ch is-master" role="group" aria-label="Master">
       <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>MASTER</b><i>LR</i></span>{@render meter(levels[masterId] ?? 0, 'Output level')}</div>
+      <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift} title="Shift: every channel shows Low, Mid, High and Filter knobs instead of its fader"
+        onclick={() => { shift = !shift; }}>Shift</button>
       {@render fader(master, levels[masterId] ?? 0)}
     </div>
   </section>

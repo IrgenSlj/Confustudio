@@ -74,6 +74,8 @@ export const GROUP_LIMITS = { groups: 4, name: 8 } as const;
 export type EqSettings = {
   low: number; mid: number; freq: number; high: number;
   lowFreq?: number; q?: number; highFreq?: number;
+  /** The channel filter: below zero a low-pass, above zero a high-pass. */
+  filter?: number;
 };
 export type SoundPreviewKind = 'filter' | 'amp' | 'voice' | 'chorus';
 export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'group'; group: BlockId } | { kind: 'master' };
