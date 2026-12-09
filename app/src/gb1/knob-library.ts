@@ -24,13 +24,24 @@ type ArtworkCap = {
   angle?: number | undefined;
   description?: string | undefined;
   motion?: CapMotion | undefined;
+  /** The round body's radius and centre height in the 200-unit art, so the
+   * body, not the whole picture, fills the LED ring; wings and pointers
+   * hang over the dots. */
+  body?: readonly [radius: number, cy: number] | undefined;
 };
 type ImportedCap = ArtworkCap & { id: `custom-${string}` };
 export type KnobCap = NativeCap | ArtworkCap;
 export type KnobPreferences = {
   slots: string[];
   imported: ImportedCap[];
+  /** Caps chosen for a synth's or pedal's own knobs: module → knob → cap. */
+  devices?: Record<string, Record<string, string>>;
 };
+
+/** A device knob's key: EQ band knobs share one per role (`b4_gain` → `b_gain`). */
+export function knobKey(param: string): string {
+  return param.replace(/^b\d_/, 'b_');
+}
 
 const recipes = import.meta.glob<CapRecipe>('./design/caps/*/cap.json', { eager: true, import: 'default' });
 const artwork = import.meta.glob<string>('./design/caps/*/art.svg', { eager: true, import: 'default', query: '?url' });
@@ -38,6 +49,12 @@ const artwork = import.meta.glob<string>('./design/caps/*/art.svg', { eager: tru
 const referenceAngles: Record<string, number> = {
   'chicken-head': -54, 'glazed-donut': -18.9, 'hifi-white': -18.9, jukebox: 32.4,
   'liquid-glass': 32.4, lollipop: 13.5, 'see-through': 13.5, 'studio-phenolic': 32.4,
+};
+/** Measured from each art.svg's body circle. */
+const bodies: Record<string, readonly [number, number]> = {
+  'chicken-head': [46, 100], flywheel: [66, 100], 'glazed-donut': [58, 100], 'hifi-white': [50, 100], jawbreaker: [54, 100],
+  jukebox: [57, 100], 'liquid-glass': [56, 100], lollipop: [54, 100], macaron: [52, 96], maglev: [48, 88], marble: [46, 94],
+  mercury: [53, 100], 'see-through': [54, 100], 'studio-phenolic': [55, 100],
 };
 export const factoryCaps: KnobCap[] = [
   { id: 'factory', name: 'Factory', kind: 'native' },
@@ -48,6 +65,7 @@ export const factoryCaps: KnobCap[] = [
     art: artwork[path.replace('cap.json', 'art.svg')]!,
     angle: recipe.kind !== 'button' && recipe.value?.mode === 'rotate' ? referenceAngles[recipe.id] ?? 0 : undefined,
     motion: motionOf(recipe),
+    body: bodies[recipe.id],
   })).sort((a, b) => a.name.localeCompare(b.name)),
 ];
 
@@ -97,9 +115,16 @@ export function loadKnobs(): KnobPreferences {
         ({ id, name, kind, art, author: text(author, 60) || undefined, angle: 0 }))
       : [];
     const ids = new Set([...factoryCaps, ...imported].map(({ id }) => id));
+    const devices: Record<string, Record<string, string>> = {};
+    for (const [module, knobs] of Object.entries(saved.devices ?? {})) {
+      if (!knobs || typeof knobs !== 'object') continue;
+      const kept = Object.entries(knobs).filter(([, id]) => typeof id === 'string' && ids.has(id) && id !== 'factory');
+      if (kept.length) devices[module] = Object.fromEntries(kept);
+    }
     return {
       imported,
       slots: fallback.slots.map((id, i) => ids.has(saved.slots?.[i] ?? '') ? saved.slots![i]! : id),
+      devices,
     };
   } catch { return fallback; }
 }

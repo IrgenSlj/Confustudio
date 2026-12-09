@@ -1,6 +1,7 @@
 <script lang="ts">
   import KnobArtwork from './KnobArtwork.svelte';
   import { factoryCaps, KNOB_MARKS, MAX_IMPORTED, readKnob, shareKnob, type KnobPreferences } from './knob-library';
+  import { knobDevices } from './knob-devices';
 
   let { preferences, labels, onChange }: {
     preferences: KnobPreferences;
@@ -10,11 +11,37 @@
 
   let dialog: HTMLDialogElement;
   let input: HTMLInputElement;
+  /** The device being dressed (the box, a synth or a pedal) and its knob. */
+  const devices = $derived(knobDevices(labels));
+  let deviceIndex = $state(0);
+  const device = $derived(devices[deviceIndex] ?? devices[0]!);
   let slot = $state(0);
+  const knob = $derived(device.knobs[slot] ?? device.knobs[0]);
   let message = $state('');
   let busy = $state(false);
   const caps = $derived([...factoryCaps, ...preferences.imported]);
-  const selected = $derived(preferences.imported.find((cap) => cap.id === preferences.slots[slot]));
+  /** The cap on the chosen knob ('factory' when none is set). */
+  const current = $derived(device.id === 'studio' ? preferences.slots[slot] ?? 'factory'
+    : preferences.devices?.[device.id]?.[knob?.key ?? ''] ?? 'factory');
+  const selected = $derived(preferences.imported.find((cap) => cap.id === current));
+  let deviceRail = $state<HTMLDivElement>();
+
+  function pickDevice(index: number) {
+    deviceIndex = (index + devices.length) % devices.length;
+    slot = 0;
+    message = '';
+    deviceRail?.querySelectorAll('button')[deviceIndex]?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+
+  /** Preferences with the chosen knob wearing `id`. */
+  function withCap(id: string): KnobPreferences {
+    if (device.id === 'studio') return { ...preferences, slots: preferences.slots.map((value, i) => i === slot ? id : value) };
+    const key = knob?.key;
+    if (!key) return preferences;
+    const { [key]: _, ...rest } = preferences.devices?.[device.id] ?? {};
+    const knobs = id === 'factory' ? rest : { ...rest, [key]: id };
+    return { ...preferences, devices: { ...preferences.devices, [device.id]: knobs } };
+  }
 
   export function show() {
     message = '';
@@ -22,9 +49,8 @@
   }
 
   function apply(id: string) {
-    const slots = preferences.slots.map((value, i) => i === slot ? id : value);
-    onChange({ ...preferences, slots });
-    message = `Knob ${slot + 1} uses ${caps.find((cap) => cap.id === id)?.name ?? 'Factory'}.`;
+    onChange(withCap(id));
+    message = `${device.name} ${knob?.label ?? ''} uses ${caps.find((cap) => cap.id === id)?.name ?? 'Factory'}.`;
   }
 
   async function importCap(event: Event) {
@@ -32,16 +58,15 @@
     const file = picker.files?.[0];
     picker.value = '';
     if (!file || busy || preferences.imported.length >= MAX_IMPORTED) return;
-    const target = slot;
     busy = true;
     message = '';
     try {
       const imported = await readKnob(file);
       const existing = preferences.imported.find((cap) => cap.name === imported.name && cap.art === imported.art);
       const cap = existing ?? imported;
-      const slots = preferences.slots.map((id, i) => i === target ? cap.id : id);
-      onChange({ slots, imported: existing ? preferences.imported : [...preferences.imported, cap] });
-      message = `${cap.name} applied to knob ${target + 1}.`;
+      const next = withCap(cap.id);
+      onChange({ ...next, imported: existing ? preferences.imported : [...preferences.imported, cap] });
+      message = `${cap.name} applied to ${device.name} ${knob?.label ?? ''}.`;
     } catch (error) {
       message = error instanceof Error ? error.message : 'The knob design could not be imported.';
     } finally { busy = false; }
@@ -50,9 +75,12 @@
   function remove() {
     const cap = selected;
     if (!cap) return;
+    const devices = Object.fromEntries(Object.entries(preferences.devices ?? {}).map(([module, knobs]) =>
+      [module, Object.fromEntries(Object.entries(knobs).filter(([, id]) => id !== cap.id))]));
     onChange({
       slots: preferences.slots.map((id) => id === cap.id ? 'factory' : id),
       imported: preferences.imported.filter((candidate) => candidate.id !== cap.id),
+      devices,
     });
     message = `${cap.name} removed from your library.`;
   }
@@ -64,11 +92,22 @@
     <form method="dialog"><button class="gb-text-key" aria-label="Close knob library">Close</button></form>
   </header>
 
+  <!-- Which device to dress: the box, any synth or any pedal, wherever it sits. -->
+  <div class="devices">
+    <button type="button" class="gb-text-key arrow" aria-label="Previous device" onclick={() => pickDevice(deviceIndex - 1)}>‹</button>
+    <div class="device-rail" role="group" aria-label="Devices" bind:this={deviceRail}>
+      {#each devices as entry, i (entry.id)}
+        <button type="button" class="gb-text-key" aria-pressed={i === deviceIndex} onclick={() => pickDevice(i)}>{entry.name}</button>
+      {/each}
+    </div>
+    <button type="button" class="gb-text-key arrow" aria-label="Next device" onclick={() => pickDevice(deviceIndex + 1)}>›</button>
+  </div>
+
   <div class="slots" role="group" aria-label="Knob slots">
-    {#each [...KNOB_MARKS] as mark, i (mark)}
+    {#each device.knobs as entry, i (entry.key)}
       <button type="button" class="gb-text-key" aria-pressed={i === slot}
-        aria-label={`Knob ${i + 1}${labels[i] ? `, ${labels[i]}` : ''}`}
-        onclick={() => { slot = i; message = ''; }}><strong>{mark}</strong><span>{labels[i] || '—'}</span></button>
+        aria-label={device.id === 'studio' ? `Knob ${i + 1}${entry.label ? `, ${entry.label}` : ''}` : `${device.name} ${entry.label}`}
+        onclick={() => { slot = i; message = ''; }}>{#if device.id === 'studio'}<strong>{KNOB_MARKS[i]}</strong>{/if}<span>{entry.label || '—'}</span></button>
     {/each}
   </div>
 
@@ -87,7 +126,7 @@
     {#each caps as cap (cap.id)}
       <button type="button" class="gb-text-key" aria-label={cap.name}
         title={cap.kind === 'art' ? [cap.description, cap.author].filter(Boolean).join(' · ') : undefined}
-        aria-pressed={preferences.slots[slot] === cap.id} onclick={() => apply(cap.id)}>
+        aria-pressed={current === cap.id} onclick={() => apply(cap.id)}>
         <span class="swatch" aria-hidden="true">
           {#if cap.kind === 'art'}
             <KnobArtwork {cap} value={0.5} preview />
@@ -120,7 +159,12 @@
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   h2 { margin: 0; font-size: 21px; }
   .slots, .gallery { margin-block: 16px; display: grid; gap: 8px; }
-  .slots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .slots { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+  .slots span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .devices { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 6px; margin-top: 16px; }
+  .devices .arrow { font-size: 22px; padding: 0; }
+  .device-rail { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; }
+  .device-rail button { flex: none; scroll-snap-align: center; min-height: 44px; padding-inline: 12px; white-space: nowrap; }
   .slots button { display: grid; justify-items: center; align-content: center; gap: 4px; padding-inline: 3px; min-height: 48px; }
   .slots strong { font-size: 18px; }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }

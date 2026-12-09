@@ -13,6 +13,9 @@
     [[30, 30], [70, 30], [50, 50], [30, 70], [70, 70]],
     [[32, 28], [68, 28], [32, 50], [68, 50], [32, 72], [68, 72]],
   ];
+  /** Scale and lift that put the body's rim on the ring's inner edge
+   * (radius 41.9 of a 100 box); the art is 200 units across. */
+  const fit = $derived(preview || !cap.body ? null : { scale: 83.8 / cap.body[0], cy: cap.body[1] / 2 });
   const face = $derived(motion?.mode === 'faces' ? Math.round(value * (motion.steps - 1)) : 0);
   /** The open slice: from the knob's minimum to its value, clockwise. */
   const slice = $derived.by(() => {
@@ -26,7 +29,8 @@
   });
 </script>
 
-<span class="cx-knob-art" aria-hidden="true">
+<span class="cx-knob-art" class:is-fit={!!fit} aria-hidden="true"
+  style:--fit={fit?.scale} style:--cy={fit ? `${fit.cy}%` : undefined}>
   {#if motion?.mode === 'faces'}
     <!-- The die shows the value as its face; the pips and the lit dots agree. -->
     <svg viewBox="0 0 100 100" class="cx-die" style:--turn={`${-10 + face * 3}deg`}>
@@ -53,6 +57,12 @@
 
 <style>
   .cx-knob-art { position: absolute; inset: 3%; pointer-events: none; }
+  /* Fitted art: the box is the art at --fit × the knob, placed so the
+     body's centre (--cy down the art) sits on the knob's centre. */
+  .cx-knob-art.is-fit { inset: auto; width: calc(var(--fit) * 100%); height: calc(var(--fit) * 100%);
+    left: calc(50% - var(--fit) * 50%); top: calc(50% - var(--fit) * var(--cy)); }
+  .cx-knob-art.is-fit img { transform-origin: 50% var(--cy); }
+  .cx-knob-art.is-fit .cx-art-pointer { inset: calc(var(--cy) - 33% / var(--fit)) calc(50% - 33% / var(--fit)) calc(100% - var(--cy) - 33% / var(--fit)); }
   img, svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
   .cx-die { inset: 10%; width: 80%; height: 80%; transform: rotate(var(--turn)); transition: transform 90ms ease-out; }
   @media (prefers-reduced-motion: reduce) { .cx-die { transition: none; } }

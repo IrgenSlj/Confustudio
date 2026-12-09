@@ -346,7 +346,8 @@
         {/if}
         {#if liveDot}<circle class="cf-face-live-dot" cx={liveDot.x} cy={liveDot.y} r="4.3" />{/if}
       </svg>
-      <span class="cf-face-cap" aria-hidden="true"><span class="cf-face-dial"><i></i></span></span>
+      {#if skin?.kind === 'art'}<KnobArtwork cap={skin} value={view.normal} />
+      {:else}<span class="cf-face-cap" aria-hidden="true"><span class="cf-face-dial"><i></i></span></span>{/if}
     {:else if fader}
       {#if control.marks}
         <span class="cf-fader-ticks is-scale" aria-hidden="true">{#each control.marks as mark (mark.at)}<i class:is-major={mark.major} class:is-unity={onPan && mark.major} style:bottom={`${mark.at * 100}%`}></i>{/each}</span>

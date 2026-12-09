@@ -105,7 +105,8 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-knob-ring.is-lit path { fill: var(--cf-led); }
 .cf-knob-ring.is-lit .cf-knob-halo { stroke: color-mix(in srgb, var(--cf-led) 45%, transparent); stroke-width: 4; stroke-linejoin: round; }
 .cf-knob-cap {
-  position: absolute; inset: 17%; border-radius: 50%;
+  /* As big as the inside of the LED dot ring (dots at r 45, 3.1 across). */
+  position: absolute; inset: 8.5%; border-radius: 50%;
   background-color: var(--cf-cap);
   background-image: radial-gradient(circle at 34% 26%, var(--sheen), transparent 56%);
   box-shadow: inset 0 0 0 2px #0000001a, inset 0 3px 2px #ffffff40, inset 0 -4px 5px #00000033,
@@ -127,7 +128,7 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-cap--lead .cf-knob-ptr, .cf-cap--accent .cf-knob-ptr { background: var(--ink-900); }
 .cf-knob.is-active .cf-knob-cap { transform: scale(0.97); }
 /* a stepped selector: chicken-head wing across a smaller cap */
-.cf-knob--stepped .cf-knob-cap { inset: 22%; }
+.cf-knob--stepped .cf-knob-cap { inset: 14%; }
 .cf-knob--stepped .cf-knob-cap::before { display: none; }
 .cf-knob-wing::before {
   content: ""; position: absolute; left: 34%; right: 34%; top: -16%; bottom: -6%; border-radius: 999px 999px 999px 999px;
