@@ -636,7 +636,7 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    Round 2 (U10–U18) and round 3 (U19–U31, the last UI round before sound
    engineering) are recorded; every item lands before step 2. Each note's
    **Done.** line is the status. Open at the end of 2026-12-08: U14 (view on
-   branch `wip/u14-function-pads`, two e2e tests to fix), U16, U17, U18
+   branch `wip/u14-function-pads`, two e2e tests to fix), U17, U18
    (view plus Rust group move/shrink/grow), U19, U25 (per-channel 3-band
    EQ and filter in Rust, mixer SHIFT) and U28 (KEEP timed WAV recording
    on the engine clock). Check `git log` first: background workers may have

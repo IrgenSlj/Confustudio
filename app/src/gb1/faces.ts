@@ -226,11 +226,35 @@ export function faceOf(module: string): Face | undefined {
 }
 
 /** Rail rows fit three controls, with four columns reserved for faders. */
+/**
+ * A section's rows for the narrow panel: three controls to a row (four
+ * faders). A design row that fits beside the previous one joins it, and a
+ * wider row flows on, so short rows do not leave empty bands to scroll past.
+ * Captions keep a row of their own.
+ */
 export function stackedRows(section: FaceSection): FaceCell[][] {
   const rows: FaceCell[][] = [];
+  let current: FaceCell[] = [];
+  let width = 3;
+  const flush = () => { if (current.length) rows.push(current); current = []; };
   for (const row of section.rows) {
+    if (row.some((cell) => 'caption' in cell)) {
+      flush();
+      rows.push(row);
+      continue;
+    }
     const columns = row.every((cell) => 'kind' in cell && cell.kind === 'fader') ? 4 : 3;
-    for (let i = 0; i < row.length; i += columns) rows.push(row.slice(i, i + columns));
+    if (columns !== width) { flush(); width = columns; }
+    if (row.length <= columns) {
+      if (current.length + row.length > columns) flush();
+      current.push(...row);
+      continue;
+    }
+    for (const cell of row) {
+      if (current.length === columns) flush();
+      current.push(cell);
+    }
   }
+  flush();
   return rows;
 }

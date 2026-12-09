@@ -509,6 +509,7 @@ test('portrait drawers open at native size without moving the device', async ({ 
   await expect(page.locator('.cx-bench-content')).toHaveAttribute('inert', '');
   await expect.poll(async () => (await instrument.boundingBox())?.x).toBeCloseTo(0);
   expect((await instrument.boundingBox())!.width).toBeGreaterThan(300);
+  await expect(instrument.getByRole('button', { name: 'Replace instrument', exact: true })).not.toHaveClass(/is-red/);
   await instrument.getByRole('button', { name: 'Replace instrument', exact: true }).click();
   await expect(instrument.getByRole('region', { name: 'Machine picker' })).toBeVisible();
   await instrument.getByRole('button', { name: 'Close', exact: true }).click();
@@ -2346,4 +2347,25 @@ test('master repeat drag picks the rate vertically and cuts sideways while held'
   await page.mouse.up();
   await expect(repeat).toHaveAttribute('aria-pressed', 'false');
   await expect(value).toHaveCount(0);
+});
+
+test('the synth panel sections reorder by their grips and stay put', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const instrument = await openInstrument(page);
+  const order = () => instrument.locator('[data-order-slot]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+  await expect.poll(order).toEqual(['Sound source', 'Filter', 'Amp envelope']);
+  await expect(instrument.getByRole('region', { name: 'Sound source' }).getByRole('slider', { name: /^Glide/ })).toBeAttached();
+  await expect(instrument.getByRole('region', { name: 'Amp envelope' }).getByRole('slider', { name: 'Level', exact: true })).toBeAttached();
+  await instrument.getByRole('button', { name: 'Move the Amp envelope section' }).press('Alt+ArrowUp');
+  await expect.poll(order).toEqual(['Sound source', 'Amp envelope', 'Filter']);
+  await page.reload();
+  await trackKey(page, 'Kick').click();
+  const again = await openInstrument(page);
+  await expect(again.getByRole('region', { name: 'Sound source' })).toBeVisible();
+  await expect(again.getByRole('button', { name: /^Move the / })).toHaveCount(0);
+  await again.getByRole('button', { name: 'Close panel' }).click();
+  await trackKey(page, 'Lead').click();
+  await openInstrument(page);
+  await expect.poll(order).toEqual(['Sound source', 'Amp envelope', 'Filter']);
 });

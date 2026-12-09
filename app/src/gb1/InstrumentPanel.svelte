@@ -8,6 +8,8 @@
   import Control from './Control.svelte';
   import type { KnobCap } from './knob-library';
   import TrackChip from './TrackChip.svelte';
+  import SectionGrip from './SectionGrip.svelte';
+  import { moved, ordered, readOrder, saveOrder } from './section-order';
   import { controls, paramControl, withLive as liveOf, light, toneOf, type ControlModel, type Track } from './controls';
   import { descriptor } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
@@ -110,6 +112,30 @@
   /** A bass line an octave lower; a note longer than its step slides into the next. */
   const acid: TrackMachine = { kind: 'melodic', root: -2, rows: Array.from({ length: 25 }, (_, i) => i), gate: 0.5 };
 
+  type Knob = { control: ControlModel; group: 'sound' | 'filter' | 'amp'; skin?: KnobCap | undefined };
+  const isVolume = (control: ControlModel) => control.id.endsWith(':level');
+  /** A synth's sections, four knobs to a row with no gaps: glide plays with
+   * the oscillator's pitch, volume closes the amp. Drums keep their source. */
+  const synthLayout = $derived(track?.kind === 'melodic' && amp.length > 0);
+  const sourceKnobs = $derived<Knob[]>([
+    ...source.flatMap((control, index) => synthLayout && isVolume(control) ? [] : [{ control, group: 'sound' as const, skin: sourceCaps[index] }]),
+    ...(synthLayout ? glide.map((control) => ({ control, group: 'amp' as const })) : []),
+  ]);
+  const ampKnobs = $derived<Knob[]>([
+    ...amp.filter((control) => !control.disabled && !isVolume(control)).map((control) => ({ control, group: 'amp' as const })),
+    ...(synthLayout ? source.filter(isVolume).map((control) => ({ control, group: 'sound' as const })) : glide.map((control) => ({ control, group: 'amp' as const }))),
+  ]);
+  /** Sound sections in the player's order (a view preference per design). */
+  const orderScope = $derived(voice?.instrument.module ?? '');
+  let order = $state<string[]>([]);
+  $effect(() => { order = readOrder(orderScope); });
+  const sectionNames = $derived(['source', ...(filter.length ? ['filter'] : []), ...(amp.length ? ['amp'] : [])]);
+  const sections = $derived(ordered(sectionNames, (name) => name, order));
+  function moveSection(from: number, to: number) {
+    order = moved(sections, from, to);
+    saveOrder(orderScope, order);
+  }
+
   function reset() {
     if (!voice) return;
     const block = voice.instrument.id;
@@ -118,16 +144,17 @@
   }
 </script>
 
-{#snippet knobs(list: ControlModel[], group: 'sound' | 'filter' | 'amp', skins: (KnobCap | undefined)[] = [])}
+{#snippet knobs(list: Knob[])}
   <div class="st-knobs">
-    {#each list as control, index (control.id)}
-      <Control {control} {phone} compact skin={skins[index]} onChange={(value) => onChange(control, value, group)} onActive={(held) => onActive(control, held, group)} />
+    {#each list as { control, group, skin } (control.id)}
+      <Control {control} {phone} compact {skin} onChange={(value) => onChange(control, value, group)} onActive={(held) => onActive(control, held, group)} />
     {/each}
   </div>
 {/snippet}
 
-{#snippet heading(label: string)}
-  <div class="cf-section-head"><span class="cf-label label-11">{label}</span><span class="cf-section-rule" aria-hidden="true"></span></div>
+{#snippet heading(label: string, grip?: { name: string; index: number })}
+  <div class="cf-section-head"><span class="cf-label label-11">{label}</span><span class="cf-section-rule" aria-hidden="true"></span>
+    {#if grip && sections.length > 1}<SectionGrip name={grip.name} index={grip.index} count={sections.length} onMove={moveSection} />{/if}</div>
 {/snippet}
 
 {#snippet tile(name: string, label: string, art: { src: string; alt: string; focus?: string } | null, icon: string | null, disabled: boolean, onclick: () => void, note = '')}
@@ -192,8 +219,12 @@
         {busy} {onCommand} onNotice={(message) => { presetNotice = message.toLowerCase(); }} />
       <span class="gb-sr-only" aria-live="polite">{presetNotice}</span>
     </section>
-    <section class="st-block" aria-label="Sound source">
-      {@render heading(voice.instrument.module === 'confu.sampler' ? 'Sample' : track.kind === 'drum' ? 'Drum voice' : voice.instrument.module === 'confu.piano' ? 'Piano tone' : 'Oscillator')}
+    <div class="st-sections" data-order-list>
+    {#each sections as section, index (section)}
+      {#if section === 'source'}
+        {@const sourceName = voice.instrument.module === 'confu.sampler' ? 'Sample' : track.kind === 'drum' ? 'Drum voice' : voice.instrument.module === 'confu.piano' ? 'Piano tone' : 'Oscillator'}
+        <section class="st-block" aria-label="Sound source" data-order-slot>
+      {@render heading(sourceName, { name: sourceName, index })}
       {#if voice.instrument.module === 'confu.sampler'}
         {#if sample}<p class="ui-13">{sample.name}{sampleMissing ? ' · Missing sample' : ''}</p>{/if}
         <div class="st-presets">
@@ -218,21 +249,21 @@
       <div class="gb-source-wave cf-screen" style:color={light(toneOf(track))}>
         <canvas bind:this={scope} aria-label="Selected instrument waveform"></canvas>
       </div>
-      {@render knobs(source, 'sound', sourceCaps)}
+      {@render knobs(sourceKnobs)}
     </section>
-    {#if filter.length}
-      <section class="st-block" aria-label="Filter">
-        {@render heading('Filter')}
-        {@render knobs(filter.filter((control) => !control.disabled), 'filter')}
-      </section>
-    {/if}
-    {#if amp.length}
-      <section class="st-block" aria-label="Amp envelope">
-        {@render heading('Amp envelope')}
-        <!-- Volume lives with the oscillator; one knob per param. -->
-        {@render knobs([...amp.filter((control) => !control.disabled && !control.id.endsWith(':level')), ...glide], 'amp')}
-      </section>
-    {/if}
+      {:else if section === 'filter'}
+        <section class="st-block" aria-label="Filter" data-order-slot>
+          {@render heading('Filter', { name: 'Filter', index })}
+          {@render knobs(filter.filter((control) => !control.disabled).map((control) => ({ control, group: 'filter' as const })))}
+        </section>
+      {:else}
+        <section class="st-block" aria-label="Amp envelope" data-order-slot>
+          {@render heading('Amp envelope', { name: 'Amp envelope', index })}
+          {@render knobs(ampKnobs)}
+        </section>
+      {/if}
+    {/each}
+    </div>
   {/if}
   {#key track.id}
     <section class="st-block" aria-label="Track settings">

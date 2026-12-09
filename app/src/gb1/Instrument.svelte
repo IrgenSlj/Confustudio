@@ -2327,7 +2327,7 @@
         </div>
       </header>
           {#if track && !picker && confirming !== 'replace'}
-            <button type="button" class="gb-text-key is-red cx-replace" disabled={graphBusy} onclick={(event) => {
+            <button type="button" class="gb-text-key cx-replace" disabled={graphBusy} onclick={(event) => {
               picker = 'replace';
               const panel = event.currentTarget.closest<HTMLElement>('.cx-side');
               panel?.scrollTo(0, 0);

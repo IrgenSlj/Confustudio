@@ -5,6 +5,8 @@
   import Control from './Control.svelte';
   import PresetBar from './PresetBar.svelte';
   import SoundPreview from './SoundPreview.svelte';
+  import SectionGrip from './SectionGrip.svelte';
+  import { moved, ordered, readOrder, saveOrder } from './section-order';
   import { light, paramControl, toneOf, withLive, type ControlModel, type Track } from './controls';
   import { stackedRows, type Face, type FaceControl } from './faces';
   import { FACE_ART } from './face-art';
@@ -55,6 +57,15 @@
 
   const symbols = { sound: '●', keys: '■', mod: '▲' };
   const art = $derived(FACE_ART[face.kit]);
+  /** Sections in the player's order: a view preference per design. */
+  const orderScope = $derived(`face:${face.kit}`);
+  let order = $state<string[]>([]);
+  $effect(() => { order = readOrder(orderScope); });
+  const sections = $derived(ordered(face.sections, (section) => section.name, order));
+  function moveSection(from: number, to: number) {
+    order = moved(sections.map((section) => section.name), from, to);
+    saveOrder(orderScope, order);
+  }
 </script>
 
 {#snippet widget(item: FaceControl)}
@@ -89,14 +100,15 @@
       <span class="gb-sr-only" aria-live="polite">{notice}</span>
     </div>
   </header>
-  <div class="cf-face-well">
-    {#each face.sections as section (section.name)}
+  <div class="cf-face-well" data-order-list>
+    {#each sections as section, index (section.name)}
       <section class="cf-face-panel" class:is-envelope={section.name === 'Envelope'} aria-label={section.name}
-        data-signal={section.signal} use:watch={section.name}>
+        data-signal={section.signal} use:watch={section.name} data-order-slot>
         <header class="cf-face-section">
           <i aria-hidden="true">{symbols[section.signal]}</i><h3>{section.name}</h3>
           <span class="cf-section-rule" aria-hidden="true"></span>
-          <span aria-hidden="true">{section.name === face.sections.at(-1)?.name ? '◉' : '↓'}</span>
+          <span aria-hidden="true">{section.name === sections.at(-1)?.name ? '◉' : '↓'}</span>
+          <SectionGrip name={section.name} {index} count={sections.length} onMove={moveSection} />
         </header>
         {#if section.screen}
           <div class="cf-face-screen">

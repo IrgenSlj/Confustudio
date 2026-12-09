@@ -155,3 +155,24 @@ test('a landscape touch viewport keeps instrument controls unscaled', async ({ p
   await close.tap();
   await expect(drawer).toHaveCount(0);
 });
+
+test('a synth face keeps the section order the player drags', async ({ page }) => {
+  const face = await addFace(page, 'AcidLove');
+  const order = () => face.locator('.cf-face-panel').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+  await expect.poll(order).toEqual(['Voice', 'Filter', 'Accent', 'Output']);
+  await face.getByRole('button', { name: 'Move the Filter section' }).press('Alt+ArrowUp');
+  await expect.poll(order).toEqual(['Filter', 'Voice', 'Accent', 'Output']);
+  await expect(face.getByRole('button', { name: 'Move the Filter section' })).toBeFocused();
+  const grip = face.getByRole('button', { name: 'Move the Output section' });
+  await grip.scrollIntoViewIfNeeded();
+  await face.getByRole('region', { name: 'Voice', exact: true }).scrollIntoViewIfNeeded();
+  const target = (await face.getByRole('region', { name: 'Voice', exact: true }).boundingBox())!;
+  const start = (await grip.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + start.width / 2, target.y + 10, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(order).toEqual(['Filter', 'Output', 'Voice', 'Accent']);
+  await reloadFace(page, 'AcidLove', 'Acid');
+  await expect.poll(order).toEqual(['Filter', 'Output', 'Voice', 'Accent']);
+});
