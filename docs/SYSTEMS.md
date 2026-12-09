@@ -102,11 +102,20 @@ Tests: `confu-render/tests/engine.rs` (block-size invariance),
  track N:  [seq N] ─events─► [instrument] ─► [insert 1] ─► … ─► mixer ch k (mono or stereo)
                                                                      │
  mixer (16 ch) ── main L/R ─────────────────────────────────────────┼─► [master bus] ─► [master inserts, e.g. punch] ─► [limiter] ─► out
-               ── send A ─► [delay] ── L/R ─► master return A        │        ▲
-               ── send B ─► [reverb] ─ L/R ─► master return B        │        │
+               ── send A–H ─► [return pedal] ─ L/R ─► master return A–H  │        ▲
                ── bus A–D L/R ─► [group inserts] ─► [group strip] ───────────┘ (sums with main L/R)
-               ── bus A–D sends ─────────────────────► [group strip] ─ sends A/B ─► delay / reverb in
+               ── bus A–D sends ─────────────────────► [group strip] ─ sends A–H ─► return pedal in
 ```
+
+- **Returns** (song v17): `routing.returns` holds up to eight
+  `{send, effects:[block]}` entries, one pedal each, so a return costs one
+  pedal of CPU. Any pedal can open one. Compile feeds the mixer's and the
+  group strips' `send_x` into the pedal's mono `in` (or its L/R) and wires
+  its output to master `return_x_l/r`; a return pedal starts fully wet
+  (dry 0, mix 1). Only open returns are wired. Closing a return clears its
+  send levels and return fader in the params and every scene. v16 songs
+  migrate their delay and reverb into returns A and B. The mixer declares
+  50 outputs, so the engine allows 64 ports per module.
 
 - **Groups** (song v11, group tracks): a voice with `group` set
   routes its channel (`chN_bus`, written by compile, never by a knob) to the
@@ -367,7 +376,7 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
 ## 8. Master bus, Punch and the limiter (`master.rs`, `punch.rs`, `limiter.rs`)
 
 ```
- bus    : main + return A·gainA + return B·gainB ─► gain (dB)
+ bus    : main + Σ return X·gainX (A–H) ─► gain (dB)
  inserts: punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
           bit-exact passthrough at rest
  limiter: 4× oversampled peak detector ─► sliding min ─► 2 ms ─► 2 ms averages

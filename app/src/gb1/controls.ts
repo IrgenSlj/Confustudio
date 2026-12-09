@@ -1,3 +1,5 @@
+import { SEND_LETTERS } from '../document';
+import { returnName } from './returns';
 import type { BlocksWorkspace } from '../blocks/workspace';
 import { CONDITIONS, type BlockId, type DocumentCommand, type SongDocument, type Step, type StepEdit } from '../document';
 import { blockDescriptor, descriptor, faderTravel, format, fromNormalized, toNormalized } from '../params';
@@ -186,7 +188,9 @@ export function controls(ws: BlocksWorkspace, song: SongDocument, page: Page, tr
     return [
       channel('eq_low', 'Low'), channel('eq_mid', 'Mid'), channel('eq_high', 'High'), channel('gain', 'Level'),
       channel('eq_low_freq', 'Lo Hz'), channel('eq_mid_freq', 'Mid Hz'), channel('eq_high_freq', 'Hi Hz'), channel('eq_mid_q', 'Q'),
-      channel('send_a', 'Delay'), channel('send_b', 'Reverb'), channel('pan', 'Pan'),
+      // The first two return channels' sends; the Shift Send mode has them all.
+      ...song.routing.returns.slice(0, 2).map((entry) => channel(`send_${SEND_LETTERS[entry.send]}`, returnName(entry))),
+      channel('pan', 'Pan'),
     ];
   }
   // Only controls the engine has: proposed ones stay in the plan, not on

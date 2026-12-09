@@ -1,6 +1,7 @@
 //! `confu.master`: the stereo master bus.
 //!
-//! Sums the main input and the two stereo returns and applies master gain.
+//! Sums the main input and the stereo return channels A–H (one per send)
+//! and applies master gain.
 //! The master inserts follow it, then `confu.limiter` as the last stage.
 
 use confu_dsp::smooth::Smoother;
@@ -9,11 +10,12 @@ use confu_sdk::{
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
-const GAIN: usize = 0;
-const RETURN_A: usize = 1;
-const RETURN_B: usize = 2;
+use crate::mixer::SENDS;
 
-const PARAMS: [ParamDescriptor; 3] = [
+/// Frames per inner chunk.
+const CHUNK: usize = 64;
+
+const PARAMS: [ParamDescriptor; 1 + SENDS] = [
     ParamDescriptor {
         id: "gain",
         name: "Gain",
@@ -47,6 +49,72 @@ const PARAMS: [ParamDescriptor; 3] = [
         smoothing: Smoothing::Exponential { ms: 10.0 },
         labels: &[],
     },
+    ParamDescriptor {
+        id: "return_c",
+        name: "Return C",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "return_d",
+        name: "Return D",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "return_e",
+        name: "Return E",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "return_f",
+        name: "Return F",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "return_g",
+        name: "Return G",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "return_h",
+        name: "Return H",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: 10.0 },
+        labels: &[],
+    },
 ];
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -58,13 +126,25 @@ const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     }
 }
 
-const INPUTS: [PortDescriptor; 6] = [
+const INPUTS: [PortDescriptor; 2 + 2 * SENDS] = [
     port("l", "Left"),
     port("r", "Right"),
     port("return_a_l", "Return A Left"),
     port("return_a_r", "Return A Right"),
     port("return_b_l", "Return B Left"),
     port("return_b_r", "Return B Right"),
+    port("return_c_l", "Return C Left"),
+    port("return_c_r", "Return C Right"),
+    port("return_d_l", "Return D Left"),
+    port("return_d_r", "Return D Right"),
+    port("return_e_l", "Return E Left"),
+    port("return_e_r", "Return E Right"),
+    port("return_f_l", "Return F Left"),
+    port("return_f_r", "Return F Right"),
+    port("return_g_l", "Return G Left"),
+    port("return_g_r", "Return G Right"),
+    port("return_h_l", "Return H Left"),
+    port("return_h_r", "Return H Right"),
 ];
 
 const OUTPUTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
@@ -73,7 +153,7 @@ const OUTPUTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.master",
     name: "Master",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -82,10 +162,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         family: Family::Utility,
         input: Some(Notch::Sound),
         output: Some(Notch::Sound),
-        controls: &["gain", "return_a", "return_b"],
+        controls: &["gain", "return_a", "return_b", "return_c"],
         pages: &[Page {
             name: "Master",
-            params: &["gain", "return_a", "return_b"],
+            params: &["gain", "return_a", "return_b", "return_c", "return_d", "return_e", "return_f", "return_g", "return_h"],
         }],
     },
 };
@@ -93,7 +173,8 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 /// The master bus.
 #[derive(Debug)]
 pub struct Master {
-    smoothers: [Smoother; 3],
+    /// Gain, then the return levels A–H.
+    smoothers: [Smoother; 1 + SENDS],
 }
 
 impl Default for Master {
@@ -106,8 +187,7 @@ impl Master {
     /// A master bus at default params.
     pub fn new() -> Self {
         Self {
-            smoothers: [GAIN, RETURN_A, RETURN_B]
-                .map(|i| Smoother::new(PARAMS[i].smoothing, PARAMS[i].default, 48_000.0)),
+            smoothers: PARAMS.map(|p| Smoother::new(p.smoothing, p.default, 48_000.0)),
         }
     }
 }
@@ -118,29 +198,50 @@ impl Module for Master {
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
-        self.smoothers = [GAIN, RETURN_A, RETURN_B]
-            .map(|i| Smoother::new(PARAMS[i].smoothing, PARAMS[i].default, ctx.sample_rate));
+        self.smoothers = PARAMS.map(|p| Smoother::new(p.smoothing, p.default, ctx.sample_rate));
     }
 
     fn reset(&mut self, params: &[f32]) {
-        for (s, i) in self.smoothers.iter_mut().zip([GAIN, RETURN_A, RETURN_B]) {
-            s.reset(params[i]);
+        for (s, &p) in self.smoothers.iter_mut().zip(params) {
+            s.reset(p);
         }
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
-        for (s, i) in self.smoothers.iter_mut().zip([GAIN, RETURN_A, RETURN_B]) {
-            s.set_target(ctx.params[i]);
+        for (s, &p) in self.smoothers.iter_mut().zip(ctx.params.iter()) {
+            s.set_target(p);
         }
         let inp = ctx.inputs;
+        let params = ctx.params;
+        let connected = ctx.connected_inputs;
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
-        for i in 0..ctx.frames {
-            let [gain_db, ra, rb] = self.smoothers.each_mut().map(Smoother::tick);
-            let g = confu_sdk::fader_gain(gain_db);
-            out_l[i] = g * (inp[0][i] + ra * inp[2][i] + rb * inp[4][i]);
-            out_r[i] = g * (inp[1][i] + ra * inp[3][i] + rb * inp[5][i]);
+        let (gain, returns) = self.smoothers.split_at_mut(1);
+        let mut start = 0;
+        while start < ctx.frames {
+            let end = (start + CHUNK).min(ctx.frames);
+            out_l[start..end].copy_from_slice(&inp[0][start..end]);
+            out_r[start..end].copy_from_slice(&inp[1][start..end]);
+            for (k, s) in returns.iter_mut().enumerate() {
+                let port = 2 + 2 * k;
+                if connected & (3 << port) == 0 {
+                    // No return channel on this send: its level just lands.
+                    s.reset(params[1 + k]);
+                    continue;
+                }
+                for i in start..end {
+                    let level = s.tick();
+                    out_l[i] += level * inp[port][i];
+                    out_r[i] += level * inp[port + 1][i];
+                }
+            }
+            for i in start..end {
+                let g = confu_sdk::fader_gain(gain[0].tick());
+                out_l[i] *= g;
+                out_r[i] *= g;
+            }
+            start = end;
         }
     }
 }

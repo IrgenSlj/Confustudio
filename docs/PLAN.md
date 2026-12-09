@@ -638,12 +638,11 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
    U9 (ten mixer strips) are in.
    Round 2 (U10–U18) and round 3 (U19–U31, the last UI round before sound
    engineering) are recorded; every item lands before step 2. Each note's
-   **Done.** line is the status. Open on 2026-12-09: the U18 master
-   group bar (return from any pedal needs a Rust command and more mixer
-   sends; decide with A6) and U35 (step
+   **Done.** line is the status. U18 is done: up to eight returns, any
+   pedal, folded with the master (song v17). Open on 2026-12-09: U35 (step
    selection and per-step locks, design first with the owner).
-2. **A6** Return A becomes the tape echo on branch `a6-return-a-echo`
-   (song v17). It waits for the owner's A/B listening check.
+2. **A6** is superseded: any return can hold the Marsattacks echo, so the
+   `a6-return-a-echo` branch is not merged.
 3. Then the [audio review queue](#audio-review-queue-2026-12-06): E1 step 2–3, E3, S6 (E2 and E1 step 1 done).
 
 - **Live record:** note and chord recording now resolves the event timestamp
@@ -696,8 +695,7 @@ A2 sinc sampler playback (golden metrics for all). Next, in order:
    takes 40 µs here, staggered across blocks at 30 Hz, about 0.12% of a
    core per visible analyser; a worker ring would save under 1% on a
    phone.
-2. **A6** Return A as the tape echo: on branch `a6-return-a-echo`,
-   awaiting the owner's A/B. Stereo sends stay deferred.
+2. **A6** superseded by returns from any pedal. Stereo sends stay deferred.
 
 Measured and closed without a change (2026-12-08): **A3** PolyPragmon at
 resonance 0.9 aliases at −82 dB, below the oversampled AcidLove and

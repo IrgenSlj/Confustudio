@@ -1361,3 +1361,55 @@ fn groups_move_past_neighbours_and_grow_or_shrink_at_their_right_edge() {
     }
     assert_eq!(song, original);
 }
+
+#[test]
+fn any_pedal_opens_a_return_and_closing_it_forgets_its_sends_exactly() {
+    let mut song = Song::factory();
+    let (mixer, bus) = (song.topology().mixer, song.topology().bus);
+    let before = song.clone();
+    let add = |send, id| TopologyEdit::AddReturn {
+        send,
+        block: effect(id, "confu.saturator"),
+    };
+    let undo_add = edit(&mut song, add(2, 40));
+    assert!(
+        Command::Topology(add(2, 41)).apply(&mut song).is_err(),
+        "one return per send"
+    );
+    for (block, id) in [(mixer, "ch1_send_c"), (bus, "return_c")] {
+        Command::SetParam {
+            block,
+            id: id.into(),
+            value: Some(0.5),
+        }
+        .apply(&mut song)
+        .unwrap();
+    }
+    let compiled = compile(&song);
+    let (m, s, b) = (
+        compiled.slots[&mixer],
+        compiled.slots[&40],
+        compiled.slots[&bus],
+    );
+    // A stereo pedal hears its send on both sides and returns on C.
+    for cable in [
+        ((m, "send_c"), (s, "l")),
+        ((m, "send_c"), (s, "r")),
+        ((s, "l"), (b, "return_c_l")),
+        ((s, "r"), (b, "return_c_r")),
+    ] {
+        assert!(compiled.cables.contains(&cable), "{cable:?}");
+    }
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+
+    let with_levels = song.clone();
+    let undo_remove = edit(&mut song, TopologyEdit::RemoveReturn(2));
+    let json = song.to_json();
+    assert!(!json.contains("send_c") && !json.contains("return_c"), "{json}");
+    assert!(!compile(&song).slots.contains_key(&40));
+    undo_remove.apply(&mut song).unwrap();
+    assert_eq!(song, with_levels);
+    undo_add.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+}

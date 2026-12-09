@@ -54,8 +54,9 @@ struct Scheduled {
     tick: f64,
 }
 
-/// Most ports a module may declare in each direction.
-pub const MAX_PORTS: usize = 48;
+/// Most ports a module may declare in each direction: the input mask
+/// (`connected_inputs`) is 64 bits.
+pub const MAX_PORTS: usize = 64;
 
 struct Slot {
     module: Box<dyn Module>,

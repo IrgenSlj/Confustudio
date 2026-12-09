@@ -2,8 +2,10 @@ use alloc::format;
 use alloc::string::String;
 
 use crate::song::{Song, Track, TrackKind, registered};
+use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::topology::Return;
 use crate::{Block, BlockId, Chain, DocError, Group, Voice};
 
 /// Structural edits. Each is validated against the resulting routing before
@@ -140,6 +142,16 @@ pub enum TopologyEdit {
         /// `true` to grow, `false` to shrink.
         grow: bool,
     },
+    /// Open a return channel on a free send, holding one pedal.
+    AddReturn {
+        /// The send that feeds it, zero based (A = 0).
+        send: usize,
+        /// Its pedal.
+        block: Block,
+    },
+    /// Close a return channel: its pedal and params go, and so do every
+    /// send level to it and its level on the master.
+    RemoveReturn(usize),
     /// Rename a group.
     RenameGroup {
         /// Group strip ID.
@@ -463,6 +475,32 @@ impl TopologyEdit {
                 }
                 gather(song, *group);
             }
+            Self::AddReturn { send, block } => {
+                if song.topology.return_on(*send).is_some() {
+                    return Err(invalid(format!("send {send} already has a return")));
+                }
+                let at = song.topology.returns.partition_point(|r| r.send < *send);
+                song.topology.returns.insert(
+                    at,
+                    Return {
+                        send: *send,
+                        effects: vec![*block],
+                    },
+                );
+            }
+            Self::RemoveReturn(send) => {
+                let at = song
+                    .topology
+                    .returns
+                    .iter()
+                    .position(|r| r.send == *send)
+                    .ok_or_else(|| invalid(format!("no return on send {send}")))?;
+                for pedal in song.topology.returns.remove(at).effects {
+                    forget_params(song, pedal.id);
+                    song.topology.missing.remove(&pedal.id);
+                }
+                forget_send(song, *send);
+            }
             Self::RenameGroup { group, name } => {
                 song.topology
                     .groups
@@ -587,6 +625,33 @@ fn copy_channel(song: &mut Song, from: usize, to: usize) {
                 .collect();
             overrides.extend(copies);
         }
+    }
+}
+
+/// Clears every level on a send: each channel's and group's send and the
+/// return's level on the master, in the song and its scenes.
+fn forget_send(song: &mut Song, send: usize) {
+    let letter = confu_modules::mixer::SEND_LETTERS[send];
+    let (channel, group, level) = (
+        format!("_send_{letter}"),
+        format!("send_{letter}"),
+        format!("return_{letter}"),
+    );
+    let (mixer, bus) = (song.topology.mixer, song.topology.bus);
+    let strips: Vec<BlockId> = song.topology.groups.iter().map(|g| g.strip.id).collect();
+    for params in core::iter::once(&mut song.params)
+        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+    {
+        params.retain(|block, overrides| {
+            if *block == mixer {
+                overrides.retain(|id, _| !id.ends_with(&channel));
+            } else if strips.contains(block) {
+                overrides.remove(&group);
+            } else if *block == bus {
+                overrides.remove(&level);
+            }
+            !overrides.is_empty()
+        });
     }
 }
 

@@ -2,7 +2,7 @@
 //!
 //! The mixer routes any channel to bus A–D instead of the main sum; each
 //! group's inserts process that bus, and this strip ends it: gain (dB),
-//! balance, mute, and two post-fader sends to the shared returns. It feeds
+//! balance, mute, and eight post-fader sends (A–H) to the return channels. It feeds
 //! the master bus. Sends taken on the member channels go straight to the
 //! returns, as on a console: the group's inserts never colour them.
 //!
@@ -19,12 +19,15 @@ const GAIN: usize = 0;
 const PAN: usize = 1;
 const MUTE: usize = 2;
 const SEND_A: usize = 3;
-const SEND_B: usize = 4;
+use crate::mixer::SENDS;
+
+/// Frames per inner chunk: the fader gain and send source are staged here.
+const CHUNK: usize = 64;
 
 /// Gain smoothing time constant, as on the mixer channels.
 const SMOOTH_MS: f32 = 8.0;
 
-const PARAMS: [ParamDescriptor; 5] = [
+const PARAMS: [ParamDescriptor; 3 + SENDS] = [
     ParamDescriptor {
         id: "gain",
         name: "Gain",
@@ -80,6 +83,72 @@ const PARAMS: [ParamDescriptor; 5] = [
         smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
         labels: &[],
     },
+    ParamDescriptor {
+        id: "send_c",
+        name: "Send C",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "send_d",
+        name: "Send D",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "send_e",
+        name: "Send E",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "send_f",
+        name: "Send F",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "send_g",
+        name: "Send G",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+        labels: &[],
+    },
+    ParamDescriptor {
+        id: "send_h",
+        name: "Send H",
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        curve: Curve::Fader,
+        smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+        labels: &[],
+    },
 ];
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -91,24 +160,36 @@ const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     }
 }
 
-const INPUTS: [PortDescriptor; 4] = [
+const INPUTS: [PortDescriptor; 2 + SENDS] = [
     port("l", "Left"),
     port("r", "Right"),
     port("send_a", "Members' Send A"),
     port("send_b", "Members' Send B"),
+    port("send_c", "Members' Send C"),
+    port("send_d", "Members' Send D"),
+    port("send_e", "Members' Send E"),
+    port("send_f", "Members' Send F"),
+    port("send_g", "Members' Send G"),
+    port("send_h", "Members' Send H"),
 ];
-const OUTPUTS: [PortDescriptor; 4] = [
+const OUTPUTS: [PortDescriptor; 2 + SENDS] = [
     port("l", "Left"),
     port("r", "Right"),
     port("send_a", "Send A"),
     port("send_b", "Send B"),
+    port("send_c", "Send C"),
+    port("send_d", "Send D"),
+    port("send_e", "Send E"),
+    port("send_f", "Send F"),
+    port("send_g", "Send G"),
+    port("send_h", "Send H"),
 ];
 
 /// Descriptor for `confu.group`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.group",
     name: "Group",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -120,14 +201,14 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         controls: &["gain", "pan", "mute", "send_a", "send_b"],
         pages: &[Page {
             name: "Group",
-            params: &["gain", "pan", "mute", "send_a", "send_b"],
+            params: &["gain", "pan", "mute", "send_a", "send_b", "send_c", "send_d", "send_e", "send_f", "send_g", "send_h"],
         }],
     },
 };
 
-/// Target linear gains: left, right, send A, send B, and the plain fader
-/// gain that carries the members' own sends.
-fn targets(p: &[f32]) -> [f32; 5] {
+/// Target linear gains: left, right, the plain fader gain that carries the
+/// members' own sends, then sends A–H.
+fn targets(p: &[f32]) -> [f32; 3 + SENDS] {
     let gain = if p[MUTE] < 0.5 {
         confu_sdk::fader_gain(p[GAIN])
     } else {
@@ -147,19 +228,18 @@ fn targets(p: &[f32]) -> [f32; 5] {
     } else {
         sqrt2 * math::sin(angle)
     };
-    [
-        gain * left,
-        gain * right,
-        gain * p[SEND_A],
-        gain * p[SEND_B],
-        gain,
-    ]
+    core::array::from_fn(|i| match i {
+        0 => gain * left,
+        1 => gain * right,
+        2 => gain,
+        k => gain * p[SEND_A + k - 3],
+    })
 }
 
 /// The group strip.
 #[derive(Debug)]
 pub struct Group {
-    gains: [OnePole; 5],
+    gains: [OnePole; 3 + SENDS],
 }
 
 impl Default for Group {
@@ -172,7 +252,7 @@ impl Group {
     /// A strip at default params.
     pub fn new() -> Self {
         let mut g = Self {
-            gains: [OnePole::new(0.0); 5],
+            gains: [OnePole::new(0.0); 3 + SENDS],
         };
         g.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -205,19 +285,50 @@ impl Module for Group {
             g.set_target(t);
         }
         let inp = ctx.inputs;
-        let [l, r, a, b] = ctx.outputs else {
+        let connected = ctx.connected_inputs;
+        let [l, r, sends @ ..] = &mut *ctx.outputs else {
             return;
         };
-        for i in 0..ctx.frames {
-            let [gl, gr, ga, gb, g] = self.gains.each_mut().map(OnePole::tick);
-            let (x, y) = (inp[0][i], inp[1][i]);
-            l[i] = x * gl;
-            r[i] = y * gr;
-            // The members' sends follow the fader and mute, so the group
-            // acts as one instrument: muted, its echoes stop too.
-            let send = (x + y) * 0.5;
-            a[i] = inp[2][i] * g + send * ga;
-            b[i] = inp[3][i] * g + send * gb;
+        let (fader, rest) = self.gains.split_at_mut(3);
+        let [gl, gr, g] = fader else {
+            unreachable!("three fader gains")
+        };
+        let mut start = 0;
+        while start < ctx.frames {
+            let end = (start + CHUNK).min(ctx.frames);
+            // The fader gain and the strip's own send source, per frame.
+            let mut gain = [0.0f32; CHUNK];
+            let mut source = [0.0f32; CHUNK];
+            for (j, i) in (start..end).enumerate() {
+                let (x, y) = (inp[0][i], inp[1][i]);
+                l[i] = x * gl.tick();
+                r[i] = y * gr.tick();
+                gain[j] = g.tick();
+                source[j] = (x + y) * 0.5;
+            }
+            for (k, (out, gk)) in sends.iter_mut().zip(rest.iter_mut()).enumerate() {
+                let members = connected & (1 << (2 + k)) != 0;
+                let live = gk.value() != 0.0 || gk.target() != 0.0;
+                let out = &mut out[start..end];
+                match (members, live) {
+                    (false, false) => out.fill(0.0),
+                    // The members' sends follow the fader and mute, so the
+                    // group acts as one instrument: muted, its echoes stop too.
+                    (true, false) => {
+                        let members = &inp[2 + k][start..end];
+                        for ((o, &m), &g) in out.iter_mut().zip(members).zip(&gain) {
+                            *o = m * g;
+                        }
+                    }
+                    (members, true) => {
+                        for (j, o) in out.iter_mut().enumerate() {
+                            let m = if members { inp[2 + k][start + j] } else { 0.0 };
+                            *o = m * gain[j] + source[j] * gk.tick();
+                        }
+                    }
+                }
+            }
+            start = end;
         }
     }
 }
@@ -284,5 +395,35 @@ mod tests {
             assert!((o[0] - x[0]).abs() < 0.01);
             assert!(o[4_000..].iter().all(|v| v.abs() < 1e-4));
         }
+    }
+
+    #[test]
+    fn a_late_send_carries_the_strip_without_any_member_send() {
+        const N: usize = 512;
+        let mut p = PARAMS.map(|p| p.default);
+        p[SEND_A + 7] = 1.0;
+        let mut g = Group::new();
+        g.reset(&p);
+        let left: Vec<f32> = (0..N).map(|i| math::sin(i as f32 * 0.03)).collect();
+        let silence = vec![0.0; N];
+        let mut inputs: Vec<&[f32]> = vec![&silence; 2 + SENDS];
+        inputs[0] = &left;
+        let mut outs: Vec<Vec<f32>> = vec![vec![1.0; N]; 2 + SENDS];
+        let mut outputs: Vec<&mut [f32]> = outs.iter_mut().map(|o| &mut o[..]).collect();
+        let mut queue = confu_sdk::EventQueue::new();
+        let transport = confu_sdk::Transport::default();
+        g.process(&mut ProcessContext {
+            frames: N,
+            inputs: &inputs,
+            outputs: &mut outputs,
+            params: &p,
+            connected_inputs: 0b11,
+            events: &[],
+            events_out: &mut queue,
+            transport: &transport,
+        });
+        let h: Vec<f32> = left.iter().map(|x| x * 0.5).collect();
+        assert_eq!(outs[2 + 7], h);
+        assert!(outs[2..2 + 7].iter().all(|o| o.iter().all(|&x| x == 0.0)));
     }
 }

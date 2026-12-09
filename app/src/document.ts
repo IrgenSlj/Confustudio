@@ -78,7 +78,12 @@ export type EqSettings = {
   filter?: number;
 };
 export type SoundPreviewKind = 'filter' | 'amp' | 'voice' | 'chorus';
-export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'group'; group: BlockId } | { kind: 'master' };
+export type Chain = { kind: 'voice'; instrument: BlockId } | { kind: 'group'; group: BlockId } | { kind: 'return'; send: number } | { kind: 'master' };
+/** A return channel: send A..H (0..7) feeding at most one pedal. */
+export type Return = { send: number; effects: Block[] };
+/** Sends and return channels the mixer has (A..H). */
+export const MAX_RETURNS = 8;
+export const SEND_LETTERS = 'abcdefgh';
 export type TrackMachine =
   | { kind: 'drum'; note: number }
   | { kind: 'melodic'; root: number; rows: number[]; gate: number };
@@ -137,7 +142,7 @@ export interface SampleReference {
 }
 
 export interface SongDocument {
-  version: 16;
+  version: 17;
   samples?: (SampleReference & { block: BlockId })[];
   tempo: number;
   swing: number;
@@ -146,7 +151,8 @@ export interface SongDocument {
   routing: {
     voices: Voice[];
     mixer: BlockId;
-    returns: [BlockId, BlockId];
+    /** Return channels by send, in send order. */
+    returns: Return[];
     /** `confu.master`: the returns and the master gain. */
     bus: BlockId;
     /** Master inserts, between the bus and the limiter. */
@@ -177,6 +183,8 @@ export type DocumentCommand =
   | { type: 'setScene'; index: number; params: BlockParams }
   | { type: 'insertBlock'; chain: Chain; index: number; block: Block }
   | { type: 'removeBlock'; block: BlockId }
+  | { type: 'addReturn'; send: number; block: Block }
+  | { type: 'removeReturn'; send: number }
   | { type: 'setBypass'; block: BlockId; bypass: boolean }
   | { type: 'setTrails'; block: BlockId; trails: boolean }
   | { type: 'setKey'; block: BlockId; key: BlockId | null }

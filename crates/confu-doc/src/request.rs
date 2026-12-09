@@ -30,7 +30,10 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             "voice" => Ok(Chain::Voice(r.field("instrument")?.block_id()?)),
             "master" => Ok(Chain::Master),
             "group" => Ok(Chain::Group(r.field("group")?.block_id()?)),
-            _ => Err(r.error("expected a voice, group or master chain")),
+            "return" => Ok(Chain::Return(
+                r.field("send")?.index(crate::MAX_RETURNS)? as usize,
+            )),
+            _ => Err(r.error("expected a voice, group, return or master chain")),
         }
     };
     let topology = |edit| Ok(Command::Topology(edit));
@@ -167,6 +170,13 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, DocError> {
             block: r.field("block")?.block()?,
         }),
         "removeBlock" => topology(TopologyEdit::RemoveBlock(id("block")?)),
+        "addReturn" => topology(TopologyEdit::AddReturn {
+            send: r.field("send")?.index(crate::MAX_RETURNS)? as usize,
+            block: r.field("block")?.block()?,
+        }),
+        "removeReturn" => topology(TopologyEdit::RemoveReturn(
+            r.field("send")?.index(crate::MAX_RETURNS)? as usize,
+        )),
         "setBypass" => topology(TopologyEdit::SetBypass {
             block: id("block")?,
             bypass: r.field("bypass")?.boolean()?,

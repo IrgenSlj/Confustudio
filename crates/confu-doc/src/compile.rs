@@ -300,7 +300,13 @@ pub fn compile(song: &Song) -> Compiled {
                 )]
             }),
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
-            bypass: bypass_code(block.module, block.bypass, block.trails),
+            // A return's pedal is bypassed in its wiring (see below): its
+            // send is the input, so passing it through would add it dry.
+            bypass: if routing.is_return(block.id) {
+                0
+            } else {
+                bypass_code(block.module, block.bypass, block.trails)
+            },
         }
     }));
     modules[song.tracks.len()..].sort_by_key(|module| module.slot);
@@ -311,21 +317,38 @@ pub fn compile(song: &Song) -> Compiled {
         .map(|t| ((slots[&t.seq], "events"), (slots[&t.target], "events")))
         .collect();
     // A keyed ducker hears its key track's notes.
-    for effect in routing
-        .voices
-        .iter()
-        .flat_map(|voice| &voice.effects)
-        .chain(routing.groups.iter().flat_map(|group| &group.effects))
-        .chain(&routing.master)
-    {
+    for effect in routing.inserts() {
         if let Some(key) = effect.key.filter(|_| !effect.is_missing()) {
             cables.push(((slots[&key], "events"), (slots[&effect.id], "events")));
         }
     }
     let mix = slots[&routing.mixer];
     let bus = slots[&routing.bus];
-    let delay = slots[&routing.returns[0]];
-    let reverb = slots[&routing.returns[1]];
+    // Each live return: the ports its send feeds (none while bypassed) and
+    // its stereo output. A bypassed return with trails keeps its output, so
+    // its tail rings out with no new input; one without falls silent.
+    let returns: Vec<_> = routing
+        .returns
+        .iter()
+        .filter_map(|r| {
+            let pedal = r.effects.first().filter(|p| !p.is_missing())?;
+            let slot = slots[&pedal.id];
+            let d = descriptor(pedal.module).expect("validated module");
+            let has = |id| d.inputs.iter().any(|p| p.id == id);
+            let inputs: Vec<Endpoint> = if pedal.bypass {
+                Vec::new()
+            } else if has("in") {
+                vec![(slot, "in")]
+            } else {
+                let (l, r) = stereo_input(d).expect("validated return pedal");
+                vec![(slot, l), (slot, r)]
+            };
+            let (left, right) = outputs(*pedal, &slots);
+            let output = (!pedal.bypass || has_trails(pedal.module) && pedal.trails)
+                .then(|| (left, right.unwrap_or(left)));
+            Some((r.send, inputs, output))
+        })
+        .collect();
     let mut voices: Vec<_> = routing.voices.iter().collect();
     voices.sort_by_key(|voice| voice.channel);
     // Mono voices that their inserts made stereo keep the mono pan law.
@@ -345,31 +368,32 @@ pub fn compile(song: &Song) -> Compiled {
         }
     }
     for (index, group) in routing.groups.iter().enumerate() {
-        let [left, right, send_a, send_b] = mixer::bus_ports(index).expect("groups validated");
+        let [left, right, sends @ ..] = mixer::bus_ports(index).expect("groups validated");
         let mut source = ((mix, left), Some((mix, right)));
         wire_chain(&mut cables, &mut source, &group.effects, &slots);
         let strip = slots[&group.strip.id];
         cables.extend([
             (source.0, (strip, "l")),
             (source.1.expect("bus chains are stereo"), (strip, "r")),
-            ((mix, send_a), (strip, "send_a")),
-            ((mix, send_b), (strip, "send_b")),
             ((strip, "l"), (bus, "l")),
             ((strip, "r"), (bus, "r")),
-            ((strip, "send_a"), (delay, "in")),
-            ((strip, "send_b"), (reverb, "in")),
         ]);
+        for (send, inputs, _) in &returns {
+            let port = mixer::send_port(*send).expect("validated send");
+            cables.push(((mix, sends[*send]), (strip, port)));
+            cables.extend(inputs.iter().map(|&input| ((strip, port), input)));
+        }
     }
-    cables.extend([
-        ((mix, "l"), (bus, "l")),
-        ((mix, "r"), (bus, "r")),
-        ((mix, "send_a"), (delay, "in")),
-        ((mix, "send_b"), (reverb, "in")),
-        ((delay, "l"), (bus, "return_a_l")),
-        ((delay, "r"), (bus, "return_a_r")),
-        ((reverb, "l"), (bus, "return_b_l")),
-        ((reverb, "r"), (bus, "return_b_r")),
-    ]);
+    cables.extend([((mix, "l"), (bus, "l")), ((mix, "r"), (bus, "r"))]);
+    for (send, inputs, output) in &returns {
+        let port = mixer::send_port(*send).expect("validated send");
+        cables.extend(inputs.iter().map(|&input| ((mix, port), input)));
+        if let Some((l, r)) = *output {
+            let master = &confu_modules::master::DESCRIPTOR;
+            let (ml, mr) = (master.inputs[2 + 2 * send].id, master.inputs[3 + 2 * send].id);
+            cables.extend([(l, (bus, ml)), (r, (bus, mr))]);
+        }
+    }
 
     let mut output = ((bus, "l"), Some((bus, "r")));
     wire_chain(&mut cables, &mut output, &routing.master, &slots);

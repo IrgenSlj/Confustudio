@@ -18,10 +18,7 @@ export function describeBlocks(song: SongDocument) {
     })),
     floor: {
       mixer: describeBlock({ id: mixer, module: 'confu.mixer' }),
-      sends: [
-        describeBlock({ id: returns[0], module: 'confu.delay' }),
-        describeBlock({ id: returns[1], module: 'confu.reverb' }),
-      ],
+      sends: returns.flatMap((r) => r.effects.map(describeBlock)),
       bus: describeBlock({ id: bus, module: 'confu.master' }),
       inserts: master.map(describeBlock),
       limiter: describeBlock({ id: limiter, module: 'confu.limiter' }),

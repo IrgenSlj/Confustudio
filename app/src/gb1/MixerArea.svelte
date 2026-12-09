@@ -5,17 +5,19 @@
   import type { BlocksWorkspace } from '../blocks/workspace';
   import type { Group, SongDocument } from '../document';
   import { BUS_NAMES, columnsOf, segments } from './groups';
+  import { SEND_LETTERS } from '../document';
+  import { freeSend, letterOf, returnName, stripKnobs } from './returns';
 
   /**
    * The mixer, in the middle of the box: one console strip directly above
-   * each track key, then the two returns and the master above their pinned
+   * each track key, then the return channels and the master above their pinned
    * keys. A strip holds what a hand plays live: the channel's EQ shape and
    * level on its little screen, pan, mute and solo, and a long fader. The
    * strip you touch becomes current, and the six big knobs beside the screen
    * then edit its EQ and sends. A shared kit spans its lanes until it is
    * split into one channel per drum.
    */
-  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, folded, mainsFolded = false, scroller = $bindable() }: {
+  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, onReturnEffects, onAddReturn, folded, mainsFolded = false, scroller = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -35,6 +37,10 @@
     /** Open a group's inserts (its first track becomes current). */
     onGroupEffects: (group: Group, trigger: HTMLButtonElement) => void;
     onUngroup: (group: number) => void;
+    /** Open a return channel's pedal (send 0..7 is A..H). */
+    onReturnEffects: (send: number, trigger: HTMLButtonElement) => void;
+    /** Open a new return channel on a free send and choose its pedal. */
+    onAddReturn: (send: number, trigger: HTMLButtonElement) => void;
     /** Folded groups show only their own column. */
     folded: ReadonlySet<number>;
     /** The returns are folded into the master (the track stripe's mains group). */
@@ -80,7 +86,7 @@
         meter: voice.effects.at(-1)?.id ?? voice.instrument.id,
         gain: control('gain', 'Level'), pan: control('pan', 'Pan'),
         tone3: [control('eq_low', 'Low'), control('eq_mid', 'Mid'), control('eq_high', 'High'), control('filter', 'Filter')],
-        sends: [control('send_a', 'Delay'), control('send_b', 'Reverb')],
+        sends: song.routing.returns.map((entry) => control(`send_${SEND_LETTERS[entry.send]}`, returnName(entry))),
         eq: eqSettings(voice.channel),
       };
     }));
@@ -94,15 +100,20 @@
     };
   }
 
-  const [delay, reverb] = $derived(song.routing.returns);
-  const returns = $derived([
-    { name: 'Delay', short: 'A', block: delay, fader: paramControl(workspace, song.routing.bus, 'confu.master', 'return_a', 'Return', 'ink', 'Delay Return'),
-      a: paramControl(workspace, delay, 'confu.delay', 'time', 'Time', 'ink', 'Delay Time'),
-      b: paramControl(workspace, delay, 'confu.delay', 'feedback', 'Fdbk', 'ink', 'Delay Feedback') },
-    { name: 'Reverb', short: 'B', block: reverb, fader: paramControl(workspace, song.routing.bus, 'confu.master', 'return_b', 'Return', 'ink', 'Reverb Return'),
-      a: paramControl(workspace, reverb, 'confu.reverb', 'size', 'Size', 'ink', 'Reverb Size'),
-      b: paramControl(workspace, reverb, 'confu.reverb', 'decay', 'Decay', 'ink', 'Reverb Decay') },
-  ]);
+  const CAPTIONS: Record<string, string> = { feedback: 'Fdbk', intensity: 'Inten', damping: 'Damp', suppress: 'Press' };
+  const caption = (id: string) => CAPTIONS[id] ?? id[0]!.toUpperCase() + id.slice(1, 5).replace('_', ' ');
+  /** One strip per return channel, in send order: its pedal's first two
+   * knobs and its level on the master. */
+  const returns = $derived(song.routing.returns.map((entry) => {
+    const name = returnName(entry);
+    const pedal = entry.effects[0];
+    return {
+      send: entry.send, name, letter: letterOf(entry.send), block: pedal?.id,
+      fader: paramControl(workspace, song.routing.bus, 'confu.master', `return_${SEND_LETTERS[entry.send]}`, 'Return', 'ink', `${name} Return`),
+      knobs: pedal ? stripKnobs(pedal.module).map((id) => paramControl(workspace, pedal.id, pedal.module, id, caption(id), 'ink', `${name} ${caption(id)}`)) : [],
+    };
+  }));
+  const nextSend = $derived(freeSend(song));
   const master = $derived(paramControl(workspace, song.routing.bus, 'confu.master', 'gain', 'Master', 'ink', 'Master Level'));
   /** Mouse dragging on the channel surface pans like native touch scrolling. */
   function panRail(node: HTMLElement) {
@@ -216,7 +227,7 @@
         {#if shift === 'tone'}
           <div class="cx-ch-tone" role="group" aria-label={`${strip.name} tone`}>{#each strip.tone3 as control (control.id)}{@render knob(control)}{/each}</div>
         {:else if shift === 'sends'}
-          <div class="cx-ch-tone is-sends" role="group" aria-label={`${strip.name} sends`}>{#each strip.sends as control (control.id)}{@render knob(control)}{/each}</div>
+          <div class="cx-ch-tone is-sends" class:is-many={strip.sends.length > 4} role="group" aria-label={`${strip.name} sends`}>{#each strip.sends as control (control.id)}{@render knob(control)}{/each}</div>
         {:else}
           {@render fader(strip.gain, levels[strip.meter] ?? 0)}
         {/if}
@@ -230,13 +241,23 @@
   </section>
   </div>
   <section class="cx-console-pinned" aria-label="Returns and master">
-    {#each mainsFolded ? [] : returns as bus (bus.name)}
-      <div class="cx-strip-ch is-bus" data-return={bus.name} role="group" aria-label={`${bus.name} return`}>
-        <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>{bus.name.toUpperCase()}</b><i>{bus.short}</i></span></div>
-        <div class="cx-ch-bus">{@render knob(bus.a)}{@render knob(bus.b)}</div>
-        {@render fader(bus.fader, levels[bus.block] ?? 0)}
+    {#each mainsFolded ? [] : returns as bus (bus.send)}
+      <div class="cx-strip-ch is-bus" data-return={bus.letter} role="group" aria-label={`Return ${bus.letter}, ${bus.name}`}>
+        <button type="button" class="cx-ch-screen cf-screen" aria-label={`Return ${bus.letter}: open its pedal`}
+          onclick={(event) => onReturnEffects(bus.send, event.currentTarget)}>
+          <span class="cx-ch-head cf-doto"><b>{bus.name.toUpperCase()}</b><i>RTN {bus.letter}</i></span>
+        </button>
+        <div class="cx-ch-bus">{#each bus.knobs as control (control.id)}{@render knob(control)}{/each}</div>
+        {@render fader(bus.fader, bus.block === undefined ? 0 : levels[bus.block] ?? 0)}
       </div>
     {/each}
+    {#if !mainsFolded && nextSend !== null}
+      <div class="cx-strip-ch is-bus is-add" role="group" aria-label="New return">
+        <button type="button" class="cx-add-return cx-screen-key" aria-label={`Open return ${letterOf(nextSend)} with a pedal of your choice`}
+          title="A new return channel: pick any pedal, then send to it from each channel (Shift → Send)"
+          onclick={(event) => onAddReturn(nextSend, event.currentTarget)}>+<span>RTN {letterOf(nextSend)}</span></button>
+      </div>
+    {/if}
     <div class="cx-strip-ch is-master" role="group" aria-label="Master">
       <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>MASTER</b><i>LR</i></span>{@render meter(levels[masterId] ?? 0, 'Output level')}</div>
       <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift !== 'fader'} data-mode={shift}

@@ -123,6 +123,21 @@ pub struct Group {
     pub effects: Vec<Block>,
 }
 
+/// Most return channels: one per mixer send.
+pub const MAX_RETURNS: usize = mixer::SENDS;
+
+/// A return channel, as on a console's aux returns: the sum of every
+/// channel's send `send` (A = 0) runs through one pedal, wet only, into the
+/// master at its return level. One pedal per return keeps the CPU cost of
+/// a send predictable; an empty return is silent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Return {
+    /// The mixer send that feeds it, zero based.
+    pub send: usize,
+    /// Its pedal, if any: at most one.
+    pub effects: Vec<Block>,
+}
+
 /// Effect-chain location.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chain {
@@ -132,9 +147,11 @@ pub enum Chain {
     Master,
     /// A group's inserts, addressed by its strip block ID.
     Group(BlockId),
+    /// A return channel's pedal, addressed by its send (A = 0).
+    Return(usize),
 }
 
-/// Routing for the groovebox. The mixer, two shared returns, the master bus
+/// Routing for the groovebox. The mixer, its return channels, the master bus
 /// and the final limiter form the floor; the limiter is always last, so its
 /// true-peak ceiling holds for everything above it. Voice chains and master inserts can be edited independently.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,8 +160,8 @@ pub struct Topology {
     pub voices: Vec<Voice>,
     /// Mixer block identity.
     pub mixer: BlockId,
-    /// Delay and reverb return block identities.
-    pub returns: [BlockId; 2],
+    /// Return channels, in send order.
+    pub returns: Vec<Return>,
     /// Master bus (`confu.master`: returns and gain) block identity.
     pub bus: BlockId,
     /// Final limiter (`confu.limiter`) block identity.
@@ -175,7 +192,16 @@ impl Topology {
             })
             .collect(),
             mixer: Slot::MIXER,
-            returns: [Slot::DELAY, Slot::REVERB],
+            returns: vec![
+                Return {
+                    send: 0,
+                    effects: vec![Block::new(Slot::DELAY, "confu.delay")],
+                },
+                Return {
+                    send: 1,
+                    effects: vec![Block::new(Slot::REVERB, "confu.reverb")],
+                },
+            ],
             bus: Slot::MASTER,
             limiter: Slot::LIMITER,
             master: vec![Block::new(Slot::PUNCH, "confu.punch")],
@@ -194,12 +220,25 @@ impl Topology {
         self.groups.iter().position(|g| g.strip.id == strip)
     }
 
+    /// The return channel on a send.
+    pub fn return_on(&self, send: usize) -> Option<&Return> {
+        self.returns.iter().find(|r| r.send == send)
+    }
+
+    /// Whether a block is a return channel's pedal.
+    pub fn is_return(&self, id: BlockId) -> bool {
+        self.returns
+            .iter()
+            .any(|r| r.effects.iter().any(|b| b.id == id))
+    }
+
     /// The requested insert chain, if present.
     pub fn chain(&self, chain: Chain) -> Option<&[Block]> {
         match chain {
             Chain::Voice(id) => Some(&self.voice(id)?.effects),
             Chain::Master => Some(&self.master),
             Chain::Group(id) => Some(&self.group(id)?.effects),
+            Chain::Return(send) => Some(&self.return_on(send)?.effects),
         }
     }
 
@@ -216,16 +255,34 @@ impl Topology {
             Chain::Group(id) => {
                 Some(&mut self.groups.iter_mut().find(|g| g.strip.id == id)?.effects)
             }
+            Chain::Return(send) => Some(
+                &mut self
+                    .returns
+                    .iter_mut()
+                    .find(|r| r.send == send)?
+                    .effects,
+            ),
         }
     }
 
-    /// Every insert chain, voices first, then groups, then the master.
+    /// Every insert chain: voices, groups, the master, then the returns.
     pub(crate) fn chains_mut(&mut self) -> impl Iterator<Item = &mut Vec<Block>> {
         self.voices
             .iter_mut()
             .map(|voice| &mut voice.effects)
             .chain(self.groups.iter_mut().map(|group| &mut group.effects))
             .chain(core::iter::once(&mut self.master))
+            .chain(self.returns.iter_mut().map(|r| &mut r.effects))
+    }
+
+    /// Every insert, in [`Self::chains_mut`] order.
+    pub(crate) fn inserts(&self) -> impl Iterator<Item = &Block> {
+        self.voices
+            .iter()
+            .flat_map(|voice| &voice.effects)
+            .chain(self.groups.iter().flat_map(|group| &group.effects))
+            .chain(&self.master)
+            .chain(self.returns.iter().flat_map(|r| &r.effects))
     }
 
     /// The voice owning an instrument block.
@@ -242,10 +299,9 @@ impl Topology {
             })
             .chain([
                 Block::new(self.mixer, "confu.mixer"),
-                Block::new(self.returns[0], "confu.delay"),
-                Block::new(self.returns[1], "confu.reverb"),
                 Block::new(self.bus, "confu.master"),
             ])
+            .chain(self.returns.iter().flat_map(|r| r.effects.iter().copied()))
             .chain(self.groups.iter().flat_map(|group| {
                 group
                     .effects
@@ -272,13 +328,7 @@ impl Topology {
             }
         }
 
-        for effect in self
-            .voices
-            .iter()
-            .flat_map(|voice| &voice.effects)
-            .chain(self.groups.iter().flat_map(|group| &group.effects))
-            .chain(&self.master)
-        {
+        for effect in self.inserts() {
             if effect.is_missing() != self.missing.contains_key(&effect.id) {
                 return Err(format!(
                     "insert {} disagrees with its missing record",
@@ -341,6 +391,21 @@ impl Topology {
                     voice.channel + 1
                 ));
             }
+        }
+        if self.returns.len() > MAX_RETURNS
+            || self.returns.windows(2).any(|w| w[0].send >= w[1].send)
+            || self.returns.iter().any(|r| r.send >= MAX_RETURNS)
+        {
+            return Err(format!(
+                "returns need distinct sends A–H, in order, at most {MAX_RETURNS}"
+            ));
+        }
+        for r in &self.returns {
+            if r.effects.len() > 1 {
+                return Err(format!("a return holds one pedal; return {} has more", r.send));
+            }
+            // A send is a mono sum, so the pedal starts as an insert would.
+            check_chain(&confu_modules::mixer::DESCRIPTOR, &r.effects)?;
         }
         let last = check_chain(&confu_modules::master::DESCRIPTOR, &self.master)?;
         if !fits(last, &confu_modules::limiter::DESCRIPTOR) {

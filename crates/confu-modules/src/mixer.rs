@@ -1,6 +1,7 @@
-//! `confu.mixer`: sixteen mono or stereo channels to a stereo bus plus two mono sends.
+//! `confu.mixer`: sixteen mono or stereo channels to a stereo bus plus eight
+//! mono sends (A–H), one per return channel.
 //!
-//! Per channel: gain (dB), pan, mute, solo, send A, send B,
+//! Per channel: gain (dB), pan, mute, solo, sends A–H,
 //! and a three-band console EQ (low shelf, mid bell, high shelf, each with
 //! a sweepable frequency; the bell's width is adjustable) before the fader. Sends are post-fader. If any channel is soloed,
 //! unsoloed channels are silent. Every gain change, including mute, solo and
@@ -34,8 +35,16 @@ use confu_sdk::{
 pub const CHANNELS: usize = 16;
 /// Params per channel, in order: gain, pan, mute, solo, send_a, send_b,
 /// eq_low, eq_mid, eq_mid_freq, eq_high, eq_low_freq, eq_mid_q,
-/// eq_high_freq, bus, filter.
-pub const PER_CHANNEL: usize = 15;
+/// eq_high_freq, bus, filter, send_c … send_h (v10 appended them, so the
+/// first fifteen keep their places).
+pub const PER_CHANNEL: usize = 21;
+/// Post-fader sends per channel and group, one per return channel.
+pub const SENDS: usize = 8;
+/// Send letters, in send order.
+pub const SEND_LETTERS: [&str; SENDS] = ["a", "b", "c", "d", "e", "f", "g", "h"];
+/// Outputs per destination (the main sum or a group bus): left, right,
+/// then the sends.
+pub const STRIDE: usize = 2 + SENDS;
 /// Group buses a channel can be routed to instead of the main sum.
 pub const BUSES: usize = 4;
 /// Display labels of the output switch: the main sum, then buses A–D.
@@ -46,7 +55,10 @@ const PAN: usize = 1;
 const MUTE: usize = 2;
 const SOLO: usize = 3;
 const SEND_A: usize = 4;
+#[cfg(test)]
 const SEND_B: usize = 5;
+/// Each send's param, in send order.
+const SEND_PARAMS: [usize; SENDS] = [SEND_A, 5, 15, 16, 17, 18, 19, 20];
 const EQ_LOW: usize = 6;
 const EQ_MID: usize = 7;
 const EQ_MID_FREQ: usize = 8;
@@ -251,6 +263,72 @@ macro_rules! channel {
                 smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
                 labels: &[],
             },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_send_c"),
+                name: concat!("Ch ", $n, " Send C"),
+                unit: Unit::Percent,
+                min: 0.0,
+                max: 1.0,
+                default: 0.0,
+                curve: Curve::Fader,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_send_d"),
+                name: concat!("Ch ", $n, " Send D"),
+                unit: Unit::Percent,
+                min: 0.0,
+                max: 1.0,
+                default: 0.0,
+                curve: Curve::Fader,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_send_e"),
+                name: concat!("Ch ", $n, " Send E"),
+                unit: Unit::Percent,
+                min: 0.0,
+                max: 1.0,
+                default: 0.0,
+                curve: Curve::Fader,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_send_f"),
+                name: concat!("Ch ", $n, " Send F"),
+                unit: Unit::Percent,
+                min: 0.0,
+                max: 1.0,
+                default: 0.0,
+                curve: Curve::Fader,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_send_g"),
+                name: concat!("Ch ", $n, " Send G"),
+                unit: Unit::Percent,
+                min: 0.0,
+                max: 1.0,
+                default: 0.0,
+                curve: Curve::Fader,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
+            ParamDescriptor {
+                id: concat!("ch", $n, "_send_h"),
+                name: concat!("Ch ", $n, " Send H"),
+                unit: Unit::Percent,
+                min: 0.0,
+                max: 1.0,
+                default: 0.0,
+                curve: Curve::Fader,
+                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
+                labels: &[],
+            },
         ]
     };
 }
@@ -346,34 +424,69 @@ const INPUTS: [PortDescriptor; 3 * CHANNELS] = [
     port("ch16_r", "Ch 16 Right"),
 ];
 
-const OUTPUTS: [PortDescriptor; 4 + 4 * BUSES] = [
+const OUTPUTS: [PortDescriptor; STRIDE * (1 + BUSES)] = [
     port("l", "Left"),
     port("r", "Right"),
     port("send_a", "Send A"),
     port("send_b", "Send B"),
+    port("send_c", "Send C"),
+    port("send_d", "Send D"),
+    port("send_e", "Send E"),
+    port("send_f", "Send F"),
+    port("send_g", "Send G"),
+    port("send_h", "Send H"),
     port("bus_a_l", "Bus A Left"),
     port("bus_a_r", "Bus A Right"),
     port("bus_a_send_a", "Bus A Send A"),
     port("bus_a_send_b", "Bus A Send B"),
+    port("bus_a_send_c", "Bus A Send C"),
+    port("bus_a_send_d", "Bus A Send D"),
+    port("bus_a_send_e", "Bus A Send E"),
+    port("bus_a_send_f", "Bus A Send F"),
+    port("bus_a_send_g", "Bus A Send G"),
+    port("bus_a_send_h", "Bus A Send H"),
     port("bus_b_l", "Bus B Left"),
     port("bus_b_r", "Bus B Right"),
     port("bus_b_send_a", "Bus B Send A"),
     port("bus_b_send_b", "Bus B Send B"),
+    port("bus_b_send_c", "Bus B Send C"),
+    port("bus_b_send_d", "Bus B Send D"),
+    port("bus_b_send_e", "Bus B Send E"),
+    port("bus_b_send_f", "Bus B Send F"),
+    port("bus_b_send_g", "Bus B Send G"),
+    port("bus_b_send_h", "Bus B Send H"),
     port("bus_c_l", "Bus C Left"),
     port("bus_c_r", "Bus C Right"),
     port("bus_c_send_a", "Bus C Send A"),
     port("bus_c_send_b", "Bus C Send B"),
+    port("bus_c_send_c", "Bus C Send C"),
+    port("bus_c_send_d", "Bus C Send D"),
+    port("bus_c_send_e", "Bus C Send E"),
+    port("bus_c_send_f", "Bus C Send F"),
+    port("bus_c_send_g", "Bus C Send G"),
+    port("bus_c_send_h", "Bus C Send H"),
     port("bus_d_l", "Bus D Left"),
     port("bus_d_r", "Bus D Right"),
     port("bus_d_send_a", "Bus D Send A"),
     port("bus_d_send_b", "Bus D Send B"),
+    port("bus_d_send_c", "Bus D Send C"),
+    port("bus_d_send_d", "Bus D Send D"),
+    port("bus_d_send_e", "Bus D Send E"),
+    port("bus_d_send_f", "Bus D Send F"),
+    port("bus_d_send_g", "Bus D Send G"),
+    port("bus_d_send_h", "Bus D Send H"),
 ];
 
 /// The output port IDs of a group bus, zero based (A = 0): left, right,
-/// send A, send B. Its members' sends go to the group, not the returns, so
+/// sends A–H. Its members' sends go to the group, not the returns, so
 /// the group's fader and mute govern everything its members make.
-pub fn bus_ports(bus: usize) -> Option<[&'static str; 4]> {
-    (bus < BUSES).then(|| core::array::from_fn(|i| OUTPUTS[4 + 4 * bus + i].id))
+pub fn bus_ports(bus: usize) -> Option<[&'static str; STRIDE]> {
+    (bus < BUSES).then(|| core::array::from_fn(|i| OUTPUTS[STRIDE * (bus + 1) + i].id))
+}
+
+/// The main output port of a send, zero based (A = 0).
+pub fn send_port(send: usize) -> Option<&'static str> {
+    (send < SENDS).then(|| OUTPUTS[2 + send].id)
 }
 
 macro_rules! page {
@@ -396,6 +509,12 @@ macro_rules! page {
                 concat!("ch", $n, "_eq_high_freq"),
                 concat!("ch", $n, "_bus"),
                 concat!("ch", $n, "_filter"),
+                concat!("ch", $n, "_send_c"),
+                concat!("ch", $n, "_send_d"),
+                concat!("ch", $n, "_send_e"),
+                concat!("ch", $n, "_send_f"),
+                concat!("ch", $n, "_send_g"),
+                concat!("ch", $n, "_send_h"),
             ],
         }
     };
@@ -405,7 +524,7 @@ macro_rules! page {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 9,
+    version: 10,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -439,12 +558,14 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     },
 };
 
-/// Smoothed linear gains of one channel: mono left, mono right, send A,
-/// send B, stereo left, stereo right; then how much of the right side a
-/// mono-origin channel folds into the left, and the left into the right.
+/// Smoothed linear gains of one channel: mono left, mono right, stereo
+/// left, stereo right; then how much of the right side a mono-origin
+/// channel folds into the left, and the left into the right.
 #[derive(Clone, Copy, Debug)]
 struct Strip {
-    gains: [OnePole; 8],
+    gains: [OnePole; 6],
+    /// Post-fader send gains, A–H.
+    sends: [OnePole; SENDS],
     /// Where the fader and pan go: 0 the main sum, 1.. a group bus.
     route: usize,
     /// The route asked for; differs from `route` while switching.
@@ -459,7 +580,8 @@ const SWITCH: usize = 256;
 
 impl Strip {
     const NEW: Self = Self {
-        gains: [OnePole::new(0.0); 8],
+        gains: [OnePole::new(0.0); 6],
+        sends: [OnePole::new(0.0); SENDS],
         route: 0,
         next: 0,
         switching: None,
@@ -707,8 +829,8 @@ impl Default for Mixer {
     }
 }
 
-/// Target gains for one channel, in [`Strip`] order.
-fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 8] {
+/// Target gains for one channel, in [`Strip`] order, then its sends.
+fn targets(params: &[f32], ch: usize, any_solo: bool) -> ([f32; 6], [f32; SENDS]) {
     let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
     let audible = p[MUTE] < 0.5 && (!any_solo || p[SOLO] >= 0.5);
     let gain = if audible {
@@ -724,18 +846,19 @@ fn targets(params: &[f32], ch: usize, any_solo: bool) -> [f32; 8] {
     let sqrt2 = core::f32::consts::SQRT_2;
     let balance_left = if p[PAN] <= 0.0 { 1.0 } else { sqrt2 * left };
     let balance_right = if p[PAN] >= 0.0 { 1.0 } else { sqrt2 * right };
-    [
-        gain * left,
-        gain * right,
-        gain * p[SEND_A],
-        gain * p[SEND_B],
-        gain * balance_left,
-        gain * balance_right,
-        // Fold: half of the far side at the hard pan, so a dual-mono
-        // input stays whole.
-        (-p[PAN]).max(0.0) * 0.5,
-        p[PAN].max(0.0) * 0.5,
-    ]
+    (
+        [
+            gain * left,
+            gain * right,
+            gain * balance_left,
+            gain * balance_right,
+            // Fold: half of the far side at the hard pan, so a dual-mono
+            // input stays whole.
+            (-p[PAN]).max(0.0) * 0.5,
+            p[PAN].max(0.0) * 0.5,
+        ],
+        SEND_PARAMS.map(|k| gain * p[k]),
+    )
 }
 
 fn any_solo(params: &[f32]) -> bool {
@@ -767,7 +890,7 @@ impl Module for Mixer {
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
         for s in &mut self.strips {
-            for g in &mut s.gains {
+            for g in s.gains.iter_mut().chain(&mut s.sends) {
                 g.set_time(SMOOTH_MS, ctx.sample_rate);
             }
         }
@@ -799,7 +922,11 @@ impl Module for Mixer {
     fn reset(&mut self, params: &[f32]) {
         let solo = any_solo(params);
         for (ch, s) in self.strips.iter_mut().enumerate() {
-            for (g, t) in s.gains.iter_mut().zip(targets(params, ch, solo)) {
+            let (gains, sends) = targets(params, ch, solo);
+            for (g, t) in s.gains.iter_mut().zip(gains) {
+                g.reset(t);
+            }
+            for (g, t) in s.sends.iter_mut().zip(sends) {
                 g.reset(t);
             }
             s.route = route(params, ch);
@@ -820,19 +947,21 @@ impl Module for Mixer {
         let n = ctx.frames;
         let solo = any_solo(ctx.params);
         let connected = ctx.connected_inputs;
-        let [l, r, a, b, buses @ ..] = ctx.outputs else {
+        let outputs = &mut *ctx.outputs;
+        if outputs.len() < 2 {
             return;
-        };
-        for out in [&mut *l, &mut *r, &mut *a, &mut *b] {
-            out[..n].fill(0.0);
         }
-        for out in buses.iter_mut() {
+        for out in outputs.iter_mut() {
             out[..n].fill(0.0);
         }
         let rate = self.sample_rate;
         let origin = self.origin;
         for (ch, (strip, eq)) in self.strips.iter_mut().zip(&mut self.eqs).enumerate() {
-            for (g, t) in strip.gains.iter_mut().zip(targets(ctx.params, ch, solo)) {
+            let (gains, sends) = targets(ctx.params, ch, solo);
+            for (g, t) in strip.gains.iter_mut().zip(gains) {
+                g.set_target(t);
+            }
+            for (g, t) in strip.sends.iter_mut().zip(sends) {
                 g.set_target(t);
             }
             for (s, t) in eq
@@ -847,7 +976,7 @@ impl Module for Mixer {
             if connected & ((1 << ch) | (3 << stereo)) == 0 {
                 // Nothing plugged in: silent, so only the settings move, and
                 // they land exactly where a later connection expects them.
-                for g in &mut strip.gains {
+                for g in strip.gains.iter_mut().chain(&mut strip.sends) {
                     g.reset(g.target());
                 }
                 for s in &mut eq.settings {
@@ -879,46 +1008,43 @@ impl Module for Mixer {
                 }
                 eq.update(rate);
                 let flat = eq.is_flat();
-                let [dl, dr, da, db]: [&mut [f32]; 4] = match strip.route {
-                    bus if bus == 0 || buses.len() < 4 * bus => {
-                        [&mut *l, &mut *r, &mut *a, &mut *b]
-                    }
-                    bus => {
-                        let [dl, dr, da, db] = &mut buses[4 * (bus - 1)..4 * bus] else {
-                            unreachable!("four outputs per bus")
-                        };
-                        [&mut **dl, &mut **dr, &mut **da, &mut **db]
-                    }
+                // A host may give fewer outputs (no buses): stay on the main sum.
+                let count = outputs.len();
+                let base = match strip.route {
+                    bus if STRIDE * (bus + 1) > count => 0,
+                    bus => STRIDE * bus,
                 };
+                let dest = &mut outputs[base..(base + STRIDE).min(count)];
                 let switching = strip.switching;
                 let fade = |i: usize| Strip::fade(switching.unwrap_or(0) + i - start);
+                // The post-fade, pre-send signal of this chunk.
+                let mut send = [0.0f32; EQ_CHUNK];
+                let [dl, dr, ..] = dest else {
+                    unreachable!("two main outputs")
+                };
                 if mono {
                     let input = &ctx.inputs[ch][start..end];
-                    for (i, &x) in (start..end).zip(input) {
-                        let x = if flat { x } else { eq.tick(0, x) };
-                        let [mut gl, mut gr, mut ga, mut gb, ..] =
-                            strip.gains.each_mut().map(OnePole::tick);
+                    for ((i, &x), s) in (start..end).zip(input).zip(&mut send) {
+                        let mut x = if flat { x } else { eq.tick(0, x) };
+                        let [gl, gr, ..] = strip.gains.each_mut().map(OnePole::tick);
                         if switching.is_some() {
-                            let f = fade(i);
-                            [gl, gr, ga, gb] = [gl * f, gr * f, ga * f, gb * f];
+                            x *= fade(i);
                         }
                         dl[i] += x * gl;
                         dr[i] += x * gr;
-                        da[i] += x * ga;
-                        db[i] += x * gb;
+                        *s = x;
                     }
                 } else {
                     let folded = origin & (1 << ch) != 0;
-                    for i in start..end {
+                    for (i, s) in (start..end).zip(&mut send) {
                         let (mut left, mut right) =
                             (ctx.inputs[stereo][i], ctx.inputs[stereo + 1][i]);
                         if !flat {
                             left = eq.tick(0, left);
                             right = eq.tick(1, right);
                         }
-                        let [ml, mr, mut ga, mut gb, sl, sr, fl, fr] =
-                            strip.gains.each_mut().map(OnePole::tick);
-                        let (mut gl, mut gr) = if folded {
+                        let [ml, mr, sl, sr, fl, fr] = strip.gains.each_mut().map(OnePole::tick);
+                        let (gl, gr) = if folded {
                             // Fold the far side in; centre (both 0) leaves
                             // the sides untouched, bit for bit.
                             if fl != 0.0 {
@@ -933,13 +1059,30 @@ impl Module for Mixer {
                         };
                         if switching.is_some() {
                             let f = fade(i);
-                            [gl, gr, ga, gb] = [gl * f, gr * f, ga * f, gb * f];
+                            left *= f;
+                            right *= f;
                         }
                         dl[i] += left * gl;
                         dr[i] += right * gr;
-                        let send = (left + right) * 0.5;
-                        da[i] += send * ga;
-                        db[i] += send * gb;
+                        *s = (left + right) * 0.5;
+                    }
+                }
+                // Sends at rest cost nothing: only a live gain is run.
+                for (k, g) in strip.sends.iter_mut().enumerate() {
+                    if g.value() == 0.0 && g.target() == 0.0 {
+                        continue;
+                    }
+                    match dest.get_mut(2 + k) {
+                        Some(d) => {
+                            for (i, &x) in (start..end).zip(&send) {
+                                d[i] += x * g.tick();
+                            }
+                        }
+                        None => {
+                            for _ in start..end {
+                                g.tick();
+                            }
+                        }
                     }
                 }
                 if let Some(pos) = switching {
@@ -1009,12 +1152,12 @@ mod tests {
         n: usize,
         block: usize,
         params_at: impl Fn(usize) -> Vec<f32>,
-    ) -> [Vec<f32>; 4 + 4 * BUSES] {
+    ) -> [Vec<f32>; STRIDE * (1 + BUSES)] {
         let mut m = Mixer::new();
         m.reset(&params_at(0));
         let tone: Vec<f32> = (0..n).map(|i| math::sin(i as f32 * 0.02) * 0.5).collect();
         let silence = vec![0.0; n];
-        let mut outs: [Vec<f32>; 4 + 4 * BUSES] = core::array::from_fn(|_| vec![0.0; n]);
+        let mut outs: [Vec<f32>; STRIDE * (1 + BUSES)] = core::array::from_fn(|_| vec![0.0; n]);
         let mut q = confu_sdk::EventQueue::new();
         let transport = confu_sdk::Transport::default();
         let mut start = 0;
@@ -1054,15 +1197,15 @@ mod tests {
         let main = render_routed(2_048, 128, |_| p.clone());
         p[BUS] = 2.0;
         let on_b = render_routed(2_048, 128, |_| p.clone());
-        // Bus B is outputs 8 to 11; the main sum and main sends stay empty.
-        for (bus, out) in (8..12).zip(0..4) {
+        // Bus B is outputs 20 to 29; the main sum and main sends stay empty.
+        for (bus, out) in (20..30).zip(0..4) {
             assert_eq!(on_b[bus], main[out], "output {bus}");
             assert!(
                 main[out].iter().any(|&x| x != 0.0),
                 "output {out} carries sound"
             );
         }
-        for other in (0..4).chain(4..8).chain(12..20) {
+        for other in (0..20).chain(30..50) {
             assert!(on_b[other].iter().all(|&x| x == 0.0), "output {other}");
         }
     }
@@ -1080,8 +1223,8 @@ mod tests {
             }
         }
         // Main fades out over SWITCH samples, then bus A fades in.
-        let (main, bus) = (&reference[0], &reference[4]);
-        assert!(reference[6..8].iter().all(|o| o.iter().all(|&x| x == 0.0)));
+        let (main, bus) = (&reference[0], &reference[STRIDE]);
+        assert!(reference[STRIDE + 2..2 * STRIDE].iter().all(|o| o.iter().all(|&x| x == 0.0)));
         let total: Vec<f32> = main.iter().zip(bus).map(|(a, b)| a + b).collect();
         let max_step = total
             .windows(2)

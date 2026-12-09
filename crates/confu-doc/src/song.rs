@@ -17,14 +17,15 @@ use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 use crate::automation::Automation;
 use crate::error::DocError;
 use crate::layout::Slot;
-use crate::topology::{Block, BlockId, Group, MISSING, Topology, Voice};
+use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
 
 /// First document version that may carry sampler sources.
 pub const SAMPLER_VERSION: u32 = 15;
 
 /// Current document version. v16 leaves the eight-band EQ's inner bands
-/// (2, 4, 5 and 7) off; see `migrate`.
-pub const VERSION: u32 = 16;
+/// (2, 4, 5 and 7) off; v17 turns the two fixed returns into return
+/// channels A–H that each hold one pedal; see `migrate`.
+pub const VERSION: u32 = 17;
 /// Scenes per song.
 pub const SCENES: usize = 8;
 /// Steps a pattern holds; a track plays the first [`Track::length`].
@@ -435,11 +436,14 @@ impl Song {
         self.params.get(&block)?.get(id).copied()
     }
 
-    /// The default in this routing context. Inserts keep a dry path; shared
-    /// send returns use the module's wet-only defaults.
+    /// The default in this routing context. Inserts keep a dry path; a
+    /// return channel's pedal is wet only (the dry signal is already in the
+    /// mix).
     pub fn parameter_default(&self, block: BlockId, param: &ParamDescriptor) -> f64 {
-        let is_return = self.topology.returns.contains(&block);
+        let is_return = self.topology.is_return(block);
         match param.id {
+            "dry" if is_return => 0.0,
+            "mix" if is_return => 1.0,
             "dry" if !is_return => 1.0,
             "mix"
                 if !is_return
@@ -1095,7 +1099,18 @@ pub(crate) fn topology_value(topology: &Topology) -> Value {
         ("mixer", id(topology.mixer)),
         (
             "returns",
-            Value::Array(topology.returns.into_iter().map(id).collect()),
+            Value::Array(
+                topology
+                    .returns
+                    .iter()
+                    .map(|r| {
+                        object(vec![
+                            ("send", id(r.send as u32)),
+                            ("effects", chain(&r.effects)),
+                        ])
+                    })
+                    .collect(),
+            ),
         ),
         ("bus", id(topology.bus)),
         ("limiter", id(topology.limiter)),
@@ -1314,11 +1329,17 @@ impl<'a> Reader<'a> {
                 .map(|e| e.insert(&missing))
                 .collect::<Result<Vec<_>, _>>()
         };
-        let returns = self.field("returns")?;
-        let items = returns.items()?;
-        let [delay, reverb] = items.as_slice() else {
-            return Err(returns.error("expected two shared return IDs"));
-        };
+        let returns = self
+            .field("returns")?
+            .items()?
+            .iter()
+            .map(|r| {
+                Ok(Return {
+                    send: r.field("send")?.index(crate::topology::MAX_RETURNS)? as usize,
+                    effects: effects(r.field("effects")?)?,
+                })
+            })
+            .collect::<Result<_, DocError>>()?;
         let voices = self
             .field("voices")?
             .items()?
@@ -1328,7 +1349,7 @@ impl<'a> Reader<'a> {
         Ok(Topology {
             voices,
             mixer: self.field("mixer")?.block_id()?,
-            returns: [delay.block_id()?, reverb.block_id()?],
+            returns,
             bus: self.field("bus")?.block_id()?,
             limiter: self.field("limiter")?.block_id()?,
             master: effects(self.field("master")?)?,

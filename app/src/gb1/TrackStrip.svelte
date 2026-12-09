@@ -1,12 +1,14 @@
 <script lang="ts">
+  import { letterOf, returnName } from './returns';
+  import type { ChainTarget } from './Pedalboard.svelte';
   import { cap, light, toneOf, type Track } from './controls';
-  import type { BlockId, Group, SongDocument } from '../document';
+  import { MAX_RETURNS, type BlockId, type Group, type SongDocument } from '../document';
   import { BUS_NAMES, groupOf, segments } from './groups';
   import drumIcon from './design/icons/drum.svg';
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, chain = 'voice', mainsFolded = $bindable(false), muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, onMaster, onGroup, onGroupKey, onMoveGroup, onResizeGroup, onFold, onUngroup }: {
+  let { song, track, chain = 'voice', mainsFolded = $bindable(false), muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, returnSend = 0, onMaster, onGroup, onGroupKey, onMoveGroup, onResizeGroup, onFold, onUngroup }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
@@ -22,10 +24,13 @@
     onMute: (lane: Track, immediate: boolean) => void;
     onMove: (id: number, index: number) => void;
     onAdd: (trigger: HTMLButtonElement) => void;
-    onReturns: (bus: 'Delay' | 'Reverb') => void;
+    /** A return channel's key (send 0..7 is A..H). */
+    onReturns: (send: number) => void;
+    /** The current return, lit when `chain` is 'return'. */
+    returnSend?: number;
     onMaster: (trigger: HTMLButtonElement) => void;
     /** Whose effects the FX key opens: the master and group keys light when theirs. */
-    chain?: 'voice' | 'group' | 'master';
+    chain?: ChainTarget;
     /** The returns and main fold to MST, here and in the mixer. */
     mainsFolded?: boolean;
     /** Group these tracks. */
@@ -341,8 +346,12 @@
     <div class="cx-group is-mains" role="group" aria-label="Returns and main">
       <div class="cx-group-keys">
         {#if !mainsFolded}
-          <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Delay')} aria-label="Delay return"><span class="cx-tkey-num value-11">A</span><span class="cx-tkey-name label-11">Delay</span></button>
-          <button type="button" class="cx-tkey is-bus" onclick={() => onReturns('Reverb')} aria-label="Reverb return"><span class="cx-tkey-num value-11">B</span><span class="cx-tkey-name label-11">Rev</span></button>
+          {#each song.routing.returns as entry (entry.send)}
+            {@const current = chain === 'return' && returnSend === entry.send}
+            <button type="button" class="cx-tkey is-bus" class:is-current={current} aria-pressed={current} onclick={() => onReturns(entry.send)}
+              aria-label={`Return ${letterOf(entry.send)}, ${returnName(entry)}`}><span class="cx-tkey-num value-11">{letterOf(entry.send)}</span><span class="cx-tkey-name label-11">{returnName(entry)}</span></button>
+          {/each}
+          {#if song.routing.returns.length < MAX_RETURNS}<span class="cx-return-gap" aria-hidden="true"></span>{/if}
         {/if}
         <button type="button" class="cx-tkey is-master" class:is-current={chain === 'master'} aria-pressed={chain === 'master'} onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
       </div>

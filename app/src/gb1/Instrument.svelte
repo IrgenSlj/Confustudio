@@ -3,7 +3,7 @@
   import engineWasmUrl from '../wasm/confu_web.wasm?url';
   import { ActionMap, connectMidi, MidiNotes } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
-  import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
+  import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, MAX_RETURNS, SEND_LETTERS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { AudioRecoveryError, EngineHost } from '../engine';
@@ -42,6 +42,8 @@
   import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
   import { freeChannels, freshIds, splitCommands } from './studio-document';
+  import { letterOf, returnName } from './returns';
+  import type { ChainTarget } from './Pedalboard.svelte';
   import { groupAfterMove, groupName, groupOf, members } from './groups';
   import { CHORDS, chordId, chordLabel } from './chords';
   import { blankStep, controls, light, noteName, midiNoteRange, performanceControl, swingControl, tempoControl as songTempo, toneOf, withLive, screenBanks, type ControlModel, type Page, type Track } from './controls';
@@ -209,7 +211,9 @@
   /** Automated params' live positions (0–1) by control id, while playing. */
   let liveValues = $state<Record<string, number>>({});
   let picker = $state<'add' | 'replace' | null>(null);
-  let chainTarget = $state<'voice' | 'group' | 'master'>('voice');
+  let chainTarget = $state<ChainTarget>('voice');
+  /** The return channel the effects panel shows when `chainTarget` is 'return'. */
+  let returnSend = $state(0);
   /** The returns fold into the master's key and strip. */
   let mainsFolded = $state(false);
   let pendingGraph = $state(false);
@@ -356,7 +360,8 @@
       const values = new Map(workspace?.parameters(song.routing.mixer).map(({ id, value }) => [id, value]) ?? []);
       const channel = song.routing.voices.find((voice) => voice.instrument.id === track.instrument)?.channel ?? 0;
       const percent = (id: string) => `${Math.round((values.get(`ch${channel + 1}_${id}`) ?? 0) * 100)}%`;
-      return [`Delay ${percent('send_a')}`, `Reverb ${percent('send_b')}`, `Limit ${limiterReduction.toFixed(1)} dB`];
+      return [...song.routing.returns.slice(0, 2).map((entry) => `${returnName(entry)} ${percent(`send_${SEND_LETTERS[entry.send]}`)}`),
+        `Limit ${limiterReduction.toFixed(1)} dB`];
     }
     if (area === 'mixer') {
       return [`Out ${toDb(masterDisplay?.truePeak ?? 0)} dBTP`, `${(masterDisplay?.lufs ?? -70) > -70 ? masterDisplay!.lufs.toFixed(1) : '−∞'} LUFS`,
@@ -393,9 +398,15 @@
   const RAIL_COLUMNS = 6;
   const COLUMNS = $derived.by(() => {
     const gap = 6;
-    const n = Math.max(1, Math.min(RAIL_COLUMNS, (song?.tracks.length ?? 1) + (song?.routing.groups?.length ?? 0)));
+    const returns = song?.routing.returns.length ?? 0;
+    // The pinned group: each return (unless folded) and the master, and a
+    // slim slot that opens the next return while there is a free send.
+    const pinned = (mainsFolded ? 0 : returns) + 1;
+    const slot = !mainsFolded && returns < MAX_RETURNS ? 40 + gap : 0;
+    // Nine columns fit; the returns take theirs from the scrolling rail.
+    const n = Math.max(2, Math.min(RAIL_COLUMNS, 9 - pinned, (song?.tracks.length ?? 1) + (song?.routing.groups?.length ?? 0)));
     // Inner width of the strip (892) less the add key, pinned divider and gaps.
-    const width = Math.floor((892 - 12 - 12 - 52 - gap * n) / (n + 3));
+    const width = Math.floor((892 - 12 - 12 - 52 - slot - gap * (n + pinned - 3)) / (n + pinned));
     return { width: Math.max(64, Math.min(96, width)), gap };
   });
   const mixerChannels = descriptor('confu.mixer').params.filter((param) => /^ch\d+_gain$/.test(param.id)).length;
@@ -407,6 +418,7 @@
   const visiblePedals = $derived.by(() => {
     if (!song || !rightOpen || screensaver) return [];
     if (chainTarget === 'master') return song.routing.master;
+    if (chainTarget === 'return') return song.routing.returns.find((entry) => entry.send === returnSend)?.effects ?? [];
     if (chainTarget === 'group') {
       return song.routing.groups?.find((group) => group.strip.id === trackVoice?.group)?.effects ?? [];
     }
@@ -657,7 +669,7 @@
     }
     // The selected instrument's own telemetry drives the live filter sweep.
     if (track) blocks.set(track.instrument, { ...blocks.get(track.instrument), block: track.instrument, sound: true });
-    for (const block of song.routing.returns) blocks.set(block, { block });
+    for (const entry of song.routing.returns) for (const { id } of entry.effects) blocks.set(id, { block: id });
     // Group strips feed their column meters.
     for (const group of song.routing.groups ?? []) blocks.set(group.strip.id, { block: group.strip.id });
     if (punchBlock !== undefined) blocks.set(punchBlock, { ...blocks.get(punchBlock), block: punchBlock, gainReduction: true });
@@ -1612,7 +1624,7 @@
     if (await editGraph({ type: 'batch', commands })) speakerMessage = 'KIT SPLIT. EVERY DRUM HAS ITS OWN STRIP.';
   }
 
-  function showEffects(target: 'voice' | 'group' | 'master', trigger: HTMLButtonElement) {
+  function showEffects(target: ChainTarget, trigger: HTMLButtonElement) {
     chainTarget = target;
     releasePunches();
     if (sidesInline) panels.right = true;
@@ -1623,10 +1635,14 @@
     void tick().then(() => document.querySelector<HTMLElement>('.cx-side[data-panel="effects"]')?.focus({ preventScroll: true }));
   }
 
-  async function showReturn(bus: 'Delay' | 'Reverb') {
+  /** A return's key: its chain becomes current (the FX key opens its
+   * pedal) and the mixer shows its fader. */
+  async function showReturn(send: number) {
+    returnSend = send;
+    pickChain('return');
     showArea('mixer');
     await tick();
-    document.querySelector<HTMLElement>(`[data-return="${bus}"] .cf-fader-body`)?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>(`[data-return="${letterOf(send)}"] .cf-fader-body`)?.focus({ preventScroll: true });
   }
 
   function moveTrack(id: number, index: number) {
@@ -1682,8 +1698,8 @@
 
   /** A tap on a group or master key makes its chain current without opening
    * the effects; the FX key then opens it, or an open rack follows it. */
-  function pickChain(target: 'voice' | 'group' | 'master') {
-    if (chainTarget === target) return;
+  function pickChain(target: ChainTarget) {
+    if (chainTarget === target && target !== 'return') return;
     chainTarget = target;
     releasePunches();
   }
@@ -2385,7 +2401,9 @@
         <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
           canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
           onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
-          onGroupEffects={(group, trigger) => { groupKey(group, 'tap', trigger, false); if (members(song!, group).length) showEffects('group', trigger); }} onUngroup={(group) => void ungroup(group)} {folded} {mainsFolded} />
+          onGroupEffects={(group, trigger) => { groupKey(group, 'tap', trigger, false); if (members(song!, group).length) showEffects('group', trigger); }} onUngroup={(group) => void ungroup(group)} {folded} {mainsFolded}
+          onReturnEffects={(send, trigger) => { returnSend = send; showEffects('return', trigger); }}
+          onAddReturn={(send, trigger) => { returnSend = send; showEffects('return', trigger); }} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} bind:scale={rollScale}
@@ -2480,7 +2498,7 @@
         onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded} onFold={fold}
         onMoveGroup={(group, steps) => void editGraph({ type: 'batch', commands: Array.from({ length: Math.abs(steps) }, () => ({ type: 'moveGroup' as const, group, step: Math.sign(steps) })) })}
         onResizeGroup={(group, grow) => void editGraph({ type: 'resizeGroup', group, grow })} onUngroup={(group) => void ungroup(group)}
-        onReturns={(bus) => void showReturn(bus)} onMaster={() => { pickChain('master'); speakerMessage = 'MASTER'; }} />
+        {returnSend} onReturns={(send) => { void showReturn(send); speakerMessage = `RETURN ${letterOf(send)}`; }} onMaster={() => { pickChain('master'); speakerMessage = 'MASTER'; }} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
       {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}
@@ -2555,8 +2573,8 @@
   {#if workspace && song}
     <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" aria-label="Effects rack" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
-      {@render sideHead('Effect', 'Close effects', () => closeSide('right'), chainTarget === 'master' ? 'Master' : chainTarget === 'group' ? 'Group' : undefined)}
-      <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
+      {@render sideHead('Effect', 'Close effects', () => closeSide('right'), chainTarget === 'master' ? 'Master' : chainTarget === 'group' ? 'Group' : chainTarget === 'return' ? `Return ${letterOf(returnSend)}` : undefined)}
+      <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} send={returnSend} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
         onUngroup={(group) => void ungroup(group)} {reductions} {spectra} tick={duckTick} {playing}
         onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
     </section>

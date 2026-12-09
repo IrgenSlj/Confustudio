@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Whose effects the board shows: a track, its group, a return channel or the master. */
+  export type ChainTarget = 'voice' | 'group' | 'master' | 'return';
+</script>
+
 <script lang="ts">
   import { deviceCap } from './knob-store.svelte';
   import Control from './Control.svelte';
@@ -6,7 +11,8 @@
   import { paramControl, toneOf, type ControlModel, type Track } from './controls';
   import { blockDescriptor, descriptor, moduleDescriptors, toNormalized } from '../params';
   import type { BlocksWorkspace } from '../blocks/workspace';
-  import type { Chain, DocumentCommand, SongDocument } from '../document';
+  import { SEND_LETTERS, type Chain, type DocumentCommand, type SongDocument } from '../document';
+  import { letterOf } from './returns';
   import { BLENDS, TRAILS, DARK_PRINTS, KINDS, PRINTS, cordPath, faceOf, focusOf, layoutOf, miniOf, rankOf } from './pedals';
   import PresetBar from './PresetBar.svelte';
   import { dragSelect } from './drag-select';
@@ -14,15 +20,17 @@
   import EqScreen from './EqScreen.svelte';
   import type { DuckParams } from './duck';
 
-  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, spectra = {}, tick = 0, playing = false, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, spectra = {}, tick = 0, playing = false, send = 0, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
-    target: 'voice' | 'group' | 'master';
+    target: ChainTarget;
+    /** The return channel shown when `target` is 'return' (0..7 is A..H). */
+    send?: number;
     phone: boolean;
     busy: boolean;
     performanceValues: Record<string, number>;
-    onTarget: (target: 'voice' | 'group' | 'master') => void;
+    onTarget: (target: ChainTarget) => void;
     /** Gain reduction in dB by block (dynamics pedals' meters). */
     reductions?: Record<number, number>;
     /** Output spectrum by block (64 log bands, dB), behind the EQ curve. */
@@ -119,10 +127,13 @@
   }
   const voice = $derived(song.routing.voices.find((candidate) => candidate.instrument.id === track?.instrument));
   const group = $derived(voice?.group === undefined ? undefined : song.routing.groups?.find((candidate) => candidate.strip.id === voice.group));
+  /** The return channel on `send`; undefined until it is opened. */
+  const ret = $derived(song.routing.returns.find((entry) => entry.send === send));
   const chain = $derived<Chain | null>(target === 'master' ? { kind: 'master' }
+    : target === 'return' ? { kind: 'return', send }
     : target === 'group' ? (group ? { kind: 'group', group: group.strip.id } : null)
     : voice ? { kind: 'voice', instrument: voice.instrument.id } : null);
-  const items = $derived(target === 'master' ? song.routing.master : target === 'group' ? group?.effects ?? [] : voice?.effects ?? []);
+  const items = $derived(target === 'master' ? song.routing.master : target === 'return' ? ret?.effects ?? [] : target === 'group' ? group?.effects ?? [] : voice?.effects ?? []);
   const effects = moduleDescriptors.filter((module) => module.block.family === 'effect')
     .sort((a, b) => rankOf(a.id) - rankOf(b.id) || a.name.localeCompare(b.name));
   /** One of each effect per chain: a second copy only doubles a pass. */
@@ -142,8 +153,9 @@
   const duplicateReturns = $derived.by(() => {
     if (target !== 'voice' || !voice) return new Set<string>();
     const controls = workspace.parameters(song.routing.mixer);
-    return new Set([['send_a', 'confu.delay'], ['send_b', 'confu.reverb']].flatMap(([send, module]) =>
-      module && controls.some((value) => value.id === `ch${voice.channel + 1}_${send}` && value.value > 0) ? [module] : []));
+    return new Set(song.routing.returns.flatMap((entry) => entry.effects
+      .filter(() => controls.some((value) => value.id === `ch${voice.channel + 1}_send_${SEND_LETTERS[entry.send]}` && value.value > 0))
+      .map((pedal) => pedal.module)));
   });
   let choosing = $state(false);
   let dragged = $state<{ pointer: number; from: number; to: number } | null>(null);
@@ -167,7 +179,36 @@
     return applied;
   }
 
+  /** A return holds one pedal: choosing another swaps it in place, and the
+   * first choice opens the return channel. */
+  async function setReturnPedal(module: string) {
+    const [id] = freshIds(song, 1);
+    const block = { id: id!, module };
+    const old = ret?.effects[0];
+    const place: DocumentCommand = !ret ? { type: 'addReturn', send, block }
+      : old ? { type: 'batch', commands: [{ type: 'removeBlock', block: old.id }, { type: 'insertBlock', chain: { kind: 'return', send }, index: 0, block }] }
+      : { type: 'insertBlock', chain: { kind: 'return', send }, index: 0, block };
+    const commands: DocumentCommand[] = [place];
+    if (module === 'confu.eq') {
+      for (const band of [1, 3, 6, 8]) commands.push({ type: 'setParam', block: block.id, param: `b${band}_on`, value: 1 });
+    }
+    const name = descriptor(module).name;
+    if (await edit({ type: 'batch', commands }, ret ? `Return ${letterOf(send)} is now ${name}` : `Return ${letterOf(send)} opened with ${name}`)) choosing = false;
+  }
+
+  // A new return opens straight onto the pedal list.
+  $effect(() => { if (target === 'return' && !ret) choosing = true; });
+
+  async function closeReturn() {
+    if (!ret) return;
+    if (await edit({ type: 'removeReturn', send }, `Return ${letterOf(send)} closed`)) onTarget('master');
+  }
+
   async function add(modules: string[]) {
+    if (target === 'return') {
+      if (modules[0]) await setReturnPedal(modules[0]);
+      return;
+    }
     if (!chain) return;
     const destination = chain;
     const ids = freshIds(song, modules.length);
@@ -206,6 +247,9 @@
 
 <div class="st-fx-targets" role="group" aria-label="Pedalboard target">
   <button type="button" class="gb-text-key" aria-pressed={target === 'voice'} onclick={() => { onTarget('voice'); choosing = false; rejection = ''; }}>Track</button>
+  {#if target === 'return'}
+    <button type="button" class="gb-text-key" aria-pressed="true">Return {letterOf(send)}</button>
+  {/if}
   {#if group}
     <button type="button" class="gb-text-key" aria-pressed={target === 'group'} onclick={() => { onTarget('group'); choosing = false; rejection = ''; }}>Group</button>
   {/if}
@@ -216,6 +260,9 @@
 {#if target === 'group' && group && onUngroup}
   <div class="st-panel-chip"><strong>{group.name} group inserts</strong>
     <button type="button" class="gb-text-key" disabled={busy} onclick={() => onUngroup?.(group.strip.id)}>Ungroup</button></div>
+{:else if target === 'return' && ret}
+  <div class="st-panel-chip"><strong>Return {letterOf(send)} · one pedal, fully wet</strong>
+    <button type="button" class="gb-text-key" disabled={busy} onclick={() => void closeReturn()}>Close return</button></div>
 {:else if target === 'voice' && track && song.tracks.filter((candidate) => candidate.instrument === track?.instrument).length > 1}
   <div class="st-panel-chip"><span class="value-11">Shared kit inserts</span></div>
 {/if}
@@ -223,7 +270,7 @@
 <div class="cf-pedal-board" bind:clientWidth={boardWidth}>
   <div class="cf-pedal-board-port cf-pedal-board-port--in">
     <span class="cf-pedal-jack cf-pedal-jack--out is-plugged" aria-hidden="true"></span>
-    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Master bus' : target === 'group' ? 'Group bus in' : 'Instrument out'}</span>
+    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Master bus' : target === 'return' ? `Send ${letterOf(send)}` : target === 'group' ? 'Group bus in' : 'Instrument out'}</span>
     {#if target === 'voice' && track}<span class="cf-pedal-board-port-sub">{track.name}</span>{/if}
   </div>
   <div class="cf-pedal-board-list" bind:this={list}>
@@ -387,7 +434,7 @@
       </div>
     {/each}
     {#if !items.length}
-      <div class="cf-board-empty"><span class="ui-13">No inserts. The signal goes straight through{target === 'voice' ? '; the Delay and Reverb sends live on the mixer' : ''}.</span></div>
+      <div class="cf-board-empty"><span class="ui-13">{#if target === 'return'}No pedal yet. Choose one; each channel's send to {letterOf(send)} feeds it.{:else}No inserts. The signal goes straight through{target === 'voice' ? '; the sends to the returns live on the mixer' : ''}.{/if}</span></div>
     {/if}
   </div>
   <!-- On the master the cord runs past the tail into the limiter's input. -->
@@ -410,7 +457,7 @@
   <button type="button" class="cf-pedal-board-add" disabled={busy || !chain} aria-expanded={choosing}
     onclick={() => { choosing = !choosing; rejection = ''; duplicateWarning = ''; }}>
     <span class="cf-pedal-board-add-plus" aria-hidden="true"><svg viewBox="0 0 16 16"><path d={choosing ? 'M4 4L12 12M12 4L4 12' : 'M8 3V13M3 8H13'} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></span>
-    <span class="cf-pedal-board-add-label">{choosing ? 'Close effect list' : 'Add effect'}</span>
+    <span class="cf-pedal-board-add-label">{choosing ? 'Close effect list' : target === 'return' ? (items.length ? 'Swap pedal' : 'Choose pedal') : 'Add effect'}</span>
   </button>
   </div>
   {#if target === 'master'}
@@ -455,7 +502,7 @@
   {/if}
   <div class="cf-pedal-board-port cf-pedal-board-port--out">
     <span class="cf-pedal-jack cf-pedal-jack--in is-plugged" aria-hidden="true"></span>
-    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Main out' : target === 'group' ? 'Group fader · master' : 'To mixer'}</span>
+    <span class="cf-pedal-board-port-name">{target === 'master' ? 'Main out' : target === 'return' ? 'Return fader · master' : target === 'group' ? 'Group fader · master' : 'To mixer'}</span>
   </div>
   <span class="gb-sr-only" aria-live="polite">{notice}</span>
 </div>

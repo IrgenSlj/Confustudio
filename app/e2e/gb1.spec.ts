@@ -1077,6 +1077,29 @@ test('saves a sound preset, loads it back in one undo step, and keeps it after a
   await expect(manage).toHaveCount(0);
 });
 
+test('opens a return with any pedal, swaps it, sends to it and closes it', async ({ page }) => {
+  await page.goto('/');
+  await gear(page).getByRole('button', { name: 'Mixer', exact: true }).click();
+  await page.getByRole('button', { name: /^Open return C/ }).click();
+  const fx = page.locator('.cx-side[data-panel="effects"]');
+  await fx.getByRole('button', { name: 'BananaMontana' }).click();
+  await expect(page.getByRole('button', { name: 'Return C, Sat' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Return C, Sat' })).toBeVisible();
+  await fx.getByRole('button', { name: 'Swap pedal' }).click();
+  await fx.getByRole('button', { name: 'Psychotonic' }).click();
+  await expect(page.getByRole('group', { name: 'Return C, Fuzz' })).toBeVisible();
+  await expect(fx.locator('.cf-pedal')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Close effects' }).click();
+  // Shift steps to the send knobs: one per return.
+  const shift = page.locator('.cx-shift');
+  await shift.click();
+  await shift.click();
+  await expect(page.getByRole('slider', { name: /Fuzz$/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Return C: open its pedal' }).click();
+  await fx.getByRole('button', { name: 'Close return' }).click();
+  await expect(page.getByRole('group', { name: 'Return C, Fuzz' })).toHaveCount(0);
+});
+
 test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {
   const legacy = await readFile(new URL('../../tests/doc/factory-song.json', import.meta.url), 'utf8');
   await page.addInitScript((song) => localStorage.setItem('confu.song.v1', song), legacy);
@@ -1085,9 +1108,9 @@ test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ 
     await trackKey(page, 'Bass').press('Alt+ArrowLeft');
     await expect(panel(page, 'Tracks').locator('[data-lane]').nth(index)).toHaveAccessibleName('Bass');
   }
-  await page.getByRole('button', { name: 'Delay return' }).click();
+  await page.getByRole('button', { name: 'Return A, Delay' }).click();
   await page.getByRole('slider', { name: 'Delay Return', exact: true }).press('ArrowDown');
-  await page.getByRole('button', { name: 'Reverb return' }).click();
+  await page.getByRole('button', { name: 'Return B, Reverb' }).click();
   await expect(page.getByRole('slider', { name: 'Reverb Return', exact: true })).toBeFocused();
   await expect(gear(page).getByRole('button', { name: 'Mixer', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Select Hat, shared kit channel' }).click();
@@ -2003,7 +2026,7 @@ test('the mixer shows nine whole strips and the keyboard reaches the rest', asyn
     const rail = document.querySelector('.cx-console-rail')!.getBoundingClientRect();
     const strips = [...document.querySelectorAll('.cx-console > .cx-strip-ch:not(.is-shared-link)')];
     const shown = strips.filter((strip) => { const box = strip.getBoundingClientRect(); return box.left >= rail.left - 1 && box.right <= rail.right + 1; });
-    return { shown: shown.length + document.querySelectorAll('.cx-console-pinned > .cx-strip-ch').length, total: strips.length };
+    return { shown: shown.length + document.querySelectorAll('.cx-console-pinned > .cx-strip-ch:not(.is-add)').length, total: strips.length };
   });
   const first = await whole();
   expect(first.shown).toBe(9);

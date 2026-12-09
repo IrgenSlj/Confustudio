@@ -21,21 +21,24 @@ use crate::topology::Topology;
 pub fn migrate(value: &Value) -> Result<Song, DocError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
-        16.0 => Song::from_value_current(value),
+        17.0 => Song::from_value_current(value),
+        16.0 => Song::from_value_current(&return_channels(value)),
         // v13 added step chords (absent: none); v15 sampler sources; v16
         // turns the EQ's inner bands off.
-        15.0 | 13.0 | 12.0 => Song::from_value_current(&eq_inner_bands_off(value)),
+        15.0 | 13.0 | 12.0 => {
+            Song::from_value_current(&return_channels(&eq_inner_bands_off(value)))
+        }
         // v9 added track automation (absent: none); v10 insert bypass
         // (absent: on); v11 groups (absent: none); v12 stores a melodic
         // step's note in semitones instead of a row of the track's scale.
-        11.0 | 10.0 | 9.0 | 8.0 => {
-            Song::from_value_current(&eq_inner_bands_off(&rows_to_notes(value)))
-        }
+        11.0 | 10.0 | 9.0 | 8.0 => Song::from_value_current(&return_channels(
+            &eq_inner_bands_off(&rows_to_notes(value)),
+        )),
         // v6 added track lengths (absent reads as 16) and longer patterns;
         // v7 per-track patterns in arrangement sections (absent: none).
-        7.0 | 6.0 | 5.0 => {
-            Song::from_value_current(&eq_inner_bands_off(&rows_to_notes(&v7_to_v8(value))))
-        }
+        7.0 | 6.0 | 5.0 => Song::from_value_current(&return_channels(&eq_inner_bands_off(
+            &rows_to_notes(&v7_to_v8(value)),
+        ))),
         4.0 => v4(value),
         3.0 => v4(&v3_to_v4(value)),
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
@@ -224,6 +227,58 @@ fn v7_to_v8(value: &Value) -> Value {
     // Out-of-range IDs fail validation later, with a proper error.
     if bus >= 0.0 && bus <= f64::from(u32::MAX) && bus.fract() == 0.0 {
         move_ceiling(&mut out, bus as u32, limiter);
+    }
+    Value::Object(out)
+}
+
+/// v16 and older: the two fixed returns, a delay block and a reverb block
+/// by ID, become return channels A and B that hold them as their pedals.
+/// The sound is unchanged: the same blocks, params and send levels.
+fn return_channels(value: &Value) -> Value {
+    let Value::Object(fields) = value else {
+        return value.clone();
+    };
+    let mut out = fields.clone();
+    for (key, routing) in out.iter_mut() {
+        if key == "version" {
+            *routing = Value::Number(f64::from(crate::song::VERSION));
+        }
+        if key != "routing" {
+            continue;
+        }
+        let Value::Object(routing) = routing else {
+            continue;
+        };
+        for (key, returns) in routing.iter_mut() {
+            if key != "returns" {
+                continue;
+            }
+            let Value::Array(ids) = returns else {
+                continue;
+            };
+            // Already return channels (a current song saved under an old
+            // version number): keep them.
+            if ids.iter().any(|id| id.as_f64().is_none()) {
+                continue;
+            }
+            let modules = ["confu.delay", "confu.reverb"];
+            *returns = Value::Array(
+                ids.iter()
+                    .zip(modules)
+                    .enumerate()
+                    .map(|(send, (id, module))| {
+                        let block = Value::Object(vec![
+                            ("id".to_owned(), id.clone()),
+                            ("module".to_owned(), Value::from(module)),
+                        ]);
+                        Value::Object(vec![
+                            ("send".to_owned(), Value::Number(send as f64)),
+                            ("effects".to_owned(), Value::Array(vec![block])),
+                        ])
+                    })
+                    .collect(),
+            );
+        }
     }
     Value::Object(out)
 }

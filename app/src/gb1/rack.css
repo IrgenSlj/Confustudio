@@ -427,7 +427,12 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-console-rail { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; display: flex; }
 .cx-console-rail::-webkit-scrollbar { display: none; }
 .cx-console { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(var(--lanes), var(--col)); column-gap: var(--col-gap); flex: 1 0 auto; padding: 5px calc(52px + var(--col-gap)) 5px var(--bezel-room); }
-.cx-console-pinned { display: grid; grid-template-columns: repeat(3, var(--col)); column-gap: var(--col-gap); padding: 5px 4px; background: var(--cx-recess); border-radius: 9px; }
+.cx-console-pinned { display: grid; grid-auto-flow: column; grid-auto-columns: auto; column-gap: var(--col-gap); padding: 5px 4px; background: var(--cx-recess); border-radius: 9px; }
+.cx-console-pinned > .cx-strip-ch { width: var(--col); }
+/* A new return: a slim slot with a plus, between the returns and the master. */
+.cx-console-pinned > .cx-strip-ch.is-add { width: 40px; padding: 6px 3px; background: none; box-shadow: none; grid-template-rows: minmax(0, 1fr); }
+.cx-add-return { display: grid; align-content: center; justify-items: center; gap: 6px; width: 100%; height: 100%; min-height: 0; padding: 0; font: 800 20px/1 var(--font-value); }
+.cx-add-return span { writing-mode: vertical-rl; font: 700 10px/1 var(--font-label); letter-spacing: .08em; }
 .cx-strip-ch { grid-row: 1; position: relative; display: grid; grid-template-rows: 62px auto auto minmax(0, 1fr); justify-items: center; align-content: start; gap: 10px; padding: 6px 5px 10px; border-radius: 8px 8px 12px 8px; min-height: 0; box-sizing: border-box;
   background: linear-gradient(180deg, color-mix(in srgb, var(--body) 80%, #fff 14%), color-mix(in srgb, var(--body) 92%, #000 4%));
   box-shadow: inset 0 1px 0 #ffffff80, inset 0 0 0 1px #00000012, 0 1px 2px #0000001a; transition: box-shadow 160ms ease, opacity 160ms ease; }
@@ -437,6 +442,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-strip-ch.is-current { box-shadow: inset 0 0 0 2px var(--cf-led), 0 0 14px -4px var(--cf-led), 0 1px 2px #0000001a; }
 .cx-strip-ch.is-off .cx-ch-pan, .cx-strip-ch.is-off .cf-fader { opacity: .5; }
 .cx-strip-ch.is-bus, .cx-strip-ch.is-master { --cf-led: var(--led); grid-template-rows: 62px auto minmax(0, 1fr); }
+/* A return holds one or two knobs; its fader keeps its place either way. */
+.cx-strip-ch.is-bus { grid-template-rows: 62px 120px minmax(0, 1fr); }
 .cx-strip-ch.is-master { grid-template-rows: 62px minmax(0, 1fr); background: linear-gradient(180deg, color-mix(in srgb, var(--body) 70%, #000 14%), color-mix(in srgb, var(--body) 78%, #000 20%)); }
 .cx-strip-ch.is-master .cf-legend-block .value-11 { color: var(--milk-50); }
 .cx-strip-ch .cf-knob { gap: 2px; }
@@ -455,8 +462,12 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-ch-tone .cf-knob .cf-knob-ptr { background: var(--milk-50); }
 .cx-ch-tone:not(.is-sends) .cf-knob:last-child > * { --cf-cap: #f1ede4; }
 .cx-ch-tone:not(.is-sends) .cf-knob:last-child .cf-knob-ptr { background: var(--ink-900); }
-/* Send knobs sit at the top of the throw, return-coloured caps to come with the returns. */
+/* Send knobs, one per return channel, sit at the top of the throw. */
 .cx-ch-tone.is-sends { grid-auto-rows: max-content; align-content: start; gap: 10px; padding-top: 6px; }
+/* Five to eight returns: two smaller knobs a row, still inside the throw. */
+.cx-ch-tone.is-sends.is-many { grid-template-columns: 1fr 1fr; column-gap: 2px; gap: 8px 2px; }
+.cx-ch-tone.is-sends.is-many .cf-knob { --k: 30px; }
+.cx-ch-tone.is-sends.is-many .cf-knob .cf-legend, .cx-ch-tone.is-sends.is-many .gb-knob-value { font-size: 8px; letter-spacing: 0; }
 .cx-shift.cx-screen-key { align-self: center; height: 32px; min-height: 0; margin: 4px 0; padding: 0 6px; color: var(--milk-50); border-color: #000; background: linear-gradient(180deg, #2b2b2f, #121214); box-shadow: var(--shadow-raise); }
 .cx-shift.cx-screen-key[aria-pressed="true"] { background: #121214; color: #ffd60a; box-shadow: var(--shadow-press), 0 0 10px -2px #ffd60a; }
 .cx-ch-screen { width: 100%; height: 62px; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; padding: 6px 7px; border: 0; border-radius: 5px; cursor: pointer; box-sizing: border-box; color: var(--cf-led, var(--led)); text-align: left; }
@@ -732,6 +743,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* A width, not only a flex basis: some engines size the group from its
    keys' content and would let them spill over the next track. */
 .cx-group-keys > * { width: var(--col); }
+/* Under the mixer's new-return slot. */
+.cx-group-keys > .cx-return-gap { width: 40px; }
 /* The group's black bar floats on the strip's bottom margin, over the
    bezel's lower edge: the keys keep their full size. */
 .cx-group-bar { position: absolute; left: 0; right: 0; top: calc(100% - 1px); z-index: 2; height: 20px; display: flex; gap: 2px; padding: 2px; border-radius: 4px 4px 10px 4px; background: #0e0e10; box-shadow: inset 0 1px 0 #ffffff1f, 0 2px 4px -1px #00000073; }
