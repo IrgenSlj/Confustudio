@@ -19,7 +19,7 @@ export const PRINTS: Record<string, string> = {
 
 /** The picker's order (owner's): the house space pedals, performance,
  * tone, dynamics, then the colour boxes; effects not listed follow by name. */
-export const ORDER = ['confu.delay', 'confu.reverb', 'confu.punch', 'confu.eq', 'confu.compressor', 'confu.echo', 'confu.overdrive', 'confu.distortion', 'confu.ducker'];
+export const ORDER = ['confu.delay', 'confu.reverb', 'confu.punch', 'confu.eq', 'confu.compressor', 'confu.echo', 'confu.saturator', 'confu.overdrive', 'confu.distortion', 'confu.ducker'];
 
 /** Sort rank of an effect module in the picker. */
 export function rankOf(module: string): number {
@@ -32,6 +32,7 @@ export const KINDS: Record<string, string> = {
   'confu.compressor': 'Compressor',
   'confu.ducker': 'Ducker',
   'confu.eq': 'Eight-band EQ',
+  'confu.saturator': 'Saturator',
   'confu.overdrive': 'Overdrive',
   'confu.distortion': 'Distortion',
   'confu.echo': 'Tape echo',
@@ -57,6 +58,8 @@ const LAYOUTS: Record<string, PedalLayout> = {
   'confu.ducker': { knobs: ['depth', 'rate', 'shape'], foot: 'mix' },
   // Three band knobs stacked down the right side, following the selected band (see `eqKnobs`).
   'confu.eq': { knobs: ['b4_freq', 'b4_gain', 'b4_q'], stack: true, foot: 'output' },
+  // Mode picks the voice (Tape, Tube, Iron); Drive is level-matched, Output trims.
+  'confu.saturator': { knobs: ['mode', 'drive', 'tone', 'output'], foot: 'mix' },
   'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },
   'confu.distortion': { knobs: ['dist', 'tone', 'level'] },
   // Intensity is the knob a dub engineer rides: it sits on the cockpit.

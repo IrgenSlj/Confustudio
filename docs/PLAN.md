@@ -441,16 +441,12 @@ the order. This list holds each row's scope.
      - Physical iPhone: first-tap unlock, the mute switch, backgrounding
        and visual sync.
 3. **Finish R6 (§9 row 7).** Each item is its own audible increment.
-   - **Saturator** (`confu.saturator`, next up):
-     - Tape: prototype the hysteresis stage at 4×. Measure hysteresis loops,
-       alias energy and CPU before integrating the pedal.
-       [Chowdhury, DAFx 2019](https://dafx.de/paper-archive/2019/DAFx2019_paper_3.pdf)
-       The [tape lab](TAPE-LAB.md) has two loop widths and a level-matched
-       soft-clip control. The 4× alias and CPU measurements inform the
-       listening round before a model is chosen for the pedal.
-     - Tube: an asymmetric triode curve with bias shift.
-     - Transformer: low-frequency-weighted drive.
-     - Each with auto-gain and a tone tilt.
+   - **Saturator** (`confu.saturator`, BananaMontana): built. Tape is
+     biased (an anti-aliased Langevin core plus 15% of the narrow
+     Jiles–Atherton loop, substepped RK4), Tube a sagging biased triode,
+     Iron a pre-/de-emphasised core. Drive is level-matched by a measured
+     table; full-drive aliasing is −86 (tape), −61 (tube) and −62 dB (iron);
+     3.4% of a core. Open: the owner's print and a listening round.
    - **Distortion:** the fuzz, then a tone stack modelled from component
      values. Compare the nonlinear stage and the tone response independently
      before auditioning the full pedal.
@@ -583,7 +579,7 @@ prototype is either ported or superseded.
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
 | R5 Sampler | S1 test release | Stereo WAV, pad and step playback with band-limited sinc reads, local save and portable project import/export. Next are device acceptance, a lockable bank and sample shaping. [Sampler](SAMPLER.md) |
-| R6 Sound and character | in progress | Seven pedals, glide, fader law and tapers, trails, FireFighter with hold and two-stage release, voice allocator with round-robin, BBD chorus; next: tape audition, saturator voicing, fuzz, echo return and shared voice core |
+| R6 Sound and character | in progress | Eight pedals, glide, fader law and tapers, trails, FireFighter with hold and two-stage release, voice allocator with round-robin, BBD chorus; next: saturator print and audition, fuzz, echo return and shared voice core |
 | Instruments | in progress | Song v13 chords; AcidLove, MonoCeros and PolyPragmon use scrollable direction C faces in the left instrument rack. The AcidLove envelope preview and slide hint are available. `confu.piano` has a first playable model and touch controls. Open: piano calibration, listening passes and physical-device profiling |
 
 ## 9. Implementation sequence

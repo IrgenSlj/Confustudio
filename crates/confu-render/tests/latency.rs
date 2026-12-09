@@ -136,7 +136,13 @@ fn instrument_onsets_and_master_lookahead_across_sample_rates() {
 #[test]
 fn oversampled_insert_impulse_peaks_across_sample_rates() {
     for rate in RATES {
-        for (module, peak_range) in [("confu.overdrive", 35..=38), ("confu.distortion", 34..=36)] {
+        // The saturator is level-matched, so its 0.01 impulse comes back
+        // near unity; the two drives add gain.
+        for (module, peak_range, floor) in [
+            ("confu.overdrive", 35..=38, 0.01),
+            ("confu.distortion", 34..=36, 0.01),
+            ("confu.saturator", 34..=38, 0.005),
+        ] {
             let response = impulse_response(rate, module);
             let peak = (0..response.len())
                 .max_by(|&a, &b| response[a].abs().total_cmp(&response[b].abs()))
@@ -145,7 +151,7 @@ fn oversampled_insert_impulse_peaks_across_sample_rates() {
                 "{rate} {module}: peak at {peak}, value {:.6}",
                 response[peak]
             );
-            assert!(response[peak].abs() > 0.01, "{rate} {module}");
+            assert!(response[peak].abs() > floor, "{rate} {module}");
             assert!(peak_range.contains(&peak), "{rate} {module}");
         }
     }

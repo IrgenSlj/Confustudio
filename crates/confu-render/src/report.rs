@@ -129,6 +129,11 @@ pub fn saturation_aliasing(drive: f32) -> (f64, f64) {
 /// pedal flat out on a 5 kHz tone at -2 dBFS: the worst realistic case for a
 /// waveshaper, whose harmonics above Nyquist fold back as inharmonic tones.
 pub fn pedal_aliasing(module: &str, drive_param: &str) -> f64 {
+    pedal_aliasing_with(module, &[(drive_param, 1.0)])
+}
+
+/// [`pedal_aliasing`] with any params set (a saturator's mode, say).
+pub fn pedal_aliasing_with(module: &str, settings: &[(&str, f32)]) -> f64 {
     use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};
     let bin = 6_827;
     let d = confu_modules::REGISTRY
@@ -141,7 +146,9 @@ pub fn pedal_aliasing(module: &str, drive_param: &str) -> f64 {
         max_block: N,
     });
     let mut params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
-    params[d.param_index(drive_param).expect("drive param")] = 1.0;
+    for (id, value) in settings {
+        params[d.param_index(id).expect("param")] = *value;
+    }
     m.reset(&params);
     let tone: Vec<f32> = (0..24_000 + N)
         .map(|i| (0.8 * (std::f64::consts::TAU * bin as f64 * i as f64 / N as f64).sin()) as f32)
@@ -439,6 +446,12 @@ pub fn dsp_metrics() -> Vec<Metric> {
         "pedal.distortion.full_dist_5khz.audible_aliasing_db",
         pedal_aliasing("confu.distortion", "dist"),
     ));
+    for (mode, name) in [(0.0, "tape"), (1.0, "tube"), (2.0, "iron")] {
+        m.push(metric(
+            format!("pedal.saturator.{name}.full_drive_5khz.audible_aliasing_db"),
+            pedal_aliasing_with("confu.saturator", &[("mode", mode), ("drive", 1.0)]),
+        ));
+    }
     for (module, settings) in [
         ("confu.acid", ACID_SAW),
         ("confu.mono", MONO_SAW),

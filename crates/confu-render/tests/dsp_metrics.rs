@@ -7,7 +7,7 @@ use confu_dsp::filter::{Ladder, Svf, SvfMode};
 use confu_dsp::osc::Waveform;
 use confu_render::report::{
     N, OSC_BINS, SR, bin, decimation_gain_db, hz, naive_oscillator, oscillator_aliasing,
-    pedal_aliasing, pink_slope, saturation_aliasing,
+    pedal_aliasing, pedal_aliasing_with, pink_slope, saturation_aliasing,
 };
 use confu_render::spectrum::{bin_amplitude, harmonic_analysis};
 
@@ -275,5 +275,17 @@ fn drive_pedals_keep_their_aliases_far_below_the_tone() {
         let aliasing = pedal_aliasing(module, drive);
         println!("{module} flat out at 5 kHz: audible aliasing {aliasing:.1} dB");
         assert!(aliasing < bound, "{module}: {aliasing:.1} dB");
+    }
+    // The saturator's three voices at full drive: tape (substepped RK4
+    // hysteresis at 4x, -76 dB; one RK4 stage per sample was -32 dB), tube
+    // and iron (ADAA tanh at 4x, -61 and -62 dB).
+    for (mode, name, bound) in [
+        (0.0, "tape", -60.0),
+        (1.0, "tube", -60.0),
+        (2.0, "iron", -60.0),
+    ] {
+        let aliasing = pedal_aliasing_with("confu.saturator", &[("mode", mode), ("drive", 1.0)]);
+        println!("confu.saturator {name} flat out at 5 kHz: audible aliasing {aliasing:.1} dB");
+        assert!(aliasing < bound, "saturator {name}: {aliasing:.1} dB");
     }
 }

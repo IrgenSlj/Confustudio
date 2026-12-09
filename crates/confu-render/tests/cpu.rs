@@ -34,6 +34,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
     ("confu.eq", 2.0),         // 0.32, every band on, 48 dB cuts
     ("confu.overdrive", 6.0),  // 2.09, 4x loop with an ADAA clip
+    ("confu.saturator", 8.0),  // 3.27, 4x tape RK2/RK4 at default drive (RK4 throughout: 5.5)
     ("confu.distortion", 6.0), // 2.70, 4x boost, gain and clip, ADAA and ADAA2
     ("confu.echo", 2.0),       // 0.90, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16

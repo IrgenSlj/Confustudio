@@ -26,6 +26,7 @@ pub mod poly;
 pub mod punch;
 pub mod reverb;
 pub mod sampler;
+pub mod saturator;
 pub mod seq;
 pub mod synth;
 
@@ -46,6 +47,7 @@ pub static REGISTRY: &[&ModuleDescriptor] = &[
     &ducker::DESCRIPTOR,
     &eq::DESCRIPTOR,
     &overdrive::DESCRIPTOR,
+    &saturator::DESCRIPTOR,
     &distortion::DESCRIPTOR,
     &echo::DESCRIPTOR,
     &acid::DESCRIPTOR,
@@ -74,6 +76,7 @@ pub fn create(id: &str) -> Option<Box<dyn Module>> {
         "confu.ducker" => Some(Box::new(ducker::Ducker::new())),
         "confu.eq" => Some(Box::new(eq::Eq::new())),
         "confu.overdrive" => Some(Box::new(overdrive::Overdrive::new())),
+        "confu.saturator" => Some(Box::new(saturator::Saturator::new())),
         "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
         "confu.echo" => Some(Box::new(echo::Echo::new())),
         "confu.acid" => Some(Box::new(acid::Acid::new())),

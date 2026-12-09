@@ -247,7 +247,7 @@ test('edits the pedalboard live without stopping the groove', async ({ page }) =
   await board.getByRole('button', { name: /Add effect/ }).click();
   // The picker lists the owner's order: space, performance, tone, dynamics, colour.
   const kinds = await board.locator('.cf-pedal-card-type').allTextContents();
-  expect(kinds.slice(0, 9)).toEqual(['House delay', 'House reverb', 'Performance FX', 'Eight-band EQ', 'Compressor', 'Tape echo', 'Overdrive', 'Distortion', 'Ducker']);
+  expect(kinds.slice(0, 10)).toEqual(['House delay', 'House reverb', 'Performance FX', 'Eight-band EQ', 'Compressor', 'Tape echo', 'Saturator', 'Overdrive', 'Distortion', 'Ducker']);
   await board.getByRole('button', { name: 'Delay', exact: true }).click();
   await expect(board.getByRole('button', { name: 'Remove Delay' })).toBeVisible();
   // The footswitch bypasses the pedal and keeps it on the board.
@@ -1828,6 +1828,24 @@ test('a time pedal bypass cuts by default and its trails switch lets it ring out
   await board.getByRole('button', { name: /Add effect/ }).click();
   await board.locator('button:has(.cf-pedal-card-type)', { hasText: 'Distortion' }).first().click();
   await expect(board.getByRole('button', { name: /trails$/ })).toHaveCount(1);
+});
+
+test('the saturator wears Mode, Drive, Tone and Output with the blend on the foot', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  const board = await openEffects(page);
+  await board.getByRole('button', { name: /Add effect/ }).click();
+  await board.locator('button:has(.cf-pedal-card-type)', { hasText: 'Saturator' }).first().click();
+  const pedal = board.locator('[data-effect="confu.saturator"]');
+  await expect(pedal).toBeVisible();
+  for (const name of ['Mode', 'Drive', 'Tone', 'Output', 'Mix']) {
+    await expect(pedal.getByRole('slider', { name: new RegExp(name) })).toBeVisible();
+  }
+  const mode = pedal.getByRole('slider', { name: /Mode/ });
+  await expect(mode).toHaveAttribute('aria-valuetext', 'Tape');
+  await mode.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(mode).toHaveAttribute('aria-valuetext', 'Tube');
 });
 
 test('the master board ends on the FireFighter limiter, bolted on and always on', async ({ page }) => {
