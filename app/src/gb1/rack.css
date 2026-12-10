@@ -486,7 +486,18 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-meter { transform: translateZ(0); display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 8px; align-self: end; width: 100%; direction: rtl; }
 .cx-meter i { background: color-mix(in srgb, var(--cf-led) 18%, transparent); border-radius: 1px; }
 .cx-meter i.is-on { background: var(--cf-led); box-shadow: 0 0 5px var(--cf-led); }
-.cx-meter i.is-hot.is-on { background: var(--led); }
+/* Above −6 dBFS the lights turn the warning colour; the clip light latches red. */
+.cx-meter i.is-warn.is-on { background: var(--accent-led); box-shadow: 0 0 5px var(--accent-led); }
+.cx-meter i.is-clip { background: color-mix(in srgb, var(--led-red) 18%, transparent); }
+.cx-meter i.is-clip.is-on { background: var(--led-red); box-shadow: 0 0 6px var(--led-red); }
+.cx-meter i.is-ref { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--milk-50) 45%, transparent); }
+.cx-meter i.is-ref.is-on { box-shadow: 0 0 5px var(--cf-led), inset 0 -2px 0 color-mix(in srgb, var(--milk-50) 45%, transparent); }
+/* Mono check: a dot on a centred line, right of centre is mono-safe. */
+.cx-corr { position: relative; display: block; width: 100%; height: 3px; margin-top: 5px; border-radius: 2px; background: color-mix(in srgb, var(--milk-50) 14%, transparent); }
+.cx-corr::before { content: ''; position: absolute; left: 50%; top: -2px; width: 1px; height: 7px; background: color-mix(in srgb, var(--milk-50) 40%, transparent); }
+.cx-corr i { position: absolute; top: -2px; width: 7px; height: 7px; border-radius: 50%; transform: translateX(-50%); background: var(--accent-led); box-shadow: 0 0 5px var(--accent-led); }
+.cx-corr.is-out i { background: var(--led-red); box-shadow: 0 0 6px var(--led-red); }
+.cx-corr.is-idle i { opacity: .25; box-shadow: none; }
 .cx-ms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; max-width: 76px; }
 .cx-ms button { height: 32px; border: 0; border-radius: 5px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-raise); font: 700 12px var(--font-label); letter-spacing: .04em; cursor: pointer; transition: transform 80ms ease, background-color 120ms ease; }
 .cx-ms button:active { transform: translateY(1px); }

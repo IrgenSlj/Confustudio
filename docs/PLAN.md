@@ -309,18 +309,12 @@ Start each session here, in order; strike items as they land. Items 1–6
 come from the local pro-audio brief (`.research/pro-audio/brief.md`). The
 queue holds the decided behaviour; the brief holds sketches and tests.
 
-1. **A mixer you can trust.**
-   - Track, group and return meters read post-EQ, post-fader, post-pan
-     and post-mute, measured inside the mixer, the same point stems use.
-     Pre-fader is a Settings option.
-   - Sample-peak bar: instant attack, falling 20 dB in 1.7 s. A hold LED
-     for 2 s. RMS calibrated so a sine reads its peak.
-   - Non-linear dBFS scale with finer steps near 0. Track colour below
-     −6 dBFS, amber above it, and a latched red clip dot that a tap clears.
-   - Master: true-peak L/R, limiter gain reduction, LUFS M/S/I.
+1. **A mixer you can trust.** The meters are in
+   ([Systems](SYSTEMS.md#10-screen-and-telemetry-confu-dspsrcdisplayrs-targetsconfu-websrcdisplayrs)); still open:
+   - Master: limiter gain reduction and LUFS M/S/I on the master screen.
    - Meters wait for the output latency, so the lights move with the sound.
-   - EQ knobs read High, Mid, Low, then Filter.
-   - One masked element per meter: the mixer opens in < 30 ms (81 ms now).
+   - The mixer opens in < 30 ms (81 ms now).
+   - Pre-fader metering as a Settings option.
 2. **Bad audio never reaches the speakers.**
    - The engine checks every slot's output (fused with the peak loop) and
      silences a slot that makes NaN or Inf.
@@ -378,7 +372,6 @@ queue holds the decided behaviour; the brief holds sketches and tests.
       analysis; loop, reverse, envelope and choke; slice data;
     - then device acceptance, shaping and resampling.
 13. Owner calls:
-    - the meter amber threshold, and whether Filter sits above the EQ;
     - where the CLICK indicator sits;
     - the Settings layout;
     - the fault light when the pedalboard is hidden;

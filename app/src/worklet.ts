@@ -4,6 +4,7 @@
 // A patch load is an ordering barrier for records addressed to the old graph.
 
 import {
+  CHANNEL_METERS, CHANNEL_VALUES,
   DISPLAY_METRICS, type EngineStartup, type FromWorklet, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS,
   SCOPE_VALUES, SPECTRUM_BANDS, TAP_FLAGS, type SignalTap, TELEMETRY_EVERY,
   type TelemetryPacket, type ToWorklet,
@@ -166,7 +167,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
       else if (this.tapCount < MAX_SIGNAL_TAPS) {
         const index = this.tapCount++;
         const flags = (tap.scope ? TAP_FLAGS.scope : 0) | (tap.master ? TAP_FLAGS.master : 0)
-          | (tap.gainReduction ? TAP_FLAGS.reduction : 0) | (tap.spectrum ? TAP_FLAGS.spectrum : 0);
+          | (tap.gainReduction ? TAP_FLAGS.reduction : 0) | (tap.spectrum ? TAP_FLAGS.spectrum : 0)
+          | (tap.channels ? TAP_FLAGS.channels : 0);
         this.taps[index] = tap;
         this.tapFlags[index] = flags;
         this.x.confu_display_tap(this.engine, index, tap.block, tap.slot, flags);
@@ -429,6 +431,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
         src += SCOPE_VALUES;
         if (flags & TAP_FLAGS.spectrum) {
           for (let j = 0; j < SPECTRUM_BANDS * 2; j++) floats[at++] = this.wasmFloats[src + j]!;
+        }
+        src += SPECTRUM_BANDS * 2;
+        if (flags & TAP_FLAGS.channels) {
+          for (let j = 0; j < CHANNEL_METERS * CHANNEL_VALUES; j++) floats[at++] = this.wasmFloats[src + j]!;
         }
       }
     }

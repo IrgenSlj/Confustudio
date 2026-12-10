@@ -705,6 +705,12 @@ impl Engine {
         self.slot(slot).map_or(1.0, |s| s.module.display_gain())
     }
 
+    /// A module channel's last-block level (see [`Module::channel_meter`]).
+    pub fn channel_meter(&self, slot: usize, channel: usize) -> Option<[f32; 3]> {
+        self.slot(slot)
+            .and_then(|s| s.module.channel_meter(channel))
+    }
+
     /// The module's display readout (see [`Module::telemetry`]).
     pub fn telemetry(&self, slot: usize, out: &mut [f32]) -> usize {
         self.slot(slot).map_or(0, |s| s.module.telemetry(out))

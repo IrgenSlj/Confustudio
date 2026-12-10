@@ -178,6 +178,8 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 pub struct Master {
     /// Gain, then the return levels A–H.
     smoothers: [Smoother; 1 + SENDS],
+    /// Post-level `[peak_l, peak_r, energy]` per return for the last block.
+    meters: [[f32; 3]; SENDS],
 }
 
 impl Default for Master {
@@ -191,6 +193,7 @@ impl Master {
     pub fn new() -> Self {
         Self {
             smoothers: PARAMS.map(|p| Smoother::new(p.smoothing, p.default, 48_000.0)),
+            meters: [[0.0; 3]; SENDS],
         }
     }
 }
@@ -221,6 +224,8 @@ impl Module for Master {
             return;
         };
         let (gain, returns) = self.smoothers.split_at_mut(1);
+        let meters = &mut self.meters;
+        *meters = [[0.0; 3]; SENDS];
         let mut start = 0;
         while start < ctx.frames {
             let end = (start + CHUNK).min(ctx.frames);
@@ -233,10 +238,15 @@ impl Module for Master {
                     s.reset(params[1 + k]);
                     continue;
                 }
+                let meter = &mut meters[k];
                 for i in start..end {
                     let level = s.tick();
-                    out_l[i] += level * inp[port][i];
-                    out_r[i] += level * inp[port + 1][i];
+                    let (l, r) = (level * inp[port][i], level * inp[port + 1][i]);
+                    out_l[i] += l;
+                    out_r[i] += r;
+                    meter[0] = meter[0].max(l.abs());
+                    meter[1] = meter[1].max(r.abs());
+                    meter[2] += (l * l + r * r) * 0.5;
                 }
             }
             for i in start..end {
@@ -246,5 +256,13 @@ impl Module for Master {
             }
             start = end;
         }
+        let inv_n = 1.0 / ctx.frames.max(1) as f32;
+        for meter in meters.iter_mut() {
+            meter[2] *= inv_n;
+        }
+    }
+
+    fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
+        self.meters.get(channel).copied()
     }
 }

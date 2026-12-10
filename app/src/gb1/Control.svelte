@@ -6,6 +6,7 @@
   import './design/dials.css';
   import type { FaceKind, FaceKit } from './faces';
   import Segments from './Segments.svelte';
+  import { ladder, type MeterView } from './meter';
   let { control, phone, fader = false, cell = false, compact = false, touchscreen = false, large = false, bare = false, hideValue = false, hint = '', active = false, length, meter, onChange, onActive, onPress, onSwipe, onPan, skin, face }: {
     control: ControlModel; phone: boolean; fader?: boolean; cell?: boolean; compact?: boolean; touchscreen?: boolean;
     hideValue?: boolean;
@@ -13,7 +14,7 @@
     /** A fader's travel, any CSS length. */
     length?: string;
     /** A live level, 0–1: the fader's LED ladder shows it instead of the setting. */
-    meter?: number | undefined;
+    meter?: MeterView | undefined;
     /** The big knobs beside the screen. */
     large?: boolean;
     /** No legend under the knob (the screen labels it). */
@@ -359,7 +360,7 @@
         <span class="cf-fader-ticks" aria-hidden="true">{#each Array(9) as _, i (i)}<i class:is-major={i % 4 === 0}></i>{/each}</span>
       {/if}
       <span class="cf-fader-slot" aria-hidden="true"></span>
-      <span class="cf-fader-ladder" aria-hidden="true">{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= (meter ?? view.normal) * 12} class:is-hot={i < (meter === undefined ? 3 : 2)}></i>{/each}</span>
+      <span class="cf-fader-ladder" aria-hidden="true">{#if meter}<i class="is-clip" class:is-on={meter.clip}></i>{#each ladder(meter, 11) as light, i (i)}<i class:is-on={light.on} class:is-warn={light.warn} class:is-ref={light.reference}></i>{/each}{:else}{#each Array(12) as _, i (i)}<i class:is-on={12 - i <= view.normal * 12} class:is-hot={i < 3}></i>{/each}{/if}</span>
       <span class="cf-fader-cap" aria-hidden="true" style:bottom={`calc((100% - 26px) * ${view.normal})`}></span>
     {:else}
       <svg class="cf-knob-ring" viewBox="0 0 100 100" aria-hidden="true">

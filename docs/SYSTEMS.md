@@ -588,9 +588,19 @@ Tests: `engine.rs` (`the_final_limiter_holds_the_true_peak_ceiling_after_punch`)
                                     rising zero-crossing trigger at the note's period
                                  ─► Spectrum: 2048 Hann FFT ─► 64 log bands, 4.5 dB/oct tilt
  limiter (last block) ─► output peaks, true peak, LUFS, limiter reduction
- frame (METRICS + scope + spectrum) per tap at ~30 Hz, stamped with the output clock
+ mixer and master bus (`Module::channel_meter`) ─► per channel/return: post-EQ, post-fader,
+   post-pan, post-mute peaks and energy, measured in the same loop that sums the output
+ ballistics (display.rs): peak bar instant attack, falls 20 dB in 1.7 s; hold 2 s, then follows
+   the bar; overs count full-scale display frames; RMS 300 ms, sine-calibrated; the master bar
+   is max(sample, true peak); master correlation from 300 ms-smoothed L·R, L², R²
+ frame (8 METRICS + scope + spectrum + 16×4 channel meters) per tap at ~30 Hz, stamped with
+   the output clock
    ─► worklet postMessage ─► output-telemetry.ts (getOutputTimestamp, with latency fallback)
    ─► MainDisplay (scope, hits, pattern score), Mix meters, Speaker kick pulse
+ mix meters (gb1/meter.ts): one channels tap on the mixer and one on the bus feed every track
+   and return; scale 0..−12 dBFS top 40%, −12..−30 next 35%, −30..−60 bottom 25%; track colour
+   below −6 dBFS, warning colour above, a −18 dBFS notch; the red clip light latches until play
+   or a tap on the master screen; the master's mono dot sits under its meter (−1 cancels, +1 safe)
  sound graphics on touch: Rust `soundPreview` (filter, envelope, drum voice) and `eqCurve`
  sound taps: Module::telemetry of the selected instrument (synth: live cutoff, amp level)
    ─► `sounds` in the telemetry message ─► the live cutoff line on the filter graphic

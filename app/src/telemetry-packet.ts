@@ -1,5 +1,5 @@
 import {
-  DISPLAY_METRICS, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS, SCOPE_VALUES, SPECTRUM_BANDS,
+  CHANNEL_METERS, CHANNEL_VALUES, DISPLAY_METRICS, MAX_SIGNAL_TAPS, MAX_SUBSCRIPTIONS, SCOPE_VALUES, SPECTRUM_BANDS,
   TAP_FLAGS, type BlockSignal, type Telemetry, type TelemetryPacket,
 } from './messages';
 
@@ -10,7 +10,7 @@ const READOUT_VALUES = 8;
 const MODULATED_VALUES = 16;
 export const TELEMETRY_BYTES = 4 * (
   TELEMETRY_HEADER +
-  MAX_SIGNAL_TAPS * (2 + DISPLAY_METRICS + SCOPE_VALUES + SPECTRUM_BANDS * 2) +
+  MAX_SIGNAL_TAPS * (2 + DISPLAY_METRICS + SCOPE_VALUES + SPECTRUM_BANDS * 2 + CHANNEL_METERS * CHANNEL_VALUES) +
   MAX_SUBSCRIPTIONS * (1 + 4 + 3 + READOUT_VALUES + MODULATED_VALUES)
 );
 
@@ -26,7 +26,8 @@ export function unpackTelemetry(packet: TelemetryPacket): Telemetry {
     const flags = words[at++]!;
     const signal: BlockSignal = {
       block, rms: values[at++]!, peak: values[at++]!, truePeak: values[at++]!,
-      lufs: values[at++]!, reduction: values[at++]!,
+      lufs: values[at++]!, reduction: values[at++]!, hold: values[at++]!, overs: values[at++]!,
+      correlation: values[at++]!,
     };
     if (flags & TAP_FLAGS.scope) {
       signal.scope = values.slice(at, at + SCOPE_VALUES);
@@ -37,6 +38,10 @@ export function unpackTelemetry(packet: TelemetryPacket): Telemetry {
       at += SPECTRUM_BANDS;
       signal.spectrumPeak = values.slice(at, at + SPECTRUM_BANDS);
       at += SPECTRUM_BANDS;
+    }
+    if (flags & TAP_FLAGS.channels) {
+      signal.channels = values.slice(at, at + CHANNEL_METERS * CHANNEL_VALUES);
+      at += CHANNEL_METERS * CHANNEL_VALUES;
     }
     signals.push(signal);
   }

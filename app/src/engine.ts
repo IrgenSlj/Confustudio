@@ -555,11 +555,11 @@ export class EngineHost {
   }
 
   private taps(slots: Record<BlockId, number>): SignalTap[] {
-    return this.subscriptions.flatMap(({ block, scope = false, spectrum = false, noteOns = false, sound = false, master = false, gainReduction = false }) => {
+    return this.subscriptions.flatMap(({ block, scope = false, spectrum = false, noteOns = false, sound = false, master = false, gainReduction = false, channels = false }) => {
       const slot = slots[block];
       if (slot === undefined) return [];
       const shed = this.shedding;
-      return [{ block, slot, scope: scope && !(shed && !master), spectrum: spectrum && !shed, noteOns, sound, master, gainReduction }];
+      return [{ block, slot, scope: scope && !(shed && !master), spectrum: spectrum && !shed, noteOns, sound, master, gainReduction, channels }];
     });
   }
 

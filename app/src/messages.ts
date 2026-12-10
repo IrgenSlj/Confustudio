@@ -15,6 +15,8 @@ export interface SignalTap {
   sound?: boolean;
   master?: boolean;
   gainReduction?: boolean;
+  /** Per-channel post-fader meters of a mixer or bus slot. */
+  channels?: boolean;
 }
 
 export interface BlockSignal {
@@ -24,6 +26,14 @@ export interface BlockSignal {
   truePeak: number;
   lufs: number;
   reduction: number;
+  /** Peak-hold mark (2 s, then follows the bar). */
+  hold: number;
+  /** Display frames since the tap began with a sample at or above full scale. */
+  overs: number;
+  /** Master stereo correlation, -1 (cancels in mono) to +1 (mono-safe). */
+  correlation: number;
+  /** Per channel: [sine-calibrated RMS, peak bar, hold, overs] x 16. */
+  channels?: Float32Array<ArrayBuffer>;
   scope?: Float32Array<ArrayBuffer>;
   spectrum?: Float32Array<ArrayBuffer>;
   spectrumPeak?: Float32Array<ArrayBuffer>;
@@ -95,8 +105,10 @@ export interface TelemetryPacket {
 export const TELEMETRY_EVERY = 8;
 export const SCOPE_VALUES = 320;
 export const SPECTRUM_BANDS = 64;
-export const DISPLAY_METRICS = 5;
+export const DISPLAY_METRICS = 8;
+export const CHANNEL_METERS = 16;
+export const CHANNEL_VALUES = 4;
 
 export const MAX_SIGNAL_TAPS = 32;
 export const MAX_SUBSCRIPTIONS = 64;
-export const TAP_FLAGS = { scope: 1, master: 2, reduction: 4, spectrum: 8 } as const;
+export const TAP_FLAGS = { scope: 1, master: 2, reduction: 4, spectrum: 8, channels: 16 } as const;

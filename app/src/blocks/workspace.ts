@@ -174,7 +174,8 @@ export class BlocksWorkspace {
       const current = this.taps[index]!;
       return tap.block === current.block && tap.scope === current.scope && tap.spectrum === current.spectrum
         && tap.noteOns === current.noteOns
-        && tap.master === current.master && tap.gainReduction === current.gainReduction && tap.sound === current.sound;
+        && tap.master === current.master && tap.gainReduction === current.gainReduction && tap.sound === current.sound
+        && tap.channels === current.channels;
     })) return;
     this.taps = blocks.map((block) => ({ ...block }));
     this.connection?.audio.monitor(this.taps);

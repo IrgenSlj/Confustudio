@@ -887,7 +887,8 @@ test('releases tape stop back to the running mix', async ({ page }) => {
   const level = async () => Number(await meter.getAttribute('aria-valuenow'));
   await expect.poll(level).toBeGreaterThan(0.1);
   await page.keyboard.down('h');
-  await expect.poll(level).toBe(0);
+  // Peak lights fall 20 dB in 1.7 s, so silence takes a few seconds to reach the bottom.
+  await expect.poll(level, { timeout: 9000 }).toBe(0);
   await page.keyboard.up('h');
   await expect.poll(level).toBeGreaterThan(0.1);
 });
@@ -1595,7 +1596,8 @@ test('mixer SHIFT swaps every channel fader for low, mid, high and filter', asyn
   await expect(kick.getByRole('slider', { name: 'Kick Level' })).toHaveCount(0);
   const tone = kick.getByRole('group', { name: 'Kick tone' }).getByRole('slider');
   await expect(tone).toHaveCount(4);
-  // FILTER is the bottom tone knob.
+  // High on top, FILTER at the bottom.
+  await expect(tone.first()).toHaveAccessibleName('Kick High');
   const filter = tone.last();
   await expect(filter).toHaveAccessibleName('Kick Filter');
   await filter.focus();

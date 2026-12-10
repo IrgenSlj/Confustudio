@@ -55,6 +55,7 @@
   import instrumentIcon from './design/icons/keyboard-keys.svg';
   import closeIcon from './design/icons/close.svg';
   import TrackChip from './TrackChip.svelte';
+  import { readMeters, sameMeters, type Meter } from './meter';
 
   const soundGroups = [
     { id: 'sound', label: 'Source' }, { id: 'filter', label: 'Filter' }, { id: 'amp', label: 'Envelope' },
@@ -272,11 +273,18 @@
   let solo = $state.raw<Set<number>>(new Set());
   let muteTick = $state(-1);
   const silenced = $derived(new Set((song?.tracks ?? []).filter((lane) => muted.has(lane.id) || (solo.size && !solo.has(lane.id))).map((lane) => lane.id)));
-  let levels = $state.raw<Record<number, number>>({});
+  let meters = $state.raw<Record<string, Meter>>({});
+  /** Overs count per meter when its clip light was last cleared. */
+  let clipBase = $state.raw<Record<string, number>>({});
+  const clips = $derived(new Set(Object.entries(meters)
+    .filter(([key, value]) => value.overs > ((clipBase[key] ?? 0) > value.overs ? 0 : clipBase[key] ?? 0))
+    .map(([key]) => key)));
+  function clearClips() { clipBase = Object.fromEntries(Object.entries(meters).map(([key, value]) => [key, value.overs])); }
   let displaySignals = $state.raw<BlockSignal[]>([]);
   /** Transport ticks, only while a ducker's curve is on screen. */
   let duckTick = $state(0);
   const masterDisplay = $derived(displaySignals.find((frame) => frame.block === masterId));
+  const correlation = $derived(Math.round((masterDisplay?.correlation ?? 0) * 20) / 20);
   const limiterReduction = $derived(displaySignals.find((frame) => frame.block === song?.routing.limiter)?.reduction ?? 0);
   /** Spectrum (64 log bands, dB) by block, for the EQ screens. */
   const spectra = $derived(Object.fromEntries(displaySignals.filter((frame) => frame.spectrum).map((frame) => [frame.block, frame.spectrum!])) as Record<number, ArrayLike<number>>);
@@ -428,8 +436,8 @@
   const channelTap = $derived(trackVoice?.effects.at(-1)?.id ?? track?.instrument);
   const channelDisplay = $derived(displaySignals.find((frame) => frame.block === channelTap));
   const trackLevels = $derived(Object.fromEntries(song?.routing.voices.map((voice) => [
-    voice.instrument.id, levels[voice.effects.at(-1)?.id ?? voice.instrument.id] ?? 0,
-  ]) ?? []));
+    voice.instrument.id, meters[`track:${voice.instrument.id}`]?.level ?? 0,
+  ]).concat(song.routing.groups?.map((group) => [group.strip.id, meters[`group:${group.strip.id}`]?.level ?? 0]) ?? []) ?? []));
   const pitchBase = $derived.by(() => {
     if (!workspace || !song || !track || !trackInfo?.pitchParam) return null;
     return workspace.parameters(track.instrument).find((p) => p.id === trackInfo.pitchParam)?.value ?? null;
@@ -656,12 +664,11 @@
       if (module === 'confu.eq' && !bypass) blocks.set(block, { block, spectrum: true });
       if (module === 'confu.compressor' || module === 'confu.ducker') blocks.set(block, { block, gainReduction: true });
     }
-    for (const voice of song.routing.voices) {
-      const block = voice.effects.at(-1)?.id ?? voice.instrument.id;
-      if (!blocks.has(block)) blocks.set(block, { block });
-      if (block === channelTap && page === 'mix' && !screensaver) {
-        blocks.set(block, { ...blocks.get(block), block, spectrum: true });
-      }
+    // One tap each reads every post-fader channel and return meter.
+    blocks.set(song.routing.mixer, { block: song.routing.mixer, channels: true });
+    blocks.set(song.routing.bus, { block: song.routing.bus, channels: true });
+    if (channelTap !== undefined && page === 'mix' && !screensaver) {
+      blocks.set(channelTap, { ...blocks.get(channelTap), block: channelTap, spectrum: true });
     }
     if (track && ((scope && !screensaver && drawer !== 'left') || instrumentScope)) {
       const block = track.instrument;
@@ -669,7 +676,6 @@
     }
     // The selected instrument's own telemetry drives the live filter sweep.
     if (track) blocks.set(track.instrument, { ...blocks.get(track.instrument), block: track.instrument, sound: true });
-    for (const entry of song.routing.returns) for (const { id } of entry.effects) blocks.set(id, { block: id });
     // Group strips feed their column meters.
     for (const group of song.routing.groups ?? []) blocks.set(group.strip.id, { block: group.strip.id });
     if (punchBlock !== undefined) blocks.set(punchBlock, { ...blocks.get(punchBlock), block: punchBlock, gainReduction: true });
@@ -771,7 +777,8 @@
     hits = new Map();
     songAt = undefined;
     position = positionAt(recovery?.songGeneration === workspace?.audioSongGeneration ? recovery?.tick ?? 0 : 0);
-    levels = {};
+    meters = {};
+    clipBase = {};
     displaySignals = [];
     latestWave = undefined;
     if (recovery) {
@@ -886,14 +893,14 @@
       if (section?.index !== songAt?.index || Math.abs((section?.progress ?? 0) - (songAt?.progress ?? 0)) > 0.01) songAt = section;
       if (playing !== isPlaying) {
         playing = isPlaying;
+        if (playing) clearClips();
         speakerMessage = `${playing ? 'PLAY' : 'STOP'} ${Math.round(song?.tempo ?? 0)}`;
       }
       if (muteTick >= 0 && (!isPlaying || sample.position >= muteTick)) muteTick = -1;
       if (sample.signals.length) {
         displaySignals = sample.signals;
-        const next: Record<number, number> = {};
-        for (const signal of sample.signals) next[signal.block] = Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(0.00001, signal.rms)) + 48) / 48)) * 20) / 20;
-        if (Object.keys(next).length !== Object.keys(levels).length || Object.entries(next).some(([id, value]) => levels[Number(id)] !== value)) levels = next;
+        const next = song ? readMeters(sample.signals, song.routing) : {};
+        if (!sameMeters(next, meters)) meters = next;
         const wave = sample.signals.find((signal) => signal.block === track?.instrument)?.scope;
         if (wave && track) {
           latestWave = { block: track.instrument, values: wave };
@@ -2175,7 +2182,8 @@
     muteTick = -1;
     selectedStep = 0;
     deleteNotice = false;
-    levels = {};
+    meters = {};
+    clipBase = {};
     displaySignals = [];
     latestWave = undefined;
     lastPosition = 0;
@@ -2257,7 +2265,7 @@
         <span class="cx-eq-axis cf-doto" aria-hidden="true"><i>20</i><i>100</i><i>1K</i><i>10K</i><i>20K</i></span>
         <div class="cx-display-meters" role="group" aria-label="Mix meters">
           <button type="button" class="cx-meter-main" aria-expanded={meterInfo} title="Show all meters" onclick={() => { meterInfo = !meterInfo; }}>
-            <span>Peak</span><strong>{toDb(channelDisplay?.peak ?? 0)}</strong><span>dBFS</span>
+            <span>Peak</span><strong>{toDb(channelDisplay?.hold ?? 0)}</strong><span>dBFS</span>
           </button>
           {#if meterInfo}
             <div class="cx-meter-more">
@@ -2398,7 +2406,7 @@
           onPick={(steps) => { picked = steps; if (!steps.length) heldStep = null; else if (heldStep === null || !steps.includes(heldStep)) holdStep(steps[steps.length - 1]!); }} onLocks={lockSteps}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
-        <MixerArea {workspace} {song} {track} {levels} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
+        <MixerArea {workspace} {song} {track} {meters} {clips} onClearClips={clearClips} {correlation} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
           canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
           onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
           onGroupEffects={(group, trigger) => { groupKey(group, 'tap', trigger, false); if (members(song!, group).length) showEffects('group', trigger); }} onUngroup={(group) => void ungroup(group)} {folded} {mainsFolded}

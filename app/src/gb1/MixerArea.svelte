@@ -7,6 +7,7 @@
   import { BUS_NAMES, columnsOf, segments } from './groups';
   import { SEND_LETTERS } from '../document';
   import { freeSend, letterOf, returnName, stripKnobs } from './returns';
+  import { ladder, type Meter, type MeterView } from './meter';
 
   /**
    * The mixer, in the middle of the box: one console strip directly above
@@ -17,11 +18,15 @@
    * then edit its EQ and sends. A shared kit spans its lanes until it is
    * split into one channel per drum.
    */
-  let { workspace, song, track, levels, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, onReturnEffects, onAddReturn, folded, mainsFolded = false, scroller = $bindable() }: {
+  let { workspace, song, track, meters, clips, onClearClips, correlation, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, onReturnEffects, onAddReturn, folded, mainsFolded = false, scroller = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
-    levels: Record<number, number>;
+    meters: Record<string, Meter>;
+    clips: ReadonlySet<string>;
+    onClearClips: () => void;
+    /** Master stereo correlation: −1 cancels on one speaker, +1 is mono-safe. */
+    correlation: number;
     muted: Set<number>;
     solo: Set<number>;
     /** Track key column width, shared with the track strip. */
@@ -83,9 +88,8 @@
       const control = (id: string, label: string) => mixerControl(workspace, song, voice.channel, id, label, tone, `${name} ${label}`);
       return {
         voice, lanes, tone, name, first, number, span,
-        meter: voice.effects.at(-1)?.id ?? voice.instrument.id,
         gain: control('gain', 'Level'), pan: control('pan', 'Pan'),
-        tone3: [control('eq_low', 'Low'), control('eq_mid', 'Mid'), control('eq_high', 'High'), control('filter', 'Filter')],
+        tone3: [control('eq_high', 'High'), control('eq_mid', 'Mid'), control('eq_low', 'Low'), control('filter', 'Filter')],
         sends: song.routing.returns.map((entry) => control(`send_${SEND_LETTERS[entry.send]}`, returnName(entry))),
         eq: eqSettings(voice.channel),
       };
@@ -153,7 +157,10 @@
       node.removeEventListener('click', click, true);
     } };
   }
-  const masterId = $derived(song.routing.limiter);
+  const view = (key: string): MeterView | undefined => {
+    const value = meters[key];
+    return value && { level: value.level, hold: value.hold, clip: clips.has(key) };
+  };
   /** SHIFT on the master steps every channel's fader place through its tone
    * knobs, then its send knobs, then back to the fader. */
   const SHIFT_MODES = ['fader', 'tone', 'sends'] as const;
@@ -161,13 +168,15 @@
   const SHIFT_LABEL = { fader: 'Shift', tone: 'EQ', sends: 'Send' };
 </script>
 
-{#snippet meter(value: number, name: string)}
-  <span class="cx-meter" role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={1} aria-valuenow={Math.round(value * 16) / 16}>
-    {#each Array(16) as _, i (i)}<i class:is-on={16 - i <= value * 16} class:is-hot={i < 3}></i>{/each}
+{#snippet meter(key: string, name: string)}
+  {@const value = view(key) ?? { level: 0, hold: 0, clip: false }}
+  <span class="cx-meter" role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={1} aria-valuenow={value.level}>
+    <i class="is-clip" class:is-on={value.clip}></i>
+    {#each ladder(value, 15) as light, i (i)}<i class:is-on={light.on} class:is-warn={light.warn} class:is-ref={light.reference}></i>{/each}
   </span>
 {/snippet}
 
-{#snippet fader(control: ControlModel, meter: number | undefined)}
+{#snippet fader(control: ControlModel, meter: MeterView | undefined)}
   <Control {control} phone={false} fader compact length="var(--fader-len)" {meter}
     onPan={(dx) => { if (scroller) scroller.scrollLeft -= dx; }}
     onChange={(value) => onChange(control, value)} onActive={(held) => onActive(control, held)} />
@@ -191,14 +200,14 @@
         <button type="button" class="cx-ch-screen cf-screen" aria-label={`${column.group.name}: open the group's effects`}
           onclick={(event) => onGroupEffects(column.group, event.currentTarget)}>
           <span class="cx-ch-head cf-doto"><b>{column.group.name.toUpperCase()}</b><i>GRP {BUS_NAMES[column.bus]}</i></span>
-          {@render meter(levels[column.group.strip.id] ?? 0, `${column.group.name} level`)}
+          {@render meter(`group:${column.group.strip.id}`, `${column.group.name} level`)}
         </button>
         <div class="cx-ch-pan">{@render knob(column.pan)}</div>
         <div class="cx-ms">
           <button type="button" class="is-mute" aria-pressed={isMuted} disabled={!lanes.length} aria-label={`Mute ${column.group.name} group`} onclick={(event) => onMute(lanes, event.shiftKey)}>Mute</button>
           <button type="button" class="is-solo" aria-pressed={isSolo} disabled={!lanes.length} aria-label={`Solo ${column.group.name} group`} onclick={(event) => onSolo(lanes, event.shiftKey)}>Solo</button>
         </div>
-        {@render fader(column.gain, levels[column.group.strip.id] ?? 0)}
+        {@render fader(column.gain, view(`group:${column.group.strip.id}`))}
         {#if !lanes.length}
           <button type="button" class="cx-split cx-screen-key" onclick={() => onUngroup(column.group.strip.id)}>Ungroup</button>
         {/if}
@@ -229,7 +238,7 @@
         {:else if shift === 'sends'}
           <div class="cx-ch-tone is-sends" class:is-many={strip.sends.length > 4} role="group" aria-label={`${strip.name} sends`}>{#each strip.sends as control (control.id)}{@render knob(control)}{/each}</div>
         {:else}
-          {@render fader(strip.gain, levels[strip.meter] ?? 0)}
+          {@render fader(strip.gain, view(`track:${strip.voice.instrument.id}`))}
         {/if}
       </div>
       {#each strip.lanes.slice(strip.span).filter((lane) => columnOf.has(lane.id)) as lane (lane.id)}
@@ -248,7 +257,7 @@
           <span class="cx-ch-head cf-doto"><b>{bus.name.toUpperCase()}</b><i>RTN {bus.letter}</i></span>
         </button>
         <div class="cx-ch-bus">{#each bus.knobs as control (control.id)}{@render knob(control)}{/each}</div>
-        {@render fader(bus.fader, bus.block === undefined ? 0 : levels[bus.block] ?? 0)}
+        {@render fader(bus.fader, view(`return:${bus.send}`))}
       </div>
     {/each}
     {#if !mainsFolded && nextSend !== null}
@@ -259,12 +268,18 @@
       </div>
     {/if}
     <div class="cx-strip-ch is-master" role="group" aria-label="Master">
-      <div class="cx-ch-screen cf-screen is-static"><span class="cx-ch-head cf-doto"><b>MASTER</b><i>LR</i></span>{@render meter(levels[masterId] ?? 0, 'Output level')}</div>
+      <button type="button" class="cx-ch-screen cf-screen" aria-label="Master output: clear the clip lights" title="Clip lights stay on until you tap here or press play"
+        onclick={onClearClips}>
+        <span class="cx-ch-head cf-doto"><b>MASTER</b><i>LR</i></span>{@render meter('master', 'Output level')}
+        <span class="cx-corr" class:is-out={correlation < 0} class:is-idle={!meters.master?.level} role="meter" aria-label="Mono compatibility"
+          aria-valuemin={-1} aria-valuemax={1} aria-valuenow={correlation}
+          title="Mono check: right of centre plays well on one speaker, left of centre cancels"><i style:left={`${(correlation + 1) * 50}%`}></i></span>
+      </button>
       <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift !== 'fader'} data-mode={shift}
         aria-label={`Shift: ${shift === 'fader' ? 'faders' : shift === 'tone' ? 'tone knobs' : 'send knobs'}`}
-        title="Shift: every channel's fader becomes its Low, Mid, High and Filter knobs, then its send knobs, then the fader again"
+        title="Shift: every channel's fader becomes its High, Mid, Low and Filter knobs, then its send knobs, then the fader again"
         onclick={() => { shift = SHIFT_MODES[(SHIFT_MODES.indexOf(shift) + 1) % SHIFT_MODES.length]!; }}>{SHIFT_LABEL[shift]}</button>
-      {@render fader(master, levels[masterId] ?? 0)}
+      {@render fader(master, view('master'))}
     </div>
   </section>
 </div>

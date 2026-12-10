@@ -821,6 +821,8 @@ pub struct Mixer {
     sample_rate: f32,
     /// Mono-origin stereo channels, one bit per channel.
     origin: u32,
+    /// Post-fader `[peak_l, peak_r, energy]` per channel for the last block.
+    meters: [[f32; 3]; CHANNELS],
 }
 
 impl Default for Mixer {
@@ -873,6 +875,7 @@ impl Mixer {
             eqs: [ChannelEq::NEW; CHANNELS],
             sample_rate: 48_000.0,
             origin: 0,
+            meters: [[0.0; 3]; CHANNELS],
         };
         m.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -956,7 +959,10 @@ impl Module for Mixer {
         }
         let rate = self.sample_rate;
         let origin = self.origin;
+        self.meters = [[0.0; 3]; CHANNELS];
+        let inv_n = 1.0 / n.max(1) as f32;
         for (ch, (strip, eq)) in self.strips.iter_mut().zip(&mut self.eqs).enumerate() {
+            let meter = &mut self.meters[ch];
             let (gains, sends) = targets(ctx.params, ch, solo);
             for (g, t) in strip.gains.iter_mut().zip(gains) {
                 g.set_target(t);
@@ -1030,8 +1036,10 @@ impl Module for Mixer {
                         if switching.is_some() {
                             x *= fade(i);
                         }
-                        dl[i] += x * gl;
-                        dr[i] += x * gr;
+                        let (l, r) = (x * gl, x * gr);
+                        dl[i] += l;
+                        dr[i] += r;
+                        meter.measure(l, r);
                         *s = x;
                     }
                 } else {
@@ -1062,8 +1070,10 @@ impl Module for Mixer {
                             left *= f;
                             right *= f;
                         }
-                        dl[i] += left * gl;
-                        dr[i] += right * gr;
+                        let (l, r) = (left * gl, right * gr);
+                        dl[i] += l;
+                        dr[i] += r;
+                        meter.measure(l, r);
                         *s = (left + right) * 0.5;
                     }
                 }
@@ -1091,7 +1101,26 @@ impl Module for Mixer {
                 }
                 start = end;
             }
+            meter[2] *= inv_n;
         }
+    }
+
+    fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
+        self.meters.get(channel).copied()
+    }
+}
+
+/// Accumulates one post-fader stereo sample into `[peak_l, peak_r, energy]`.
+trait Measure {
+    fn measure(&mut self, l: f32, r: f32);
+}
+
+impl Measure for [f32; 3] {
+    #[inline(always)]
+    fn measure(&mut self, l: f32, r: f32) {
+        self[0] = self[0].max(l.abs());
+        self[1] = self[1].max(r.abs());
+        self[2] += (l * l + r * r) * 0.5;
     }
 }
 
@@ -1352,6 +1381,60 @@ mod tests {
         assert!(m.write_data(0, &[0.0, 0.0]));
         assert_eq!(m.origin, 0);
         assert!(!m.write_data(1, &[1.0]));
+    }
+
+    #[test]
+    fn channel_meters_read_the_post_fader_post_pan_signal() {
+        let measure = |params: &[f32]| {
+            let mut m = Mixer::new();
+            m.reset(params);
+            let tone: Vec<f32> = (0..N).map(|i| 0.5 * math::sin(i as f32 * 0.05)).collect();
+            let silence = vec![0.0; N];
+            let mut inputs: Vec<&[f32]> = vec![&silence[..]; 3 * CHANNELS];
+            inputs[0] = &tone;
+            let (mut l, mut r) = (vec![0.0; N], vec![0.0; N]);
+            let mut outputs: [&mut [f32]; 2] = [&mut l, &mut r];
+            let mut q = confu_sdk::EventQueue::new();
+            let transport = confu_sdk::Transport::default();
+            m.process(&mut ProcessContext {
+                frames: N,
+                params,
+                events: &[],
+                events_out: &mut q,
+                transport: &transport,
+                connected_inputs: 1,
+                inputs: &inputs,
+                outputs: &mut outputs,
+            });
+            let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+            let energy = l
+                .iter()
+                .zip(&r)
+                .map(|(a, b)| (a * a + b * b) * 0.5)
+                .sum::<f32>()
+                / N as f32;
+            (
+                m.channel_meter(0).unwrap(),
+                [peak(&l), peak(&r), energy],
+                m.channel_meter(1).unwrap(),
+            )
+        };
+        let mut params = defaults();
+        params[PAN] = -0.5;
+        let (meter, out, idle) = measure(&params);
+        assert_eq!(meter[0], out[0]);
+        assert_eq!(meter[1], out[1]);
+        assert!(meter[0] > meter[1], "pan moves the meter");
+        assert!(
+            (meter[2] - out[2]).abs() < 1e-6 * out[2],
+            "{} {}",
+            meter[2],
+            out[2]
+        );
+        assert_eq!(idle, [0.0; 3]);
+        params[MUTE] = 1.0;
+        assert_eq!(measure(&params).0, [0.0; 3], "mute silences the meter");
+        assert_eq!(Mixer::new().channel_meter(CHANNELS), None);
     }
 
     fn defaults() -> Vec<f32> {

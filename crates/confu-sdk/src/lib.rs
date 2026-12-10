@@ -123,6 +123,15 @@ pub trait Module: Send {
         1.0
     }
 
+    /// Post-fader level of one of the module's own channels (a mixer strip
+    /// or a return) over the last block: `[peak_left, peak_right, energy]`,
+    /// where energy is the block mean of `(l² + r²) / 2`. `None` when the
+    /// module has no such channel. Called between blocks; must not allocate.
+    fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
+        let _ = channel;
+        None
+    }
+
     /// A small readout of state for the host's display (a sequencer's
     /// playhead). Writes up to `out.len()` values and returns how many.
     /// Called between blocks; must not allocate.
