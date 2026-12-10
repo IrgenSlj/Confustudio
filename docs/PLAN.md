@@ -360,7 +360,13 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    function keys are [▲|▼], [Hold|Chromatic], Chords, [Accent|Vel 90]:
    chromatic, chords and the roll's scale (lit on the pads) are shared
    with the piano roll and kept across tracks; Hold ends with the track.
+   The REPEAT and ARP captions hang outside the keys in the knobs' 10 px
+   grey type, so the keys keep Fill's size and axis (e2e checks the boxes).
    Next session, on the owner's phone test:
+   - First: the owner sees "Audio dropouts reported: spectrum and track
+     scopes are paused." Find what raises it, measure the worklet's
+     render time with the master arp and tape stop engaged, and fix the
+     cause (or a false trigger) before tuning by ear.
    - Tune the master arp by ear (gate length, note set, Played style maps
      to Up on the master) and the tape stop's default length.
    - Roll: show Hold and Chords state in the roll header (they work there

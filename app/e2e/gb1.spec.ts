@@ -2240,6 +2240,18 @@ test('the performance strip centres on one axis with the joystick under the tran
     expect(Math.abs((await centre(part)).y - stick.y)).toBeLessThan(1.5);
   }
   expect(Math.abs((await centre('.cx-transport')).x - stick.x)).toBeLessThan(1.5);
+  // Repeat and Arp keep Fill's size and axis; their captions hang outside the key.
+  const fill = (await page.locator('.cx-under .gb-text-key').first().boundingBox())!;
+  for (const perf of await page.locator('.cx-perf').all()) {
+    const key = (await perf.locator('.gb-text-key').boundingBox())!;
+    expect(Math.abs(key.y - fill.y)).toBeLessThan(1);
+    expect(Math.abs(key.height - fill.height)).toBeLessThan(1);
+    expect(Math.abs(key.width - fill.width)).toBeLessThan(1);
+    const under = (await perf.locator('.cx-perf-caption').boundingBox())!;
+    expect(under.y).toBeGreaterThanOrEqual(key.y + key.height);
+    const top = perf.locator('.cx-perf-top');
+    if (await top.count()) expect((await top.boundingBox())!.y + (await top.boundingBox())!.height).toBeLessThanOrEqual(key.y);
+  }
 });
 
 test('a touch swipe on the speaker undoes and redoes', async ({ page }) => {

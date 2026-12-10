@@ -277,11 +277,20 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-tap { border: 0; background: none; color: var(--ink); cursor: pointer; font: 700 11px var(--font-label); }
 .cx-tempo .cx-tap { cursor: pointer; }
 .cx-under .gb-text-key[aria-pressed="true"] { box-shadow: var(--shadow-press), 0 0 0 2px var(--led); }
-/* Fill, Repeat, Tape, Keep: low light-grey keys set into the chassis. The
+/* Fill, Repeat, Arp, Keep: low light-grey keys set into the chassis. The
    whole strip is light grey: no black, no red. */
 .cx-under { --cx-perf-key: color-mix(in srgb, var(--grey-100) 70%, #fff); --cx-perf-ink: var(--grey-800); }
 .cx-under .gb-text-key { touch-action: none; min-height: 48px; font-size: 13px; align-self: center; height: 55px;
   background: var(--cx-perf-key); color: var(--cx-perf-ink); }
+/* Repeat and Arp: the rate hangs below the key and Arp's style sits above
+   it, both out of flow in the knobs' small grey type, so the keys keep the
+   strip's size and axis. */
+.cx-perf { position: relative; display: grid; min-width: 0; }
+.cx-perf > .gb-text-key { width: 100%; }
+.cx-perf-top, .cx-perf-caption { position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% + 8px); overflow: hidden; text-overflow: clip;
+  pointer-events: none; white-space: nowrap; font: 700 10px/1 var(--font-label); letter-spacing: .08em; color: var(--grey-500); text-transform: uppercase; }
+.cx-perf-caption { top: calc(100% + 2px); }
+.cx-perf-top { bottom: calc(100% + 2px); }
 .cx-under .cx-keep { background: var(--grey-200); display: grid; place-content: center; gap: 1px; line-height: 1; }
 /* The take's length, or bars done while it records. */
 .cx-keep-bars { font: 600 9px var(--font-label); font-style: normal; opacity: .7; }
