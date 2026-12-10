@@ -159,7 +159,7 @@ Export song includes the PCM when the song uses samples.
 
 ## Documentation
 
-- [Plan and next session](./docs/PLAN.md) tracks release order, engineering
+- [Plan](./docs/PLAN.md) holds the session queue, release order, engineering
   priorities and acceptance.
 - [Browser audio](./docs/BROWSER-AUDIO.md) covers callback measurements,
   browser traces and physical-device capture.
