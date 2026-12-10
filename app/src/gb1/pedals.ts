@@ -58,8 +58,8 @@ export interface PedalLayout {
 const LAYOUTS: Record<string, PedalLayout> = {
   'confu.compressor': { knobs: ['suppress', 'output', 'regime'], foot: 'mix' },
   'confu.ducker': { knobs: ['depth', 'rate', 'shape'], foot: 'mix' },
-  // Three band knobs stacked down the right side, following the selected band (see `eqKnobs`).
-  'confu.eq': { knobs: ['b4_freq', 'b4_gain', 'b4_q'], stack: true, foot: 'output' },
+  // The selected band's Q, Dyn and Thr stacked down the right side; the screen sets frequency and gain (see `eqKnobs`).
+  'confu.eq': { knobs: ['b4_q', 'b4_dyn', 'b4_thresh'], stack: true, foot: 'output' },
   // Mode picks the voice (Tape, Tube, Iron); Drive is level-matched, Output trims.
   'confu.saturator': { knobs: ['mode', 'drive', 'tone', 'output'], foot: 'mix' },
   'confu.overdrive': { knobs: ['drive', 'tone', 'level'] },

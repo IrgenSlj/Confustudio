@@ -1913,8 +1913,9 @@ test('Fabulous EQ adds a bell where you tap, moves it by keys and the knobs foll
   await node.focus();
   await page.keyboard.press('Shift+ArrowUp');
   await expect(screen.getByRole('slider', { name: label })).not.toHaveAttribute('aria-valuetext', before);
-  await expect(board.getByRole('slider', { name: /^Band \d Gain/ }).first()).toBeVisible();
-  // A bell also has its dynamics: a range and a threshold.
+  // The points set frequency and gain; the knobs keep Q and the dynamics.
+  await expect(board.getByRole('slider', { name: /^Band \d Gain/ })).toHaveCount(0);
+  await expect(board.getByRole('slider', { name: /^Band \d Q/ }).first()).toBeVisible();
   await expect(board.getByRole('slider', { name: /^Band \d Dyn/ }).first()).toBeVisible();
   await expect(board.getByRole('slider', { name: /^Band \d Thresh/ }).first()).toBeVisible();
   // Playing, the EQ's output spectrum rises behind the curve.

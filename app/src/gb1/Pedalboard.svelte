@@ -64,8 +64,8 @@
   function eqKnobs(block: number): string[] {
     const band = (eqBand[block] ?? 3) + 1;
     const cut = band === 1 || band === 8;
-    // Shelves and bells also carry their dynamics: a range and a threshold.
-    return cut ? [`b${band}_freq`, `b${band}_slope`, `b${band}_q`] : [`b${band}_freq`, `b${band}_gain`, `b${band}_q`, `b${band}_dyn`, `b${band}_thresh`];
+    // The screen's points set frequency and gain; the knobs hold what a point cannot show.
+    return cut ? [`b${band}_slope`, `b${band}_q`] : [`b${band}_q`, `b${band}_dyn`, `b${band}_thresh`];
   }
   /** Params by id; reads `song` so the screen follows every edit. */
   function eqValues(block: number, _song: unknown): Record<string, number> {

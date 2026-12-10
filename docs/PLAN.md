@@ -628,10 +628,13 @@ and in the [browser audio release plan](BROWSER-AUDIO.md).
 
 Start each session here, in order; strike items as they land.
 
-1. **DSP engineering review.** Finish the audit of instrument circuits,
-   effect circuits and Rust/WASM speed against the published state of the
-   art (local notes in `.research/dsp-engineering-review/`, gitignored).
-   Turn its ranked changes into numbered items below, each with a metric.
+1. **DSP engineering review** (speed slice measured 2026-12-10). WASM in
+   V8 runs at 1.0–1.4× native (cpu test built for `wasm32-wasip1`, run in
+   Node), and `+simd128` alone changes nothing, so cost is algorithmic. The
+   4× oversampler was a third to half of each drive pedal; its inner stage
+   is now 23 taps (drive pedals 12–37% cheaper, no golden metric worse).
+   Next: the saturator's tape solver (3.2%), poly (3.4%), then the
+   instrument and effect circuit audit, each change with a metric.
 2. Saturator and fuzz prints, then a level-matched listening round for
    the saturator, fuzz, ensemble and dynamic EQ (A/B renders in `target/demo/`).
 3. U35 step selection and per-step locks (design first with the owner).
