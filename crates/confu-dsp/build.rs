@@ -22,6 +22,13 @@ const OVERSAMPLE: usize = 16;
 const HALFBAND_TAPS: usize = 47;
 /// Kaiser shape for the half-band: passband to 0.4 fs, ~74 dB from 0.6 fs.
 const HALFBAND_BETA: f64 = 7.2;
+/// The inner (2×→4×) stage of a 4× cascade only has to keep 0.3–0.7 of its
+/// input rate apart: the outer stage already removed everything between.
+/// Twice the transition width halves the length at the same rejection.
+const INNER_HALFBAND_TAPS: usize = 23;
+/// Its window trades some of that width for deeper rejection (no golden
+/// aliasing metric gets worse than with the 47-tap filter).
+const INNER_HALFBAND_BETA: f64 = 9.0;
 
 fn bessel_i0(x: f64) -> f64 {
     let mut sum = 1.0;
@@ -131,7 +138,9 @@ fn main() {
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out_dir.join("blep_tables.rs"), src).unwrap();
-    std::fs::write(out_dir.join("halfband.rs"), halfband()).unwrap();
+    let halfbands = halfband(HALFBAND_TAPS, HALFBAND_BETA, "")
+        + &halfband(INNER_HALFBAND_TAPS, INNER_HALFBAND_BETA, "INNER_");
+    std::fs::write(out_dir.join("halfband.rs"), halfbands).unwrap();
 }
 
 /// Designs the half-band low-pass and emits its non-zero polyphase branch.
@@ -141,17 +150,17 @@ fn main() {
 /// is odd, the non-zero off-centre taps sit at even `k`; those form the FIR
 /// branch, emitted as `BRANCH[i] = h[2i]` (the coefficient of `x[n - i]`). The
 /// odd taps are normalized so the DC gain is exactly 1.
-fn halfband() -> String {
-    let c = (HALFBAND_TAPS - 1) / 2;
+fn halfband(taps: usize, beta: f64, prefix: &str) -> String {
+    let c = (taps - 1) / 2;
     let tap = |k: usize| -> f64 {
         let m = k as f64 - c as f64;
         let x = m / 2.0;
         let sinc = libm::sin(std::f64::consts::PI * x) / (std::f64::consts::PI * x);
         let r = m / c as f64;
-        let window = bessel_i0(HALFBAND_BETA * libm::sqrt(1.0 - r * r)) / bessel_i0(HALFBAND_BETA);
+        let window = bessel_i0(beta * libm::sqrt(1.0 - r * r)) / bessel_i0(beta);
         0.5 * sinc * window
     };
-    let even_k: Vec<usize> = (0..HALFBAND_TAPS).step_by(2).collect();
+    let even_k: Vec<usize> = (0..taps).step_by(2).collect();
     // DC gain is 0.5 (centre) plus the branch sum; scale the branch to 0.5.
     let scale = 0.5 / even_k.iter().map(|&k| tap(k)).sum::<f64>();
     let branch: Vec<f32> = even_k.iter().map(|&k| (tap(k) * scale) as f32).collect();
@@ -165,7 +174,7 @@ fn halfband() -> String {
     .unwrap();
     writeln!(
         src,
-        "pub static BRANCH: [f32; {}] = {branch:?};",
+        "pub static {prefix}BRANCH: [f32; {}] = {branch:?};",
         branch.len()
     )
     .unwrap();
@@ -174,6 +183,6 @@ fn halfband() -> String {
         "/// Delay (in input samples) of the pure-delay branch."
     )
     .unwrap();
-    writeln!(src, "pub const CENTER_DELAY: usize = {};", c / 2).unwrap();
+    writeln!(src, "pub const {prefix}CENTER_DELAY: usize = {};", c / 2).unwrap();
     src
 }
