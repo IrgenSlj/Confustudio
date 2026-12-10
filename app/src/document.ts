@@ -130,6 +130,9 @@ export type StepEdit =
   | { pitch: number }
   | { lock: string; value: number | null };
 
+/** A step-lock edit from the pad screen, for every picked step. */
+export type LockEdit = { note: number } | { pitch: number } | { velocity: number } | { micro: number } | { condition: number };
+
 /** How a pad lights: its kind of condition and whether it plays this loop. */
 export type TrigKind = 'empty' | 'plain' | 'fill' | 'loop' | 'chance';
 export type StepLight = [TrigKind, boolean];

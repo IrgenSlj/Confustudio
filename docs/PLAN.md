@@ -344,6 +344,12 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      (target: one quantum plus the device's output latency) and show the
      output latency in Settings.
    - O and P are free for the owner to assign.
+   Sequencer: a held or picked pad edits NOTE/PITCH, VELO, MICRO and COND
+   on every pick as one undo step; a conditional trig keeps its light and
+   only a small centre point breathes; COPY keeps every step detail. Note
+   repeat holds sixteen notes, keeps repeating through a restart and loses
+   no recorded hit. Still open: check note repeat and arp by ear on a
+   phone at 1/32 and high tempo.
 4. **Master bar and mixer actions.** The master bar's DELETE / RESET,
    + RETURN and SHIFT keys, the in-place confirm with the screen warning,
    are in (`app/src/gb1/clear.ts`). Reset: track faders −3 dB, groups,

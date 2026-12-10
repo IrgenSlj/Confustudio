@@ -8,7 +8,9 @@
 //! stopped the grid runs on its own clock from the press, at the tempo.
 //!
 //! A grid line that falls within [`GUARD`] of an interval after a press is
-//! skipped, so a press just before a line does not flam.
+//! skipped, so a press just before a line does not flam. The guard moves
+//! with the clock when the transport jumps (a restart, a locate, play after
+//! stop), so notes held across the jump keep repeating.
 //!
 //! In an arpeggio [`Pattern`] each grid line plays one held note in turn
 //! instead of all of them: it releases the held notes and the last arpeggio
@@ -19,7 +21,7 @@
 use confu_sdk::{Event, EventKind, EventQueue, Transport};
 
 /// Most notes one slot repeats at once (a chord on the pads).
-pub const MAX_HELD: usize = 8;
+pub const MAX_HELD: usize = 16;
 /// Fraction of an interval after a press in which no grid line retriggers.
 pub const GUARD: f64 = 0.3;
 
@@ -144,7 +146,11 @@ impl NoteRepeat {
                     self.clock = 0.0;
                 }
             }
-            let at = if playing { now } else { self.clock };
+            if playing {
+                // The next block starts at `now`: no jump to carry the guard over.
+                self.clock = now;
+            }
+            let at = self.clock;
             self.quiet_until = at + GUARD * self.interval;
             match found {
                 Some(i) => self.held[i].1 = velocity,
@@ -178,6 +184,8 @@ impl NoteRepeat {
         } else {
             (self.clock, self.clock + frames as f64 * step)
         };
+        // A jump in the clock carries the guard with it.
+        self.quiet_until += start - self.clock;
         self.clock = end;
         if self.interval <= 0.0
             || self.count == 0
@@ -186,6 +194,10 @@ impl NoteRepeat {
             return true;
         }
         let mut line = (start / self.interval).ceil() * self.interval;
+        if line < start {
+            // Rounding put the line in the last block, which played it.
+            line += self.interval;
+        }
         let mut fits = true;
         while line < end {
             if line >= self.quiet_until {
@@ -309,6 +321,30 @@ mod tests {
         assert_eq!(&found[..3], &[6000, 12_000, 18_000]);
         r.note(false, 0.0, 0.0, 0.0, true);
         assert!(hits(&mut r, &t, 2560 + 150 * 128, 100).is_empty());
+    }
+
+    #[test]
+    fn held_notes_keep_repeating_across_a_restart() {
+        let mut t = transport(true);
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        // Held at tick 9600 (frame 240 000), then the song restarts at 0.
+        r.note(true, 0.0, 0.8, 9600.0, true);
+        assert_eq!(hits(&mut r, &t, 240_000, 47)[0], 246_000);
+        t.anchor_frame = 300_000;
+        t.anchor_tick = 0.0;
+        assert_eq!(&hits(&mut r, &t, 300_032, 100)[..2], &[306_000, 312_000]);
+    }
+
+    #[test]
+    fn every_held_note_of_a_full_chord_retriggers() {
+        let t = transport(true);
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        for n in 0..MAX_HELD {
+            r.note(true, n as f32, 0.8, 0.0, true);
+        }
+        assert_eq!(hits(&mut r, &t, 0, 47).len(), MAX_HELD);
     }
 
     #[test]

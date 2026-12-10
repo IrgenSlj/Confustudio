@@ -51,7 +51,16 @@ Update a schematic in the same change that alters the circuit it draws.
   resume plays each step once on its own tick. While recording, the
   worklet answers `repeatHits` from `confu_repeat_hits` / `confu_hits_ptr`:
   the notes the repeater and arpeggiator played (frame, note, velocity),
-  which the host resolves to steps and writes as one undo step.
+  which the host resolves to steps and writes as one undo step. The engine
+  logs 1024 hits; an answer holds 64, whole chords only, and the host asks
+  again while answers come back nearly full, so no hit is lost.
+- **Step locks.** A held or picked pad shows NOTE (a drum's PITCH), VELO,
+  MICRO and COND. An edit is one `batch` of `editStep` commands, one per
+  picked step that plays; Rust gives a batch of step edits on one pattern
+  a `Steps` target, so a drag across picks is one undo step. A note moves
+  every pick by the held step's interval. COPY clones whole steps (locks,
+  chance, ratchet, micro, length, chord): the picked pads, else the shown
+  bar of every track; a copied bar pastes whole even with pads picked.
 - **Keys.** `app/src/gb1/keys.ts` holds every bindable command, its
   default combination and the fixed note keys; Settings → Keyboard
   rebinds them and stores only the differences in `localStorage`
@@ -65,10 +74,11 @@ Update a schematic in the same change that alters the circuit it draws.
   and Stop cancel it. Runtime only, never in the song.
 - **Note repeat on the clock.** A `Repeat` record (type 12) gives a slot a
   grid in ticks (`confu-engine/src/repeat.rs`). The slot follows its live
-  host notes (up to eight). Every grid line retriggers them inside the
+  host notes (up to sixteen). Every grid line retriggers them inside the
   block, at a sample-accurate offset: the release sorts before the restart.
   A line within 30% of an interval after a press is skipped, so there is no
-  flam. Stopped, the grid runs from the press at the tempo. The record's
+  flam; the guard follows the clock through a restart or locate, so held
+  notes keep repeating. Stopped, the grid runs from the press at the tempo. The record's
   `u16` pattern field turns it into an arpeggiator (1 up, 2 down, 3 up-down,
   4 random, 5 as played; 0 repeats): each line releases the chord and plays
   one held note. The host re-sends the grid to slots a new patch creates.

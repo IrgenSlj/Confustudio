@@ -834,7 +834,7 @@ test('holding a step turns sound edits into that step\'s locks', async ({ page }
   await expect(screen(page).locator('.cx-touch-label').first()).toHaveText('Cut·L');
 });
 
-test('a held pad picks pads to share MICRO and COND locks and to copy and paste alone', async ({ page }) => {
+test('a held pad picks pads to share VELO, MICRO and COND locks and to copy and paste alone', async ({ page }) => {
   await page.goto('/');
   await trackKey(page, 'Kick').click();
   const step = (n: number) => page.getByRole('button', { name: new RegExp(`^Step ${n},`) });
@@ -863,6 +863,12 @@ test('a held pad picks pads to share MICRO and COND locks and to copy and paste 
   const cond = bar.getByRole('slider', { name: 'Step condition' });
   await cond.press('ArrowUp');
   await expect(cond).toHaveAttribute('aria-valuetext', 'first');
+  // VELO sets every picked step.
+  const velo = bar.getByRole('slider', { name: 'Step velocity' });
+  const v0 = Number(await velo.getAttribute('aria-valuenow'));
+  await velo.press('Shift+ArrowDown');
+  await expect(step(1)).toHaveAttribute('aria-label', new RegExp(`velocity ${v0 - 10}%`));
+  await expect(step(5)).toHaveAttribute('aria-label', new RegExp(`velocity ${v0 - 10}%`));
   // COPY takes only the picked steps and ends the pick.
   await bar.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(bar.getByText('Length')).toBeVisible();

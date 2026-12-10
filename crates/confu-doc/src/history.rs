@@ -159,6 +159,38 @@ mod tests {
     }
 
     #[test]
+    fn a_lock_dragged_across_picked_steps_is_one_undo_step() {
+        use crate::command::StepEdit;
+        let mut song = Song::factory();
+        let kick = song.tracks[0].seq;
+        let before = song.clone();
+        let mut h = History::new();
+        let batch = |velocity: f64, steps: &[usize]| {
+            Command::Batch(
+                steps
+                    .iter()
+                    .map(|&step| Command::EditStep {
+                        track: kick,
+                        pattern: 0,
+                        step,
+                        edit: StepEdit::Velocity(velocity),
+                    })
+                    .collect(),
+            )
+        };
+        for (n, velocity) in [0.5, 0.4, 0.3].into_iter().enumerate() {
+            h.apply(&mut song, batch(velocity, &[0, 4]), n as f64 * 100.0, true)
+                .unwrap();
+        }
+        // Other steps are another gesture.
+        h.apply(&mut song, batch(0.3, &[8]), 300.0, true).unwrap();
+        assert!(h.undo(&mut song).unwrap());
+        assert!(h.undo(&mut song).unwrap());
+        assert_eq!(song, before);
+        assert!(!h.can_undo());
+    }
+
+    #[test]
     fn edits_far_apart_or_after_undo_are_separate_steps() {
         let mut song = Song::factory();
         let mut h = History::new();

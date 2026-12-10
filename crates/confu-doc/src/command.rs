@@ -189,6 +189,25 @@ pub enum StepEdit {
     Chord(Vec<i32>),
 }
 
+/// The target of a batch that only edits steps of one pattern.
+fn steps_target(commands: &[Command]) -> Option<Target> {
+    let mut at = None;
+    let mut steps = Vec::with_capacity(commands.len());
+    for command in commands {
+        let Some(Target::Step(track, pattern, step)) = command.target() else {
+            return None;
+        };
+        if *at.get_or_insert((track, pattern)) != (track, pattern) {
+            return None;
+        }
+        steps.push(step);
+    }
+    let (track, pattern) = at?;
+    steps.sort_unstable();
+    steps.dedup();
+    Some(Target::Steps(track, pattern, steps))
+}
+
 /// What a command assigns to. Two commands with the same target overwrite
 /// each other, which is what lets [`crate::History`] coalesce a drag.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,6 +224,8 @@ pub enum Target {
     Param(u32, String),
     /// One step.
     Step(BlockId, usize, usize),
+    /// Several steps of one pattern, edited together (sorted).
+    Steps(BlockId, usize, Vec<usize>),
     /// One pattern of one track.
     Pattern(BlockId, usize),
     /// A track's length.
@@ -247,9 +268,11 @@ impl Command {
             Self::SetAutomation { track, .. } => Target::Automation(*track),
             Self::SetArrangement(_) => Target::Arrangement,
             Self::SetScene { index, .. } => Target::Scene(*index),
+            // A lock dragged across picked steps: one batch per move, and the
+            // moves coalesce while they touch the same steps.
+            Self::Batch(commands) => return steps_target(commands),
             Self::SetSample { .. }
             | Self::SetBar { .. }
-            | Self::Batch(_)
             | Self::MoveNote { .. }
             | Self::Topology(_)
             | Self::RestoreSong(_) => {

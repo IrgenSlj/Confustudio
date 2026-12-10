@@ -126,7 +126,7 @@ pub struct Engine {
 }
 
 /// Grid-line notes the engine remembers for recording.
-pub const REPEAT_LOG: usize = 256;
+pub const REPEAT_LOG: usize = 1024;
 
 /// One note a slot's note repeat played on a grid line.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -766,7 +766,17 @@ impl Engine {
             if hit.slot as usize != slot || hit.frame <= since {
                 continue;
             }
-            let Some(entry) = out.get_mut(n) else { break };
+            let Some(entry) = out.get_mut(n) else {
+                // Full: hand back only whole frames, so a chord split here
+                // is asked for again from the frame before it.
+                let last = out[n - 1].hit.frame;
+                if hit.frame == last && out[0].hit.frame != last {
+                    while out[n - 1].hit.frame == last {
+                        n -= 1;
+                    }
+                }
+                break;
+            };
             match self.record_target(seq, hit.frame) {
                 Some((pattern, step)) => {
                     *entry = RecordedHit { hit, pattern, step };
@@ -1476,6 +1486,41 @@ mod tests {
         assert_eq!(engine.record_target(0, 96_000 - 11_000), Some((0, 0)));
         assert_eq!(engine.record_target(0, 96_000 - 13_000), None);
         assert_eq!(engine.record_target(0, 96_000 + 100), Some((0, 0)));
+    }
+
+    #[test]
+    fn repeat_hits_hand_back_whole_chords_when_the_buffer_fills() {
+        let patch = Patch::from_json(
+            r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"},
+                {"slot":1,"type":"confu.osc"}],"cables":[]}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+        assert!(engine.set_repeat(1, (confu_sdk::PPQ / 4.0) as f32, repeat::Pattern::Repeat));
+        engine.play();
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        engine.process(&mut l, &mut r);
+        let since = engine.frame();
+        for pitch in [0.0, 0.25, 0.5] {
+            engine.note(1, true, pitch, 0.8);
+        }
+        while engine.frame() < 6_000 * 8 {
+            engine.process(&mut l, &mut r);
+        }
+        // Seven lines of three notes, polled four at a time.
+        let mut out = [RecordedHit::default(); 4];
+        let (mut last, mut found) = (since, Vec::new());
+        loop {
+            let n = engine.repeat_hits(1, 0, last, &mut out);
+            if n == 0 {
+                break;
+            }
+            assert_eq!(n, 3, "a chord comes back whole");
+            last = out[n - 1].hit.frame;
+            found.extend(out[..n].iter().map(|h| h.hit.frame));
+        }
+        assert_eq!(found.len(), 21);
+        assert!(found.chunks(3).all(|c| c[0] == c[1] && c[1] == c[2]));
     }
 
     #[test]

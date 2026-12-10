@@ -3,7 +3,7 @@
   import engineWasmUrl from '../wasm/confu_web.wasm?url';
   import { ActionMap, connectMidi, MidiNotes } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
-  import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, SEND_LETTERS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
+  import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, SEND_LETTERS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type LockEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { AudioRecoveryError, EngineHost, type RepeatHit } from '../engine';
@@ -1169,6 +1169,7 @@
       const steps = lane.patterns[pattern] ?? [];
       return [lane.id, Array.from({ length: BAR_STEPS }, (_, i) => structuredClone(steps[from + i] ?? null))];
     })) };
+    speakerMessage = `BAR ${currentBar + 1} COPIED`;
   }
 
   /** Copied steps land from the first picked pad, else where they were in
@@ -1186,28 +1187,33 @@
     if (edit === 'clear') heldStep = null;
   }
 
-  /** MICRO or COND on every picked step that plays: one `setPattern`,
-   *  coalesced so a drag is one undo step. */
-  function lockSteps(edit: { micro: number } | { condition: number }) {
+  /** NOTE, VELO, MICRO or COND on every picked step that plays: one batch,
+   *  coalesced so a drag is one undo step. A note moves each picked step by
+   *  the held step's interval, so a picked phrase keeps its shape. */
+  function lockSteps(edit: LockEdit) {
     if (!workspace || !track) return;
-    const next = [...lane];
-    let changedAny = false;
-    for (const i of picked.length ? picked : heldStep === null ? [] : [heldStep]) {
-      const step = next[i];
-      if (step) { next[i] = { ...step, ...edit }; changedAny = true; }
-    }
-    if (!changedAny) return;
-    void workspace.apply({ type: 'setPattern', track: track.id, pattern, steps: next }, { coalesce: true }).catch(report);
+    const targets = (picked.length ? picked : heldStep === null ? [] : [heldStep]).filter((i) => lane[i]);
+    if (!targets.length) return;
+    const shift = 'note' in edit && heldStep !== null ? edit.note - (lane[heldStep]?.note ?? 0) : 0;
+    const [low, high] = track.kind === 'melodic' ? midiNoteRange(track) : [0, 0];
+    const commands: DocumentCommand[] = targets.map((step) => ({ type: 'editStep', track: track!.id, pattern, step,
+      edit: 'note' in edit ? { note: Math.max(low, Math.min(high, (lane[step]!.note ?? 0) + shift)) } : edit }));
+    void workspace.apply({ type: 'batch', commands }, { coalesce: true }).catch(report);
     changed();
-    if ('micro' in edit) speakerMessage = `MICRO ${edit.micro > 0 ? '+' : ''}${Math.round(edit.micro * 100)}%`;
-    else speakerMessage = `PLAYS ${(CONDITIONS.find((c) => c.code === edit.condition)?.label ?? 'always').toUpperCase()}`;
+    speakerMessage = 'note' in edit ? `NOTE ${noteName(track, edit.note)}`
+      : 'pitch' in edit ? `PITCH ${edit.pitch > 0 ? '+' : ''}${edit.pitch} ST`
+      : 'velocity' in edit ? `VELO ${Math.round(edit.velocity * 100)}%`
+      : 'micro' in edit ? `MICRO ${edit.micro > 0 ? '+' : ''}${Math.round(edit.micro * 100)}%`
+      : `PLAYS ${(CONDITIONS.find((c) => c.code === edit.condition)?.label ?? 'always').toUpperCase()}`;
+    if (targets.length > 1) speakerMessage += ` ON ${targets.length} STEPS`;
   }
 
   /** One undoable edit. PASTE is Rust's `setBar` on every track, so steps outside the
    *  bar are untouched; CLEAR still empties the whole pattern. */
   function editPattern(edit: 'paste' | 'clear') {
     if (!song || (edit === 'paste' && !clipboard)) return;
-    if (picked.length || (edit === 'paste' && clipboard?.kind === 'steps')) { editSteps(edit); return; }
+    // A copied bar pastes whole even with pads picked; picked steps take copied steps.
+    if (edit === 'clear' ? picked.length > 0 : clipboard?.kind === 'steps') { editSteps(edit); return; }
     const commands: DocumentCommand[] = [];
     for (const lane of song.tracks) {
       if (edit === 'clear') {
@@ -1575,9 +1581,15 @@
     const press = audio.recordTarget(lane.id, pressed);
     let polling = Promise.resolve();
     const poll = () => {
-      polling = polling.then(() => audio.repeatHits(lane.instrument, lane.id, since!)).then((found) => {
-        for (const hit of found ?? []) { hits.push(hit); since = hit.frame; }
-      }).catch(report);
+      // One answer holds at most 64 hits, whole chords only: a nearly full one asks again.
+      const drain = async () => {
+        for (;;) {
+          const found = await audio.repeatHits(lane.instrument, lane.id, since!) ?? [];
+          for (const hit of found) { hits.push(hit); since = hit.frame; }
+          if (found.length <= 48) return;
+        }
+      };
+      polling = polling.then(drain).catch(report);
       return polling;
     };
     const timer = setInterval(poll, 250);
@@ -2549,7 +2561,7 @@
                 <button type="button" class="gb-scr-click" aria-pressed={click} title="Metronome (Shift+K)" onclick={toggleClick}>CLICK</button>
                 <span class="gb-scr-state" class:is-rec={recording || countingIn}>{countingIn ? '◔ COUNT' : recording ? (playing ? '● REC' : '○ REC') : playing ? '▶ PLAY' : '■ STOP'}</span>
               </div>
-              <div class="cx-scr-context">{#each areaContext as item (item)}<span>{item}</span>{/each}</div>
+              <div class="cx-scr-context">{#each areaContext as item, i (i)}<span>{item}</span>{/each}</div>
             </div>
           </div>
           <div class="cx-context-readout">

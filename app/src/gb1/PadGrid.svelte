@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { CONDITIONS, MAX_STEPS, type Step, type StepEdit, type StepLight } from '../document';
+  import { CONDITIONS, MAX_STEPS, type LockEdit, type Step, type StepEdit, type StepLight } from '../document';
   import { ARP_PATTERNS } from '../protocol';
   import { cap, light, noteName, noteRange, toneOf, type Track } from './controls';
 
@@ -61,7 +61,7 @@
     /** The pick changed; empty ends it. */
     onPick: (steps: number[]) => void;
     /** MICRO or COND for every picked step that plays (one undo step per drag). */
-    onLocks: (edit: { micro: number } | { condition: number }) => void;
+    onLocks: (edit: LockEdit) => void;
     onLength: (length: number, everyTrack: boolean) => void;
     onPage: (first: number) => void;
     onReadout: (caption: string, value: string) => void;
@@ -472,55 +472,74 @@
     dragSteps = null;
     if (next !== null && next !== length) onLength(next, false);
   }
-  /** Step locks while a pad is held: MICRO (timing, % of a step) and COND
-   * (when it plays). Drag up or down, scroll, or use the arrow keys; each
-   * edit reaches every picked step that plays. */
+  /** Step locks while a pad is held: NOTE (melodic note, or a drum's pitch),
+   * VELO, MICRO (timing, % of a step) and COND (when it plays). Drag up or
+   * down, scroll, or use the arrow keys; each edit reaches every picked step
+   * that plays (a note moves them all by the same interval). */
+  type LockId = 'note' | 'vel' | 'micro' | 'cond';
   const heldStep = $derived(held === null ? null : lane[held] ?? null);
+  const [lowNote, highNote] = $derived(noteRange(track));
+  const pitched = $derived(track.kind === 'melodic' || (!!pitchParam && !!pitchBase));
   /** The last value sent, until the async edit comes back in `lane`. */
-  let pending = $state<{ micro: number | null; cond: number | null }>({ micro: null, cond: null });
-  const savedMicro = $derived(Math.round((heldStep?.micro ?? 0) * 100));
-  const savedCond = $derived(Math.max(0, CONDITIONS.findIndex((c) => c.code === (heldStep?.condition ?? 0))));
-  $effect(() => { if (pending.micro === savedMicro) pending.micro = null; if (pending.cond === savedCond) pending.cond = null; });
-  $effect(() => { void held; pending = { micro: null, cond: null }; });
-  const microValue = $derived(pending.micro ?? savedMicro);
-  const condIndex = $derived(pending.cond ?? savedCond);
+  let pending = $state<Record<LockId, number | null>>({ note: null, vel: null, micro: null, cond: null });
+  const saved = $derived<Record<LockId, number>>({
+    note: track.kind === 'melodic' ? heldStep?.note ?? 0 : semitones(heldStep),
+    vel: Math.round((heldStep?.velocity ?? 0.8) * 100),
+    micro: Math.round((heldStep?.micro ?? 0) * 100),
+    cond: Math.max(0, CONDITIONS.findIndex((c) => c.code === (heldStep?.condition ?? 0))),
+  });
+  $effect(() => { for (const id of Object.keys(pending) as LockId[]) if (pending[id] === saved[id]) pending[id] = null; });
+  $effect(() => { void held; pending = { note: null, vel: null, micro: null, cond: null }; });
+  const value = (id: LockId) => pending[id] ?? saved[id];
   const condShort = (label: string) => label === 'always' ? 'ALW' : label === 'first' ? '1ST' : label === 'not first' ? '!1ST'
     : label === 'fill' ? 'FILL' : label === 'not fill' ? '!FILL' : label.replace(' of ', ':');
-  type Lock = { value: number; min: number; max: number; px: number; set: (value: number) => void };
-  const locks = $derived<Record<'micro' | 'cond', Lock>>({
-    micro: { value: microValue, min: -50, max: 50, px: 3, set: (v) => onLocks({ micro: v / 100 }) },
-    cond: { value: condIndex, min: 0, max: CONDITIONS.length - 1, px: 14, set: (v) => onLocks({ condition: CONDITIONS[v]!.code }) },
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`;
+  type Lock = { id: LockId; caption: string; label: string; text: string; spoken: string; value: number; min: number; max: number; px: number; set: (value: number) => void };
+  const lockList = $derived.by<Lock[]>(() => {
+    const note = value('note'), vel = value('vel'), micro = value('micro'), cond = value('cond');
+    const melodic = track.kind === 'melodic';
+    const list: Lock[] = [];
+    if (pitched) list.push({ id: 'note', caption: melodic ? 'Note' : 'Pitch', label: melodic ? 'Step note' : 'Step pitch',
+      text: melodic ? noteName(track, note) : signed(note), spoken: melodic ? noteName(track, note) : `${signed(note)} semitones`,
+      value: note, min: melodic ? lowNote : -24, max: melodic ? highNote : 24, px: 8, set: (v) => onLocks(melodic ? { note: v } : { pitch: v }) });
+    list.push(
+      { id: 'vel', caption: 'Velo', label: 'Step velocity', text: `${vel}`, spoken: `${vel}%`, value: vel, min: 5, max: 100, px: 2, set: (v) => onLocks({ velocity: v / 100 }) },
+      { id: 'micro', caption: 'Micro', label: 'Step timing', text: signed(micro), spoken: `${signed(micro)}% of a step`, value: micro, min: -50, max: 50, px: 3, set: (v) => onLocks({ micro: v / 100 }) },
+      { id: 'cond', caption: 'Cond', label: 'Step condition', text: condShort(CONDITIONS[cond]!.label), spoken: CONDITIONS[cond]!.label, value: cond, min: 0, max: CONDITIONS.length - 1, px: 14, set: (v) => onLocks({ condition: CONDITIONS[v]!.code }) },
+    );
+    return list;
   });
-  let lockDrag: { id: number; y: number; from: number; lock: 'micro' | 'cond' } | null = null;
-  function lockTo(which: 'micro' | 'cond', value: number) {
-    const lock = locks[which];
-    const next = Math.max(lock.min, Math.min(lock.max, Math.round(value)));
+  const lockOf = (id: LockId) => lockList.find((lock) => lock.id === id)!;
+  let lockDrag: { id: number; y: number; from: number; lock: LockId } | null = null;
+  function lockTo(which: LockId, target: number) {
+    const lock = lockOf(which);
+    const next = Math.max(lock.min, Math.min(lock.max, Math.round(target)));
     if (next === lock.value || !heldStep) return;
     pending[which] = next;
     lock.set(next);
   }
-  function lockDown(event: PointerEvent, which: 'micro' | 'cond') {
+  function lockDown(event: PointerEvent, which: LockId) {
     if (event.button !== 0) return;
     try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* gone */ }
-    lockDrag = { id: event.pointerId, y: event.clientY, from: locks[which].value, lock: which };
+    lockDrag = { id: event.pointerId, y: event.clientY, from: lockOf(which).value, lock: which };
   }
   function lockMove(event: PointerEvent) {
     if (lockDrag?.id !== event.pointerId) return;
-    lockTo(lockDrag.lock, lockDrag.from + (lockDrag.y - event.clientY) / locks[lockDrag.lock].px);
+    lockTo(lockDrag.lock, lockDrag.from + (lockDrag.y - event.clientY) / lockOf(lockDrag.lock).px);
   }
-  function lockKey(event: KeyboardEvent, which: 'micro' | 'cond') {
+  function lockKey(event: KeyboardEvent, which: LockId) {
     const delta = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
     if (delta === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    lockTo(which, locks[which].value + delta * (which === 'micro' && event.shiftKey ? 10 : 1));
+    lockTo(which, lockOf(which).value + delta * (event.shiftKey && which !== 'cond' ? which === 'note' ? 12 : 10 : 1));
   }
   let lockRest = 0;
-  function lockWheel(event: WheelEvent, which: 'micro' | 'cond') {
+  function lockWheel(event: WheelEvent, which: LockId) {
     event.preventDefault();
     lockRest -= Math.abs(event.deltaX) > Math.abs(event.deltaY) ? -event.deltaX : event.deltaY;
     if (Math.abs(lockRest) < 30) return;
-    lockTo(which, locks[which].value + Math.sign(lockRest));
+    lockTo(which, lockOf(which).value + Math.sign(lockRest));
     lockRest = 0;
   }
 
@@ -538,13 +557,13 @@
     <div class="cx-seq-length" role="group" aria-label="Track length">
       {#if held !== null}
       <span class="label-11 cx-seq-caption">{picked.length > 1 ? `${picked.length} steps` : `Step ${held + 1}`}</span>
-      {#each [['micro', 'Micro', `${microValue > 0 ? '+' : ''}${microValue}`, `${microValue > 0 ? '+' : ''}${microValue}% of a step`], ['cond', 'Cond', condShort(CONDITIONS[condIndex]!.label), CONDITIONS[condIndex]!.label]] as const as [which, caption, text, spoken] (which)}
-        <div class="cf-screen cx-len-readout cx-lock-box" role="slider" tabindex="0" aria-label={caption === 'Micro' ? 'Step timing' : 'Step condition'}
-          aria-valuemin={locks[which].min} aria-valuemax={locks[which].max} aria-valuenow={locks[which].value} aria-valuetext={spoken}
-          aria-disabled={!heldStep} title="Drag up or down, scroll or use the arrow keys" data-gesture style:touch-action="none"
-          onpointerdown={(event) => lockDown(event, which)} onpointermove={lockMove} onpointerup={() => { lockDrag = null; }} onpointercancel={() => { lockDrag = null; }}
-          onwheel={(event) => lockWheel(event, which)} onkeydown={(event) => lockKey(event, which)}>
-          <span class="cf-doto cf-doto--13">{heldStep ? text : '--'}</span><small class="cf-doto">{caption.toUpperCase()}</small>
+      {#each lockList as lock (lock.id)}
+        <div class="cf-screen cx-len-readout cx-lock-box" role="slider" tabindex="0" aria-label={lock.label}
+          aria-valuemin={lock.min} aria-valuemax={lock.max} aria-valuenow={lock.value} aria-valuetext={lock.spoken}
+          aria-disabled={!heldStep} title={lock.id === 'note' && picked.length > 1 ? 'Moves every picked step by the same interval. Drag up or down, scroll or use the arrow keys' : 'Drag up or down, scroll or use the arrow keys'} data-gesture style:touch-action="none"
+          onpointerdown={(event) => lockDown(event, lock.id)} onpointermove={lockMove} onpointerup={() => { lockDrag = null; }} onpointercancel={() => { lockDrag = null; }}
+          onwheel={(event) => lockWheel(event, lock.id)} onkeydown={(event) => lockKey(event, lock.id)}>
+          <span class="cf-doto cf-doto--13">{heldStep ? lock.text : '--'}</span><small class="cf-doto">{lock.caption.toUpperCase()}</small>
         </div>
       {/each}
       {:else}

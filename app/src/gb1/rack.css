@@ -405,14 +405,15 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-pad.is-on .cx-pad-glow { opacity: calc(0.22 + var(--vel) * 0.78); }
 .cx-pad.is-on { color: var(--milk-50); }
 .cx-pad.is-accent .cx-pad-glow { box-shadow: inset 0 0 0 3px var(--cf-led), inset 0 0 18px var(--cf-led); }
-/* Conditional trigs flash in their own rhythm; solid on the loop they play */
-.cx-pad.is-on[data-kind="fill"]:not(.is-plays) .cx-pad-glow { animation: cx-blink-fast 260ms steps(2, jump-none) infinite; }
-.cx-pad.is-on[data-kind="loop"]:not(.is-plays) .cx-pad-glow { animation: cx-pulse-slow 1.2s ease-in-out infinite; }
-.cx-pad.is-on[data-kind="chance"] .cx-pad-glow { animation: cx-flicker 1.7s linear infinite; }
-@keyframes cx-blink-fast { 0% { opacity: calc(0.22 + var(--vel) * 0.78); } 100% { opacity: .08; } }
-@keyframes cx-pulse-slow { 0%, 100% { opacity: calc(0.22 + var(--vel) * 0.78); } 50% { opacity: .1; } }
-@keyframes cx-flicker { 0%, 18%, 22%, 45%, 49%, 71%, 100% { opacity: calc(0.22 + var(--vel) * 0.78); } 20%, 47% { opacity: .15; } 73% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .cx-pad .cx-pad-glow { animation: none !important; } }
+/* A conditional trig keeps its light; only a small centre point breathes,
+   so the pad reads as locked without flashing. */
+.cx-pad.is-on:is([data-kind="fill"], [data-kind="loop"], [data-kind="chance"]) .cx-pad-glow::after { content: ''; position: absolute;
+  left: 50%; top: 58%; width: 26%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; opacity: .7;
+  background: radial-gradient(circle, #fff 0 22%, color-mix(in srgb, var(--cf-led) 60%, #fff 40%) 34%, transparent 70%);
+  animation: cx-lock-breathe 2.4s ease-in-out infinite; }
+.cx-pad.is-on:not(.is-plays):is([data-kind="fill"], [data-kind="loop"]) .cx-pad-glow::after { opacity: .35; }
+@keyframes cx-lock-breathe { 50% { scale: .8; filter: brightness(.82); } }
+@media (prefers-reduced-motion: reduce) { .cx-pad .cx-pad-glow::after { animation: none !important; } }
 .cx-pad.is-now { box-shadow: 0 0 0 3px var(--milk-50), 0 0 0 5px var(--cf-led), 0 6px 10px -6px #0006; }
 .cx-pad.is-now:not(.is-on) .cx-pad-glow { opacity: .18; }
 .cx-pad::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
@@ -422,7 +423,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-pad.is-selected { outline: 3px solid var(--ink-900); outline-offset: 2px; }
 /* A pick: dashed LED ring, so it reads apart from the selected step. */
 .cx-pad.is-picked { outline: 3px solid #121214; outline-offset: 2px; }
-.cx-lock-box { min-width: 64px; }
+.cx-seq-bar .cx-lock-box { flex: 1 1 0; min-width: 52px; max-width: 128px; }
 .cx-lock-box[aria-disabled="true"] { opacity: .55; }
 .cx-pad.is-selected::before { content: ''; position: absolute; left: 50%; top: 8px; width: 18px; height: 4px; margin-left: -9px; border-radius: 2px; background: var(--ink-900); opacity: .7; }
 .cx-pad.is-held { transform: scale(.97); }
