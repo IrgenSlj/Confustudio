@@ -305,27 +305,90 @@ the rules, the open work in order and what was measured and closed.
 
 ### Session queue
 
-Start each session here, in order; strike items as they land.
+Start each session here, in order; strike items as they land. Items 1–6
+come from the local pro-audio brief (`.research/pro-audio/brief.md`). The
+queue holds the decided behaviour; the brief holds sketches and tests.
 
-1. **DSP engineering review** (speed slice measured 2026-12-10). WASM in
-   V8 runs at 1.0–1.4× native (cpu test built for `wasm32-wasip1`, run in
-   Node), and `+simd128` alone changes nothing, so cost is algorithmic. The
-   4× oversampler was a third to half of each drive pedal; its inner stage
-   is now 23 taps (drive pedals 12–37% cheaper, no golden metric worse).
-   Next: the saturator's tape solver (3.2%), poly (3.4%), then the
+1. **A mixer you can trust.**
+   - Track, group and return meters read post-EQ, post-fader, post-pan
+     and post-mute, measured inside the mixer, the same point stems use.
+     Pre-fader is a Settings option.
+   - Sample-peak bar: instant attack, falling 20 dB in 1.7 s. A hold LED
+     for 2 s. RMS calibrated so a sine reads its peak.
+   - Non-linear dBFS scale with finer steps near 0. Track colour below
+     −6 dBFS, amber above it, and a latched red clip dot that a tap clears.
+   - Master: true-peak L/R, limiter gain reduction, LUFS M/S/I.
+   - Meters wait for the output latency, so the lights move with the sound.
+   - EQ knobs read High, Mid, Low, then Filter.
+   - One masked element per meter: the mixer opens in < 30 ms (81 ms now).
+2. **Bad audio never reaches the speakers.**
+   - The engine checks every slot's output (fused with the peak loop) and
+     silences a slot that makes NaN or Inf.
+   - A pedal that trips switches off and its light flashes red. Switching
+     it on restores the last settings that played clean, as one undo
+     step; the light flashes green three times, then stays green.
+   - A registry-wide hostile-input suite (silence, impulse, param corners,
+     non-finite params, block sizes) removes the causes, one fix per
+     commit.
+3. **Timing.**
+   - Modules report latency in whole samples; the 4× round trip becomes
+     29 samples.
+   - Resting effects pass their input delayed by their latency, so
+     bypass switches without a dip.
+   - Graph-wide delay compensation runs at every summing point, computed
+     in worker preparation.
+   - Budgets: engine latency = limiter lookahead + ≤ 1 ms; no long task
+     > 50 ms while playing; INP < 100 ms.
+4. **Export and stems.**
+   - Export formats: 24-bit (default), 16-bit with seeded TPDF dither,
+     and 32-bit float.
+   - Rates 44.1, 48 and 96 kHz. Large files stream through OPFS. A
+     loudness report follows each export.
+   - Stems export from the PROJECT tab, with a checklist of tracks,
+     groups and returns and presets. Float is the default for stems.
+   - All stems share one pass, start at sample 0 and have equal length.
+     Mix stems null against the pre-master bus.
+5. **Metronome, Settings, MIDI.**
+   - Metronome options in Settings: level, sound, accent, subdivision,
+     count-in.
+   - An always-visible CLICK indicator, lit when on and faded when off.
+   - Settings become sections: working rows, plus disabled "Soon" rows
+     for planned controls.
+   - MIDI: sustain (CC64), pitch bend with a range setting, and the mod
+     wheel driving vibrato.
+6. **Audits.**
+   - Undo: 25 varied edits undo to an identical document; one gesture is
+     one step (200 steps exist).
+   - Pitch: every note of every instrument within ±1 cent of 12-TET
+     (piano: its stretch curve), with no drift on the anchored clock.
+7. **DSP engineering review** (speed slice measured 2026-12-10). WASM in
+   V8 runs at 1.0–1.4× native, and `+simd128` alone changes nothing, so
+   the cost is algorithmic. The 4× inner stage is now 23 taps.
+   Next: the saturator's tape solver (3.2%) and poly (3.4%), then the
    instrument and effect circuit audit, each change with a metric.
-2. Saturator and fuzz prints, then a level-matched listening round for
-   the saturator, fuzz, ensemble and dynamic EQ (A/B renders in `target/demo/`).
-3. U35 step selection and per-step locks (design first with the owner).
-4. Shared voice core (priority, unison, drift), ducker audio key, mix
-   gain-staging validation, demo song and factory sounds.
-5. Physical device gate (§9 rows 2–3), then close R4 (§9 row 6).
-6. R5 sampler: device acceptance, then shaping and resampling.
-7. Owner calls: palette additions for track colours, the Ensemble pedal's
-   name, the next pedals, more abstract synth art that is cheaper to
-   render, and what goes in the two pad-header boxes between BAR › and
-   the bar dots. Not yet checked on screen: the lock-screen mascot gags
-   and the synth faces' taller art plate.
+8. Saturator and fuzz prints, then a level-matched listening round for
+   the saturator, fuzz, ensemble and dynamic EQ (A/B renders in
+   `target/demo/`).
+9. U35 step selection and per-step locks (design first with the owner).
+10. Shared voice core (priority, unison, drift), ducker audio key, demo
+    song and factory sounds.
+11. Physical device gate (§9 rows 2–3), then close R4 (§9 row 6).
+12. R5 sampler:
+    - first the engine primitives: offline level, pitch and onset
+      analysis; loop, reverse, envelope and choke; slice data;
+    - then device acceptance, shaping and resampling.
+13. Owner calls:
+    - the meter amber threshold, and whether Filter sits above the EQ;
+    - where the CLICK indicator sits;
+    - the Settings layout;
+    - the fault light when the pedalboard is hidden;
+    - palette additions for track colours;
+    - the Ensemble pedal's name and the next pedals;
+    - cheaper abstract synth art;
+    - the two pad-header boxes.
+
+    Not yet checked on screen: the lock-screen mascot gags and the synth
+    faces' taller art plate.
 
 ### Open scope by area
 
@@ -341,8 +404,7 @@ Start each session here, in order; strike items as they land.
      behaviour, on physical stress runs before changing the ownership model.
    - **Mixer opening** (Pixel 7 viewport, 4× CPU): stress 81 ms longest
      task, demo 60–69 ms; Svelte mount is ~85 ms of JS samples, the rest is
-     style and layout of the console DOM. Next: one meter element with a
-     gradient mask instead of 16 LEDs, then measure again.
+     style and layout of the console DOM. Queue item 1 replaces the LEDs.
    - **Audio-thread budget:** shedding oversampling and chorus under
      underruns changes the sound, so it waits for the owner (crossfaded
      switching and a listening check). Add per-voice cost to the stress
@@ -356,7 +418,7 @@ Start each session here, in order; strike items as they land.
      telemetry frame, from preallocated buffers: the loudest voice's
      envelope stage, the kick's pitch sweep, the delay taps, the limiter's
      gain reduction.
-   - **MIDI follow-ups:** sustain pedal, grouping simultaneous notes into a
+   - **MIDI follow-ups** (sustain and bend are queue item 5): grouping simultaneous notes into a
      recorded chord, action-map integration and keyboard overlay, learn
      with pickup, relative encoders and 14-bit pairs, per-device mappings
      in IndexedDB, MIDI output and external sync. Physical controller
@@ -383,8 +445,7 @@ Start each session here, in order; strike items as they land.
      drift into the shared core, so every instrument gets them.
    - **Mix:** validate gain staging, dry/wet alignment and transitions
      against the [signal-path timing baseline](BROWSER-AUDIO.md#signal-path-timing-baseline).
-     Prototype phase-aligned oversampled insert bypass before bus
-     compensation.
+     Phase-aligned bypass and bus compensation are queue item 3.
    - A demo song and factory sounds that say who we are in seconds.
 4. **Instruments.** Each sound change needs the quality suite, a CPU figure
    and a level-matched audition; [acoustics](INSTRUMENT-ACOUSTICS.md)
