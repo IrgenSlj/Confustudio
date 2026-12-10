@@ -86,6 +86,8 @@ pub struct Bypass {
     quiet_len: u32,
     /// Copies of the paired inputs, for the dry side of a fade.
     dry: Vec<Vec<f32>>,
+    /// `dry` holds this block's input (the module may have heard it scaled).
+    held: bool,
 }
 
 impl Bypass {
@@ -110,6 +112,7 @@ impl Bypass {
         let on = mode != Mode::Active;
         Some(Self {
             dry: vec![vec![0.0; max_block]; pairs.len()],
+            held: false,
             pairs,
             on,
             trails: mode == Mode::Trails,
@@ -180,7 +183,8 @@ impl Bypass {
     /// Before the module runs: keeps the dry input and, for trails, fades
     /// the input the module hears.
     pub fn before(&mut self, inputs: &mut [Vec<f32>], n: usize) {
-        if self.idle || self.transparent() {
+        self.held = !(self.idle || self.transparent());
+        if !self.held {
             return;
         }
         for (dry, &(i, _)) in self.dry.iter_mut().zip(&self.pairs) {
@@ -258,6 +262,31 @@ impl Bypass {
             self.close_input = false;
             self.pass(inputs, outputs, stop, n);
         }
+    }
+
+    /// The guard found bad audio: switches off with no fade and passes the
+    /// untouched input on the paired outputs for the whole block. Outputs
+    /// with no paired input go silent. Switching on again wakes the module
+    /// from a reset, as after any stop.
+    pub fn trip(&mut self, inputs: &[Vec<f32>], outputs: &mut [Vec<f32>], n: usize) {
+        for out in outputs.iter_mut() {
+            out[..n].fill(0.0);
+        }
+        for (dry, &(i, o)) in self.dry.iter().zip(&self.pairs) {
+            let src = if self.held {
+                &dry[..n]
+            } else {
+                &inputs[i][..n]
+            };
+            outputs[o][..n].copy_from_slice(src);
+        }
+        self.on = true;
+        self.trails = false;
+        self.trail_pos = 0;
+        self.close_input = false;
+        self.pos = 0;
+        self.idle = true;
+        self.quiet = 0;
     }
 
     /// The dry input, untouched, on the paired outputs for `from..n`.

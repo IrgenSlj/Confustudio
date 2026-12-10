@@ -14,6 +14,7 @@
 //!   [`Engine::load`] does, and is called off the hot path.
 
 pub mod bypass;
+pub mod guard;
 pub mod metronome;
 pub mod modulation;
 pub mod patch;
@@ -31,6 +32,8 @@ use confu_sdk::{
 
 use bypass::Bypass;
 pub use bypass::Mode as BypassMode;
+use guard::Guard;
+pub use guard::RUNAWAY;
 use modulation::Live;
 use repeat::NoteRepeat;
 
@@ -90,6 +93,8 @@ struct Slot {
     bypass: Option<Bypass>,
     /// Live notes retriggered on the grid (see [`repeat`]).
     repeat: NoteRepeat,
+    /// Bad-audio state (see [`guard`]).
+    guard: Guard,
 }
 
 /// The engine.
@@ -110,6 +115,7 @@ pub struct Engine {
     scheduled: Vec<Scheduled>,
     /// Events lost to full queues since the engine was created.
     dropped_events: u64,
+    trips: u32,
     samples: Vec<(Key, Arc<Sample>)>,
     /// Runtime click and count-in, beside the program.
     metronome: metronome::Metronome,
@@ -136,6 +142,7 @@ impl Engine {
             module_events: Box::default(),
             scheduled: Vec::with_capacity(MAX_SCHEDULED),
             dropped_events: 0,
+            trips: 0,
             samples: Vec::new(),
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
         }
@@ -274,6 +281,7 @@ impl Engine {
                     // where it is.
                     if running.bypass.as_mut().is_some_and(|b| b.set(m.bypass)) {
                         running.module.reset(&running.effective);
+                        running.guard.wake(self.frame);
                     }
                     running
                 }
@@ -305,6 +313,11 @@ impl Engine {
                         events_out: Box::default(),
                         host_events: Box::default(),
                         peak: [0.0; 2],
+                        guard: Guard::new(
+                            d.params.iter().map(|p| p.default).collect(),
+                            &m.params,
+                            self.sample_rate,
+                        ),
                         modulation: m.modulation.iter().cloned().map(Live::new).collect(),
                         note_tick: 0.0,
                         stale_modulation: true,
@@ -416,6 +429,7 @@ impl Engine {
     /// [`bypass::FADE_MS`] (see [`bypass`]). Returns false if `slot` holds no
     /// bypassable effect.
     pub fn set_bypass(&mut self, slot: usize, mode: BypassMode) -> bool {
+        let frame = self.frame;
         let Some(s) = self.slot_mut(slot) else {
             return false;
         };
@@ -424,6 +438,7 @@ impl Engine {
         };
         if b.set(mode) {
             s.module.reset(&s.effective);
+            s.guard.wake(frame);
         }
         true
     }
@@ -736,6 +751,33 @@ impl Engine {
         self.dropped_events
     }
 
+    /// Times the guard has silenced a slot since the engine was created
+    /// (wrapping). Poll it cheaply; when it moves, ask each slot with
+    /// [`Engine::take_trip`].
+    pub fn trips(&self) -> u32 {
+        self.trips
+    }
+
+    /// Whether the guard silenced `slot` since the last call, then clears
+    /// it (see [`guard`]).
+    pub fn take_trip(&mut self, slot: usize) -> bool {
+        self.slot_mut(slot)
+            .is_some_and(|s| core::mem::take(&mut s.guard.tripped))
+    }
+
+    /// The params a fault on `slot` restores: those that last played
+    /// [`guard::CLEAN_MS`] clean, or its defaults (see [`guard`]). A tripped
+    /// insert takes them when the host switches it on; other slots already
+    /// have.
+    pub fn clean_params(&self, slot: usize) -> &[f32] {
+        self.slot(slot).map_or(&[], |s| s.guard.clean())
+    }
+
+    /// Slot positions in the current patch, occupied or not.
+    pub fn slot_count(&self) -> usize {
+        self.slots.len()
+    }
+
     /// Peak level of `slot`'s first two outputs since the last call, then
     /// resets it.
     pub fn take_peak(&mut self, slot: usize) -> [f32; 2] {
@@ -886,7 +928,7 @@ impl Engine {
             if let Some(b) = slot.bypass.as_mut() {
                 b.before(&mut slot.inputs, n);
             }
-            let run = slot.bypass.as_ref().is_none_or(Bypass::runs);
+            let run = slot.bypass.as_ref().is_none_or(Bypass::runs) && !slot.guard.holding();
 
             let Slot {
                 module,
@@ -902,6 +944,7 @@ impl Engine {
                 note_tick,
                 stale_modulation,
                 bypass,
+                guard,
                 ..
             } = &mut slot;
             let descriptor = module.descriptor();
@@ -1034,10 +1077,33 @@ impl Engine {
             if let Some(b) = bypass.as_mut() {
                 b.after(inputs, outputs, n, transport.frame);
             }
-            for (p, out) in peak.iter_mut().zip(outputs.iter()) {
-                for s in &out[..n] {
-                    *p = p.max(s.abs());
+            if guard.holding() {
+                outputs.iter_mut().for_each(|o| o[..n].fill(0.0));
+                guard.count_hold(n, transport.frame + n as u64);
+            }
+            let (mut level, bad) = guard::scan(outputs, n);
+            if bad {
+                // Silent from the block's first sample, state cleared.
+                let frame = transport.frame;
+                match bypass.as_mut() {
+                    Some(b) => {
+                        guard.trip(frame, false);
+                        module.reset(effective);
+                        b.trip(inputs, outputs, n);
+                    }
+                    None => {
+                        params.copy_from_slice(guard.trip(frame, true));
+                        module.reset(params);
+                        outputs.iter_mut().for_each(|o| o[..n].fill(0.0));
+                    }
                 }
+                (level, _) = guard::scan(outputs, n);
+                self.trips = self.trips.wrapping_add(1);
+            } else if run {
+                guard.played(params, n);
+            }
+            for (p, l) in peak.iter_mut().zip(level) {
+                *p = p.max(l);
             }
             self.dropped_events += u64::from(
                 slot.host_events.take_dropped()
@@ -1099,6 +1165,155 @@ fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// Wraps a real module and spoils one sample of its last output on
+    /// demand: 1 NaN, 2 infinity, 3 a runaway level.
+    struct Poison {
+        inner: Box<dyn Module>,
+        mode: Arc<AtomicU32>,
+    }
+
+    impl Module for Poison {
+        fn descriptor(&self) -> &'static confu_sdk::ModuleDescriptor {
+            self.inner.descriptor()
+        }
+        fn prepare(&mut self, ctx: &confu_sdk::PrepareContext) {
+            self.inner.prepare(ctx);
+        }
+        fn reset(&mut self, params: &[f32]) {
+            self.inner.reset(params);
+        }
+        fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
+            self.inner.process(ctx);
+            let bad = match self.mode.load(Ordering::Relaxed) {
+                1 => f32::NAN,
+                2 => f32::INFINITY,
+                3 => RUNAWAY * 10.0,
+                _ => return,
+            };
+            if let Some(out) = ctx.outputs.last_mut() {
+                let k = out.len() / 2;
+                out[k] = bad;
+            }
+        }
+    }
+
+    /// An oscillator into an overdrive, with the slot `poisoned` wrapped.
+    fn guarded(poisoned: usize) -> (Engine, Arc<AtomicU32>) {
+        let patch = Patch::from_json(
+            r#"{"modules": [
+                {"slot": 0, "type": "confu.osc", "params": {"freq": 220, "level": 0.3}},
+                {"slot": 1, "type": "confu.overdrive"}],
+            "cables": [{"from": [0, "out"], "to": [1, "l"]}, {"from": [0, "out"], "to": [1, "r"]}],
+            "output": [1, "l", "r"]}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(48_000.0, 128);
+        engine.load(&patch);
+        let mode = Arc::new(AtomicU32::new(0));
+        let s = engine.slot_mut(poisoned).unwrap();
+        let id = s.module.descriptor().id;
+        let spare = confu_modules::create(id).unwrap();
+        let inner = core::mem::replace(&mut s.module, spare);
+        s.module = Box::new(Poison {
+            inner,
+            mode: mode.clone(),
+        });
+        (engine, mode)
+    }
+
+    fn block(engine: &mut Engine) -> (Vec<f32>, Vec<f32>) {
+        let (mut l, mut r) = (vec![0.0; 128], vec![0.0; 128]);
+        engine.process(&mut l, &mut r);
+        (l, r)
+    }
+
+    #[test]
+    fn an_insert_that_makes_bad_audio_switches_off_and_passes_its_input() {
+        for bad in [1, 2, 3] {
+            let (mut engine, mode) = guarded(1);
+            block(&mut engine);
+            assert_eq!(engine.trips(), 0);
+            engine.take_peak(1);
+            mode.store(bad, Ordering::Relaxed);
+            let mut dry_peak = 0.0f32;
+            for _ in 0..3 {
+                // The trip block and the blocks after it are the dry input,
+                // bit for bit, from the block's first sample.
+                let (l, r) = block(&mut engine);
+                let dry = &engine.slot(0).unwrap().outputs[0][..128];
+                assert_eq!((&l[..], &r[..]), (dry, dry), "mode {bad}");
+                dry_peak = dry.iter().fold(dry_peak, |m, x| m.max(x.abs()));
+            }
+            assert_eq!(engine.trips(), 1, "a switched-off pedal stops running");
+            assert!(engine.take_trip(1));
+            assert!(!engine.take_trip(1) && !engine.take_trip(0));
+            assert_eq!(
+                engine.take_peak(1)[0],
+                dry_peak,
+                "the meter reads the dry input"
+            );
+            mode.store(0, Ordering::Relaxed);
+            assert!(engine.set_bypass(1, BypassMode::Active));
+            for _ in 0..8 {
+                let (l, _) = block(&mut engine);
+                assert!(l.iter().all(|x| x.is_finite()));
+            }
+            let (l, _) = block(&mut engine);
+            assert_ne!(
+                &l[..],
+                &engine.slot(0).unwrap().outputs[0][..128],
+                "it plays again"
+            );
+            assert_eq!(engine.trips(), 1);
+        }
+    }
+
+    #[test]
+    fn a_source_that_makes_bad_audio_restores_clean_params_and_holds_silent() {
+        let (mut engine, mode) = guarded(0);
+        let level = engine
+            .slot(0)
+            .unwrap()
+            .module
+            .descriptor()
+            .param_index("level")
+            .unwrap();
+        // 2.1 s at level 0.3 make it clean; then a fresh move to 0.9 faults.
+        for _ in 0..788 {
+            block(&mut engine);
+        }
+        assert!(engine.set_param(0, level, 0.9));
+        block(&mut engine);
+        mode.store(3, Ordering::Relaxed);
+        let source = |e: &Engine| e.slot(0).unwrap().outputs[0][..128].to_vec();
+        block(&mut engine);
+        assert!(source(&engine).iter().all(|&x| x == 0.0));
+        assert_eq!(engine.trips(), 1);
+        assert!(engine.take_trip(0) && !engine.take_trip(1));
+        assert_eq!(
+            engine.slot(0).unwrap().params[level],
+            0.3,
+            "clean params are back"
+        );
+        assert_eq!(engine.clean_params(0)[level], 0.3);
+        mode.store(0, Ordering::Relaxed);
+        // Silent for 0.5 s (188 blocks of 128 at 48 kHz), checked, no retry.
+        for _ in 0..188 {
+            block(&mut engine);
+            assert!(source(&engine).iter().all(|&x| x == 0.0));
+        }
+        let (l, _) = block(&mut engine);
+        assert!(source(&engine).iter().any(|&x| x != 0.0) && l.iter().all(|x| x.is_finite()));
+        assert_eq!(engine.trips(), 1);
+        // A second fault within 2 s of waking falls back to the defaults.
+        mode.store(3, Ordering::Relaxed);
+        block(&mut engine);
+        let default = engine.slot(0).unwrap().module.descriptor().params[level].default;
+        assert_eq!(engine.slot(0).unwrap().params[level], default);
+    }
 
     #[test]
     fn bar_cues_share_the_anchored_sample_clock_across_seek_and_tempo_change() {

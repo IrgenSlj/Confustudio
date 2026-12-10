@@ -316,8 +316,8 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    - The mixer opens in < 30 ms (81 ms now).
    - Pre-fader metering as a Settings option.
 2. **Bad audio never reaches the speakers.**
-   - The engine checks every slot's output (fused with the peak loop) and
-     silences a slot that makes NaN or Inf.
+   - The engine guard is in ([Systems](SYSTEMS.md)); still open: the app
+     side below.
    - A pedal that trips switches off and its light flashes red. Switching
      it on restores the last settings that played clean, as one undo
      step; the light flashes green three times, then stays green.

@@ -87,7 +87,11 @@ Update a schematic in the same change that alters the circuit it draws.
                     │   ─► input fades, tail rings over dry,
                     │   switching Trails off fades a ringing tail over 10 ms
                     │   idle once silent 50 ms on the 1024-frame grid; waking resets
-     peaks of outputs 0/1 for meters
+     guard (guard.rs), fused with the peaks of outputs 0/1 for meters:
+       NaN, ±inf or > +80 dBFS ─► silent from the block's first sample, state reset
+         insert: switches off at once, passes its input; switch-on wakes it
+         other:  takes the params that last played 2 s clean, silent 500 ms
+         a fault within 2 s of waking restores defaults; the host reads trips
      put slot back
    output slot (l, r) ─► host buffers
 ```

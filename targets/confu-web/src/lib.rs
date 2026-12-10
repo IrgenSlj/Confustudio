@@ -427,6 +427,60 @@ pub unsafe extern "C" fn confu_record_target(
         })
 }
 
+/// Times the guard has silenced a slot (wrapping; see `Engine::trips`).
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_trips(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| e.engine.trips())
+}
+
+/// The params a fault on `slot` restores (see `Engine::clean_params`):
+/// `confu_clean_count` f32 values at the returned address.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_clean_params(engine: *mut WebEngine, slot: u32) -> *const f32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(core::ptr::null(), |e| {
+        e.engine.clean_params(slot as usize).as_ptr()
+    })
+}
+
+/// Number of values `confu_clean_params` returns for `slot`.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_clean_count(engine: *mut WebEngine, slot: u32) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| e.engine.clean_params(slot as usize).len() as u32)
+}
+
+/// Slot positions in the loaded patch.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_slot_count(engine: *mut WebEngine) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_ref() }.map_or(0, |e| e.engine.slot_count() as u32)
+}
+
+/// 1 if the guard silenced `slot` since the last call, then clears it (see
+/// `Engine::take_trip`).
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_take_trip(engine: *mut WebEngine, slot: u32) -> u32 {
+    // SAFETY: the caller guarantees `engine` is live.
+    unsafe { engine.as_mut() }.map_or(0, |e| u32::from(e.engine.take_trip(slot as usize)))
+}
+
 /// Events lost to full per-block queues since the engine was created
 /// (releases are kept; see `Engine::dropped_events`).
 ///

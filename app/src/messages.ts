@@ -55,6 +55,11 @@ export interface Telemetry {
     /** Frames the engine left unrendered, faded out instead of cut. */
     shortFrames?: number;
   };
+  /** Blocks the engine silenced for bad audio (NaN, infinity or a runaway
+   * level), with the params that last played clean, in descriptor order.
+   * An insert among them has switched itself off and takes those params
+   * when switched on; any other block already has. */
+  tripped?: { block: number; params: number[] }[];
   /** Visual frames skipped because the main thread had all packet buffers. */
   skippedTelemetry?: number;
   /** Optional per-block RMS and scope, addressed by stable document ID. */
@@ -99,6 +104,8 @@ export interface TelemetryPacket {
   playing: boolean;
   countingIn: boolean;
   skipped: number;
+  /** Slots the engine's guard silenced for bad audio since the last packet. */
+  trips?: { slot: number; params: number[] }[] | undefined;
 }
 
 /** Render quanta between telemetry messages (~21 ms at 48 kHz). */

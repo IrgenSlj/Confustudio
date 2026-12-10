@@ -319,6 +319,13 @@ export class EngineHost {
       try {
         if (m.graph === this.acknowledgedLoad) {
           const telemetry = unpackTelemetry(m);
+          if (m.trips?.length) {
+            const blocks = new Map(Object.entries(this.slots).map(([block, slot]) => [slot, Number(block)]));
+            telemetry.tripped = m.trips.flatMap(({ slot, params }) => {
+              const block = blocks.get(slot);
+              return block === undefined ? [] : [{ block, params }];
+            });
+          }
           this.output.push(telemetry);
           this.telemetry?.(telemetry);
         }

@@ -31,6 +31,11 @@ interface Exports extends SampleExports {
   confu_capture_clock(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
   confu_dropped_events(e: number): number;
+  confu_trips(e: number): number;
+  confu_slot_count(e: number): number;
+  confu_take_trip(e: number, slot: number): number;
+  confu_clean_params(e: number, slot: number): number;
+  confu_clean_count(e: number, slot: number): number;
   confu_display_tap(e: number, index: number, block: number, slot: number, flags: number): void;
   confu_display_due(e: number): number;
   confu_display_frame(e: number, index: number): number;
@@ -104,6 +109,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private graphId = 0;
   private renderedEnd = 0;
   private skippedTelemetry = 0;
+  private lastTrips = 0;
   private availablePackets = TELEMETRY_BUFFERS;
   private readonly packets: (PacketBuffer | undefined)[] =
     Array.from({ length: TELEMETRY_BUFFERS }, () => new PacketBuffer());
@@ -485,6 +491,19 @@ class ConfuProcessor extends AudioWorkletProcessor {
     message.playing = playing;
     message.countingIn = counting;
     message.skipped = this.skippedTelemetry;
+    message.trips = undefined;
+    const trips = this.x.confu_trips(this.engine);
+    if (trips !== this.lastTrips) {
+      // Rare: the guard silenced a slot. Report each slot once.
+      this.lastTrips = trips;
+      message.trips = [];
+      for (let slot = 0, count = this.x.confu_slot_count(this.engine); slot < count; slot++) {
+        if (!this.x.confu_take_trip(this.engine, slot)) continue;
+        const at = this.x.confu_clean_params(this.engine, slot) >>> 2;
+        const count = this.x.confu_clean_count(this.engine, slot);
+        message.trips.push({ slot, params: Array.from(this.wasmFloats.subarray(at, at + count)) });
+      }
+    }
     this.port.postMessage(message, packet.transfer);
   }
 
