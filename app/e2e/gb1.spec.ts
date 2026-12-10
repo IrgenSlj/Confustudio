@@ -668,14 +668,18 @@ test('portrait drawers open at native size without moving the device', async ({ 
   const fx = gear(page).getByRole('button', { name: 'FX', exact: true });
   if (hasTouch) await fx.tap(); else await fx.click();
   await expect(rack.getByRole('button', { name: /Add effect/ })).toBeVisible();
+  // The right drawer stops short of the gear tabs, so they stay in reach.
+  const tabs = (await page.locator('.cx-tabs').boundingBox())!;
   await expect.poll(async () => {
     const box = (await rack.boundingBox())!;
-    return box.x + box.width;
-  }).toBeCloseTo(390);
+    return Math.round(box.x + box.width - tabs.x);
+  }).toBeLessThanOrEqual(0);
   await expect(page.getByRole('dialog', { name: 'Effects drawer' })).toBeVisible();
   const scrim = page.locator('.cx-drawer-scrim');
-  if (hasTouch) await scrim.tap({ position: { x: 10, y: 30 } });
-  else await scrim.click({ position: { x: 10, y: 30 } });
+  // The scrim stays open above the tabs beside the drawer.
+  const outside = { x: Math.round(tabs.x + tabs.width / 2), y: 30 };
+  if (hasTouch) await scrim.tap({ position: outside });
+  else await scrim.click({ position: outside });
   await expect(rack).toHaveCount(0);
   await expect(fx).toBeFocused();
   expect(await device.boundingBox()).toEqual(fitted);
@@ -745,7 +749,7 @@ test('pattern tools copy, paste and undo a clear', async ({ page }) => {
   await expect(tools.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
   await tools.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(first).toHaveAttribute('aria-pressed', 'false');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(first).toHaveAttribute('aria-pressed', 'true');
 });
 

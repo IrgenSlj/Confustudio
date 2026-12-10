@@ -214,6 +214,7 @@
   let seqOffset = $state(0);
   let mixerScroll = $state<HTMLElement>();
   let stripRail = $state<HTMLDivElement>();
+  let keysEcho = -1;
   // The mixer strips and the track keys share columns: scrolling either
   // (a swipe, or focus moving onto a hidden strip) scrolls both.
   $effect(() => {
@@ -221,7 +222,12 @@
     const keys = stripRail;
     if (!mixer || !keys) return;
     mixer.scrollLeft = keys.scrollLeft;
-    const follow = () => { if (keys.scrollLeft !== mixer.scrollLeft) keys.scrollLeft = mixer.scrollLeft; };
+    const follow = () => {
+      if (keys.scrollLeft === mixer.scrollLeft) return;
+      keys.scrollLeft = mixer.scrollLeft;
+      // The keys' scroll event comes back later; that echo must not pull the mixer back.
+      keysEcho = keys.scrollLeft;
+    };
     mixer.addEventListener('scroll', follow, { passive: true });
     return () => mixer.removeEventListener('scroll', follow);
   });
@@ -565,6 +571,13 @@
     status = error instanceof Error ? error.message : String(error);
   }
 
+  function uncaught(event: ErrorEvent | PromiseRejectionEvent) {
+    const error = 'reason' in event ? event.reason : event.error ?? event.message;
+    // The browser reports a layout loop it already handled as an error; it is not one.
+    if (!('reason' in event) && /^ResizeObserver loop/.test(event.message)) return;
+    report(`Something broke: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   function showScreensaver() {
     tip = 0;
     nextTip = performance.now() + 8000;
@@ -629,6 +642,9 @@
     motion.addEventListener('change', reduce);
     window.addEventListener('blur', release);
     window.addEventListener('keyup', releaseKey);
+    // A failure anywhere shows on the notice line, so it can be reported instead of a silent dead key.
+    window.addEventListener('error', uncaught);
+    window.addEventListener('unhandledrejection', uncaught);
     window.addEventListener('pointerdown', activity, true);
     window.addEventListener('pointermove', motionActivity, true);
     window.addEventListener('keydown', activity, true);
@@ -648,6 +664,8 @@
       motion.removeEventListener('change', reduce);
       window.removeEventListener('blur', release);
       window.removeEventListener('keyup', releaseKey);
+      window.removeEventListener('error', uncaught);
+      window.removeEventListener('unhandledrejection', uncaught);
       window.removeEventListener('pointerdown', activity, true);
       window.removeEventListener('pointermove', motionActivity, true);
       window.removeEventListener('keydown', activity, true);
@@ -2654,7 +2672,7 @@
 {#snippet tabs()}
   <nav class="cx-tabs" aria-label="Gear">
     <button type="button" class="cx-tab label-11 is-project" aria-pressed={area === 'song'}
-      title="Song mode, the song library and export" onpointerdown={(event) => { if (event.button === 0) showArea('song'); }} onclick={() => showArea('song')}>Project</button>
+      title="Song mode, the song library and export" onpointerdown={(event) => { if (event.button === 0) showArea('song'); }} onclick={() => showArea('song')}><span class="cx-tab-label">Project</span></button>
     <div class="cx-view-tabs">
       {#each areas as item (item.id)}
         <button type="button" class="cx-tab label-11" aria-pressed={area === item.id}
@@ -2662,7 +2680,7 @@
           title={item.id === 'roll' ? 'Piano roll' : undefined}
           disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
           onpointerdown={(event) => { if (event.button === 0 && !(item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic'))) showArea(item.id); }}
-          onclick={() => showArea(item.id)}>{item.id === 'seq' ? 'Sequencer' : item.label}</button>
+          onclick={() => showArea(item.id)}><span class="cx-tab-label">{item.id === 'seq' ? 'Sequencer' : item.label}</span></button>
       {/each}
       <!-- The effects key: red like the instrument key, the last of the side keys. -->
       <button type="button" class="cx-fx-key" aria-label="FX" title="Effects" aria-pressed={rightOpen}
@@ -2714,7 +2732,7 @@
       {@render under()}
       {@render middle()}
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
-        onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
+        onScroll={(left) => { if (left !== keysEcho && mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         chain={chainTarget} {mainsFolded} foldable={area === 'mixer'} onParty={toggleParty} onSelect={(id) => { pickChain('voice'); selectTrack(id); }} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
         onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded}
         onMoveGroup={(group, steps) => void editGraph({ type: 'batch', commands: Array.from({ length: Math.abs(steps) }, () => ({ type: 'moveGroup' as const, group, step: Math.sign(steps) })) })}
