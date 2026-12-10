@@ -335,20 +335,11 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    - The host's `recordRepeats` guess goes; pads, MIDI and the piano share
      one path. Tests: a Rust render (swing, tempo change, arp up/random
      with seed) and an e2e that records an arp and plays it back.
-4. **Master bar and mixer actions.**
-   - Master bar column, bottom up: SHIFT, + RETURN, DELETE, all at the
-     wide button width. "+ return" leaves the strip row.
-   - DELETE (red) removes the selected track or group with its contents,
-     never the master. With the master selected it reads RESET MIX
-     (amber): the music keeps playing; track and group faders −3 dB,
-     returns 0 dB, sends off, EQ flat, filter open, pan centre, mute and
-     solo off, master 0 dB; pedals stay, at their defaults.
-   - Confirm in place: SHIFT turns white CANCEL, DELETE and + RETURN merge
-     into one wide confirm (red or amber), the screen names what goes and
-     shows the undo gesture; a quick double tap confirms. A selection
-     change cancels. One undo step either way.
-   - The group stripe's X only ungroups (tracks stay): red, narrow; the
-     drag handle takes the width.
+4. **Master bar and mixer actions.** The master bar's DELETE / RESET,
+   + RETURN and SHIFT keys, the in-place confirm with the screen warning,
+   and the red ungroup X are in (`app/src/gb1/clear.ts`). Reset: track
+   faders −3 dB, groups, returns and master 0 dB, every other mixer, bus
+   and pedal param to default; instruments keep their sound. Still open:
    - The instrument window's return option makes a return and opens its
      effect picker.
    - Track colours: a wider palette (owner approves the swatches).

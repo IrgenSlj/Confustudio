@@ -301,7 +301,7 @@
       <button type="button" class="is-delete" disabled={busy} aria-label={`Delete ${group.name} group`}
         onclick={() => { deleting = null; onUngroup(id); }}>Delete</button>
     {:else}
-      <button type="button" disabled={busy} aria-label={`Delete ${group.name}`} title="Delete the group: the tracks stay, the group bus goes (undoable)"
+      <button type="button" class="is-x" disabled={busy} aria-label={`Delete ${group.name}`} title="Ungroup: the tracks stay, the group bus goes (undoable)"
         onclick={() => { deleting = id; }}>×</button>
       {#if !shut}
         <button type="button" disabled={busy || lanes.length < 2} aria-label={`Shorten ${group.name}`}

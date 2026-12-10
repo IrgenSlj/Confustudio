@@ -530,7 +530,7 @@ test('track edits persist and undo restores the exact lane', async ({ page }) =>
   if (await instrument.getByRole('button', { name: 'Close panel' }).count()) {
     await instrument.getByRole('button', { name: 'Close panel' }).click();
   }
-  await page.getByRole('button', { name: 'Undo delete' }).click();
+  await page.locator('.gb-delete-toast').getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Pluck', exact: true })).toBeAttached();
   await openArea(page, 'Project');
   await expect(page.locator('.cx-song-tools output')).toHaveText('saved');
@@ -1144,6 +1144,33 @@ test('opens a return with any pedal, swaps it, sends to it and closes it', async
   await page.getByRole('button', { name: 'Return C: open its pedal' }).click();
   await fx.getByRole('button', { name: 'Close return' }).click();
   await expect(page.getByRole('group', { name: 'Return C, Fuzz' })).toHaveCount(0);
+});
+
+test('the master bar deletes the selection or resets the mix after an in-place confirm', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await gear(page).getByRole('button', { name: 'Mixer', exact: true }).click();
+  const level = page.getByRole('group', { name: 'Bass channel' }).getByRole('slider', { name: 'Bass Level', exact: true });
+  await level.press('ArrowUp');
+  const raised = await level.getAttribute('aria-valuetext');
+  // DELETE asks first: SHIFT becomes CANCEL and the screen says what goes.
+  await page.getByRole('button', { name: 'Delete Bass', exact: true }).click();
+  await expect(screen(page).getByRole('alert')).toContainText('DELETE BASS?');
+  await expect(page.locator('.cx-shift')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('.cx-shift')).toBeVisible();
+  // A quick double tap deletes; one undo brings it back.
+  await page.getByRole('button', { name: 'Delete Bass', exact: true }).dblclick();
+  await expect(trackKey(page, 'Bass')).toHaveCount(0);
+  await page.locator('.gb-delete-toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(trackKey(page, 'Bass')).toBeAttached();
+  // On the master the same key resets the mix: track faders to −3 dB.
+  await page.getByRole('button', { name: 'Master chain' }).click();
+  await page.getByRole('button', { name: 'Reset the mix', exact: true }).click();
+  await expect(screen(page).getByRole('alert')).toContainText('RESET THE MIX?');
+  await page.getByRole('button', { name: 'Confirm: reset the mix' }).click();
+  await expect(level).not.toHaveAttribute('aria-valuetext', raised!);
+  await expect(level).toHaveAttribute('aria-valuetext', /−3\.0|-3\.0/);
 });
 
 test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ page }) => {
@@ -2091,10 +2118,11 @@ test('the mixer shows nine whole strips and the keyboard reaches the rest', asyn
     const rail = document.querySelector('.cx-console-rail')!.getBoundingClientRect();
     const strips = [...document.querySelectorAll('.cx-console > .cx-strip-ch:not(.is-shared-link)')];
     const shown = strips.filter((strip) => { const box = strip.getBoundingClientRect(); return box.left >= rail.left - 1 && box.right <= rail.right + 1; });
-    return { shown: shown.length + document.querySelectorAll('.cx-console-pinned > .cx-strip-ch:not(.is-add)').length, total: strips.length };
+    return { shown: shown.length + document.querySelectorAll('.cx-console-pinned > .cx-strip-ch').length, total: strips.length };
   });
   const first = await whole();
-  expect(first.shown).toBe(9);
+  // Nine at least: the + RETURN key moved into the master bar, freeing room.
+  expect(first.shown).toBeGreaterThanOrEqual(9);
   expect(first.total).toBeGreaterThan(7);
   // Faders are wider than a fingertip's minimum on a phone and stay long.
   const fader = (await page.locator('.cx-console .cf-fader-body').first().boundingBox())!;

@@ -57,6 +57,7 @@
   import TrackChip from './TrackChip.svelte';
   import { readMeters, sameMeters, type Meter } from './meter';
   import { Guard } from './guard';
+  import { clearCommand, clearTarget, clearWarning } from './clear';
 
   const soundGroups = [
     { id: 'sound', label: 'Source' }, { id: 'filter', label: 'Filter' }, { id: 'amp', label: 'Envelope' },
@@ -228,6 +229,11 @@
   let deleteNotice = $state(false);
   let deleteUndoRevision = $state(-1);
   let deleteTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the undo toast names: "Track deleted", "Mix reset". */
+  let deleteText = $state('Track deleted');
+  /** The master bar's clear key: what it acts on (or why not), and whether
+   * it waits for confirmation. Any selection change cancels. */
+  let clearing = $state(false);
   const punches = new Map<string, Set<string>>();
   let fill = $state(false);
   let performanceValues = $state<Record<string, number>>({});
@@ -331,6 +337,9 @@
   let meterInfo = $state(false);
 
   const track = $derived(song?.tracks.find((lane) => lane.id === selectedTrack) ?? song?.tracks[0]);
+  const clearable = $derived(song ? clearTarget(song, chainTarget, track, returnSend) : 'No song');
+  const clearKey = $derived(`${chainTarget}:${track?.id}:${returnSend}`);
+  $effect(() => { void clearKey; clearing = false; });
   const lane = $derived(track?.patterns[pattern] ?? []);
   const secondLayer = $derived(shifted);
   const punchBlock = $derived(song?.routing.master.find((effect) => effect.module === 'confu.punch')?.id);
@@ -1895,11 +1904,42 @@
         applyMute();
         if (neighbour) selectTrack(neighbour.id);
         clearTimeout(deleteTimer);
-        deleteUndoRevision = workspace?.state.revision ?? -1;
-        deleteNotice = true;
-        deleteTimer = setTimeout(() => { deleteNotice = false; }, 6000);
+        showUndo('Track deleted');
       }
     }
+  }
+
+  function showUndo(text: string) {
+    clearTimeout(deleteTimer);
+    deleteText = text;
+    deleteUndoRevision = workspace?.state.revision ?? -1;
+    deleteNotice = true;
+    deleteTimer = setTimeout(() => { deleteNotice = false; }, 6000);
+  }
+
+  /** Carries out the clear key: one edit, so one undo restores it. */
+  async function confirmClear() {
+    clearing = false;
+    if (!song || typeof clearable === 'string') return;
+    const target = clearable;
+    const command = clearCommand(song, target);
+    if (!command) { speakerMessage = 'THE MIX IS ALREADY FRESH'; return; }
+    const gone = new Set('lanes' in target ? target.lanes.map((lane) => lane.id) : []);
+    const index = song.tracks.findIndex((lane) => gone.has(lane.id));
+    const neighbour = song.tracks.slice(index).find((lane) => !gone.has(lane.id)) ?? song.tracks.slice(0, index).reverse().find((lane) => !gone.has(lane.id));
+    if (!(await editGraph(command))) return;
+    if (target.kind === 'reset') {
+      muted = new Set();
+      solo = new Set();
+    } else {
+      muted = new Set([...muted].filter((id) => !gone.has(id)));
+      solo = new Set([...solo].filter((id) => !gone.has(id)));
+      if (neighbour && gone.size) selectTrack(neighbour.id);
+      pickChain('voice');
+    }
+    applyMute();
+    speakerMessage = target.kind === 'reset' ? 'FRESH MIX' : `${target.name.toUpperCase()} DELETED`;
+    showUndo(target.kind === 'reset' ? 'Mix reset' : `${target.kind === 'group' ? 'Group' : target.kind === 'return' ? 'Return' : 'Track'} deleted`);
   }
 
   function masterPunch(param: 'repeat' | 'tape', pressed: boolean) {
@@ -2345,7 +2385,15 @@
             </div>
           </div>
           <div class="cx-screen-body" style:--screen-track={track ? light(toneOf(track)) : 'var(--led)'}>
-            {@render screenPage()}
+            {#if clearing && typeof clearable === 'object'}
+              <div class="cx-scr-warn" class:is-reset={clearable.kind === 'reset'} role="alert">
+                <strong>{clearable.kind === 'reset' ? 'RESET THE MIX?' : `DELETE ${clearable.name.toUpperCase()}?`}</strong>
+                <span>{clearWarning(clearable)}</span>
+                <span class="cx-scr-tip">Changed your mind later? Slide the speaker grille left to undo.</span>
+              </div>
+            {:else}
+              {@render screenPage()}
+            {/if}
             <div id="cx-scr-info" class="cx-scr-info" hidden={!screenInfo}>
               <div class="gb-scr-status">
                 <span>{Math.round(song?.tempo ?? 0)} BPM</span>
@@ -2438,10 +2486,12 @@
       {:else if area === 'mixer'}
         <MixerArea {workspace} {song} {track} {meters} {clips} onClearClips={clearClips} {correlation} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
           canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
-          onSelect={(id) => { selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
+          onSelect={(id) => { pickChain('voice'); selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
           onGroupEffects={(group, trigger) => { groupKey(group, 'tap', trigger, false); if (members(song!, group).length) showEffects('group', trigger); }} onUngroup={(group) => void ungroup(group)} {folded} {mainsFolded}
           onReturnEffects={(send, trigger) => { returnSend = send; showEffects('return', trigger); }}
-          onAddReturn={(send, trigger) => { returnSend = send; showEffects('return', trigger); }} />
+          onAddReturn={(send, trigger) => { returnSend = send; showEffects('return', trigger); }}
+          clear={clearable} {clearing} onClear={() => { clearing = true; speakerMessage = '<< SLIDE HERE TO UNDO'; }}
+          onConfirmClear={() => void confirmClear()} onCancelClear={() => { clearing = false; }} />
       {:else if area === 'roll'}
         <section class="cx-roll-area" aria-label="Piano roll">
         <PianoRoll {track} {pattern} selected={selectedStep} {playhead} {octave} bind:scale={rollScale}
@@ -2627,7 +2677,7 @@
     role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
     <Stage width={DEVICE.width} height={DEVICE.height} grow={GROW} bind:extra sideWidth={SIDE_WIDTH} {left} {right} showLeft={panels.left} showRight={panels.right} {device} onCloseDrawer={() => closeSide()} bind:drawer bind:sidesInline />
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
-      <div class="gb-delete-toast" role="status">Track deleted <button type="button" class="gb-text-key" onclick={() => void history()}>Undo delete</button></div>
+      <div class="gb-delete-toast" role="status">{deleteText} <button type="button" class="gb-text-key" onclick={() => void history()}>Undo</button></div>
     {/if}
   </div>
 {:else}

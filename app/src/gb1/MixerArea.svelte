@@ -8,6 +8,7 @@
   import { SEND_LETTERS } from '../document';
   import { freeSend, letterOf, returnName, stripKnobs } from './returns';
   import { ladder, type Meter, type MeterView } from './meter';
+  import type { ClearTarget } from './clear';
 
   /**
    * The mixer, in the middle of the box: one console strip directly above
@@ -18,7 +19,7 @@
    * then edit its EQ and sends. A shared kit spans its lanes until it is
    * split into one channel per drum.
    */
-  let { workspace, song, track, meters, clips, onClearClips, correlation, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, onReturnEffects, onAddReturn, folded, mainsFolded = false, scroller = $bindable() }: {
+  let { workspace, song, track, meters, clips, onClearClips, correlation, muted, solo, columns, canSplit, onSelect, onMute, onSolo, onChange, onActive, onSplit, onGroupEffects, onUngroup, onReturnEffects, onAddReturn, clear, clearing, onClear, onConfirmClear, onCancelClear, folded, mainsFolded = false, scroller = $bindable() }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -46,6 +47,15 @@
     onReturnEffects: (send: number, trigger: HTMLButtonElement) => void;
     /** Open a new return channel on a free send and choose its pedal. */
     onAddReturn: (send: number, trigger: HTMLButtonElement) => void;
+    /** The clear key's target (delete a track, group or return; reset the
+     * mix on the master), or why it is off. */
+    clear: ClearTarget | string;
+    /** Waiting for confirmation: SHIFT becomes CANCEL and the two keys above
+     * merge into one confirm key. */
+    clearing: boolean;
+    onClear: () => void;
+    onConfirmClear: () => void;
+    onCancelClear: () => void;
     /** Folded groups show only their own column. */
     folded: ReadonlySet<number>;
     /** The returns are folded into the master (the track stripe's mains group). */
@@ -118,6 +128,7 @@
     };
   }));
   const nextSend = $derived(freeSend(song));
+  const reset = $derived(typeof clear === 'object' && clear.kind === 'reset');
   const master = $derived(paramControl(workspace, song.routing.bus, 'confu.master', 'gain', 'Master', 'ink', 'Master Level'));
   /** Mouse dragging on the channel surface pans like native touch scrolling. */
   function panRail(node: HTMLElement) {
@@ -260,13 +271,6 @@
         {@render fader(bus.fader, view(`return:${bus.send}`))}
       </div>
     {/each}
-    {#if !mainsFolded && nextSend !== null}
-      <div class="cx-strip-ch is-bus is-add" role="group" aria-label="New return">
-        <button type="button" class="cx-add-return cx-screen-key" aria-label={`Open return ${letterOf(nextSend)} with a pedal of your choice`}
-          title="A new return channel: pick any pedal, then send to it from each channel (Shift → Send)"
-          onclick={(event) => onAddReturn(nextSend, event.currentTarget)}>+<span>RTN {letterOf(nextSend)}</span></button>
-      </div>
-    {/if}
     <div class="cx-strip-ch is-master" role="group" aria-label="Master">
       <button type="button" class="cx-ch-screen cf-screen" aria-label="Master output: clear the clip lights" title="Clip lights stay on until you tap here or press play"
         onclick={onClearClips}>
@@ -275,10 +279,26 @@
           aria-valuemin={-1} aria-valuemax={1} aria-valuenow={correlation}
           title="Mono check: right of centre plays well on one speaker, left of centre cancels"><i style:left={`${(correlation + 1) * 50}%`}></i></span>
       </button>
-      <button type="button" class="cx-shift cx-screen-key" aria-pressed={shift !== 'fader'} data-mode={shift}
-        aria-label={`Shift: ${shift === 'fader' ? 'faders' : shift === 'tone' ? 'tone knobs' : 'send knobs'}`}
-        title="Shift: every channel's fader becomes its High, Mid, Low and Filter knobs, then its send knobs, then the fader again"
-        onclick={() => { shift = SHIFT_MODES[(SHIFT_MODES.indexOf(shift) + 1) % SHIFT_MODES.length]!; }}>{SHIFT_LABEL[shift]}</button>
+      <div class="cx-master-keys" class:is-reset={reset}>
+        {#if clearing && typeof clear === 'object'}
+          <button type="button" class="cx-master-key is-confirm" aria-label={reset ? 'Confirm: reset the mix' : `Confirm: delete ${clear.name}`}
+            onclick={onConfirmClear}>{reset ? 'Reset' : 'Delete'}<small>Confirm</small></button>
+          <button type="button" class="cx-master-key is-cancel" onclick={onCancelClear}>Cancel</button>
+        {:else}
+          <button type="button" class="cx-master-key is-clear" disabled={typeof clear === 'string'}
+            aria-label={typeof clear === 'string' ? clear : reset ? 'Reset the mix' : `Delete ${clear.name}`}
+            title={typeof clear === 'string' ? clear : reset ? 'Start the mix fresh: faders, EQ, sends and pedal settings to neutral, the music keeps playing (undoable)' : `Delete ${clear.name} (undoable)`}
+            onclick={onClear}>{reset ? 'Reset' : 'Delete'}</button>
+          <button type="button" class="cx-master-key is-return" disabled={nextSend === null}
+            aria-label={nextSend === null ? 'All eight returns are open' : `Open return ${letterOf(nextSend)} with a pedal of your choice`}
+            title="A new return channel: pick any pedal, then send to it from each channel (Shift → Send)"
+            onclick={(event) => { if (nextSend !== null) onAddReturn(nextSend, event.currentTarget); }}>+ Rtn</button>
+          <button type="button" class="cx-master-key cx-shift" aria-pressed={shift !== 'fader'} data-mode={shift}
+            aria-label={`Shift: ${shift === 'fader' ? 'faders' : shift === 'tone' ? 'tone knobs' : 'send knobs'}`}
+            title="Shift: every channel's fader becomes its High, Mid, Low and Filter knobs, then its send knobs, then the fader again"
+            onclick={() => { shift = SHIFT_MODES[(SHIFT_MODES.indexOf(shift) + 1) % SHIFT_MODES.length]!; }}>{SHIFT_LABEL[shift]}</button>
+        {/if}
+      </div>
       {@render fader(master, view('master'))}
     </div>
   </section>
