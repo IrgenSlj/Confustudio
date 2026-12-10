@@ -323,7 +323,19 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    - A registry-wide hostile-input suite (silence, impulse, param corners,
      non-finite params, block sizes) removes the causes, one fix per
      commit.
-3. **Timing.**
+3. **Recording keeps what you heard.** With note repeat or the arpeggiator
+   on, recording writes the press, not the notes the engine played: pads
+   re-guess the grid from wall-clock time (no swing, no arp pattern, the
+   whole chord on every step); MIDI and the piano write one note per press.
+   - The engine logs the notes its repeater plays while recording (frame,
+     note, velocity) and resolves each to its step, as `record_target`
+     does; the host writes one batch per press (one undo step). Arp lines
+     write single notes, repeat lines the held chord, hits finer than a
+     step a ratchet.
+   - The host's `recordRepeats` guess goes; pads, MIDI and the piano share
+     one path. Tests: a Rust render (swing, tempo change, arp up/random
+     with seed) and an e2e that records an arp and plays it back.
+4. **Timing.**
    - Modules report latency in whole samples; the 4× round trip becomes
      29 samples.
    - Resting effects pass their input delayed by their latency, so
@@ -332,7 +344,7 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      in worker preparation.
    - Budgets: engine latency = limiter lookahead + ≤ 1 ms; no long task
      > 50 ms while playing; INP < 100 ms.
-4. **Export and stems.**
+5. **Export and stems.**
    - Export formats: 24-bit (default), 16-bit with seeded TPDF dither,
      and 32-bit float.
    - Rates 44.1, 48 and 96 kHz. Large files stream through OPFS. A
@@ -341,7 +353,7 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      groups and returns and presets. Float is the default for stems.
    - All stems share one pass, start at sample 0 and have equal length.
      Mix stems null against the pre-master bus.
-5. **Metronome, Settings, MIDI.**
+6. **Metronome, Settings, MIDI.**
    - Metronome options in Settings: level, sound, accent, subdivision,
      count-in.
    - An always-visible CLICK indicator, lit when on and faded when off.
@@ -349,28 +361,28 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      for planned controls.
    - MIDI: sustain (CC64), pitch bend with a range setting, and the mod
      wheel driving vibrato.
-6. **Audits.**
+7. **Audits.**
    - Undo: 25 varied edits undo to an identical document; one gesture is
      one step (200 steps exist).
    - Pitch: every note of every instrument within ±1 cent of 12-TET
      (piano: its stretch curve), with no drift on the anchored clock.
-7. **DSP engineering review** (speed slice measured 2026-12-10). WASM in
+8. **DSP engineering review** (speed slice measured 2026-12-10). WASM in
    V8 runs at 1.0–1.4× native, and `+simd128` alone changes nothing, so
    the cost is algorithmic. The 4× inner stage is now 23 taps.
    Next: the saturator's tape solver (3.2%) and poly (3.4%), then the
    instrument and effect circuit audit, each change with a metric.
-8. Saturator and fuzz prints, then a level-matched listening round for
+9. Saturator and fuzz prints, then a level-matched listening round for
    the saturator, fuzz, ensemble and dynamic EQ (A/B renders in
    `target/demo/`).
-9. U35 step selection and per-step locks (design first with the owner).
-10. Shared voice core (priority, unison, drift), ducker audio key, demo
+10. U35 step selection and per-step locks (design first with the owner).
+11. Shared voice core (priority, unison, drift), ducker audio key, demo
     song and factory sounds.
-11. Physical device gate (§9 rows 2–3), then close R4 (§9 row 6).
-12. R5 sampler:
+12. Physical device gate (§9 rows 2–3), then close R4 (§9 row 6).
+13. R5 sampler:
     - first the engine primitives: offline level, pitch and onset
       analysis; loop, reverse, envelope and choke; slice data;
     - then device acceptance, shaping and resampling.
-13. Owner calls:
+14. Owner calls:
     - where the CLICK indicator sits;
     - the Settings layout;
     - the fault light when the pedalboard is hidden;
