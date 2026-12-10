@@ -642,7 +642,7 @@ Start each session here, in order; strike items as they land.
    gain-staging validation, demo song and factory sounds.
 5. Physical device gate (§9 rows 2–3), then close R4 (§9 row 6).
 6. R5 sampler: device acceptance, then shaping and resampling.
-7. Owner calls: PR #112, palette additions for track colours, the
+7. Owner calls: palette additions for track colours, the
    Ensemble pedal's name.
 
 ### Engineering before detailed UI/UX tuning
