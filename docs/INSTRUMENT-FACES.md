@@ -35,5 +35,5 @@ The [face browser tests](../app/e2e/faces.spec.ts) cover desktop and touch
 entry points, edits and reload. Use the
 [browser profiling procedure](BROWSER-AUDIO.md#browser-interaction-profile)
 for layout changes during playback. Physical audio acceptance and instrument
-listening are tracked in the [plan](PLAN.md#engineering-before-detailed-uiux-tuning)
+listening are tracked in the [plan](PLAN.md#session-queue)
 and [acoustic calibration notes](INSTRUMENT-ACOUSTICS.md).

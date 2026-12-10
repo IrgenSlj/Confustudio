@@ -1,6 +1,6 @@
 # Working on CONFUstudio
 
-Start with the [engineering handoff](docs/PLAN.md#engineering-before-detailed-uiux-tuning)
+Start with the [session queue](docs/PLAN.md#session-queue)
 and the [status table](docs/PLAN.md#8-status). Update the plan when a release
 milestone changes and update [Systems](docs/SYSTEMS.md) when signal flow
 or browser wiring changes.

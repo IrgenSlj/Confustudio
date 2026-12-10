@@ -1,4 +1,4 @@
-// Round 3 UI notes (docs/UI-NOTES-2026-12-08.md, U19-U31).
+// Round 3 UI notes (U19-U31).
 import { expect, type Page, test } from '@playwright/test';
 
 function gear(page: Page) {
