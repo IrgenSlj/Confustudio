@@ -267,6 +267,22 @@
   box-shadow: 0 0 6px var(--cf-led), 0 0 16px color-mix(in srgb, var(--cf-led) 55%, transparent), 0 1px 0 #ffffff80;
 }
 
+/* Bad audio switched the pedal off: three red flashes, then dim red until
+   switched on. Back on: three green flashes (150 ms on, 150 ms off), then on. */
+.cf-pedal-led.is-tripped { --cf-led: var(--led-red); animation: cf-led-trip 300ms steps(1, end) 3 forwards; }
+.cf-pedal-led.is-recovering { animation: cf-led-recover 300ms steps(1, end) 3; }
+@keyframes cf-led-trip {
+  0% { background: radial-gradient(circle at 36% 30%, #ffffffcc 0 20%, transparent 48%), var(--cf-led);
+       box-shadow: 0 0 6px var(--cf-led), 0 0 16px color-mix(in srgb, var(--cf-led) 55%, transparent); }
+  50% { background: color-mix(in srgb, var(--cf-led) 22%, #1a1210); box-shadow: inset 0 -1px 1px #00000080; }
+  100% { background: color-mix(in srgb, var(--cf-led) 45%, #1a1210); box-shadow: inset 0 -1px 1px #00000080, 0 0 6px color-mix(in srgb, var(--cf-led) 40%, transparent); }
+}
+@keyframes cf-led-recover { 50% { background: color-mix(in srgb, var(--cf-led) 22%, #1a1210); box-shadow: inset 0 -1px 1px #00000080; } }
+@media (prefers-reduced-motion: reduce) {
+  .cf-pedal-led.is-tripped, .cf-pedal-led.is-recovering { animation: none; }
+  .cf-pedal-led.is-tripped { background: color-mix(in srgb, var(--cf-led) 45%, #1a1210); }
+}
+
 /* ---------- Footswitch ---------- */
 /* The LED on the left, the footswitch, and the pedal's foot knob (the blend) on the right. */
 .cf-pedal-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--space-2); min-height: var(--cf-pedal-foot-h); }

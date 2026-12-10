@@ -56,6 +56,7 @@
   import closeIcon from './design/icons/close.svg';
   import TrackChip from './TrackChip.svelte';
   import { readMeters, sameMeters, type Meter } from './meter';
+  import { Guard } from './guard';
 
   const soundGroups = [
     { id: 'sound', label: 'Source' }, { id: 'filter', label: 'Filter' }, { id: 'amp', label: 'Envelope' },
@@ -241,6 +242,30 @@
   ]);
 
   let song = $state.raw<SongDocument | null>(null);
+  // Bad audio (see guard.ts): tripped pedals and those flashing back on.
+  const guard = new Guard();
+  let tripDue = false;
+  let tripped = $state.raw<ReadonlySet<number>>(new Set());
+  let recovering = $state.raw<ReadonlySet<number>>(new Set());
+
+  async function settleTrips() {
+    if (!song || graphBusy) return;
+    tripDue = false;
+    const command = guard.pending(song);
+    if (command && !(await editGraph(command))) tripDue = true;
+    else guard.settled();
+    tripped = guard.tripped();
+  }
+
+  async function switchOn(block: number) {
+    const command = song && guard.switchOn(song, block);
+    if (!command || !(await editGraph(command))) return false;
+    guard.forget(block);
+    tripped = guard.tripped();
+    recovering = new Set([...recovering, block]);
+    setTimeout(() => { recovering = new Set([...recovering].filter((id) => id !== block)); }, 1000);
+    return true;
+  }
   let wsState = $state.raw<WorkspaceState | null>(null);
   let library = $state.raw<SongEntry[]>([]);
   /** The screen's slider wheel: banks of four, turned by a sideways swipe. */
@@ -708,6 +733,11 @@
           const lost = telemetry.controlQueue?.droppedEvents ?? 0;
           if (lost > dropped && !status) status = 'Too many notes in one moment: some were skipped';
           dropped = lost;
+          if (telemetry.tripped?.length) {
+            guard.trip(telemetry.tripped);
+            tripDue = true;
+          }
+          if (tripDue) void settleTrips();
         };
         audio.onError = (error) => { if (host === audio) audioFailure(error); };
         audio.onWarning = (message) => { if (host === audio) audioStatus = message; };
@@ -2585,7 +2615,8 @@
       {@render sideHead('Effect', 'Close effects', () => closeSide('right'), chainTarget === 'master' ? 'Master' : chainTarget === 'group' ? 'Group' : chainTarget === 'return' ? `Return ${letterOf(returnSend)}` : undefined)}
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} send={returnSend} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
         onUngroup={(group) => void ungroup(group)} {reductions} {spectra} tick={duckTick} {playing}
-        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit} />
+        onGraph={editGraph} onChange={applyControl} onActive={holdControl} onPunch={punch} {performanceValues} onPerformanceParam={setPerformanceParam} onCommand={submit}
+        {tripped} {recovering} onSwitchOn={switchOn} />
     </section>
   {/if}
 {/snippet}

@@ -20,7 +20,7 @@
   import EqScreen from './EqScreen.svelte';
   import type { DuckParams } from './duck';
 
-  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, spectra = {}, tick = 0, playing = false, send = 0, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand }: {
+  let { workspace, song, track, target, phone, busy, performanceValues, reductions = {}, spectra = {}, tick = 0, playing = false, send = 0, onTarget, onUngroup, onGraph, onChange, onActive, onPunch, onPerformanceParam, onCommand, tripped = new Set(), recovering = new Set(), onSwitchOn }: {
     workspace: BlocksWorkspace;
     song: SongDocument;
     track: Track | undefined;
@@ -47,6 +47,11 @@
     onPerformanceParam: (block: number, param: 'filter' | 'crush', value: number) => void;
     /** Param edits that are not graph edits (a preset's batch). */
     onCommand: (command: DocumentCommand) => void;
+    /** Pedals the bad-audio guard switched off, and those just switched back on. */
+    tripped?: ReadonlySet<number>;
+    recovering?: ReadonlySet<number>;
+    /** Switches a tripped pedal on with its last clean settings. */
+    onSwitchOn?: (block: number) => Promise<boolean>;
   } = $props();
 
   const captions: Record<string, string> = {
@@ -413,7 +418,8 @@
             {/if}
             <div class="cf-pedal-foot" hidden={definition.missing}>
               <span class="cf-pedal-state">
-                <span class="cf-pedal-led" class:is-on={!item.bypass} aria-hidden="true"></span>
+                <span class="cf-pedal-led" class:is-on={!item.bypass} class:is-tripped={tripped.has(item.id)}
+                  class:is-recovering={recovering.has(item.id)} aria-hidden="true"></span>
                 <span class="cf-pedal-legend">{item.bypass ? 'OFF' : 'ON'}</span>
                 {#if TRAILS.has(item.module)}
                   <!-- The trails switch: a bypass lets the tail ring out, or cuts it (the default). -->
@@ -424,8 +430,8 @@
                 {/if}
               </span>
               <button type="button" class="cf-pedal-footswitch" aria-pressed={!item.bypass} aria-label={`${definition.name} on`} disabled={busy}
-                onclick={() => void edit({ type: 'setBypass', block: item.id, bypass: !item.bypass },
-                  `${definition.name} ${item.bypass ? 'on' : 'bypassed'}`)}><span class="cf-pedal-footswitch-cap" aria-hidden="true"></span></button>
+                onclick={() => void (tripped.has(item.id) && onSwitchOn ? onSwitchOn(item.id)
+                  : edit({ type: 'setBypass', block: item.id, bypass: !item.bypass }, `${definition.name} ${item.bypass ? 'on' : 'bypassed'}`))}><span class="cf-pedal-footswitch-cap" aria-hidden="true"></span></button>
               {#if layout.foot && !definition.missing}
                 {@render knob(paramControl(workspace, item.id, item.module, layout.foot, captionOf(item.module, layout.foot), tone), BLENDS.has(layout.foot))}
               {/if}

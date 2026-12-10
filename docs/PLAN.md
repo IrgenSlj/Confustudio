@@ -316,11 +316,10 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    - The mixer opens in < 30 ms (81 ms now).
    - Pre-fader metering as a Settings option.
 2. **Bad audio never reaches the speakers.**
-   - The engine guard is in ([Systems](SYSTEMS.md)); still open: the app
-     side below.
-   - A pedal that trips switches off and its light flashes red. Switching
-     it on restores the last settings that played clean, as one undo
-     step; the light flashes green three times, then stays green.
+   - The engine guard and the pedal light are in ([Systems](SYSTEMS.md),
+     `app/src/gb1/guard.ts`). Still open: an e2e fault hook, and a red
+     light on the track's pedalboard entry while the board is closed
+     (placement is an owner call).
    - A registry-wide hostile-input suite (silence, impulse, param corners,
      non-finite params, block sizes) removes the causes, one fix per
      commit.
