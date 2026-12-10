@@ -1,9 +1,11 @@
 <script lang="ts">
   import font from './design/dot-font.json';
 
-  let { message, pulse, phone, wide = false, reduced, idle = false, theme, disabled = false, onAudition, onUndo, onRedo }: {
+  let { message, pulse, party = false, phone, wide = false, reduced, idle = false, theme, disabled = false, onAudition, onUndo, onRedo }: {
     message: string;
     pulse: number;
+    /** Every pulse flashes the whole grille, not only a ring. */
+    party?: boolean;
     phone: boolean;
     /** The long grille across the top of the box. */
     wide?: boolean;
@@ -205,6 +207,7 @@
       lastMessage = displayMessage;
     }
     const showPulse = pulse;
+    const flashAll = party && !reduced;
     if (showPulse !== paintedPulse) {
       pulseStart = now;
       paintedPulse = showPulse;
@@ -231,10 +234,11 @@
           const glow = !reduced && age < 1
             ? (1 - age) * Math.exp(-(((Math.hypot(px - width / 2, py - height / 2) - radius) / 16) ** 2))
             : 0;
-          if (on || glow > 0.08) {
+          const lit = flashAll ? Math.max(glow, 0.85 * (1 - age) ** 2) : glow;
+          if (on || lit > 0.08) {
             // A vivid LED (bloom, lens, hot core), stamped from a sprite drawn
             // once: a shadow blur per LED per frame was the cost.
-            context!.globalAlpha = on ? 1 : glow;
+            context!.globalAlpha = on ? 1 : lit;
             const sprite = led(on, px, py);
             context!.drawImage(sprite.image, sprite.x, sprite.y, SPRITE, SPRITE);
             context!.globalAlpha = 1;

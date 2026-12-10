@@ -2,13 +2,13 @@
   import { letterOf, returnName } from './returns';
   import type { ChainTarget } from './Pedalboard.svelte';
   import { cap, light, toneOf, type Track } from './controls';
-  import { MAX_RETURNS, type BlockId, type Group, type SongDocument } from '../document';
-  import { BUS_NAMES, groupOf, segments } from './groups';
+  import { type BlockId, type Group, type SongDocument } from '../document';
+  import { BUS_NAMES, segments } from './groups';
   import drumIcon from './design/icons/drum.svg';
   import synthIcon from './design/icons/saw.svg';
   import plusIcon from './design/icons/plus.svg';
 
-  let { song, track, chain = 'voice', mainsFolded = $bindable(false), muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, returnSend = 0, onMaster, onGroup, onGroupKey, onMoveGroup, onResizeGroup, onFold, onUngroup }: {
+  let { song, track, chain = 'voice', mainsFolded = false, foldable = false, onParty, muted, solo, levels, busy, columns, folded, onScroll, rail = $bindable(), onSelect, onMute, onMove, onAdd, onReturns, returnSend = 0, onMaster, onGroup, onGroupKey, onMoveGroup, onFold, onUngroup }: {
     song: SongDocument;
     track: Track | undefined;
     muted: Set<number>;
@@ -33,12 +33,14 @@
     chain?: ChainTarget;
     /** The returns and main fold to MST, here and in the mixer. */
     mainsFolded?: boolean;
+    /** In the mixer a tap on MST also opens or folds the returns. */
+    foldable?: boolean;
+    /** Holding MST: the party. */
+    onParty: () => void;
     /** Group these tracks. */
     onGroup: (tracks: BlockId[]) => void;
     /** Move a group by this many places (each past a track or a whole group). */
     onMoveGroup: (group: BlockId, steps: number) => void;
-    /** Grow a group by the next track on its right, or shrink it by its last. */
-    onResizeGroup: (group: BlockId, grow: boolean) => void;
     onUngroup: (group: BlockId) => void;
     /** A group's own key: tap opens its effects, double tap mutes its tracks. */
     onGroupKey: (group: Group, gesture: 'tap' | 'double', trigger: HTMLButtonElement, immediate: boolean) => void;
@@ -77,70 +79,121 @@
     }
   }
 
-  /** The group bar's handle: drag sideways, release to move by whole places. */
-  let groupDrag = $state<{ id: BlockId; pointer: number; x: number; dx: number; scale: number } | null>(null);
-  const place = $derived(columns.width + columns.gap);
-  function handleDown(event: PointerEvent, id: BlockId) {
-    if (event.button !== 0 || busy) return;
-    const handle = event.currentTarget as HTMLElement;
-    handle.setPointerCapture(event.pointerId);
-    // The device may be drawn scaled: work in its own pixels.
-    const scale = handle.getBoundingClientRect().width / (handle.offsetWidth || 1) || 1;
-    groupDrag = { id, pointer: event.pointerId, x: event.clientX, dx: 0, scale };
-  }
-  function handleMove(event: PointerEvent) {
-    if (groupDrag?.pointer === event.pointerId) groupDrag.dx = (event.clientX - groupDrag.x) / groupDrag.scale;
-  }
-  function handleUp(event: PointerEvent, commit: boolean) {
-    if (groupDrag?.pointer !== event.pointerId) return;
-    const { id, dx } = groupDrag;
-    groupDrag = null;
-    const steps = Math.round(dx / place);
-    if (commit && steps) onMoveGroup(id, steps);
-  }
-  function handleKey(event: KeyboardEvent, id: BlockId) {
-    const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
-    if (!step || busy) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onMoveGroup(id, step);
-  }
   /** Delete asks once: CANCEL takes the place of the first click. */
   let deleting = $state<BlockId | null>(null);
 
   const HOLD_MS = 380;
+  const PARTY_MS = 700;
   const DOUBLE_MS = 320;
+  /** A hold on a key or a group key: a short hold drags it, a swipe scrolls instead. */
   let press: { id: number; pointer: number; x: number; timer: ReturnType<typeof setTimeout> } | null = null;
-  let drag = $state<{ id: number; pointer: number; x: number; dx: number; target: number; centres: number[] } | null>(null);
   let lastTap = { id: -1, at: 0 };
   let chord = $state(false);
+  /** Set when a hold took over a press, so the click that follows does nothing. */
+  let swallowClick = false;
+
+  /** A drag sorts the rail's units: track keys (`lane`), or whole groups and
+   * loose keys (`group`). Measured once in the rail's own pixels (the device
+   * may be drawn scaled, the rail may scroll while dragging). */
+  type Sort = { kind: 'lane' | 'group'; id: number; pointer: number; scale: number; start: number; x: number;
+    dx: number; lefts: number[]; widths: number[]; ids: string[]; from: number; to: number };
+  let drag = $state<Sort | null>(null);
+
+  function railX(clientX: number, scale: number) {
+    const box = rail!.getBoundingClientRect();
+    return (clientX - box.left) / scale + rail!.scrollLeft;
+  }
+  function begin(kind: Sort['kind'], id: number, element: HTMLElement, pointer: number, clientX: number) {
+    const strip = rail;
+    if (!strip || busy) return;
+    element.setPointerCapture(pointer);
+    const scale = strip.getBoundingClientRect().width / (strip.offsetWidth || 1) || 1;
+    const units = kind === 'lane'
+      ? [...strip.querySelectorAll<HTMLElement>('[data-lane]')]
+      : [...strip.children].filter((child): child is HTMLElement => child instanceof HTMLElement && (child.matches('.cx-group') || child.matches('[data-lane]')));
+    const rails = strip.getBoundingClientRect();
+    const boxes = units.map((unit) => unit.getBoundingClientRect());
+    // Track keys and groups keep separate ids: `l` and `g` keep them apart.
+    const ids = units.map((unit) => unit.dataset.lane ? `l${unit.dataset.lane}` : `g${unit.dataset.unit}`);
+    const from = units.findIndex((unit) => unit === element || unit.contains(element));
+    if (from < 0) return;
+    drag = { kind, id, pointer, scale, start: railX(clientX, scale), x: clientX, dx: 0, ids, from, to: from,
+      lefts: boxes.map((box) => (box.left - rails.left) / scale + strip.scrollLeft), widths: boxes.map((box) => box.width / scale) };
+    swallowClick = true;
+    scrollLoop();
+  }
+  /** Where the dragged unit lands: past every unit whose middle it crossed. */
+  function follow(clientX: number) {
+    if (!drag || !rail) return;
+    drag.x = clientX;
+    drag.dx = railX(clientX, drag.scale) - drag.start;
+    const { lefts, widths, from } = drag;
+    const left = lefts[from]! + drag.dx;
+    const right = left + widths[from]!;
+    let to = from;
+    for (let j = from + 1; j < lefts.length && lefts[j]! + widths[j]! / 2 < right; j++) to = j;
+    for (let j = from - 1; j >= 0 && lefts[j]! + widths[j]! / 2 > left; j--) to = j;
+    drag.to = to;
+  }
+  /** How far a unit slides aside to open the dragged unit's place. */
+  function shiftOf(j: number) {
+    if (!drag || chord || j === drag.from) return 0;
+    const { lefts, widths, from, to } = drag;
+    const room = (lefts[from + 1] ?? lefts[from]! + widths[from]! + columns.gap) - lefts[from]!;
+    const back = from > 0 ? lefts[from]! - lefts[from - 1]! - widths[from - 1]! + widths[from]! : room;
+    if (to > from && j > from && j <= to) return drag.kind === 'lane' ? lefts[j - 1]! - lefts[j]! : -room;
+    if (to < from && j >= to && j < from) return drag.kind === 'lane' ? lefts[j + 1]! - lefts[j]! : back;
+    return 0;
+  }
+  const shifts = $derived.by(() => {
+    const map = new Map<string, number>();
+    if (drag) drag.ids.forEach((id, j) => { const shift = shiftOf(j); if (shift) map.set(id, shift); });
+    return map;
+  });
+  /** Near either end of the rail, the rail scrolls under the held key. */
+  function scrollLoop() {
+    const step = () => {
+      if (!drag || !rail) return;
+      const box = rail.getBoundingClientRect();
+      const edge = 40 * drag.scale;
+      const speed = drag.x < box.left + edge ? -(box.left + edge - drag.x) : drag.x > box.right - edge ? drag.x - (box.right - edge) : 0;
+      if (speed) { rail.scrollLeft += Math.max(-14, Math.min(14, speed / 3)); follow(drag.x); }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  function finish(commit: boolean) {
+    const done = drag;
+    drag = null;
+    if (!done || !commit || chord || done.to === done.from) return;
+    if (done.kind === 'group') { onMoveGroup(done.id, done.to - done.from); return; }
+    // Visible keys only (a folded group hides its tracks): land next to the
+    // key the drop is beside, counted in the whole song.
+    const rest = song.tracks.filter((lane) => lane.id !== done.id).map((lane) => lane.id);
+    const others = done.ids.filter((id) => id !== `l${done.id}`).map((id) => Number(id.slice(1)));
+    const slot = done.to > done.from ? done.to - 1 : done.to;
+    const index = done.to > done.from ? rest.indexOf(others[slot]!) + 1 : rest.indexOf(others[slot]!);
+    if (index >= 0) onMove(done.id, index);
+  }
+
+  function hold(event: PointerEvent, id: number, then: (element: HTMLElement) => void, ms = HOLD_MS) {
+    const element = event.currentTarget as HTMLElement;
+    clearTimeout(press?.timer);
+    swallowClick = false;
+    press = { id, pointer: event.pointerId, x: event.clientX, timer: setTimeout(() => { press = null; then(element); }, ms) };
+  }
 
   function down(event: PointerEvent, lane: Track) {
     if (event.button !== 0) return;
-    if (drag && drag.pointer !== event.pointerId && Math.abs(drag.dx) < 8) {
+    if (drag?.kind === 'lane' && drag.pointer !== event.pointerId && Math.abs(drag.dx) < 8) {
       // A key held still, another tapped: pick both for a group.
       picked = new Set([...picked, drag.id]);
       toggle(lane.id);
       chord = true;
       return;
     }
-    const pointer = event.pointerId;
-    const x = event.clientX;
-    const element = event.currentTarget as HTMLElement;
-    clearTimeout(press?.timer);
-    press = {
-      id: lane.id, pointer, x,
-      timer: setTimeout(() => {
-        if (busy || song.tracks.length < 2) return;
-        element.setPointerCapture(pointer);
-        // Measured once: the drop gap moves the keys while dragging.
-        const centres = [...(rail?.querySelectorAll<HTMLElement>('[data-lane]') ?? [])]
-          .filter((key) => Number(key.dataset.lane) !== lane.id)
-          .map((key) => { const box = key.getBoundingClientRect(); return box.left + box.width / 2; });
-        drag = { id: lane.id, pointer, x, dx: 0, target: song.tracks.indexOf(lane), centres };
-        press = null;
-      }, HOLD_MS),
-    };
+    const { pointerId, clientX } = event;
+    hold(event, lane.id, (element) => { if (song.tracks.length > 1) begin('lane', lane.id, element, pointerId, clientX); });
   }
 
   function move(event: PointerEvent) {
@@ -149,17 +202,13 @@
       clearTimeout(press.timer);
       press = null;
     }
-    if (!drag || drag.pointer !== event.pointerId || !rail) return;
-    drag.dx = event.clientX - drag.x;
-    drag.target = drag.centres.filter((centre) => centre < event.clientX).length;
+    if (drag?.pointer === event.pointerId) follow(event.clientX);
   }
 
   function up(event: PointerEvent, lane: Track) {
     if (drag?.pointer === event.pointerId) {
-      const { id, target } = drag;
-      drag = null;
-      if (chord) { chord = false; return; }
-      if (target !== song.tracks.findIndex((candidate) => candidate.id === id)) onMove(id, target);
+      finish(true);
+      chord = false;
       return;
     }
     if (press?.pointer !== event.pointerId) return;
@@ -192,7 +241,38 @@
     clearTimeout(press?.timer);
     press = null;
     drag = null;
+    chord = false;
   }
+  /** Group keys and the master key: a tap is a click; a hold drags the group or throws the party. */
+  function groupDown(event: PointerEvent, group: Group) {
+    if (event.button !== 0) return;
+    const { pointerId, clientX } = event;
+    hold(event, group.strip.id, (element) => begin('group', group.strip.id, element, pointerId, clientX));
+  }
+  function release(event: PointerEvent) {
+    if (drag?.pointer === event.pointerId) { finish(true); return; }
+    if (press?.pointer === event.pointerId) { clearTimeout(press.timer); press = null; }
+  }
+  function clicked() {
+    if (!swallowClick) return true;
+    swallowClick = false;
+    return false;
+  }
+  function groupKeyboard(event: KeyboardEvent, id: BlockId) {
+    const step = event.altKey ? (event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0) : 0;
+    if (!step || busy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onMoveGroup(id, step);
+  }
+  // Once a key is held, a touch slide drags it instead of scrolling anything.
+  $effect(() => {
+    const element = rail;
+    if (!element) return;
+    const stop = (event: TouchEvent) => { if (drag && event.cancelable) event.preventDefault(); };
+    element.addEventListener('touchmove', stop, { passive: false });
+    return () => element.removeEventListener('touchmove', stop);
+  });
 
   function keyboard(event: KeyboardEvent, lane: Track, index: number) {
     const key = event.key;
@@ -250,12 +330,11 @@
 {#snippet key(lane: Track, index: number)}
   {@const tone = toneOf(lane)}
   {@const off = muted.has(lane.id) || (solo.size > 0 && !solo.has(lane.id))}
-  {@const dragging = drag?.id === lane.id}
+  {@const dragging = drag?.kind === 'lane' && drag.id === lane.id}
   <button type="button" class="cx-tkey" data-lane={lane.id}
     class:is-current={chain === 'voice' && track?.id === lane.id} class:is-off={off} class:is-dragging={dragging} class:is-picked={pick.includes(lane.id)}
-    class:is-gap-before={!!drag && !dragging && !chord && drag.target === index - (song.tracks.findIndex((l) => l.id === drag?.id) < index ? 1 : 0)}
     style:--cf-cap={cap(tone)} style:--cf-led={light(tone)}
-    style:--dx={dragging && !chord ? `${drag?.dx ?? 0}px` : '0px'}
+    style:--dx={dragging && !chord ? `${drag?.dx ?? 0}px` : '0px'} style:--kshift={`${shifts.get(`l${lane.id}`) ?? 0}px`}
     aria-pressed={track?.id === lane.id}
     aria-label={lane.name} title={`${lane.name}${off ? ' (muted)' : ''}: tap to select, double tap to mute, hold to move; ⇧-click picks a range, Ctrl/⌘-click adds one (touch: hold and tap others)`}
     onpointerdown={(event) => down(event, lane)} onpointermove={move}
@@ -274,8 +353,10 @@
   <div class="cx-group-key" class:is-folded={shut}>
     <button type="button" class="cx-tkey is-group-key" class:is-off={off} data-group={group.strip.id}
       class:is-current={chain === 'group' && lanes.some((lane) => lane.id === track?.id)} aria-pressed={chain === 'group' && lanes.some((lane) => lane.id === track?.id)}
-      aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap to pick its effects for the FX key, double tap to mute its tracks`}
-      onclick={(event) => tapGroup(event, group)}>
+      aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap to pick its effects for the FX key, double tap to mute its tracks, hold and drag to move the group (Alt+arrows)`}
+      style:touch-action="pan-x" onpointerdown={(event) => groupDown(event, group)} onpointermove={move} onpointerup={release} onpointercancel={cancel}
+      onlostpointercapture={() => { if (drag) cancel(); }} oncontextmenu={(event) => event.preventDefault()}
+      onkeydown={(event) => groupKeyboard(event, group.strip.id)} onclick={(event) => { if (clicked()) tapGroup(event, group); }}>
       <span class="cx-tkey-led" aria-hidden="true" style:--level={levels[group.strip.id] ?? 0}></span>
       <span class="cx-tkey-num value-11">GRP {BUS_NAMES[bus]}{#if shut} · {lanes.length}{/if}</span>
       <span class="cx-tkey-name label-11">{group.name}</span>
@@ -283,48 +364,40 @@
   </div>
 {/snippet}
 
-{#snippet groupBar(group: Group, lanes: Track[])}
+{#snippet groupBar(group: Group)}
   {@const shut = folded.has(group.strip.id)}
-  {@const right = lanes.length ? song.tracks[song.tracks.indexOf(lanes.at(-1)!) + 1] : undefined}
   {@const id = group.strip.id}
-  <!-- The group's black bar floats under its keys: fold, move, delete,
-       shrink by the last track, grow by the next one. -->
+  <!-- The group's black bar floats under its keys: open, it only folds the
+       group; folded, it also ungroups (the tracks stay). Hold the group key to move it. -->
   <div class="cx-group-bar" class:is-folded={shut} role="toolbar" aria-label={`${group.name} group keys`}>
-    <button type="button" aria-expanded={!shut} aria-label={`${shut ? 'Unfold' : 'Fold'} ${group.name}`}
-      title={shut ? 'Show the group\'s tracks' : 'Fold the group to its own key'} onclick={() => onFold(id)}>{shut ? '▸' : '◂'}</button>
-    <button type="button" class="is-handle" disabled={busy} aria-label={`Move ${group.name}`} title="Hold and drag sideways to move the group (or arrow keys)"
-      style:touch-action="none" onpointerdown={(event) => handleDown(event, id)} onpointermove={handleMove}
-      onpointerup={(event) => handleUp(event, true)} onpointercancel={(event) => handleUp(event, false)} onkeydown={(event) => handleKey(event, id)}>
-      <svg viewBox="0 0 16 10" width="16" height="10" aria-hidden="true"><g fill="currentColor">{#each [2, 8, 14] as x (x)}<circle cx={x} cy="2.5" r="1.4" /><circle cx={x} cy="7.5" r="1.4" />{/each}</g></svg></button>
     {#if deleting === id}
       <button type="button" class="is-cancel" aria-label="Cancel" onclick={() => { deleting = null; }}>Cancel</button>
-      <button type="button" class="is-delete" disabled={busy} aria-label={`Delete ${group.name} group`}
-        onclick={() => { deleting = null; onUngroup(id); }}>Delete</button>
+      <button type="button" class="is-delete" disabled={busy} aria-label={`Ungroup ${group.name}`}
+        onclick={() => { deleting = null; onUngroup(id); }}>Ungroup</button>
     {:else}
-      <button type="button" class="is-x" disabled={busy} aria-label={`Delete ${group.name}`} title="Ungroup: the tracks stay, the group bus goes (undoable)"
-        onclick={() => { deleting = id; }}>×</button>
-      {#if !shut}
-        <button type="button" disabled={busy || lanes.length < 2} aria-label={`Shorten ${group.name}`}
-          title="Let the right-most track out of the group" onclick={() => onResizeGroup(id, false)}>−</button>
-        <button type="button" disabled={busy || !right || !!groupOf(song, right)} aria-label={`Extend ${group.name} right`}
-          title="Add the next track on the right" onclick={() => onResizeGroup(id, true)}>+</button>
+      <button type="button" aria-expanded={!shut} aria-label={`${shut ? 'Unfold' : 'Fold'} ${group.name}`}
+        title={shut ? 'Show the group\'s tracks' : 'Fold the group to its own key'} onclick={() => onFold(id)}>{shut ? '▸' : '◂'}</button>
+      {#if shut}
+        <button type="button" class="is-x" disabled={busy} aria-label={`Delete ${group.name}`} title="Ungroup: the tracks stay, the group bus goes (undoable)"
+          onclick={() => { deleting = id; }}>×</button>
       {/if}
     {/if}
   </div>
 {/snippet}
 
 <section class="cx-strip" aria-label="Tracks" style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
-  <div class="cx-strip-rail" data-wheel-x bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
+  <div class="cx-strip-rail" class:is-sorting={!!drag} data-wheel-x bind:this={rail} onscroll={() => { if (rail) onScroll(rail.scrollLeft); }}>
     {#each runs as run, r (run.group ? `g${run.group.strip.id}` : `t${run.columns[0]?.kind === 'track' ? run.columns[0].lane.id : r}`)}
       {#if run.group}
-        <div class="cx-group" class:is-moving={groupDrag?.id === run.group.strip.id} role="group" aria-label={`${run.group.name} group`}
-          style:--dx={groupDrag?.id === run.group.strip.id ? `${groupDrag.dx}px` : undefined}>
+        {@const moving = drag?.kind === 'group' && drag.id === run.group.strip.id}
+        <div class="cx-group" class:is-moving={moving} role="group" aria-label={`${run.group.name} group`} data-unit={run.group.strip.id}
+          style:--dx={moving ? `${drag?.dx ?? 0}px` : undefined} style:--gshift={drag ? `${shifts.get(`g${run.group.strip.id}`) ?? 0}px` : undefined}>
           <div class="cx-group-keys">
             {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}
               {#if column.kind === 'group'}{@render groupKey(column.group, column.bus, column.members)}{:else}{@render key(column.lane, column.index)}{/if}
             {/each}
           </div>
-          {@render groupBar(run.group, run.columns.flatMap((column) => column.kind === 'group' ? column.members : []))}
+          {@render groupBar(run.group)}
         </div>
       {:else}
         {#each run.columns as column (column.kind === 'group' ? `h${column.group.strip.id}` : column.lane.id)}
@@ -351,13 +424,12 @@
             <button type="button" class="cx-tkey is-bus" class:is-current={current} aria-pressed={current} onclick={() => onReturns(entry.send)}
               aria-label={`Return ${letterOf(entry.send)}, ${returnName(entry)}`}><span class="cx-tkey-num value-11">{letterOf(entry.send)}</span><span class="cx-tkey-name label-11">{returnName(entry)}</span></button>
           {/each}
-          {#if song.routing.returns.length < MAX_RETURNS}<span class="cx-return-gap" aria-hidden="true"></span>{/if}
         {/if}
-        <button type="button" class="cx-tkey is-master" class:is-current={chain === 'master'} aria-pressed={chain === 'master'} onclick={(event) => onMaster(event.currentTarget)} aria-label="Master chain"><span class="cx-tkey-num value-11">MST</span><span class="cx-tkey-name label-11">Main</span></button>
-      </div>
-      <div class="cx-group-bar" role="toolbar" aria-label="Returns and main keys">
-        <button type="button" aria-label={mainsFolded ? 'Show the returns' : 'Fold the returns'} aria-expanded={!mainsFolded}
-          onclick={() => { mainsFolded = !mainsFolded; }}>{mainsFolded ? '◂' : '▸'}</button>
+        <button type="button" class="cx-tkey is-master" class:is-current={chain === 'master'} aria-pressed={chain === 'master'} aria-expanded={foldable ? !mainsFolded : undefined}
+          aria-label="Master chain" title={foldable ? 'Master: tap for its effects and to show or fold the returns' : 'Master: tap for its effects'}
+          onpointerdown={(event) => { if (event.button === 0) hold(event, -1, () => { swallowClick = true; onParty(); }, PARTY_MS); }} onpointerup={release} onpointercancel={cancel} onpointerleave={release}
+          oncontextmenu={(event) => event.preventDefault()} onclick={(event) => { if (clicked()) onMaster(event.currentTarget); }}>
+          <span class="cx-tkey-num value-11">MST{#if foldable}<i aria-hidden="true">{mainsFolded ? '◂' : '▸'}</i>{/if}</span><span class="cx-tkey-name label-11">Main</span></button>
       </div>
     </div>
   </div>

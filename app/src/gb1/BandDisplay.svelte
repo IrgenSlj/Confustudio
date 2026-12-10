@@ -9,12 +9,14 @@
    * stretches, hops, yawns or waves. A section change slides in a banner.
    * Calm (reduced motion) keeps everyone still and lights a bar per hit.
    * Tapping a member wakes the screen on that member's track. */
-  let { tracks, hits, silenced, playing, beat, section, tip, calm, onWake }: {
+  let { tracks, hits, silenced, playing, party = false, beat, section, tip, calm, onWake }: {
     tracks: Track[];
     /** Track id → when its current hit light ends (performance time). */
     hits: ReadonlyMap<number, number>;
     silenced: ReadonlySet<number>;
     playing: boolean;
+    /** Everyone hops on every beat (the master key's hold). */
+    party?: boolean;
     beat: number;
     /** The playing section's name, for the banner. */
     section: string;
@@ -240,7 +242,17 @@
           if (act === 'wave' && !calm) { pose.look = 1; pose.mouth = true; }
         } else pose.look = (i - (n - 1) / 2) / -(n - 1 || 1);
       }
-      if (gag && (i === pair || i === pair + 1) && !muted) lift += gagPose(gag, i === pair, gagT, pose, c);
+      if (party && !calm && !muted) {
+        // The whole band jumps on the beat, every other member leaning the other way.
+        const jump = Math.max(0, 1 - (now - beatAt) / 300);
+        const side = (i + beat) % 2 ? 1 : -1;
+        lift += Math.sin(jump * Math.PI) * 9 * c;
+        pose.tilt = side * 0.15 * jump;
+        pose.look = side;
+        if (jump > 0.4) pose.mouth = 'o';
+        pose.blink = false;
+      }
+      if (gag && !party && (i === pair || i === pair + 1) && !muted) lift += gagPose(gag, i === pair, gagT, pose, c);
       pose.lift = lift;
       if (gag === 'chat' && (i === pair || i === pair + 1) && pose.mouth) bubble(ctx, cx, ground - 16 * c - lift - 14, i === pair);
       drawMember(ctx, member, cx, ground, c, light(toneOf(track)), pose, calm);

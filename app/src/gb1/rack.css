@@ -32,7 +32,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   height: 100%; min-height: 0; box-sizing: border-box; border-radius: 0;
   overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
 }
-.cx-side[data-panel="instrument"] { overflow-x: hidden; }
+/* Side windows scroll up and down only. */
+.cx-side[data-panel] { overflow-x: hidden; overscroll-behavior-x: none; }
 .cx-side[data-panel="instrument"] > .cf-encl-head {
   position: sticky; top: 0; z-index: 6; padding-block: 4px; background: var(--body);
   box-shadow: 0 -12px 0 var(--body);
@@ -445,7 +446,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-strip-ch.is-bus, .cx-strip-ch.is-master { --cf-led: var(--led); grid-template-rows: 62px auto minmax(0, 1fr); }
 /* A return holds one or two knobs; its fader keeps its place either way. */
 .cx-strip-ch.is-bus { grid-template-rows: 62px 120px minmax(0, 1fr); }
-.cx-strip-ch.is-master { grid-template-rows: 62px auto minmax(0, 1fr); background: linear-gradient(180deg, color-mix(in srgb, var(--body) 70%, #000 14%), color-mix(in srgb, var(--body) 78%, #000 20%)); }
+/* The master's keys fill the room above its fader, which starts level with the others. */
+.cx-strip-ch.is-master { grid-template-rows: 62px 120px minmax(0, 1fr); background: linear-gradient(180deg, color-mix(in srgb, var(--body) 70%, #000 14%), color-mix(in srgb, var(--body) 78%, #000 20%)); }
 .cx-strip-ch.is-master .cf-legend-block .value-11 { color: var(--milk-50); }
 .cx-strip-ch .cf-knob { gap: 2px; }
 .cx-strip-ch .cf-knob .cf-legend { font-size: 10px; letter-spacing: .08em; }
@@ -472,7 +474,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* The master bar's keys, top down: clear (red DELETE, amber RESET on the
    master), + RETURN, SHIFT, all full width. Confirming merges the top two
    into one key and SHIFT turns into a white CANCEL. */
-.cx-master-keys { display: grid; grid-template-rows: repeat(3, 32px); gap: 5px; width: 100%; margin: 2px 0; }
+.cx-master-keys { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 5px; width: 100%; height: calc(100% + 30px); }
 .cx-master-key { --key: #2b2b2f; display: grid; place-content: center; min-width: 0; padding: 0 4px; border: 1px solid #000; border-radius: 3px; cursor: pointer;
   font: 700 11px/1 var(--font-value); letter-spacing: .06em; text-transform: uppercase; color: var(--milk-50);
   background: linear-gradient(180deg, color-mix(in srgb, var(--key) 100%, #fff 8%), color-mix(in srgb, var(--key) 70%, #000)); box-shadow: var(--shadow-raise); }
@@ -636,7 +638,6 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-tkey.is-off .cx-tkey-led { background: var(--grey-300, #ccc); }
 .cx-tkey.is-off .cx-tkey-led::after { display: none; }
 .cx-tkey.is-dragging { z-index: 3; transition: none; box-shadow: 0 10px 22px -8px #0008, 0 0 0 2px var(--cf-led); cursor: grabbing; }
-.cx-tkey.is-gap-before { margin-left: 40px; }
 .cx-tkey.is-add { flex-basis: 52px; align-content: center; justify-items: center; background: transparent; box-shadow: inset 0 0 0 2px var(--grey-300, #0002); }
 .cx-tkey.is-bus { --cf-led: var(--led); background: color-mix(in srgb, var(--raised) 85%, var(--ink-900) 8%); }
 .cx-tkey.is-master { background: var(--ink-900); color: var(--milk-50); }
@@ -778,16 +779,12 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* A width, not only a flex basis: some engines size the group from its
    keys' content and would let them spill over the next track. */
 .cx-group-keys > * { width: var(--col); }
-/* Under the mixer's new-return slot. */
-.cx-group-keys > .cx-return-gap { width: 40px; }
 /* The group's black bar floats on the strip's bottom margin, over the
    bezel's lower edge: the keys keep their full size. */
 .cx-group-bar { position: absolute; left: 0; right: 0; top: calc(100% - 1px); z-index: 2; height: 20px; display: flex; gap: 2px; padding: 2px; border-radius: 4px 4px 10px 4px; background: #0e0e10; box-shadow: inset 0 1px 0 #ffffff1f, 0 2px 4px -1px #00000073; }
 .cx-group-bar button { flex: 1 1 0; min-width: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 3px; background: #2a2a2e; color: var(--milk-50); font: 750 12px var(--font-label); cursor: pointer; }
-.cx-group-bar .is-handle { flex-grow: 3; cursor: grab; touch-action: none; }
-/* The X only ungroups: red and narrow, the handle takes the width. */
+/* The X only ungroups: red and narrow, the fold key takes the width. */
 .cx-group-bar .is-x { flex: 0 0 18px; background: var(--gb-red); color: #fff; }
-.cx-group.is-moving .is-handle { cursor: grabbing; }
 .cx-group-bar .is-delete { flex-grow: 2; background: var(--gb-red); color: #fff; text-transform: uppercase; font-size: 10px; }
 .cx-group-bar .is-cancel { flex-grow: 2; text-transform: uppercase; font-size: 10px; }
 .cx-group-bar button:disabled { color: #6b6a68; cursor: default; }
@@ -910,3 +907,17 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .cx-strip-pinned { grid-auto-columns: auto; }
 .cx-strip-pinned > .cx-tkey { width: var(--col); }
 .cx-group.is-mains { margin-inline: 6px 4px; }
+/* The master key folds the returns (in the mixer); the group has no bar. */
+.cx-tkey.is-master .cx-tkey-num i { font-style: normal; opacity: .7; }
+/* Dragging: the held key or group follows the finger, the others slide aside. */
+.cx-strip-rail.is-sorting .cx-tkey:not(.is-dragging), .cx-strip-rail.is-sorting > .cx-group:not(.is-moving) { transition: translate 140ms var(--ease-snap, ease-out); }
+.cx-strip-rail .cx-tkey { translate: var(--kshift, 0px) 0; }
+.cx-strip-rail > .cx-group { translate: var(--gshift, 0px) 0; }
+.cx-group.is-moving { cursor: grabbing; }
+/* Party (hold MST): the keys hop on every beat. Two names restart the animation each beat. */
+@media (prefers-reduced-motion: no-preference) {
+  .cx-studio.is-party[data-party="0"] :is(.cx-tkey, .cx-pad, .gb-text-key, .cx-master-key) { animation: cx-party-a 280ms ease-out; }
+  .cx-studio.is-party[data-party="1"] :is(.cx-tkey, .cx-pad, .gb-text-key, .cx-master-key) { animation: cx-party-b 280ms ease-out; }
+}
+@keyframes cx-party-a { 35% { transform: translateY(-5px); } }
+@keyframes cx-party-b { 35% { transform: translateY(-5px); } }

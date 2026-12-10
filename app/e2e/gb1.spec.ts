@@ -1181,6 +1181,9 @@ test('keeps a reordered legacy kit routable and return keys in Mixer', async ({ 
     await trackKey(page, 'Bass').press('Alt+ArrowLeft');
     await expect(panel(page, 'Tracks').locator('[data-lane]').nth(index)).toHaveAccessibleName('Bass');
   }
+  // Outside the mixer the returns fold behind MST; the mixer opens them.
+  await expect(page.getByRole('button', { name: 'Return A, Delay' })).toHaveCount(0);
+  await openArea(page, 'Mixer');
   await page.getByRole('button', { name: 'Return A, Delay' }).click();
   await page.getByRole('slider', { name: 'Delay Return', exact: true }).press('ArrowDown');
   await page.getByRole('button', { name: 'Return B, Reverb' }).click();
@@ -1496,7 +1499,14 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   const outline = strip.getByRole('group', { name: 'Group group' });
   await expect(outline).toBeVisible();
   await expect(outline.getByRole('button', { name: 'Group group, bus A' })).toBeVisible();
-  await outline.getByRole('button', { name: 'Extend Group right' }).click();
+  // Held and dragged between two grouped keys, a track joins the group.
+  const bass = (await trackKey(page, 'Bass').boundingBox())!;
+  const snareKey = (await trackKey(page, 'Snare').boundingBox())!;
+  await page.mouse.move(snareKey.x + snareKey.width / 2, snareKey.y + 12);
+  await page.mouse.down();
+  await expect(trackKey(page, 'Snare')).toHaveClass(/is-dragging/);
+  await page.mouse.move(bass.x + bass.width * 0.4, snareKey.y + 12, { steps: 8 });
+  await page.mouse.up();
   await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toBeVisible();
   await openArea(page, 'Project');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -1528,7 +1538,7 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   await expect.poll(names).toEqual(['Kick', 'Snare', 'Clap', 'Hat', 'Open', 'Bass', 'Lead']);
 });
 
-test('the group bar folds, moves, deletes with a confirm, and shrinks or grows the group', async ({ page }) => {
+test('the group key moves the group; its bar folds it and, folded, ungroups after a confirm', async ({ page }) => {
   await page.goto('/');
   const strip = panel(page, 'Tracks');
   const names = () => strip.locator('[data-lane] .cx-tkey-name').allTextContents();
@@ -1537,38 +1547,37 @@ test('the group bar folds, moves, deletes with a confirm, and shrinks or grows t
   await strip.getByRole('button', { name: 'Group 2 tracks' }).click();
   const outline = strip.getByRole('group', { name: 'Group group' });
   const bar = strip.getByRole('toolbar', { name: 'Group group keys' });
+  const labels = () => bar.getByRole('button').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
   await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
   // The bar floats: grouped keys keep the height of the others.
   const inside = (await trackKey(page, 'Kick').boundingBox())!;
   const outside = (await trackKey(page, 'Snare').boundingBox())!;
   expect(Math.abs(inside.height - outside.height)).toBeLessThan(1);
-  const keys = await bar.getByRole('button').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
-  expect(keys).toEqual(['Fold Group', 'Move Group', 'Delete Group', 'Shorten Group', 'Extend Group right']);
-  // Grow by the next track, shrink by the last.
-  await bar.getByRole('button', { name: 'Extend Group right' }).click();
-  await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toBeVisible();
-  await bar.getByRole('button', { name: 'Shorten Group' }).click();
-  await expect(outline.getByRole('button', { name: 'Snare', exact: true })).toHaveCount(0);
-  // Move by keys, then drag back one place.
-  await bar.getByRole('button', { name: 'Move Group' }).press('ArrowRight');
+  expect(await labels()).toEqual(['Fold Group']);
+  // Alt+arrows move the group by a place; a hold on its key drags it back.
+  const groupKey = outline.getByRole('button', { name: 'Group group, bus A' });
+  await groupKey.press('Alt+ArrowRight');
   await expect.poll(names).toEqual(['Snare', 'Kick', 'Bass', 'Clap', 'Hat', 'Open', 'Lead']);
-  const handle = (await bar.getByRole('button', { name: 'Move Group' }).boundingBox())!;
-  const place = (await trackKey(page, 'Bass').boundingBox())!.x - (await trackKey(page, 'Kick').boundingBox())!.x;
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  const key = (await groupKey.boundingBox())!;
+  const snare = (await trackKey(page, 'Snare').boundingBox())!;
+  await page.mouse.move(key.x + key.width / 2, key.y + key.height / 2);
   await page.mouse.down();
-  await page.mouse.move(handle.x + handle.width / 2 - place, handle.y + handle.height / 2, { steps: 6 });
+  await expect(outline).toHaveClass(/is-moving/);
+  await page.mouse.move(snare.x + snare.width * 0.4, key.y + key.height / 2, { steps: 8 });
   await page.mouse.up();
   await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
-  // Delete asks: CANCEL lands where the first click was.
-  const cross = (await bar.getByRole('button', { name: 'Delete Group' }).boundingBox())!;
+  // The drag's release is not a tap: the group's effects stay unpicked.
+  await expect(groupKey).toHaveAttribute('aria-pressed', 'false');
+  // Folded, the bar adds the red X: ungrouping asks, CANCEL where the X was.
+  await bar.getByRole('button', { name: 'Fold Group' }).click();
+  expect(await labels()).toEqual(['Unfold Group', 'Delete Group']);
   await bar.getByRole('button', { name: 'Delete Group' }).click();
-  const cancel = (await bar.getByRole('button', { name: 'Cancel' }).boundingBox())!;
-  expect(cancel.x <= cross.x + cross.width / 2 && cross.x + cross.width / 2 <= cancel.x + cancel.width).toBe(true);
   await bar.getByRole('button', { name: 'Cancel' }).click();
   await expect(outline).toBeVisible();
   await bar.getByRole('button', { name: 'Delete Group' }).click();
-  await bar.getByRole('button', { name: 'Delete Group group' }).click();
+  await bar.getByRole('button', { name: 'Ungroup Group' }).click();
   await expect(outline).toHaveCount(0);
+  await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
 });
 
 test('a slide from an empty pad turns on every pad it crosses, in one undo', async ({ page }) => {
@@ -2105,7 +2114,7 @@ test('the speaker undoes on a swipe left, redoes on a swipe right and auditions 
   await expect(step).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the mixer shows nine whole strips and the keyboard reaches the rest', async ({ page }) => {
+test('the mixer shows ten whole strips and the keyboard reaches the rest', async ({ page }) => {
   const stress = await readFile(new URL('../../examples/gb1-stress.confu-song.json', import.meta.url));
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto('/');
@@ -2121,8 +2130,12 @@ test('the mixer shows nine whole strips and the keyboard reaches the rest', asyn
     return { shown: shown.length + document.querySelectorAll('.cx-console-pinned > .cx-strip-ch').length, total: strips.length };
   });
   const first = await whole();
-  // Nine at least: the + RETURN key moved into the master bar, freeing room.
-  expect(first.shown).toBeGreaterThanOrEqual(9);
+  // Ten, the returns open or folded: the columns keep one width.
+  expect(first.shown).toBe(10);
+  await page.getByRole('button', { name: 'Master chain' }).click();
+  await expect(page.getByRole('button', { name: 'Master chain' })).toHaveAttribute('aria-expanded', 'false');
+  expect((await whole()).shown).toBe(10);
+  await page.getByRole('button', { name: 'Master chain' }).click();
   expect(first.total).toBeGreaterThan(7);
   // Faders are wider than a fingertip's minimum on a phone and stay long.
   const fader = (await page.locator('.cx-console .cf-fader-body').first().boundingBox())!;

@@ -3,7 +3,7 @@
   import engineWasmUrl from '../wasm/confu_web.wasm?url';
   import { ActionMap, connectMidi, MidiNotes } from '../actions';
   import { BlocksWorkspace, type WorkspaceState } from '../blocks/workspace';
-  import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, MAX_RETURNS, SEND_LETTERS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
+  import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, SEND_LETTERS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { AudioRecoveryError, EngineHost } from '../engine';
@@ -166,6 +166,21 @@
   let rollScale = $state({ key: 0, name: 'Chromatic' });
   let reduced = $state(false);
   let speakerPulse = $state(0);
+  /** Holding the master key throws a party: the Band takes the screen, the
+   * speaker flashes and the keys hop on every beat (the tempo's, when stopped). */
+  let party = $state(false);
+  let partyBeat = $state(0);
+  function toggleParty() {
+    party = !party;
+    speakerMessage = party ? 'PARTY! HOLD MST TO STOP' : 'PARTY OVER';
+  }
+  $effect(() => {
+    if (!party) return;
+    const hop = () => untrack(() => { partyBeat++; speakerPulse++; });
+    if (playing) { void position.beat; void position.bar; hop(); return; }
+    const timer = setInterval(hop, 60000 / (song?.tempo ?? 120));
+    return () => clearInterval(timer);
+  });
   let speakerMessage = $state('');
   /** The middle of the box shows one of these; the gear tabs choose. The
    * PROJECT tab above them opens the song area ('song'). */
@@ -217,8 +232,10 @@
   let chainTarget = $state<ChainTarget>('voice');
   /** The return channel the effects panel shows when `chainTarget` is 'return'. */
   let returnSend = $state(0);
-  /** The returns fold into the master's key and strip. */
-  let mainsFolded = $state(false);
+  /** The returns fold into the master's key and strip: the master key opens
+   * and closes them in the mixer; elsewhere they stay folded. */
+  let mainsOpen = $state(true);
+  const mainsFolded = $derived(area !== 'mixer' || !mainsOpen);
   let pendingGraph = $state(false);
   let linkedControl = $state<string | null>(null);
   let confirming = $state<'delete' | 'replace' | null>(null);
@@ -432,25 +449,15 @@
     linkedControl = null;
     speakerMessage = next.name.toUpperCase();
   }
-  /** Track keys and mixer strips share one column width: as wide as the box
-   * allows for the scrolling columns, the add key and the three pinned keys.
-   * At most RAIL_COLUMNS scroll into view at once (nine strips with the two
-   * returns and the master), so each strip keeps a hand-sized fader; more
-   * tracks or groups scroll in the rail beside the pinned strips. */
-  const RAIL_COLUMNS = 6;
-  const COLUMNS = $derived.by(() => {
+  /** Track keys and mixer strips share one fixed column width: ten columns
+   * across the box (the scrolling tracks and groups, then the pinned returns
+   * and master), so a strip never changes size when the returns fold. */
+  const VISIBLE_COLUMNS = 10;
+  const COLUMNS = (() => {
     const gap = 6;
-    const returns = song?.routing.returns.length ?? 0;
-    // The pinned group: each return (unless folded) and the master, and a
-    // slim slot that opens the next return while there is a free send.
-    const pinned = (mainsFolded ? 0 : returns) + 1;
-    const slot = !mainsFolded && returns < MAX_RETURNS ? 40 + gap : 0;
-    // Nine columns fit; the returns take theirs from the scrolling rail.
-    const n = Math.max(2, Math.min(RAIL_COLUMNS, 9 - pinned, (song?.tracks.length ?? 1) + (song?.routing.groups?.length ?? 0)));
     // Inner width of the strip (892) less the add key, pinned divider and gaps.
-    const width = Math.floor((892 - 12 - 12 - 52 - slot - gap * (n + pinned - 3)) / (n + pinned));
-    return { width: Math.max(64, Math.min(96, width)), gap };
-  });
+    return { width: Math.floor((892 - 12 - 12 - 52 - gap * (VISIBLE_COLUMNS - 3)) / VISIBLE_COLUMNS), gap };
+  })();
   const mixerChannels = descriptor('confu.mixer').params.filter((param) => /^ch\d+_gain$/.test(param.id)).length;
   const trackHead = $derived(track ? heads[track.id] : undefined);
   const playhead = $derived(playing && trackHead?.pattern === pattern ? trackHead.step : -1);
@@ -2424,10 +2431,11 @@
           onChange={applyControl} onActive={holdControl} />
       </div>
     </div>
-    {#if screensaver && song}
-      <BandDisplay tracks={song.tracks} {hits} {silenced} {playing} beat={position.beat} calm={reduced}
+    {#if (screensaver || party) && song}
+      <BandDisplay tracks={song.tracks} {hits} {silenced} {playing} {party} beat={party ? (partyBeat % 4) + 1 : position.beat} calm={reduced}
         section={songAt ? `S${songAt.index + 1} · ${patternLabel(song.arrangement[songAt.index]?.pattern ?? 0)}` : patternLabel(trackHead?.pattern ?? pattern)}
-        tip={(playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!} onWake={(member, at) => wakeScreen(true, member, at)} />
+        tip={party ? 'Party! Hold MST again, or tap here, to stop.' : (playing ? playbackTips : idleTips).at(tip % (playing ? playbackTips : idleTips).length)!}
+        onWake={(member, at) => { if (party) { party = false; if (!screensaver) return; } wakeScreen(true, member, at); }} />
     {/if}
     {#if ripple}
       {#key ripple.key}<span class="cx-wake-ripple" aria-hidden="true" style:left={`${ripple.x}px`} style:top={`${ripple.y}px`}
@@ -2573,7 +2581,7 @@
       </button>
       <header class="gb-head cx-head">
         <h1 class="cx-brand" aria-label="CONFUstudio"><span class="cx-brand-confu">CONFU</span><span class="cx-brand-studio">studio</span></h1>
-        <Speaker message={speakerMessage} pulse={speakerPulse} idle={!playing && !starting && !recording && !readout} {reduced} phone={false} wide {theme} disabled={!track}
+        <Speaker message={speakerMessage} pulse={speakerPulse} {party} idle={!playing && !starting && !recording && !readout} {reduced} phone={false} wide {theme} disabled={!track}
           onAudition={() => { if (track) void audition(track, track.patterns[pattern]?.[selectedStep]?.note ?? 0).catch(report); }}
           onUndo={() => void history()} onRedo={() => void history(true)} />
       </header>
@@ -2582,11 +2590,11 @@
       {@render middle()}
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
-        chain={chainTarget} bind:mainsFolded onSelect={(id) => { pickChain('voice'); selectTrack(id); }} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
+        chain={chainTarget} {mainsFolded} foldable={area === 'mixer'} onParty={toggleParty} onSelect={(id) => { pickChain('voice'); selectTrack(id); }} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
         onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded} onFold={fold}
         onMoveGroup={(group, steps) => void editGraph({ type: 'batch', commands: Array.from({ length: Math.abs(steps) }, () => ({ type: 'moveGroup' as const, group, step: Math.sign(steps) })) })}
-        onResizeGroup={(group, grow) => void editGraph({ type: 'resizeGroup', group, grow })} onUngroup={(group) => void ungroup(group)}
-        {returnSend} onReturns={(send) => { void showReturn(send); speakerMessage = `RETURN ${letterOf(send)}`; }} onMaster={() => { pickChain('master'); speakerMessage = 'MASTER'; }} />
+        onUngroup={(group) => void ungroup(group)}
+        {returnSend} onReturns={(send) => { void showReturn(send); speakerMessage = `RETURN ${letterOf(send)}`; }} onMaster={() => { pickChain('master'); if (area === 'mixer') mainsOpen = !mainsOpen; speakerMessage = 'MASTER'; }} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
       {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}
@@ -2660,7 +2668,7 @@
 
 {#snippet right()}
   {#if workspace && song}
-    <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" aria-label="Effects rack" tabindex="-1">
+    <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="effects" data-stage-scroll aria-label="Effects rack" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
       {@render sideHead('Effect', 'Close effects', () => closeSide('right'), chainTarget === 'master' ? 'Master' : chainTarget === 'group' ? 'Group' : chainTarget === 'return' ? `Return ${letterOf(returnSend)}` : undefined)}
       <Pedalboard {workspace} {song} {track} phone={!sidesInline} target={chainTarget} send={returnSend} busy={graphBusy} onTarget={(value) => { chainTarget = value; releasePunches(); }}
@@ -2673,7 +2681,7 @@
 
 {#if song && workspace}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Studio shortcuts run when the instrument has focus.) -->
-  <div class="gb gb-studio cx-studio" class:cf-show-keys={hints} class:is-shift={secondLayer}
+  <div class="gb gb-studio cx-studio" class:cf-show-keys={hints} class:is-party={party && !reduced} data-party={partyBeat % 2} class:is-shift={secondLayer}
     role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
     <Stage width={DEVICE.width} height={DEVICE.height} grow={GROW} bind:extra sideWidth={SIDE_WIDTH} {left} {right} showLeft={panels.left} showRight={panels.right} {device} onCloseDrawer={() => closeSide()} bind:drawer bind:sidesInline />
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
