@@ -168,6 +168,39 @@
       node.removeEventListener('click', click, true);
     } };
   }
+  /** Channels out of view on each side: the rail's edge keys show the
+   * count and page there, so strips past the tenth column are found. */
+  let more = $state({ left: 0, right: 0 });
+  const stripsOf = (node: HTMLElement) => [...node.querySelectorAll<HTMLElement>('.cx-console > .cx-strip-ch:not(.is-shared-link)')];
+  function hidden(node: HTMLElement) {
+    let frame = 0;
+    const count = () => {
+      frame = 0;
+      const rail = node.getBoundingClientRect();
+      let left = 0, right = 0;
+      for (const strip of stripsOf(node)) {
+        const box = strip.getBoundingClientRect();
+        if (box.left < rail.left - 2) left++;
+        else if (box.right > rail.right + 2) right++;
+      }
+      if (left !== more.left || right !== more.right) more = { left, right };
+    };
+    const later = () => { if (!frame) frame = requestAnimationFrame(count); };
+    const resize = new ResizeObserver(later);
+    const changes = new MutationObserver(later);
+    resize.observe(node);
+    changes.observe(node, { childList: true, subtree: true });
+    node.addEventListener('scroll', later, { passive: true });
+    later();
+    return { destroy() { cancelAnimationFrame(frame); resize.disconnect(); changes.disconnect(); node.removeEventListener('scroll', later); } };
+  }
+  /** Scrolls one view of whole strips, less one so the edge strip stays as a landmark. */
+  function page(direction: -1 | 1) {
+    if (!scroller) return;
+    const step = Math.max(1, Math.floor(scroller.clientWidth / (columns.width + columns.gap)) - 1) * (columns.width + columns.gap);
+    // Instant: the track keys follow this rail, and a smooth scroll would fight them.
+    scroller.scrollLeft += direction * step;
+  }
   const view = (key: string): MeterView | undefined => {
     const value = meters[key];
     return value && { level: value.level, hold: value.hold, clip: clips.has(key) };
@@ -198,7 +231,8 @@
 {/snippet}
 
 <div class="cx-mixer-area" class:is-narrow={columns.width < 80} style:--col={`${columns.width}px`} style:--col-gap={`${columns.gap}px`}>
-  <div class="cx-console-rail" bind:this={scroller} use:panRail data-wheel-x>
+  <div class="cx-console-wrap">
+  <div class="cx-console-rail" bind:this={scroller} use:panRail use:hidden data-wheel-x>
   <section class="cx-console" aria-label="Mixer channels" style:--lanes={layout.length}>
     {#each outlines as outline (outline.group.strip.id)}
       <div class="cx-group-outline" style:grid-column={`${outline.start + 1} / span ${outline.span}`} aria-hidden="true"></div>
@@ -259,6 +293,13 @@
       {/each}
     {/each}
   </section>
+  </div>
+  {#if more.left}
+    <button type="button" class="cx-rail-more is-left" aria-label={`${more.left} more to the left`} onclick={() => page(-1)}><span aria-hidden="true">‹</span><b>{more.left}</b></button>
+  {/if}
+  {#if more.right}
+    <button type="button" class="cx-rail-more is-right" aria-label={`${more.right} more to the right`} onclick={() => page(1)}><span aria-hidden="true">›</span><b>{more.right}</b></button>
+  {/if}
   </div>
   <section class="cx-console-pinned" aria-label="Returns and master">
     {#each mainsFolded ? [] : returns as bus (bus.send)}

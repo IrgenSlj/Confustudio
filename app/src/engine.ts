@@ -14,6 +14,8 @@ import type { SamplePage } from './sample-transfer';
 type MonitorTap = Omit<SignalTap, 'slot' | 'scope'> & { scope?: boolean };
 type Audition = { timer: ReturnType<typeof setTimeout> | undefined; holds: number };
 type RecordTarget = { pattern: number; step: number };
+/** A note the engine's note repeat played, on the step it records to. */
+export type RepeatHit = RecordTarget & { frame: number; pitch: number; velocity: number };
 type EngineBinary = { module: WebAssembly.Module; bytes: ArrayBuffer };
 
 export class AudioRecoveryError extends Error {}
@@ -96,6 +98,7 @@ export class EngineHost {
   private readonly residentSamples = new Set<string>();
   private recordId = 0;
   private readonly recordRequests = new Map<number, (target?: RecordTarget) => void>();
+  private readonly hitRequests = new Map<number, (hits?: number[]) => void>();
   private underruns = 0;
   private lastUnderrun = -Infinity;
   /** Spectrum and non-master scopes are paused after reported underruns. */
@@ -340,6 +343,8 @@ export class EngineHost {
       this.recordRequests.get(m.id)?.(m.target < 0 ? undefined : {
         pattern: m.target >>> 8, step: m.target & 255,
       });
+    } else if (m.type === 'repeatHits') {
+      this.hitRequests.get(m.id)?.(m.hits);
     } else if (m.type === 'controlsDrained') {
       const before = this.inFlight.size;
       for (const [ticket, bytes] of this.inFlight) {
@@ -393,6 +398,39 @@ export class EngineHost {
       const timeout = setTimeout(finish, 1000);
       this.recordRequests.set(id, finish);
       this.post({ type: 'recordTarget', id, graph, slot, frame: Math.floor(time * this.context.sampleRate) });
+    });
+  }
+
+  /** The audio frame of an input event's `timestamp` (see `recordTarget`). */
+  frameAt(timestamp: number): number | undefined {
+    const time = inputOutputTime(this.context, timestamp, performance.now());
+    return time === undefined ? undefined : Math.floor(time * this.context.sampleRate);
+  }
+
+  /** The notes `instrument`'s note repeat played after audio frame `since`,
+   * oldest first, each on the step of sequencer `lane` it records to. Notes
+   * whose step is not decided yet come in a later call. */
+  repeatHits(instrument: BlockId, lane: BlockId, since: number): Promise<RepeatHit[] | undefined> {
+    const slot = this.slots[instrument];
+    const seq = this.slots[lane];
+    const graph = this.acknowledgedLoad;
+    if (slot === undefined || seq === undefined || graph !== this.loadId ||
+        this.lifecycle.signal.aborted || this.hitRequests.size >= 16) return Promise.resolve(undefined);
+    const id = ++this.recordId;
+    return new Promise((resolve) => {
+      const finish = (flat?: number[]) => {
+        clearTimeout(timeout);
+        this.hitRequests.delete(id);
+        if (!flat || graph !== this.loadId) { resolve(undefined); return; }
+        const hits: RepeatHit[] = [];
+        for (let i = 0; i + 4 < flat.length; i += 5) {
+          hits.push({ frame: flat[i]!, pattern: flat[i + 1]!, step: flat[i + 2]!, pitch: flat[i + 3]!, velocity: flat[i + 4]! });
+        }
+        resolve(hits);
+      };
+      const timeout = setTimeout(finish, 1000);
+      this.hitRequests.set(id, finish);
+      this.post({ type: 'repeatHits', id, graph, slot, seq, since });
     });
   }
 
@@ -615,6 +653,12 @@ export class EngineHost {
   stop(): void {
     this.releaseAuditions();
     this.queue((e) => e.stop());
+  }
+  /** Kills every sound at once: stops, then the worklet fades out and
+   * clears voices, tails, delay lines and held repeats. */
+  silence(): void {
+    this.stop();
+    if (!this.lifecycle.signal.aborted) this.post({ type: 'silence' });
   }
   seek(tick: number): void {
     this.queue((e) => e.seek(tick));

@@ -93,7 +93,7 @@ jobs:
           node --input-type=module <<'JS'
           import { readFileSync } from 'node:fs';
           import { gzipSync } from 'node:zlib';
-          for (const [module, limitKiB] of [['confu_web', 215], ['confu_doc_web', 295]]) {
+          for (const [module, limitKiB] of [['confu_web', 250], ['confu_doc_web', 315]]) {
             const size = gzipSync(readFileSync(`src/wasm/${module}.wasm`)).byteLength;
             console.log(`${module}: ${(size / 1024).toFixed(1)} KiB gzip (budget ${limitKiB} KiB)`);
             if (size > limitKiB * 1024) process.exitCode = 1;

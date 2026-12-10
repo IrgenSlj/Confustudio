@@ -48,7 +48,12 @@ pub struct WebEngine {
     modulated: [f32; 1 + 2 * MODULATED],
     last_frames: usize,
     sample_upload: Option<(confu_assets::Key, confu_assets::SampleBuilder)>,
+    /// `[frames back, pattern, step, pitch, velocity]` per note repeat hit.
+    hits: [f64; 5 * HITS],
 }
+
+/// Most note repeat hits returned per call.
+const HITS: usize = 64;
 
 /// Most telemetry values a module reports.
 const READOUT: usize = 8;
@@ -73,6 +78,7 @@ pub extern "C" fn confu_create(sample_rate: f32, max_block: u32) -> *mut WebEngi
         modulated: [0.0; 1 + 2 * MODULATED],
         last_frames: 0,
         sample_upload: None,
+        hits: [0.0; 5 * HITS],
     }))
 }
 
@@ -346,6 +352,19 @@ pub unsafe extern "C" fn confu_counting_in(engine: *mut WebEngine) -> u32 {
     unsafe { engine.as_ref() }.map_or(0, |e| u32::from(e.engine.counting_in()))
 }
 
+/// Silences everything at once: voices, tails, delay lines and held
+/// repeats (the second press of Stop). The worklet fades the output first.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_reset(engine: *mut WebEngine) {
+    // SAFETY: the caller guarantees `engine` is live.
+    if let Some(e) = unsafe { engine.as_mut() } {
+        e.engine.reset();
+    }
+}
+
 /// Renders `frames` (clamped to the output buffers) and returns how many
 /// were written.
 ///
@@ -425,6 +444,53 @@ pub unsafe extern "C" fn confu_record_target(
         .map_or(-1, |(pattern, step)| {
             i32::from(pattern) * 256 + i32::from(step)
         })
+}
+
+/// The notes `slot`'s note repeat played after the frame `since_back`
+/// frames before the rendered end, placed on sequencer `seq`'s steps (see
+/// `Engine::repeat_hits`). Fills the buffer at [`confu_hits_ptr`] with
+/// `[frames back, pattern, step, pitch, velocity]` per hit, oldest first,
+/// and returns the count.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_repeat_hits(
+    engine: *mut WebEngine,
+    slot: u32,
+    seq: u32,
+    since_back: f64,
+) -> u32 {
+    // SAFETY: the caller guarantees the engine is live.
+    let Some(e) = (unsafe { engine.as_mut() }).filter(|e| e.last_frames > 0) else {
+        return 0;
+    };
+    let end = e.engine.frame();
+    let since = end.saturating_sub(since_back.max(0.0) as u64);
+    let mut found = [confu_engine::RecordedHit::default(); HITS];
+    let n = e
+        .engine
+        .repeat_hits(slot as usize, seq as usize, since, &mut found);
+    for (out, hit) in e.hits.chunks_exact_mut(5).zip(&found[..n]) {
+        out.copy_from_slice(&[
+            (end - hit.hit.frame) as f64,
+            f64::from(hit.pattern),
+            f64::from(hit.step),
+            f64::from(hit.hit.pitch),
+            f64::from(hit.hit.velocity),
+        ]);
+    }
+    n as u32
+}
+
+/// The buffer [`confu_repeat_hits`] fills.
+///
+/// # Safety
+/// `engine` must come from [`confu_create`] and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_hits_ptr(engine: *mut WebEngine) -> *const f64 {
+    // SAFETY: the caller guarantees the engine is live.
+    unsafe { engine.as_ref() }.map_or(core::ptr::null(), |e| e.hits.as_ptr())
 }
 
 /// Times the guard has silenced a slot (wrapping; see `Engine::trips`).

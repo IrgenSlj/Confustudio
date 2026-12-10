@@ -323,36 +323,48 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    - A registry-wide hostile-input suite (silence, impulse, param corners,
      non-finite params, block sizes) removes the causes, one fix per
      commit.
-3. **Recording keeps what you heard.** With note repeat or the arpeggiator
-   on, recording writes the press, not the notes the engine played: pads
-   re-guess the grid from wall-clock time (no swing, no arp pattern, the
-   whole chord on every step); MIDI and the piano write one note per press.
-   - The engine logs the notes its repeater plays while recording (frame,
-     note, velocity) and resolves each to its step, as `record_target`
-     does; the host writes one batch per press (one undo step). Arp lines
-     write single notes, repeat lines the held chord, hits finer than a
-     step a ratchet.
-   - The host's `recordRepeats` guess goes; pads, MIDI and the piano share
-     one path. Tests: a Rust render (swing, tempo change, arp up/random
-     with seed) and an e2e that records an arp and plays it back.
+3. **Recording, transport and keys.** In: the engine logs the notes its
+   repeater and arpeggiator play and the host writes them per step (one
+   undo step; arp lines single notes, repeat lines the held chord, finer
+   hits a ratchet). Play and Stop act on press. A resume plays every step
+   once on its own tick (the step under the playhead no longer replays).
+   Stop stops and returns to the start while tails ring; Stop again while
+   stopped fades out in one block and clears every voice, tail, delay line
+   and held repeat. Keyboard (`app/src/gb1/keys.ts`, Settings → Keyboard,
+   stored per browser): Space play/pause, Shift+Space stop or play from
+   the start, 1–9 tracks 1–9, Shift+0 track 10, Shift+1–9 tracks 11–19,
+   0 the master, Q Seq, W Mixer, E Roll, R Automation, T FX, Y Project,
+   U Settings, I Instrument; arrows, Return, [ ], − =, ⌘/Ctrl Z, Y, S and
+   Shift+⌘/Ctrl+E as usual. The piano, drum and held-effect keys are fixed.
+   The step keys 1–8 Q–I gave way to the views and tracks; steps take the
+   arrows and Return. Still open:
+   - Knob moves while recording write automation (the owner expects
+     "record" to keep everything heard: notes, repeats, arps and moves).
+   - Press-to-sound: measure tap → first sample on desktop and a phone
+     (target: one quantum plus the device's output latency) and show the
+     output latency in Settings.
+   - O and P are free for the owner to assign.
 4. **Master bar and mixer actions.** The master bar's DELETE / RESET,
    + RETURN and SHIFT keys, the in-place confirm with the screen warning,
    are in (`app/src/gb1/clear.ts`). Reset: track faders −3 dB, groups,
    returns and master 0 dB, every other mixer, bus and pedal param to
    default; instruments keep their sound. The master key folds the returns
    in the mixer only (folded elsewhere). The mixer shows ten fixed-width
-   columns. Group keys drag like track keys. No bar under a group: its key
-   opens a group page in the instrument panel (`GroupPanel.svelte`) with
-   name, tracks, fold, effects and delete (ungroup, the tracks stay). It
-   has no colour, because groups stay black. An empty group's key deletes
-   it on a double tap. Notices are tap-to-dismiss pop-ups: messages go
-   after 5 s, audio problems stay until they clear. Still open:
+   columns; edge keys (‹ N, › N) count the strips out of view and page to
+   them. Group keys drag like track keys; a second tap on the selected
+   group's key folds or opens it. No bar under a group: its key opens a
+   group page in the instrument panel (`GroupPanel.svelte`) with name,
+   tracks, fold, effects and delete (ungroup, the tracks stay). It has no
+   colour, because groups stay black. An empty group's key deletes it on a
+   double tap. Notices are tap-to-dismiss pop-ups: messages go after 5 s,
+   audio problems stay until they clear. On a phone a drawer stops at the
+   gear tabs, so Mixer and the rest stay in reach (an open drawer hid them:
+   the reported "Mixer does nothing"). Still open:
    - The instrument window's return option makes a return and opens its
      effect picker.
    - Track colours: a wider palette (owner approves the swatches).
-   - Check on a real phone: hold-and-drag of keys and groups, and the side
-     tabs (they now switch on press with a wider hit area, after a reported
-     missed Mixer tap that a desktop browser could not reproduce).
+   - Check on a real phone: hold-and-drag of keys and groups, the side
+     tabs beside an open drawer, and the mixer edge keys.
 5. **CPU limits.**
    - A track's pedalboard holds one main effect; after it only EQ and
      Limiter may follow. Picking another effect replaces the main one.

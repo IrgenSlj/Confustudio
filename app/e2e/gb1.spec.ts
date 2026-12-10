@@ -1042,7 +1042,9 @@ test('edits the last page of a long piano roll without hiding the note controls'
   for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Longer length preset' }).click();
   await page.getByRole('button', { name: 'Bar 4', exact: true }).click();
   await page.locator('.cx-studio').focus();
-  await page.keyboard.press('i');
+  // From step 1, left wraps to the last step; Return switches it on.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
   await expect(pad(page, 64)).toHaveAttribute('aria-pressed', 'true');
   await openArea(page, 'Roll');
   const roll = panel(page, 'Piano roll');
@@ -1534,6 +1536,16 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   await expect(column).toBeVisible();
   await groupPage.getByRole('button', { name: 'Show tracks' }).click();
   await expect(trackKey(page, 'Bass')).toBeVisible();
+  // The selected group's key folds and opens it on a second tap.
+  const groupKey = outline.getByRole('button', { name: 'Group group, bus A' });
+  const drawer = page.getByRole('dialog', { name: 'Instrument drawer' });
+  if (await drawer.isVisible()) await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await groupKey.click();
+  await expect(trackKey(page, 'Bass')).toHaveCount(0);
+  await page.waitForTimeout(400);
+  await groupKey.click();
+  await expect(trackKey(page, 'Bass')).toBeVisible();
   await page.locator('.cx-studio').focus();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(outline).toHaveCount(0);
@@ -1779,6 +1791,43 @@ test('one chromatic pad gesture records a playable chord and undoes it together'
   await page.keyboard.press('ControlOrMeta+z');
   await expect(step).toHaveAccessibleName(before!);
   await expect(chord).toHaveValue('none');
+});
+
+test('recording a held arpeggio writes the notes it played, one per step, as one undo step', async ({ page }) => {
+  await page.goto('/');
+  await trackKey(page, 'Bass').click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  const pads = page.getByRole('group', { name: 'Pads' });
+  const chromatic = pads.getByRole('button', { name: /^Pad keyboard/ });
+  await chromatic.click();
+  await chromatic.click();
+  const repeat = pads.getByRole('button', { name: /^Note repeat/ });
+  await repeat.click();
+  await repeat.click();
+  await expect(pads.getByRole('button', { name: /^Arpeggio/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  const root = (await pads.locator('.cx-pad.is-key.is-root').last().boundingBox())!;
+  await page.mouse.move(root.x + root.width / 2, root.y + root.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  type Step = { note: number; chord?: number[] } | null;
+  const bass = async () => {
+    const song = (await storedSongs(page))[0]!.song as { tracks: { name: string; patterns: Step[][] }[] };
+    return song.tracks.find((lane) => lane.name === 'Bass')!.patterns[0]!.filter((step) => step !== null);
+  };
+  // The press is the chord; each line after it one note of it, rising.
+  await expect.poll(async () => (await bass()).length, { timeout: 5000 }).toBeGreaterThanOrEqual(6);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  const steps = await bass();
+  expect(steps[0]).toMatchObject({ note: 0, chord: [4, 7] });
+  const lines = steps.slice(1).map((step) => step!.note);
+  expect(steps.slice(1).every((step) => !step!.chord?.length)).toBe(true);
+  expect(lines.slice(0, 4)).toEqual([[0, 4, 7, 0], [4, 7, 0, 4], [7, 0, 4, 7]].find((run) => run[0] === lines[0]));
+  await page.locator('.cx-studio').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await bass()).length).toBe(1);
 });
 
 test('MIDI input records velocity and releases held notes on disconnect and track changes', async ({ page }) => {
@@ -2145,6 +2194,12 @@ test('the mixer shows ten whole strips and the keyboard reaches the rest', async
   expect((await whole()).shown).toBe(10);
   await page.getByRole('button', { name: 'Master chain' }).click();
   expect(first.total).toBeGreaterThan(7);
+  // The rail's edge key counts the strips out of view and pages to them.
+  const more = page.getByRole('button', { name: /more to the right$/ });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(page.getByRole('button', { name: /more to the left$/ })).toBeVisible();
+  await page.evaluate(() => { document.querySelector('.cx-console-rail')!.scrollLeft = 0; });
   // Faders are wider than a fingertip's minimum on a phone and stay long.
   const fader = (await page.locator('.cx-console .cf-fader-body').first().boundingBox())!;
   expect(fader.width).toBeGreaterThanOrEqual(23);
@@ -2820,4 +2875,58 @@ test('the synth panel sections reorder by their grips and stay put', async ({ pa
   await trackKey(page, 'Lead').click();
   await openInstrument(page);
   await expect.poll(order).toEqual(['Sound source', 'Amp envelope', 'Filter']);
+});
+
+test('keys pick views and tracks, the keyboard page rebinds and resets them, and a second Stop silences', async ({ page }) => {
+  await page.goto('/');
+  const studio = page.locator('.cx-studio');
+  await studio.focus();
+  const tab = (name: string) => gear(page).getByRole('button', { name, exact: true });
+  await page.keyboard.press('w');
+  await expect(tab('Mixer')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('q');
+  await expect(tab('Seq')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('2');
+  await expect(trackKey(page, 'Snare')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('0');
+  await expect(page.getByRole('status').filter({ hasText: 'MASTER' })).toHaveCount(1);
+  // Stop stops; Stop again while stopped kills every sound.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'ALL SOUND OFF' })).toHaveCount(1);
+  // The keyboard page moves Mixer to Q, taking it from the sequencer, and resets.
+  await studio.focus();
+  await page.keyboard.press('u');
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings).toBeVisible();
+  await settings.getByRole('button', { name: 'Keyboard', exact: true }).click();
+  const keys = page.getByRole('dialog', { name: 'Keyboard' });
+  await keys.getByRole('button', { name: /^Mixer: W\. Change$/ }).click();
+  await page.keyboard.press('q');
+  await expect(keys.getByRole('status')).toHaveText(/Mixer: Q, taken from Sequencer/);
+  await expect(keys.getByRole('button', { name: 'Sequencer: no key. Change' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await studio.focus();
+  await page.keyboard.press('q');
+  await expect(tab('Mixer')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('u');
+  await settings.getByRole('button', { name: 'Keyboard', exact: true }).click();
+  await keys.getByRole('button', { name: 'Reset keys' }).click();
+  await expect(keys.getByRole('button', { name: /^Mixer: W\. Change$/ })).toBeVisible();
+});
+
+test('on a phone the gear tabs stay in reach beside an open drawer', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Instrument controls', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Instrument drawer' })).toBeVisible();
+  const mixer = gear(page).getByRole('button', { name: 'Mixer', exact: true });
+  const box = (await mixer.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(mixer).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('dialog', { name: 'Instrument drawer' })).toHaveCount(0);
 });

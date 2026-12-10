@@ -80,6 +80,9 @@ export type ToWorklet =
   | { type: 'control'; records: Uint8Array; previewKey?: number; ticket?: number }
   | { type: 'samplePage'; id: number; page: SamplePage }
   | { type: 'recordTarget'; id: number; graph: number; slot: number; frame: number }
+  | { type: 'repeatHits'; id: number; graph: number; slot: number; seq: number; since: number }
+  /** Fade out and clear every voice, tail and delay line. */
+  | { type: 'silence' }
   | { type: 'signals'; taps: SignalTap[] }
   | { type: 'recycleTelemetry'; buffer: ArrayBuffer }
   | { type: 'take'; bars: number; buffers: Float32Array<ArrayBuffer>[]; reply: MessagePort }
@@ -90,6 +93,8 @@ export type FromWorklet =
   | { type: 'loaded'; id: number }
   | { type: 'samplePage'; id: number; status: number }
   | { type: 'recordTarget'; id: number; target: number }
+  /** `[frame, pattern, step, pitch, velocity]` per note repeat hit. */
+  | { type: 'repeatHits'; id: number; hits: number[] }
   | { type: 'controlsDrained'; ticket: number }
   | { type: 'warning'; message: string }
   | { type: 'error'; id?: number; message: string }

@@ -106,6 +106,14 @@ impl NoteRepeat {
         }
     }
 
+    /// Forgets the held notes and the sounding arpeggio note, keeping the
+    /// grid and the pattern (a panic: the voices are cleared with them).
+    pub fn forget(&mut self) {
+        self.count = 0;
+        self.step = 0;
+        self.last = None;
+    }
+
     /// Sets what each grid line plays.
     pub fn set_pattern(&mut self, pattern: Pattern) {
         self.pattern = pattern;

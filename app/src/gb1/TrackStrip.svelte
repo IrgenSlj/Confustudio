@@ -348,7 +348,7 @@
   <div class="cx-group-key" class:is-folded={shut}>
     <button type="button" class="cx-tkey is-group-key" class:is-off={off} data-group={group.strip.id}
       class:is-current={chain === 'group' && lanes.some((lane) => lane.id === track?.id)} aria-pressed={chain === 'group' && lanes.some((lane) => lane.id === track?.id)}
-      aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap for its page (instrument key) and effects (FX key), double tap to mute its tracks, hold and drag to move the group (Alt+arrows)`}
+      aria-label={`${group.name} group, bus ${BUS_NAMES[bus]}`} title={`${group.name}: tap to select (its page on the instrument key, its effects on FX), tap again to fold or open it, double tap to mute its tracks, hold and drag to move the group (Alt+arrows)`}
       style:touch-action="pan-x" onpointerdown={(event) => groupDown(event, group)} onpointermove={move} onpointerup={release} onpointercancel={cancel}
       onlostpointercapture={() => { if (drag) cancel(); }} oncontextmenu={(event) => event.preventDefault()}
       onkeydown={(event) => groupKeyboard(event, group.strip.id)} onclick={(event) => { if (clicked()) tapGroup(event, group); }}>

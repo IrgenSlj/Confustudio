@@ -43,6 +43,19 @@ Update a schematic in the same change that alters the circuit it draws.
   are counted as dropped. The page's `TakeWriter` turns each chunk into
   24-bit PCM in its own Blob part, so a long take never needs one buffer,
   and writes a `cue ` point at every bar line.
+- **Transport and repeat recording.** Play and Stop act on press. Stop
+  stops, seeks to the start and lets tails ring; Stop while stopped posts
+  `silence`: the worklet fades that block to zero and calls `confu_reset`
+  (every voice, tail, delay line and held repeat cleared). A sequencer
+  remembers the tick it restarted on and fires no step before it, so a
+  resume plays each step once on its own tick. While recording, the
+  worklet answers `repeatHits` from `confu_repeat_hits` / `confu_hits_ptr`:
+  the notes the repeater and arpeggiator played (frame, note, velocity),
+  which the host resolves to steps and writes as one undo step.
+- **Keys.** `app/src/gb1/keys.ts` holds every bindable command, its
+  default combination and the fixed note keys; Settings → Keyboard
+  rebinds them and stores only the differences in `localStorage`
+  (`confu.gb1.keys`). Mod is ⌘ on a Mac and Ctrl elsewhere.
 - **Metronome beside the program.** `Click` and `CountIn` records
   (types 10 and 11) drive `confu-engine/src/metronome.rs`. The click renders
   into its own buffer on the anchored clock; the worklet adds it to the

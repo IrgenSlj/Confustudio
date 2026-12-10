@@ -6,7 +6,7 @@
   import { CONDITIONS, DocumentCore, BAR_STEPS, GROUP_LIMITS, MAX_STEPS, SEND_LETTERS, type Group, type SoundPreviewKind, type DocumentCommand, type SongDocument, type Step, type StepEdit, type TrackMachine } from '../document';
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
-  import { AudioRecoveryError, EngineHost } from '../engine';
+  import { AudioRecoveryError, EngineHost, type RepeatHit } from '../engine';
   import { Encoder } from '../protocol';
   import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS } from '../wav';
   import { maxTakeBars } from '../take';
@@ -58,6 +58,9 @@
   import TrackChip from './TrackChip.svelte';
   import { readMeters, sameMeters, type Meter } from './meter';
   import { Guard } from './guard';
+  import { comboOf } from './keys';
+  import { keyStore } from './keys-store.svelte';
+  import KeyBindings from './KeyBindings.svelte';
   import { clearCommand, clearTarget, clearWarning } from './clear';
 
   const soundGroups = [
@@ -84,7 +87,6 @@
   /** What is left of the extra height lands in the middle area; the mixer's
    * faders grow by it so tall phones get longer throws. */
   const middleGrow = $derived(Math.max(0, extra - 2 * growth.air - growth.screen - growth.strip));
-  const stepKeys = '12345678qwertyui';
   const noteKeys = 'zsxdcvgbhnjm';
   const seqParam = descriptor('confu.seq').params;
   const patternParam = seqParam.findIndex((p) => p.id === 'pattern');
@@ -109,6 +111,7 @@
   let latestWave: { block: number; values: Float32Array } | undefined;
   let capLibrary: { show: () => void };
   let settings: HTMLDialogElement;
+  let keyBindings: KeyBindings;
   let disconnectMidi = $state<(() => void) | undefined>();
   let midiConnecting = $state(false);
   let midiStatus = $state('');
@@ -868,6 +871,17 @@
     else { midiNotes.clear(); audio.stop(); }
   }
 
+  /** Playing: stop and return to the start. Stopped: play from the start. */
+  async function restart() {
+    if (playIntent) { await stopAll(); return; }
+    if (!workspace || starting || pendingGraph) return;
+    const audio = await startAudio();
+    audio.seek(0);
+    playIntent = true;
+    sendPattern();
+    start(audio);
+  }
+
   /** Armed record starts after a one-bar count-in; otherwise at once. */
   function start(audio: EngineHost) {
     if (recording) audio.countIn(4);
@@ -879,26 +893,25 @@
     host?.setClick(click);
   }
 
+  /** Stop: the sequencer stops and returns to the start while tails ring
+   * out. Stop again while stopped: everything goes silent at once, held and
+   * latched notes included. */
   async function stopAll() {
     if (!host) return;
+    if (!playIntent) {
+      stick?.release();
+      performanceActions.releaseSources(() => true);
+      for (const release of latched.splice(0)) release();
+      midiNotes.clear();
+      host.silence();
+      host.seek(0);
+      speakerMessage = 'ALL SOUND OFF';
+      return;
+    }
     playIntent = false;
     midiNotes.clear();
     host.stop();
     host.seek(0);
-  }
-
-  async function togglePlay() {
-    if (!workspace || starting || pendingGraph) return;
-    const audio = await startAudio();
-    playIntent = !playIntent;
-    if (!playIntent) {
-      midiNotes.clear();
-      audio.stop();
-      audio.seek(0);
-    } else {
-      sendPattern();
-      start(audio);
-    }
   }
 
   // Paint newly mounted scopes from the last frame for this instrument.
@@ -1480,8 +1493,11 @@
   /** HOLD: releases of pad notes wait here until HOLD turns off. */
   let padLatch = false;
   const latched: (() => void)[] = [];
+  // On the block number, not the track: an edit (a recorded note) makes a
+  // new track object, and turning repeat off and on drops the held notes.
+  const repeatBlock = $derived(track?.instrument);
   $effect(() => {
-    const block = track?.instrument;
+    const block = repeatBlock;
     const ticks = padRepeat;
     const pattern = padPattern;
     if (block === undefined || ticks <= 0) return;
@@ -1494,7 +1510,7 @@
   }
 
   /** Pad notes sound while held (or latched). With NOTE REPEAT the engine retriggers them on its
-   *  grid, and recording writes each grid hit as a played note, as the press itself is. */
+   *  grid, and recording writes the notes it played (`recordRepeats`). */
   function playPads(semitones: number[], velocity: number, time: number): (() => void) | undefined {
     const lane = track;
     if (lane?.kind !== 'melodic') return;
@@ -1504,7 +1520,7 @@
     if (root === undefined || root !== semitones[0]) return;
     const edit: StepEdit = { played: { note: root, chord: notes.slice(1).map((note) => note - root), velocity } };
     recordPlayed(lane, edit, time, true);
-    const ticks = padRepeat;
+    const repeats = recordRepeats(lane, time);
     let releases: (() => void)[] | null = [];
     let done = false;
     void startAudio().then((audio) => {
@@ -1516,9 +1532,9 @@
     const end = () => {
       if (done) return;
       done = true;
-      if (ticks > 0) recordRepeats(lane, edit, time, performance.now(), ticks);
       for (const release of releases ?? []) release();
       releases = null;
+      repeats?.();
     };
     return () => {
       if (padLatch) latched.push(end);
@@ -1526,32 +1542,71 @@
     };
   }
 
-  /** The grid hits a held NOTE REPEAT played after its press, written like played notes. The
-   *  engine retriggers on absolute grid lines of `ticks` (skipping one within GUARD of the press),
-   *  so each line between press and release lands on its nearest step; lines sharing a step become
-   *  its ratchet (1/32 is 2, 1/32T 3, and 1/16T alternates 1 and 2 – three hits per two steps). */
-  function recordRepeats(lane: Track, edit: StepEdit, pressed: number, released: number, ticks: number) {
+  /** With NOTE REPEAT on, the engine plays held notes again on its grid: all of them, or one at
+   *  a time as an arpeggio. While recording, the notes it played are collected as they render (the
+   *  sequencer remembers only a few seconds of steps) and written when the press ends, as one undo
+   *  step: arp lines single notes, repeat lines the chord that sounded, more hits on a step a
+   *  ratchet. The press itself is written by `recordPlayed`. */
+  function recordRepeats(lane: Track, pressed: number): (() => void) | undefined {
     const audio = host;
-    if (!recording || !playIntent || !audio || !song || workspace?.audioSongGeneration !== transportSongGeneration) return;
-    const STEP_TICKS = 240;
-    const GUARD = 0.3;
-    const held = (released - pressed) / 60_000 * song.tempo * 960;
-    void audio.recordTarget(lane.id, pressed).then((target) => {
-      if (!target || !workspace) return;
-      const from = target.step * STEP_TICKS;
-      const span = lane.length * STEP_TICKS;
-      const hits = new Map<number, number>();
-      for (let line = Math.ceil((from + GUARD * ticks) / ticks) * ticks; line <= from + held && line < from + span; line += ticks) {
-        const step = Math.round(line / STEP_TICKS) % lane.length;
-        if (step !== target.step) hits.set(step, (hits.get(step) ?? 0) + 1);
+    const generation = transportSongGeneration;
+    if (lane.kind !== 'melodic' || padRepeat <= 0 || !recording || !playIntent || !audio || workspace?.audioSongGeneration !== generation) return;
+    let since = audio.frameAt(pressed);
+    if (since === undefined) return;
+    const hits: RepeatHit[] = [];
+    const press = audio.recordTarget(lane.id, pressed);
+    let polling = Promise.resolve();
+    const poll = () => {
+      polling = polling.then(() => audio.repeatHits(lane.instrument, lane.id, since!)).then((found) => {
+        for (const hit of found ?? []) { hits.push(hit); since = hit.frame; }
+      }).catch(report);
+      return polling;
+    };
+    const timer = setInterval(poll, 250);
+    return () => {
+      clearInterval(timer);
+      // The last lines' steps are decided once a little more has rendered.
+      let rounds = 4;
+      const finish = () => void poll().then(() => {
+        if (--rounds > 0) { setTimeout(finish, 150); return; }
+        return press.then((target) => {
+          if (host !== audio || workspace?.audioSongGeneration !== generation) return;
+          const commands = repeatCommands(lane, hits, target);
+          if (commands.length) submit({ type: 'batch', commands });
+        });
+      });
+      setTimeout(finish, 150);
+    };
+  }
+
+  function repeatCommands(lane: Extract<Track, { kind: 'melodic' }>, hits: RepeatHit[], press: { pattern: number; step: number } | undefined): DocumentCommand[] {
+    const steps = new Map<string, { pattern: number; step: number; lap: number; first: number; lines: Set<number>; notes: number[]; velocity: number }>();
+    const midiRoot = 60 + lane.root * 12;
+    // A held note can outlast the pattern: a later lap overwrites a step, as overdubbing does.
+    let lap = 0;
+    let previous = press ?? { pattern: -1, step: -1 };
+    for (const hit of hits) {
+      if (hit.pattern !== previous.pattern ? previous.pattern >= 0 : hit.step < previous.step) lap++;
+      previous = hit;
+      const note = Math.round((hit.pitch - lane.root) * 12);
+      if (note < -midiRoot || note > 127 - midiRoot || hit.step >= lane.length) continue;
+      const key = `${hit.pattern}:${hit.step}`;
+      let entry = steps.get(key);
+      if (!entry || entry.lap !== lap) steps.set(key, entry = { pattern: hit.pattern, step: hit.step, lap, first: hit.frame, lines: new Set(), notes: [], velocity: hit.velocity });
+      entry.lines.add(hit.frame);
+      if (hit.frame === entry.first && !entry.notes.includes(note)) entry.notes.push(note);
+    }
+    const commands: DocumentCommand[] = [];
+    for (const { pattern, step, lap, lines, notes, velocity } of steps.values()) {
+      const onPress = lap === 0 && press?.pattern === pattern && press.step === step;
+      const count = lines.size + (onPress ? 1 : 0);
+      if (!onPress) {
+        const [root, ...rest] = notes.sort((a, b) => a - b);
+        commands.push({ type: 'editStep', track: lane.id, pattern, step, edit: { played: { note: root!, chord: rest.map((note) => note - root!), velocity } } });
       }
-      const commands: DocumentCommand[] = [];
-      for (const [step, count] of hits) {
-        commands.push({ type: 'editStep', track: lane.id, pattern: target.pattern, step, edit });
-        if (count > 1) commands.push({ type: 'editStep', track: lane.id, pattern: target.pattern, step, edit: { ratchet: Math.min(count, 4) } });
-      }
-      if (commands.length) submit({ type: 'batch', commands });
-    }).catch(report);
+      if (count > 1) commands.push({ type: 'editStep', track: lane.id, pattern, step, edit: { ratchet: Math.min(count, 4) } });
+    }
+    return commands;
   }
 
   function playMidi(midi: number, velocity: number, time: number) {
@@ -1567,8 +1622,10 @@
     const note = midi - Math.round(60 + lane.root * 12);
     const release = audio.holdNote(lane.instrument, (midi - 60) / 12, velocity);
     const storedMidi = 60 + lane.root * 12 + note;
-    if (release && storedMidi >= 0 && storedMidi <= 127) recordPlayed(lane, { played: { note, chord: [], velocity } }, time, true);
-    return release;
+    if (!release || storedMidi < 0 || storedMidi > 127) return release;
+    recordPlayed(lane, { played: { note, chord: [], velocity } }, time, true);
+    const repeats = recordRepeats(lane, time);
+    return repeats ? () => { release(); repeats(); } : release;
   }
 
   function placeNote(destination: number, note: number, origin = destination) {
@@ -1756,15 +1813,28 @@
     return true;
   }
 
-  function groupKey(group: Group, gesture: 'tap' | 'double', _trigger: HTMLButtonElement, immediate: boolean) {
+  let foldTimer: ReturnType<typeof setTimeout> | undefined;
+  function groupKey(group: Group, gesture: 'tap' | 'double', _trigger: HTMLButtonElement, immediate: boolean, toggle = true) {
     if (!song) return;
     const lanes = members(song, group);
     if (gesture === 'double') {
+      clearTimeout(foldTimer);
       if (lanes.length) muteLanes(lanes, immediate);
       else void ungroup(group.strip.id).then((done) => { if (done) showUndo('Group deleted'); });
       return;
     }
     if (!lanes.length) { status = `${group.name} is empty: drag a track onto it, or double tap it to delete it`; return; }
+    // A tap selects the group; a tap on the selected group folds or opens
+    // it, once the double-tap window (mute) has passed.
+    const current = chainTarget === 'group' && lanes.some((lane) => lane.id === track?.id);
+    if (current && toggle) {
+      clearTimeout(foldTimer);
+      foldTimer = setTimeout(() => {
+        fold(group.strip.id);
+        speakerMessage = `${group.name.toUpperCase()} ${folded.has(group.strip.id) ? 'FOLDED' : 'OPEN'}`;
+      }, 330);
+      return;
+    }
     if (!lanes.some((lane) => lane.id === track?.id)) selectTrack(lanes[0]!.id);
     pickChain('group');
     speakerMessage = `${group.name.toUpperCase()} GROUP`;
@@ -2049,6 +2119,64 @@
     }).catch(report);
   }
 
+  /** Commands a held key repeats. */
+  const repeatable = new Set(['step.previous', 'step.next', 'track.previous', 'track.next', 'undo', 'redo']);
+
+  /** Runs a keyboard command (see keys.ts for the list and default keys). */
+  function runCommand(command: string) {
+    const number = /^track\.(\d+)$/.exec(command);
+    if (number) {
+      const lane = song?.tracks[Number(number[1]) - 1];
+      if (lane) { pickChain('voice'); selectTrack(lane.id); }
+      return;
+    }
+    const views: Record<string, Area> = { 'view.seq': 'seq', 'view.mixer': 'mixer', 'view.roll': 'roll', 'view.automation': 'automation', 'view.project': 'song' };
+    if (views[command]) { showArea(views[command]); return; }
+    const length = track?.length ?? 16;
+    switch (command) {
+      case 'play': void playPause().catch(report); break;
+      case 'restart': void restart().catch(report); break;
+      case 'record': recording = !recording; break;
+      case 'click': toggleClick(); break;
+      case 'view.fx': {
+        const key = document.querySelector<HTMLButtonElement>('.cx-fx-key');
+        if (rightOpen) closeSide('right');
+        else if (key) showEffects(chainTarget, key);
+        break;
+      }
+      case 'view.settings': settings.showModal(); break;
+      case 'view.instrument': if (leftOpen) closeSide('left'); else void openInstrument(); break;
+      case 'hints': hints = !hints; break;
+      case 'track.master': pickChain('master'); speakerMessage = 'MASTER'; break;
+      case 'track.previous': shiftTrack(-1); break;
+      case 'track.next': shiftTrack(1); break;
+      case 'track.mute': if (track) toggleMute(track, true); break;
+      case 'track.solo': if (track) { soloLanes([track], true); speakerMessage = `${track.name} ${solo.has(track.id) ? 'SOLO' : 'ON'}`; } break;
+      case 'track.add': addTrack(); break;
+      case 'track.rename': renameTrack(); break;
+      case 'track.delete':
+        if (typeof clearable !== 'object') break;
+        if (area !== 'mixer') showArea('mixer');
+        clearing = true;
+        speakerMessage = '<< SLIDE HERE TO UNDO';
+        break;
+      case 'undo': void history(false); break;
+      case 'redo': void history(true); break;
+      case 'save': void workspace?.flush().then(() => { speakerMessage = 'SAVED'; }).catch(report); break;
+      case 'export': void exportSong().catch(report); break;
+      case 'step.previous': selectedStep = (selectedStep + length - 1) % length; break;
+      case 'step.next': selectedStep = (selectedStep + 1) % length; break;
+      case 'step.toggle': if (area === 'seq' && track && selectedStep < track.length) toggleStep(selectedStep); break;
+      case 'pattern.previous': choosePattern(pattern - 1); break;
+      case 'pattern.next': choosePattern(pattern + 1); break;
+      case 'octave.down': case 'octave.up': {
+        const [low, high] = track ? midiNoteRange(track) : [-24, 36] as const;
+        octave = Math.max(Math.floor((low - octaveBase(track)) / 12), Math.min(Math.ceil((high - 23 - octaveBase(track)) / 12), octave + (command === 'octave.down' ? -1 : 1)));
+        break;
+      }
+    }
+  }
+
   function keyboard(event: KeyboardEvent) {
     if (!workspace || event.defaultPrevented || document.querySelector(':popover-open')) return;
     const key = event.key.toLowerCase();
@@ -2060,14 +2188,17 @@
       else showArea('seq');
       return;
     }
-    if (event.altKey || event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
-    if ((event.ctrlKey || event.metaKey) && key === 'z') {
+    if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (key === 'shift') { shifted = true; return; }
+    const command = keyStore.table.get(comboOf(event));
+    // Space and Return on a focused key press that key.
+    const pressesFocus = !event.shiftKey && (event.code === 'Space' || event.code === 'Enter') && event.target instanceof HTMLButtonElement;
+    if (command && !pressesFocus) {
       event.preventDefault();
-      void history(event.shiftKey);
+      if (!event.repeat || repeatable.has(command)) runCommand(command);
       return;
     }
-    if (event.ctrlKey || event.metaKey) return;
-    if (key === 'shift') { shifted = true; return; }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const action = heldKeys.get(event.code);
     if (action && !event.shiftKey) {
       event.preventDefault();
@@ -2075,38 +2206,7 @@
       return;
     }
     if (event.repeat) return;
-    if (key === '?') { hints = !hints; return; }
     if (key === 'escape') { hints = false; return; }
-    if (key === 'insert') { event.preventDefault(); addTrack(); return; }
-    if (key === 'f2') { event.preventDefault(); renameTrack(); return; }
-    if (key === ' ' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); void togglePlay().catch(report); return; }
-    if (event.shiftKey && key === 'r') { recording = !recording; return; }
-    if (event.shiftKey && key === 'k') { toggleClick(); return; }
-    if (event.shiftKey && key === 'm' && track) { toggleMute(track, true); return; }
-    const physicalStep = event.code.startsWith('Digit') ? event.code.slice(5) : event.code.startsWith('Key') ? event.code.slice(3).toLowerCase() : '';
-    if (area === 'seq' && physicalStep.length === 1 && stepKeys.includes(physicalStep)) {
-      event.preventDefault();
-      const step = stepKeys.indexOf(physicalStep) + seqOffset;
-      if (track && step < track.length) toggleStep(step);
-      return;
-    }
-    if (key === '[' || key === ']') { choosePattern(pattern + (key === '[' ? -1 : 1)); return; }
-    if (key === '-' || key === '=') {
-      const [low, high] = track ? midiNoteRange(track) : [-24, 36] as const;
-      octave = Math.max(Math.floor((low - octaveBase(track)) / 12), Math.min(Math.ceil((high - 23 - octaveBase(track)) / 12), octave + (key === '-' ? -1 : 1)));
-      return;
-    }
-    if (key === 'arrowleft' || key === 'arrowright') {
-      event.preventDefault();
-      const length = track?.length ?? 16;
-      selectedStep = (selectedStep + (key === 'arrowleft' ? length - 1 : 1)) % length;
-      return;
-    }
-    if ((key === 'arrowup' || key === 'arrowdown') && song) {
-      event.preventDefault();
-      shiftTrack(key === 'arrowup' ? -1 : 1);
-      return;
-    }
     if (key.length === 1 && track?.kind === 'drum' && 'zxcvb'.includes(key)) {
       const lane = song?.tracks.find((lane) => lane.kind === 'drum' && lane.note === 'zxcvb'.indexOf(key));
       if (lane) {
@@ -2293,11 +2393,14 @@
 {#snippet transport()}
   <div class="cx-transport" role="group" aria-label="Transport" inert={screensaver}>
     <button type="button" class="cx-transport-key is-play" aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}
-      onclick={() => void playPause().catch(report)}>
+      onpointerdown={(event) => { if (event.button === 0) void playPause().catch(report); }}
+      onclick={(event) => { if (event.detail === 0) void playPause().catch(report); }}>
       <img src={playing ? pauseIcon : playIcon} width={playing ? 11 : 17} height={playing ? 14 : 18} alt="" />
       <kbd class="cf-keyhint value-11" aria-hidden="true">Space</kbd>
     </button>
-    <button type="button" class="cx-transport-key is-stop" aria-label="Stop" onclick={() => void stopAll().catch(report)}>
+    <button type="button" class="cx-transport-key is-stop" aria-label="Stop" title="Stop; again to silence everything"
+      onpointerdown={(event) => { if (event.button === 0) void stopAll().catch(report); }}
+      onclick={(event) => { if (event.detail === 0) void stopAll().catch(report); }}>
       <img src={stopIcon} width="12" height="12" alt="" />
     </button>
     <button type="button" class="cx-transport-key is-rec" aria-label="Record" aria-pressed={recording} onclick={() => { recording = !recording; }}>
@@ -2507,7 +2610,7 @@
           </div>
         {/snippet}
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {picked} {playhead}
-          {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints={hints ? stepKeys : ''}
+          {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints=''
           onPage={(first) => { seqOffset = first; }}
           onToggle={toggleStep} onPaint={paintSteps} onNotes={playPads} onRepeat={(ticks, pattern) => { padRepeat = ticks; padPattern = pattern; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
           onPick={(steps) => { picked = steps; if (!steps.length) heldStep = null; else if (heldStep === null || !steps.includes(heldStep)) holdStep(steps[steps.length - 1]!); }} onLocks={lockSteps}
@@ -2516,7 +2619,7 @@
         <MixerArea {workspace} {song} {track} {meters} {clips} onClearClips={clearClips} {correlation} {muted} {solo} columns={COLUMNS} bind:scroller={mixerScroll}
           canSplit={(instrument) => !!splitCommands(song!, instrument, mixerChannels)} onSplit={(instrument) => void splitKit(instrument)}
           onSelect={(id) => { pickChain('voice'); selectTrack(id); changePage('mix'); }} onMute={muteLanes} onSolo={soloLanes} onChange={applyControl} onActive={holdControl}
-          onGroupEffects={(group, trigger) => { groupKey(group, 'tap', trigger, false); if (members(song!, group).length) showEffects('group', trigger); }} onUngroup={(group) => void ungroup(group)} {folded} {mainsFolded}
+          onGroupEffects={(group, trigger) => { groupKey(group, 'tap', trigger, false, false); if (members(song!, group).length) showEffects('group', trigger); }} onUngroup={(group) => void ungroup(group)} {folded} {mainsFolded}
           onReturnEffects={(send, trigger) => { returnSend = send; showEffects('return', trigger); }}
           onAddReturn={(send, trigger) => { returnSend = send; showEffects('return', trigger); }}
           clear={clearable} {clearing} onClear={() => { clearing = true; speakerMessage = '<< SLIDE HERE TO UNDO'; }}
@@ -2729,6 +2832,7 @@
     <form method="dialog"><button class="gb-text-key" aria-label="Close settings">Close</button></form>
   </header>
   <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
+  <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={() => keyBindings.show()}>Keyboard</button>
   <button type="button" class="gb-text-key" disabled={midiConnecting} onclick={() => void toggleMidi()}>
     {disconnectMidi ? 'Disable MIDI input' : 'Enable MIDI input'}
   </button>
@@ -2739,4 +2843,5 @@
     void tick().then(() => document.querySelector<HTMLElement>('.cx-attract')?.focus({ preventScroll: true }));
   }}>Preview screensaver</button>
 </dialog>
+<KeyBindings bind:this={keyBindings} />
 <KnobLibrary bind:this={capLibrary} preferences={knobPreferences} labels={knobLabels} onChange={changeCaps} />

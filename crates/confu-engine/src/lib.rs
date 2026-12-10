@@ -119,6 +119,37 @@ pub struct Engine {
     samples: Vec<(Key, Arc<Sample>)>,
     /// Runtime click and count-in, beside the program.
     metronome: metronome::Metronome,
+    /// The notes note repeat played, newest last (see [`Engine::repeat_hits`]).
+    repeat_log: Box<[RepeatHit; REPEAT_LOG]>,
+    /// Hits ever logged; the newest is at `(repeat_logged - 1) % REPEAT_LOG`.
+    repeat_logged: u64,
+}
+
+/// Grid-line notes the engine remembers for recording.
+pub const REPEAT_LOG: usize = 256;
+
+/// One note a slot's note repeat played on a grid line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RepeatHit {
+    /// The instrument's slot.
+    pub slot: u32,
+    /// Engine frame of the note's start.
+    pub frame: u64,
+    /// Pitch in octaves, as the host plays it.
+    pub pitch: f32,
+    /// Velocity 0–1.
+    pub velocity: f32,
+}
+
+/// A [`RepeatHit`] placed on its sequencer step.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RecordedHit {
+    /// The note.
+    pub hit: RepeatHit,
+    /// Pattern index of the step.
+    pub pattern: u8,
+    /// Step index.
+    pub step: u8,
 }
 
 impl Engine {
@@ -145,6 +176,8 @@ impl Engine {
             trips: 0,
             samples: Vec::new(),
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
+            repeat_log: Box::new([RepeatHit::default(); REPEAT_LOG]),
+            repeat_logged: 0,
         }
     }
 
@@ -710,6 +743,42 @@ impl Engine {
         self.slot(slot)?.module.record_target(frame)
     }
 
+    /// The notes `slot`'s note repeat played after `since` (an engine
+    /// frame), oldest first, each on the step of sequencer `seq` it records
+    /// to (as [`Engine::record_target`] places a press). Stops at the first
+    /// note whose step is not decided yet: ask again once more has rendered,
+    /// with `since` the last frame returned. Notes the sequencer no longer
+    /// remembers are passed over. Returns how many of `out` it filled.
+    pub fn repeat_hits(
+        &self,
+        slot: usize,
+        seq: usize,
+        since: u64,
+        out: &mut [RecordedHit],
+    ) -> usize {
+        let oldest = self.repeat_logged.saturating_sub(REPEAT_LOG as u64);
+        let recent = self
+            .frame
+            .saturating_sub(u64::from(self.sample_rate as u32 / 2));
+        let mut n = 0;
+        for index in oldest..self.repeat_logged {
+            let hit = self.repeat_log[(index % REPEAT_LOG as u64) as usize];
+            if hit.slot as usize != slot || hit.frame <= since {
+                continue;
+            }
+            let Some(entry) = out.get_mut(n) else { break };
+            match self.record_target(seq, hit.frame) {
+                Some((pattern, step)) => {
+                    *entry = RecordedHit { hit, pattern, step };
+                    n += 1;
+                }
+                None if hit.frame >= recent => break,
+                None => {}
+            }
+        }
+        n
+    }
+
     /// Fundamental frequency of the monitored module.
     pub fn display_pitch(&self, slot: usize) -> f32 {
         self.slot(slot).map_or(0.0, |s| s.module.display_pitch())
@@ -791,6 +860,7 @@ impl Engine {
         self.scheduled.clear();
         for s in self.slots.iter_mut().flatten() {
             s.locks.fill(None);
+            s.repeat.forget();
             s.module.reset(&s.params);
             s.host_events.clear();
             s.events_out.clear();
@@ -862,14 +932,31 @@ impl Engine {
                 .is_none_or(|slot| slot.host_events.push(event))
         }) {}
 
-        // Note repeat retriggers join the host notes of this block.
-        for slot in self.slots.iter_mut().flatten() {
-            if slot.repeat.interval() > 0.0
-                && !slot
-                    .repeat
-                    .render(&transport, frame, n, &mut slot.host_events)
+        // Note repeat retriggers join the host notes of this block; their
+        // starts are logged, so recording writes what was heard.
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            let Some(slot) = slot else { continue };
+            if slot.repeat.interval() <= 0.0 {
+                continue;
+            }
+            let before = slot.host_events.as_slice().len();
+            if !slot
+                .repeat
+                .render(&transport, frame, n, &mut slot.host_events)
             {
                 self.dropped_events += 1;
+            }
+            for event in &slot.host_events.as_slice()[before..] {
+                if let EventKind::NoteOn { pitch, velocity } = event.kind {
+                    self.repeat_log[(self.repeat_logged % REPEAT_LOG as u64) as usize] =
+                        RepeatHit {
+                            slot: index as u32,
+                            frame: frame + u64::from(event.offset),
+                            pitch,
+                            velocity,
+                        };
+                    self.repeat_logged += 1;
+                }
             }
         }
 
@@ -1389,6 +1476,106 @@ mod tests {
         assert_eq!(engine.record_target(0, 96_000 - 11_000), Some((0, 0)));
         assert_eq!(engine.record_target(0, 96_000 - 13_000), None);
         assert_eq!(engine.record_target(0, 96_000 + 100), Some((0, 0)));
+    }
+
+    #[test]
+    fn repeat_hits_record_the_arpeggio_on_swung_steps() {
+        // 120 BPM at 48 kHz: a 1/16 step is 6000 frames; swing delays the odd ones.
+        let patch = Patch::from_json(
+            r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq","params":{"swing":0.5}},
+                {"slot":1,"type":"confu.osc"}],"cables":[]}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+        assert!(engine.set_repeat(1, (confu_sdk::PPQ / 4.0) as f32, repeat::Pattern::Up));
+        engine.play();
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        engine.process(&mut l, &mut r);
+        let since = engine.frame();
+        engine.note(1, true, 0.5, 0.8);
+        engine.note(1, true, 0.25, 0.8);
+        let mut out = [RecordedHit::default(); 16];
+        let mut found = Vec::new();
+        let mut last = since;
+        while engine.frame() < 6_000 * 9 {
+            engine.process(&mut l, &mut r);
+            // Polled while held, as the host does.
+            let n = engine.repeat_hits(1, 0, last, &mut out);
+            if let Some(hit) = out[..n].last() {
+                last = hit.hit.frame;
+            }
+            found.extend(out[..n].iter().map(|h| (h.step, h.hit.pitch)));
+        }
+        engine.note(1, false, 0.5, 0.0);
+        engine.note(1, false, 0.25, 0.0);
+        // One note per line, low then high, each on its own step from step 2.
+        assert_eq!(
+            found[..6],
+            [
+                (1, 0.25),
+                (2, 0.5),
+                (3, 0.25),
+                (4, 0.5),
+                (5, 0.25),
+                (6, 0.5)
+            ]
+        );
+        // Another slot's hits stay out.
+        assert_eq!(engine.repeat_hits(0, 0, since, &mut out), 0);
+    }
+
+    #[test]
+    fn pause_and_resume_play_every_step_once_on_the_same_ticks() {
+        // 120 BPM at 48 kHz: a 1/16 step is 6000 frames.
+        let patch = Patch::from_json(
+            r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"}],"cables":[]}"#,
+        )
+        .unwrap();
+        let step = confu_sdk::PPQ / 4.0;
+        // Plays `frames` in uneven blocks, pausing at `pauses` (frames of
+        // play), and lists the step each note-on fell on.
+        let run = |pauses: &[u64]| {
+            let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+            for i in 0..16 {
+                assert!(engine.write_data(0, i, &[0.0, 1.0]));
+            }
+            engine.play();
+            let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+            let (mut played, mut steps) = (0u64, Vec::new());
+            let sizes = [128usize, 37, 101, 64, 5];
+            let mut k = 0;
+            let total = 6_000 * 12 - 3_000;
+            while played < total {
+                let next = pauses.iter().copied().find(|&p| p > played);
+                let mut n = (sizes[k % sizes.len()] as u64).min(total - played);
+                k += 1;
+                if let Some(p) = next {
+                    n = n.min(p - played);
+                }
+                let n = n as usize;
+                engine.process(&mut l[..n], &mut r[..n]);
+                played += n as u64;
+                if engine.emitted_note_on(0) {
+                    steps.push((engine.position() / step - 1e-6).floor() as i64);
+                }
+                if Some(played) == next {
+                    let at = engine.position();
+                    engine.stop();
+                    for _ in 0..40 {
+                        engine.process(&mut l, &mut r);
+                    }
+                    assert_eq!(engine.position(), at, "a pause keeps the playhead");
+                    engine.play();
+                }
+            }
+            (steps, engine.position())
+        };
+        let (straight, end) = run(&[]);
+        assert_eq!(straight, (0..12).collect::<Vec<_>>());
+        // Mid-step, a frame before a step, on a step and a frame after one.
+        let (paused, paused_end) = run(&[1_000, 17_999, 30_000, 42_001]);
+        assert_eq!(paused, straight);
+        assert!((paused_end - end).abs() < 1e-6, "{paused_end} vs {end}");
     }
 
     #[test]

@@ -355,6 +355,9 @@ pub struct Seq {
     /// Pattern playing and the global step it started on.
     current: u8,
     started_at: u64,
+    /// The tick playback last started or resumed from: earlier hits are
+    /// not played, so a resume never repeats the step under the playhead.
+    from_tick: f64,
     /// Steps decided so far: every `k < decided_until` is in `memory`.
     decided_until: u64,
     memory: [Decision; MEMORY],
@@ -388,6 +391,7 @@ impl Seq {
             locked: [None; LOCKS],
             current: 0,
             started_at: 0,
+            from_tick: 0.0,
             decided_until: 0,
             memory: [Decision::default(); MEMORY],
             song: [(0, 0); SONG_ROWS],
@@ -665,6 +669,7 @@ impl Module for Seq {
             self.started_at = now - now % len;
             self.current = self.wanted(self.started_at, st, song_mode, param);
             self.decided_until = self.started_at;
+            self.from_tick = t.tick_at(t.frame);
             if !t.playing {
                 self.now = None;
                 return;
@@ -703,7 +708,7 @@ impl Module for Seq {
             for hit in 0..step.ratchet {
                 let tick = base + f64::from(hit) * spacing;
                 let at = t.frame_of(tick);
-                if at < first || at >= end {
+                if at < first || at >= end || tick < self.from_tick {
                     continue;
                 }
                 // Condition and chance are decided once per step.

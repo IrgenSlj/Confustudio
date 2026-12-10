@@ -437,6 +437,13 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
    live (pan, mute, solo, a long fader with the live level in its ladder);
    the six screen knobs edit the current strip's EQ and sends. */
 .cx-mixer-area { --fader-len: calc(288px + var(--cx-middle-grow, 0px)); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; min-height: 0; min-width: 0; margin: -12px -14px; padding: 10px 12px; box-sizing: border-box; }
+.cx-console-wrap { position: relative; display: grid; min-width: 0; min-height: 0; }
+.cx-rail-more { position: absolute; z-index: 3; top: 50%; translate: 0 -50%; display: grid; justify-items: center; gap: 2px; width: 28px; padding: 10px 0; border: 1px solid #ffffff59; border-radius: 8px; background: #111111d9; color: var(--milk-100, #f2eee6); box-shadow: 0 2px 8px #0006; cursor: pointer; touch-action: manipulation; }
+.cx-rail-more.is-left { left: 2px; }
+.cx-rail-more.is-right { right: 2px; }
+.cx-rail-more span { font-size: 20px; line-height: 1; }
+.cx-rail-more b { font: 600 11px/1 var(--font-mono, monospace); }
+.cx-rail-more::after { content: ""; position: absolute; inset: -8px -6px; }
 .cx-console-rail { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; display: flex; }
 .cx-console-rail::-webkit-scrollbar { display: none; }
 .cx-console { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(var(--lanes), var(--col)); column-gap: var(--col-gap); flex: 1 0 auto; padding: 5px calc(52px + var(--col-gap)) 5px var(--bezel-room); }

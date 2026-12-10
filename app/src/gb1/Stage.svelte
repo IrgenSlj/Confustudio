@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { wheelOnControl } from './wheel';
 
   /**
@@ -159,6 +159,33 @@
     if (pointers.size < 2) pinch = null;
   }
 
+  /** Where the gear tabs start, from the bench's left edge: a drawer stops
+   * short of them so Mixer, Seq and the rest stay in sight and in reach. */
+  let tabEdge = $state<number | null>(null);
+  $effect(() => {
+    if (!drawer || !element) { tabEdge = null; return; }
+    void viewport.w;
+    const bench = element.getBoundingClientRect();
+    const tabs = element.querySelector('.cx-tabs')?.getBoundingClientRect();
+    const edge = tabs ? tabs.left - bench.left : null;
+    // Only when the tabs are on screen and leave the drawer room to work.
+    tabEdge = edge !== null && edge >= 260 && edge < bench.width ? edge : null;
+  });
+
+  /** A tap on the scrim closes the drawer; on a side tab (Mixer, Seq…)
+   * it also goes through to the tab, so one tap changes the view. */
+  async function scrimTap(event: MouseEvent) {
+    const { clientX: x, clientY: y } = event;
+    // Found by its box: the bench is inert under the scrim, so hit testing skips it.
+    const below = [...document.querySelectorAll<HTMLButtonElement>('.cx-tab, .cx-fx-key')].find((key) => {
+      const box = key.getBoundingClientRect();
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    });
+    onCloseDrawer();
+    await tick();
+    if (below?.isConnected && !below.disabled) below.click();
+  }
+
   function keys(event: KeyboardEvent) {
     // An open popover (the colour window) takes Escape for itself.
     if (event.defaultPrevented || document.querySelector('dialog:modal, :popover-open')) return;
@@ -191,8 +218,10 @@
   </div>
   {#if !sidesInline && drawer}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Escape and the close button also close the drawer.) -->
-    <div class="cx-drawer-scrim" onclick={onCloseDrawer}></div>
-    <div class={`cx-drawer is-${drawer}`} role="dialog" aria-modal="true" aria-label={drawer === 'left' ? 'Instrument drawer' : 'Effects drawer'}>
+    <div class="cx-drawer-scrim" onclick={scrimTap}></div>
+    <div class={`cx-drawer is-${drawer}`} role="dialog"
+      style:width={tabEdge === null ? undefined : `min(420px, ${tabEdge - 6}px)`}
+      style:right={tabEdge === null || drawer === 'left' ? undefined : `${(element?.clientWidth ?? 0) - tabEdge + 6}px`} aria-modal="true" aria-label={drawer === 'left' ? 'Instrument drawer' : 'Effects drawer'}>
       {@render (drawer === 'left' ? left : right)?.()}
     </div>
   {/if}

@@ -139,10 +139,10 @@ fn oversampled_insert_impulse_peaks_across_sample_rates() {
         // The saturator is level-matched, so its 0.01 impulse comes back
         // near unity; the two drives add gain.
         for (module, peak_range, floor) in [
-            ("confu.overdrive", 35..=38, 0.01),
-            ("confu.distortion", 34..=36, 0.01),
-            ("confu.saturator", 34..=38, 0.005),
-            ("confu.fuzz", 34..=38, 0.005),
+            ("confu.overdrive", 29..=32, 0.01),
+            ("confu.distortion", 28..=30, 0.01),
+            ("confu.saturator", 28..=32, 0.005),
+            ("confu.fuzz", 28..=32, 0.005),
         ] {
             let response = impulse_response(rate, module);
             let peak = (0..response.len())

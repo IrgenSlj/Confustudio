@@ -28,6 +28,9 @@ interface Exports extends SampleExports {
   confu_click_ptr(e: number): number;
   confu_counting_in(e: number): number;
   confu_record_target(e: number, slot: number, framesBack: number): number;
+  confu_repeat_hits(e: number, slot: number, seq: number, sinceBack: number): number;
+  confu_hits_ptr(e: number): number;
+  confu_reset(e: number): void;
   confu_capture_clock(e: number): number;
   confu_emitted_note_on(e: number, slot: number): number;
   confu_dropped_events(e: number): number;
@@ -123,6 +126,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
   private shortFrames = 0;
   /** An engine fault, raised on the quantum after the fade-out. */
   private fault: unknown;
+  /** Set by a silence request: the next block fades out, then the engine resets. */
+  private silencing = false;
   private memory!: Uint8Array<ArrayBuffer>;
   private wasmFloats!: Float32Array<ArrayBuffer>;
   private left!: Float32Array<ArrayBuffer>;
@@ -194,6 +199,15 @@ class ConfuProcessor extends AudioWorkletProcessor {
       const target = m.graph === this.graphId && back > 0 && back <= 2 * sampleRate
         ? this.x.confu_record_target(this.engine, m.slot, back) : -1;
       this.post({ type: 'recordTarget', id: m.id, target });
+    } else if (m.type === 'silence') {
+      this.silencing = true;
+    } else if (m.type === 'repeatHits') {
+      const end = this.renderedEnd;
+      const n = m.graph === this.graphId && end > 0
+        ? this.x.confu_repeat_hits(this.engine, m.slot, m.seq, Math.max(0, end - m.since)) : 0;
+      const hits = Array.from(new Float64Array(this.x.memory.buffer, this.x.confu_hits_ptr(this.engine), n * 5));
+      for (let i = 0; i < hits.length; i += 5) hits[i] = end - hits[i]!;
+      this.post({ type: 'repeatHits', id: m.id, hits });
     } else if (m.type === 'signals') {
       this.monitor(m.taps);
     } else if (m.type === 'recycleTelemetry') {
@@ -336,7 +350,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
     for (let offset = 0; offset < frames; offset += BLOCK) {
       try {
         this.applyQueue();
-        this.render(Math.min(frames - offset, BLOCK), out, offset);
+        const n = Math.min(frames - offset, BLOCK);
+        this.render(n, out, offset);
+        if (this.silencing) this.silence(out, offset, n);
       } catch (error) {
         this.fault = error ?? new Error('the engine faulted');
         this.fadeOut(out, offset, frames);
@@ -398,6 +414,18 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.lastCounting = counting;
       this.framesSinceTelemetry = 0;
     }
+  }
+
+  /** Fades the block just rendered to zero, then clears every voice, tail
+   * and delay line, so the kill neither clicks nor leaves anything ringing. */
+  private silence(out: Float32Array[] | undefined, offset: number, n: number): void {
+    for (const channel of out ?? []) {
+      for (let i = 0; i < n; i++) channel[offset + i]! *= 1 - (i + 1) / n;
+    }
+    this.x.confu_reset(this.engine);
+    this.lastLeft = 0;
+    this.lastRight = 0;
+    this.silencing = false;
   }
 
   /** Ramps from the last heard sample to silence over `[from, to)`. */
