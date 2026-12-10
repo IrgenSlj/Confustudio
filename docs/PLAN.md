@@ -350,6 +350,22 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    repeat holds sixteen notes, keeps repeating through a restart and loses
    no recorded hit. Still open: check note repeat and arp by ear on a
    phone at 1/32 and high tempo.
+   Performance strip: REPEAT and ARP (rate below, ARP's style above;
+   drag: REPEAT any way, ARP up/down rate and sideways style). While the
+   song plays and does not record they are held on the master (punch
+   repeat, ARP pitched on 0/+7/+12/+19); stopped or recording, a tap
+   switches the selected track's repeat or arpeggiator, which records, and
+   both start off at every mode change. Stop runs a tape stop first (Settings:
+   off, 1/2, 1, 2 or 4 beats; default 2); a second Stop cuts it. The pads'
+   function keys are [▲|▼], [Hold|Chromatic], Chords, [Accent|Vel 90]:
+   chromatic, chords and the roll's scale (lit on the pads) are shared
+   with the piano roll and kept across tracks; Hold ends with the track.
+   Next session, on the owner's phone test:
+   - Tune the master arp by ear (gate length, note set, Played style maps
+     to Up on the master) and the tape stop's default length.
+   - Roll: show Hold and Chords state in the roll header (they work there
+     but are only switched on the pads).
+   - The Space bar while a tape stop runs; the tails after a tape stop.
 4. **Master bar and mixer actions.** The master bar's DELETE / RESET,
    + RETURN and SHIFT keys, the in-place confirm with the screen warning,
    are in (`app/src/gb1/clear.ts`). Reset: track faders −3 dB, groups,

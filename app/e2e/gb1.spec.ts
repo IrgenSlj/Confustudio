@@ -888,7 +888,7 @@ test('a held pad picks pads to share VELO, MICRO and COND locks and to copy and 
   await expect(step(7)).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('releases tape stop back to the running mix', async ({ page }) => {
+test('Stop runs the tape down, Settings sets its length, and play comes back clean', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
@@ -896,11 +896,23 @@ test('releases tape stop back to the running mix', async ({ page }) => {
   const meter = page.getByRole('meter', { name: 'Output level' });
   const level = async () => Number(await meter.getAttribute('aria-valuenow'));
   await expect.poll(level).toBeGreaterThan(0.1);
-  await page.keyboard.down('h');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
   // Peak lights fall 20 dB in 1.7 s, so silence takes a few seconds to reach the bottom.
   await expect.poll(level, { timeout: 9000 }).toBe(0);
-  await page.keyboard.up('h');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(level).toBeGreaterThan(0.1);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('#gb-settings')?.showModal());
+  const setting = page.getByRole('button', { name: /^Tape stop:/ });
+  await expect(setting).toHaveText('Tape stop: 2 beats');
+  await setting.click();
+  await expect(setting).toHaveText('Tape stop: 4 beats');
+  await setting.click();
+  await expect(setting).toHaveText('Tape stop: off');
+  await page.reload();
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('#gb-settings')?.showModal());
+  await expect(page.getByRole('button', { name: /^Tape stop:/ })).toHaveText('Tape stop: off');
 });
 
 test('adjusts stopped-screen sliders and tempo with a pointing device', async ({ page, isMobile }) => {
@@ -977,8 +989,8 @@ test('adjusts stopped-screen sliders and tempo with a pointing device', async ({
   await sliders.getByRole('slider', { name: 'Attack', exact: true }).press('End');
   await expect(envelope).not.toHaveAttribute('d', before!);
 
-  for (const name of ['Fill', 'Repeat', 'Tape']) {
-    await expect(strip.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of [/^Fill$/, /^Repeat 1\/16$/, /^Arp UP 1\/16$/]) {
+    await expect(strip.getByRole('button', { name })).toBeVisible();
   }
   await expect(strip.getByRole('button', { name: /^Keep/ })).toBeVisible();
   const tempo = strip.getByRole('slider', { name: 'Tempo' });
@@ -1728,36 +1740,14 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   await pads.getByRole('button', { name: /^Step 3, off/ }).click();
   await expect(pads.getByRole('button', { name: /^Step 3, on, velocity 100%/ })).toBeVisible();
   await functions.getByRole('button', { name: 'Accent' }).click();
-  // NOTE REPEAT cycles off, repeat, arpeggio on a click; a drag up picks a
-  // faster rate, a sideways drag the arpeggio pattern. HOLD latches.
-  const repeat = functions.getByRole('button', { name: /^(Note repeat|Arpeggio) / });
-  await expect(repeat).toHaveAccessibleName('Note repeat 1/16');
-  await repeat.click();
-  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
-  const box = (await repeat.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 50, { steps: 5 });
-  await page.mouse.up();
-  await expect(repeat).toHaveAccessibleName('Note repeat 1/32');
-  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
-  await repeat.click();
-  await expect(repeat).toHaveAccessibleName('Arpeggio UP 1/32');
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 5 });
-  await page.mouse.up();
-  await expect(repeat).toHaveAccessibleName(/^Arpeggio (DOWN|UP-DN) 1\/32$/);
-  await repeat.click();
-  await expect(repeat).toHaveAttribute('aria-pressed', 'false');
   const hold = functions.getByRole('button', { name: 'Hold notes' });
   await hold.click();
   await expect(hold).toHaveAttribute('aria-pressed', 'true');
   await hold.click();
-  // CHROMATIC cycles: chromatic, chords, off. The pads become keys, the root brighter.
-  const keyboard = functions.getByRole('button', { name: /^Pad keyboard/ });
+  // CHROMATIC: the pads become keys, the root brighter. CHORDS is its own key.
+  const keyboard = functions.getByRole('button', { name: 'Chromatic pads' });
   await keyboard.click();
-  await expect(keyboard).toHaveAccessibleName('Pad keyboard: chromatic');
+  await expect(keyboard).toHaveAttribute('aria-pressed', 'true');
   await expect(pads.locator('.cx-pad.is-key')).toHaveCount(16);
   await expect(pads.locator('.cx-pad.is-key.is-root')).toHaveCount(2);
   await functions.getByRole('button', { name: 'Octave up' }).click();
@@ -1769,10 +1759,11 @@ test('the pads are a 4x4 page plus function keys, with a chromatic keyboard', as
   const name = (await off.getAttribute('aria-label'))!.replace(/^Play /, '').replace(/, off the scale$/, '');
   await off.dispatchEvent('pointerdown', { button: 0 });
   await page.getByRole('button', { name: 'Record' }).click();
+  await functions.getByRole('button', { name: 'Chords' }).click();
+  await expect(functions.getByRole('button', { name: 'Chords' })).toHaveAttribute('aria-pressed', 'true');
+  await functions.getByRole('button', { name: 'Chords' }).click();
   await keyboard.click();
-  await expect(keyboard).toHaveAccessibleName('Pad keyboard: chords');
-  await keyboard.click();
-  await expect(keyboard).toHaveAccessibleName('Pad keyboard: off');
+  await expect(keyboard).toHaveAttribute('aria-pressed', 'false');
   await expect(pads.locator('.cx-pad-note', { hasText: new RegExp(`^${name.replace('#', '\\#')}$`) })).toHaveCount(1);
 });
 
@@ -1782,15 +1773,15 @@ test('one chromatic pad gesture records a playable chord and undoes it together'
   const step = pad(page, 1);
   const before = await step.getAttribute('aria-label');
   const pads = page.getByRole('group', { name: 'Pads' });
-  const chromatic = pads.getByRole('button', { name: /^Pad keyboard/ });
-  await chromatic.click();
-  await chromatic.click();
-  await expect(chromatic).toHaveAccessibleName('Pad keyboard: chords');
+  const chromatic = pads.getByRole('button', { name: 'Chromatic pads' });
+  await pads.getByRole('button', { name: 'Chords' }).click();
+  await expect(chromatic).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const root = pads.locator('.cx-pad.is-key.is-root').last();
   if (hasTouch) await root.tap();
   else await root.click();
   await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await pads.getByRole('button', { name: 'Chords' }).click();
   await chromatic.click();
   await expect(step).toHaveAccessibleName('Step 1, on, velocity 80%');
   await step.click({ delay: 500 });
@@ -1808,19 +1799,17 @@ test('recording a held arpeggio writes the notes it played, one per step, as one
   await trackKey(page, 'Bass').click();
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   const pads = page.getByRole('group', { name: 'Pads' });
-  const chromatic = pads.getByRole('button', { name: /^Pad keyboard/ });
-  await chromatic.click();
-  await chromatic.click();
-  const repeat = pads.getByRole('button', { name: /^Note repeat/ });
-  await repeat.click();
-  await repeat.click();
-  await expect(pads.getByRole('button', { name: /^Arpeggio/ })).toBeVisible();
+  await pads.getByRole('button', { name: 'Chords' }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByRole('button', { name: 'Record', exact: true }).click();
+  // Recording: ARP switches the track's arpeggiator.
+  const arp = page.getByRole('group', { name: 'Performance' }).getByRole('button', { name: /^Arp / });
+  await arp.click();
+  await expect(arp).toHaveAttribute('aria-pressed', 'true');
   const root = (await pads.locator('.cx-pad.is-key.is-root').last().boundingBox())!;
   await page.mouse.move(root.x + root.width / 2, root.y + root.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(1600);
   await page.mouse.up();
   type Step = { note: number; chord?: number[] } | null;
   const bass = async () => {
@@ -2493,9 +2482,9 @@ test('resyncs a burst of live edits and releases held performance controls', asy
   const pause = page.getByRole('button', { name: 'Pause', exact: true });
   await expect(pause).toBeVisible();
   await expect(page.locator('.cx-pad.is-now')).toBeVisible();
-  const tape = page.getByRole('button', { name: 'Tape', exact: true });
+  const tape = page.getByRole('button', { name: /^Repeat / });
   await page.locator('.cx-studio').focus();
-  await page.keyboard.down('h');
+  await page.keyboard.down('g');
   await expect(tape).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('z');
 
@@ -2512,7 +2501,7 @@ test('resyncs a burst of live edits and releases held performance controls', asy
   await expect(root).toHaveAttribute('data-live-loads', '1');
   await expect(root).toHaveAttribute('data-fresh-loads', '1');
   await expect(tape).toHaveAttribute('aria-pressed', 'false');
-  await page.keyboard.up('h');
+  await page.keyboard.up('g');
   await expect(tempo).toHaveAttribute('aria-valuetext', '240');
   await expect(pause).toBeVisible();
   await openArea(page, 'Mixer');
@@ -2846,24 +2835,43 @@ test('roll reveals the selected MIDI endpoints in its two-octave viewport', asyn
   }
 });
 
-test('master repeat drag picks the rate vertically and cuts sideways while held', async ({ page }) => {
+test('REPEAT and ARP hold the master while playing and switch the track when stopped', async ({ page }) => {
   await page.goto('/');
-  const repeat = page.getByRole('group', { name: 'Performance' }).getByRole('button', { name: 'Repeat', exact: true });
+  await trackKey(page, 'Bass').click();
+  const strip = page.getByRole('group', { name: 'Performance' });
+  const repeat = strip.getByRole('button', { name: /^Repeat / });
+  const arp = strip.getByRole('button', { name: /^Arp / });
+  // Stopped: a tap switches the track's repeat, a drag any way steps the rate.
+  await repeat.click();
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
+  await arp.click();
+  await expect(arp).toHaveAttribute('aria-pressed', 'true');
+  await expect(repeat).toHaveAttribute('aria-pressed', 'false');
   const box = (await repeat.boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  const value = page.locator('.cx-screen .cx-focus-value');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 50, y, { steps: 6 });
+  await page.mouse.up();
+  await expect(repeat).toHaveAccessibleName('Repeat 1/32');
+  await expect(repeat).toHaveAttribute('aria-pressed', 'false');
+  const arpBox = (await arp.boundingBox())!;
+  await page.mouse.move(arpBox.x + arpBox.width / 2, arpBox.y + arpBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(arpBox.x + arpBox.width / 2 + 30, arpBox.y + arpBox.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(arp).toHaveAccessibleName('Arp DOWN 1/16');
+  // Playing: the track keys start off and a press holds the master.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 8000 });
+  await expect(arp).toHaveAttribute('aria-pressed', 'false');
   await page.mouse.move(x, y);
   await page.mouse.down();
   await expect(repeat).toHaveAttribute('aria-pressed', 'true');
-  await page.mouse.move(x, y - 40, { steps: 4 });
-  await expect(value).toContainText('1/32');
-  await page.mouse.move(x, y + 40, { steps: 8 });
-  await expect(value).toContainText('1/8');
-  await page.mouse.move(x + 200, y + 40, { steps: 8 });
-  await expect(value).toContainText('cut 100%');
+  await page.mouse.move(x, y + 30, { steps: 4 });
+  await expect(page.locator('.cx-screen .cx-focus-value')).toContainText('1/16T');
   await page.mouse.up();
   await expect(repeat).toHaveAttribute('aria-pressed', 'false');
-  await expect(value).toHaveCount(0);
 });
 
 test('the synth panel sections reorder by their grips and stay put', async ({ page }) => {

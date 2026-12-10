@@ -32,7 +32,8 @@
     onVelocity: (step: number, velocity: number) => void;
     /** A note's own gate in steps; `null` goes back to the track's. */
     onLength: (step: number, length: number | null) => void;
-    onPlay: (row: number, time: number) => void;
+    /** Sounds a key; the release ends it (HOLD may keep it). */
+    onPlay: (row: number, time: number) => (() => void) | undefined;
     onOctave: (octave: number) => void;
   } = $props();
 
@@ -59,6 +60,21 @@
   const topPitch = $derived(start + 23);
   const pitchClass = (pitch: number) => ((Math.round((lane?.root ?? 0) * 12 + pitch) % 12) + 12) % 12;
   const dark = (pitch: number) => [1, 3, 6, 8, 10].includes(pitchClass(pitch));
+  /** Keyboard keys sound while a finger is down; a click or Enter, briefly. */
+  const sounding = new Map<number, () => void>();
+  function press(event: PointerEvent, row: number) {
+    if (event.button !== 0) return;
+    try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* pointer gone */ }
+    sounding.get(event.pointerId)?.();
+    const release = onPlay(row, event.timeStamp);
+    if (release) sounding.set(event.pointerId, release);
+  }
+  function lift(event: PointerEvent) {
+    sounding.get(event.pointerId)?.();
+    sounding.delete(event.pointerId);
+  }
+  const gate = (release: (() => void) | undefined) => { if (release) setTimeout(release, 160); };
+  $effect(() => () => { for (const release of sounding.values()) release(); sounding.clear(); });
   const inScale = (pitch: number) => scale.name !== 'Chromatic' && (SCALES[scale.name] ?? []).includes((pitchClass(pitch) - scale.key + 12) % 12);
   const isKey = (pitch: number) => scale.name !== 'Chromatic' && pitchClass(pitch) === scale.key;
   let bodyHeight = $state(0);
@@ -191,7 +207,7 @@
             {@const row = pitch}
             <button type="button" class="cf-roll-key" class:is-black={dark(pitch)} class:is-white={!dark(pitch)} class:is-scale={inScale(pitch)} class:is-key={isKey(pitch)} class:is-bound={pitch >= start && pitch < start + 12}
               style:height={rowHeight + 'px'} disabled={!playable(row)} aria-label={`Play ${noteName(lane, row)}`} tabindex="-1"
-              onclick={(event) => onPlay(row, event.timeStamp)}>
+              onclick={(event) => gate(onPlay(row, event.timeStamp))}>
               <span class="value-11">{noteName(lane, row)}</span>
             </button>
           {/each}
@@ -321,8 +337,8 @@
     <div class="gb-piano" style:--cf-led={light(toneOf(lane))} aria-label="Piano keyboard" role="group">
       {#each keys as { i, row } (i)}
         <button type="button" class="gb-piano-key" class:is-black={dark(start + i)}
-          disabled={!playable(row)} aria-label={playable(row) ? `Keyboard ${noteName(lane, row)}` : 'Outside the MIDI range'} onpointerdown={(event) => { if (event.button === 0) onPlay(row, event.timeStamp); }}
-          onclick={(event) => { if (event.detail === 0) onPlay(row, event.timeStamp); }}>
+          disabled={!playable(row)} aria-label={playable(row) ? `Keyboard ${noteName(lane, row)}` : 'Outside the MIDI range'} onpointerdown={(event) => press(event, row)} onpointerup={lift} onpointercancel={lift} onlostpointercapture={lift}
+          onclick={(event) => { if (event.detail === 0) gate(onPlay(row, event.timeStamp)); }}>
           <kbd aria-hidden="true">{bindings[i] ?? ''}</kbd>
         </button>
       {/each}

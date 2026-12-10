@@ -7,7 +7,7 @@
   import { arrangementAt, nextBar, positionAt } from '../clock';
   import { SCOPE_VALUES, type BlockSignal } from '../messages';
   import { AudioRecoveryError, EngineHost, type RepeatHit } from '../engine';
-  import { Encoder } from '../protocol';
+  import { ARP_PATTERNS, Encoder } from '../protocol';
   import { MAX_SONG_WAV_SECONDS, SONG_WAV_RATE, SONG_WAV_TAIL_SECONDS } from '../wav';
   import { maxTakeBars } from '../take';
   import { descriptor, format, toNormalized } from '../params';
@@ -38,7 +38,7 @@
   import TrackStrip from './TrackStrip.svelte';
   import HoldButton from './HoldButton.svelte';
   import Pedalboard from './Pedalboard.svelte';
-  import PianoRoll from './PianoRoll.svelte';
+  import PianoRoll, { SCALES } from './PianoRoll.svelte';
   import Segments from './Segments.svelte';
   import SongArea from './SongArea.svelte';
   import Speaker from './Speaker.svelte';
@@ -61,6 +61,7 @@
   import { comboOf } from './keys';
   import { keyStore } from './keys-store.svelte';
   import KeyBindings from './KeyBindings.svelte';
+  import PerformKey from './PerformKey.svelte';
   import { clearCommand, clearTarget, clearWarning } from './clear';
 
   const soundGroups = [
@@ -93,7 +94,7 @@
   const songModeParam = seqParam.findIndex((p) => p.id === 'song');
   const muteParam = seqParam.findIndex((p) => p.id === 'mute');
   const fillParam = seqParam.findIndex((p) => p.id === 'fill');
-  const heldKeys = new Map([['KeyF', 'fill'], ['KeyG', 'repeat'], ['KeyH', 'tape']]);
+  const heldKeys = new Map([['KeyF', 'fill'], ['KeyG', 'repeat'], ['KeyH', 'arp']]);
   let workspace = $state.raw<BlocksWorkspace | null>(null);
   let host: EngineHost | null = null;
   let opening: Promise<EngineHost> | null = null;
@@ -161,8 +162,30 @@
   }
 
   let tapTimes: number[] = [];
-  let repeat = $state(false);
-  let tape = $state(false);
+  /** REPEAT and ARP on the strip. While the song plays (and does not
+   * record) they are held: the master's punch repeat, plain or pitched as an
+   * arpeggio. Otherwise a tap switches the selected track's note repeat or
+   * arpeggiator, which records; they start off whenever the mode changes. */
+  const PERFORM_RATES = [
+    { label: '1/4', ticks: 960, div: 3 }, { label: '1/8', ticks: 480, div: 2 }, { label: '1/16', ticks: 240, div: 1 },
+    { label: '1/16T', ticks: 160, div: 4 }, { label: '1/32', ticks: 120, div: 0 }, { label: '1/32T', ticks: 80, div: 5 },
+  ] as const;
+  let repeatRate = $state(2);
+  let arpRate = $state(2);
+  /** Index into ARP_PATTERNS. */
+  let arpStyle = $state(0);
+  let trackPerform = $state<'off' | 'repeat' | 'arp'>('off');
+  let masterHeld = $state<{ repeat: boolean; arp: boolean }>({ repeat: false, arp: false });
+  /** Pad and roll keys shared by the sequencer and the piano roll: the
+   * scale (picked in the roll, lit on the pads) and chromatic pads stay
+   * across tracks; HOLD ends with the track. */
+  let chromatic = $state(false);
+  let chords = $state(false);
+  let hold = $state(false);
+  /** Stop's tape stop length in beats (0 off), kept in this browser. */
+  const TAPE_STOP_BEATS = [0, 0.5, 1, 2, 4] as const;
+  let tapeStopBeats = $state(2);
+  let tapeStop: { timer: ReturnType<typeof setTimeout>; block: number } | null = null;
   /** KEEP: the take's length in bars, the running take, and bars done. */
   let keepBars = $state(1);
   let take = $state.raw<{ stop: () => void } | null>(null);
@@ -270,8 +293,8 @@
   let clipboard = $state.raw<Clipboard | null>(null);
   const performanceActions = new ActionMap([
     { id: 'fill', label: 'Fill', kind: 'hold', run: (value) => { fill = value > 0; applyFill(); } },
-    { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => { repeat = value > 0; masterPunch('repeat', repeat); if (!repeat) endRepeatGesture(); } },
-    { id: 'tape', label: 'Tape stop', kind: 'hold', run: (value) => { tape = value > 0; masterPunch('tape', tape); } },
+    { id: 'repeat', label: 'Repeat', kind: 'hold', run: (value) => perform('repeat', value > 0) },
+    { id: 'arp', label: 'Arpeggiator', kind: 'hold', run: (value) => perform('arp', value > 0) },
   ]);
 
   let song = $state.raw<SongDocument | null>(null);
@@ -605,6 +628,8 @@
     const reduce = () => { reduced = motion.matches; };
     const release = () => {
       shifted = false;
+      for (const end of typedNotes.values()) end();
+      typedNotes.clear();
       stick?.release();
       performanceActions.releaseSources(() => true);
       releasePunches();
@@ -651,6 +676,10 @@
     window.addEventListener('wheel', activity, { capture: true, passive: true });
     document.addEventListener('visibilitychange', visibility);
     try { setTheme(localStorage.getItem('confu.gb1.theme') === 'stage' ? 'stage' : 'studio'); } catch { setTheme('studio'); }
+    try {
+      const beats = Number(localStorage.getItem('confu.gb1.tapeStop') ?? 2);
+      if ((TAPE_STOP_BEATS as readonly number[]).includes(beats)) tapeStopBeats = beats;
+    } catch { /* preference */ }
     void initialize().catch(report);
     raf = requestAnimationFrame(draw);
     return () => {
@@ -884,6 +913,7 @@
   async function playPause() {
     if (!workspace || starting || pendingGraph) return;
     const audio = await startAudio();
+    endTapeStop();
     playIntent = !playIntent;
     if (playIntent) { sendPattern(); start(audio); }
     else { midiNotes.clear(); audio.stop(); }
@@ -894,6 +924,7 @@
     if (playIntent) { await stopAll(); return; }
     if (!workspace || starting || pendingGraph) return;
     const audio = await startAudio();
+    endTapeStop();
     audio.seek(0);
     playIntent = true;
     sendPattern();
@@ -912,11 +943,14 @@
   }
 
   /** Stop: the sequencer stops and returns to the start while tails ring
-   * out. Stop again while stopped: everything goes silent at once, held and
-   * latched notes included. */
+   * out, after a tape stop on the master when Settings has one. Stop again
+   * while stopped (or during the tape stop): everything goes silent at
+   * once, held and latched notes included. */
   async function stopAll() {
     if (!host) return;
-    if (!playIntent) {
+    const stopping = tapeStop !== null;
+    endTapeStop();
+    if (!playIntent || stopping) {
       stick?.release();
       performanceActions.releaseSources(() => true);
       for (const release of latched.splice(0)) release();
@@ -928,8 +962,37 @@
     }
     playIntent = false;
     midiNotes.clear();
+    const beats = tapeStopBeats;
+    const block = punchBlock;
+    if (beats > 0 && block !== undefined && playing) {
+      setPerformanceParam(block, 'tape_time', [0.5, 1, 2, 4].indexOf(beats));
+      punch(block, 'tape', true, 'stop');
+      // The tape runs down over `beats`, then the transport stops under it.
+      tapeStop = { block, timer: setTimeout(endTapeStop, beats * 60000 / (song?.tempo ?? 120) + 60) };
+      return;
+    }
     host.stop();
     host.seek(0);
+  }
+
+  /** Ends a running tape stop: the transport stops at the start, and the
+   * tape lets go once the instruments' short tails are past. */
+  function endTapeStop() {
+    const stop = tapeStop;
+    if (!stop) return;
+    tapeStop = null;
+    clearTimeout(stop.timer);
+    host?.stop();
+    host?.seek(0);
+    setTimeout(() => {
+      punch(stop.block, 'tape', false, 'stop');
+      delete performanceValues[`${stop.block}:tape_time`];
+    }, playIntent ? 0 : 400);
+  }
+
+  function setTapeStop(beats: number) {
+    tapeStopBeats = beats;
+    try { localStorage.setItem('confu.gb1.tapeStop', String(beats)); } catch { /* preference */ }
   }
 
   // Paint newly mounted scopes from the last frame for this instrument.
@@ -1457,19 +1520,22 @@
     audio.audition(lane.instrument, pitch, 0.8, lane.kind === 'melodic' ? 160 : undefined);
   }
 
-  function playPiano(note: number, time: number) {
+  /** A roll key: sounds while pressed (or HELD), as a chord with CHORDS.
+   * Stopped, it also writes the selected step. */
+  function playPiano(note: number, time: number): (() => void) | undefined {
     if (track?.kind !== 'melodic') return;
     const [low, high] = midiNoteRange(track);
     if (note < low || note > high) return;
-    if (recording) {
-      playNotes(track, [note], 0.8, time);
-      return;
+    if (!recording && !playing && selectedStep < track.length) {
+      if (chords) {
+        const notes = chordOf(note).filter((n) => n >= low && n <= high);
+        editStep(selectedStep, { played: { note, chord: notes.slice(1).map((n) => n - note), velocity: 0.8 } }, false);
+      } else {
+        const current = track.patterns[pattern]?.[selectedStep];
+        submit({ type: 'setStep', track: track.id, pattern, step: selectedStep, value: { ...(current ?? blankStep()), note } });
+      }
     }
-    if (!playing && selectedStep < track.length) {
-      const current = track.patterns[pattern]?.[selectedStep];
-      submit({ type: 'setStep', track: track.id, pattern, step: selectedStep, value: { ...(current ?? blankStep()), note } });
-    }
-    void audition(track, note).catch(report);
+    return playPads([note], 0.8, time, false);
   }
 
   function recordPlayed(lane: Track, edit: StepEdit, time: number, advance: boolean) {
@@ -1497,26 +1563,27 @@
     void resolve().catch(report);
   }
 
-  function playNotes(lane: Extract<Track, { kind: 'melodic' }>, semitones: readonly number[], velocity: number, time: number, advance = false) {
-    const midiRoot = 60 + lane.root * 12;
-    const low = -midiRoot;
-    const high = 127 - midiRoot;
-    const root = semitones[0];
-    if (root === undefined || root < low || root > high) return;
-    const notes = semitones.filter((note) => note >= low && note <= high);
-    recordPlayed(lane, { played: { note: root, chord: notes.slice(1).map((note) => note - root), velocity } }, time, advance);
-    void startAudio().then((audio) => {
-      for (const note of notes) audio.audition(lane.instrument, lane.root + note / 12, velocity, 160);
-    }).catch(report);
-  }
-
   /** NOTE REPEAT grid of the pads, in ticks (0 off), on the selected track's
    * instrument, and its arpeggio pattern (0 repeats every held note). */
-  let padRepeat = $state(0);
-  let padPattern = $state(0);
-  /** HOLD: releases of pad notes wait here until HOLD turns off. */
-  let padLatch = false;
+  const masterKeys = $derived(playing && !recording);
+  const padRepeat = $derived(masterKeys || trackPerform === 'off' ? 0 : PERFORM_RATES[trackPerform === 'arp' ? arpRate : repeatRate]!.ticks);
+  const padPattern = $derived(trackPerform === 'arp' ? ARP_PATTERNS[arpStyle]!.code : 0);
+  // A change of mode lets go of the master and starts the track keys off.
+  $effect(() => {
+    void masterKeys;
+    untrack(() => {
+      trackPerform = 'off';
+      if (!masterHeld.repeat && !masterHeld.arp) return;
+      performanceActions.releaseSources(() => true);
+      perform('repeat', false);
+      perform('arp', false);
+    });
+  });
+  /** HOLD: releases of pad and roll notes wait here until HOLD turns off. */
   const latched: (() => void)[] = [];
+  $effect(() => { if (!hold) for (const release of latched.splice(0)) release(); });
+  // Another track ends HOLD (the scale and chromatic pads stay).
+  $effect(() => { void track?.id; untrack(() => { hold = false; }); });
   // On the block number, not the track: an edit (a recorded note) makes a
   // new track object, and turning repeat off and on drops the held notes.
   const repeatBlock = $derived(track?.instrument);
@@ -1528,22 +1595,31 @@
     void startAudio().then((audio) => audio.setRepeat(block, ticks, pattern)).catch(report);
     return () => host?.setRepeat(block, 0);
   });
-  function latchPads(on: boolean) {
-    padLatch = on;
-    if (!on) for (const release of latched.splice(0)) release();
+  /** CHORDS: a triad of the roll's scale on `semis` (the major scale of C
+   * when the scale has no seven notes), or a power chord off the scale. */
+  function chordOf(semis: number): number[] {
+    const picked = SCALES[rollScale.name];
+    const seven = picked?.length === 7;
+    const scale = seven ? picked : SCALES['Major']!;
+    const pc = ((semis - (seven ? rollScale.key : 0)) % 12 + 12) % 12;
+    const degree = scale.indexOf(pc);
+    if (degree < 0) return [semis, semis + 7];
+    const up = (steps: number) => scale[(degree + steps) % 7]! - pc + (degree + steps >= 7 ? 12 : 0);
+    return [semis, semis + up(2), semis + up(4)];
   }
 
   /** Pad notes sound while held (or latched). With NOTE REPEAT the engine retriggers them on its
    *  grid, and recording writes the notes it played (`recordRepeats`). */
-  function playPads(semitones: number[], velocity: number, time: number): (() => void) | undefined {
+  function playPads(pressed: number[], velocity: number, time: number, advance = true): (() => void) | undefined {
     const lane = track;
     if (lane?.kind !== 'melodic') return;
+    const semitones = chords && pressed.length === 1 ? chordOf(pressed[0]!) : pressed;
     const midiRoot = 60 + lane.root * 12;
     const notes = semitones.filter((note) => note >= -midiRoot && note <= 127 - midiRoot);
     const root = notes[0];
     if (root === undefined || root !== semitones[0]) return;
     const edit: StepEdit = { played: { note: root, chord: notes.slice(1).map((note) => note - root), velocity } };
-    recordPlayed(lane, edit, time, true);
+    recordPlayed(lane, edit, time, advance);
     const repeats = recordRepeats(lane, time);
     let releases: (() => void)[] | null = [];
     let done = false;
@@ -1561,7 +1637,7 @@
       repeats?.();
     };
     return () => {
-      if (padLatch) latched.push(end);
+      if (hold) latched.push(end);
       else end();
     };
   }
@@ -2070,11 +2146,6 @@
     showUndo(target.kind === 'reset' ? 'Mix reset' : `${target.kind === 'group' ? 'Group' : target.kind === 'return' ? 'Return' : 'Track'} deleted`);
   }
 
-  function masterPunch(param: 'repeat' | 'tape', pressed: boolean) {
-    const block = song?.routing.master.find((effect) => effect.module === 'confu.punch');
-    if (block) punch(block.id, param, pressed, 'shortcut');
-  }
-
   function punch(block: number, param: 'repeat' | 'tape', pressed: boolean, source: string) {
     const id = `${block}:${param}`;
     const sources = punches.get(id) ?? new Set<string>();
@@ -2100,43 +2171,63 @@
     }
   }
 
-  /** Master REPEAT drag rates (`repeat_div` indices): down slower, up faster. */
-  const REPEAT_RATES = [{ index: 2, label: '1/8' }, { index: 1, label: '1/16' }, { index: 0, label: '1/32' }] as const;
-  /** Vertical travel per rate step and horizontal travel to a full cut, in CSS px. */
-  const REPEAT_RATE_PX = 28;
-  const REPEAT_CUT_PX = 140;
-  let repeatGesture: { block: number; div: number } | null = null;
-
-  /** While REPEAT is held: vertical drag picks the rate, horizontal drag blends to a full cut.
-   *  Both are live engine params only; release restores the saved rate and cuts nothing. */
-  function dragRepeat(dx: number, dy: number) {
-    const block = punchBlock;
-    if (block === undefined || !repeat) return;
-    if (!repeatGesture) {
-      const saved = song?.params[block]?.['repeat_div'];
-      repeatGesture = { block, div: saved ?? descriptor('confu.punch').params.find((p) => p.id === 'repeat_div')!.default };
+  /** REPEAT or ARP pressed or let go (the strip keys, G and H): held on
+   * the master while the song plays, a switch for the track otherwise. */
+  function perform(key: 'repeat' | 'arp', pressed: boolean) {
+    // A held master key always lets go, whatever the mode is by now.
+    if (!masterKeys && !(masterHeld[key] && !pressed)) {
+      if (pressed) togglePerform(key);
+      return;
     }
-    const step = Math.max(-1, Math.min(1, Math.round(-dy / REPEAT_RATE_PX)));
-    const rate = REPEAT_RATES[1 + step]!;
-    const cut = Math.min(1, Math.abs(dx) / REPEAT_CUT_PX);
-    setPerformanceParam(block, 'repeat_div', rate.index);
-    setPerformanceParam(block, 'cut', cut);
+    const block = punchBlock;
+    if (block === undefined || masterHeld[key] === pressed) return;
+    masterHeld = { ...masterHeld, [key]: pressed };
+    if (pressed || masterHeld.repeat || masterHeld.arp) masterRate(block);
+    if (key === 'arp') setPerformanceParam(block, 'arp', pressed ? Math.min(4, ARP_PATTERNS[arpStyle]!.code) : 0);
+    punch(block, 'repeat', pressed, key);
+    if (!masterHeld.repeat && !masterHeld.arp) {
+      for (const param of ['repeat_div', 'arp']) {
+        const saved = song?.params[block]?.[param] ?? descriptor('confu.punch').params.find((p) => p.id === param)!.default;
+        setPerformanceParam(block, param as 'repeat_div' | 'arp', saved);
+        delete performanceValues[`${block}:${param}`];
+      }
+    }
+  }
+
+  /** The held master key's rate (ARP's while both are held). */
+  function masterRate(block: number) {
+    setPerformanceParam(block, 'repeat_div', PERFORM_RATES[masterHeld.arp ? arpRate : repeatRate]!.div);
+  }
+
+  function togglePerform(key: 'repeat' | 'arp') {
+    if (track?.kind !== 'melodic') { speakerMessage = 'REPEAT AND ARP PLAY MELODIC TRACKS'; return; }
+    trackPerform = trackPerform === key ? 'off' : key;
+    showPerform(key, trackPerform === key ? undefined : 'OFF');
+  }
+
+  /** A drag or arrow on REPEAT or ARP: `y` steps the rate (up faster), `x`
+   * ARP's style. */
+  function stepPerform(key: 'repeat' | 'arp', axis: 'x' | 'y', delta: number) {
+    const last = PERFORM_RATES.length - 1;
+    if (axis === 'x') arpStyle = ((arpStyle + delta) % ARP_PATTERNS.length + ARP_PATTERNS.length) % ARP_PATTERNS.length;
+    else if (key === 'arp') arpRate = Math.max(0, Math.min(last, arpRate + delta));
+    else repeatRate = Math.max(0, Math.min(last, repeatRate + delta));
+    const block = punchBlock;
+    if (masterKeys && block !== undefined && masterHeld[key]) {
+      masterRate(block);
+      if (key === 'arp') setPerformanceParam(block, 'arp', Math.min(4, ARP_PATTERNS[arpStyle]!.code));
+    }
+    showPerform(key);
+  }
+
+  function showPerform(key: 'repeat' | 'arp', value?: string) {
     clearTimeout(readoutTimer);
-    readout = { id: 'repeat', caption: 'Repeat', value: cut > 0 ? `${rate.label} · cut ${Math.round(cut * 100)}%` : rate.label };
+    readout = { id: key, caption: key === 'arp' ? 'Arp' : 'Repeat',
+      value: value ?? (key === 'arp' ? `${ARP_PATTERNS[arpStyle]!.label} ${PERFORM_RATES[arpRate]!.label}` : PERFORM_RATES[repeatRate]!.label) };
+    readoutTimer = setTimeout(() => { readout = null; }, 1200);
   }
 
-  function endRepeatGesture() {
-    const gesture = repeatGesture;
-    repeatGesture = null;
-    if (!gesture) return;
-    setPerformanceParam(gesture.block, 'repeat_div', gesture.div);
-    setPerformanceParam(gesture.block, 'cut', 0);
-    delete performanceValues[`${gesture.block}:repeat_div`];
-    delete performanceValues[`${gesture.block}:cut`];
-    readoutTimer = setTimeout(() => { readout = null; }, 600);
-  }
-
-  function setPerformanceParam(block: number, param: 'filter' | 'crush' | 'repeat_div' | 'cut', value: number) {
+  function setPerformanceParam(block: number, param: 'filter' | 'crush' | 'repeat_div' | 'cut' | 'arp' | 'tape_time', value: number) {
     const definition = descriptor('confu.punch').params.find((entry) => entry.id === param)!;
     if (!Number.isFinite(value)) return;
     const key = `${block}:${param}`;
@@ -2244,8 +2335,19 @@
         void audition(lane).catch(report);
       }
     } else if (key.length === 1 && noteKeys.includes(key) && track?.kind === 'melodic') {
-      playPiano(noteKeys.indexOf(key) + octave * 12 + octaveBase(track), event.timeStamp);
+      const release = playPiano(noteKeys.indexOf(key) + octave * 12 + octaveBase(track), event.timeStamp);
+      typedNotes.get(key)?.();
+      if (release) typedNotes.set(key, release);
     }
+  }
+
+  /** Roll notes played on the computer keyboard, until their key comes up. */
+  const typedNotes = new Map<string, () => void>();
+  function keyUp(event: KeyboardEvent) {
+    if (event.key === 'Shift') shifted = false;
+    const key = event.key.toLowerCase();
+    typedNotes.get(key)?.();
+    typedNotes.delete(key);
   }
 
   async function createSong(name: string) {
@@ -2614,10 +2716,16 @@
       onChange={(value) => { if (swing) applyControl(swing, value); }} onActive={(held) => { if (swing) holdControl(swing, held); }} />{/if}
     <HoldButton label="Fill" pressed={fill} hint="Hold to play Fill trigs (F)"
       onHold={(pressed, source) => performanceActions.dispatch('fill', source, pressed ? 'press' : 'release')} />
-    <HoldButton label="Repeat" pressed={repeat} disabled={punchBlock === undefined} hint="Hold to repeat (G). Drag up or down for 1/8, 1/16, 1/32; sideways to cut"
-      onHold={(pressed, source) => performanceActions.dispatch('repeat', source, pressed ? 'press' : 'release')} onDrag={dragRepeat} />
-    <HoldButton label="Tape" pressed={tape} disabled={punchBlock === undefined} hint="Hold to stop the tape (H)"
-      onHold={(pressed, source) => performanceActions.dispatch('tape', source, pressed ? 'press' : 'release')} />
+    {#each ['repeat', 'arp'] as const as key (key)}
+      <PerformKey label={key === 'arp' ? 'Arp' : 'Repeat'} top={key === 'arp' ? ARP_PATTERNS[arpStyle]!.label : undefined}
+        caption={PERFORM_RATES[key === 'arp' ? arpRate : repeatRate]!.label} latching={!masterKeys} split={key === 'arp'}
+        lit={masterKeys ? masterHeld[key] : trackPerform === key} disabled={masterKeys && punchBlock === undefined}
+        hint={masterKeys
+          ? `Hold to ${key === 'arp' ? 'arpeggiate' : 'repeat'} the master (${key === 'arp' ? 'H' : 'G'}). Drag ${key === 'arp' ? 'up or down for the rate, sideways for the style' : 'any way for the rate'}`
+          : `Tap to ${key === 'arp' ? 'arpeggiate' : 'repeat'} the notes you play on this track, and record them (${key === 'arp' ? 'H' : 'G'}). Drag ${key === 'arp' ? 'up or down for the rate, sideways for the style' : 'any way for the rate'}`}
+        onHold={(pressed, source) => performanceActions.dispatch(key, source, pressed ? 'press' : 'release')}
+        onToggle={() => togglePerform(key)} onStep={(axis, delta) => stepPerform(key, axis, delta)} />
+    {/each}
     <button type="button" class="gb-text-key cx-keep" class:is-taking={take} aria-pressed={take !== null} disabled={!take && graphBusy}
       aria-label={take ? `Keep: bar ${takeDone} of ${keepBars}` : `Keep ${bars(keepBars).toLowerCase()}`}
       title="Record the next bars to a WAV from the next bar line. Hold and drag up or down for one bar, sideways for big jumps. Press again to stop early"
@@ -2642,7 +2750,7 @@
         <PadGrid actions={padActions} {track} {lane} length={track.length} selected={selectedStep} held={heldStep} {picked} {playhead}
           {lights} pitchParam={trackInfo?.pitchParam ?? null} {pitchBase} keyHints=''
           onPage={(first) => { seqOffset = first; }}
-          onToggle={toggleStep} onPaint={paintSteps} onNotes={playPads} onRepeat={(ticks, pattern) => { padRepeat = ticks; padPattern = pattern; }} onLatch={latchPads} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
+          onToggle={toggleStep} onPaint={paintSteps} onNotes={playPads} bind:chromatic bind:chords bind:hold scale={rollScale} onReset={(index) => editStep(index, { reset: true })} onEdit={editStep} onHold={holdStep}
           onPick={(steps) => { picked = steps; if (!steps.length) heldStep = null; else if (heldStep === null || !steps.includes(heldStep)) holdStep(steps[steps.length - 1]!); }} onLocks={lockSteps}
           onLength={setLength} onReadout={(caption, value) => { clearTimeout(readoutTimer); readout = { id: 'pad', caption, value }; readoutTimer = setTimeout(() => { readout = null; }, 1200); }} />
       {:else if area === 'mixer'}
@@ -2846,7 +2954,7 @@
 {#if song && workspace}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Studio shortcuts run when the instrument has focus.) -->
   <div class="gb gb-studio cx-studio" class:cf-show-keys={hints} class:is-party={party && !reduced} data-party={partyBeat % 2} class:is-shift={secondLayer}
-    role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={(event) => { if (event.key === 'Shift') shifted = false; }}>
+    role="application" aria-label="CONFUstudio" tabindex="0" onkeydown={keyboard} onkeyup={keyUp}>
     <Stage width={DEVICE.width} height={DEVICE.height} grow={GROW} bind:extra sideWidth={SIDE_WIDTH} {left} {right} showLeft={panels.left} showRight={panels.right} {device} onCloseDrawer={() => closeSide()} bind:drawer bind:sidesInline />
     {#if deleteNotice && wsState?.revision === deleteUndoRevision}
       <div class="gb-delete-toast" role="status">{deleteText} <button type="button" class="gb-text-key" onclick={() => void history()}>Undo</button></div>
@@ -2863,6 +2971,9 @@
   </header>
   <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={() => capLibrary.show()}>Swap knobs</button>
   <button type="button" class="gb-text-key" aria-haspopup="dialog" onclick={() => keyBindings.show()}>Keyboard</button>
+  <button type="button" class="gb-text-key" title="Stop runs the tape down over this length first; a second Stop cuts it short"
+    onclick={() => setTapeStop(TAPE_STOP_BEATS[(TAPE_STOP_BEATS.indexOf(tapeStopBeats as 0) + 1) % TAPE_STOP_BEATS.length]!)}>
+    Tape stop: {tapeStopBeats ? `${tapeStopBeats === 0.5 ? '1/2' : tapeStopBeats} beat${tapeStopBeats > 1 ? 's' : ''}` : 'off'}</button>
   <button type="button" class="gb-text-key" disabled={midiConnecting} onclick={() => void toggleMidi()}>
     {disconnectMidi ? 'Disable MIDI input' : 'Enable MIDI input'}
   </button>

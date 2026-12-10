@@ -81,7 +81,9 @@ Update a schematic in the same change that alters the circuit it draws.
   notes keep repeating. Stopped, the grid runs from the press at the tempo. The record's
   `u16` pattern field turns it into an arpeggiator (1 up, 2 down, 3 up-down,
   4 random, 5 as played; 0 repeats): each line releases the chord and plays
-  one held note. The host re-sends the grid to slots a new patch creates.
+  one held note. The host re-sends the grid to slots a new patch creates. The strip's
+  REPEAT and ARP keys set it for the selected track when the song is
+  stopped or recording; pads and roll keys feed it held notes.
   Runtime only, never in the song.
 - **Determinism.** Musical time is anchored (`Transport::tick_at` /
   `frame_of`), all transcendental math goes through `libm`, and nothing in
@@ -408,8 +410,12 @@ frequency and width, then the sends and pan. Tests: `mixer::tests`.
 
 ```
  bus    : main + Σ return X·gainX (A–H) ─► gain (dB)
- inserts: punch: Repeat (beat slice loop) ─► Tape stop ─► Crush ─► one-knob Filter
-          bit-exact passthrough at rest
+ inserts: punch: Repeat (beat slice loop, 1/32–1/4 and 1/16T, 1/32T;
+                 `arp` pitches passes after the first to +7/+12/+19 st,
+                 each pass and inner loop gated) ─► Tape stop ─► Crush
+                 ─► one-knob Filter; bit-exact passthrough at rest
+          host: strip REPEAT/ARP hold it while playing; Stop holds the
+                tape for `tape_time`, then stops the transport
  limiter: 4× oversampled peak detector ─► sliding min ─► 2 ms ─► 2 ms averages
           (S-curve attack); audio delayed 4 ms + 24 samples (216 at 48 kHz);
           ceiling glides over 30 ms; detector targets

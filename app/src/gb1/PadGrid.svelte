@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import { CONDITIONS, MAX_STEPS, type LockEdit, type Step, type StepEdit, type StepLight } from '../document';
-  import { ARP_PATTERNS } from '../protocol';
+  import { SCALES } from './PianoRoll.svelte';
   import { cap, light, noteName, noteRange, toneOf, type Track } from './controls';
 
   /**
@@ -22,7 +22,7 @@
    * ends it. Picked steps share the MICRO and COND boxes, and COPY, PASTE
    * and CLEAR act on them alone.
    */
-  let { actions, track, lane, length, selected, held, picked, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onPick, onLocks, onPaint, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes, onRepeat, onLatch }: {
+  let { actions, track, lane, length, selected, held, picked, playhead, lights, pitchParam, pitchBase, keyHints, onToggle, onPick, onLocks, onPaint, onReset, onEdit, onHold, onLength, onReadout, onPage, onNotes, chromatic: chromaticOn = $bindable(false), chords = $bindable(false), hold = $bindable(false), scale }: {
     /** Pattern keys (copy, paste, clear) above the function pads. */
     actions?: Snippet;
     track: Track;
@@ -47,11 +47,14 @@
      * record the first, if the track holds that note). The notes sound
      * until the returned release runs. */
     onNotes: (semitones: number[], velocity: number, time: number) => (() => void) | undefined;
-    /** NOTE REPEAT: retrigger held notes every `ticks` on the engine clock
-     * (0 is off), all together or one at a time as arpeggio `pattern`. */
-    onRepeat: (ticks: number, pattern: number) => void;
-    /** HOLD: notes keep sounding after the pads are released, until HOLD turns off. */
-    onLatch: (on: boolean) => void;
+    /** Pads as a keyboard (melodic tracks), shared with the piano roll. */
+    chromatic?: boolean;
+    /** CHORDS: a played key sounds a chord of the scale. */
+    chords?: boolean;
+    /** HOLD: notes keep sounding after the keys are released, until HOLD turns off. */
+    hold?: boolean;
+    /** The roll's scale, lit on the keys. */
+    scale: { key: number; name: string };
     onReset: (index: number) => void;
     /** A slide: these steps turn on (from an empty pad) or off (from a
      * filled one), as one undo step. */
@@ -74,42 +77,17 @@
   const bars = [1, 2, 3, 4];
   /** The fixed level the Vel 90 key gives new steps and played notes. */
   const FIXED = 0.9;
-  /** NOTE REPEAT rates, slow to fast, in ticks (960 a quarter note). */
-  const RATES = [
-    { label: '1/4', ticks: 960 }, { label: '1/8', ticks: 480 }, { label: '1/16', ticks: 240 },
-    { label: '1/16T', ticks: 160 }, { label: '1/32', ticks: 120 }, { label: '1/32T', ticks: 80 },
-  ] as const;
-  /** Vertical travel per NOTE REPEAT rate while dragging the key, in CSS px. */
-  const RATE_PX = 22;
   let page = $state(0);
   let pinnedPage = $state(false);
   /** Pads as a keyboard: 16 semitones from `base`, low notes at the bottom. */
-  /** The CHROMATIC key cycles off → chromatic → chords → off. */
-  let keyboard = $state<'off' | 'chromatic' | 'chords'>('off');
-  const chromatic = $derived(keyboard !== 'off');
-  const chords = $derived(keyboard === 'chords');
+  const chromatic = $derived(chromaticOn && track.kind === 'melodic');
   /** ACCENT (full velocity, accented steps) or VEL 90; never both, or neither. */
   let velocityMode = $state<'accent' | 'vel90' | null>(null);
   const fixed = $derived(velocityMode !== null);
   const fixedVelocity = $derived(velocityMode === 'accent' ? 1 : FIXED);
-  /** The REPEAT key cycles off → repeat → arpeggio → off. */
-  let repeatMode = $state<'off' | 'repeat' | 'arp'>('off');
-  const repeatOn = $derived(repeatMode !== 'off');
-  let rate = $state(2);
-  /** The arpeggio pattern, an index into ARP_PATTERNS. */
-  let arp = $state(0);
-  const repeatLabel = $derived(repeatMode === 'arp' ? `${ARP_PATTERNS[arp]!.label} ${RATES[rate]!.label}` : RATES[rate]!.label);
-  let latch = $state(false);
-  // Unmounting (another area, another track's pads) turns both off.
-  $effect(() => {
-    onRepeat(repeatOn ? RATES[rate]!.ticks : 0, repeatMode === 'arp' ? ARP_PATTERNS[arp]!.code : 0);
-    return () => onRepeat(0, 0);
-  });
-  $effect(() => { onLatch(latch); return () => onLatch(false); });
   /** Releases of the chromatic keys under a finger, by pointer. */
   const sounding = new Map<number, () => void>();
   let base = $state(0);
-  $effect(() => { if (track.kind !== 'melodic') keyboard = 'off'; });
   const paged = $derived(length > PAGE);
   const pages = $derived(paged ? Math.ceil(length / PAGE) : 1);
   $effect(() => {
@@ -127,8 +105,11 @@
    * lit, the key note brightest; every key plays and records (v12). */
   const keys = $derived(Array.from({ length: PAGE }, (_, i) => base + (3 - Math.floor(i / 4)) * 4 + (i % 4)));
   const pc = (semis: number) => ((Math.round(semis) % 12) + 12) % 12;
-  /** In the track's scale, at any octave. */
-  const inTrack = (semis: number) => track.kind === 'melodic' && track.rows.some((row) => pc(row) === pc(semis));
+  /** In the roll's scale, or without one a note the track holds, at any octave. */
+  const scaled = $derived(scale.name !== 'Chromatic' && SCALES[scale.name]);
+  const inTrack = (semis: number) => scaled ? scaled.includes((pc(semis) - scale.key + 12) % 12)
+    : track.kind === 'melodic' && track.rows.some((row) => pc(row) === pc(semis));
+  const keyNote = $derived(scaled ? scale.key : 0);
   /** The scale's notes over the whole note range, low to high: a sideways
    * drag on a pad walks them. */
   const scaleNotes = $derived(track.kind !== 'melodic' ? [] : (() => {
@@ -152,20 +133,10 @@
     page = Math.max(0, Math.min(pages - 1, page - direction));
     pinnedPage = true;
   }
-  /** A diatonic triad of the track's key (major) on `semis`, or a power
-   * chord off key. */
-  function chord(semis: number): number[] {
-    const scale = [0, 2, 4, 5, 7, 9, 11];
-    const pc = ((semis % 12) + 12) % 12;
-    const degree = scale.indexOf(pc);
-    if (degree < 0) return [semis, semis + 7];
-    const up = (steps: number) => scale[(degree + steps) % 7]! - pc + (degree + steps >= 7 ? 12 : 0);
-    return [semis, semis + up(2), semis + up(4)];
-  }
   function play(semis: number, time: number): (() => void) | undefined {
     if (track.kind !== 'melodic') return;
     onReadout(chords ? 'CHORD' : 'NOTE', pitchName(semis));
-    return onNotes(chords ? chord(semis) : [semis], fixed ? fixedVelocity : 0.8, time);
+    return onNotes([semis], fixed ? fixedVelocity : 0.8, time);
   }
   function strike(event: PointerEvent, semis: number) {
     if (event.button !== 0) return;
@@ -187,68 +158,17 @@
   }
   $effect(() => () => { for (const release of sounding.values()) release(); sounding.clear(); });
 
-  /** NOTE REPEAT key: a click cycles off → repeat → arpeggio; a vertical
-   * drag picks the rate (and turns repeat on), a sideways drag the
-   * arpeggio pattern (and turns the arpeggio on). The first clear direction
-   * of the drag decides which. */
-  let rateDrag: { pointer: number; x: number; y: number; rate: number; arp: number; axis: 'x' | 'y' | null } | null = null;
-  function rateDown(event: PointerEvent) {
-    if (event.button !== 0) return;
-    try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* pointer gone */ }
-    rateDrag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, rate, arp, axis: null };
-  }
-  function rateMove(event: PointerEvent) {
-    if (!rateDrag || rateDrag.pointer !== event.pointerId) return;
-    const dx = event.clientX - rateDrag.x;
-    const dy = rateDrag.y - event.clientY;
-    if (!rateDrag.axis) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < SLOP) return;
-      rateDrag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-    }
-    if (rateDrag.axis === 'y') {
-      rate = Math.max(0, Math.min(RATES.length - 1, rateDrag.rate + Math.round(dy / RATE_PX)));
-      if (repeatMode === 'off') repeatMode = 'repeat';
-    } else {
-      const n = ARP_PATTERNS.length;
-      arp = (((rateDrag.arp + Math.round(dx / RATE_PX)) % n) + n) % n;
-      repeatMode = 'arp';
-    }
-    onReadout(repeatMode === 'arp' ? 'ARP' : 'REPEAT', repeatLabel);
-  }
-  function cycleRepeat() {
-    repeatMode = repeatMode === 'off' ? 'repeat' : repeatMode === 'repeat' ? 'arp' : 'off';
-    onReadout(repeatMode === 'arp' ? 'ARP' : 'REPEAT', repeatOn ? repeatLabel : 'OFF');
-  }
-  function rateUp(event: PointerEvent) {
-    if (!rateDrag || rateDrag.pointer !== event.pointerId) return;
-    const { axis } = rateDrag;
-    rateDrag = null;
-    if (axis || event.type === 'pointercancel') return;
-    cycleRepeat();
-  }
-  function rateKey(event: KeyboardEvent) {
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      event.stopPropagation();
-      rate = Math.max(0, Math.min(RATES.length - 1, rate + (event.key === 'ArrowUp' ? 1 : -1)));
-      onReadout(repeatMode === 'arp' ? 'ARP' : 'REPEAT', repeatLabel);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      event.preventDefault();
-      event.stopPropagation();
-      const n = ARP_PATTERNS.length;
-      arp = (arp + (event.key === 'ArrowRight' ? 1 : n - 1)) % n;
-      repeatMode = 'arp';
-      onReadout('ARP', repeatLabel);
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      cycleRepeat();
-    }
-  }
   // Another pad mode ends the pick.
-  $effect(() => { void keyboard; if (untrack(() => picked.length)) untrack(() => onPick([])); });
-  function cycleKeyboard() {
-    keyboard = keyboard === 'off' ? 'chromatic' : keyboard === 'chromatic' ? 'chords' : 'off';
-    onReadout('PADS', keyboard === 'off' ? 'STEPS' : keyboard.toUpperCase());
+  $effect(() => { void chromatic; if (untrack(() => picked.length)) untrack(() => onPick([])); });
+  function toggleChromatic() {
+    chromaticOn = !chromatic;
+    onReadout('PADS', chromaticOn ? 'CHROMATIC' : 'STEPS');
+  }
+  /** CHORDS also turns the keyboard on; it stays on for the piano roll. */
+  function toggleChords() {
+    chords = !chords;
+    if (chords) chromaticOn = true;
+    onReadout('CHORDS', chords ? 'ON' : 'OFF');
   }
   function pickVelocity(mode: 'accent' | 'vel90') {
     velocityMode = velocityMode === mode ? null : mode;
@@ -598,7 +518,7 @@
       {#each keys as semis, i (i)}
         {@const held = inTrack(semis)}
         <button type="button" class="cx-pad is-key" data-gesture
-          class:is-root={((semis % 12) + 12) % 12 === 0} class:is-scale={held}
+          class:is-root={pc(semis) === keyNote} class:is-scale={held}
           style:grid-column={i % 4 + 1} style:grid-row={Math.floor(i / 4) + 1}
           aria-label={`Play ${pitchName(semis)}${chords ? ' chord' : ''}${held ? '' : ', off the scale'}`}
           onpointerdown={(event) => strike(event, semis)}
@@ -642,20 +562,18 @@
           <span class="cx-fn-icon" aria-hidden="true">▼</span><span class="label-11">{chromatic ? 'Oct' : 'Page'}</span></button>
       </div>
       <div class="cx-fn-split">
-        <button type="button" class="cx-pad is-function is-half" aria-pressed={repeatOn} data-gesture class:is-arp={repeatMode === 'arp'}
-          aria-label={repeatMode === 'arp' ? `Arpeggio ${repeatLabel}` : `Note repeat ${RATES[rate]!.label}`}
-          title="Click: off, repeat, arpeggio. Drag up or down for the rate, sideways for the arpeggio pattern"
-          style:touch-action="none"
-          data-wheel-keys onpointerdown={rateDown} onpointermove={rateMove} onpointerup={rateUp} onpointercancel={rateUp} onkeydown={rateKey}>
-          <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">{repeatMode === 'arp' ? 'Arp' : 'Repeat'} <b class="cx-fn-rate">{repeatLabel}</b></span></button>
-        <button type="button" class="cx-pad is-function is-half" aria-pressed={latch} aria-label="Hold notes"
-          title="Played notes keep sounding until Hold is off" onclick={() => { latch = !latch; }}>
+        <button type="button" class="cx-pad is-function is-half" aria-pressed={hold} aria-label="Hold notes"
+          title="Played notes keep sounding until Hold is off (another track turns it off)" onclick={() => { hold = !hold; }}>
           <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Hold</span></button>
+        <button type="button" class="cx-pad is-function is-half" aria-pressed={chromatic} disabled={track.kind !== 'melodic'}
+          aria-label="Chromatic pads" title={track.kind === 'melodic' ? 'The pads play notes; the piano roll\'s scale is lit' : 'Drum tracks have no keyboard'}
+          onclick={toggleChromatic}>
+          <i class="cx-fn-led" aria-hidden="true"></i><span class="label-11">Chromatic</span></button>
       </div>
-      <button type="button" class="cx-pad is-function" aria-pressed={chromatic} disabled={track.kind !== 'melodic'}
-        aria-label={`Pad keyboard: ${keyboard}`} title={track.kind === 'melodic' ? 'Cycle: chromatic, chords, off' : 'Drum tracks have no keyboard'}
-        onclick={cycleKeyboard}>
-        <i class="cx-fn-led" class:is-chords={chords} aria-hidden="true"></i><span class="label-11">{chords ? 'Chords' : 'Chromatic'}</span></button>
+      <button type="button" class="cx-pad is-function" aria-pressed={chords} disabled={track.kind !== 'melodic'}
+        aria-label="Chords" title={track.kind === 'melodic' ? 'Each key plays a chord of the scale, here and in the piano roll' : 'Drum tracks have no keyboard'}
+        onclick={toggleChords}>
+        <i class="cx-fn-led is-chords" aria-hidden="true"></i><span class="label-11">Chords</span></button>
       <div class="cx-fn-split">
         <button type="button" class="cx-pad is-function is-half" aria-pressed={velocityMode === 'accent'} aria-label="Accent"
           title="New steps accented at full velocity; played notes at full velocity" onclick={() => pickVelocity('accent')}>

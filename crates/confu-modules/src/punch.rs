@@ -8,6 +8,11 @@
 //!    beat repeats the beat you are in, in time. The first pass of the loop
 //!    *is* the live signal (it is recorded while it plays), so engaging never
 //!    clicks; each wrap crossfades the slice's continuation into its start.
+//!    With `arp` set, every pass after the first replays the slice pitched
+//!    to the next note of an arpeggio on 0, +7, +12 and +19 semitones (up,
+//!    down, up-down or random): the slice is read that much faster and
+//!    loops inside the grid line, and each pass and inner loop is gated by
+//!    a short fade, so the steps never click.
 //! 2. **Tape** (hold): a tape stop. Speed falls linearly to zero over
 //!    `tape_time` beats; level follows speed, as a slowing playback head's
 //!    does, so it ends in silence instead of a held DC value.
@@ -49,9 +54,14 @@ const TAPE_TIME: usize = 3;
 const FILTER: usize = 4;
 const CRUSH: usize = 5;
 const CUT: usize = 6;
+const ARP: usize = 7;
 
-/// Repeat lengths in beats for `repeat_div`: 1/32, 1/16, 1/8, 1/4 note.
-pub const REPEAT_DIVISIONS: [f64; 4] = [0.125, 0.25, 0.5, 1.0];
+/// Repeat lengths in beats for `repeat_div`: 1/32, 1/16, 1/8, 1/4 note,
+/// then the 1/16 and 1/32 triplets (appended, so saved indices keep their
+/// meaning).
+pub const REPEAT_DIVISIONS: [f64; 6] = [0.125, 0.25, 0.5, 1.0, 1.0 / 6.0, 1.0 / 12.0];
+/// Arpeggio notes of a pitched repeat, in semitones.
+pub const ARP_SEMITONES: [f32; 4] = [0.0, 7.0, 12.0, 19.0];
 /// Tape stop lengths in beats for `tape_time`.
 pub const TAPE_BEATS: [f64; 4] = [0.5, 1.0, 2.0, 4.0];
 /// Longest repeat slice, in seconds (slow tempos are clamped to it).
@@ -100,10 +110,12 @@ const fn choice(id: &'static str, name: &'static str, default: f32) -> ParamDesc
     }
 }
 
-const PARAMS: [ParamDescriptor; 7] = [
+const PARAMS: [ParamDescriptor; 8] = [
     switch("repeat", "Repeat"),
     ParamDescriptor {
-        labels: &["1/32", "1/16", "1/8", "1/4"],
+        max: 5.0,
+        curve: Curve::Stepped(6),
+        labels: &["1/32", "1/16", "1/8", "1/4", "1/16T", "1/32T"],
         ..choice("repeat_div", "Repeat Length", 1.0)
     },
     switch("tape", "Tape Stop"),
@@ -146,6 +158,12 @@ const PARAMS: [ParamDescriptor; 7] = [
         smoothing: Smoothing::Exponential { ms: CUT_GLIDE_MS },
         labels: &[],
     },
+    ParamDescriptor {
+        max: 4.0,
+        curve: Curve::Stepped(5),
+        labels: &["Off", "Up", "Down", "Up-Down", "Random"],
+        ..choice("arp", "Repeat Arp", 0.0)
+    },
 ];
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -163,7 +181,7 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.punch",
     name: "Punch FX",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &PORTS,
@@ -176,7 +194,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         pages: &[
             Page {
                 name: "Hold",
-                params: &["repeat", "repeat_div", "tape", "tape_time"],
+                params: &["repeat", "repeat_div", "arp", "tape", "tape_time"],
             },
             Page {
                 name: "Sweep",
@@ -247,6 +265,12 @@ struct Slicer {
     /// Samples since the slice start (kept below `2 * len` once the slice
     /// is captured).
     pos: usize,
+    /// Playback speed of this pass (1 plays the slice as captured).
+    ratio: f32,
+    /// Fade every pass in and out (an arpeggio is playing).
+    gated: bool,
+    /// A pass just ended: the next one may take a new ratio.
+    wrapped: bool,
 }
 
 impl Slicer {
@@ -262,6 +286,8 @@ impl Slicer {
         self.capturing = false;
         self.len = 0;
         self.pos = 0;
+        self.ratio = 1.0;
+        self.wrapped = false;
     }
 
     /// Starts a slice of `len` samples whose first `back` samples are
@@ -275,6 +301,8 @@ impl Slicer {
         self.len = len;
         self.pos = back;
         self.capturing = true;
+        self.ratio = 1.0;
+        self.wrapped = false;
     }
 
     #[inline]
@@ -290,19 +318,41 @@ impl Slicer {
         }
         let k = self.pos % len;
         let mut out = [0.0; 2];
-        for (ch, o) in out.iter_mut().enumerate() {
-            let s = &self.data[ch];
-            *o = if self.pos >= len && k < fade {
-                let g = k as f32 / fade as f32;
-                s[len + k] + (s[k] - s[len + k]) * g
-            } else {
-                s[k]
-            };
+        if self.ratio != 1.0 && self.pos >= len {
+            // A pitched pass: the slice read `ratio` times as fast, looping
+            // inside the grid line, each inner loop gated.
+            let q = (k as f32 * self.ratio) % len as f32;
+            let i = (q as usize).min(len - 1);
+            let frac = q - i as f32;
+            let j = if i + 1 < len { i + 1 } else { 0 };
+            let e = ((len as f32 - q) / fade as f32).min(q / fade as f32).min(1.0);
+            for (ch, o) in out.iter_mut().enumerate() {
+                let s = &self.data[ch];
+                *o = (s[i] + (s[j] - s[i]) * frac) * e;
+            }
+        } else {
+            for (ch, o) in out.iter_mut().enumerate() {
+                let s = &self.data[ch];
+                *o = if self.pos >= len && k < fade {
+                    let g = k as f32 / fade as f32;
+                    s[len + k] + (s[k] - s[len + k]) * g
+                } else {
+                    s[k]
+                };
+            }
+        }
+        if self.gated {
+            let mut e = ((len - k) as f32 / fade as f32).min(1.0);
+            if self.pos >= len {
+                e = e.min(k as f32 / fade as f32);
+            }
+            out = [out[0] * e, out[1] * e];
         }
         self.pos += 1;
         if self.pos >= 2 * len {
             self.pos -= len;
         }
+        self.wrapped = self.pos % len == 0;
         out
     }
 }
@@ -325,6 +375,12 @@ pub struct Punch {
     swap: LinearRamp,
     repeating: bool,
     repeat_mix: LinearRamp,
+    /// `arp` style (0 off) and the passes it has played since the press.
+    arp_style: u8,
+    arp_pass: usize,
+    arp_note: usize,
+    /// Xorshift state for the random style; never zero.
+    arp_seed: u32,
 
     /// Post-repeat history the tape reads from.
     tape_ring: Ring,
@@ -359,6 +415,10 @@ impl Default for Punch {
             swap: LinearRamp::new(1.0),
             repeating: false,
             repeat_mix: LinearRamp::new(0.0),
+            arp_style: 0,
+            arp_pass: 0,
+            arp_note: 0,
+            arp_seed: 0x2545_F491,
             tape_ring: Ring::default(),
             taping: false,
             tape_speed: 1.0,
@@ -431,6 +491,8 @@ impl Punch {
         self.start_slice(ctx, frame);
         self.swap.reset(1.0);
         self.repeating = true;
+        self.arp_pass = 0;
+        self.arp_note = 0;
         // The first pass is the live signal, so full mix at once is seamless.
         self.repeat_mix.reset(1.0);
         self.repeat_mix.set_target(1.0);
@@ -444,10 +506,43 @@ impl Punch {
         self.swap.set_target(1.0);
     }
 
+    /// The playback speed of the next arpeggio pass.
+    fn next_ratio(&mut self) -> f32 {
+        self.arp_pass += 1;
+        let n = self.arp_pass;
+        let count = ARP_SEMITONES.len();
+        self.arp_note = match self.arp_style {
+            0 => 0,
+            1 => n % count,
+            2 => (count - n % count) % count,
+            3 => [0, 1, 2, 3, 2, 1][n % 6],
+            _ => {
+                let mut x = self.arp_seed;
+                loop {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    if (x as usize) % count != self.arp_note {
+                        break;
+                    }
+                }
+                self.arp_seed = x;
+                (x as usize) % count
+            }
+        };
+        math::exp2(ARP_SEMITONES[self.arp_note] / 12.0)
+    }
+
     #[inline]
     fn repeat(&mut self, x: [f32; 2]) -> [f32; 2] {
         let fade = self.fade;
         let out = self.slicers[self.active].tick(x, fade);
+        if self.slicers[self.active].wrapped {
+            let ratio = self.next_ratio();
+            let slicer = &mut self.slicers[self.active];
+            slicer.ratio = ratio;
+            slicer.gated = self.arp_style != 0 || ratio != 1.0;
+        }
         let g = self.swap.tick();
         let out = if g < 1.0 && self.slicers[1 - self.active].len > 0 {
             let old = self.slicers[1 - self.active].tick(x, fade);
@@ -592,6 +687,10 @@ impl Module for Punch {
         self.tape_gain = 1.0;
         let frame = ctx.transport.frame;
         let repeat_on = ctx.params[REPEAT] >= 0.5;
+        self.arp_style = libm::roundf(ctx.params[ARP]).clamp(0.0, 4.0) as u8;
+        if self.arp_style != 0 {
+            self.slicers[self.active].gated = true;
+        }
         if repeat_on && !self.repeating {
             self.engage_repeat(ctx, frame);
         } else if repeat_on
@@ -777,6 +876,35 @@ mod tests {
                 assert_eq!(ol[n], l[n - pass * sixteenth], "pass {pass}, frame {n}");
             }
         }
+    }
+
+    #[test]
+    fn an_arp_repeat_steps_up_in_pitch_without_clicks() {
+        let (l, r) = (sine(6 * BEAT, 400.0), sine(6 * BEAT, 400.0));
+        let sixteenth = BEAT / 4;
+        let line = 2 * BEAT;
+        let [ol, _] = run(&l, &r, |f| {
+            with(&[(REPEAT, if f >= line { 1.0 } else { 0.0 }), (ARP, 1.0)])
+        });
+        let rises = |from: usize| {
+            ol[from..from + sixteenth]
+                .windows(2)
+                .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+                .count() as f32
+        };
+        // Passes 1, 2, 3: +7, +12 and +19 semitones over the live pass 0.
+        let live = rises(line);
+        for (pass, semis) in [(1, 7.0), (2, 12.0), (3, 19.0)] {
+            let want = live * math::exp2(semis / 12.0);
+            let got = rises(line + pass * sixteenth);
+            assert!((got - want).abs() <= want * 0.08 + 2.0, "pass {pass}: {got} rises, want {want}");
+        }
+        // Each step and inner loop is gated: no sample jumps.
+        let step = ol[line..line + 8 * sixteenth]
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(step < 0.15, "largest step {step}");
     }
 
     #[test]

@@ -62,7 +62,7 @@ export const commands: readonly Command[] = [
 export const fixedKeys: readonly { keys: string; label: string }[] = [
   { keys: 'Z S X D C V G B H N J M', label: 'Piano keys, an octave from C (melodic tracks)' },
   { keys: 'Z X C V B', label: 'Play the drums (drum tracks)' },
-  { keys: 'F, G, H (hold)', label: 'Fill, repeat and tape stop while held' },
+  { keys: 'F, G, H', label: 'Fill (held); repeat and arp: held on the master while playing, a switch for the track when stopped' },
   { keys: 'Esc', label: 'Close, cancel or go back to the sequencer' },
   { keys: 'Alt + arrows', label: 'Move the focused track or group' },
 ];
