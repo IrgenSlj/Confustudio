@@ -181,7 +181,7 @@
 <svelte:window onkeydown={keys} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions (The bench only pans and zooms; every control inside is reachable by keyboard.) -->
-<div class="cx-bench" bind:this={element} onwheel={onWheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+<div class="cx-bench" bind:this={element} onwheel={onWheel} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onlostpointercapture={up}>
   <div class="cx-bench-content" class:is-small={scale < 0.5} inert={drawer !== null} style:width={`${contentWidth}px`} style:height={`${height}px`}
     style:transform={`translate(${offset.x}px, ${offset.y}px) scale(${scale})`}
     style:--cx-scale={scale} style:--cx-side={`${sideWidth}px`} style:--cx-gap={`${GAP}px`} style:--cx-device-w={`${width}px`}>

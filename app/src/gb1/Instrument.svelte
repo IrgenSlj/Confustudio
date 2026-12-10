@@ -22,6 +22,7 @@
   import { faceOf } from './faces';
   import { readTrackFile } from '../track-file';
   import InstrumentPanel from './InstrumentPanel.svelte';
+  import GroupPanel from './GroupPanel.svelte';
   import KnobLibrary from './KnobLibrary.svelte';
   import { factoryCaps, type KnobPreferences } from './knob-library';
   import { knobStore } from './knob-store.svelte';
@@ -317,6 +318,22 @@
   let wavFile = $state<{ blob: Blob; title: string } | null>(null);
   let wavRender: AbortController | undefined;
   let audioStatus = $state('');
+  /** Notices pop up over the device: a message goes after a few seconds, an
+   * audio problem stays until it clears, and a tap puts either away. */
+  const toast = $derived(status || audioStatus);
+  let toastHidden = $state('');
+  $effect(() => {
+    const text = status;
+    if (!text) return;
+    const timer = setTimeout(() => { if (status === text) status = ''; }, 5000);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    const text = audioStatus;
+    if (!/recovered|resynced/i.test(text)) return;
+    const timer = setTimeout(() => { if (audioStatus === text) audioStatus = ''; }, 5000);
+    return () => clearTimeout(timer);
+  });
   let muted = $state.raw<Set<number>>(new Set());
   let solo = $state.raw<Set<number>>(new Set());
   let muteTick = $state(-1);
@@ -1731,19 +1748,23 @@
   }
 
   async function ungroup(group: number) {
-    if (!song) return;
+    if (!song) return false;
     const name = song.routing.groups?.find((candidate) => candidate.strip.id === group)?.name ?? 'Group';
-    if (await editGraph({ type: 'ungroup', group })) {
-      if (chainTarget === 'group') chainTarget = 'voice';
-      speakerMessage = `${name.toUpperCase()} UNGROUPED`;
-    }
+    if (!(await editGraph({ type: 'ungroup', group }))) return false;
+    if (chainTarget === 'group') chainTarget = 'voice';
+    speakerMessage = `${name.toUpperCase()} UNGROUPED`;
+    return true;
   }
 
   function groupKey(group: Group, gesture: 'tap' | 'double', _trigger: HTMLButtonElement, immediate: boolean) {
     if (!song) return;
     const lanes = members(song, group);
-    if (gesture === 'double') { if (lanes.length) muteLanes(lanes, immediate); return; }
-    if (!lanes.length) { status = `${group.name} has no tracks: drag one in, or ungroup it from the mixer`; return; }
+    if (gesture === 'double') {
+      if (lanes.length) muteLanes(lanes, immediate);
+      else void ungroup(group.strip.id).then((done) => { if (done) showUndo('Group deleted'); });
+      return;
+    }
+    if (!lanes.length) { status = `${group.name} is empty: drag a track onto it, or double tap it to delete it`; return; }
     if (!lanes.some((lane) => lane.id === track?.id)) selectTrack(lanes[0]!.id);
     pickChain('group');
     speakerMessage = `${group.name.toUpperCase()} GROUP`;
@@ -2530,13 +2551,14 @@
 {#snippet tabs()}
   <nav class="cx-tabs" aria-label="Gear">
     <button type="button" class="cx-tab label-11 is-project" aria-pressed={area === 'song'}
-      title="Song mode, the song library and export" onclick={() => showArea('song')}>Project</button>
+      title="Song mode, the song library and export" onpointerdown={(event) => { if (event.button === 0) showArea('song'); }} onclick={() => showArea('song')}>Project</button>
     <div class="cx-view-tabs">
       {#each areas as item (item.id)}
         <button type="button" class="cx-tab label-11" aria-pressed={area === item.id}
           aria-label={item.id === 'seq' ? 'Seq' : item.label}
           title={item.id === 'roll' ? 'Piano roll' : undefined}
           disabled={item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic')}
+          onpointerdown={(event) => { if (event.button === 0 && !(item.id === 'roll' && !song?.tracks.some((lane) => lane.kind === 'melodic'))) showArea(item.id); }}
           onclick={() => showArea(item.id)}>{item.id === 'seq' ? 'Sequencer' : item.label}</button>
       {/each}
       <!-- The effects key: red like the instrument key, the last of the side keys. -->
@@ -2591,13 +2613,13 @@
       <TrackStrip {song} {track} {muted} {solo} levels={trackLevels} busy={graphBusy} columns={COLUMNS} bind:rail={stripRail}
         onScroll={(left) => { if (mixerScroll && mixerScroll.scrollLeft !== left) mixerScroll.scrollLeft = left; }}
         chain={chainTarget} {mainsFolded} foldable={area === 'mixer'} onParty={toggleParty} onSelect={(id) => { pickChain('voice'); selectTrack(id); }} onMute={(row, immediate) => toggleMute(row, immediate)} onMove={moveTrack} onAdd={addTrack}
-        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded} onFold={fold}
+        onGroup={(tracks) => void groupTracks(tracks)} onGroupKey={groupKey} {folded}
         onMoveGroup={(group, steps) => void editGraph({ type: 'batch', commands: Array.from({ length: Math.abs(steps) }, () => ({ type: 'moveGroup' as const, group, step: Math.sign(steps) })) })}
-        onUngroup={(group) => void ungroup(group)}
         {returnSend} onReturns={(send) => { void showReturn(send); speakerMessage = `RETURN ${letterOf(send)}`; }} onMaster={() => { pickChain('master'); if (area === 'mixer') mainsOpen = !mainsOpen; speakerMessage = 'MASTER'; }} />
       {@render tabs()}
       {#if muteTick >= 0}<span class="gb-mute-queued label-11" role="status">Mute or solo queued for next bar</span>{/if}
-      {#if status || audioStatus}<output class="gb-live-status" aria-live="polite">{status || audioStatus}</output>{/if}
+      {#if toast && toast !== toastHidden}<output class="gb-live-status" aria-live="polite"><button type="button" class="cx-toast" title="Tap to put away"
+        onclick={() => { if (status === toast) status = ''; else toastHidden = toast; }}>{toast}</button></output>{/if}
     </div>
   {/if}
 {/snippet}
@@ -2618,9 +2640,17 @@
   {#if workspace && song}
     {@const module = trackVoice?.instrument.module}
     {@const face = module ? faceOf(module) : undefined}
+    {@const groupPage = chainTarget === 'group' && track ? groupOf(song, track) : undefined}
     <section class="cf-encl has-grain gb-enclosure cx-side cx-rack" data-panel="instrument" data-stage-scroll aria-label="Instrument" tabindex="-1">
       {#each ['tl', 'tr', 'bl', 'br'] as corner (corner)}<i class={`cf-screw is-${corner}`} aria-hidden="true"></i>{/each}
-      {@render sideHead('Instrument', 'Close panel', () => closeSide('left'))}
+      {@render sideHead(groupPage ? 'Group' : 'Instrument', 'Close panel', () => closeSide('left'), groupPage?.name)}
+      {#if groupPage}
+        <GroupPanel {song} group={groupPage} busy={graphBusy} folded={folded.has(groupPage.strip.id)}
+          onRename={(name) => submit({ type: 'renameGroup', group: groupPage.strip.id, name })}
+          onSelect={(lane) => { pickChain('voice'); selectTrack(lane.id); }}
+          onFold={() => fold(groupPage.strip.id)} onEffects={(trigger) => showEffects('group', trigger)}
+          onDelete={() => void ungroup(groupPage.strip.id).then((done) => { if (done) showUndo('Group deleted'); })} />
+      {:else}
           {#if track && !picker && confirming !== 'replace'}
             <button type="button" class="gb-text-key cx-replace" disabled={graphBusy} onclick={(event) => {
               picker = 'replace';
@@ -2662,6 +2692,7 @@
         onCommand={(command) => { if (command.type === 'replaceTrackMachine') void editGraph(command); else submit(command); }}
         onChange={(control, value, group) => { inspectSound(control, group); applyControl(control, value); }}
         onActive={(control, held, group) => { if (held) inspectSound(control, group); holdControl(control, held); }} />
+      {/if}
     </section>
   {/if}
 {/snippet}

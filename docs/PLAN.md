@@ -337,15 +337,22 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      with seed) and an e2e that records an arp and plays it back.
 4. **Master bar and mixer actions.** The master bar's DELETE / RESET,
    + RETURN and SHIFT keys, the in-place confirm with the screen warning,
-   and the red ungroup X are in (`app/src/gb1/clear.ts`). Reset: track
-   faders −3 dB, groups, returns and master 0 dB, every other mixer, bus
-   and pedal param to default; instruments keep their sound. The master
-   key folds the returns in the mixer only (folded elsewhere); the mixer
-   shows ten fixed-width columns; group keys drag like track keys, so
-   the group bar only folds (and, folded, ungroups). Still open:
+   are in (`app/src/gb1/clear.ts`). Reset: track faders −3 dB, groups,
+   returns and master 0 dB, every other mixer, bus and pedal param to
+   default; instruments keep their sound. The master key folds the returns
+   in the mixer only (folded elsewhere). The mixer shows ten fixed-width
+   columns. Group keys drag like track keys. No bar under a group: its key
+   opens a group page in the instrument panel (`GroupPanel.svelte`) with
+   name, tracks, fold, effects and delete (ungroup, the tracks stay). It
+   has no colour, because groups stay black. An empty group's key deletes
+   it on a double tap. Notices are tap-to-dismiss pop-ups: messages go
+   after 5 s, audio problems stay until they clear. Still open:
    - The instrument window's return option makes a return and opens its
      effect picker.
    - Track colours: a wider palette (owner approves the swatches).
+   - Check on a real phone: hold-and-drag of keys and groups, and the side
+     tabs (they now switch on press with a wider hit area, after a reported
+     missed Mixer tap that a desktop browser could not reproduce).
 5. **CPU limits.**
    - A track's pedalboard holds one main effect; after it only EQ and
      Limiter may follow. Picking another effect replaces the main one.

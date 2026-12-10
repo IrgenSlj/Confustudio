@@ -15,6 +15,10 @@ Physical browser playback has its own acceptance procedure.
 
 **Play it: https://irgenslj.github.io/Confustudio/**
 
+GB-1 is in active development. The [session queue](./docs/PLAN.md#session-queue)
+lists what comes next: recording what the arpeggiator played, CPU limits on
+pedal chains, live tempo changes without artefacts, and delay compensation.
+
 ![GB-1: the touchscreen with the master EQ and meters, the performance strip, the mixer with a group bus, and the pedalboard](./docs/images/gb1.jpg)
 
 ## GB-1, the instrument
@@ -62,9 +66,17 @@ See the [face guide](./docs/INSTRUMENT-FACES.md) and the
   - **BadDog**, an overdrive;
   - **BatCat**, a distortion;
   - **Marsattacks**, a tape or bucket-brigade echo.
-- **Mixer:** a 16-channel console with EQ, pan, mutes and solos quantized to
-  the bar, two sends, and four group buses with their own inserts.
-- **Master:** ends in the **FireFighter** true-peak limiter.
+- **Mixer:** a 16-channel console, ten strips in view, with EQ, pan,
+  level meters (peak hold, a latching clip light, a −18 dB reference
+  mark), and mutes and solos quantized to the bar. It also has:
+  - up to eight return channels, each with any pedal;
+  - four group buses with their own inserts. A group's key opens its page,
+    where you can rename it, fold it or delete it while its tracks stay.
+- **Master:** ends in the **FireFighter** true-peak limiter. The master bar
+  deletes the selected track, group or return. On the master it resets the
+  mix to neutral while the music keeps playing; both are one undo away.
+- **Bad audio stays out:** a pedal that produces broken audio switches off
+  and flashes red. Turning it on again restores its last clean settings.
 - **Performance strip:** Fill, Repeat, Tape stop, Keep (capture what you
   just played), a filter/crush pad, tap tempo and swing.
 
@@ -79,7 +91,10 @@ See the [face guide](./docs/INSTRUMENT-FACES.md) and the
   24-bit stereo WAV.
 - **Presets:** sound presets with import and export, and a knob-cap library
   where you can [design your own cap](./docs/KNOB-DESIGN.md).
-- **Layouts:** phone and desktop, keyboard reachable.
+- **Notices:** messages pop up over the device. They go after a few
+  seconds, when the problem clears, or with a tap.
+- **Layouts:** phone and desktop, keyboard reachable. Hold any track key to
+  drag it; hold a group key to move the whole group.
 
 ## Engineering
 

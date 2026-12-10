@@ -1525,12 +1525,14 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   await expect(trackKey(page, 'Kick')).toHaveClass(/is-off/);
   await column.getByRole('button', { name: 'Mute Group group' }).click();
   await page.screenshot({ path: info.outputPath('grouped.png') });
-  // Folding shows only the group's key and column; the tracks keep playing.
-  await strip.getByRole('button', { name: 'Fold Group' }).click();
+  // Folding, on the group's page, shows only its key and column; the tracks keep playing.
+  await outline.getByRole('button', { name: 'Group group, bus A' }).click();
+  const groupPage = await openInstrument(page);
+  await groupPage.getByRole('button', { name: 'Fold group' }).click();
   await expect(trackKey(page, 'Bass')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Bass channel' })).toHaveCount(0);
   await expect(column).toBeVisible();
-  await strip.getByRole('button', { name: 'Unfold Group' }).click();
+  await groupPage.getByRole('button', { name: 'Show tracks' }).click();
   await expect(trackKey(page, 'Bass')).toBeVisible();
   await page.locator('.cx-studio').focus();
   await page.keyboard.press('ControlOrMeta+z');
@@ -1538,7 +1540,7 @@ test('groups picked tracks inside a bezel with their own mixer column, and undoe
   await expect.poll(names).toEqual(['Kick', 'Snare', 'Clap', 'Hat', 'Open', 'Bass', 'Lead']);
 });
 
-test('the group key moves the group; its bar folds it and, folded, ungroups after a confirm', async ({ page }) => {
+test('the group key moves the group; its page folds, renames and, after a confirm, deletes it', async ({ page }) => {
   await page.goto('/');
   const strip = panel(page, 'Tracks');
   const names = () => strip.locator('[data-lane] .cx-tkey-name').allTextContents();
@@ -1546,14 +1548,12 @@ test('the group key moves the group; its bar folds it and, folded, ungroups afte
   await trackKey(page, 'Bass').click({ modifiers: ['ControlOrMeta'] });
   await strip.getByRole('button', { name: 'Group 2 tracks' }).click();
   const outline = strip.getByRole('group', { name: 'Group group' });
-  const bar = strip.getByRole('toolbar', { name: 'Group group keys' });
-  const labels = () => bar.getByRole('button').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
   await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
-  // The bar floats: grouped keys keep the height of the others.
+  // No bar under the group: grouped keys keep the height of the others.
   const inside = (await trackKey(page, 'Kick').boundingBox())!;
   const outside = (await trackKey(page, 'Snare').boundingBox())!;
   expect(Math.abs(inside.height - outside.height)).toBeLessThan(1);
-  expect(await labels()).toEqual(['Fold Group']);
+  await expect(strip.getByRole('toolbar')).toHaveCount(0);
   // Alt+arrows move the group by a place; a hold on its key drags it back.
   const groupKey = outline.getByRole('button', { name: 'Group group, bus A' });
   await groupKey.press('Alt+ArrowRight');
@@ -1568,15 +1568,23 @@ test('the group key moves the group; its bar folds it and, folded, ungroups afte
   await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
   // The drag's release is not a tap: the group's effects stay unpicked.
   await expect(groupKey).toHaveAttribute('aria-pressed', 'false');
-  // Folded, the bar adds the red X: ungrouping asks, CANCEL where the X was.
-  await bar.getByRole('button', { name: 'Fold Group' }).click();
-  expect(await labels()).toEqual(['Unfold Group', 'Delete Group']);
-  await bar.getByRole('button', { name: 'Delete Group' }).click();
-  await bar.getByRole('button', { name: 'Cancel' }).click();
-  await expect(outline).toBeVisible();
-  await bar.getByRole('button', { name: 'Delete Group' }).click();
-  await bar.getByRole('button', { name: 'Ungroup Group' }).click();
-  await expect(outline).toHaveCount(0);
+  // A tap opens the group's page in the instrument panel: no colour there.
+  await groupKey.click();
+  const groupPage = await openInstrument(page);
+  await expect(groupPage.getByRole('textbox', { name: 'Group name' })).toHaveValue('Group');
+  await expect(groupPage.getByRole('button', { name: /colour/i })).toHaveCount(0);
+  await groupPage.getByRole('textbox', { name: 'Group name' }).fill('Rhythm');
+  await groupPage.getByRole('textbox', { name: 'Group name' }).press('Enter');
+  await expect(strip.getByRole('group', { name: 'Rhythm group' })).toBeVisible();
+  const rhythm = strip.getByRole('group', { name: 'Rhythm group' });
+  await groupPage.getByRole('button', { name: 'Delete group' }).click();
+  await groupPage.getByRole('button', { name: 'Cancel' }).click();
+  await expect(rhythm).toBeVisible();
+  await groupPage.getByRole('button', { name: 'Delete group' }).click();
+  await groupPage.getByRole('button', { name: 'Confirm delete' }).click();
+  await expect(rhythm).toHaveCount(0);
+  // The tracks stay, loose, and the panel is the instrument's again.
+  await expect(groupPage.getByRole('textbox', { name: 'Track name' })).toBeVisible();
   await expect.poll(names).toEqual(['Kick', 'Bass', 'Snare', 'Clap', 'Hat', 'Open', 'Lead']);
 });
 
