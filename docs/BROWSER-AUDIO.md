@@ -1,11 +1,10 @@
-# Browser audio release plan
+# Browser audio
 
 [PLAN](PLAN.md#9-implementation-sequence) owns release order. This document
-records the implementation and acceptance checks for review items 21–23.
-Worker preparation, bounded controls and scoped telemetry are on main.
-Physical touch-device playback and live editing remain the release gate.
-Instrument expansion follows that gate. The acoustic calibration of the
-current instruments is tracked separately. [Instrument acoustics](INSTRUMENT-ACOUSTICS.md)
+specifies how the browser host keeps playback reliable (review items
+21–23), how to measure it, and the open checks. Physical touch-device
+playback and live editing are the release gate. Instrument calibration is
+in [instrument acoustics](INSTRUMENT-ACOUSTICS.md).
 
 ## Performance recording clock
 
@@ -21,46 +20,45 @@ boundaries, with swing and microtiming applied at playback. Display throttling
 and the animation frame do not enter the calculation.
 [Web Audio output timestamps](https://www.w3.org/TR/webaudio/#dom-audiocontext-getoutputtimestamp)
 
-MIDI note-on velocity follows the source's existing response. Settings opens
-the input ports without SysEx. Note releases follow the originating port and
-channel, with overlapping input sources sharing one held pitch on a block.
-The selected drum lane responds as a one-shot. Physical MIDI, wireless output
-latency, and low-latency device changes still need measurement.
+MIDI note-on velocity follows the source's response. Settings opens the
+input ports without SysEx. Note releases follow the originating port and
+channel; overlapping sources share one held pitch on a block. The selected
+drum lane responds as a one-shot. Open: physical MIDI, wireless output
+latency and low-latency device changes.
 
 ## Baseline and acceptance
 
-- At 128 frames the interval is 2.90 ms at 44.1 kHz and 2.67 ms at 48 kHz.
-  The ARM64 Node harness measured 2.08–2.58 ms p95 on whole WASM stress
-  blocks publishing 13 analyzers, and 1.44–1.47 ms without analyzers. The
-  difference is about 0.6–1.1 ms. The harness covers Rust DSP and display
-  work and excludes worklet messaging, browser scheduling and audio routing.
-- Use the existing demo and stress songs. Record commit, OS, browser,
-  sample rate, route and thermal state. Play the demo in full and stress for
-  20 minutes while switching drawers, sweeping controls, inserting and
-  moving pedals, releasing held notes during edits and using Keep. Check
+- At 128 frames the callback interval is 2.90 ms at 44.1 kHz and 2.67 ms at
+  48 kHz. The ARM64 Node harness measures whole WASM stress blocks at about
+  1.5 ms p95 when publishing 13 analyzers and 1.45 ms without. It covers
+  Rust DSP and display work, not worklet messaging, browser scheduling or
+  routing.
+- Use the demo and stress songs. Record commit, OS, browser, sample rate,
+  route and thermal state. Play the demo in full and stress for 20 minutes
+  while switching drawers, sweeping controls, inserting and moving pedals,
+  releasing held notes during edits and using Keep. Check
   background/foreground and disconnect/reconnect independently. Run first
-  on the iPhone 11 and older Surface, then add a physical iPad and Android
+  on the iPhone 11 and older Surface, then a physical iPad and Android
   device before expanding supported-device claims.
-- For gap detection use a wired or external capture of a continuous test
-  tone through the same worklet and edit sequence. Keep detected gaps,
+- Gap detection uses a wired or external capture of a continuous pilot tone
+  through the same worklet and edit sequence. Keep detected gaps,
   deliberate transport silence, OS interruptions and Bluetooth route
-  changes as separate counts. Keep timing percentiles in the deterministic
-  Node harness. Record peak queue depth, rejection and deferred-block
-  counts, engine event loss and skipped display packets in local diagnostics.
-- The release gate is zero confirmed dropouts in the agreed demo and stress
-  runs, correct transport after a route recovery and no stuck notes. Before
-  setting numeric proxy budgets, record repeated warm Node runs and link
-  them to that gate. The current build is about 200 kB engine WASM and
-  277 kB document WASM gzip. CI reports both compressed sizes and allows
-  215 KiB for the engine and 295 KiB for the document module. Review
-  changes to those budgets with the measured size and release impact. Preserve native/WASM parity and
-  the Rust allocation test.
+  changes as separate counts. Local diagnostics record peak queue depth,
+  rejection and deferred-block counts, engine event loss and skipped
+  display packets.
+- **Release gate:** zero confirmed dropouts in the agreed demo and stress
+  runs, correct transport after a route recovery and no stuck notes. Set
+  numeric proxy budgets only after linking repeated warm Node runs to that
+  gate.
+- CI reports compressed WASM sizes: budgets 215 KiB for the engine and
+  295 KiB for the document module (about 200 and 277 kB today). Review
+  budget changes with the measured size and release impact.
 
 ### Physical capture procedure
 
-1. Build the instrumented app with the same WASM used for the production
-   build. Serve the QA directory on a separate trusted HTTPS origin the
-   device can reach. The browser tab is marked `[Audio QA]`.
+1. Build the instrumented app with the production WASM. Serve the QA
+   directory on a separate trusted HTTPS origin the device can reach. The
+   tab is marked `[Audio QA]`.
 
    ```sh
    cd app
@@ -68,262 +66,155 @@ latency, and low-latency device changes still need measurement.
    npx vite build --mode audio-qa --outDir ../target/app-audio-qa --emptyOutDir
    ```
 
-2. Connect a stereo wired route to an external recorder. Keep left and
-   right discrete, use a fixed input gain and disable automatic gain or
-   noise suppression. The diagnostic build sends the left program channel
-   and a 3 kHz pilot at −18 dBFS peak on the right. The worklet writes the
-   pilot after processing the quantum, including while transport is
-   stopped. DSP, graph edits, telemetry and Keep still process both song
-   channels. Use the normal build for the separate stereo listening pass.
-3. Record stereo 16-bit PCM WAV. After starting audio, leave one clean
-   second for calibration, then run the demo and stress sequences above.
-   Record timestamps of any intentional interruptions or route changes.
-   Choose capture timestamps inside the active route, excluding recorder
-   lead-in and teardown. Run the analyzer from the repository root.
+2. Connect a stereo wired route to an external recorder: left and right
+   discrete, fixed input gain, no automatic gain or noise suppression. The
+   diagnostic build sends the left program channel and a 3 kHz pilot at
+   −18 dBFS peak on the right, written after each quantum even while
+   stopped. Use the normal build for the stereo listening pass.
+3. Record stereo 16-bit PCM WAV. Leave one clean second for calibration,
+   then run the demo and stress sequences. Log intentional interruptions
+   and route changes. Choose capture times inside the active route and run
+   the analyzer from the repository root:
 
    ```sh
    python3 scripts/check-audio-capture.py target/qa-capture.wav --start 2 --end 1205 > target/qa-capture.json
    ```
 
-   A report with no gaps exits 0. Exit 1 means the detector found one or
-   more candidates. Exit 2 means the capture or calibration is invalid.
-   Review each candidate against the recording and interruption log. The
-   detector measures pilot amplitude in approximately 1 ms windows and
-   marks windows more than 9 dB below the calibrated tone. Synthetic
-   tests cover a 128-frame mute at 48 kHz recorded at 44.1, 48 and 96 kHz.
-   This checks for missing pilot energy through the callback and output
-   route. Use the program channel and stereo listening pass to check
-   clicks, repeated buffers, phase errors and graph errors with a
-   continuous pilot. Save the JSON report with the device details and
-   record the confirmed dropout and interruption counts separately.
+   Exit 0: no gaps. Exit 1: candidates found. Exit 2: invalid capture or
+   calibration. The detector measures pilot amplitude in ~1 ms windows and
+   marks windows more than 9 dB below the calibrated tone (synthetic tests
+   cover a 128-frame mute at 48 kHz recorded at 44.1, 48 and 96 kHz).
+   Review each candidate against the recording and log; use the program
+   channel for clicks, repeated buffers and phase errors. Save the JSON
+   with the device details.
 
-## 1. Bound controls and recover while playing
+## 1. Bounded controls and recovery
 
-The host and worklet send ordered transactions. The worklet processes up
-to 16 batches or 12 KiB per block with an exception for the first atomic
-batch. It accepts a backlog limit of 128 batches and 256 KiB, with one
-oversized atomic transaction allowed alone. The host waits for the old
-graph's credits before sending a live load.
+**Limits.** The worklet processes up to 16 batches or 12 KiB per block,
+except a first atomic batch. Its backlog limit is 128 batches and 256 KiB,
+with one oversized atomic transaction allowed alone. The host keeps eight
+batches and 192 KiB in flight, caps its waiting lane at 64 messages and
+256 KiB, and the workspace retains up to 32 document updates and 256 KiB
+measured at the Rust exchange boundary.
 
-1. Make malformed batches recoverable and observable. Validate the entire
-   byte stream before mutating the engine, continue rendering and surface a
-   warning and rejection count. Confirm valid commands that arrive afterward
-   apply without a transport gesture. Keep actual processor exceptions on a
-   separate rebuild path.
-2. Coalesce only host-authored continuous previews with a matching graph
-   generation, slot and parameter. Flush at note, timed control, persistent
-   document command, transport and topology barriers. Keep releases and
-   momentary punch stop records ordered. Never evict arbitrary older
-   transactions, which may contain a release or committed edit.
-3. Add a bounded ordered lane for committed controls and topology with
-   explicit worklet credit or acknowledgement. Apply queued controls at
-   the block budget even when a load is waiting. Preserve graph generation
-   in queued control addresses. An overload may drop replaceable previews.
-   Surface overflow on the ordered lane and reconcile canonical state before
-   sending controls for a generation the worklet has not accepted. Test a
-   stalled main thread, a large atomic edit, rapid note pairs, punch release
-   and graph swaps under load. Retire the oversized first-batch exception
-   only after document updates have a bounded atomic staging path.
+**Validation.** The WASM entry validates a whole batch before applying any
+record. A malformed batch increments a counter, warns and leaves the
+worklet rendering; later valid commands apply without a transport gesture.
+Processor exceptions take a separate rebuild path.
 
-Landed so far. The WASM entry checks the full batch before applying any
-records. Malformed batches increment a counter and leave the worklet running.
-If a Rust event queue is already full of releases, a distinct overflow
-note-off turns into All Notes Off at that sample. This releases the affected
-instrument's held voices early during overload and prevents a dropped
-release from leaving a voice sounding indefinitely. Losses stay visible in
-the dropped-event count. A duplicate release at the same offset remains
-redundant.
-In-progress knob updates share the ordered lane with an explicit replacement
-key. Adjacent previews for the same target coalesce and previews leave 16
-batch slots and 12 KiB available for ordered work. The queue tracks coalesced
-and rejected previews separately. The host now uses a window of eight
-in-flight batches and 192 KiB, with an oversized transaction traveling
-alone. A live graph load waits for prior credits, and new-slot commands
-wait for the load and its initial controls to be acknowledged. The audio
-thread drains old controls only under its normal block budget. The main
-thread retains up to 32 waiting document updates and 256 KiB measured
-at the Rust exchange boundary. Document records wait for send credit
-before the workspace forwards the next edit. On overflow, the workspace
-replaces waiting updates with one full graph from the latest document.
-A same-song rebuild preserves the engine transport. A queued song switch
-still loads fresh. Momentary controls use the separate host path. The
-host caps the waiting lane at 64 messages and 256 KiB, with a single
-oversized atomic message allowed alone. Replaceable previews can be
-dropped at the preview limit. Ordered overflow disconnects the old
-processor and uses the same canonical recovery as a processor fault.
-The worklet warns and continues rendering if its own queue rejects a batch.
+**Ordering.** Knob previews share the ordered lane with a replacement key:
+adjacent previews for the same graph generation, slot and parameter
+coalesce, and previews leave 16 batch slots and 12 KiB for ordered work.
+Notes, timed controls, document commands, transport and topology are
+barriers; releases and momentary punch records stay ordered and are never
+evicted. Coalesced and rejected previews are counted separately. A live
+graph load waits for prior credits; new-slot commands wait for the load and
+its initial controls to be acknowledged. Document records wait for send
+credit before the workspace forwards the next edit. Momentary controls use
+a separate host path.
 
-Place the backlog bound at both producers. `BlocksWorkspace.send` can
-retain document updates behind a load acknowledgement even while the
-`EngineHost` queue is short. Count waiting records and bytes before
-retaining them. When a workspace connection exceeds the budget, stop
-admitting deltas for that connection and use a single fresh graph from
-the current Rust document after the outstanding transaction settles.
-During the fresh load, fold later edits into the next snapshot by
-revision. Keep the worklet acknowledgement as the boundary for new slot
-addresses and preserve a separate path for releases.
+**Overload.** If a Rust event queue is full of releases, an overflowing
+note-off becomes All Notes Off at that sample, so no voice hangs; losses
+stay in the dropped-event count. Replaceable previews may be dropped at the
+preview limit. On workspace overflow, waiting updates are replaced by one
+full graph from the latest document; later edits fold into the next
+snapshot by revision. Ordered host overflow disconnects the processor and
+takes the canonical recovery below.
 
-Exercise recovery by holding acknowledgements while editing an effect,
-triggering and releasing a note and a punch, and changing the graph.
-Compare the recovered graph and values with a clean load of the final
-document. Repeat with a processor exception, a song switch during
-recovery and a deliberately paused transport. Restore the last reported
-playhead and the user's play or pause intent. Momentary controls from
-the failed connection must be released. A context that needs a browser
-gesture uses the existing tap-to-resume state.
+**Recovery.** On a processor exception, a rejected graph load, a
+transport-post failure or five seconds without acknowledgement while
+running, the app replaces the node inside the same AudioContext (at most
+once per five seconds). It loads the current Rust document, restores
+runtime sequencer settings and the user's play or pause intent, and resumes
+from the last reported tick if the song is unchanged; a different song
+starts stopped at the beginning. A same-song rebuild preserves transport; a
+queued song switch loads fresh. Tails and held voices of the failed
+processor are lost and its momentary controls released. A context that
+needs a gesture uses tap-to-resume. Rebuilt sequencer lanes initialize at
+the current loop, so recovery cost does not grow with playhead age.
 
-On a processor exception, a rejected graph load, a transport-post
-failure or five seconds without acknowledgement while the context is
-running, the app replaces the node inside the existing AudioContext.
-It loads the current Rust document, restores runtime sequencer settings
-and resumes from the last reported tick if the song is still the same.
-A different song starts with a stopped playhead at the beginning.
-Restarts are spaced at least five
-seconds apart to avoid repeatedly starting a failing graph. The rendered
-tail and held voices disappear with the failed processor. The app restores
-transport intent, including pause. A Chromium browser test injects an
-exception into the real render callback and observes a replacement node
-on the same context in both states.
-Rebuilt sequencer lanes initialize at the current loop, so an overflow
-late in a session does not expand the callback's work with the age of the
-playhead. The engine regression compares the rebuilt lane with a fresh
-seek 10,000 bars into a song.
+Live graph transactions carry the current pattern, arrangement mode, mute
+and fill controls for new sequencers, applied before the first render;
+carried sequencers keep their state and scheduled controls. The worklet
+rejects a whole graph acknowledgement whose initialization records fail
+validation.
 
-Live graph transactions include the current pattern, arrangement mode,
-mute and fill controls for newly constructed sequencers. The worklet
-applies them before the first render. Carried sequencers retain their
-state and scheduled controls. A workspace overflow rebuilds against the
-latest document with momentary fill released. The worklet rejects an
-entire graph acknowledgement when the graph's initialization records
-fail validation. The browser test corrupts those records on a song
-switch and verifies recovery at the start of the new song.
+**Tests:** a Chromium test injects an exception into the render callback
+and sees a replacement node on the same context, playing and paused;
+another corrupts initialization records on a song switch; the engine
+compares a rebuilt lane with a fresh seek 10,000 bars in.
 
-### Keep bar cues
+**Open:** retire the oversized first-batch exception once document updates
+have a bounded atomic staging path. Exercise recovery while holding
+acknowledgements during an effect edit, a note and punch release and a
+graph change, and compare with a clean load of the final document.
 
-Keep writes stereo PCM16 with cues for the engine bar lines inside the
-captured audio. The bar clock uses the same sample conversion as timed
-controls, including tempo changes during playback. The worklet keeps a
-fixed-size cue history alongside the bounded audio ring. The WAV cue
-offsets are relative to the stored PCM and the copy still runs in
-32 KiB chunks. Keep is a rolling capture sized from the current tempo.
-Whole-bar sampler extraction is tracked under [SAMPLER](SAMPLER.md).
-[Microsoft and IBM RIFF cue-point specification](https://tactilemedia.com/info/MCI_Control_Info.html)
+## 2. Telemetry outside the callback budget
 
-## 2. Keep telemetry out of the callback budget
+Waveform and spectrum subscriptions have separate flags; the instrument
+scope skips the FFT. Visible EQs and the mixer spectrum analyse at
+staggered blocks and publish at 30 Hz. Rust groups non-peak FFT bins by
+linear power before converting band maxima to dB. Telemetry travels in a
+bank of four transferable packets labelled with the audio clock and graph
+generation; the UI decodes and returns each one and discards frames from an
+older generation. If the receiver stalls, audio continues and skipped
+packets are counted. WAV capture and note events stay on engine paths.
+Under reported underruns (`AudioContext.playbackStats`), the host pauses
+spectrum and track scopes for 15 s; master meters keep running.
 
-1. Give waveform and spectrum subscriptions separate flags. A waveform
-   needs the short scope display only. Frequency analysis belongs to visible
-   EQ graphs. Keep each active EQ at its current display cadence and spread
-   analysis across the blocks within that interval. Profile zero, one,
-   actual visible-chain and synthetic maximum analyzer counts.
-2. Pack metrics, scopes, note events and module values into bounded reusable
-   buffers. Label frames with the audio clock and graph generation. Decode
-   on the main thread. Recycle a small fixed bank and discard stale visual
-   frames when the UI falls behind. Test maximum taps, generation changes,
-   transport transitions, variable render quanta and a starved receiver.
-   Note-on flashes can degrade gracefully. Musical events stay in the engine.
-3. If the measured callback still misses the device gate, pass bounded audio
-   windows to a worker and move FFT and peak hold there. Check analysis age,
-   response at low frequencies and stale frames after a tap changes. Retain
-   the easy-to-measure native path for offline renders and tests.
-
-Landed so far. The GB-1 sends independent waveform and spectrum flags. The
-instrument scope skips the FFT. Visible EQs and the mixer spectrum sample
-at staggered times and publish at 30 Hz. In one sequential ARM64 Node
-comparison on 3,000 stress blocks with 13 analyzers, p95 on publishing
-blocks fell from 2.064 to 1.510 ms and all-block p99 from 2.046 to 1.617 ms.
-The no-analyzer comparison was 1.454 and 1.450 ms on publishing blocks.
-These are whole WASM blocks. Worklet telemetry now writes into a bank of
-four transferable packets. The UI decodes and returns each buffer, and
-discards frames from an older graph generation. If the receiver stalls,
-audio continues while visual packets are skipped and counted. WAV capture
-and note events keep their existing engine paths. Buffer-return handlers
-rebind views on the audio thread, and physical-device dropout and browser
-packaging timing still need measurement.
-
-Rust spectrum analysis now groups non-peak FFT bins by linear power before
-converting the band maxima to dB. Bin interpolation and the band display
-floor are unchanged. Tone and noise fixtures at 44.1, 48 and 96 kHz match
-the previous spectra exactly. In ARM64 Node, 13 taps on the same oscillator
-averaged 50.0 → 38.2 µs per render block across 8,192 blocks. On the full
-stress graph the 13-analyzer all-block p99 was 1.565 → 1.544 ms in one
-paired run, and the publishing-block p95 was about 1.49 ms in both builds.
-
-## 3. Prepare the graph off the audio thread
+## 3. Graph preparation off the audio thread
 
 Startup compiles engine WASM asynchronously before constructing the
-worklet, with a byte fallback if the browser cannot pass the compiled module.
-The AudioContext resume request stays inside the user gesture.
+worklet, with a byte fallback; the AudioContext resume stays inside the
+user gesture. A compiler worker running the same engine build turns live
+JSON patches into `CFP1`, a versioned little-endian format with resolved
+descriptor and port indices, parameter and automation data, carry pairs
+and execution order. The worklet checks counts, occupied slots, port
+references and order before committing, and falls back to JSON if the
+worker is unavailable. Saved songs, exported patches and offline WAV export
+use their own paths.
 
-The host hands live patches to a dedicated compiler worker. It uses the
-same engine build and compiles the JSON patch to `CFP1`, a versioned
-little-endian runtime format with resolved descriptor and port indices,
-parameter and automation data, carry pairs, and execution order. The
-worklet checks counts, occupied slots, port references and order before
-committing. The existing credit barrier keeps edits and note releases
-ordered by graph generation. The app can fall back to JSON if the worker
-is unavailable. Saved songs, exported patches and offline WAV export still
-use their existing paths.
+Slot construction, live state moves and disposal run in the live WASM
+instance (a worker pointer cannot reach its heap). Graph compilation walks
+outgoing cables and takes the lowest ready slot; cycles fall back to slot
+order. Carry pairs are indexed by destination, and scheduled parameter
+changes follow their slot only when that module is reused. Pending timed
+controls stay in tick order; the latest musical tick wins on a shared
+frame. Two preallocated event queues serve incoming events and rebased
+render pieces.
 
-Slot construction, live state moves, decoded-record allocation and disposal
-still run in the live WASM instance. A pointer from the worker's isolated
-instance cannot reference the live instance's heap. Use device dropout
-results to decide whether to stage constructors and retirement in reusable
-live slots. Measure those phases independently if a device misses the gate.
-Keep carry state, tails, bypass fades and scheduled events sample-exact
-through churn. Avoid deployment changes for shared memory until a measured
-failure warrants that design.
-
-The prepared decoder now reserves list storage once after checking the
-count against the packet and format limits. In a warmed ARM64 Node probe
-that repeatedly loaded the same prepared 61-slot carry graph, load-call
-p95 fell from roughly 31 to 17 µs over 3,000 measured swaps per run.
-This isolates the load call from rendering, worklet messaging and UI work.
+**Open:** use device dropout results to decide whether to stage
+constructors and retirement in reusable live slots. Avoid shared-memory
+deployment changes until a measured failure warrants them.
 
 ### Live swap baseline
 
-After compiling the stress song as in [PLAN](PLAN.md#browser-playback-fixtures),
-run the churn benchmark against the release WASM.
+After compiling the stress song as in [PLAN](PLAN.md#browser-playback-fixtures):
 
 ```sh
 node scripts/measure-wasm-swaps.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/gb1-stress.patch.json
 ```
 
-The ARM64 Node run checked 160 carried-graph swaps and 160 live
-insert/remove operations for a long stereo reverb in front of the limiter,
-per format. All preserved transport. No WASM memory growth occurred after
-initial load during these runs.
-
-| Stress edit | JSON load p95 | Prepared load p95 | JSON load plus next block p95 | Prepared load plus next block p95 |
+| Stress edit (ARM64 Node, p95) | JSON load | Prepared load | JSON + next block | Prepared + next block |
 | --- | ---: | ---: | ---: | ---: |
 | Carry existing graph | 0.330 ms | 0.070 ms | 1.728 ms | 1.486 ms |
 | Insert/remove long reverb | 0.359 ms | 0.068 ms | 1.806 ms | 1.507 ms |
 
-Worker-side compilation took 0.318–0.417 ms p95 in the same Node proxy.
-The figures include the WASM call and input copy. Browser messaging and
-physical output gaps require separate measurement. The worklet ports and
-transport were verified in Chromium desktop and phone emulation. CI
-compares prepared and JSON loads with the native instrument, demo and
-stress renders. A held piano carries and releases sample for sample
-through a slot move in the prepared graph test.
+Worker compilation takes 0.32–0.42 ms p95. No WASM memory grows after the
+initial load. CI compares prepared and JSON loads with native renders.
 
 ## Signal-path timing baseline
 
-The current engine sums track and return paths at their rendered sample
-positions. The master limiter adds 216 samples to both channels at 44.1 and
-48 kHz and 408 at 96 kHz (two 2 ms smoothing stages plus 24 samples of
-detector slack). Its output nulls against the delayed pre-limiter bus
-below threshold. The oscillator has 16 samples of fixed DSP latency.
-The 2× and 4× oversamplers have 23 and 34.5 samples of round-trip delay
-respectively. The full pedal can add frequency-dependent phase shift.
+Track and return paths sum at their rendered sample positions. Fixed
+latencies: the master limiter 216 samples at 44.1/48 kHz and 408 at 96 kHz
+(two 2 ms smoothing stages plus 24 samples of detector slack; it nulls
+against the delayed bus below threshold); the oscillator 16 samples; the 2×
+and 4× oversamplers 23 and 28.5 samples round trip.
 
-The table gives samples from a fresh C4 note at velocity 0.8 to the
-pre-limiter master bus. Each onset is the first sample at or above
-−120 dBFS peak in either channel. The number in parentheses is the first
-sample to reach 10% of the peak in the first 20 ms. The mixer is flat,
-the master gain is −18 dB, and the sources use default settings except
-AcidLove uses Circuit voicing. The shared oscillator starts with the
-graph and serves as a timing reference.
+Samples from a fresh C4 note (velocity 0.8) to the pre-limiter bus: first
+sample ≥ −120 dBFS, and in parentheses the first to reach 10% of the peak
+within 20 ms. Flat mixer, master −18 dB, default sources (AcidLove in
+Circuit voicing).
 
 | Source | 44.1 kHz | 48 kHz | 96 kHz |
 | --- | ---: | ---: | ---: |
@@ -333,107 +224,56 @@ graph and serves as a timing reference.
 | PolyPragmon | 16 (24) | 16 (25) | 18 (53) |
 | Piano | 1 (3) | 1 (3) | 1 (6) |
 
-These are cold-start measurements of a single pitch. Envelopes, oscillator
-phase, patch settings and hammer excitation affect the result. The onset
-values stay as measurements. The fixed delays belong to their specific
-DSP stages.
+**Insert bypass.** A cut insert passes dry at its original sample position;
+the 10 ms linear bypass fade overlaps it with the delayed effect. Changing
+Trails during a fade or tail blends the two policies over 10 ms. Because
+the oversampled wet path is late, the fade midpoint cancels: at 660 Hz it
+loses 13.3 dB on overdrive and 28.9 dB on distortion, and delaying the dry
+branch by the oversampler latency cuts that to under 0.1 dB (overdrive
+still loses 3.5 dB at 8 kHz from its own phase).
 
-With default controls and a small impulse, the overdrive peaked at
-samples 36/36/37 and the distortion at 35/35/35 across the three rates.
-A fully cut insert passes dry at its original sample position. Its
-bypass crossfade overlaps that dry signal with the delayed effect.
-Changing Trails during a cut fade or a ringing tail now blends the
-two bypass policies over 10 ms. Turning Trails off on a ringing pedal
-keeps its input closed while the tail fades, then returns to exact dry.
-The regression exercises the prepared graph swap used by the pedalboard
-and checks the result at different host block sizes.
-The wet-only digital delay return keeps the direct path at unity while
-its left and right repeats arrive at 250 ms and 500 ms in the tested
-120 BPM patch.
-
-The odd branch of each half-band decimator is a single delayed center
-tap. It now stores 12 samples per stage instead of using the 48-sample
-mirrored FIR history. The even FIR and the delay are unchanged. In a
-48 kHz ARM64 Node probe with 16 stereo distortion pedals, p95 fell
-from 1.46–1.47 to 1.45 ms for 128-frame blocks, with identical output.
-
-Preserve current song timing. Prioritize a phase-aligned transition
-prototype for oversampled inserts before changing bus sums. Measure a
-coherent parallel null and the bypass transition at low and high
-frequencies, and retain the tempo-synced return timing. Check live
-carry, automation and the real-device budget before introducing delay
-state into routing.
-
-The steady-tone midpoint probe runs the actual pedal DSP at 48 kHz. It
-matches the dry and wet fundamental magnitudes to isolate cancellation.
-With default pedal controls at 660 Hz, the current midpoint lost 13.33 dB
-on overdrive and 28.92 dB on distortion. Delaying the dry branch by 34.5
-samples reduced the losses to 0.08 and 0.01 dB respectively. Overdrive
-still has frequency-dependent phase. At 8 kHz the delayed candidate lost
-3.46 dB, versus 0.01 dB with the current fade. A transition that inserts and
-removes the delay also changes the timing of the dry waveform. Keep the
-current bypass until a full switch in both directions can be auditioned
-on notes and drums, including rapid re-toggles and the return to exact dry.
+The audition compares the current fade, a 30 ms dry-delay ramp then a
+10 ms wet fade, and a 4 ms fade at current timing, both directions with
+reversals. Lowest 5 ms RMS during a 660 Hz switch, below the quieter
+endpoint: 6.7–8.7 dB (current), 0.2–0.3 dB (aligned), 1.5–2.3 dB (short).
+The aligned ramp bends pitch ~63 cents and adds ~2.9 dB to distortion's
+first drum attack; the short fade adds ~1.6 dB switching off. **Open:** the
+owner's listening choice; keep the current fade and saved mix timing until
+then.
 
 ```sh
 cargo test --release --locked -p confu-render --test bypass measure -- --ignored --nocapture
-```
-
-The full-switch audition compares the current 10 ms linear fade, a 30 ms
-dry-delay ramp followed by a 10 ms wet fade, and a 4 ms smooth fade at
-the current timing. It runs both directions and reverses the switch twice
-mid-transition. Every version is bit-exact when bypassed and stays on
-the existing sample timeline at rest. The files use one gain per source
-and pedal across the three versions.
-
-At 660 Hz, the lowest 5 ms RMS during a switch fell about 6.7–8.7 dB
-below the quieter endpoint with the current fade, 0.2–0.3 dB with the
-aligned prototype and 1.5–2.3 dB with the short fade. The dry-delay
-ramp can shift pitch by approximately 63 cents during the ramp itself.
-It also increased distortion's first 10 ms drum attack on engagement
-by about 2.9 dB in this fixture. The short fade kept the original dry
-timing and produced a roughly 1.6 dB larger drum attack when switching
-distortion off. Keep the existing fade pending a listening comparison
-of these trade-offs.
-
-```sh
-cargo test --release --locked -p confu-render --test bypass_audition -- --ignored --nocapture
-```
-
-Compare the aligned, short and current WAVs in `target/bypass-review/`.
-Listen for the sustained 660 Hz dip, pitch motion during the return to
-dry and changes to the first snare or kick transient after each switch.
-
-```sh
+cargo test --release --locked -p confu-render --test bypass_audition -- --ignored --nocapture   # WAVs in target/bypass-review/
 cargo test -p confu-render --test latency --locked -- --nocapture
 cargo test -p confu-dsp four_x_identity --locked
 ```
 
 ## Storage and document wiring
 
-- Song and preset transactions share one IndexedDB connection per tab.
-  The connection closes on a schema change. Failed writes leave the dirty
-  revision available for retry, with separate status for storage quota.
-  The browser regression injects a quota failure during a save, retries
-  on the same connection and verifies that another connection can upgrade
-  the schema. The two-tab recovery test still covers concurrent edits.
-- Scene capture is an undoable song edit. Moving the scene crossfader is
-  live performance state. Same-session audio recovery restores its blend.
-  Reload, song interchange and arrangement WAV use the saved base sound
-  and scenes. Keep captures the performed blend. The workspace shares one
-  parsed snapshot per Rust revision across view, save and export, so a
-  crossfade or storage status change reuses the current snapshot.
-  A warm ARM64 Node probe of 1,000 reads measured 0.29 ms p95 for the
-  19.6 kB demo snapshot and 0.73 ms p95 for the 53.3 kB stress snapshot,
-  including decoding, parsing and padding the patterns. These measurements
-  cover the document exchange.
+- Song and preset transactions share one IndexedDB connection per tab,
+  closed on a schema change. A failed write keeps the dirty revision for
+  retry, with separate status for storage quota. Tests inject a quota
+  failure, retry on the same connection, upgrade from another connection,
+  and cover two-tab concurrent edits.
+- Scene capture is an undoable song edit; the scene crossfader is live
+  performance state. Same-session recovery restores its blend. Reload, song
+  interchange and arrangement WAV use the saved base sound and scenes; Keep
+  captures the performed blend.
+- The workspace shares one parsed snapshot per Rust revision across view,
+  save and export (0.29 ms p95 for the demo, 0.73 ms for stress). Tempo
+  edits update Rust transport state and return the validated tempo with
+  the revision.
+- Keep takes are 24-bit WAV with a cue at every engine bar line, using the
+  same sample conversion as timed controls; the worklet streams chunks the
+  page lends and returns.
+  [RIFF cue points](https://tactilemedia.com/info/MCI_Control_Info.html)
 
 ### Browser interaction profile
 
-Run against the production preview from `app/`. Use the same Chrome
-build and CPU setting for both revisions. The script runs the demo and
-stress fixtures with the Pixel 7 viewport and touch input. Raw Chrome
-traces go in `target/browser-profile/`.
+Run against the production preview from `app/`, with the same Chrome build
+and CPU setting for both revisions. The script plays the demo and stress
+fixtures with the Pixel 7 viewport and touch input; raw traces go in
+`target/browser-profile/`.
 
 ```sh
 npm run build
@@ -442,79 +282,19 @@ npm run preview
 node scripts/profile-browser.mjs http://localhost:5291/ baseline 4
 ```
 
-The desktop ARM64 measurements use 4× renderer throttling. The browser
-reports first contentful paint, and the runner records when the pads
-become available. Event Timing reports observed interactions in 8 ms
-increments with a 16 ms reporting threshold. Use the trace for continuous
-drag, layout, paint and long tasks. These measurements cover the browser
-renderer. Use the wired capture procedure for audio dropout evidence.
-[W3C Event Timing](https://www.w3.org/TR/event-timing/)
-
-The drawer trace found repeated size reads and style writes during effect
-mount. Only Marsattacks and Punch position a knob on the print. Observe
-those two faces and reuse the dimensions from the observer callback.
-Three comparison runs reduced the largest drawer task from 64–73 ms
-to 51–56 ms for the demo and from 75–85 ms to 63–74 ms for stress.
-The observed interaction latency varied more across runs. Opening the
-mixer still has a layout and component-mount cost and merits its own
-trace before another change.
-
-Tempo edits now update the Rust transport state and return the validated
-tempo with the revision. The workspace shares the rest of the snapshot.
-The isolated stress edit fell from 324 µs to 4 µs p95 across 1,000
-changes in ARM64 Node. In one production-browser run, p95 animation
-callback cost during the stress tempo sweep fell from 6.6–6.9 ms to
-2.9 ms. The mixer EQ preview computes a set of coefficients once per
-curve. Its 48-point shaped response fell from 23 µs to 14 µs p95,
-with identical responses for flat settings and three shaped curves.
+Desktop ARM64 runs use 4× renderer throttling. Event Timing reports
+interactions in 8 ms steps above 16 ms; use the trace for drags, layout,
+paint and long tasks, and the wired capture for audio dropouts.
+[W3C Event Timing](https://www.w3.org/TR/event-timing/) Current figures and
+the next step for the mixer opening are in the [plan](PLAN.md#open-scope-by-area).
 
 ## After the playback gate
 
-- Compare the [oversampled bypass auditions](#signal-path-timing-baseline)
-  before choosing a transition. Validate sends, automation and live edits
-  before altering saved mix timing.
-- Build song links on the existing validated import with an explicit
-  open-a-copy action, format limits and version checks. Use first-party
-  face art for social preview. Preserve local editing and file interchange.
-  Start R4 activation with the curated demo and touch-first editing.
-- Prioritize adjustable swing, MIDI input, stems and an agreed loudness
-  target before more instruments. Keep local measurements first. Any
-  product analytics need a separately agreed event list and data policy.
-
-### Render-graph event storage
-
-The engine reuses two preallocated event queues for incoming events and
-rebased render pieces. Outgoing and host queues still belong to each slot.
-This removes two queue allocations per slot created during a graph edit and
-keeps the existing event limit and drop counters. On ARM64 Node at 48 kHz
-and 128 frames, the WASM linear memory size immediately after a cold JSON
-load fell from 14,144 to 13,888 KiB for the 61-slot stress project and from
-8,640 to 6,592 KiB for a synthetic graph of 256 disconnected oscillators.
-These are committed WASM pages, which include allocator overhead.
-
-The renderer walks sorted parameter events and consumes each piece's event
-range once. It carries the most recent note-on's tick across the host block
-boundary, so a note-retriggered LFO sees it at the next 32-frame update.
-The regression schedules notes between updates and at block ends, then
-compares the audio bit-for-bit across host block sizes.
-
-In a synthetic ARM64 Node probe at 48 kHz, a single 128-frame oscillator
-block with 256 queued parameter events took 203 → 77 µs at p95. With 32
-events it took 5.0 → 3.5 µs. An empty control block took roughly 1.7 µs
-in both versions. The probe schedules alternating frequency and level
-changes at two records per frame, measures the render call alone and
-checks the final block against the previous engine byte-for-byte.
-
-Graph compilation walks each source's outgoing cables and uses the lowest
-ready slot to preserve the established order. Cycles still fall back to
-slot order. Live swaps index carry pairs by destination. Scheduled
-parameter changes follow their original slot only when that module is
-actually reused. A pending frequency edit can no longer land on a
-replacement instrument's unrelated parameter. The prepared stress swap
-still measured about 0.06 ms at p95 in the local ARM64 Node harness.
-
-Pending timed controls stay in tick order. If a seek or sample rounding
-puts several changes to one parameter on the same frame, the latest
-musical tick takes effect. The renderer visits only the due prefix of the
-queue and retains events it cannot deliver. Frame conversion saturates
-for ticks beyond the representable frame range.
+- Choose the insert bypass transition from the auditions above, then
+  validate sends, automation and live edits before altering saved mix
+  timing.
+- Song links on the validated import with an explicit open-a-copy action,
+  format limits, version checks and first-party face art for previews.
+- Adjustable swing, MIDI input, stems and an agreed loudness target before
+  more instruments. Product analytics need an agreed event list and data
+  policy.
