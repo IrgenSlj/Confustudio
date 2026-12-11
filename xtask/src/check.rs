@@ -65,6 +65,8 @@ pub fn all(fast: bool) -> Result {
         step("tests", || {
             run(&root, "cargo", &["test", "--workspace", "--locked"])
         })?;
+        step("loom", loom)?;
+        step("test count", test_count)?;
     }
     println!("check: green");
     Ok(())
@@ -207,4 +209,60 @@ fn no_wall_clock() -> Result {
             String::from_utf8_lossy(&out.stdout)
         ))
     }
+}
+
+/// Tests the real-time primitives, then model-checks them.
+pub fn rt() -> Result {
+    run(
+        &root(),
+        "cargo",
+        &["test", "--locked", "--release", "-p", "confu-rt"],
+    )?;
+    loom()
+}
+
+/// Model-checks the real-time primitives under every interleaving.
+fn loom() -> Result {
+    let status = Command::new("cargo")
+        .args([
+            "test",
+            "--locked",
+            "--release",
+            "-p",
+            "confu-rt",
+            "--test",
+            "loom",
+        ])
+        .args(["--target-dir", "target/loom"])
+        .env("RUSTFLAGS", "--cfg loom")
+        .current_dir(root())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("loom found an interleaving that fails".into())
+    }
+}
+
+/// The number of tests may never drop (G5).
+fn test_count() -> Result {
+    let list = output(
+        &root(),
+        "cargo",
+        &[
+            "test",
+            "--workspace",
+            "--locked",
+            "--",
+            "--list",
+            "--format",
+            "terse",
+        ],
+    )?;
+    let count = String::from_utf8_lossy(&list)
+        .lines()
+        .filter(|l| l.ends_with(": test"))
+        .count() as u64;
+    ledger::ratchet_tests(count)
 }

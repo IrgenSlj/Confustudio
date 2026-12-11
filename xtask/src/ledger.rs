@@ -50,6 +50,9 @@ struct Blocked {
 #[derive(Serialize, Deserialize)]
 struct State {
     milestone: String,
+    /// Tests in the workspace; may never drop.
+    #[serde(default)]
+    tests: u64,
     blocked: Vec<Blocked>,
 }
 
@@ -249,4 +252,21 @@ pub fn milestone(m: &str) -> Result {
 /// Rewrites the ledger in its canonical one-row-per-line form.
 pub fn normalize() -> Result {
     save(&load()?)
+}
+
+/// Fails when the workspace has fewer tests than recorded; records a rise.
+pub fn ratchet_tests(count: u64) -> Result {
+    let mut state = load_state()?;
+    if count < state.tests {
+        return Err(format!(
+            "{count} tests, fewer than the {} recorded in {STATE}",
+            state.tests
+        ));
+    }
+    if count > state.tests {
+        state.tests = count;
+        save_state(&state)?;
+        println!("tests: {count} (recorded)");
+    }
+    Ok(())
 }

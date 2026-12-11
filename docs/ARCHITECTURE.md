@@ -135,11 +135,11 @@ bits at any block size and after any locate.
 - Check: block sizes 1, primes, 128, 1024 and one larger than prepared, at
   44.1, 48 and 96 kHz, bit-identical.
 
-**B9 Transfer primitives.** One crate: SPSC rings (events, records), a
+**B9 Transfer primitives.** `confu-rt`: SPSC rings (events, records), a
 latest-value buffer (telemetry), a collapsing parameter queue, a
-chunk-lending pool (recording), a deferred-drop queue. Native takes
-permissively licensed crates (rtrb, basedrop); copyleft code is never
-copied. Cache-line padding; model-checked under concurrency.
+chunk-lending pool (recording), a deferred-drop queue. Our own small
+implementations, one source for every target, `no_std`, 128-byte padding,
+model-checked with loom in every check; copyleft code is never copied.
 - Browser: `postMessage` by default. When the page is cross-origin isolated
   (headers from our own service worker, `require-corp`), rings live in a
   standalone shared buffer and the worklet copies each block's bytes into the

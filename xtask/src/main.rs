@@ -23,7 +23,8 @@ cargo xtask <task>
   oracle diff <id|all> [--bin PATH]
                          run the current CLI (or PATH) and compare with the legacy hashes
   oracle legacy          build the legacy CLI from its tag and reproduce every hash
-  layers                 fail on a dependency that points up a layer";
+  layers                 fail on a dependency that points up a layer
+  loom                   test the real-time primitives, then model-check them";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
         ["oracle", "diff", id, "--bin", bin] => oracle::diff(id, Some(PathBuf::from(bin))),
         ["oracle", "legacy"] => oracle::legacy(),
         ["layers"] => layers::check(),
+        ["loom"] => check::rt(),
         [] | ["help"] | ["--help"] | ["-h"] => {
             println!("{HELP}");
             Ok(())

@@ -1,0 +1,17 @@
+[package]
+name = "confu-rt"
+description = "Real-time transfer primitives for CONFUstudio: SPSC rings, latest-value buffers, collapsing parameter queues, chunk pools and deferred drop."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true
