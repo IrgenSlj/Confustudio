@@ -167,8 +167,8 @@ clock does not fit decks or a radio schedule.
   channel count to the device maximum and maps ports with a channel
   merger. Inputs open with echo cancellation, noise suppression and gain
   control off.
-- **Native.** `cpal` on desktop (low-latency driver where the OS has one),
-  the platform audio session on phones. A second device with its own
+- **Native.** `cpal` on desktop, on Windows through the system's shared
+  and exclusive modes only; the platform audio session on phones. A second device with its own
   clock is joined by an adaptive resampler, for cue only, never program.
 
 ## DJ cue
@@ -284,9 +284,9 @@ files keep opening and save as `.confu`.
 | 3 | Import of that format and of MIDI files | Work coming in |
 | 4 | CONFU instruments and pedals as plugins, the open plugin format first | Any DAW |
 
-Ruled out: writing other apps' private project files. Pending a licence
-decision: network tempo sync (the common protocol is copyleft or
-commercial); MIDI clock covers wired sync.
+Ruled out: writing other apps' private project files, and network tempo
+sync for now (the common protocol is copyleft or commercial). MIDI clock
+covers wired sync, and CONFU devices sync over the control protocol.
 
 ## Community extensions
 
@@ -340,7 +340,8 @@ Then, one product at a time:
 
 **Time-stretch:** compare a pure-Rust implementation with a permissively
 licensed C++ one on golden metrics and a level-matched listen. Prefer
-Rust (C++ complicates the import-free WASM build). No copyleft.
+Rust (C++ complicates the import-free WASM build). No copyleft, MPL-2.0
+included.
 
 **Scale later, same core.** A cloud render is `confu-render` on a headless
 worker with engine version and seed recorded, so it equals the local one.
@@ -358,11 +359,5 @@ play offline. Agents act through `confu-control` with their own identity.
 4. Live streaming browser-first (WHIP) or with the native app?
 5. Open library default licence: CC0 or CC BY?
 6. Module listing: open after automated checks, or curated?
-7. Network tempo and phase sync: its reference code is copyleft or
-   commercial. Ask for commercial terms, or rule it out?
-8. Native Windows: sign the low-latency driver interface's royalty-free
-   agreement, or ship the system's shared and exclusive modes only?
-9. Allow MPL-2.0 crates as unmodified dependencies (native lossy decode,
-   persistent collections), or keep refusing all copyleft?
 
 References: `.research/rust-stack/`, `.research/platform/` (local).

@@ -438,12 +438,12 @@ against the EBU conformance signals. The export report (M7) states
 integrated level and true peak against a chosen streaming target.
 
 **H7 Licences.** Specs are free to implement; code is the constraint. G5
-refuses copyleft dependencies; LGPL system audio and MIDI libraries are
-linked dynamically, never vendored. Plugins: the open format first, then
+refuses copyleft dependencies, MPL-2.0 included; LGPL system audio and
+MIDI libraries are linked dynamically, never vendored. Plugins: the open format first, then
 the widely supported commercial format through its MIT SDK on a
 permissive binding, then the system format on Apple platforms. Network
-tempo sync and the low-latency Windows driver interface stay out unless
-the owner takes their licences ([questions](PLATFORM.md#open-questions)).
+tempo sync and the low-latency Windows driver interface stay out: their
+licences are not taken.
 
 **After parity:** MIDI clock out then in; native audio and MIDI; plugins
 in H7 order; open DAW project export, then import; MCP over HTTP and OSC;
