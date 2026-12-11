@@ -35,3 +35,8 @@ opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# The DSP tests render minutes of audio, so test builds are optimised.
+# Results keep their bits: Rust never reassociates or fuses float math.
+[profile.test]
+opt-level = 3
