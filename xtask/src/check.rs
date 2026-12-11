@@ -37,6 +37,7 @@ pub fn all(fast: bool) -> Result {
     step("ignored tests", no_ignored_tests)?;
     step("brands", brands)?;
     step("wall clock", no_wall_clock)?;
+    step("deterministic DSP", deterministic_dsp)?;
     step("portable core", portable)?;
     if fast {
         step("build", || {
@@ -127,20 +128,39 @@ fn licences() -> Result {
     }
 }
 
-fn no_ignored_tests() -> Result {
+/// Fails, quoting the lines, when tracked files matching `paths` contain the
+/// extended regex `pattern`.
+fn forbid(pattern: &str, paths: &[&str], why: &str) -> Result {
+    let mut args = vec!["grep", "-n", "-E", pattern, "--"];
+    args.extend(paths);
     let out = Command::new("git")
-        .args(["grep", "-n", "-E", r"#\[ignore", "--", "*.rs", ":!xtask"])
+        .args(&args)
         .current_dir(root())
         .output()
         .map_err(|e| e.to_string())?;
     if out.stdout.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "ignored tests are not allowed:\n{}",
-            String::from_utf8_lossy(&out.stdout)
-        ))
+        Err(format!("{why}:\n{}", String::from_utf8_lossy(&out.stdout)))
     }
+}
+
+fn no_ignored_tests() -> Result {
+    forbid(
+        r"#\[ignore",
+        &["*.rs", ":!xtask"],
+        "ignored tests are not allowed",
+    )
+}
+
+/// Fused multiply-add and relaxed SIMD round differently per target, so
+/// native and WASM would render different bits (B8).
+fn deterministic_dsp() -> Result {
+    forbid(
+        r"mul_add|relaxed[-_]simd|relaxed_[a-z]|\+fma",
+        &["crates/*.rs", ".cargo/*", "crates/*/Cargo.toml"],
+        "fused or relaxed arithmetic breaks bit-identical renders (B8)",
+    )
 }
 
 /// Greps tracked files for the local brand list (`.research/brands.txt`,
@@ -190,30 +210,13 @@ const WALL_CLOCK_ALLOWED: &[&str] = &[
 
 /// The engine frame is the only time (A1); the wall clock drives animation.
 fn no_wall_clock() -> Result {
-    let mut args = vec![
-        "grep",
-        "-n",
-        "-E",
+    let mut paths = vec!["*.rs", "*.ts", "*.js"];
+    paths.extend(WALL_CLOCK_ALLOWED);
+    forbid(
         r"(Instant|SystemTime)::now|performance\.now|Date\.now",
-        "--",
-        "*.rs",
-        "*.ts",
-        "*.js",
-    ];
-    args.extend(WALL_CLOCK_ALLOWED);
-    let out = Command::new("git")
-        .args(&args)
-        .current_dir(root())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.stdout.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "wall-clock reads outside animation (A1):\n{}",
-            String::from_utf8_lossy(&out.stdout)
-        ))
-    }
+        &paths,
+        "wall-clock reads outside animation (A1)",
+    )
 }
 
 /// Tests the real-time primitives, then model-checks them.

@@ -205,7 +205,7 @@
 {"id":"pattern.B5","area":"pattern","behaviour":"Delay compensation at every summing input","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B5","check":"test named by the row id","milestone":"M7","passes":false},
 {"id":"pattern.B6","area":"pattern","behaviour":"Host ports and devices","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B6","check":"test named by the row id","milestone":"M4","passes":false},
 {"id":"pattern.B7","area":"pattern","behaviour":"Shared voice pool","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B7","check":"test named by the row id","milestone":"M2","passes":false},
-{"id":"pattern.B8","area":"pattern","behaviour":"Determinism and the block-size matrix","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B8","check":"test named by the row id","milestone":"M2","passes":false},
+{"id":"pattern.B8","area":"pattern","behaviour":"Determinism and the block-size matrix","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B8","check":"cargo test --release -p confu-render --test determinism","milestone":"M2","passes":true},
 {"id":"pattern.B9","area":"pattern","behaviour":"Transfer primitives","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B9","check":"cargo xtask loom","milestone":"M1","passes":true},
 {"id":"pattern.B10","area":"pattern","behaviour":"Overload policy","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B10","check":"test named by the row id","milestone":"M2","passes":false},
 {"id":"pattern.B11","area":"pattern","behaviour":"Silence and tails","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B11","check":"test named by the row id","milestone":"M2","passes":false},
