@@ -5,8 +5,11 @@
 //! 1. the voice already sounding that pitch (it retriggers from where its
 //!    envelope is, so a repeated note never doubles up);
 //! 2. a free voice;
-//! 3. the quietest voice in its release;
-//! 4. the oldest held voice.
+//! 3. the quietest voice in its release (the least audible cut: a level
+//!    beats age, which only guesses at it);
+//! 4. the oldest held voice, sparing the lowest and the highest held
+//!    notes, the bass and the melody of a chord, while three or more are
+//!    held.
 //!
 //! Taking a sounding voice (3 or 4) *steals* it: the old note fades out over
 //! [`STEAL_MS`] and the new one starts on the next sample after the fade, from
@@ -132,12 +135,7 @@ impl<const N: usize> Voices<N> {
             let releasing = (0..N).filter(|&i| !self.held[i] && self.fade[i] == 0);
             let i = releasing
                 .min_by(|&a, &b| level(a).total_cmp(&level(b)))
-                .unwrap_or_else(|| {
-                    let clock = self.clock;
-                    (0..N)
-                        .max_by_key(|&i| clock.wrapping_sub(self.age[i]))
-                        .unwrap_or(0)
-                });
+                .unwrap_or_else(|| self.oldest_unprotected());
             if self.fade[i] == 0 {
                 self.fade[i] = self.fade_len;
             }
@@ -154,6 +152,29 @@ impl<const N: usize> Voices<N> {
         self.held[i] = true;
         self.age[i] = self.clock;
         start
+    }
+
+    /// The oldest voice, sparing the lowest and highest held pitches while
+    /// at least three voices are held.
+    fn oldest_unprotected(&self) -> usize {
+        let held = || (0..N).filter(|&i| self.held[i]);
+        let by_pitch = |&a: &usize, &b: &usize| self.pitch(a).total_cmp(&self.pitch(b));
+        let (low, high) = if held().count() >= 3 {
+            (held().min_by(by_pitch), held().max_by(by_pitch))
+        } else {
+            (None, None)
+        };
+        let clock = self.clock;
+        (0..N)
+            .filter(|&i| Some(i) != low && Some(i) != high)
+            .max_by_key(|&i| clock.wrapping_sub(self.age[i]))
+            .unwrap_or(0)
+    }
+
+    /// Voices sounding: `active(i)` says whether voice `i` still sounds; a
+    /// voice fading for a steal counts.
+    pub fn sounding(&self, active: impl Fn(usize) -> bool) -> usize {
+        (0..N).filter(|&i| active(i) || self.fade[i] > 0).count()
     }
 
     /// Releases every voice holding `pitch`; calls `release(i)` for each
@@ -237,6 +258,22 @@ mod tests {
         v.note_off(62.0, |_| {});
         let mut w = v;
         assert_eq!(w.note_on(65.0, 1.0, |_| true, |_| 0.5), Start::Stealing(1));
+    }
+
+    #[test]
+    fn a_held_steal_spares_the_lowest_and_highest_notes() {
+        let mut v = Voices::<4>::new(48_000.0);
+        // Bass first, melody last, two inner notes between.
+        for (k, pitch) in [36.0, 60.0, 64.0, 84.0].into_iter().enumerate() {
+            v.note_on(pitch, 1.0, |i| i < k, |_| 1.0);
+        }
+        // The oldest is the bass: the oldest inner note goes instead.
+        assert_eq!(v.note_on(67.0, 1.0, |_| true, |_| 1.0), Start::Stealing(1));
+        // With two held, nothing is spared: the oldest goes.
+        let mut w = Voices::<2>::new(48_000.0);
+        w.note_on(36.0, 1.0, |_| false, |_| 0.0);
+        w.note_on(84.0, 1.0, |i| i == 0, |_| 1.0);
+        assert_eq!(w.note_on(60.0, 1.0, |_| true, |_| 1.0), Start::Stealing(0));
     }
 
     #[test]

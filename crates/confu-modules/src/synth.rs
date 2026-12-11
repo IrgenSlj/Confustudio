@@ -587,6 +587,10 @@ impl Module for Synth {
 
     /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz, envelope
     /// included, and its amplifier level (`0..=1`). Nothing while silent.
+    fn voices(&self) -> (usize, usize) {
+        (self.alloc.sounding(|i| self.voices[i].active()), VOICES)
+    }
+
     fn telemetry(&self, out: &mut [f32]) -> usize {
         let Some(v) = self.loudest() else { return 0 };
         let values = [v.cutoff_hz, v.amp.value()];
@@ -696,10 +700,12 @@ mod tests {
         synth.note_on(30.0, 1.0);
         let mut after = [0.0; 4_800];
         synth.render(&mut after);
-        // The oldest voice fades out over 3 ms, then the new note starts.
+        // The oldest inner voice fades out over 3 ms, then the new note
+        // starts; the bass, though older, is spared.
         assert!(step(&after) <= steady * 1.5, "{} vs {steady}", step(&after));
         assert!(synth.voices.iter().any(|v| v.pitch == 30.0 && v.active()));
-        assert!(!synth.voices.iter().any(|v| v.pitch == -12.0 && v.active()));
+        assert!(synth.voices.iter().any(|v| v.pitch == -12.0 && v.active()));
+        assert!(!synth.voices.iter().any(|v| v.pitch == -9.0 && v.active()));
     }
 
     #[test]

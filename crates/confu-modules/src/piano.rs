@@ -479,6 +479,13 @@ impl Module for Piano {
         }
     }
 
+    fn voices(&self) -> (usize, usize) {
+        (
+            self.allocation.sounding(|i| self.voices[i].active()),
+            VOICES,
+        )
+    }
+
     fn display_pitch(&self) -> f32 {
         self.voices
             .iter()

@@ -665,6 +665,15 @@ impl Engine {
             .and_then(|s| s.module.channel_meter(channel))
     }
 
+    /// Voices sounding and voices available in `slot`'s instrument;
+    /// `(0, 0)` without one.
+    pub fn voices(&self, slot: usize) -> (usize, usize) {
+        self.slots
+            .get(slot)
+            .and_then(Option::as_ref)
+            .map_or((0, 0), |s| s.module.voices())
+    }
+
     /// The module's display readout (see [`Module::telemetry`]).
     pub fn telemetry(&self, slot: usize, out: &mut [f32]) -> usize {
         self.slot(slot).map_or(0, |s| s.module.telemetry(out))

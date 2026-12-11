@@ -1198,6 +1198,14 @@ impl Module for Poly {
 
     /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz and its
     /// amplifier level. Nothing while silent.
+    fn voices(&self) -> (usize, usize) {
+        let gate_mode = self.gate_mode();
+        (
+            self.alloc.sounding(|i| self.voices[i].active(gate_mode)),
+            VOICES,
+        )
+    }
+
     fn telemetry(&self, out: &mut [f32]) -> usize {
         let Some(v) = self.loudest() else { return 0 };
         let values = [v.cutoff_hz, v.amp(self.gate_mode()).value()];

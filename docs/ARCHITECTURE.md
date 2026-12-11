@@ -137,10 +137,15 @@ taps, N inputs and MIDI out; the host maps ports to devices.
   when the device returns (`sinkchange`, context `error`, `devicechange`,
   and a stall watchdog where those events are missing).
 
-**B7 Shared voice pool.** One preallocated pool for every polyphonic
-instrument. Steal order: same key, oldest released, quietest, oldest; the
-lowest and highest held notes are protected; stolen voices fade. Voice count
-against capacity is reported.
+**B7 Voice allocation.** Every polyphonic instrument allocates its
+preallocated voices with one allocator (`confu_dsp::voice`). Steal order:
+same key, a free voice, the quietest released, then the oldest held, sparing
+the lowest and highest held notes while three or more are held. A level
+beats age for choosing a release, which only guesses at it. Stolen voices
+fade over 3 ms. Each instrument reports voices sounding against capacity.
+- One budget across instruments is B10's voice shedding, not a shared pool:
+  voices differ in cost and kind between instruments, and a pad stealing the
+  bass is a surprise.
 - Check: a 64-note burst with zero allocations.
 
 **B8 Determinism.** Native, WASM, real-time and offline render the same

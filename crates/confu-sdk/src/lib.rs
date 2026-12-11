@@ -169,4 +169,10 @@ pub trait Module: Send {
         let _ = out;
         0
     }
+
+    /// Voices sounding and voices the instrument has: `(0, 0)` for modules
+    /// without voices. Called between blocks; must not allocate.
+    fn voices(&self) -> (usize, usize) {
+        (0, 0)
+    }
 }

@@ -247,6 +247,7 @@ fn portable() -> Result {
 const WALL_CLOCK_ALLOWED: &[&str] = &[
     ":!xtask",
     ":!crates/confu-render/tests/cpu.rs",
+    ":!crates/confu-render/tests/stage.rs",
     ":!crates/confu-render/examples",
 ];
 
