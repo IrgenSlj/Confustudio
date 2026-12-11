@@ -13,6 +13,7 @@ repository = "https://github.com/IrgenSlj/Confustudio"
 libm = "0.2"
 confu-assets = { path = "crates/confu-assets" }
 confu-dsp = { path = "crates/confu-dsp" }
+confu-media = { path = "crates/confu-media" }
 confu-json = { path = "crates/confu-json" }
 confu-rt = { path = "crates/confu-rt" }
 confu-sdk = { path = "crates/confu-sdk" }

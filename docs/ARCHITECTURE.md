@@ -402,9 +402,11 @@ from M2; a host converts frames to device time with a per-port offset
 (A1). Clock out (24 PPQN, start, stop, song position), then clock in with
 drift smoothing, come first after parity and need no engine change.
 
-**H3 Audio files.** Our own RIFF writer (M2): PCM 16 and 24 bit, 32-bit
-float, the extensible format above two channels or 16 bits, `cue `
-markers. M7 adds broadcast `bext` with `TimeReference` on stems and RF64
+**H3 Audio files.** Our own RIFF writer in `confu-media` (M2): PCM 16 and
+24 bit, 32-bit float; the extensible format for PCM above 16 bits and above
+two channels (float stereo keeps format 3); `fact` with float; `cue `
+markers with labels. 16-bit is TPDF-dithered from counter-based noise, so a
+render is the same file every time; 24-bit rounds. M7 adds broadcast `bext` with `TimeReference` on stems and RF64
 for takes past 4 GiB (a reserved `JUNK` chunk becomes `ds64`). Tests read
 every file back with a strict reader. Media in `.confu` is FLAC
 (RFC 9639); lossy input is decoded once on import and stored as FLAC, so

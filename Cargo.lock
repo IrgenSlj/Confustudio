@@ -114,6 +114,7 @@ version = "0.1.0"
 dependencies = [
  "confu-assets",
  "confu-engine",
+ "confu-media",
  "confu-modules",
  "confu-render",
  "confu-sdk",
@@ -142,6 +143,13 @@ name = "confu-json"
 version = "0.1.0"
 
 [[package]]
+name = "confu-media"
+version = "0.1.0"
+dependencies = [
+ "confu-dsp",
+]
+
+[[package]]
 name = "confu-modules"
 version = "0.1.0"
 dependencies = [
@@ -158,6 +166,7 @@ dependencies = [
  "confu-assets",
  "confu-dsp",
  "confu-engine",
+ "confu-media",
  "confu-modules",
  "confu-sdk",
 ]

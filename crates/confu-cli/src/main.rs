@@ -2,24 +2,21 @@
 
 mod json;
 
-use std::fs::File;
-use std::io::BufWriter;
 use std::process::ExitCode;
 
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
-use confu_render::{
-    interleave, loudness, measure, quality, render_engine, render_module, report, wav,
-};
+use confu_media::wav::{Encoding, Spec};
+use confu_render::{interleave, loudness, measure, quality, render_engine, render_module, report};
 use confu_sdk::PrepareContext;
 
 const USAGE: &str = "\
 confu — CONFUstudio command line
 
 USAGE:
-    confu render [PATCH.json] [--out PATH] [--seconds S] [--sample-rate HZ]
+    confu render [PATCH.json] [--out PATH] [--seconds S] [--sample-rate HZ] [--bits 16|24|32]
                  [--freq HZ] [--level 0..1] [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
-        Render a patch, playing from the start, to a stereo 32-bit float WAV
-        and check it against the quality bar. Without a file, renders one
+        Render a patch, playing from the start, to a stereo WAV (32-bit float
+        unless --bits; 16 is dithered) and check it against the quality bar. Without a file, renders one
         oscillator, which the oscillator flags configure. Exits non-zero if a
         check fails. Songs, projects and the performance demo render once the
         song crate lands.
@@ -70,6 +67,7 @@ fn render(args: &[String]) -> Result<(), String> {
     let mut out = String::from("confu.wav");
     let mut seconds = None;
     let mut sample_rate = 48_000_u32;
+    let mut encoding = Encoding::Float32;
     let mut patch_path: Option<String> = None;
     let mut params: Vec<(&str, f32)> = Vec::new();
 
@@ -84,6 +82,14 @@ fn render(args: &[String]) -> Result<(), String> {
             "--out" => out = value()?,
             "--seconds" => seconds = Some(parse(&value()?, flag)?),
             "--sample-rate" => sample_rate = parse(&value()?, flag)?,
+            "--bits" => {
+                encoding = match value()?.as_str() {
+                    "16" => Encoding::Pcm16,
+                    "24" => Encoding::Pcm24,
+                    "32" => Encoding::Float32,
+                    other => return Err(format!("--bits is 16, 24 or 32, not `{other}`")),
+                }
+            }
             "--performance-demo" => return Err(SONGS.to_owned()),
             "--freq" => params.push(("freq", parse(&value()?, flag)?)),
             "--level" => params.push(("level", parse(&value()?, flag)?)),
@@ -145,14 +151,13 @@ fn render(args: &[String]) -> Result<(), String> {
     let frames = (seconds * sample_rate as f32).round() as usize;
     let (left, right) = render_engine(&mut engine, frames);
 
-    let file = File::create(&out).map_err(|e| format!("cannot create {out}: {e}"))?;
-    wav::write_f32(
-        &mut BufWriter::new(file),
-        sample_rate,
-        2,
+    let bytes = confu_media::wav::write(
+        Spec::new(sample_rate, 2, encoding),
         &interleave(&left, &right),
+        &[],
     )
     .map_err(|e| format!("cannot write {out}: {e}"))?;
+    std::fs::write(&out, bytes).map_err(|e| format!("cannot write {out}: {e}"))?;
 
     let both: Vec<f32> = left.iter().chain(&right).copied().collect();
     let stats = measure::analyze(&both);

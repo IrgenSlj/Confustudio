@@ -1,0 +1,12 @@
+//! Audio files: decoding, encoding and analysis of media (layer 2).
+//!
+//! `no_std` with `alloc`, so the same code runs in the worklet, the browser
+//! and native hosts.
+
+#![no_std]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+pub mod wav;

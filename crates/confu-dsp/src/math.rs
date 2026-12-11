@@ -94,6 +94,12 @@ pub fn ln_1p(x: f64) -> f64 {
     libm::log1p(x)
 }
 
+/// Largest integer not above `x`, in double precision.
+#[inline]
+pub fn floor(x: f64) -> f64 {
+    libm::floor(x)
+}
+
 /// Smallest integer not below `x`, in double precision.
 #[inline]
 pub fn ceil(x: f64) -> f64 {

@@ -16,6 +16,7 @@ confu-assets.workspace = true
 confu-sdk.workspace = true
 confu-engine.workspace = true
 confu-modules.workspace = true
+confu-media.workspace = true
 confu-render.workspace = true
 
 [lints]

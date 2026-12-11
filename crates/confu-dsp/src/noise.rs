@@ -100,9 +100,35 @@ impl PinkNoise {
     }
 }
 
+/// Counter-based randomness (B8): value `index` of the stream `key`, the
+/// same however many values were drawn before, so any frame can be rendered
+/// first. SplitMix64 (Steele, Lea and Flood, OOPSLA 2014).
+#[inline]
+pub const fn counter(key: u64, index: u64) -> u64 {
+    const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut z = key.wrapping_add(index.wrapping_add(1).wrapping_mul(GAMMA));
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counter_matches_the_reference_sequence_and_is_random_access() {
+        // SplitMix64 seeded with 0: its published first outputs.
+        assert_eq!(counter(0, 0), 0xE220_A839_7B1D_CDAF);
+        assert_eq!(counter(0, 1), 0x6E78_9E6A_A1B9_65F4);
+        assert_eq!(counter(0, 2), 0x06C4_5D18_8009_454F);
+        assert_ne!(counter(1, 0), counter(0, 0));
+        let mean = (0..100_000u64)
+            .map(|i| (counter(7, i) >> 11) as f64 / (1u64 << 53) as f64)
+            .sum::<f64>()
+            / 100_000.0;
+        assert!((mean - 0.5).abs() < 0.005, "{mean}");
+    }
 
     #[test]
     fn rng_is_deterministic_and_seed_dependent() {

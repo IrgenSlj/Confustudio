@@ -12,6 +12,7 @@ confu-assets.workspace = true
 confu-dsp.workspace = true
 confu-sdk.workspace = true
 confu-engine.workspace = true
+confu-media.workspace = true
 confu-modules.workspace = true
 
 [dev-dependencies]
