@@ -133,7 +133,14 @@ impl Coefs {
 
     /// Magnitude in dB at `freq_hz`, of exactly this digital section.
     pub fn response_db(&self, freq_hz: f64, sample_rate: f64) -> f64 {
-        let (p0, p1, p2) = phis(omega(freq_hz, sample_rate));
+        10.0 * libm::log10(self.power(phi(freq_hz, sample_rate)).max(1e-30))
+    }
+
+    /// Squared magnitude at `φ1 = sin²(w/2)` (0 at DC, 1 at Nyquist), in
+    /// the φ form that stays exact near DC.
+    pub fn power(&self, phi: f64) -> f64 {
+        let (p0, p1) = (1.0 - phi, phi);
+        let p2 = 4.0 * p0 * p1;
         let [b0, b1, b2] = self.b;
         let num = (b0 + b1 + b2) * (b0 + b1 + b2) * p0 + (b0 - b1 + b2) * (b0 - b1 + b2) * p1
             - 4.0 * b0 * b2 * p2;
@@ -141,8 +148,48 @@ impl Coefs {
             let [a0, a1, a2] = big_a(self.a);
             a0 * p0 + a1 * p1 + a2 * p2
         };
-        10.0 * libm::log10((num / den).max(1e-30))
+        (num / den).max(0.0)
     }
+
+    /// The loudest point from DC to Nyquist, as `(φ1, squared magnitude)`.
+    ///
+    /// In φ1 both squared magnitudes are quadratics, `N(φ)` and `D(φ)`, so
+    /// `N/D` turns where `N'D − ND' = 0`: another quadratic, whose cubic
+    /// terms cancel. The peak is at one of its roots or at an end.
+    pub fn peak(&self) -> (f64, f64) {
+        let [b0, b1, b2] = self.b;
+        let (s, d) = (b0 + b1 + b2, b0 - b1 + b2);
+        let k = 16.0 * b0 * b2;
+        let n = [s * s, d * d - s * s - k, k];
+        let [a0, a1, a2] = big_a(self.a);
+        let m = [a0, a1 - a0 + 4.0 * a2, -4.0 * a2];
+        let qa = n[2] * m[1] - n[1] * m[2];
+        let qb = 2.0 * (n[2] * m[0] - n[0] * m[2]);
+        let qc = n[1] * m[0] - n[0] * m[1];
+        let mut roots = [f64::NAN; 2];
+        if qa == 0.0 {
+            if qb != 0.0 {
+                roots[0] = -qc / qb;
+            }
+        } else {
+            let disc = qb * qb - 4.0 * qa * qc;
+            if disc >= 0.0 {
+                // The stable form: no cancellation between `qb` and the root.
+                let q = -0.5 * (qb + libm::copysign(libm::sqrt(disc), qb));
+                roots = [q / qa, if q == 0.0 { f64::NAN } else { qc / q }];
+            }
+        }
+        [0.0, 1.0, roots[0], roots[1]]
+            .into_iter()
+            .filter(|phi| (0.0..=1.0).contains(phi))
+            .map(|phi| (phi, self.power(phi)))
+            .fold((0.0, 0.0), |best, at| if at.1 > best.1 { at } else { best })
+    }
+}
+
+/// `φ1 = sin²(w/2)` of `freq_hz`, the coordinate of [`Coefs::power`].
+pub fn phi(freq_hz: f64, sample_rate: f64) -> f64 {
+    phis(omega(freq_hz, sample_rate)).1
 }
 
 /// Squared magnitude of the analog shelf at `w` (corner-normalised).
@@ -392,5 +439,45 @@ mod tests {
         }
         let want = 0.25 * libm::pow(10.0, c.response_db(997.0, SR) / 20.0) as f32;
         assert!((peak / want - 1.0).abs() < 0.01, "{peak} vs {want}");
+    }
+
+    #[test]
+    fn the_peak_is_the_loudest_point_of_a_dense_scan() {
+        // Log-spaced from 1e-6 of Nyquist up, where low corners are fine.
+        let scan = |c: &Coefs| {
+            (0..=200_000)
+                .map(|i| {
+                    let w = core::f64::consts::PI * libm::pow(10.0, -6.0 + f64::from(i) * 3e-5);
+                    c.power(phis(w).1)
+                })
+                .fold(0.0, f64::max)
+        };
+        let mut sections = std::vec::Vec::new();
+        for sr in [44_100.0, 48_000.0, 96_000.0] {
+            for f in [20.0, 63.0, 1_000.0, 9_000.0, 20_000.0] {
+                for q in [0.1, 0.707, 3.0, 18.0] {
+                    for db in [-24.0, 6.0, 24.0] {
+                        sections.push(Coefs::bell(f, q, db, sr));
+                        sections.push(Coefs::low_shelf(f, q, db, sr));
+                        sections.push(Coefs::high_shelf(f, q, db, sr));
+                    }
+                    sections.push(Coefs::highpass(f, q, sr));
+                    sections.push(Coefs::lowpass(f, q, sr));
+                }
+            }
+        }
+        for c in &sections {
+            let (phi, power) = c.peak();
+            assert_eq!(power, c.power(phi));
+            let db = |p: f64| 10.0 * libm::log10(p);
+            let (exact, scanned) = (db(power), db(scan(c)));
+            // Below the scan only by rounding (poles crowding DC cost the
+            // root a few digits); above it only by what falls between its
+            // points on the narrowest resonance.
+            assert!(
+                exact >= scanned - 1e-6 && exact <= scanned + 0.01,
+                "{c:?}: {exact} vs {scanned}"
+            );
+        }
     }
 }

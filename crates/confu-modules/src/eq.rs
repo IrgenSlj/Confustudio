@@ -17,6 +17,11 @@
 //! gain on the same coefficient grid, so a band below its threshold sounds
 //! exactly as a static one, and Dyn 0 is bit-exact with the static EQ.
 //!
+//! **Ceiling.** However the bands stack, Dyn included, the EQ lifts no
+//! frequency more than +48 dB, as far as a band and Output at full boost
+//! go together. Past it, Output turns down just enough, so the curve keeps
+//! its shape; anything under it passes untouched.
+//!
 //! Parameter moves glide over 20 ms. Coefficients are recomputed every
 //! [`CHUNK`] frames on the engine's frame grid (not the host's blocks), so a
 //! render is the same at any block size. A band that is off or flat is
@@ -31,6 +36,17 @@ use confu_sdk::{
 
 /// Bands, low to high.
 pub const BANDS: usize = 8;
+/// Gain range of a band, its Dyn and Output, dB.
+const RANGE_DB: f32 = 24.0;
+/// The most the EQ lifts any frequency, dB: a band's full boost plus
+/// Output's.
+pub const CEILING_DB: f32 = 2.0 * RANGE_DB;
+/// Points the stacked curve's peak is searched at, besides each section's
+/// own: a third of an octave apart from 20 Hz to Nyquist.
+const GRID: usize = 32;
+/// Golden-section steps around the loudest point found: each narrows the
+/// bracket to 0.618 of itself, 24 to a hundred-thousandth.
+const REFINE: usize = 24;
 /// Params per band: on, freq, gain (or slope for the cuts), q.
 const PER_BAND: usize = 4;
 const OUTPUT: usize = BANDS * PER_BAND;
@@ -121,8 +137,8 @@ macro_rules! band {
                     id: concat!("b", $n, "_gain"),
                     name: concat!("Band ", $n, " Gain"),
                     unit: Unit::Db,
-                    min: -24.0,
-                    max: 24.0,
+                    min: -RANGE_DB,
+                    max: RANGE_DB,
                     default: 0.0,
                     curve: Curve::Linear,
                     smoothing: Smoothing::None,
@@ -186,8 +202,8 @@ const STATIC: [ParamDescriptor; OUTPUT + 1] = flatten(
         id: "output",
         name: "Output",
         unit: Unit::Db,
-        min: -24.0,
-        max: 24.0,
+        min: -RANGE_DB,
+        max: RANGE_DB,
         default: 0.0,
         curve: Curve::Linear,
         smoothing: Smoothing::Exponential { ms: 20.0 },
@@ -202,8 +218,8 @@ macro_rules! dynamics {
                 id: concat!("b", $n, "_dyn"),
                 name: concat!("Band ", $n, " Dyn"),
                 unit: Unit::Db,
-                min: -24.0,
-                max: 24.0,
+                min: -RANGE_DB,
+                max: RANGE_DB,
                 default: 0.0,
                 curve: Curve::Linear,
                 smoothing: Smoothing::None,
@@ -396,20 +412,103 @@ impl Kind {
 }
 
 /// Gain in dB of the whole EQ at `freq_hz`, from params (the curve the
-/// pedal draws; the targets, not a glide in progress).
+/// pedal draws; the targets, not a glide in progress), Output and the
+/// ceiling included.
 pub fn response_db(params: &[f32], freq_hz: f32, sample_rate: f32) -> f32 {
-    let mut db = params[OUTPUT];
-    for (b, kind) in KINDS.iter().enumerate() {
-        let (s, on) = target(params, b);
-        if on == 0.0 || !s.active() {
-            continue;
+    let slots = settled(params, sample_rate);
+    let level = Ceiling::new(&slots).level(params[OUTPUT], &slots, &grid(sample_rate));
+    let phi = matched::phi(f64::from(freq_hz), f64::from(sample_rate));
+    let power: f64 = slots.iter().map(|s| s.power(phi)).product();
+    level + math::power_to_db(power.max(1e-30)) as f32
+}
+
+/// Every slot at its target, as after a reset.
+fn settled(params: &[f32], sample_rate: f32) -> [Slot; BANDS] {
+    core::array::from_fn(|b| {
+        let mut slot = Slot::new(KINDS[b]);
+        let (t, on) = target(params, b);
+        slot.step(t, on, None, sample_rate);
+        slot
+    })
+}
+
+/// The ceiling's search grid, as `φ1` (see [`matched::phi`]).
+fn grid(sample_rate: f32) -> [f64; GRID] {
+    let octaves = 0.5 * sample_rate / 20.0;
+    core::array::from_fn(|i| {
+        let f = 20.0 * math::pow(octaves, i as f32 / (GRID - 1) as f32);
+        matched::phi(f64::from(f), f64::from(sample_rate))
+    })
+}
+
+/// The stacked curve's loudest point, dB, Output aside. The loudest of
+/// the grid and every section's own peak is bracketed by its nearest
+/// neighbours, and a golden-section search closes in between them, where
+/// overlapping narrow bands peak: within a twentieth of a dB of a dense
+/// scan over random stacks.
+fn curve_peak_db(slots: &[Slot; BANDS], grid: &[f64; GRID]) -> f32 {
+    let curve = |phi: f64| slots.iter().map(|s| s.power(phi)).product::<f64>();
+    let own = slots
+        .iter()
+        .flat_map(|s| s.peaks[..s.sections()].iter().copied());
+    let points = grid.iter().copied().chain(own);
+    let (best, mut peak) = points
+        .clone()
+        .map(|phi| (phi, curve(phi)))
+        .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    let (mut lo, mut hi) = points.fold((0.0_f64, 1.0_f64), |(lo, hi), phi| {
+        (
+            if phi < best { lo.max(phi) } else { lo },
+            if phi > best { hi.min(phi) } else { hi },
+        )
+    });
+    const SHRINK: f64 = 0.618_033_988_749_895;
+    let (mut a, mut b) = (hi - SHRINK * (hi - lo), lo + SHRINK * (hi - lo));
+    let (mut fa, mut fb) = (curve(a), curve(b));
+    for _ in 0..REFINE {
+        if fa < fb {
+            (lo, a, fa) = (a, b, fb);
+            b = lo + SHRINK * (hi - lo);
+            fb = curve(b);
+        } else {
+            (hi, b, fb) = (b, a, fa);
+            a = hi - SHRINK * (hi - lo);
+            fa = curve(a);
         }
-        db += design(*kind, &s, sample_rate)[..kind.sections(&s)]
-            .iter()
-            .map(|c| c.response_db(f64::from(freq_hz), f64::from(sample_rate)) as f32)
-            .sum::<f32>();
+        peak = peak.max(fa).max(fb);
     }
-    db
+    math::power_to_db(peak.max(fa).max(fb)) as f32
+}
+
+/// What the ceiling knows of the stacked curve, Output aside: an upper
+/// bound on its peak, the product of every section's own, and the peak
+/// itself once searched for. Both hold until a band moves.
+#[derive(Clone, Copy, Debug)]
+struct Ceiling {
+    bound_db: f32,
+    curve_db: Option<f32>,
+}
+
+impl Ceiling {
+    fn new(slots: &[Slot; BANDS]) -> Self {
+        let bound: f64 = slots.iter().map(|s| s.peak).product();
+        Self {
+            bound_db: math::power_to_db(bound) as f32,
+            curve_db: None,
+        }
+    }
+
+    /// Output's level: as set, or lowered until the loudest frequency sits
+    /// at [`CEILING_DB`]. It searches only when the bound could cross it.
+    fn level(&mut self, output: f32, slots: &[Slot; BANDS], grid: &[f64; GRID]) -> f32 {
+        if self.bound_db + output <= CEILING_DB {
+            return output;
+        }
+        let curve = *self
+            .curve_db
+            .get_or_insert_with(|| curve_peak_db(slots, grid));
+        output.min(CEILING_DB - curve)
+    }
 }
 
 /// One slot: what it plays now, where it glides to, and its sections.
@@ -428,6 +527,10 @@ struct Slot {
     detector: Svf,
     envelope: f32,
     dynamic: f32,
+    /// Each playing section's loudest point as `φ1`, and the slot's
+    /// loudest squared gain at most: the product of theirs.
+    peaks: [f64; 4],
+    peak: f64,
 }
 
 /// Dyn range and Threshold of band `b`, if it has dynamics.
@@ -436,7 +539,7 @@ fn dynamics(p: &[f32], b: usize) -> Option<(f32, f32)> {
         return None;
     }
     let i = DYN_BASE + 2 * (b - DYNAMIC.start());
-    Some((p[i].clamp(-24.0, 24.0), p[i + 1].clamp(-60.0, 0.0)))
+    Some((p[i].clamp(-RANGE_DB, RANGE_DB), p[i + 1].clamp(-60.0, 0.0)))
 }
 
 /// The dynamic gain for a detector level over the threshold, dB: a 6 dB
@@ -473,7 +576,48 @@ impl Slot {
             detector: Svf::default(),
             envelope: 0.0,
             dynamic: 0.0,
+            peaks: [0.0; 4],
+            peak: 1.0,
         }
+    }
+
+    /// Sections the slot plays now: none while it is out of the way.
+    fn sections(&self) -> usize {
+        self.designed
+            .filter(Setting::active)
+            .map_or(0, |playing| self.kind.sections(&playing))
+    }
+
+    /// Squared gain at `φ1` as the slot plays (at most, while a cut fades).
+    fn power(&self, phi: f64) -> f64 {
+        let n = self.sections();
+        let power = self.coefs[..n].iter().map(|c| c.power(phi)).product();
+        self.blend(power)
+    }
+
+    /// A fading cut plays `x + m(y − x)`, whose gain is at most
+    /// `(1 − m) + m·|H|`; anything else plays its sections.
+    fn blend(&self, power: f64) -> f64 {
+        match self.designed {
+            Some(s) if matches!(self.kind, Kind::LowCut | Kind::HighCut) && s.amount < 1.0 => {
+                let m = f64::from(s.amount);
+                let gain = (1.0 - m) + m * math::sqrt_f64(power);
+                gain * gain
+            }
+            _ => power,
+        }
+    }
+
+    /// Finds each section's loudest point after a redesign.
+    fn measure(&mut self) {
+        let n = self.sections();
+        let mut peak = 1.0;
+        for (at, c) in self.peaks.iter_mut().zip(&self.coefs[..n]) {
+            let (phi, power) = c.peak();
+            *at = phi;
+            peak *= power;
+        }
+        self.peak = if n == 0 { 1.0 } else { self.blend(peak) };
     }
 
     /// Listens to one input sample (the mid) through the band's shape.
@@ -508,8 +652,8 @@ impl Slot {
     }
 
     /// Glides one chunk towards the target (or jumps there), then redesigns
-    /// if what it plays changed.
-    fn step(&mut self, target: Setting, on: f32, k: Option<f32>, sample_rate: f32) {
+    /// if what it plays changed, and says whether it did.
+    fn step(&mut self, target: Setting, on: f32, k: Option<f32>, sample_rate: f32) -> bool {
         let glide = |now: f32, to: f32, log: bool| match k {
             None => to,
             Some(k) => {
@@ -534,13 +678,15 @@ impl Slot {
         self.fade = glide(self.fade, on, false);
         let playing = self.playing();
         if self.designed == Some(playing) {
-            return;
+            return false;
         }
         if !playing.active() {
             self.clear();
         }
         self.coefs = design(self.kind, &playing, sample_rate);
         self.designed = Some(playing);
+        self.measure();
+        true
     }
 
     fn clear(&mut self) {
@@ -577,6 +723,8 @@ pub struct Eq {
     sample_rate: f32,
     slots: [Slot; BANDS],
     output: Smoother,
+    ceiling: Ceiling,
+    grid: [f64; GRID],
     /// Glide factor per chunk.
     k: f32,
     /// Detector attack and release factors per sample.
@@ -597,6 +745,11 @@ impl Eq {
             sample_rate: 48_000.0,
             slots: KINDS.map(Slot::new),
             output: Smoother::new(PARAMS[OUTPUT].smoothing, 0.0, 48_000.0),
+            ceiling: Ceiling {
+                bound_db: 0.0,
+                curve_db: None,
+            },
+            grid: [0.0; GRID],
             k: 0.0,
             attack: 0.0,
             release: 0.0,
@@ -618,23 +771,24 @@ impl Module for Eq {
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
         self.output = Smoother::new(PARAMS[OUTPUT].smoothing, 0.0, ctx.sample_rate);
+        self.grid = grid(ctx.sample_rate);
+        self.ceiling.curve_db = None;
         self.k = 1.0 - math::exp(-(CHUNK as f32) / (GLIDE_S * ctx.sample_rate));
         let per_sample = |ms: f32| 1.0 - math::exp(-1.0 / (ms * 1.0e-3 * ctx.sample_rate));
         (self.attack, self.release) = (per_sample(ATTACK_MS), per_sample(RELEASE_MS));
     }
 
     fn reset(&mut self, params: &[f32]) {
-        for (b, slot) in self.slots.iter_mut().enumerate() {
-            *slot = Slot::new(slot.kind);
-            let (t, on) = target(params, b);
-            slot.step(t, on, None, self.sample_rate);
-        }
-        self.output.reset(params[OUTPUT]);
+        self.slots = settled(params, self.sample_rate);
+        self.ceiling = Ceiling::new(&self.slots);
+        let level = self.ceiling.level(params[OUTPUT], &self.slots, &self.grid);
+        self.output.reset(level);
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let p = ctx.params;
-        self.output.set_target(p[OUTPUT]);
+        let level = self.ceiling.level(p[OUTPUT], &self.slots, &self.grid);
+        self.output.set_target(level);
         let targets: [(Setting, f32); BANDS] = core::array::from_fn(|b| target(p, b));
         // Which bands listen: on, with a Dyn range.
         let dynamics: [Option<(f32, f32)>; BANDS] = core::array::from_fn(|b| {
@@ -647,6 +801,7 @@ impl Module for Eq {
         let frame = ctx.transport.frame;
         for i in 0..ctx.frames {
             if (frame + i as u64).is_multiple_of(CHUNK) {
+                let mut moved = false;
                 for ((slot, (t, on)), d) in self.slots.iter_mut().zip(&targets).zip(&dynamics) {
                     slot.dynamic = match d {
                         Some((range, threshold)) => {
@@ -655,7 +810,7 @@ impl Module for Eq {
                         }
                         None => 0.0,
                     };
-                    slot.step(*t, *on, Some(self.k), self.sample_rate);
+                    moved |= slot.step(*t, *on, Some(self.k), self.sample_rate);
                     if d.is_some() {
                         let shape = match slot.kind {
                             Kind::Bell => slot.now.q,
@@ -663,6 +818,11 @@ impl Module for Eq {
                         };
                         slot.detector.set(slot.now.freq, shape, self.sample_rate);
                     }
+                }
+                if moved {
+                    self.ceiling = Ceiling::new(&self.slots);
+                    let level = self.ceiling.level(p[OUTPUT], &self.slots, &self.grid);
+                    self.output.set_target(level);
                 }
             }
             let mut y = [inp[0][i], inp[1][i]];
@@ -928,5 +1088,154 @@ mod tests {
         }
         let p = dynamic_bell(-12.0);
         assert_eq!(run(&p, &input, 128), run(&p, &input, 37));
+    }
+
+    fn set(p: &mut [f32], band: usize, what: &str, value: f32) {
+        p[index(&std::format!("b{band}_{what}"))] = value;
+    }
+
+    /// The stacked curve with no ceiling, Output aside, dB.
+    fn uncapped(p: &[f32], f: f32) -> f32 {
+        let phi = matched::phi(f64::from(f), f64::from(SR));
+        let power: f64 = settled(p, SR).iter().map(|s| s.power(phi)).product();
+        math::power_to_db(power) as f32
+    }
+
+    fn log_scan(n: usize) -> impl Iterator<Item = f32> {
+        (0..n).map(move |i| 20.0 * math::pow(1_200.0, i as f32 / (n - 1) as f32))
+    }
+
+    /// Every bell and both shelves lifting 1 kHz by +24 dB, and Output at
+    /// +24: about 160 dB, were there no ceiling.
+    fn stacked() -> Vec<f32> {
+        let mut p = defaults();
+        for band in 2..=7 {
+            set(&mut p, band, "on", 1.0);
+            set(&mut p, band, "gain", 24.0);
+        }
+        for band in 3..=6 {
+            set(&mut p, band, "freq", 1_000.0);
+            set(&mut p, band, "q", 1.0);
+        }
+        set(&mut p, 2, "freq", 4_000.0);
+        set(&mut p, 7, "freq", 250.0);
+        p[OUTPUT] = 24.0;
+        p
+    }
+
+    #[test]
+    fn stacked_boosts_stop_at_the_ceiling_and_keep_their_shape() {
+        let p = stacked();
+        assert!(uncapped(&p, 1_000.0) + p[OUTPUT] > 150.0);
+        let drawn = log_scan(4_000)
+            .map(|f| response_db(&p, f, SR))
+            .fold(f32::MIN, f32::max);
+        assert!((drawn - CEILING_DB).abs() < 0.05, "drawn peak {drawn} dB");
+        // Output came down; the bands did not.
+        for (a, b) in [(1_000.0, 100.0), (1_000.0, 12_000.0), (300.0, 3_000.0)] {
+            let drawn = response_db(&p, a, SR) - response_db(&p, b, SR);
+            let shape = uncapped(&p, a) - uncapped(&p, b);
+            assert!(
+                (drawn - shape).abs() < 1e-3,
+                "{a}/{b} Hz: {drawn} vs {shape}"
+            );
+        }
+        let heard = gain_db(&p, 1_000.0, 1e-4);
+        let want = response_db(&p, 1_000.0, SR);
+        assert!((heard - want).abs() < 0.2, "heard {heard} dB, drawn {want}");
+    }
+
+    #[test]
+    fn settings_under_the_ceiling_get_exactly_their_output() {
+        let mut one = defaults();
+        set(&mut one, 4, "on", 1.0);
+        set(&mut one, 4, "gain", 24.0);
+        one[OUTPUT] = 23.9;
+        // Four +15 dB bells apart: their bound passes the ceiling, the
+        // curve does not, so the search runs and finds nothing to do.
+        let mut apart = defaults();
+        for (band, f) in [(3, 100.0), (4, 500.0), (5, 2_000.0), (6, 8_000.0)] {
+            set(&mut apart, band, "on", 1.0);
+            set(&mut apart, band, "gain", 15.0);
+            set(&mut apart, band, "freq", f);
+            set(&mut apart, band, "q", 2.0);
+        }
+        apart[OUTPUT] = 20.0;
+        let grid = grid(SR);
+        for (p, searched) in [(&one, false), (&apart, true)] {
+            let slots = settled(p, SR);
+            let mut ceiling = Ceiling::new(&slots);
+            assert_eq!(
+                ceiling.level(p[OUTPUT], &slots, &grid).to_bits(),
+                p[OUTPUT].to_bits()
+            );
+            assert_eq!(ceiling.curve_db.is_some(), searched);
+        }
+    }
+
+    /// Two bells at 2.5 kHz at +24 dB, each with +24 dB of Dyn.
+    fn stacked_dynamic() -> Vec<f32> {
+        let mut p = defaults();
+        for band in [4, 5] {
+            set(&mut p, band, "on", 1.0);
+            set(&mut p, band, "freq", 2_500.0);
+            set(&mut p, band, "q", 2.0);
+            set(&mut p, band, "gain", 24.0);
+            set(&mut p, band, "dyn", 24.0);
+            set(&mut p, band, "thresh", -30.0);
+        }
+        p
+    }
+
+    #[test]
+    fn a_dynamic_lift_stops_at_the_ceiling() {
+        // −6 dBFS: 24 dB over, so each band would lift another 12.
+        let heard = gain_db(&stacked_dynamic(), 2_500.0, 0.5);
+        assert!((heard - CEILING_DB).abs() < 0.5, "heard {heard} dB");
+    }
+
+    #[test]
+    fn the_ceiling_renders_the_same_at_any_block_size() {
+        let mut input = tone(2_500.0, 0.5, 20_000);
+        for (i, x) in input.iter_mut().enumerate() {
+            *x *= (i as f32 / 20_000.0).min(1.0);
+        }
+        let p = stacked_dynamic();
+        let reference = run(&p, &input, 128);
+        for block in [1, 37] {
+            assert_eq!(run(&p, &input, block), reference, "block {block}");
+        }
+    }
+
+    #[test]
+    fn the_search_finds_the_stacked_peak() {
+        let grid = grid(SR);
+        let mut worst = 0.0_f32;
+        for seed in 0..100u64 {
+            let mut p = defaults();
+            for band in 1..=6 {
+                let r = |k: u64| {
+                    (confu_dsp::noise::counter(seed, 10 * band as u64 + k) % 10_000) as f32
+                        / 10_000.0
+                };
+                set(&mut p, band + 1, "on", 1.0);
+                set(&mut p, band + 1, "freq", 200.0 * math::pow(10.0, r(0)));
+                set(&mut p, band + 1, "q", 0.3 * math::pow(60.0, r(1)));
+                set(&mut p, band + 1, "gain", 24.0 * r(2));
+            }
+            let slots = settled(&p, SR);
+            let found = curve_peak_db(&slots, &grid);
+            let scanned = log_scan(20_000)
+                .map(|f| uncapped(&p, f))
+                .fold(f32::MIN, f32::max);
+            // The search only reads the curve, so it can top the scan only
+            // by what falls between the scan's points.
+            assert!(
+                found <= scanned + 0.01,
+                "seed {seed}: {found} above {scanned}"
+            );
+            worst = worst.max(scanned - found);
+        }
+        assert!(worst < 0.1, "worst shortfall {worst} dB");
     }
 }

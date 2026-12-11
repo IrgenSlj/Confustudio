@@ -100,6 +100,18 @@ pub fn ln_1p(x: f64) -> f64 {
     libm::log1p(x)
 }
 
+/// Square root in double precision.
+#[inline]
+pub fn sqrt_f64(x: f64) -> f64 {
+    libm::sqrt(x)
+}
+
+/// Power ratio to decibels in double precision. Negative infinity for zero.
+#[inline]
+pub fn power_to_db(power: f64) -> f64 {
+    10.0 * libm::log10(power)
+}
+
 /// Largest integer not above `x`, in double precision.
 #[inline]
 pub fn floor(x: f64) -> f64 {
