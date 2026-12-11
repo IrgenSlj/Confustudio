@@ -1,5 +1,16 @@
 //! `confu.piano`: stiff strings struck by a velocity-dependent felt pulse.
 //! Each note's waveguides send energy to a shared resonant soundboard.
+//!
+//! **Stretch tuning.** A stiff string's partials run sharp of whole
+//! multiples, so octaves tuned to equal temperament beat. The piano is
+//! tuned as a tuner would tune it by ear, from its own strings'
+//! inharmonicity ([`stretch_cents`]). The octave A3–A4 is widened until the
+//! 2nd partial of A4 matches the 4th of A3, and that width is spread evenly
+//! over the twelve semitones, so A4 stays at 440 Hz. Upward, each note is
+//! tuned so its 2nd partial matches the 4th partial of the note an octave
+//! below. Downward, each note's 6th partial matches the 3rd of the note an
+//! octave above, from A2 down. Between A2 and A3 the two rules blend.
+//! The result is about −15 cents at A0 and +14 at C8.
 
 mod string;
 
@@ -125,6 +136,55 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     },
 };
 
+/// Position of a MIDI note on the keyboard, 0 at A0 and 1 at C8.
+fn register(note: f32) -> f32 {
+    ((note - 21.0) / 87.0).clamp(0.0, 1.0)
+}
+
+/// Inharmonicity coefficient `B` of the strings at a register: partial `n`
+/// sounds at `n·f1·√((1 + B·n²) / (1 + B))`.
+fn inharmonicity(register: f32) -> f32 {
+    0.000075 + 0.0022 * math::pow(register, 5.0) + 0.00020 * math::pow(1.0 - register, 6.0)
+}
+
+/// Cents by which partial `n` of a note runs sharp of `n` times its
+/// fundamental.
+fn partial_cents(note: f32, n: f32) -> f32 {
+    let b = inharmonicity(register(note));
+    600.0 / core::f32::consts::LN_2 * math::ln((1.0 + b * n * n) / (1.0 + b))
+}
+
+/// Width in cents of the beatless octave from `low` up: its 6:3 partials
+/// coincide in the bass (A2 and below), its 4:2 partials from A3 up, and
+/// the two blend in between.
+fn octave_width(low: f32) -> f32 {
+    let fourth = partial_cents(low, 4.0) - partial_cents(low + 12.0, 2.0);
+    let sixth = partial_cents(low, 6.0) - partial_cents(low + 12.0, 3.0);
+    let bass = ((57.0 - low) / 12.0).clamp(0.0, 1.0);
+    1200.0 + bass * sixth + (1.0 - bass) * fourth
+}
+
+/// Cents from equal temperament at which the piano tunes a MIDI note (see
+/// the module notes). Zero at A4; the keyboard's ends hold beyond A0 and
+/// C8.
+pub fn stretch_cents(note: f32) -> f32 {
+    if !note.is_finite() {
+        return 0.0;
+    }
+    // Clamped to the keyboard, each loop steps at most four octaves.
+    let mut note = note.clamp(21.0, 108.0);
+    let mut cents = 0.0;
+    while note > 69.0 {
+        note -= 12.0;
+        cents += octave_width(note) - 1200.0;
+    }
+    while note < 57.0 {
+        cents -= octave_width(note) - 1200.0;
+        note += 12.0;
+    }
+    cents - (69.0 - note) / 12.0 * (octave_width(57.0) - 1200.0)
+}
+
 #[derive(Debug, Default)]
 struct Voice {
     strings: [StringLoop; 3],
@@ -147,9 +207,9 @@ struct Voice {
 impl Voice {
     fn note(&mut self, pitch: f32, velocity: f32, hardness: f32, rate: f32, fresh: bool) {
         let note = pitch * 12.0 + 60.0;
-        let register = ((note - 21.0) / 87.0).clamp(0.0, 1.0);
+        let register = register(note);
         if fresh {
-            self.hz = math::pitch_to_hz(pitch);
+            self.hz = math::pitch_to_hz(pitch) * math::exp2(stretch_cents(note) / 1200.0);
             self.bridge_loss = 1.0 - math::pow(0.001, 1.0 / (self.hz * COMMON_BRIDGE_DECAY));
             self.pan = (register - 0.5) * 1.6;
             self.count = if note < 35.0 {
@@ -159,9 +219,7 @@ impl Voice {
             } else {
                 3
             };
-            let stiffness = 0.000075
-                + 0.0022 * math::pow(register, 5.0)
-                + 0.00020 * math::pow(1.0 - register, 6.0);
+            let stiffness = inharmonicity(register);
             let loss = 0.13 - 0.09 * register;
             let coefficient = dispersion(self.hz, rate, stiffness, loss);
             let decay = 8.0 - 6.0 * register;
@@ -448,7 +506,44 @@ impl Module for Piano {
 
 #[cfg(test)]
 mod tests {
-    use super::scatter_bridge;
+    use super::{octave_width, scatter_bridge, stretch_cents};
+
+    #[test]
+    fn stretch_holds_a4_and_rises_smoothly_across_the_keyboard() {
+        assert_eq!(stretch_cents(69.0), 0.0);
+        let mut previous = stretch_cents(21.0);
+        for step in 1..=8700 {
+            let note = 21.0 + step as f32 * 0.01;
+            let cents = stretch_cents(note);
+            assert!(cents >= previous, "falls at {note}");
+            // Continuous: the steepest stretch is about a cent a semitone,
+            // and the temperament octave's edges would jump about one cent.
+            assert!(
+                cents - previous < 0.05,
+                "jumps {} at {note}",
+                cents - previous
+            );
+            previous = cents;
+        }
+        assert!((-16.0..-13.0).contains(&stretch_cents(21.0)));
+        assert!((13.0..16.0).contains(&stretch_cents(108.0)));
+        assert_eq!(stretch_cents(0.0), stretch_cents(21.0));
+        assert_eq!(stretch_cents(127.0), stretch_cents(108.0));
+        assert_eq!(stretch_cents(f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn every_octave_has_its_beatless_width() {
+        for step in 0..=750 {
+            let low = 21.0 + step as f32 * 0.1;
+            let width = stretch_cents(low + 12.0) - stretch_cents(low) + 1200.0;
+            let beatless = octave_width(low);
+            assert!(
+                (width - beatless).abs() < 1e-3,
+                "octave from {low}: {width} vs {beatless}"
+            );
+        }
+    }
 
     #[test]
     fn local_bridge_dissipates_only_common_mode_energy() {

@@ -103,7 +103,8 @@ fn piano_tunes_the_fundamental_and_audibly_stretches_upper_partials() {
     for pitch in [-2.0, 0.0, 2.0] {
         let audio = render(pitch, 0.85, true, 70_000, 128, 0.0);
         let spectrum = windowed(&audio[4096..4096 + 65_536]);
-        let fundamental = f64::from(math::pitch_to_hz(pitch));
+        let stretch = confu_modules::piano::stretch_cents(pitch * 12.0 + 60.0);
+        let fundamental = f64::from(math::pitch_to_hz(pitch) * math::exp2(stretch / 1200.0));
         let measured = peak_hz(&spectrum, fundamental, 4);
         let cents = 1200.0 * (measured / fundamental).log2();
         let upper_spectrum = windowed(&audio[256..256 + 16_384]);

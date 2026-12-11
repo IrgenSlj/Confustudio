@@ -1,6 +1,7 @@
 //! Pitch audit: every note from C2 to C7 of every pitched instrument sounds
-//! within one cent of equal temperament (A4 = 440 Hz), at every rate, and
-//! a held note stays there.
+//! within one cent of its tuning at every rate, and a held note stays
+//! there. The tuning is equal temperament (A4 = 440 Hz), stretched for the
+//! piano so its octaves do not beat.
 //!
 //! Frequency is the spectral peak of a one-second window. Pitch features
 //! (detune, drift, vibrato, glide, chorus, filter sweeps) are set neutral:
@@ -8,6 +9,7 @@
 
 use confu_assets::Sample;
 use confu_engine::{Engine, Patch};
+use confu_modules::piano;
 use std::f64::consts::TAU;
 
 const RATES: [f32; 3] = [44_100.0, 48_000.0, 96_000.0];
@@ -55,6 +57,22 @@ fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
 
 fn hz(pitch: f64) -> f64 {
     f64::from(confu_dsp::math::C4_HZ) * pitch.exp2()
+}
+
+/// Where an instrument tunes a note.
+fn tuned_hz(id: &str, pitch: f64) -> f64 {
+    let stretch = match id {
+        "confu.piano" => f64::from(piano::stretch_cents((pitch * 12.0 + 60.0) as f32)),
+        _ => 0.0,
+    };
+    hz(pitch) * (stretch / 1200.0).exp2()
+}
+
+/// The first 1.25 s of a note held from the start.
+fn play(id: &str, params: &str, rate: f32, pitch: f64) -> Vec<f32> {
+    let mut e = engine(id, params, "", rate);
+    e.note(0, true, pitch as f32, 0.8);
+    confu_render::render_engine(&mut e, (rate * 1.25) as usize).0
 }
 
 /// Magnitude of the Hann-windowed spectrum of `x` at `hz`. A rotating
@@ -165,14 +183,11 @@ fn engine_pitch_audit_every_note_within_a_cent() {
             for semitone in -24..=36 {
                 notes.push(Box::new(move || {
                     let pitch = f64::from(semitone) / 12.0;
-                    let mut e = engine(id, params, "", rate);
-                    e.note(0, true, pitch as f32, 0.8);
-                    let (left, _) = confu_render::render_engine(&mut e, (rate * 1.25) as usize);
                     (
                         format!("{id} @ {rate} note {semitone:+}"),
-                        left,
+                        play(id, params, rate, pitch),
                         f64::from(rate),
-                        hz(pitch),
+                        tuned_hz(id, pitch),
                     )
                 }));
             }
