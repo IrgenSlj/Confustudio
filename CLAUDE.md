@@ -43,5 +43,7 @@ AcidLove renders.
   draws the Rust reply and retains one parsed snapshot per revision.
   Report measurement scope when moving work between Rust and JavaScript.
 - Reuse the integrated [instrument face](docs/INSTRUMENT-FACES.md) and
-  pedal controls for touch and keyboard. Measure layout and paint during
+  pedal controls for touch and keyboard, and follow the
+  [touch rules](docs/TOUCH.md): every finger independent, one owner per
+  finger. Measure layout and paint during
   playback and keep identity-setting choices with the owner.

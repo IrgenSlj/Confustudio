@@ -182,6 +182,11 @@ Export song includes the PCM when the song uses samples.
 - [Instrument faces](./docs/INSTRUMENT-FACES.md) covers the integrated rack.
   [Instrument acoustics](./docs/INSTRUMENT-ACOUSTICS.md) covers calibration.
 - [Sampler](./docs/SAMPLER.md) covers WAV playback, portable projects and the remaining R5 work.
+- [Platform](./docs/PLATFORM.md) holds the Rust architecture, the product
+  range, studio and DJ I/O, files and the open library.
+  [Control protocol](./docs/CONTROL-PROTOCOL.md) specifies editing by every
+  caller, the assistant included. [Touch](./docs/TOUCH.md) sets the finger
+  and navigation rules.
 - [Architecture decisions](./docs/adr/) record the platform and interaction
   choices. The JavaScript prototype is archived at the git tag `prototype-final`.
 

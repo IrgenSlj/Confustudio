@@ -30,9 +30,8 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
   limit holds about 21.8 seconds of stereo. A missing asset is silent and
   has a label in the instrument panel. Overwritten assets remain in the
   browser store for undo and other songs. Storage reclamation is future work.
-- Songs with sampler sources write v15, and songs without them still write
-  v13. This v15 slice retains the existing Return A routing. The reserved
-  Return A migration must account for both legacy song forms when it lands.
+- The current writer emits song v17. Keep migration fixtures for the
+  earlier sample-bearing v15 and sample-free v13 songs.
 - The native CLI reads a bundle directly with
   `cargo run --release --locked -p confu-cli -- render Take.confu-project --seconds 8 --out take.wav`.
 - Tests cover unity stereo output, gated release across block sizes, partial
@@ -53,6 +52,35 @@ The remaining sections describe the later multi-slot, shaping and capture
 design. The first release uses bounded contiguous assets, per-instrument
 assignment and an IndexedDB store. The fixed-page pool, shared sample
 selection and OPFS options below are candidates for the later phases.
+
+## Live replacement and storage
+
+**S1 acceptance.** During a live swap the host currently activates the graph
+before uploading cold PCM. A hit in that interval plays silence. Prepare
+the candidate generation against the active one. Pin required digests,
+reuse resident samples, upload missing pages and publish only after every
+required sample and initial control is ready. Switch at a render-block
+boundary while preserving the transport, carried voices and note releases.
+The host can acknowledge a pending edit immediately; “ready” means the
+first scheduled hit can actually render.
+
+Budget distinct active and candidate PCM together, including unfinished
+uploads. On cancel or failure discard candidate references and keep the
+active graph playable. If both sets exceed the budget, explain the required
+stop-and-load action. A missing file on initial project open still uses the
+existing labelled missing-sample workflow. Test live replacement separately:
+delay acknowledgements across a downbeat, remove an asset, supersede a
+pending edit, rebuild the processor, and reference one digest from two
+slots. Check first-hit audio, transport phase, peak bytes and release of
+obsolete pins after commit. Compare warm and cold loads on the wired gate.
+
+**Library storage.** Account for unique referenced bytes and collectible
+bytes independently of the per-song and engine limits. Before reclaiming
+a digest, account for saved songs, conflict-recovery copies, undoable
+edits, other live tabs and pending saves/imports. If ownership cannot be
+established, retain it. Test replacement followed by undo, an interrupted
+save and two tabs sharing the same WAV. A playback eviction releases RAM;
+deleting a library blob can remove the user's only persistent copy.
 
 ## 0. What you can do, in the order it arrives
 
@@ -104,7 +132,7 @@ canonicalization. Include samples in S1 project interchange so local
 storage eviction does not destroy the only copy.
 [Web Audio decoding and resampling](https://www.w3.org/TR/webaudio/#dom-baseaudiocontext-decodeaudiodata)
 
-The existing [Keep WAV](BROWSER-AUDIO.md#keep-bar-cues) uses a rolling
+The existing [Keep WAV](BROWSER-AUDIO.md#storage-and-document-wiring) uses a rolling
 master ring in the worklet with engine-timed bar cues. S3 adds engine tap
 capture and exact whole-bar extraction for Keep → pad.
 

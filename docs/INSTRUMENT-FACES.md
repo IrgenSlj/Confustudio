@@ -13,6 +13,9 @@ and Confu name decals.
 | PolyPragmon Polyphonic synth | `confu.poly` | Short faders for modulation, oscillator mix and envelope, with selectors for chorus and voice mode |
 | Piano | `confu.piano` | Tone controls, including Bridge Coupling, and sustain pedal |
 
+Blank areas on a face are deliberate grab areas for panning when zoomed
+in. Keep them clear of controls ([Touch](TOUCH.md#navigation-zoom-and-pan)).
+
 Hold a sequencer step while moving a sound control, or select the step first
 for one-handed editing. The control then writes a step lock. AcidLove's Accent
 Note switch writes the selected step's accent flag.

@@ -109,19 +109,18 @@ See [Systems](SYSTEMS.md#1-the-whole) for the browser signal and data flow.
   32-frame sub-block; audio-rate paths run per sample inside a module.
 - **Graph.** Modules live in a `Vec` of slots and connect by `(slot, port)`
   index, not by pointer. Execution order is topologically sorted when the patch
-  changes. A cable that closes a cycle gets one block of delay (Rack uses one
-  sample; per-block is the price of block processing and is documented).
+  changes. A cable that closes a cycle gets one block of delay.
 - **Memory.** Parameter changes and Rust `process` are allocation-free.
   Structural patch loads can grow WASM memory, and the worklet refreshes its
   typed-array views if the buffer changes. A fixed arena and bounded
   structural operations remain planned when the workload calls for them.
-- **Math.** All transcendental functions go through the `libm` crate, so native
+- **Math.** All transcendental functions go through `confu_dsp::math` (`libm`), so native
   and WASM produce identical floats and golden files are shared between them.
 - **Signal conventions.** Audio is ±1.0 nominal with headroom to +6 dBFS before
   the master limiter. Control is 0..1 (unipolar) or −1..1 (bipolar). Pitch is
   octaves relative to C4 (1.0 per octave). Gates are 0/1. Notes travel as events,
-  not cables; instrument modules own voice allocation. Polyphonic cables are
-  deferred to R7+.
+  not cables; instrument modules own voice allocation. Polyphonic cables wait
+  until a product needs them.
 - **Transport and sequencing.** 960 PPQ. The transport is engine-level (tempo,
   play state, sample position). Sequencers are modules: they read the transport
   and emit events on event ports wired to instruments. Swing, microtiming and
@@ -206,9 +205,10 @@ targets/
 app/                    Svelte 5 + TS + Vite: host, GB-1 instrument
 tests/golden/           reference renders shared by native and WASM
 tests/doc/              song/patch fixtures shared by Rust and the app
-docs/                   PLAN.md (this file), SYSTEMS.md, INSTRUMENT-FACES.md,
-                        BROWSER-AUDIO.md, INSTRUMENT-ACOUSTICS.md, SAMPLER.md,
-                        KNOB-DESIGN.md, adr/, images/
+docs/                   PLAN.md (this file), PLATFORM.md, CONTROL-PROTOCOL.md,
+                        TOUCH.md, SYSTEMS.md, BROWSER-AUDIO.md, SAMPLER.md,
+                        INSTRUMENT-FACES.md, INSTRUMENT-ACOUSTICS.md,
+                        KNOB-DESIGN.md, TAPE-LAB.md, adr/, images/
 ```
 
 ### 2.5 Front-end stack (owner decision)
@@ -217,15 +217,13 @@ docs/                   PLAN.md (this file), SYSTEMS.md, INSTRUMENT-FACES.md,
   schema and migrations, commands with exact inverses, undo/redo, compile to
   `EnginePatch`. A no_std-friendly crate (`confu-doc`), tested with cargo,
   exposed to the main thread as a second WASM module in the same style as
-  `confu-web`: plain `extern "C"`, shared buffers, no wasm-bindgen.
+  `confu-web`: plain `extern "C"`, shared buffers.
   Document commands happen at hand speed, so they cross as JSON (debuggable);
   engine records stay binary (`protocol.rs`), and `confu-doc` emits them
-  directly from `diff`. Reused later by Tauri and nih-plug.
+  directly from `diff`.
 - **The UI is Svelte 5 + TypeScript + Vite, a thin view.** It renders
   document state and sends commands. Use Svelte 5 runes for component state.
-- **Styling:** plain CSS with design tokens as custom properties (names from
-  the owner's Claude Design token sheet) plus Svelte scoped styles. No
-  Tailwind, no UI kit. Fonts self-hosted via Fontsource (OFL).
+- **Styling:** plain CSS, shared design tokens, component-scoped styles and self-hosted fonts.
 - **Rendering:** controls are DOM elements (focus, keyboard, screen
   readers). Use canvas and small SVG updates for the live displays, driven
   by output-timed telemetry.
@@ -233,7 +231,9 @@ docs/                   PLAN.md (this file), SYSTEMS.md, INSTRUMENT-FACES.md,
   Integrating the remaining gestures, keyboard overlay and MIDI learn is R4 work.
 - **Runtime state** (playing, playhead, meters, selection) lives in Svelte
   state, never in the document.
-- **Later:** a Tauri 2 desktop shell around the same UI; the nih-plug plugin.
+- **Next stack.** [Platform](PLATFORM.md) holds the end state (one Rust
+  interface, egui behind an art spike) and its rewrite plan. The shipping
+  interface and this queue stay authoritative until each step lands.
 - **Current app:** GB-1 uses Svelte 5 and the `confu-doc` bridge.
   Rust migrates older saves when the library opens them.
 
@@ -300,8 +300,8 @@ the rules, the open work in order and what was measured and closed.
 - Character is designed and then measured. Each module gets an A/B render
   in `target/demo/` and the owner's ear decides.
 - Format changes bump `VERSION`, with a migration and a frozen fixture.
-- Reference instruments are cited for the principle they prove, never
-  copied, and never named in the repo.
+- When a specific behavior inspires a feature, define it independently
+  and develop an original implementation using a clean-room approach.
 
 ### Session queue
 
@@ -309,10 +309,16 @@ Start each session here, in order; strike items as they land. Items 1–2 and 7�
 come from the local pro-audio brief (`.research/pro-audio/brief.md`). The
 queue holds the decided behaviour; the brief holds sketches and tests.
 
+**Next session.** Start with the two reproducible cases in items 3 and 4:
+a rebuilt host reporting an old underrun and an A/B hold writing a scene
+after release. Run the existing playback gate with the corrected diagnostic.
+Use the recording to choose the next worklet optimization. The remaining
+release order and owner listening decisions stay in this queue.
+
 1. **A mixer you can trust.** The meters are in
    ([Systems](SYSTEMS.md#10-screen-and-telemetry-confu-dspsrcdisplayrs-targetsconfu-websrcdisplayrs)); still open:
    - Master: limiter gain reduction and LUFS M/S/I on the master screen.
-   - Meters wait for the output latency, so the lights move with the sound.
+   - Output-clock alignment is implemented. Verify the lights against wired output after unlock and route recovery.
    - The mixer opens in < 30 ms (81 ms now).
    - Pre-fader metering as a Settings option.
 2. **Bad audio never reaches the speakers.**
@@ -363,10 +369,11 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    The REPEAT and ARP captions hang outside the keys in the knobs' 10 px
    grey type, so the keys keep Fill's size and axis (e2e checks the boxes).
    Next session, on the owner's phone test:
-   - First: the owner sees "Audio dropouts reported: spectrum and track
-     scopes are paused." Find what raises it, measure the worklet's
-     render time with the master arp and tape stop engaged, and fix the
-     cause (or a false trigger) before tuning by ear.
+   - Baseline the underrun counter when a host attaches to an existing
+     audio context. Rebuild at count five, then advance to six. Only the
+     increment should pause analysis. Keep lifetime counts available for
+     diagnostics. Run master arp and tape stop under wired capture after
+     this fix; correlate any new warning with an actual gap.
    - Tune the master arp by ear (gate length, note set, Played style maps
      to Up on the master) and the tape stop's default length.
    - Roll: show Hold and Chords state in the roll header (they work there
@@ -388,6 +395,11 @@ queue holds the decided behaviour; the brief holds sketches and tests.
    audio problems stay until they clear. On a phone a drawer stops at the
    gear tabs, so Mixer and the rest stay in reach (an open drawer hid them:
    the reported "Mixer does nothing"). Still open:
+   - Fix scene A/B hold ownership in `Crossfader.svelte`. Press A, press
+     B, release A before the hold threshold, then release B before its
+     threshold. Neither scene may be stored. Bind an accepted hold to its
+     pointer and side. Cancel timers on release, cancellation, lost capture
+     and unmount. An intentional hold stores once as one undoable edit.
    - The instrument window's return option makes a return and opens its
      effect picker.
    - Track colours: a wider palette (owner approves the swatches).
@@ -406,8 +418,11 @@ queue holds the decided behaviour; the brief holds sketches and tests.
 7. **Timing.**
    - Modules report latency in whole samples; the 4× round trip becomes
      29 samples.
-   - Resting effects pass their input delayed by their latency, so
-     bypass switches without a dip.
+   - Choose the bypass transition from the existing level-matched auditions
+     before changing saved mix timing. Compare both switch directions on
+     bass, kick, sustained keys and parallel drums. The aligned ramp trades
+     a smaller level dip for pitch and attack changes. Once selected,
+     test the chosen dry-path timing against legacy mixes and stems.
    - Graph-wide delay compensation runs at every summing point, computed
      in worker preparation.
    - Budgets: engine latency = limiter lookahead + ≤ 1 ms; no long task
@@ -447,9 +462,11 @@ queue holds the decided behaviour; the brief holds sketches and tests.
     song and factory sounds.
 15. Physical device gate (§9 rows 2–3), then close R4 (§9 row 6).
 16. R5 sampler:
-    - first the engine primitives: offline level, pitch and onset
+    - first close the S1 live-replacement and device checks in
+      [sampler acceptance](SAMPLER.md#live-replacement-and-storage);
+    - then the engine primitives: offline level, pitch and onset
       analysis; loop, reverse, envelope and choke; slice data;
-    - then device acceptance, shaping and resampling.
+    - then shaping and resampling on the accepted capture path.
 17. Owner calls:
     - where the CLICK indicator sits;
     - the Settings layout;
@@ -471,17 +488,25 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      [capture procedure](BROWSER-AUDIO.md#physical-capture-procedure).
      Record OS, browser and output route; set the support floor and
      callback budget from the results.
-   - Measure live slot construction and reclamation, and combined callback
-     behaviour, on physical stress runs before changing the ownership model.
+   - Trace the graph install, sample commit and first audible onset through
+     the existing physical gate. Bound oversized transactions and recover
+     the compiler after fallback. Use the
+     [edit workload](BROWSER-AUDIO.md#live-edit-acceptance) to decide
+     whether slot construction or retirement needs staging.
    - **Mixer opening** (Pixel 7 viewport, 4× CPU): stress 81 ms longest
      task, demo 60–69 ms; Svelte mount is ~85 ms of JS samples, the rest is
-     style and layout of the console DOM. Queue item 1 replaces the LEDs.
+     style and layout of the console DOM. Reprofile mount and paint against item 1’s opening target before choosing a UI change.
    - **Audio-thread budget:** shedding oversampling and chorus under
      underruns changes the sound, so it waits for the owner (crossfaded
      switching and a listening check). Add per-voice cost to the stress
      report. Repaint only on telemetry changes, `ResizeObserver` sizes, no
      per-frame allocation.
    - A second loudness implementation for an independent level check.
+   - On the library path, `loadLibrary` materializes every document.
+     Compare time to first playable note and peak heap with one and 500
+     saved songs. Fetch the remembered song by ID and page picker summaries
+     if library size drives the cost. Update summaries with the same save
+     transaction, including recovery copies and legacy import.
    - Exercise transport, graph initialization and recovery, storage, scene
      scope, Keep and both exports through the production bundle.
 2. **Close R4 (§9 row 6).**
@@ -489,7 +514,7 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      telemetry frame, from preallocated buffers: the loudest voice's
      envelope stage, the kick's pitch sweep, the delay taps, the limiter's
      gain reduction.
-   - **MIDI follow-ups** (sustain and bend are queue item 5): grouping simultaneous notes into a
+   - **MIDI follow-ups** (sustain and bend are queue item 9): grouping simultaneous notes into a
      recorded chord, action-map integration and keyboard overlay, learn
      with pickup, relative encoders and 14-bit pairs, per-device mappings
      in IndexedDB, MIDI output and external sync. Physical controller
@@ -498,8 +523,11 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      drum-voice envelope phase dot (needs per-voice telemetry), lanes on
      effect and mixer params, and the automation precedence rules.
    - **First session, phone and tablet controls,** arrangement and routing
-     feedback (review items 2–11). Check: mixer channel 7 clipped by the
-     returns at the right edge.
+     feedback (review items 2–11). Check channel 7 beside the returns,
+     two simultaneous faders, pad plus knob, cancellation and drawer
+     changes during a drag. A captured pointer keeps its original target.
+     Check that channel, value and unit are readable above the finger and
+     that an audio notice leaves the active control usable.
    - **Release check:** build and rearrange a beat by touch and by
      keyboard; show a rejected placement and undo it; build a two-minute
      arrangement; reload without autoplay; keyboard, axe and 375 px checks;
@@ -516,7 +544,7 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      drift into the shared core, so every instrument gets them.
    - **Mix:** validate gain staging, dry/wet alignment and transitions
      against the [signal-path timing baseline](BROWSER-AUDIO.md#signal-path-timing-baseline).
-     Phase-aligned bypass and bus compensation are queue item 3.
+     The bypass decision and bus compensation belong to queue item 7.
    - A demo song and factory sounds that say who we are in seconds.
 4. **Instruments.** Each sound change needs the quality suite, a CPU figure
    and a level-matched audition; [acoustics](INSTRUMENT-ACOUSTICS.md)
@@ -528,13 +556,15 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      within a published grand's range; visible two-stage decay; polyphony
      budget from the CPU test on a mid-range phone.
 5. **R5, the sampler (§9 rows 8–9).** S1 is in [sampler projects](SAMPLER.md).
-   Next, measure large imports and playback on physical devices, then add
+   Close live sample activation and measure large imports on physical devices, then add
    multi-slot selection, shaping and Keep-to-pad.
    - **Playback:** start, end and a crossfaded loop, reverse, a
      modulatable start; envelope, filter, velocity and choke groups; the
      vintage converter mode. Bit-exact playback at ratio 1.
-   - **Assets:** content-hashed (SHA-256 via WebCrypto) in IndexedDB or
-     OPFS, streamed to the worklet in chunks into pools allocated at load.
+   - **Assets.** Digest storage, acknowledged pages and shared resident
+     PCM shipped in S1. Track storage accounting and safe reclamation under
+     [sampler acceptance](SAMPLER.md#live-replacement-and-storage).
+     A page pool or alternate backing store needs a measured workload.
    - **Resampling:** record the master or any track or bus tap into a pad
      through the engine capture path, reusing Keep's bar-aligned chunks.
    - **Full sampler:** slicing by grid, transient (spectral flux) or hand,
@@ -566,9 +596,10 @@ queue holds the decided behaviour; the brief holds sketches and tests.
      them, with COOP/COEP/CORP and a production CSP.
    - A fixed WASM arena once samples need it.
    - ESLint and Prettier.
-   - A step-edit fast path and a binary patch format (a live graph edit
-     costs ~1.5 KB, parsed in ~15 µs on the audio thread; a step edit
-     ~0.6 ms on the main thread, `examples/wiring_cost`).
+   - Revisit a step-edit fast path only if current traces show document
+     work on the critical path. Worker-prepared binary graph loads already
+     ship. Measure repeated identical prepares before caching them; key any
+     cache by format version, relevant state, topology and carry mapping.
    - Oscillator hard sync. Stereo sends.
 
 ### Measured and closed
@@ -589,12 +620,11 @@ Do not reopen these without new evidence.
 - **Limiter on tracks:** its ~4 ms lookahead would put the track late with
   no delay compensation; Partizan covers per-track dynamics.
 
-### R7+, by demand
+### After GB-1
 
-Share links (songs render identically anywhere), a desktop shell, the native
-plugin target, more products via manifests, an expert patch view, and an AI
-co-producer (edits as undoable document proposals, with provider access in a
-separate service).
+The pro mixer, deck and radio, the Rust interface, native hosts, the
+control protocol, the assistant and sharing follow the
+[platform rewrite plan](PLATFORM.md#rewrite-plan).
 
 ## 5. Working agreement
 
@@ -609,15 +639,9 @@ separate service).
   sign-off documents or session handoff files. Git is the archive. An ADR is
   written only when a decision in this file is reversed.
 
-## 6. Not doing
+## 6. Browser requirements
 
-- Migrating the prototype. It is replaced, and pieces are ported deliberately.
-- A third-party plugin ABI before there is demand.
-- Electron. The desktop app, when it comes, is Tauri 2 around the same UI
-  (§2.5); native also means the CLI and, later, plugins.
-- An AI provider proxy in the app server.
-- Supporting browsers without AudioWorklet and WebAssembly.
-- Features nobody making a track would reach for.
+GB-1 requires AudioWorklet and WebAssembly.
 
 ## 7. Porting map from `prototype-final`
 
@@ -627,7 +651,7 @@ prototype is either ported or superseded.
 | Prototype path | Use in |
 | --- | --- |
 | `server.mjs` header and CSP policy | Production headers (deferred platform work) |
-| `docs/security/*.md` | The hosted AI service (R7+) |
+| `docs/security/*.md` | The assistant's account relay ([harness](CONTROL-PROTOCOL.md#harness)) |
 
 ## 8. Status
 
@@ -638,7 +662,7 @@ prototype is either ported or superseded.
 | R2 Sequencer | done | |
 | R3 Performance | done | |
 | R4 Blocks | integrated | Open: module readouts, MIDI learn, release check |
-| R5 Sampler | S1 test release | Stereo WAV, pad and step playback with band-limited sinc reads, local save and portable project import/export. Next: device acceptance, a lockable bank and sample shaping. [Sampler](SAMPLER.md) |
+| R5 Sampler | S1 test release | Stereo WAV, pad and step playback with band-limited sinc reads, local save and portable project import/export. Next: live sample readiness and physical acceptance, then a lockable bank and shaping. [Sampler](SAMPLER.md) |
 | R6 Sound and character | in progress | Thirteen pedals, returns A–H from any pedal (song v17), per-track colour. Next: the [session queue](#session-queue) |
 | Instruments | in progress | Song v13 chords; AcidLove, MonoCeros, PolyPragmon and a first modelled piano in the left rack. Open: piano calibration, listening passes, physical-device profiling |
 
@@ -652,14 +676,14 @@ Define versioning, import limits and consent before publishing a share flow.
 | --- | --- | --- | --- |
 | 1 | FireFighter detector queue, portrait Master entry, FX drawer selector, measured through the final limiter. | Done: deque fixture, independent offline peak check, browser acceptance. | 20, 30, 31, 54 |
 | 2 | Demo and stress fixtures. Measure cold start, edit-to-paint and worklet rendering on browser and physical routes. Fix variable quantum output, audio interruption and held-note recovery. | Device, browser, route, sample rate, render timing and observed output gaps for playback and live edits. | 1, 7, 13–19, 25 |
-| 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Profile main-thread snapshots and expensive paints on the same fixtures. | The stress project plays through graph edits, capture and pointer or MIDI bursts. Tests exercise full queues, large transactions and canceled work. | 21–24, 26–29 |
+| 3 | Bound control, graph, telemetry and capture work. Keep graph order and releases intact and expose overload counters. Profile main-thread snapshots and expensive paints on the same fixtures. | The stress project plays through graph edits, capture and pointer or MIDI bursts. Verify atomic publication under oversized batches, canceled edits and compiler fallback. | 21–24, 26–29 |
 | 4 | Song-only export/import and worker-rendered stereo WAV. Dirty revisions, interrupted-save recovery, two-tab conflicts, round-trips. | Reopen exported and migrated projects, verify arrangement plus tails in WAV, keep the last committed edit across reload. | 10, 12, 39–41, 46 |
 | 5 | Song v13 and the instrument family with [faces](INSTRUMENT-FACES.md). | Each instrument: quality suite, golden metrics for its signature behaviour, CPU on the stress fixture, a level-matched A/B render and the owner's listening pass. | 9, 36, 38 |
 | 6 | Close R4: first session, phone and tablet controls, arrangement and routing feedback, action-map integration, MIDI learn, module readouts, automation precedence. | A two-minute track by touch and keyboard. Focus, drag alternatives, note and chord recording and MIDI on supported devices. | 2–11, 50–51 |
 | 7 | Finish R6: mix gain, dry/wet alignment and transitions; demo and factory sounds; voice features; audio-key ducking. | Level-matched audition, DSP and latency checks, native/WASM parity and a measured cost on the stress fixture for each sound change. | 30–38, 41 |
-| 8 | Validate R5 S1 on physical hardware, then per-step sample selection, shaping and engine tap capture. | WAV import, sequence, reload and a portable project round-trip in clean storage on desktop and emulated Android; memory pressure and physical audio before resampling. | 42–48 |
+| 8 | Validate R5 S1 on physical hardware, then per-step sample selection, shaping and engine tap capture. | WAV import, sequence, reload and a portable project round-trip in clean storage on desktop and an emulated phone. Verify first-hit continuity on cold live replacement, overlap memory pressure and physical audio before resampling. | 42–48 |
 | 9 | Chops, tempo playback, the HQ interpolation path, mixer and effect automation, stems, MIDI interchange and MIDI out. | Slice placement, long-run sync, stem alignment, automation seek and MIDI loopback. | 12, 47–52 |
-| 10 | Extend the instrument family; assess R7+ from use; a native host if the browser misses device or routing requirements. | Each feature adds an audible capability or closes an observed gap within the device budget. | 19, 38, 49, 52, 56 |
+| 10 | Extend the instrument family; assess [platform](PLATFORM.md#rewrite-plan) steps from use; a native host if the browser misses device or routing requirements. | Each feature adds an audible capability or closes an observed gap within the device budget. | 19, 38, 49, 52, 56 |
 
 ### Browser playback fixtures
 
@@ -686,6 +710,6 @@ cargo run --locked --release -p confu-cli -- compile examples/gb1-stress.confu-s
 node scripts/measure-wasm-display.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/gb1-stress.patch.json
 ```
 
-The worklet defers queued controls after 16 batches or 12 KiB in one engine
-block and reports the backlog in telemetry; a graph replacement waits for
-the old-control credits before it switches slot assignments.
+The worklet budgets 16 batches or 12 KiB per engine block and reports
+the backlog in telemetry. It admits an oversized first transaction whole.
+A graph replacement waits for old-control credits before switching slots.

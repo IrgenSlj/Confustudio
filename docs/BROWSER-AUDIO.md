@@ -187,6 +187,32 @@ render pieces.
 constructors and retirement in reusable live slots. Avoid shared-memory
 deployment changes until a measured failure warrants them.
 
+### Live edit acceptance
+
+Use the existing wired capture and stress fixture. Attach one edit ID to
+pointer input, prepare request/reply, worklet install, sample commit and
+the first scheduled audible hit. Record install and retirement cost and
+time the following render separately. Keep UI acknowledgement, render time
+and touch-to-output timing as separate measurements. Label route changes,
+processor recovery and deliberate silence in the capture.
+
+A contended development run measured 2.681 ms p95 for a prepared carry
+swap plus its following render at 48 kHz / 128 frames, against 1.486 ms in
+the earlier run below. The newer run used existing build artifacts while
+the Rust suite ran. Repeat on rebuilt artifacts with alternating case
+order, cold and warm starts and idle and loaded CPU. Report p99, maximum,
+over-budget count and longest consecutive run. Use the physical capture
+to identify audible gaps before changing ownership. If installation dominates,
+try reusable slot/routing scratch first. Stage costly constructors or
+retirement within a measured budget; verify carried tails and releases.
+
+Force a compiler timeout during playback. Count fallback loads, retry the
+worker outside the rendering thread, and verify ordered edits survive
+recovery. Exercise the largest legal transaction while notes and automation
+run. Stage oversized batches into inactive storage and publish atomically;
+cancel midway and compare output and final state against an uninterrupted
+run. Keep queue credit and note-release ordering intact.
+
 ### Live swap baseline
 
 After compiling the stress song as in [PLAN](PLAN.md#browser-playback-fixtures):
