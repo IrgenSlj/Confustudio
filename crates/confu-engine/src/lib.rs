@@ -26,8 +26,8 @@ use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 use confu_assets::{Key, MAX_PROJECT_BYTES, Sample};
 
 use confu_sdk::{
-    Event, EventKind, EventQueue, Flags, Module, ModuleDescriptor, ModuleKind, NoteId,
-    PrepareContext, ProcessContext, Transport,
+    Event, EventKind, EventQueue, Flags, Module, ModuleDescriptor, ModuleFactory, ModuleKind,
+    NoteId, PrepareContext, ProcessContext, Transport,
 };
 
 use bypass::Bypass;
@@ -99,6 +99,8 @@ struct Slot {
 
 /// The engine.
 pub struct Engine {
+    /// Makes the modules a patch names.
+    factory: &'static dyn ModuleFactory,
     sample_rate: f32,
     max_block: usize,
     slots: Vec<Option<Slot>>,
@@ -153,11 +155,13 @@ pub struct RecordedHit {
 }
 
 impl Engine {
-    /// An engine with no modules (it renders silence). Allocates.
+    /// An engine with no modules (it renders silence) that makes modules
+    /// with `factory`. Allocates.
     ///
     /// `max_block` is clamped to at least 1.
-    pub fn new(sample_rate: f32, max_block: usize) -> Self {
+    pub fn new(factory: &'static dyn ModuleFactory, sample_rate: f32, max_block: usize) -> Self {
         Self {
+            factory,
             sample_rate,
             max_block: max_block.max(1),
             slots: Vec::new(),
@@ -182,8 +186,13 @@ impl Engine {
     }
 
     /// Builds an engine running `patch`. Allocates.
-    pub fn with_patch(sample_rate: f32, max_block: usize, patch: &Patch) -> Self {
-        let mut engine = Self::new(sample_rate, max_block);
+    pub fn with_patch(
+        factory: &'static dyn ModuleFactory,
+        sample_rate: f32,
+        max_block: usize,
+        patch: &Patch,
+    ) -> Self {
+        let mut engine = Self::new(factory, sample_rate, max_block);
         engine.load(patch);
         engine
     }
@@ -319,8 +328,10 @@ impl Engine {
                     running
                 }
                 None => {
-                    let mut module =
-                        confu_modules::create(d.id).expect("patch types are registered");
+                    let mut module = self
+                        .factory
+                        .create(d.id)
+                        .expect("the patch was parsed with this engine's factory");
                     module.prepare(&prepare);
                     module.reset(&m.params);
                     for (offset, values) in &m.data {
@@ -1311,9 +1322,10 @@ mod tests {
                 {"slot": 1, "type": "confu.overdrive"}],
             "cables": [{"from": [0, "out"], "to": [1, "l"]}, {"from": [0, "out"], "to": [1, "r"]}],
             "output": [1, "l", "r"]}"#,
+            &confu_modules::MODULES,
         )
         .unwrap();
-        let mut engine = Engine::new(48_000.0, 128);
+        let mut engine = Engine::new(&confu_modules::MODULES, 48_000.0, 128);
         engine.load(&patch);
         let mode = Arc::new(AtomicU32::new(0));
         let s = engine.slot_mut(poisoned).unwrap();
@@ -1420,7 +1432,7 @@ mod tests {
 
     #[test]
     fn bar_cues_share_the_anchored_sample_clock_across_seek_and_tempo_change() {
-        let mut engine = Engine::new(400.0, 128);
+        let mut engine = Engine::new(&confu_modules::MODULES, 400.0, 128);
         let render = |engine: &mut Engine, n: usize| {
             engine.process(&mut [0.0; 8][..n], &mut [0.0; 8][..n]);
             engine.last_bar_offset(n)
@@ -1446,7 +1458,7 @@ mod tests {
     fn a_count_in_starts_playback_on_its_exact_frame_for_any_block_size() {
         // 120 BPM at 48 kHz: four beats are 96000 frames.
         for block in [1, 37, 128, 1000] {
-            let mut engine = Engine::new(48_000.0, block);
+            let mut engine = Engine::new(&confu_modules::MODULES, 48_000.0, block);
             engine.process(&mut vec![0.0; 77], &mut vec![0.0; 77]);
             engine.count_in(4);
             assert!(engine.counting_in());
@@ -1480,9 +1492,10 @@ mod tests {
     fn a_note_just_before_the_count_in_downbeat_records_on_step_one() {
         let patch = Patch::from_json(
             r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"}],"cables":[]}"#,
+            &confu_modules::MODULES,
         )
         .unwrap();
-        let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
         engine.count_in(4);
         let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
         while !engine.playing() || engine.frame() < 96_000 + 24_000 {
@@ -1499,9 +1512,10 @@ mod tests {
         let patch = Patch::from_json(
             r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"},
                 {"slot":1,"type":"confu.osc"}],"cables":[]}"#,
+            &confu_modules::MODULES,
         )
         .unwrap();
-        let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
         assert!(engine.set_repeat(1, (confu_sdk::PPQ / 4.0) as f32, repeat::Pattern::Repeat));
         engine.play();
         let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
@@ -1535,9 +1549,10 @@ mod tests {
         let patch = Patch::from_json(
             r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq","params":{"swing":0.5}},
                 {"slot":1,"type":"confu.osc"}],"cables":[]}"#,
+            &confu_modules::MODULES,
         )
         .unwrap();
-        let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
         assert!(engine.set_repeat(1, (confu_sdk::PPQ / 4.0) as f32, repeat::Pattern::Up));
         engine.play();
         let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
@@ -1580,13 +1595,14 @@ mod tests {
         // 120 BPM at 48 kHz: a 1/16 step is 6000 frames.
         let patch = Patch::from_json(
             r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"}],"cables":[]}"#,
+            &confu_modules::MODULES,
         )
         .unwrap();
         let step = confu_sdk::PPQ / 4.0;
         // Plays `frames` in uneven blocks, pausing at `pauses` (frames of
         // play), and lists the step each note-on fell on.
         let run = |pauses: &[u64]| {
-            let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+            let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
             for i in 0..16 {
                 assert!(engine.write_data(0, i, &[0.0, 1.0]));
             }
@@ -1631,7 +1647,7 @@ mod tests {
 
     #[test]
     fn stop_cancels_a_count_in() {
-        let mut engine = Engine::new(48_000.0, 128);
+        let mut engine = Engine::new(&confu_modules::MODULES, 48_000.0, 128);
         engine.count_in(4);
         engine.process(&mut [0.0; 128], &mut [0.0; 128]);
         engine.stop();

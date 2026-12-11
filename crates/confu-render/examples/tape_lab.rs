@@ -152,8 +152,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 [12,0.083333,0.78,1,0,0.5],[14,0.166667,0.5,1,0,0.5]
             ]}
         ],"cables":[{"from":[1,"events"],"to":[0,"events"]}],"output":[0,"out"]}"#,
+        &confu_modules::MODULES,
     )?;
-    let mut engine = Engine::with_patch(RATE as f32, BLOCK, &patch);
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, RATE as f32, BLOCK, &patch);
     engine.play();
     let (drums, _) = render_engine(&mut engine, 8 * RATE);
     let bass = sine(83, 0.18, drums.len());

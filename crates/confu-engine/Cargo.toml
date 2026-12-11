@@ -12,6 +12,8 @@ confu-assets.workspace = true
 confu-dsp.workspace = true
 confu-json.workspace = true
 confu-sdk.workspace = true
+
+[dev-dependencies]
 confu-modules.workspace = true
 
 [lints]

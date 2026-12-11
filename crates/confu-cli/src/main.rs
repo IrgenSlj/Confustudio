@@ -118,7 +118,7 @@ fn render(args: &[String]) -> Result<(), String> {
         if confu_engine::json::parse(&text)?.get("version").is_some() {
             return Err(SONGS.to_owned());
         }
-        let patch = Patch::from_json(&text)?;
+        let patch = Patch::from_json(&text, &confu_modules::MODULES)?;
         if patch
             .modules
             .iter()
@@ -128,9 +128,14 @@ fn render(args: &[String]) -> Result<(), String> {
         }
         patch
     } else {
-        Patch::from_json(TONE_PATCH)?
+        Patch::from_json(TONE_PATCH, &confu_modules::MODULES)?
     };
-    let mut engine = Engine::with_patch(sample_rate as f32, DEFAULT_MAX_BLOCK, &patch);
+    let mut engine = Engine::with_patch(
+        &confu_modules::MODULES,
+        sample_rate as f32,
+        DEFAULT_MAX_BLOCK,
+        &patch,
+    );
     for (id, value) in params {
         engine.set_param_by_id(0, id, value);
     }

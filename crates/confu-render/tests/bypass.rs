@@ -12,8 +12,9 @@ fn insert(module: &str, params: &str, bypass: &str) -> Patch {
     } else {
         format!(r#", "bypass": "{bypass}""#)
     };
-    Patch::from_json(&format!(
-        r#"{{"modules": [
+    Patch::from_json(
+        &format!(
+            r#"{{"modules": [
             {{"slot": 0, "type": "confu.osc", "params": {{"level": 0.5, "freq": 220}}}},
             {{"slot": 1, "type": "{module}", "params": {params}{bypass}}}
         ],
@@ -22,7 +23,9 @@ fn insert(module: &str, params: &str, bypass: &str) -> Patch {
             {{"from": [0, "out"], "to": [1, "r"]}}
         ],
         "output": [1, "l", "r"]}}"#
-    ))
+        ),
+        &confu_modules::MODULES,
+    )
     .unwrap()
 }
 
@@ -30,6 +33,7 @@ fn dry() -> Patch {
     Patch::from_json(
         r#"{"modules": [{"slot": 0, "type": "confu.osc", "params": {"level": 0.5, "freq": 220}}],
         "output": [0, "out"]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap()
 }
@@ -52,10 +56,18 @@ fn max_step(x: &[f32]) -> f32 {
 
 #[test]
 fn a_bypassed_insert_passes_the_dry_signal_bit_exactly() {
-    let reference = render(&mut Engine::with_patch(SR, 128, &dry()), 48_000, 128);
+    let reference = render(
+        &mut Engine::with_patch(&confu_modules::MODULES, SR, 128, &dry()),
+        48_000,
+        128,
+    );
     for mode in ["cut", "trails"] {
-        let mut e =
-            Engine::with_patch(SR, 128, &insert("confu.overdrive", r#"{"drive": 1}"#, mode));
+        let mut e = Engine::with_patch(
+            &confu_modules::MODULES,
+            SR,
+            128,
+            &insert("confu.overdrive", r#"{"drive": 1}"#, mode),
+        );
         assert_eq!(render(&mut e, 48_000, 128), reference, "{mode}");
     }
 }
@@ -63,12 +75,12 @@ fn a_bypassed_insert_passes_the_dry_signal_bit_exactly() {
 #[test]
 fn the_footswitch_crossfades_without_a_click_and_settles_on_the_dry_signal() {
     let patch = insert("confu.distortion", r#"{"dist": 1, "level": 0.5}"#, "");
-    let mut e = Engine::with_patch(SR, 128, &patch);
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     let steady = render(&mut e, 24_000, 128);
     assert!(e.set_bypass(1, BypassMode::Cut));
     let switch = render(&mut e, 4_800, 128);
     // No step larger than the louder of the two signals already makes.
-    let mut d = Engine::with_patch(SR, 128, &dry());
+    let mut d = Engine::with_patch(&confu_modules::MODULES, SR, 128, &dry());
     let dry_signal = render(&mut d, 28_800, 128);
     let limit = max_step(&steady).max(max_step(&dry_signal));
     assert!(
@@ -87,11 +99,11 @@ fn trails_ring_out_then_the_slot_passes_through_exactly() {
         r#"{"time": 0.25, "feedback": 0.5, "mix": 0.5}"#,
         "",
     );
-    let mut e = Engine::with_patch(SR, 128, &patch);
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     render(&mut e, 48_000, 128);
     assert!(e.set_bypass(1, BypassMode::Trails));
     let after = render(&mut e, 48_000 * 8, 128);
-    let mut d = Engine::with_patch(SR, 128, &dry());
+    let mut d = Engine::with_patch(&confu_modules::MODULES, SR, 128, &dry());
     let dry_signal = render(&mut d, 48_000 * 9, 128);
     let dry_after = &dry_signal[48_000..];
     // The echoes keep sounding over the dry signal for a while…
@@ -113,7 +125,7 @@ fn turning_trails_off_fades_a_running_tail_to_exact_dry() {
         "",
     );
     let switch = |cut, block| {
-        let mut engine = Engine::with_patch(SR, 128, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
         render(&mut engine, 48_000, block);
         engine.set_bypass(1, BypassMode::Trails);
         render(&mut engine, 1_000, block);
@@ -122,11 +134,21 @@ fn turning_trails_off_fades_a_running_tail_to_exact_dry() {
             let mut next = patch.clone();
             next.carry = Some(vec![(0, 0), (1, 1)]);
             next.modules[1].bypass = BypassMode::Cut;
-            engine.load_prepared(Patch::from_prepared(&next.to_prepared().unwrap()).unwrap());
+            engine.load_prepared(
+                Patch::from_prepared(
+                    &next.to_prepared(&confu_modules::MODULES).unwrap(),
+                    &confu_modules::MODULES,
+                )
+                .unwrap(),
+            );
         }
         render(&mut engine, 2_400, block)
     };
-    let dry = render(&mut Engine::with_patch(SR, 128, &dry()), 51_400, 128);
+    let dry = render(
+        &mut Engine::with_patch(&confu_modules::MODULES, SR, 128, &dry()),
+        51_400,
+        128,
+    );
     let dry = &dry[49_000..];
     let ringing = switch(false, 128);
     let cut = switch(true, 128);
@@ -145,7 +167,7 @@ fn turning_trails_on_during_a_cut_fade_keeps_the_wet_gain_continuous() {
         "",
     );
     let run = |trails, block| {
-        let mut engine = Engine::with_patch(SR, 128, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
         render(&mut engine, 48_000, block);
         engine.set_bypass(1, BypassMode::Cut);
         render(&mut engine, 240, block);
@@ -154,7 +176,11 @@ fn turning_trails_on_during_a_cut_fade_keeps_the_wet_gain_continuous() {
         }
         render(&mut engine, 2_400, block)
     };
-    let wet = render(&mut Engine::with_patch(SR, 128, &patch), 48_241, 128)[48_240];
+    let wet = render(
+        &mut Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch),
+        48_241,
+        128,
+    )[48_240];
     assert!(wet.abs() > 0.01);
     let continuing_cut = run(false, 128);
     let trails = run(true, 128);
@@ -170,7 +196,7 @@ fn footswitch_renders_are_bit_identical_at_any_block_size() {
         "",
     );
     let run = |block: usize| {
-        let mut e = Engine::with_patch(SR, 128, &patch);
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
         let mut out = render(&mut e, 48_000, block);
         e.set_bypass(1, BypassMode::Trails);
         out.extend(render(&mut e, 48_000 * 3, block));
@@ -190,62 +216,8 @@ fn footswitch_renders_are_bit_identical_at_any_block_size() {
 fn only_effects_take_a_bypass() {
     let err = Patch::from_json(
         r#"{"modules": [{"slot": 0, "type": "confu.osc", "bypass": "cut"}], "output": [0, "out"]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap_err();
     assert!(err.contains("only effects"), "{err}");
-}
-
-/// Isolate the combing due to phase at the middle of a bypass crossfade.
-/// Run with `cargo test --release -p confu-render --test bypass measure -- --ignored --nocapture`.
-#[test]
-#[ignore = "prints the steady-tone phase characterization"]
-fn measure_oversampled_bypass_midpoint() {
-    let tone = |mut patch: Patch, hz| {
-        let source = &mut patch.modules[0];
-        for (id, value) in [("freq", hz), ("level", 0.3), ("waveform", 3.0)] {
-            source.params[source.descriptor.param_index(id).unwrap()] = value;
-        }
-        render(&mut Engine::with_patch(SR, 128, &patch), 28_800, 128)
-    };
-    let fundamental = |samples: &[f32], hz: f32, delay: f32| {
-        let whole = delay.floor() as usize;
-        let fraction = f64::from(delay.fract());
-        let mut re = 0.0;
-        let mut im = 0.0;
-        // The last 4,800 samples contain whole cycles at the frequencies
-        // below, keeping the harmonics out of the fundamental estimate.
-        for i in 24_000..28_800 {
-            let a = f64::from(samples[i - whole]);
-            let b = f64::from(samples[i - whole - 1]);
-            let sample = a + fraction * (b - a);
-            let (sin, cos) =
-                (std::f64::consts::TAU * f64::from(hz) * i as f64 / f64::from(SR)).sin_cos();
-            re += sample * cos;
-            im += sample * sin;
-        }
-        let level = re.hypot(im);
-        assert!(level > 1e-6);
-        (re / level, im / level)
-    };
-    for module in [
-        "confu.overdrive",
-        "confu.distortion",
-        "confu.saturator",
-        "confu.fuzz",
-    ] {
-        for hz in [120.0, 440.0, 660.0, 700.0, 1_000.0, 3_000.0, 8_000.0] {
-            let dry = tone(dry(), hz);
-            let wet = tone(insert(module, "{}", ""), hz);
-            let wet = fundamental(&wet, hz, 0.0);
-            let midpoint = |delay| {
-                let d = fundamental(&dry, hz, delay);
-                20.0 * (0.5 * (wet.0 + d.0).hypot(wet.1 + d.1)).log10()
-            };
-            println!(
-                "{module:17} {hz:4.0} Hz  current {:6.2} dB  delayed {:6.2} dB",
-                midpoint(0.0),
-                midpoint(confu_dsp::oversample::LATENCY_4X)
-            );
-        }
-    }
 }

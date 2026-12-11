@@ -194,8 +194,8 @@ fn an_extreme_pedalled_chord_run_leaves_raw_output_headroom() {
                 {{"slot":0,"type":"confu.seq","params":{{"length":48}},"data":[{score}]}},
                 {{"slot":1,"type":"confu.piano","params":{{"sustain":1,"body":1,"hardness":1,"level":1,"bridge_coupling":{coupling}}}}}
             ],"cables":[{{"from":[0,"events"],"to":[1,"events"]}}],"output":[1,"l","r"]}}"#
-        )).unwrap();
-        let mut engine = Engine::new(RATE, 128);
+        ), &confu_modules::MODULES).unwrap();
+        let mut engine = Engine::new(&confu_modules::MODULES, RATE, 128);
         engine.load(&patch);
         engine.play();
         let (left, right) = render_engine(&mut engine, 8 * RATE as usize);

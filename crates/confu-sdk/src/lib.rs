@@ -83,6 +83,22 @@ impl ProcessContext<'_, '_> {
     }
 }
 
+/// Makes modules by descriptor id. The engine is handed one, so it never
+/// depends on a module crate, and a build can ship any set of modules.
+pub trait ModuleFactory: Sync {
+    /// Every module type this factory makes, in a stable order.
+    fn descriptors(&self) -> &'static [&'static ModuleDescriptor];
+
+    /// A new module of type `id`, or `None` if this factory does not make
+    /// it. Allocates: never call it on the audio thread.
+    fn create(&self, id: &str) -> Option<alloc::boxed::Box<dyn Module>>;
+
+    /// The descriptor of type `id`.
+    fn descriptor(&self, id: &str) -> Option<&'static ModuleDescriptor> {
+        self.descriptors().iter().copied().find(|d| d.id == id)
+    }
+}
+
 /// A unit of DSP.
 pub trait Module: Send {
     /// The static description of this module type.

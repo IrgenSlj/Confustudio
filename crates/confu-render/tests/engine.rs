@@ -11,14 +11,17 @@ const BEAT: &str = include_str!("../../../examples/beat.json");
 const EXACT_TEMPO: f64 = 187.5;
 
 fn kick_patch(step: usize) -> Patch {
-    Patch::from_json(&format!(
-        r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+    Patch::from_json(
+        &format!(
+            r#"{{"tempo": {EXACT_TEMPO}, "modules": [
             {{"slot": 0, "type": "confu.seq", "data": [[{step}, 0, 1, 1, 0, 0.5]]}},
             {{"slot": 1, "type": "confu.drums", "params": {{"drive": 0, "kick_punch": 0}}}}
         ],
         "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
         "output": [1, "out"]}}"#
-    ))
+        ),
+        &confu_modules::MODULES,
+    )
     .unwrap()
 }
 
@@ -45,7 +48,7 @@ fn onset(x: &[f32]) -> usize {
 fn a_note_scheduled_at_frame_n_starts_at_frame_n_for_any_block_size() {
     // Step 4 is tick 960. Seeking to 960 - n/16 puts it exactly n frames out.
     let start = |n: usize, max_block: usize, host_block: usize| {
-        let mut e = Engine::with_patch(SR, max_block, &kick_patch(4));
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, max_block, &kick_patch(4));
         e.seek(960.0 - n as f64 / 16.0);
         e.play();
         onset(&render_sliced(&mut e, n + 2_000, host_block))
@@ -63,7 +66,12 @@ fn a_note_scheduled_at_frame_n_starts_at_frame_n_for_any_block_size() {
 }
 
 fn beat(max_block: usize) -> Engine {
-    let mut e = Engine::with_patch(SR, max_block, &Patch::from_json(BEAT).unwrap());
+    let mut e = Engine::with_patch(
+        &confu_modules::MODULES,
+        SR,
+        max_block,
+        &Patch::from_json(BEAT, &confu_modules::MODULES).unwrap(),
+    );
     e.play();
     e
 }
@@ -128,9 +136,10 @@ fn feedback_cycles_load_and_stay_finite() {
             {"from": [2, "l"], "to": [1, "ch2"]}
         ],
         "output": [1, "l", "r"]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap();
-    let mut e = Engine::with_patch(SR, 128, &patch);
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     assert_eq!(e.order().len(), 3);
     let (l, r) = render_engine(&mut e, 5 * 48_000);
     assert!(l.iter().chain(&r).all(|s| s.is_finite() && s.abs() < 4.0));
@@ -187,11 +196,10 @@ fn the_final_limiter_holds_the_true_peak_ceiling_after_punch() {
             {"from": [5, "l"], "to": [6, "l"]},
             {"from": [5, "r"], "to": [6, "r"]}
         ],
-        "output": [6, "l", "r"]}"#,
-    )
+        "output": [6, "l", "r"]}"#, &confu_modules::MODULES)
     .unwrap();
     for rate in [44_100, 48_000, 96_000] {
-        let mut engine = Engine::with_patch(rate as f32, 128, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, rate as f32, 128, &patch);
         engine.play();
         let (left, right) = render_engine(&mut engine, 2 * rate);
         for (channel, samples) in [("left", &left), ("right", &right)] {
@@ -208,17 +216,20 @@ fn the_final_limiter_holds_the_true_peak_ceiling_after_punch() {
 #[test]
 fn a_step_lock_changes_the_sound_on_its_exact_sample_for_any_block_size() {
     // A silent oscillator; step 4's trig locks its level (param 1) up.
-    let patch = Patch::from_json(&format!(
-        r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+    let patch = Patch::from_json(
+        &format!(
+            r#"{{"tempo": {EXACT_TEMPO}, "modules": [
             {{"slot": 0, "type": "confu.seq", "data": [[4, 0, 1, 1, 0, 0.5, 0, 1, 1, 0.8]]}},
             {{"slot": 1, "type": "confu.osc", "params": {{"level": 0}}}}
         ],
         "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
         "output": [1, "out"]}}"#
-    ))
+        ),
+        &confu_modules::MODULES,
+    )
     .unwrap();
     let start = |n: usize, max_block: usize, host_block: usize| {
-        let mut e = Engine::with_patch(SR, max_block, &patch);
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, max_block, &patch);
         e.seek(960.0 - n as f64 / 16.0);
         e.play();
         onset(&render_sliced(&mut e, n + 2_000, host_block))
@@ -242,10 +253,11 @@ fn a_scheduled_param_change_lands_on_its_exact_sample_for_any_block_size() {
     let patch = Patch::from_json(
         r#"{"tempo": 187.5, "modules": [{"slot": 0, "type": "confu.osc", "params": {"level": 0}}],
             "output": [0, "out"]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap();
     let start = |n: usize, max_block: usize, host_block: usize| {
-        let mut e = Engine::with_patch(SR, max_block, &patch);
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, max_block, &patch);
         e.seek(960.0 - n as f64 / 16.0);
         e.play();
         assert!(e.schedule(0, 1, 0.8, 960.0));
@@ -261,7 +273,7 @@ fn a_scheduled_param_change_lands_on_its_exact_sample_for_any_block_size() {
         }
     }
     // Stopped, or already past: applied at once. Unknown targets refused.
-    let mut e = Engine::with_patch(SR, 128, &patch);
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     assert!(e.schedule(0, 1, 0.8, 1.0e9));
     render_sliced(&mut e, 128, 128);
     assert_eq!(e.params(0).unwrap()[1], 0.8);
@@ -272,8 +284,12 @@ fn a_scheduled_param_change_lands_on_its_exact_sample_for_any_block_size() {
 
 #[test]
 fn immediate_params_supersede_pending_changes_and_latest_request_wins_at_a_tick() {
-    let patch = Patch::from_json(include_str!("../../../examples/beat.json")).unwrap();
-    let mut engine = Engine::with_patch(48_000.0, 128, &patch);
+    let patch = Patch::from_json(
+        include_str!("../../../examples/beat.json"),
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
     let mute = engine.descriptor(0).unwrap().param_index("mute").unwrap();
     engine.play();
     assert!(engine.schedule(0, mute, 1.0, 96.0));
@@ -325,8 +341,12 @@ fn relabelled(patch: &Patch, by: usize) -> Patch {
 
 #[test]
 fn scheduled_changes_that_land_on_one_sample_keep_musical_order() {
-    let patch = Patch::from_json(r#"{"modules":[{"slot":0,"type":"confu.osc"}]}"#).unwrap();
-    let mut engine = Engine::with_patch(SR, 128, &patch);
+    let patch = Patch::from_json(
+        r#"{"modules":[{"slot":0,"type":"confu.osc"}]}"#,
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     engine.play();
     for (tick, value) in [(1.0, 110.0), (2.0, 220.0), (3.0, 330.0)] {
         assert!(engine.schedule(0, 0, value, tick));
@@ -350,18 +370,26 @@ fn scheduled_changes_that_land_on_one_sample_keep_musical_order() {
 fn scheduled_changes_follow_only_modules_that_are_actually_carried() {
     let start = Patch::from_json(
         r#"{"modules":[{"slot":0,"type":"confu.osc"},{"slot":1,"type":"confu.osc"}]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap();
     let end = Patch::from_json(
         r#"{"modules":[{"slot":1,"type":"confu.osc"},{"slot":0,"type":"confu.synth"}],
             "carry":[[0,1],[1,0]]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap();
-    let mut engine = Engine::with_patch(SR, 128, &start);
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, SR, 128, &start);
     engine.play();
     assert!(engine.schedule(0, 0, 220.0, 1.0));
     assert!(engine.schedule(1, 0, 440.0, 1.0));
-    engine.load_prepared(Patch::from_prepared(&end.to_prepared().unwrap()).unwrap());
+    engine.load_prepared(
+        Patch::from_prepared(
+            &end.to_prepared(&confu_modules::MODULES).unwrap(),
+            &confu_modules::MODULES,
+        )
+        .unwrap(),
+    );
 
     let rebuilt = engine.params(0).unwrap()[0];
     render_sliced(&mut engine, 128, 128);
@@ -373,7 +401,7 @@ fn scheduled_changes_follow_only_modules_that_are_actually_carried() {
 fn a_live_replacement_that_carries_every_module_is_seamless() {
     let frames = 4 * 48_000;
     let reference = render_sliced(&mut beat(128), frames, 128);
-    let patch = Patch::from_json(BEAT).unwrap();
+    let patch = Patch::from_json(BEAT, &confu_modules::MODULES).unwrap();
     for by in [0, 3] {
         let mut e = beat(128);
         let mut out = render_sliced(&mut e, frames / 2, 128);
@@ -394,14 +422,19 @@ fn a_live_replacement_that_carries_every_module_is_seamless() {
 fn a_rebuilt_sequencer_starts_at_the_current_loop_without_replaying_history() {
     let mut patch = kick_patch(1);
     let tick = 3_840.0 * 10_000.0;
-    let mut live = Engine::with_patch(SR, 128, &Patch::from_json(r#"{"modules":[]}"#).unwrap());
+    let mut live = Engine::with_patch(
+        &confu_modules::MODULES,
+        SR,
+        128,
+        &Patch::from_json(r#"{"modules":[]}"#, &confu_modules::MODULES).unwrap(),
+    );
     live.seek(tick);
     live.play();
     render_sliced(&mut live, 128, 128);
     // The global restart has already been consumed. Restore the graph on
     // the following block, which is well into the current loop.
     let position = live.position();
-    let mut reference = Engine::with_patch(SR, 128, &patch);
+    let mut reference = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     reference.seek(position);
     reference.play();
     let expected = render_sliced(&mut reference, 5_000, 128);
@@ -420,7 +453,7 @@ fn a_rebuilt_sequencer_starts_at_the_current_loop_without_replaying_history() {
 
 #[test]
 fn a_live_replacement_rebuilds_modules_it_does_not_carry() {
-    let patch = Patch::from_json(BEAT).unwrap();
+    let patch = Patch::from_json(BEAT, &confu_modules::MODULES).unwrap();
     let mut e = beat(128);
     render_engine(&mut e, 48_000);
     // Carry nothing: every module restarts from the patch, mid-song.
@@ -461,14 +494,14 @@ fn modulated_synth(modulation: bool) -> Patch {
         ],
         "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
         "output": [1, "out"]}}"#
-    ))
+    ), &confu_modules::MODULES)
     .unwrap()
 }
 
 #[test]
 fn modulation_renders_bit_identically_at_any_block_size() {
     let render = |patch: &Patch, max_block: usize, host_block: usize| {
-        let mut e = Engine::with_patch(SR, max_block, patch);
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, max_block, patch);
         e.play();
         render_sliced(&mut e, 2 * 48_000, host_block)
     };
@@ -497,7 +530,7 @@ fn a_note_before_the_modulation_grid_retriggers_across_host_blocks() {
     let patch = modulated_synth(true);
     for offset in [1, 31, 32, 63, 127] {
         let render = |block| {
-            let mut engine = Engine::with_patch(SR, 128, &patch);
+            let mut engine = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
             // Step 4 lands at the requested frame, including the last
             // frame of some host blocks.
             engine.seek(960.0 - f64::from(offset) / 16.0);
@@ -533,13 +566,13 @@ fn a_step_lock_wins_over_a_lane_while_it_holds() {
             ],
             "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
             "output": [1, "out"]}}"#
-        ))
+        ), &confu_modules::MODULES)
         .unwrap()
     };
     // The level smooths over ~10 ms; the trig's lock lasts half a step
     // (1920 frames at this tempo).
     let peak = |p: &Patch, from: usize, to: usize| {
-        let mut e = Engine::with_patch(SR, 128, p);
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, p);
         e.play();
         render_sliced(&mut e, to, 128)[from..]
             .iter()
@@ -566,9 +599,9 @@ fn the_engine_reports_the_live_value_of_an_automated_param() {
               "modulation": [{{"param": "level", "lane": {{"span": 7680, "points": [[0, 0, 0], [3840, 1, 0]]}}}}]}}
         ],
         "output": [0, "out"]}}"#
-    ))
+    ), &confu_modules::MODULES)
     .unwrap();
-    let mut e = Engine::with_patch(SR, 128, &patch);
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     let mut pairs = [[0.0; 2]; 4];
     assert_eq!(
         e.modulated(0, &mut pairs),
@@ -595,10 +628,12 @@ fn the_engine_reports_the_live_value_of_an_automated_param() {
 
 #[test]
 fn a_saturated_release_queue_does_not_leave_an_already_held_note_on() {
-    let patch =
-        Patch::from_json(r#"{"modules":[{"slot":0,"type":"confu.poly"}],"output":[0,"l","r"]}"#)
-            .unwrap();
-    let mut engine = Engine::with_patch(SR, 128, &patch);
+    let patch = Patch::from_json(
+        r#"{"modules":[{"slot":0,"type":"confu.poly"}],"output":[0,"l","r"]}"#,
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     assert!(engine.note(0, true, 0.0, 0.8));
     let held = render_sliced(&mut engine, 4_800, 128);
     assert!(held.iter().any(|x| x.abs() > 0.01));
@@ -620,9 +655,10 @@ fn a_saturated_release_queue_does_not_leave_an_already_held_note_on() {
 fn a_note_burst_past_queue_capacity_is_counted_and_hangs_no_note() {
     let patch = Patch::from_json(
         r#"{"tempo": 120, "modules": [{"slot": 0, "type": "confu.synth"}], "output": [0, "out"]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap();
-    let mut e = Engine::with_patch(SR, 128, &patch);
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     // 300 starts and 300 releases land in one block's host queue (256).
     let pitch = |i: usize| (i % 48) as f32 / 12.0 - 2.0;
     for i in 0..300 {

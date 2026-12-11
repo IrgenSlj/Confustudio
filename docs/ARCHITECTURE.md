@@ -82,9 +82,10 @@ unbounded work in `process`.
 - NaN or Inf at a strip output becomes silence and lights the bad-audio
   pedal light.
 
-**B2 Factory and staged installs.** `trait ModuleFactory { fn create(&self,
-id, version, rate) -> Result<Box<dyn Module>> }` is passed into `Engine`,
-so the engine has no dependency on `confu-modules`.
+**B2 Factory and staged installs.** `trait ModuleFactory { fn
+descriptors(&self); fn create(&self, id) -> Option<Box<dyn Module>> }` is
+passed into `Engine` and into patch parsing, so the engine has no dependency
+on `confu-modules`. Rate and block size arrive at prepare.
 - A new graph is built in stages under a budget (≤ 0.3 ms per block), WASM
   memory grown before the swap, then switched whole. State carries by stable
   node id.
@@ -94,11 +95,12 @@ so the engine has no dependency on `confu-modules`.
 - Check: graph edits during playback keep the worst block under budget, zero
   dropouts.
 
-**B3 One declaration per module.** `module! { id, version, family, params,
-ports, ctor }` yields descriptor, factory arm and feature gate;
-`descriptors.json` is generated. Unknown ids fail at prepare, never in
-`process`. Shipped ids and param order never change.
-- Check: generated descriptors equal the oracle.
+**B3 One declaration per module.** The descriptor (id, version, family,
+params, ports) lives beside the DSP; one `modules!` line per module (feature,
+file, constructor) yields the registry, the factory arm and the cargo
+feature. `confu descriptors` prints the JSON. Unknown ids fail when a patch
+is parsed, never in `process`. Shipped ids and param order never change.
+- Check: registry, factory and features agree; descriptors equal the oracle.
 
 **B4 One strip chain with named taps.** source → inserts → strip (gain,
 pan, EQ, filter, mute, solo) → sends A–H (each pre or post) → group →

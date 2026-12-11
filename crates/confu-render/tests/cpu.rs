@@ -283,11 +283,14 @@ fn every_module_stays_within_its_cpu_budget() {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timing is meaningless in debug builds")]
 fn the_reference_song_stays_within_budget() {
-    let patch =
-        confu_engine::Patch::from_json(include_str!("../../../examples/beat.json")).unwrap();
+    let patch = confu_engine::Patch::from_json(
+        include_str!("../../../examples/beat.json"),
+        &confu_modules::MODULES,
+    )
+    .unwrap();
     let mut best = f64::INFINITY;
     for _ in 0..3 {
-        let mut e = confu_engine::Engine::with_patch(SR, BLOCK, &patch);
+        let mut e = confu_engine::Engine::with_patch(&confu_modules::MODULES, SR, BLOCK, &patch);
         e.play();
         let mut l = vec![0.0; BLOCK];
         let mut r = vec![0.0; BLOCK];

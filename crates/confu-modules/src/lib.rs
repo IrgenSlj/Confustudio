@@ -1,10 +1,10 @@
 //! First-party modules and the registry that names them.
 //!
 //! Adding a module: write `src/<name>.rs` with a `DESCRIPTOR` and a type that
-//! implements [`Module`], then add it to [`REGISTRY`] and [`create`]. The
-//! generic tests in `confu-render` pick it up automatically.
+//! implements [`Module`], then add one line to the `modules!` list and its
+//! feature to `Cargo.toml`. The generic tests in `confu-render` pick it up.
 
-use confu_sdk::{Module, ModuleDescriptor};
+use confu_sdk::{Module, ModuleDescriptor, ModuleFactory};
 
 pub mod acid;
 pub mod compressor;
@@ -32,71 +32,96 @@ pub mod saturator;
 pub mod seq;
 pub mod synth;
 
-/// Every module type this build knows, by descriptor.
-pub static REGISTRY: &[&ModuleDescriptor] = &[
-    &osc::DESCRIPTOR,
-    &seq::DESCRIPTOR,
-    &synth::DESCRIPTOR,
-    &drums::DESCRIPTOR,
-    &mixer::DESCRIPTOR,
-    &master::DESCRIPTOR,
-    &limiter::DESCRIPTOR,
-    &delay::DESCRIPTOR,
-    &reverb::DESCRIPTOR,
-    &punch::DESCRIPTOR,
-    &group::DESCRIPTOR,
-    &compressor::DESCRIPTOR,
-    &ducker::DESCRIPTOR,
-    &eq::DESCRIPTOR,
-    &overdrive::DESCRIPTOR,
-    &saturator::DESCRIPTOR,
-    &distortion::DESCRIPTOR,
-    &fuzz::DESCRIPTOR,
-    &ensemble::DESCRIPTOR,
-    &echo::DESCRIPTOR,
-    &acid::DESCRIPTOR,
-    &mono::DESCRIPTOR,
-    &poly::DESCRIPTOR,
-    &piano::DESCRIPTOR,
-    &sampler::DESCRIPTOR,
-];
+/// One line per module: its feature, its file and how to make one. The
+/// descriptor (id, version, params, ports) lives beside the DSP in its file;
+/// this list yields [`REGISTRY`], [`create`] and the feature gate. Shipped
+/// ids and param order never change; new modules go at the end.
+macro_rules! modules {
+    ($($feature:literal $module:ident => $make:expr;)*) => {
+        /// Every module type this build knows, by descriptor.
+        pub static REGISTRY: &[&ModuleDescriptor] = &[
+            $(#[cfg(feature = $feature)] &$module::DESCRIPTOR,)*
+        ];
 
-/// Instantiates a module by descriptor id. Allocates; never call this on the
-/// audio thread's hot path.
-pub fn create(id: &str) -> Option<Box<dyn Module>> {
-    match id {
-        "confu.osc" => Some(Box::new(osc::Osc::new())),
-        "confu.seq" => Some(Box::new(seq::Seq::new())),
-        "confu.synth" => Some(Box::new(synth::Synth::new())),
-        "confu.drums" => Some(Box::new(drums::Drums::new())),
-        "confu.mixer" => Some(Box::new(mixer::Mixer::new())),
-        "confu.master" => Some(Box::new(master::Master::new())),
-        "confu.limiter" => Some(Box::new(limiter::Limiter::new())),
-        "confu.delay" => Some(Box::new(delay::Delay::new())),
-        "confu.reverb" => Some(Box::new(reverb::Reverb::new())),
-        "confu.punch" => Some(Box::new(punch::Punch::new())),
-        "confu.group" => Some(Box::new(group::Group::new())),
-        "confu.compressor" => Some(Box::new(compressor::Compressor::new())),
-        "confu.ducker" => Some(Box::new(ducker::Ducker::new())),
-        "confu.eq" => Some(Box::new(eq::Eq::new())),
-        "confu.overdrive" => Some(Box::new(overdrive::Overdrive::new())),
-        "confu.saturator" => Some(Box::new(saturator::Saturator::new())),
-        "confu.distortion" => Some(Box::new(distortion::Distortion::new())),
-        "confu.fuzz" => Some(Box::new(fuzz::Fuzz::new())),
-        "confu.ensemble" => Some(Box::new(ensemble::Ensemble::new())),
-        "confu.echo" => Some(Box::new(echo::Echo::new())),
-        "confu.acid" => Some(Box::new(acid::Acid::new())),
-        "confu.mono" => Some(Box::new(mono::Mono::new())),
-        "confu.poly" => Some(Box::new(poly::Poly::new())),
-        "confu.piano" => Some(Box::new(piano::Piano::new())),
-        "confu.sampler" => Some(Box::new(sampler::Sampler::default())),
-        _ => None,
+        /// Instantiates a module by descriptor id. Allocates; never call
+        /// this on the audio thread.
+        pub fn create(id: &str) -> Option<Box<dyn Module>> {
+            $(
+                #[cfg(feature = $feature)]
+                if id == $module::DESCRIPTOR.id {
+                    return Some(Box::new($make));
+                }
+            )*
+            None
+        }
+    };
+}
+
+modules! {
+    "osc" osc => osc::Osc::new();
+    "seq" seq => seq::Seq::new();
+    "synth" synth => synth::Synth::new();
+    "drums" drums => drums::Drums::new();
+    "mixer" mixer => mixer::Mixer::new();
+    "master" master => master::Master::new();
+    "limiter" limiter => limiter::Limiter::new();
+    "delay" delay => delay::Delay::new();
+    "reverb" reverb => reverb::Reverb::new();
+    "punch" punch => punch::Punch::new();
+    "group" group => group::Group::new();
+    "compressor" compressor => compressor::Compressor::new();
+    "ducker" ducker => ducker::Ducker::new();
+    "eq" eq => eq::Eq::new();
+    "overdrive" overdrive => overdrive::Overdrive::new();
+    "saturator" saturator => saturator::Saturator::new();
+    "distortion" distortion => distortion::Distortion::new();
+    "fuzz" fuzz => fuzz::Fuzz::new();
+    "ensemble" ensemble => ensemble::Ensemble::new();
+    "echo" echo => echo::Echo::new();
+    "acid" acid => acid::Acid::new();
+    "mono" mono => mono::Mono::new();
+    "poly" poly => poly::Poly::new();
+    "piano" piano => piano::Piano::new();
+    "sampler" sampler => sampler::Sampler::default();
+}
+
+/// The first-party modules as a [`ModuleFactory`], for the engine.
+pub struct Modules;
+
+/// The factory every first-party host passes to the engine.
+pub static MODULES: Modules = Modules;
+
+impl ModuleFactory for Modules {
+    fn descriptors(&self) -> &'static [&'static ModuleDescriptor] {
+        REGISTRY
+    }
+
+    fn create(&self, id: &str) -> Option<Box<dyn Module>> {
+        create(id)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pattern_b3_one_declaration_per_module() {
+        // The factory, the registry and the features are one list.
+        assert_eq!(MODULES.descriptors().len(), REGISTRY.len());
+        let manifest = include_str!("../Cargo.toml");
+        for d in REGISTRY {
+            assert!(core::ptr::eq(MODULES.descriptor(d.id).unwrap(), *d));
+            assert_eq!(MODULES.create(d.id).unwrap().descriptor().id, d.id);
+            let name = d.id.strip_prefix("confu.").unwrap();
+            assert!(
+                manifest.contains(&format!("\n{name} = []")),
+                "{} has no feature",
+                d.id
+            );
+        }
+        assert!(MODULES.create("confu.unknown").is_none());
+    }
 
     #[test]
     fn every_registered_module_can_be_created() {

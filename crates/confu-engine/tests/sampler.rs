@@ -20,8 +20,8 @@ fn source(left: &[f32], right: &[f32]) -> Vec<u8> {
 
 #[test]
 fn unity_preserves_each_channel_and_partial_pages_stay_silent() {
-    let patch = Patch::from_json(SOURCE).unwrap();
-    let mut engine = Engine::with_patch(48_000.0, 3, &patch);
+    let patch = Patch::from_json(SOURCE, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 3, &patch);
     let left = [0.125, -0.5, 0.25, 0.125, 0.0];
     let right = [0.25, 0.625, -0.5, 0.25, 0.0];
     let bytes = source(&left, &right);
@@ -56,11 +56,11 @@ fn unity_preserves_each_channel_and_partial_pages_stay_silent() {
 
 #[test]
 fn gate_release_and_tail_are_independent_of_render_block_size() {
-    let patch = Patch::from_json(SOURCE).unwrap();
+    let patch = Patch::from_json(SOURCE, &confu_modules::MODULES).unwrap();
     let render = |block| {
         let steady = [0.75; 1024];
         let bytes = source(&steady, &steady);
-        let mut engine = Engine::with_patch(48_000.0, block, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, block, &patch);
         assert!(engine.install_sample([0; 32], Sample::from_canonical(&bytes).unwrap()));
         engine.set_param_by_id(4, "gate", 1.0);
         engine.set_param_by_id(4, "release", 2.0);

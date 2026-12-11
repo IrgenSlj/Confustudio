@@ -180,8 +180,13 @@ fn portable() -> Result {
     run(&root(), "cargo", &args)
 }
 
-/// Files allowed to read the wall clock: animation and tooling only.
-const WALL_CLOCK_ALLOWED: &[&str] = &[":!xtask"];
+/// Files allowed to read the wall clock: animation, tooling and CPU
+/// measurement, which times computation and never places a sound.
+const WALL_CLOCK_ALLOWED: &[&str] = &[
+    ":!xtask",
+    ":!crates/confu-render/tests/cpu.rs",
+    ":!crates/confu-render/examples",
+];
 
 /// The engine frame is the only time (A1); the wall clock drives animation.
 fn no_wall_clock() -> Result {

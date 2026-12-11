@@ -1,5 +1,5 @@
 //! Offline comparison of complete oversampled pedal switches. Run explicitly
-//! with `cargo test --release --locked -p confu-render --test bypass_audition -- --ignored --nocapture`.
+//! with `cargo run --release -p confu-render --example bypass_audition`.
 
 use confu_dsp::{math, oversample::LATENCY_4X};
 use confu_engine::{BypassMode, Cable, Engine, Patch, PatchOutput};
@@ -38,15 +38,17 @@ fn source(tone: Option<u32>) -> Patch {
         ],"cables":[{"from":[1,"events"],"to":[0,"events"]}],"output":[0,"out"]}"#
             .to_owned()
     };
-    Patch::from_json(&json).unwrap()
+    Patch::from_json(&json, &confu_modules::MODULES).unwrap()
 }
 
 fn production(patch: &Patch, pedal: &str, block: usize) -> Vec<f32> {
     let description = format!(r#"{{"modules":[{{"slot":2,"type":"{pedal}"}}]}}"#);
     let mut patch = patch.clone();
-    patch
-        .modules
-        .extend(Patch::from_json(&description).unwrap().modules);
+    patch.modules.extend(
+        Patch::from_json(&description, &confu_modules::MODULES)
+            .unwrap()
+            .modules,
+    );
     for channel in 0..2 {
         patch.cables.push(Cable::Audio {
             from: (0, 0),
@@ -58,7 +60,7 @@ fn production(patch: &Patch, pedal: &str, block: usize) -> Vec<f32> {
         left: 0,
         right: 1,
     });
-    let mut engine = Engine::with_patch(RATE as f32, block, &patch);
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, RATE as f32, block, &patch);
     engine.play();
     let mut audio = Vec::with_capacity(FRAMES);
     for (frame, enabled) in SWITCHES.into_iter().chain([(FRAMES, true)]) {
@@ -161,9 +163,7 @@ fn rms(samples: &[f32]) -> f32 {
     power.sqrt()
 }
 
-#[test]
-#[ignore = "writes level-matched listening pairs and prints transition measurements"]
-fn compare_complete_pedal_switches() {
+fn main() {
     let output =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/bypass-review");
     std::fs::create_dir_all(&output).unwrap();
@@ -176,7 +176,8 @@ fn compare_complete_pedal_switches() {
         for tone in [Some(120), Some(660), Some(8_000), None] {
             let label = tone.map_or_else(|| "drums".to_owned(), |hz| format!("{hz}hz"));
             let patch = source(tone);
-            let mut reference = Engine::with_patch(RATE as f32, BLOCK, &patch);
+            let mut reference =
+                Engine::with_patch(&confu_modules::MODULES, RATE as f32, BLOCK, &patch);
             reference.play();
             let (dry, _) = render_engine(&mut reference, FRAMES);
             let current = production(&patch, pedal, BLOCK);

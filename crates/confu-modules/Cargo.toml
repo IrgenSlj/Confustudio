@@ -7,6 +7,35 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# One feature per module: a build ships the modules it names.
+default = ["osc", "seq", "synth", "drums", "mixer", "master", "limiter", "delay", "reverb", "punch", "group", "compressor", "ducker", "eq", "overdrive", "saturator", "distortion", "fuzz", "ensemble", "echo", "acid", "mono", "poly", "piano", "sampler"]
+osc = []
+seq = []
+synth = []
+drums = []
+mixer = []
+master = []
+limiter = []
+delay = []
+reverb = []
+punch = []
+group = []
+compressor = []
+ducker = []
+eq = []
+overdrive = []
+saturator = []
+distortion = []
+fuzz = []
+ensemble = []
+echo = []
+acid = []
+mono = []
+poly = []
+piano = []
+sampler = []
+
 [dependencies]
 confu-assets.workspace = true
 confu-dsp.workspace = true

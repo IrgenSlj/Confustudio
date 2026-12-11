@@ -76,8 +76,9 @@ fn the_counter_catches_allocations() {
 
 #[test]
 fn a_full_song_renders_without_allocating() {
-    let patch = confu_engine::Patch::from_json(BEAT).unwrap();
-    let mut engine = Engine::with_patch(48_000.0, DEFAULT_MAX_BLOCK, &patch);
+    let patch = confu_engine::Patch::from_json(BEAT, &confu_modules::MODULES).unwrap();
+    let mut engine =
+        Engine::with_patch(&confu_modules::MODULES, 48_000.0, DEFAULT_MAX_BLOCK, &patch);
     engine.play();
     let mut left = vec![0.0; 48_000];
     let mut right = vec![0.0; 48_000];
@@ -115,10 +116,10 @@ fn modulation_evaluates_without_allocating() {
             {"slot": 2, "type": "confu.synth"}
         ],
         "cables": [{"from": [0, "events"], "to": [1, "events"]}],
-        "output": [1, "out"]}"#,
-    )
+        "output": [1, "out"]}"#, &confu_modules::MODULES)
     .unwrap();
-    let mut engine = Engine::with_patch(48_000.0, DEFAULT_MAX_BLOCK, &patch);
+    let mut engine =
+        Engine::with_patch(&confu_modules::MODULES, 48_000.0, DEFAULT_MAX_BLOCK, &patch);
     engine.play();
     let mut left = vec![0.0; 48_000];
     let mut right = vec![0.0; 48_000];

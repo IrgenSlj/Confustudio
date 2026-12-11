@@ -92,12 +92,16 @@ impl Reader<'_> {
 impl Patch {
     /// Packs a validated JSON patch for the audio worklet. This encoding is
     /// ephemeral and must be decoded by the same version of the engine.
-    pub fn to_prepared(&self) -> core::result::Result<Vec<u8>, &'static str> {
+    pub fn to_prepared(
+        &self,
+        factory: &dyn ModuleFactory,
+    ) -> core::result::Result<Vec<u8>, &'static str> {
         let mut w = Writer(MAGIC.to_vec());
         w.double(self.tempo);
         w.word(self.modules.len())?;
         for m in &self.modules {
-            let kind = confu_modules::REGISTRY
+            let kind = factory
+                .descriptors()
                 .iter()
                 .position(|d| d.id == m.descriptor.id)
                 .ok_or(BAD)?;
@@ -179,7 +183,10 @@ impl Patch {
     }
 
     /// Validates and decodes a runtime graph before any live state is touched.
-    pub fn from_prepared(bytes: &[u8]) -> core::result::Result<PreparedPatch, &'static str> {
+    pub fn from_prepared(
+        bytes: &[u8],
+        factory: &dyn ModuleFactory,
+    ) -> core::result::Result<PreparedPatch, &'static str> {
         let mut r = Reader(
             bytes
                 .strip_prefix(MAGIC)
@@ -193,7 +200,7 @@ impl Patch {
         let mut descriptors = [None; MAX_SLOTS];
         let modules = r.list(count, MAX_SLOTS, 20, |r| {
             let slot = r.word()?;
-            let descriptor = *confu_modules::REGISTRY.get(r.word()?).ok_or(BAD)?;
+            let descriptor = *factory.descriptors().get(r.word()?).ok_or(BAD)?;
             if descriptors
                 .get_mut(slot)
                 .ok_or(BAD)?
@@ -357,20 +364,23 @@ mod tests {
     #[test]
     fn prepared_graph_keeps_values_and_rejects_truncation() {
         let json = include_str!("../../../../examples/acid-circuit.json");
-        let patch = Patch::from_json(json).unwrap();
-        let bytes = patch.to_prepared().unwrap();
-        let decoded = Patch::from_prepared(&bytes).unwrap();
-        assert_eq!(decoded.patch.to_prepared().unwrap(), bytes);
+        let patch = Patch::from_json(json, &confu_modules::MODULES).unwrap();
+        let bytes = patch.to_prepared(&confu_modules::MODULES).unwrap();
+        let decoded = Patch::from_prepared(&bytes, &confu_modules::MODULES).unwrap();
+        assert_eq!(
+            decoded.patch.to_prepared(&confu_modules::MODULES).unwrap(),
+            bytes
+        );
         assert_eq!(decoded.order, [0, 1]);
         for size in 0..bytes.len() {
-            assert!(Patch::from_prepared(&bytes[..size]).is_err());
+            assert!(Patch::from_prepared(&bytes[..size], &confu_modules::MODULES).is_err());
         }
         let mut duplicate_order = bytes.clone();
         let end = duplicate_order.len();
         duplicate_order[end - 4..].copy_from_slice(&0_u32.to_le_bytes());
-        assert!(Patch::from_prepared(&duplicate_order).is_err());
+        assert!(Patch::from_prepared(&duplicate_order, &confu_modules::MODULES).is_err());
         let mut bad = bytes;
         bad[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(Patch::from_prepared(&bad).is_err());
+        assert!(Patch::from_prepared(&bad, &confu_modules::MODULES).is_err());
     }
 }

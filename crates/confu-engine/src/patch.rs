@@ -39,7 +39,7 @@
 //! - Optional `bypass` on an effect: `"cut"` or `"trails"` (see
 //!   [`crate::bypass`]). The slot stays wired; the engine crossfades.
 
-use confu_sdk::ModuleDescriptor;
+use confu_sdk::{ModuleDescriptor, ModuleFactory};
 
 use crate::BypassMode;
 use crate::json::{self, Value};
@@ -135,8 +135,8 @@ impl PreparedPatch {
 pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
 
 impl Patch {
-    /// Parses and validates a patch against the module registry.
-    pub fn from_json(text: &str) -> Result<Self, String> {
+    /// Parses and validates a patch against the modules `factory` makes.
+    pub fn from_json(text: &str, factory: &dyn ModuleFactory) -> Result<Self, String> {
         let root = json::parse(text)?;
         let tempo = match root.get("tempo") {
             None => 120.0,
@@ -158,7 +158,7 @@ impl Patch {
                 return Err(format!("slot {slot} used twice"));
             }
             indices[slot] = Some(modules.len());
-            modules.push(parse_module(m, slot)?);
+            modules.push(parse_module(m, slot, factory)?);
         }
         let find = |slot: usize| {
             indices[slot]
@@ -280,15 +280,17 @@ fn input_port(d: &ModuleDescriptor, name: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("{} has no input `{name}`", d.id))
 }
 
-fn parse_module(m: &Value, slot: usize) -> Result<PatchModule, String> {
+fn parse_module(
+    m: &Value,
+    slot: usize,
+    factory: &dyn ModuleFactory,
+) -> Result<PatchModule, String> {
     let kind = m
         .get("type")
         .and_then(Value::as_str)
         .ok_or_else(|| format!("slot {slot}: `type` must be a string"))?;
-    let descriptor = confu_modules::REGISTRY
-        .iter()
-        .copied()
-        .find(|d| d.id == kind)
+    let descriptor = factory
+        .descriptor(kind)
         .ok_or_else(|| format!("slot {slot}: unknown module type `{kind}`"))?;
 
     let mut params: Vec<f32> = descriptor.params.iter().map(|p| p.default).collect();

@@ -14,8 +14,9 @@ fn note_to_bus(rate: usize, module: &str, params: &str, stereo: bool) -> (usize,
     } else {
         r#"{"from":[0,"out"],"to":[1,"ch1"]}"#
     };
-    let patch = Patch::from_json(&format!(
-        r#"{{"modules":[
+    let patch = Patch::from_json(
+        &format!(
+            r#"{{"modules":[
             {{"slot":0,"type":"{module}","params":{params}}},
             {{"slot":1,"type":"confu.mixer"}},
             {{"slot":2,"type":"confu.master","params":{{"gain":-18}}}},
@@ -25,9 +26,11 @@ fn note_to_bus(rate: usize, module: &str, params: &str, stereo: bool) -> (usize,
             {{"from":[1,"l"],"to":[2,"l"]}},{{"from":[1,"r"],"to":[2,"r"]}},
             {{"from":[2,"l"],"to":[3,"l"]}},{{"from":[2,"r"],"to":[3,"r"]}}
         ],"output":[3,"l","r"]}}"#
-    ))
+        ),
+        &confu_modules::MODULES,
+    )
     .unwrap();
-    let mut engine = Engine::with_patch(rate as f32, BLOCK, &patch);
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, rate as f32, BLOCK, &patch);
     if module != "confu.osc" {
         assert!(engine.note(0, true, 0.0, 0.8));
     }
@@ -172,10 +175,11 @@ fn wet_only_parallel_return_preserves_the_direct_path_and_delays_the_send() {
             {"from":[1,"send_a"],"to":[2,"in"]},
             {"from":[2,"l"],"to":[3,"return_a_l"]},{"from":[2,"r"],"to":[3,"return_a_r"]}
         ],"output":[3,"l","r"]}"#,
+        &confu_modules::MODULES,
     )
     .unwrap();
     for rate in RATES {
-        let mut engine = Engine::with_patch(rate as f32, BLOCK, &patch);
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, rate as f32, BLOCK, &patch);
         let echo = rate / 4; // An eighth note at 120 BPM.
         let mut send = Vec::new();
         let mut return_l = Vec::new();
