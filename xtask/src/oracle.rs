@@ -115,29 +115,25 @@ pub fn legacy() -> Result {
     let manifest: Manifest = read_json("tests/oracle/manifest.json")?;
     let root = root();
     let tree = root.join("target/legacy");
-    if !tree.join("Cargo.toml").exists() {
-        let tree_str = tree.to_str().ok_or("path is not UTF-8")?;
-        run(
-            &root,
-            "git",
-            &[
-                "worktree",
-                "add",
-                "--detach",
-                tree_str,
-                &manifest.legacy_tag,
-            ],
-        )?;
-    }
-    let head = String::from_utf8_lossy(&output(&tree, "git", &["rev-parse", "HEAD"])?)
-        .trim()
-        .to_owned();
-    if head != manifest.legacy_commit {
+    let commit = String::from_utf8_lossy(&output(
+        &root,
+        "git",
+        &["rev-parse", &format!("{}^{{commit}}", manifest.legacy_tag)],
+    )?)
+    .trim()
+    .to_owned();
+    if commit != manifest.legacy_commit {
         return Err(format!(
-            "{} is at {head}, expected {}",
-            tree.display(),
-            manifest.legacy_commit
+            "{} is at {commit}, expected {}",
+            manifest.legacy_tag, manifest.legacy_commit
         ));
+    }
+    // A plain export, not a worktree: CI restores `target/legacy/target`
+    // from its cache, and the stamp says which commit the files are from.
+    let stamp = tree.join(".oracle-commit");
+    if std::fs::read_to_string(&stamp).ok().as_deref() != Some(commit.as_str()) {
+        extract(&root, &commit, &tree)?;
+        std::fs::write(&stamp, &commit).map_err(|e| e.to_string())?;
     }
     run(
         &tree,
@@ -150,4 +146,29 @@ pub fn legacy() -> Result {
         "all",
         &BTreeMap::new(),
     )
+}
+
+/// Writes the files of `commit` into `dir` (`git archive | tar -x`).
+fn extract(root: &std::path::Path, commit: &str, dir: &std::path::Path) -> Result {
+    use std::process::{Command, Stdio};
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut archive = Command::new("git")
+        .args(["archive", "--format=tar", commit])
+        .current_dir(root)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let stdout = archive.stdout.take().ok_or("git archive has no output")?;
+    let untar = Command::new("tar")
+        .args(["-x", "-f", "-"])
+        .current_dir(dir)
+        .stdin(stdout)
+        .status()
+        .map_err(|e| e.to_string())?;
+    let archived = archive.wait().map_err(|e| e.to_string())?;
+    if archived.success() && untar.success() {
+        Ok(())
+    } else {
+        Err(format!("could not export {commit} to {}", dir.display()))
+    }
 }
