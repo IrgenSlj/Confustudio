@@ -663,11 +663,24 @@ impl Engine {
 
     /// Sets the tempo, clamped to [`patch::TEMPO_RANGE`]. The musical position
     /// is continuous across the change.
+    ///
+    /// While playing, the new segment starts at the last frame already
+    /// rendered, whose tick both segments share. A tick at or before it
+    /// maps to a frame before the next block and a later one to a frame
+    /// inside it or after, so a change never replays or skips a step. A
+    /// segment that has rendered nothing yet just takes the new tempo.
     pub fn set_tempo(&mut self, bpm: f64) {
-        let tick = self.position();
-        self.transport.tempo = bpm.clamp(patch::TEMPO_RANGE.0, patch::TEMPO_RANGE.1);
-        self.transport.anchor_frame = self.frame;
-        self.transport.anchor_tick = tick;
+        let bpm = bpm.clamp(patch::TEMPO_RANGE.0, patch::TEMPO_RANGE.1);
+        let t = &mut self.transport;
+        if !t.playing {
+            // Stopped, the anchor tick is the position.
+            t.anchor_frame = self.frame;
+        } else if t.anchor_frame < self.frame && !self.pending_restart {
+            let last = self.frame - 1;
+            t.anchor_tick = t.tick_at(last);
+            t.anchor_frame = last;
+        }
+        t.tempo = bpm;
     }
 
     fn anchor(&mut self, tick: f64) {

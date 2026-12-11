@@ -172,9 +172,11 @@ impl Metronome {
         if !self.enabled || !transport.playing {
             return None;
         }
-        // Beat lines before the anchor would clamp onto it: a seek into the
-        // middle of a beat waits for the next one.
-        let mut beat = (transport.tick_at(from) / PPQ).ceil();
+        // A beat belongs to the frame at or after it, so the search starts
+        // at the tick of the frame before `from`: a beat between that and
+        // `from` plays at `from`. Beat lines before the anchor would clamp
+        // onto it: a seek into the middle of a beat waits for the next one.
+        let mut beat = (transport.tick_at(from.saturating_sub(1)) / PPQ).ceil();
         loop {
             let tick = beat * PPQ;
             if tick >= transport.anchor_tick {
@@ -196,12 +198,21 @@ mod tests {
     use super::*;
 
     fn onsets(m: &mut Metronome, transport: &mut Transport, frames: u64) -> Vec<u64> {
+        onsets_in(m, transport, frames, 128)
+    }
+
+    fn onsets_in(
+        m: &mut Metronome,
+        transport: &mut Transport,
+        frames: u64,
+        block: usize,
+    ) -> Vec<u64> {
         let mut out = Vec::new();
         let mut was = 0.0_f32;
-        for start in (0..frames).step_by(128) {
+        for start in (0..frames).step_by(block) {
             transport.frame = start;
-            m.render(start, 128, 0, transport);
-            for (i, &x) in m.buffer().iter().enumerate() {
+            m.render(start, block, 0, transport);
+            for (i, &x) in m.buffer()[..block].iter().enumerate() {
                 // A click starts at phase zero: its second sample rises.
                 if was == 0.0 && x != 0.0 {
                     out.push(start + i as u64 - 1);
@@ -226,6 +237,27 @@ mod tests {
             onsets(&mut m, &mut t, 100_000),
             [0, 24_000, 48_000, 72_000, 96_000]
         );
+    }
+
+    #[test]
+    fn a_beat_between_frames_clicks_once_at_any_block_size() {
+        // 123 BPM at 48 kHz: beats fall between frames, and with one-frame
+        // blocks every beat is on a block edge.
+        for block in [1, 7, 128] {
+            let mut m = Metronome::new(48_000.0, 128);
+            m.enabled = true;
+            let mut t = Transport {
+                playing: true,
+                tempo: 123.0,
+                ..Transport::default()
+            };
+            let want: Vec<u64> = (0..9).map(|k| t.frame_of(f64::from(k) * PPQ)).collect();
+            assert_eq!(
+                onsets_in(&mut m, &mut t, 200_000, block),
+                want,
+                "block {block}"
+            );
+        }
     }
 
     #[test]

@@ -44,7 +44,7 @@ use confu_dsp::{
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 const REPEAT: usize = 0;
@@ -60,6 +60,10 @@ const ARP: usize = 7;
 /// then the 1/16 and 1/32 triplets (appended, so saved indices keep their
 /// meaning).
 pub const REPEAT_DIVISIONS: [f64; 6] = [0.125, 0.25, 0.5, 1.0, 1.0 / 6.0, 1.0 / 12.0];
+/// Ticks of the grid every repeat division's lines fall on (1/24 beat).
+const LINE_TICKS: f64 = PPQ / 24.0;
+/// Grid lines logged: more than the longest division (one beat) holds.
+const LINES: usize = 32;
 /// Arpeggio notes of a pitched repeat, in semitones.
 pub const ARP_SEMITONES: [f32; 4] = [0.0, 7.0, 12.0, 19.0];
 /// Tape stop lengths in beats for `tape_time`.
@@ -367,6 +371,10 @@ pub struct Punch {
 
     /// Input history, so a repeat can start on the last grid line.
     history: Ring,
+    /// The frame each recent line of the 1/24-beat grid played on, by line
+    /// index modulo [`LINES`]: a repeat finds its grid line across tempo
+    /// changes, where the anchored clock no longer reaches.
+    lines: [(i64, u64); LINES],
     /// Two slices: a rate change mid-hold crossfades into the other one.
     slicers: [Slicer; 2],
     /// The slicer being faded in (or playing).
@@ -411,6 +419,7 @@ impl Default for Punch {
             sample_rate: 48_000.0,
             fade: 1,
             history: Ring::default(),
+            lines: [(-1, 0); LINES],
             slicers: [Slicer::default(), Slicer::default()],
             active: 0,
             division: 0.0,
@@ -479,12 +488,46 @@ impl Punch {
         let back = if t.playing {
             let grid = div * PPQ;
             let line = libm::floor(t.tick_at(frame) / grid) * grid;
-            frame.saturating_sub(t.frame_of(line)) as usize
+            let at = if line >= t.anchor_tick {
+                t.frame_of(line)
+            } else {
+                // Before the last tempo change: the logged frame. Before a
+                // restart nothing is logged, and the line clamps to it.
+                let k = libm::round(line / LINE_TICKS) as i64;
+                match self.lines[k.rem_euclid(LINES as i64) as usize] {
+                    (id, at) if id == k => at,
+                    _ => t.frame_of(line),
+                }
+            };
+            frame.saturating_sub(at) as usize
         } else {
             0
         };
         let back = back.min(len - 1).min(self.history.len() - 1);
         self.slicers[self.active].start(&self.history, len, back);
+    }
+
+    /// Logs the grid lines that play in this block: those after the tick of
+    /// the frame before it, up to its last frame.
+    fn log_lines(&mut self, t: &Transport, frame: u64, frames: usize) {
+        if t.restarted {
+            self.lines = [(-1, 0); LINES];
+        }
+        if !t.playing {
+            return;
+        }
+        let end = frame + frames as u64;
+        let mut k = libm::floor(t.tick_at(frame.saturating_sub(1)) / LINE_TICKS) as i64;
+        loop {
+            let at = t.frame_of(k as f64 * LINE_TICKS);
+            if at >= end {
+                break;
+            }
+            if at >= frame {
+                self.lines[k.rem_euclid(LINES as i64) as usize] = (k, at);
+            }
+            k += 1;
+        }
     }
 
     /// Starts a repeat at engine frame `frame`.
@@ -654,6 +697,7 @@ impl Module for Punch {
 
     fn reset(&mut self, params: &[f32]) {
         self.history.clear();
+        self.lines = [(-1, 0); LINES];
         for slicer in &mut self.slicers {
             slicer.clear();
         }
@@ -688,6 +732,7 @@ impl Module for Punch {
         }
         self.tape_gain = 1.0;
         let frame = ctx.transport.frame;
+        self.log_lines(ctx.transport, frame, ctx.frames);
         let repeat_on = ctx.params[REPEAT] >= 0.5;
         self.arp_style = libm::roundf(ctx.params[ARP]).clamp(0.0, 4.0) as u8;
         if self.arp_style != 0 {
@@ -769,7 +814,7 @@ impl Module for Punch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use confu_sdk::{EventQueue, Transport};
+    use confu_sdk::EventQueue;
 
     const SR: f32 = 48_000.0;
     /// At 187.5 BPM a beat is 15360 frames and a 1/16 note 3840.
@@ -848,6 +893,66 @@ mod tests {
 
     fn fade() -> usize {
         (FADE_MS * 0.001 * SR) as usize
+    }
+
+    #[test]
+    fn a_repeat_during_a_tempo_glide_starts_on_its_grid_line() {
+        let mut punch = Punch::new();
+        punch.prepare(&PrepareContext {
+            sample_rate: SR,
+            max_block: BLOCK,
+        });
+        punch.reset(&params());
+        let mut t = Transport {
+            playing: true,
+            tempo: 120.0,
+            sample_rate: f64::from(SR),
+            restarted: true,
+            ..Transport::default()
+        };
+        let mut ticks = Vec::new();
+        let mut q = EventQueue::new();
+        let (mut ol, mut or) = ([0.0; BLOCK], [0.0; BLOCK]);
+        let blocks = 400;
+        for b in 0..blocks {
+            let frame = (b * BLOCK) as u64;
+            if b > 0 {
+                // A tempo change, as the engine makes one: the new segment
+                // starts at the last frame rendered.
+                t.anchor_tick = t.tick_at(frame - 1);
+                t.anchor_frame = frame - 1;
+                t.tempo += 0.1;
+                t.restarted = false;
+            }
+            t.frame = frame;
+            ticks.extend((frame..frame + BLOCK as u64).map(|f| t.tick_at(f)));
+            // Each input sample is its own frame number.
+            let input: Vec<f32> = (frame..frame + BLOCK as u64).map(|f| f as f32).collect();
+            // The last block presses a one-beat repeat.
+            let p = if b + 1 == blocks {
+                with(&[(REPEAT, 1.0), (REPEAT_DIV, 3.0)])
+            } else {
+                params()
+            };
+            punch.process(&mut ProcessContext {
+                connected_inputs: 0,
+                frames: BLOCK,
+                params: &p,
+                events: &[],
+                events_out: &mut q,
+                transport: &t,
+                inputs: &[&input, &input],
+                outputs: &mut [&mut ol, &mut or],
+            });
+        }
+        let now = ticks[(blocks - 1) * BLOCK];
+        let line = (now / PPQ).floor() * PPQ;
+        let want = ticks.partition_point(|&x| x < line);
+        assert!(
+            want < (blocks - 1) * BLOCK - BLOCK,
+            "the line is blocks back"
+        );
+        assert_eq!(punch.slicers[punch.active].data[0][0], want as f32);
     }
 
     #[test]

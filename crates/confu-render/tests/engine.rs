@@ -433,16 +433,19 @@ fn a_rebuilt_sequencer_starts_at_the_current_loop_without_replaying_history() {
     render_sliced(&mut live, 128, 128);
     // The global restart has already been consumed. Restore the graph on
     // the following block, which is well into the current loop.
+    let before = live.position();
+    patch.carry = Some(Vec::new());
+    live.load(&patch);
+    // The patch's tempo starts at the last rendered frame: the position
+    // moves by less than one frame's ticks.
     let position = live.position();
+    assert!((position - before).abs() < EXACT_TEMPO * 960.0 / 60.0 / f64::from(SR));
+    assert!(live.playing());
     let mut reference = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     reference.seek(position);
     reference.play();
     let expected = render_sliced(&mut reference, 5_000, 128);
 
-    patch.carry = Some(Vec::new());
-    live.load(&patch);
-    assert_eq!(live.position(), position);
-    assert!(live.playing());
     let actual = render_sliced(&mut live, 5_000, 128);
     let mut decision = [0.0; 3];
     assert_eq!(live.telemetry(0, &mut decision), 3);

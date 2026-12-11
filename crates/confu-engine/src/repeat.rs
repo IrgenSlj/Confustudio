@@ -184,11 +184,19 @@ impl NoteRepeat {
         frames: usize,
         out: &mut EventQueue,
     ) -> bool {
+        if frames == 0 {
+            return true;
+        }
         let step = transport.ticks_per_frame();
-        let (start, end) = if transport.playing {
+        // Playing, a line belongs to the first frame at or after it, so the
+        // block owns the ticks after its frame before and up to its last
+        // frame: consecutive blocks share an edge, even across a tempo
+        // change. Stopped, the free grid owns `[start, end)`.
+        let playing = transport.playing;
+        let (start, end) = if playing {
             (
-                transport.tick_at(frame),
-                transport.tick_at(frame + frames as u64),
+                transport.tick_at(frame.saturating_sub(1)),
+                transport.tick_at(frame + frames as u64 - 1),
             )
         } else {
             (self.clock, self.clock + frames as f64 * step)
@@ -203,12 +211,12 @@ impl NoteRepeat {
             return true;
         }
         let mut line = (start / self.interval).ceil() * self.interval;
-        if line < start {
-            // Rounding put the line in the last block, which played it.
+        if line < start || (playing && line <= start && frame > 0) {
+            // The last block played it (or rounding put it there).
             line += self.interval;
         }
         let mut fits = true;
-        while line < end {
+        while line < end || (playing && line <= end) {
             if line >= self.quiet_until {
                 let offset = if transport.playing {
                     transport.frame_of(line).saturating_sub(frame)
