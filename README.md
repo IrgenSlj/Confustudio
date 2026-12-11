@@ -122,6 +122,7 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
 | `rewrite/` | The ledger and the current milestone |
 | `tests/oracle/` | Legacy hashes and approved differences |
 | `tests/legacy/` | Legacy song fixtures and DSP golden metrics |
+| `tests/protocol/` | Worklet message fixture shared by the engine and its host |
 | `assets/` | Fonts, caps, faces, pedals, icons and tokens |
 | `examples/` | Reference patches and songs |
 

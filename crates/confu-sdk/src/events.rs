@@ -50,10 +50,24 @@ impl Flags {
     }
 }
 
-/// One sounding note, minted at the host edge. MIDI 1 (channel, key), MPE
-/// and MIDI 2.0 per-note addressing all map onto it; the host keeps the map.
+/// One sounding note. MIDI 1 (channel, key), MPE and MIDI 2.0 per-note
+/// addressing map onto it at the host edge; the host keeps the map.
+/// Sequencers mint ids below 2^31, the host mints live ids with
+/// [`NoteId::LIVE`] set, so the two never collide in one instrument.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct NoteId(pub u32);
+
+impl NoteId {
+    /// The bit set on every id the host mints for live input.
+    pub const LIVE: Self = Self(1 << 31);
+
+    /// The id of a live note addressed by pitch alone (pads, keys and MIDI
+    /// 1 without per-note addressing): the same pitch always gets the same
+    /// id, so its release finds it.
+    pub const fn live(pitch: f32) -> Self {
+        Self(Self::LIVE.0 | (pitch.to_bits() >> 1))
+    }
+}
 
 /// What a per-note expression changes. Values are absolute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

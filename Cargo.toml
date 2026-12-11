@@ -16,6 +16,10 @@ confu-dsp = { path = "crates/confu-dsp" }
 confu-json = { path = "crates/confu-json" }
 confu-rt = { path = "crates/confu-rt" }
 confu-sdk = { path = "crates/confu-sdk" }
+confu-modules = { path = "crates/confu-modules" }
+confu-engine = { path = "crates/confu-engine" }
+confu-render = { path = "crates/confu-render" }
+confu-cli = { path = "crates/confu-cli" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

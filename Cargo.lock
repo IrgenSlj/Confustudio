@@ -109,6 +109,17 @@ name = "confu-assets"
 version = "0.1.0"
 
 [[package]]
+name = "confu-cli"
+version = "0.1.0"
+dependencies = [
+ "confu-assets",
+ "confu-engine",
+ "confu-modules",
+ "confu-render",
+ "confu-sdk",
+]
+
+[[package]]
 name = "confu-dsp"
 version = "0.1.0"
 dependencies = [
@@ -116,8 +127,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-engine"
+version = "0.1.0"
+dependencies = [
+ "confu-assets",
+ "confu-dsp",
+ "confu-json",
+ "confu-modules",
+ "confu-sdk",
+]
+
+[[package]]
 name = "confu-json"
 version = "0.1.0"
+
+[[package]]
+name = "confu-modules"
+version = "0.1.0"
+dependencies = [
+ "confu-assets",
+ "confu-dsp",
+ "confu-sdk",
+ "libm",
+]
+
+[[package]]
+name = "confu-render"
+version = "0.1.0"
+dependencies = [
+ "confu-assets",
+ "confu-dsp",
+ "confu-engine",
+ "confu-modules",
+ "confu-sdk",
+]
 
 [[package]]
 name = "confu-rt"

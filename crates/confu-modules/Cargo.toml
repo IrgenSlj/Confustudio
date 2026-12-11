@@ -1,0 +1,17 @@
+[package]
+name = "confu-modules"
+description = "First-party CONFUstudio modules, one file each, plus the registry."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-assets.workspace = true
+confu-dsp.workspace = true
+confu-sdk.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

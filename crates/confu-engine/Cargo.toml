@@ -1,0 +1,19 @@
+[package]
+name = "confu-engine"
+description = "The CONFUstudio realtime engine: owns time, the module graph and DSP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-assets.workspace = true
+confu-dsp.workspace = true
+confu-json.workspace = true
+confu-sdk.workspace = true
+confu-modules.workspace = true
+
+[lints]
+workspace = true
+

@@ -174,20 +174,31 @@ pub fn status() -> Result {
     Ok(())
 }
 
-/// Runs the row's check and marks it passing.
-pub fn pass(id: &str) -> Result {
+/// Runs the rows' checks (each distinct command once) and marks them passing.
+pub fn pass(ids: &[&str]) -> Result {
     let mut rows = load()?;
-    let row = rows
-        .iter_mut()
-        .find(|r| r.id == id)
-        .ok_or_else(|| format!("no row `{id}`"))?;
-    let args = runnable(&row.check).ok_or_else(|| {
-        format!("`{id}` has no runnable check: write its test, then set check to the cargo command")
-    })?;
-    run(&root(), "cargo", &args)?;
-    row.passes = true;
-    save(&rows)?;
-    println!("{id} passes");
+    let mut by_check: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for &id in ids {
+        let i = rows
+            .iter()
+            .position(|r| r.id == id)
+            .ok_or_else(|| format!("no row `{id}`"))?;
+        by_check.entry(rows[i].check.clone()).or_default().push(i);
+    }
+    for (check, indexes) in by_check {
+        let args = runnable(&check).ok_or_else(|| {
+            format!(
+                "`{}` has no runnable check: write its test, then set check to the cargo command",
+                rows[indexes[0]].id
+            )
+        })?;
+        run(&root(), "cargo", &args)?;
+        for i in indexes {
+            rows[i].passes = true;
+            println!("{} passes", rows[i].id);
+        }
+        save(&rows)?;
+    }
     Ok(())
 }
 
