@@ -1,0 +1,242 @@
+//! Pitch audit: every note from C2 to C7 of every pitched instrument sounds
+//! within one cent of equal temperament (A4 = 440 Hz), at every rate, and
+//! a held note stays there.
+//!
+//! Frequency is the spectral peak of a one-second window. Pitch features
+//! (detune, drift, vibrato, glide, chorus, filter sweeps) are set neutral:
+//! a moving filter shifts phase and would read as a pitch error.
+
+use confu_assets::Sample;
+use confu_engine::{Engine, Patch};
+use std::f64::consts::TAU;
+
+const RATES: [f32; 3] = [44_100.0, 48_000.0, 96_000.0];
+
+/// Instruments and their neutral params.
+const INSTRUMENTS: &[(&str, &str)] = &[
+    (
+        "confu.synth",
+        r#"{"detune": 0, "vibrato": 0, "glide": 0, "env_amount": 0, "sustain": 1, "cutoff": 4000}"#,
+    ),
+    (
+        "confu.acid",
+        r#"{"tuning": 0, "env_mod": 0, "accent": 0, "decay": 3000, "cutoff": 4000}"#,
+    ),
+    (
+        "confu.mono",
+        r#"{"osc2_level": 0, "osc3_level": 0, "drift": 0, "contour": 0, "a_sustain": 1,
+            "mod_amount": 0, "cutoff": 4000, "glide": 0}"#,
+    ),
+    (
+        "confu.poly",
+        r#"{"detune": 0, "chorus": 0, "sub": 0, "env_amount": 0, "sustain": 1, "glide": 0,
+            "cutoff": 4000}"#,
+    ),
+    ("confu.piano", r#"{"bridge_coupling": 0}"#),
+];
+
+/// Instruments that hold a note at a steady level, for the drift test.
+const SUSTAINED: [&str; 3] = ["confu.synth", "confu.mono", "confu.poly"];
+
+fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
+    // Stereo instruments name both ports, mono ones one.
+    let patch = [r#""l", "r""#, r#""out""#]
+        .iter()
+        .find_map(|ports| {
+            let json = format!(
+                r#"{{"modules": [{{"slot": 0, "type": "{id}", "params": {params}{data}}}],
+                    "output": [0, {ports}]}}"#
+            );
+            Patch::from_json(&json, &confu_modules::MODULES).ok()
+        })
+        .unwrap();
+    Engine::with_patch(&confu_modules::MODULES, rate, 128, &patch)
+}
+
+fn hz(pitch: f64) -> f64 {
+    f64::from(confu_dsp::math::C4_HZ) * pitch.exp2()
+}
+
+/// Magnitude of the Hann-windowed spectrum of `x` at `hz`. A rotating
+/// phasor replaces a sine per sample; over a second it drifts by ~1e-12.
+fn magnitude(x: &[f32], window: &[f64], rate: f64, hz: f64) -> f64 {
+    let (step_sin, step_cos) = (TAU * hz / rate).sin_cos();
+    let (mut c, mut s) = (1.0_f64, 0.0_f64);
+    let (mut re, mut im) = (0.0, 0.0);
+    for (&v, &w) in x.iter().zip(window) {
+        let v = f64::from(v) * w;
+        re += v * c;
+        im -= v * s;
+        (c, s) = (c * step_cos - s * step_sin, s * step_cos + c * step_sin);
+    }
+    re.hypot(im)
+}
+
+/// Frequency of the spectral peak within ten cents of `guess`, over one
+/// second from frame `at`. The peak of a detuned unison is its centre,
+/// which is the pitch the ear hears.
+fn frequency(x: &[f32], rate: f64, guess: f64, at: usize) -> f64 {
+    let len = rate as usize;
+    let x = &x[at..at + len];
+    let energy = x.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / len as f64;
+    // The render is noiseless, so the peak holds down to -140 dB.
+    assert!(energy > 1e-14, "silent at frame {at}");
+    let window: Vec<f64> = (0..len)
+        .map(|n| 0.5 - 0.5 * (TAU * n as f64 / len as f64).cos())
+        .collect();
+    let at = |hz| magnitude(x, &window, rate, hz);
+    // A grid at half the main lobe (±2 Hz) lands on the lobe; a
+    // golden-section search then climbs to its top.
+    let reach = guess * ((10.0 / 1200.0_f64).exp2() - 1.0);
+    let steps = reach.ceil() as i32;
+    let best = (-steps..=steps)
+        .map(|k| guess + reach * f64::from(k) / f64::from(steps))
+        .max_by(|a, b| at(*a).total_cmp(&at(*b)))
+        .unwrap();
+    let ratio = (5.0_f64.sqrt() - 1.0) / 2.0;
+    let (mut lo, mut hi) = (best - 1.2, best + 1.2);
+    let (mut a, mut b) = (hi - ratio * (hi - lo), lo + ratio * (hi - lo));
+    let (mut fa, mut fb) = (at(a), at(b));
+    for _ in 0..28 {
+        if fa < fb {
+            (lo, a, fa) = (a, b, fb);
+            b = lo + ratio * (hi - lo);
+            fb = at(b);
+        } else {
+            (hi, b, fb) = (b, a, fa);
+            a = hi - ratio * (hi - lo);
+            fa = at(a);
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+fn cents(hz: f64, target: f64) -> f64 {
+    1200.0 * (hz / target).log2()
+}
+
+/// One note: what played, its output, rate and target frequency.
+type Note = (String, Vec<f32>, f64, f64);
+
+/// Measures every note on all cores and asserts each is within a cent.
+fn audit(notes: Vec<Box<dyn Fn() -> Note + Send + Sync>>) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
+    let errors: Vec<(f64, String)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(note) = notes.get(k) else { return out };
+                        let (name, left, rate, target) = note();
+                        let at = (rate * 0.2) as usize;
+                        out.push((cents(frequency(&left, rate, target, at), target), name));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
+    let mut worst: Vec<(f64, String)> = Vec::new();
+    for (error, name) in errors {
+        let instrument = name.split(' ').next().unwrap_or_default();
+        match worst.iter_mut().find(|(_, n)| n.starts_with(instrument)) {
+            Some(w) if error.abs() > w.0.abs() => *w = (error, name),
+            Some(_) => {}
+            None => worst.push((error, name)),
+        }
+    }
+    for (error, name) in &worst {
+        println!("worst {error:+.3} cents: {name}");
+        assert!(error.abs() <= 1.0, "{error:.3} cents: {name}");
+    }
+}
+
+#[test]
+fn engine_pitch_audit_every_note_within_a_cent() {
+    let mut notes: Vec<Box<dyn Fn() -> Note + Send + Sync>> = Vec::new();
+    for &(id, params) in INSTRUMENTS {
+        for rate in RATES {
+            for semitone in -24..=36 {
+                notes.push(Box::new(move || {
+                    let pitch = f64::from(semitone) / 12.0;
+                    let mut e = engine(id, params, "", rate);
+                    e.note(0, true, pitch as f32, 0.8);
+                    let (left, _) = confu_render::render_engine(&mut e, (rate * 1.25) as usize);
+                    (
+                        format!("{id} @ {rate} note {semitone:+}"),
+                        left,
+                        f64::from(rate),
+                        hz(pitch),
+                    )
+                }));
+            }
+        }
+    }
+    audit(notes);
+}
+
+#[test]
+fn engine_pitch_audit_sampler_transposes_within_a_cent() {
+    // A 440 Hz sine recorded at 48 kHz, played back at every rate.
+    let source_hz = 440.0;
+    let frames = 48_000 * 4;
+    let mut bytes = b"CFP1".to_vec();
+    for word in [48_000_u32, 1, frames] {
+        bytes.extend(word.to_le_bytes());
+    }
+    for n in 0..frames {
+        let v = 0.5 * (TAU * source_hz * f64::from(n) / 48_000.0).sin();
+        bytes.extend((v as f32).to_le_bytes());
+    }
+    let bytes: &'static [u8] = Vec::leak(bytes);
+    let mut notes: Vec<Box<dyn Fn() -> Note + Send + Sync>> = Vec::new();
+    for rate in RATES {
+        for semitone in -24..=12 {
+            notes.push(Box::new(move || {
+                let pitch = f64::from(semitone) / 12.0;
+                let data = r#", "data": [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]"#;
+                let mut e = engine("confu.sampler", r#"{"level": 1}"#, data, rate);
+                assert!(e.install_sample([0; 32], Sample::from_canonical(bytes).unwrap()));
+                e.note(0, true, pitch as f32, 1.0);
+                let (left, _) = confu_render::render_engine(&mut e, (rate * 1.25) as usize);
+                let target = source_hz * pitch.exp2();
+                (
+                    format!("confu.sampler @ {rate} note {semitone:+}"),
+                    left,
+                    f64::from(rate),
+                    target,
+                )
+            }));
+        }
+    }
+    audit(notes);
+}
+
+#[test]
+fn engine_pitch_audit_a_long_note_does_not_drift() {
+    for &(id, params) in INSTRUMENTS.iter().filter(|(id, _)| SUSTAINED.contains(id)) {
+        let rate = 48_000.0;
+        let mut e = engine(id, params, "", rate as f32);
+        let pitch = 9.0 / 12.0;
+        e.note(0, true, pitch as f32, 0.8);
+        let (left, _) = confu_render::render_engine(&mut e, (rate * 60.0) as usize);
+        let target = hz(pitch);
+        let early = cents(frequency(&left, rate, target, 12_000), target);
+        let late = cents(
+            frequency(&left, rate, target, (rate * 58.0) as usize),
+            target,
+        );
+        println!("{id}: {early:.4} → {late:.4} cents");
+        assert!(
+            early.abs() <= 1.0 && late.abs() <= 1.0,
+            "{id}: {early} → {late}"
+        );
+        assert!((late - early).abs() <= 0.01, "{id} drifts {early} → {late}");
+    }
+}
