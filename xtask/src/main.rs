@@ -3,6 +3,7 @@
 mod check;
 mod layers;
 mod ledger;
+mod manual;
 mod oracle;
 
 use std::path::{Path, PathBuf};

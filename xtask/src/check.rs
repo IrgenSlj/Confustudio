@@ -1,6 +1,6 @@
 //! `cargo xtask check`: exactly what CI runs.
 
-use crate::{Result, layers, ledger, output, root, run};
+use crate::{Result, layers, ledger, manual, output, root, run};
 use serde::Deserialize;
 use std::process::Command;
 
@@ -49,6 +49,7 @@ pub fn all(fast: bool) -> Result {
     })?;
     step("layers", layers::check)?;
     step("ledger", ledger::validate)?;
+    step("manual", manual::check)?;
     step("licences", licences)?;
     step("ignored tests", no_ignored_tests)?;
     step("brands", brands)?;

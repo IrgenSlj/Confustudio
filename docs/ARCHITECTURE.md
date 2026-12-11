@@ -285,6 +285,14 @@ and radii, read by the widgets.
 AccessKit provides it on native; on the web it is a hidden DOM mirror.
 
 **D7 Strings table.** Tips, errors and manual text live in one table.
+The manual is [one Markdown file](MANUAL.md) that Settings shows in two
+readings, Short and Full. In each `##` or `###` section the text before a
+`<!-- more -->` line is in both; the rest is Full only. A section that
+starts with the marker is Full only, and a heading shows in Short when it
+or a child has short text. Links are `[text](#slug)` to GitHub-style
+heading slugs. `xtask check` keeps it sound: unique slugs, every link
+resolves, short text links only to sections Short shows, one marker per
+section, and no code spans.
 
 **D8 Errors and recovery.**
 - Errors are typed per crate; user messages come from D7.
