@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 const LAYERS: &[(&str, u8)] = &[
+    ("confu-assets", 0),
     ("confu-dsp", 0),
     ("confu-json", 0),
     ("confu-rt", 0),
@@ -83,4 +84,22 @@ pub fn check() -> Result {
     } else {
         Err(format!("layers:\n  {}", problems.join("\n  ")))
     }
+}
+
+/// Workspace crates below the hosts (layers 0–5): they must build for
+/// wasm32 as well as natively (portable core).
+pub fn portable() -> Result<Vec<String>> {
+    let json = output(
+        &root(),
+        "cargo",
+        &["metadata", "--format-version", "1", "--no-deps", "--locked"],
+    )?;
+    let meta: Metadata = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    let layer: BTreeMap<&str, u8> = LAYERS.iter().copied().collect();
+    Ok(meta
+        .packages
+        .into_iter()
+        .filter(|p| layer.get(p.name.as_str()).is_some_and(|&l| l <= 5))
+        .map(|p| p.name)
+        .collect())
 }

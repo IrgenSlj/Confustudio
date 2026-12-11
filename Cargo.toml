@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
-# Crates join as they are ported: crates/<name>, listed explicitly.
-members = ["xtask"]
+members = ["crates/*", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +11,9 @@ repository = "https://github.com/IrgenSlj/Confustudio"
 
 [workspace.dependencies]
 libm = "0.2"
+confu-assets = { path = "crates/confu-assets" }
+confu-dsp = { path = "crates/confu-dsp" }
+confu-json = { path = "crates/confu-json" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

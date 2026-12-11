@@ -36,6 +36,8 @@ pub fn all(fast: bool) -> Result {
     step("licences", licences)?;
     step("ignored tests", no_ignored_tests)?;
     step("brands", brands)?;
+    step("wall clock", no_wall_clock)?;
+    step("portable core", portable)?;
     if fast {
         step("build", || {
             run(
@@ -158,6 +160,50 @@ fn brands() -> Result {
     } else {
         Err(format!(
             "brand names in tracked files:\n{}",
+            String::from_utf8_lossy(&out.stdout)
+        ))
+    }
+}
+
+/// Layers 0–5 build for wasm32 (portable core).
+fn portable() -> Result {
+    let crates = layers::portable()?;
+    if crates.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["check", "--locked", "--target", "wasm32-unknown-unknown"];
+    for name in &crates {
+        args.extend(["-p", name.as_str()]);
+    }
+    run(&root(), "cargo", &args)
+}
+
+/// Files allowed to read the wall clock: animation and tooling only.
+const WALL_CLOCK_ALLOWED: &[&str] = &[":!xtask"];
+
+/// The engine frame is the only time (A1); the wall clock drives animation.
+fn no_wall_clock() -> Result {
+    let mut args = vec![
+        "grep",
+        "-n",
+        "-E",
+        r"(Instant|SystemTime)::now|performance\.now|Date\.now",
+        "--",
+        "*.rs",
+        "*.ts",
+        "*.js",
+    ];
+    args.extend(WALL_CLOCK_ALLOWED);
+    let out = Command::new("git")
+        .args(&args)
+        .current_dir(root())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.stdout.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "wall-clock reads outside animation (A1):\n{}",
             String::from_utf8_lossy(&out.stdout)
         ))
     }

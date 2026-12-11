@@ -1,0 +1,83 @@
+//! Math routed through `libm`.
+//!
+//! Platform math libraries differ in their last bits. Using `libm` everywhere
+//! makes native and WASM builds produce identical samples, which is what lets
+//! golden renders be shared between them.
+
+/// Full turn in radians.
+pub const TAU: f32 = core::f32::consts::TAU;
+
+/// `e^x`.
+#[inline]
+pub fn exp(x: f32) -> f32 {
+    libm::expf(x)
+}
+
+/// Sine of `x` radians.
+#[inline]
+pub fn sin(x: f32) -> f32 {
+    libm::sinf(x)
+}
+
+/// Cosine of `x` radians.
+#[inline]
+pub fn cos(x: f32) -> f32 {
+    libm::cosf(x)
+}
+
+/// `2^x`.
+#[inline]
+pub fn exp2(x: f32) -> f32 {
+    libm::exp2f(x)
+}
+
+/// Square root.
+#[inline]
+pub fn sqrt(x: f32) -> f32 {
+    libm::sqrtf(x)
+}
+
+/// Decibels to linear gain.
+#[inline]
+pub fn db_to_gain(db: f32) -> f32 {
+    libm::powf(10.0, db * 0.05)
+}
+
+/// Frequency of C4 in Hz (equal temperament, A4 = 440 Hz).
+pub const C4_HZ: f32 = 261.625_58;
+
+/// Pitch in octaves relative to C4 to Hz.
+#[inline]
+pub fn pitch_to_hz(pitch: f32) -> f32 {
+    C4_HZ * exp2(pitch)
+}
+
+/// Hyperbolic tangent.
+#[inline]
+pub fn tanh(x: f32) -> f32 {
+    libm::tanhf(x)
+}
+
+/// `x^y`.
+#[inline]
+pub fn pow(x: f32, y: f32) -> f32 {
+    libm::powf(x, y)
+}
+
+/// Base-10 logarithm.
+#[inline]
+pub fn log10(x: f32) -> f32 {
+    libm::log10f(x)
+}
+
+/// Absolute value.
+#[inline]
+pub fn abs(x: f32) -> f32 {
+    libm::fabsf(x)
+}
+
+/// Linear gain to decibels. Returns negative infinity for zero.
+#[inline]
+pub fn gain_to_db(gain: f32) -> f32 {
+    20.0 * log10(gain)
+}
