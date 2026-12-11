@@ -11,7 +11,7 @@ use confu_dsp::{
     env::Adsr,
     filter::Ladder,
     math,
-    osc::{Oscillator, Waveform},
+    osc::{self, Oscillator, Waveform},
     saturate::DcBlocker,
     smooth::Smoother,
     voice::{Start, Voices},
@@ -550,6 +550,10 @@ impl Synth {
 impl Module for Synth {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        osc::LATENCY
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

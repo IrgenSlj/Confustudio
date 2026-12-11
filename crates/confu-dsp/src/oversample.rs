@@ -19,14 +19,15 @@ use coefficients::{BRANCH, CENTER_DELAY, INNER_BRANCH, INNER_CENTER_DELAY};
 const LEN: usize = BRANCH.len();
 const INNER_LEN: usize = INNER_BRANCH.len();
 
-/// Round-trip latency of [`Oversampler2x`] in base-rate samples.
-pub const LATENCY_2X: f32 = (2 * CENTER_DELAY + 1) as f32;
+/// Round-trip latency of [`Oversampler2x`] in base-rate frames.
+pub const LATENCY_2X: usize = 2 * CENTER_DELAY + 1;
 
-/// Round-trip latency of [`Oversampler4x`] in base-rate samples (the inner
-/// stage's round trip is at twice the rate, so it counts half). A
-/// phase-coherent dry/wet mix needs a fractional delay. The complete effect
-/// may add further filter phase.
-pub const LATENCY_4X: f32 = LATENCY_2X + (2 * INNER_CENTER_DELAY + 1) as f32 / 2.0;
+/// Round-trip latency of [`Oversampler4x`] in base-rate frames. The inner
+/// stage's round trip, `2 · INNER_CENTER_DELAY + 1` samples at twice the
+/// rate, is padded by one such sample, so the whole trip is a whole number
+/// of frames: a dry path or a delay compensation lines up without a
+/// fractional delay. The complete effect may add further filter phase.
+pub const LATENCY_4X: usize = LATENCY_2X + INNER_CENTER_DELAY + 1;
 
 /// History of the last `N` inputs, newest first, without per-sample shifts:
 /// each value is written twice (`B = 2N`) so the window is always contiguous.
@@ -170,6 +171,8 @@ impl Oversampler2x {
 pub struct Oversampler4x {
     outer: Outer,
     inner: Inner,
+    /// The last 2× sample, held back one 2× sample (see [`LATENCY_4X`]).
+    held: f32,
 }
 
 impl Default for Oversampler4x {
@@ -184,6 +187,7 @@ impl Oversampler4x {
         Self {
             outer: Outer::new(&BRANCH),
             inner: Inner::new(&INNER_BRANCH),
+            held: 0.0,
         }
     }
 
@@ -191,6 +195,7 @@ impl Oversampler4x {
     pub fn reset(&mut self) {
         self.outer.reset();
         self.inner.reset();
+        self.held = 0.0;
     }
 
     /// Reconstructs four samples at the oversampled rate without decimation.
@@ -210,7 +215,8 @@ impl Oversampler4x {
         let (b0, b1) = self.inner.up(b);
         let ya = self.inner.down(f(a0), f(a1));
         let yb = self.inner.down(f(b0), f(b1));
-        self.outer.down(ya, yb)
+        let held = core::mem::replace(&mut self.held, yb);
+        self.outer.down(held, ya)
     }
 }
 
@@ -245,26 +251,29 @@ mod tests {
     #[test]
     fn two_x_identity_is_a_pure_delay() {
         let mut os = Oversampler2x::new();
-        let err = passthrough(|x| os.process(x, |s| s), LATENCY_2X as usize);
+        let err = passthrough(|x| os.process(x, |s| s), LATENCY_2X);
         assert!(err < 1e-4, "{err}");
     }
 
     #[test]
-    fn four_x_identity_matches_the_fractional_delay() {
-        for rate in [44_100.0, SR, 96_000.0] {
-            let mut os = Oversampler4x::new();
-            let tone = |n: f32| 0.5 * math::sin(math::TAU * 1_000.0 * n / rate);
-            let error = (0..4_096)
-                .map(|n| {
-                    let output = os.process(tone(n as f32), |s| s);
-                    if n >= 128 {
-                        (output - tone(n as f32 - LATENCY_4X)).abs()
-                    } else {
-                        0.0
-                    }
-                })
-                .fold(0.0, f32::max);
-            assert!(error < 1e-3, "{rate} Hz: {error}");
+    fn four_x_identity_is_a_whole_frame_delay() {
+        assert_eq!(LATENCY_4X, 29);
+        let mut os = Oversampler4x::new();
+        let err = passthrough(|x| os.process(x, |s| s), LATENCY_4X);
+        assert!(err < 1e-3, "{err}");
+        // Linear phase about a whole frame: the impulse response peaks at
+        // the latency and is symmetric about it.
+        let mut os = Oversampler4x::new();
+        let response: Vec<f32> = (0..2 * LATENCY_4X + 1)
+            .map(|n| os.process(if n == 0 { 1.0 } else { 0.0 }, |s| s))
+            .collect();
+        let peak = (0..response.len())
+            .max_by(|&a, &b| response[a].abs().total_cmp(&response[b].abs()))
+            .unwrap();
+        assert_eq!(peak, LATENCY_4X);
+        for k in 1..=LATENCY_4X {
+            let (before, after) = (response[LATENCY_4X - k], response[LATENCY_4X + k]);
+            assert!((before - after).abs() < 1e-6, "±{k}: {before} vs {after}");
         }
     }
 }

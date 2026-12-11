@@ -328,6 +328,10 @@ impl Module for Limiter {
         &DESCRIPTOR
     }
 
+    fn latency_frames(&self) -> usize {
+        Self::latency(self.sample_rate)
+    }
+
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
         self.state = Lookahead::new(ctx.sample_rate);

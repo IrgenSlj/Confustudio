@@ -29,8 +29,8 @@ use confu_dsp::{
     diode::DiodeLadder,
     filter::OnePole,
     math,
-    osc::{Oscillator, Waveform},
-    oversample::Oversampler2x,
+    osc::{self, Oscillator, Waveform},
+    oversample::{self, Oversampler2x},
     saturate::DcBlocker,
     smooth::Smoother,
 };
@@ -708,6 +708,10 @@ pub const TELEMETRY: usize = 3;
 impl Module for Acid {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        osc::LATENCY + oversample::LATENCY_2X
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

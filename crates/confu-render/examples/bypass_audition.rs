@@ -1,7 +1,7 @@
 //! Offline comparison of complete oversampled pedal switches. Run explicitly
 //! with `cargo run --release -p confu-render --example bypass_audition`.
 
-use confu_dsp::{math, oversample::LATENCY_4X};
+use confu_dsp::math;
 use confu_engine::{BypassMode, Cable, Engine, Patch, PatchOutput};
 use confu_render::{render_engine, wav::write_f32};
 use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};
@@ -92,6 +92,7 @@ fn prototype(dry: &[f32], pedal: &str, align: usize, crossfade: usize) -> Vec<f3
         max_block: 1,
     });
     module.reset(&params);
+    let latency = module.latency_frames() as f32;
     let curve = |samples: usize, length: usize| {
         let t = samples as f32 / length as f32;
         // Cubic smoothstep with zero slope at both settled states.
@@ -151,7 +152,7 @@ fn prototype(dry: &[f32], pedal: &str, align: usize, crossfade: usize) -> Vec<f3
         let delay = if align == 0 {
             0.0
         } else {
-            LATENCY_4X * curve(pos.min(align), align)
+            latency * curve(pos.min(align), align)
         };
         audio.push(left * gain + delayed(i, delay) * (1.0 - gain));
     }

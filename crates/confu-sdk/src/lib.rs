@@ -115,6 +115,13 @@ pub trait Module: Send {
     /// Realtime. Must not allocate, lock, block, or do I/O.
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>);
 
+    /// Whole frames by which the output trails the input and events that
+    /// make it (an oversampler's round trip, a lookahead), so the host can
+    /// delay parallel paths to match. Changes only in `prepare`.
+    fn latency_frames(&self) -> usize {
+        0
+    }
+
     /// Writes module data (a sequencer's steps; later, sample frames)
     /// starting at `offset`. Called between blocks; must not allocate.
     /// Returns `false` if the module has no data or the range does not fit.

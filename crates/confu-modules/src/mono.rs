@@ -54,8 +54,8 @@ use confu_dsp::{
     filter::{Ladder, OnePole, TransistorLadder},
     math,
     noise::{PinkNoise, Rng, WhiteNoise},
-    osc::{Oscillator, Waveform},
-    oversample::Oversampler2x,
+    osc::{self, Oscillator, Waveform},
+    oversample::{self, Oversampler2x},
     saturate::{Adaa, DcBlocker, Tanh},
     smooth::Smoother,
 };
@@ -939,6 +939,10 @@ pub const TELEMETRY: usize = 2;
 impl Module for Mono {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        osc::LATENCY + oversample::LATENCY_2X
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

@@ -96,7 +96,7 @@ fn main() {
             println!(
                 "{module:17} {hz:4.0} Hz  current {:6.2} dB  delayed {:6.2} dB",
                 midpoint(0.0),
-                midpoint(confu_dsp::oversample::LATENCY_4X)
+                midpoint(confu_modules::create(module).unwrap().latency_frames() as f32)
             );
         }
     }

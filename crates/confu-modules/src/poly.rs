@@ -41,7 +41,7 @@ use confu_dsp::{
     filter::{OtaLadder, Svf, SvfMode},
     math,
     noise::{Rng, WhiteNoise},
-    osc::{Oscillator, Waveform},
+    osc::{self, Oscillator, Waveform},
     saturate::DcBlocker,
     smooth::Smoother,
     voice::{Start, Voices},
@@ -1153,6 +1153,10 @@ impl Poly {
 impl Module for Poly {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        osc::LATENCY
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

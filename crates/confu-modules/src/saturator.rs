@@ -30,7 +30,7 @@
 use confu_dsp::{
     eq::{Band, Coefs, Shape},
     math,
-    oversample::Oversampler4x,
+    oversample::{self, Oversampler4x},
     saturate::{Adaa, Antiderivative, DcBlocker, Tanh},
     smooth::Smoother,
 };
@@ -526,6 +526,10 @@ impl Saturator {
 impl Module for Saturator {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        oversample::LATENCY_4X
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

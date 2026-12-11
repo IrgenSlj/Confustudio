@@ -2,5 +2,17 @@
   "descriptors": {
     "sha256": "480f1a94fb0bbf95aa018cadde4a0abbd962ce208918cbef54d58ac4ffb5c025",
     "reason": "Owner approved 2026-12-11: glide on clicky knobs (synth env amount, drum kick tune and drive, reverb decay and damping), pattern A4"
+  },
+  "render/beat@44100": {
+    "sha256": "0bf9515e7b30efdf607644f0be2e1b0a79bf7f022a3db96c37daa5ff5212ef9a",
+    "reason": "Owner approved 2026-12-11: whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+  },
+  "render/beat@48000": {
+    "sha256": "67cc30f9f9a56a1506c85c21e61869ac9772f7604876ffd103527a8d0992acfb",
+    "reason": "Owner approved 2026-12-11: whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+  },
+  "render/beat@96000": {
+    "sha256": "61a03fd046030bbf42328c17d988897c2ce32eaa313f72f2264a7bb50e7288e8",
+    "reason": "Owner approved 2026-12-11: whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
   }
 }

@@ -22,7 +22,7 @@
 use confu_dsp::{
     filter::OnePole,
     math,
-    oversample::Oversampler4x,
+    oversample::{self, Oversampler4x},
     saturate::{Adaa, Adaa2, Antiderivative, CubicClip, DcBlocker, Tanh},
     smooth::Smoother,
 };
@@ -181,6 +181,10 @@ impl Distortion {
 impl Module for Distortion {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        oversample::LATENCY_4X
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

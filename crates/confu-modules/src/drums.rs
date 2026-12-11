@@ -10,6 +10,7 @@ use confu_dsp::{
     filter::{Svf, SvfMode},
     math,
     noise::WhiteNoise,
+    oversample,
     saturate::Saturator,
     smooth::Smoother,
 };
@@ -577,6 +578,10 @@ pub fn voice_curve(params: &[f32], voice: i32, seconds: f32, out: &mut [f32]) {
 impl Module for Drums {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        oversample::LATENCY_4X
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

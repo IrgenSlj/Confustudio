@@ -142,6 +142,10 @@ impl Module for Osc {
         &DESCRIPTOR
     }
 
+    fn latency_frames(&self) -> usize {
+        LATENCY
+    }
+
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
         self.freq = smoother(FREQ, ctx.sample_rate);

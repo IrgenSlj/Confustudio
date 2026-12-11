@@ -34,7 +34,8 @@
 //! Everything from the input coupling to the blend runs at 4×
 //! ([`Oversampler4x`]). The clip is anti-aliased to second order
 //! ([`Adaa2`]); the rectifier's corners are rounded with polyBLAMP. The dry
-//! path is delayed two 4× samples to line up with them, so Mix never combs.
+//! path is delayed two 4× samples to line up with them, so Mix never combs,
+//! and the blend is held two more, so the whole trip is [`LATENCY`] frames.
 //!
 //! Fuzz is level-matched: [`MAKEUP_DB`] keeps a −18 dBFS sine at its dry
 //! RMS across the Fuzz travel (at full Bias, no Octave, default Tone), so
@@ -44,7 +45,7 @@
 use confu_dsp::{
     filter::{OnePole, Svf, SvfMode},
     math,
-    oversample::Oversampler4x,
+    oversample::{self, Oversampler4x},
     saturate::{Adaa2, Antiderivative, Antiderivative2, DcBlocker},
     smooth::Smoother,
 };
@@ -59,6 +60,10 @@ const TONE: usize = 2;
 const OCTAVE: usize = 3;
 const MIX: usize = 4;
 const LEVEL: usize = 5;
+
+/// Whole frames from input to output: the 4× round trip, plus the half frame
+/// of the rectifier and the clip, held to a whole one.
+pub const LATENCY: usize = oversample::LATENCY_4X + 1;
 
 /// The gain stage at Fuzz 0, in dB.
 pub const GAIN_MIN_DB: f32 = 12.0;
@@ -381,6 +386,8 @@ struct State {
     /// The dry input two 4× samples ago (the rectifier's and the clip's
     /// delay).
     dry: [f32; 2],
+    /// The blend, held two 4× samples to round the trip to whole frames.
+    held: [f32; 2],
 }
 
 /// Per-sample settings shared by both channels.
@@ -408,6 +415,7 @@ impl State {
         self.tone.reset();
         self.dc.reset();
         self.dry = [0.0; 2];
+        self.held = [0.0; 2];
     }
 
     /// One 4× sample: the dry input in, the blend out.
@@ -430,7 +438,9 @@ impl State {
         let wet = self.dc.tick(self.tone.tick(wet, SvfMode::Lowpass)) * s.makeup;
         let dry = self.dry[1];
         self.dry = [v, self.dry[0]];
-        dry + s.mix * (wet - dry)
+        let out = self.held[1];
+        self.held = [dry + s.mix * (wet - dry), self.held[0]];
+        out
     }
 }
 
@@ -494,6 +504,10 @@ impl Fuzz {
 impl Module for Fuzz {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        LATENCY
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
@@ -786,7 +800,7 @@ mod tests {
 
     #[test]
     fn mix_blends_in_time_with_the_dry_path() {
-        // Mix 0 is the dry signal, delayed only by the oversampler.
+        // Mix 0 is the dry signal, delayed by exactly the reported latency.
         let input = sine(1_000.0, 0.25, 9_600);
         let mut p = params(1.0, 1.0, 0.0);
         p[MIX] = 0.0;
@@ -801,6 +815,7 @@ mod tests {
                 c(a).total_cmp(&c(b))
             })
             .unwrap();
+        assert_eq!(lag, LATENCY);
         let aligned: Vec<f32> = (4_000..9_000).map(|i| out[i] - input[i - lag]).collect();
         assert!(
             rms(&aligned) < 0.02,

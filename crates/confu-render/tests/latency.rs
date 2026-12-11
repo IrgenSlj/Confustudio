@@ -1,4 +1,5 @@
-//! Sample-level reference for the current uncompensated signal paths.
+//! Latency: what each module reports (B5) against where its output lands,
+//! and the uncompensated paths it adds up to.
 
 use confu_engine::{Engine, Patch};
 use confu_modules::{limiter::Limiter, osc::Osc};
@@ -66,19 +67,26 @@ fn note_to_bus(rate: usize, module: &str, params: &str, stereo: bool) -> (usize,
     (first_nonzero, onset(FLOOR), onset(peak * 0.1))
 }
 
-fn impulse_response(rate: usize, id: &str) -> Vec<f32> {
+/// Frames kept after the impulse: past the deepest limiter lookahead.
+const TAIL: usize = 8 * BLOCK;
+/// −40 dBFS: small enough that every curve and the limiter stay linear.
+const IMPULSE: f32 = 0.01;
+
+/// The left output of insert `id` (defaults, then `changes`) for an impulse
+/// on both inputs, from the impulse on, and the latency the module reports.
+fn impulse_response(rate: usize, id: &str, changes: &[(&str, f32)]) -> (Vec<f32>, usize) {
     let mut module = confu_modules::create(id).unwrap();
-    let params: Vec<_> = module
-        .descriptor()
-        .params
-        .iter()
-        .map(|p| p.default)
-        .collect();
+    let d = module.descriptor();
+    let mut params: Vec<_> = d.params.iter().map(|p| p.default).collect();
+    for &(param, value) in changes {
+        params[d.params.iter().position(|p| p.id == param).unwrap()] = value;
+    }
     module.prepare(&PrepareContext {
         sample_rate: rate as f32,
         max_block: BLOCK,
     });
     module.reset(&params);
+    let latency = module.latency_frames();
     let mut input = [0.0; BLOCK];
     let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
     let mut events_out = EventQueue::new();
@@ -86,7 +94,7 @@ fn impulse_response(rate: usize, id: &str) -> Vec<f32> {
         sample_rate: rate as f64,
         ..Transport::default()
     };
-    let mut process = |input: &[f32]| {
+    let mut process = |input: &[f32], left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]| {
         module.process(&mut ProcessContext {
             connected_inputs: 0b11,
             frames: BLOCK,
@@ -95,18 +103,30 @@ fn impulse_response(rate: usize, id: &str) -> Vec<f32> {
             events_out: &mut events_out,
             transport: &transport,
             inputs: &[input, input],
-            outputs: &mut [&mut left, &mut right],
+            outputs: &mut [left, right],
         });
         transport.frame += BLOCK as u64;
     };
     // Let any bias or DC-blocker startup transient decay before the impulse.
     for _ in (0..rate).step_by(BLOCK) {
-        process(&input);
+        process(&input, &mut left, &mut right);
     }
-    input[0] = 0.01;
-    process(&input);
-    assert_eq!(left, right);
-    left.to_vec()
+    let mut response = Vec::with_capacity(TAIL);
+    input[0] = IMPULSE;
+    while response.len() < TAIL {
+        process(&input, &mut left, &mut right);
+        assert_eq!(left, right);
+        response.extend_from_slice(&left);
+        input[0] = 0.0;
+    }
+    (response, latency)
+}
+
+/// Index of the largest magnitude.
+fn peak(response: &[f32]) -> usize {
+    (0..response.len())
+        .max_by(|&a, &b| response[a].abs().total_cmp(&response[b].abs()))
+        .unwrap()
 }
 
 #[test]
@@ -137,26 +157,55 @@ fn instrument_onsets_and_master_lookahead_across_sample_rates() {
 }
 
 #[test]
+fn engine_latency_whole_samples() {
+    for rate in RATES {
+        // A dry path through the 4× oversampler is linear phase: it peaks
+        // at the reported latency and mirrors about it, which a half-frame
+        // centre could not.
+        for module in ["confu.saturator", "confu.fuzz"] {
+            let (response, latency) = impulse_response(rate, module, &[("mix", 0.0)]);
+            assert_eq!(peak(&response), latency, "{rate} {module}");
+            for k in 1..=8 {
+                let (before, after) = (response[latency - k], response[latency + k]);
+                assert!(
+                    (before - after).abs() <= 1.0e-9,
+                    "{rate} {module}: ±{k} taps {before} and {after}"
+                );
+            }
+        }
+        // The limiter below its ceiling is a pure delay of its latency.
+        let (response, latency) = impulse_response(rate, "confu.limiter", &[]);
+        assert_eq!(latency, Limiter::latency(rate as f32));
+        for (n, &y) in response.iter().enumerate() {
+            assert_eq!(y, if n == latency { IMPULSE } else { 0.0 }, "{rate} at {n}");
+        }
+    }
+}
+
+#[test]
 fn oversampled_insert_impulse_peaks_across_sample_rates() {
     for rate in RATES {
+        // The wet paths add their tone filters and the curves' own
+        // smoothing, so they peak at or just past the reported latency.
         // The saturator is level-matched, so its 0.01 impulse comes back
         // near unity; the two drives add gain.
-        for (module, peak_range, floor) in [
-            ("confu.overdrive", 29..=32, 0.01),
-            ("confu.distortion", 28..=30, 0.01),
-            ("confu.saturator", 28..=32, 0.005),
-            ("confu.fuzz", 28..=32, 0.005),
+        for (module, floor) in [
+            ("confu.overdrive", 0.01),
+            ("confu.distortion", 0.01),
+            ("confu.saturator", 0.005),
+            ("confu.fuzz", 0.005),
         ] {
-            let response = impulse_response(rate, module);
-            let peak = (0..response.len())
-                .max_by(|&a, &b| response[a].abs().total_cmp(&response[b].abs()))
-                .unwrap();
+            let (response, latency) = impulse_response(rate, module, &[]);
+            let peak = peak(&response);
             println!(
                 "{rate} {module}: peak at {peak}, value {:.6}",
                 response[peak]
             );
             assert!(response[peak].abs() > floor, "{rate} {module}");
-            assert!(peak_range.contains(&peak), "{rate} {module}");
+            assert!(
+                (latency..=latency + 3).contains(&peak),
+                "{rate} {module}: peak {peak}, latency {latency}"
+            );
         }
     }
 }

@@ -19,7 +19,7 @@
 use confu_dsp::{
     filter::OnePole,
     math,
-    oversample::Oversampler4x,
+    oversample::{self, Oversampler4x},
     saturate::{Adaa, DcBlocker, Tanh},
     smooth::Smoother,
 };
@@ -182,6 +182,10 @@ impl Overdrive {
 impl Module for Overdrive {
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
+    }
+
+    fn latency_frames(&self) -> usize {
+        oversample::LATENCY_4X
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
