@@ -81,3 +81,21 @@ pub fn abs(x: f32) -> f32 {
 pub fn gain_to_db(gain: f32) -> f32 {
     20.0 * log10(gain)
 }
+
+/// `e^x - 1` in double precision, exact near zero (tempo ramps).
+#[inline]
+pub fn exp_m1(x: f64) -> f64 {
+    libm::expm1(x)
+}
+
+/// `ln(1 + x)` in double precision, exact near zero (tempo ramps).
+#[inline]
+pub fn ln_1p(x: f64) -> f64 {
+    libm::log1p(x)
+}
+
+/// Smallest integer not below `x`, in double precision.
+#[inline]
+pub fn ceil(x: f64) -> f64 {
+    libm::ceil(x)
+}

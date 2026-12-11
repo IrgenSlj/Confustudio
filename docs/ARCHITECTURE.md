@@ -13,24 +13,29 @@ interface is egui, drawn with the existing art, fonts and layout.
 ## A. Time and events
 
 **A1 One clock.** The engine's output frame is the only time.
-- `Frame(u64)` counts output frames. Engine beat position is `f64` beats,
-  with tempo ramps computed in closed form per segment; integer 960 PPQ is
-  for saved positions only.
+- `Frame(u64)` counts output frames. Musical position is `f64` ticks (960
+  per beat), derived from a segment anchor in closed form, never
+  accumulated: constant tempo as before (so ported renders stay
+  bit-exact), or a ramp linear in ticks via `expm1`/`ln1p`. The engine
+  starts a segment at each tempo change and splits the block there.
 - `tick_at` and `frame_of` are the only converters. Input timestamps become
   frames once at the host edge (browser: `getOutputTimestamp`, re-sampled
   often; MIDI shares the same time base). Telemetry carries frames.
 - MIDI clock out, sync and schedules derive from the same counter; the wall
   clock drives animation only.
-- Check: frame → beat → frame within one frame, monotonic and identical at
+- Check: frame → tick → frame within one frame, monotonic and identical at
   every block size; a lint refuses wall-clock reads outside animation.
 
 **A2 One event stream.** Every note and parameter change is an event.
-- `Event { offset: u32, kind }`, sorted per block with a total order at
-  equal offsets (note-off, param, note-on). Kinds: `NoteOn { id, key,
-  tuning, velocity }`, `NoteOff`, `NoteChoke`, `NoteExpr { id, pitch |
-  pressure | timbre | pan | gain, value }` with absolute values,
-  `Param { target, value, ramp_frames }`, `Transport`, `GestureBegin/End`.
-  Flags: `live`, `dont_record`. Voices report `NoteEnd` back.
+- `Event { offset: u32, kind, flags }`, sorted per block with a total
+  order at equal offsets (releases, gesture start, params, gesture end,
+  note-on, expression); the order is also the priority in a full queue.
+  Kinds: `NoteOn { id, pitch, velocity }` (pitch in octaves from C4
+  carries tuning), `NoteOff { id, pitch }`, `NoteChoke`, `NoteExpr { id,
+  pitch | pressure | timbre | pan | gain, value }` with absolute values,
+  `Set`/`Lock`/`Unlock { param }`, `GestureBegin/End`, `AllNotesOff`.
+  Flags: `LIVE`, `DONT_RECORD`. Voices report `NoteEnd` back. No transport
+  event: a block is split where the transport changes.
 - Note ids are minted at the host edge; MIDI 1, MPE and MIDI 2.0 per-note
   addressing map onto them.
 - Producers (pads, keys, roll, MIDI in, `ui.pointer`, assistant) write

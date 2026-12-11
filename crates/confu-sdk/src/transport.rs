@@ -1,0 +1,211 @@
+//! Musical time as the engine reports it to modules (A1: one clock).
+//!
+//! The output frame is the only time. A block's musical position is derived
+//! from a segment anchor in closed form, never accumulated per block, so a
+//! render is bit-identical at any block size. Inside a segment tempo is
+//! constant or ramps linearly in ticks; the engine starts a new segment at
+//! every tempo change and splits a block there.
+//!
+//! With tempo `T(τ) = T0 + r·(τ − τ0)` (BPM, `r` in BPM per tick) and
+//! `c = PPQ / (60·sample_rate)`, `dτ/dn = c·T` gives `T(n) = T0·e^(r·c·n)`,
+//! so `τ(n) = τ0 + (T0/r)·expm1(r·c·n)` and its inverse
+//! `n = ln1p(r·Δτ/T0) / (r·c)`. `expm1`/`ln1p` stay exact as `r → 0`; at
+//! `r = 0` the constant-tempo formula is used as is.
+
+use confu_dsp::math;
+
+/// Ticks per quarter note.
+pub const PPQ: f64 = 960.0;
+
+/// The transport state for one block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transport {
+    /// `true` while playing.
+    pub playing: bool,
+    /// Beats per minute at `anchor_tick`.
+    pub tempo: f64,
+    /// Tempo change per tick from the anchor on, in BPM. Zero: constant.
+    pub ramp: f64,
+    /// Samples per second.
+    pub sample_rate: f64,
+    /// Engine frame at the start of this block.
+    pub frame: u64,
+    /// Frame at which `anchor_tick` held: the start of the tempo segment.
+    pub anchor_frame: u64,
+    /// Musical position at `anchor_frame`, in ticks.
+    pub anchor_tick: f64,
+    /// Playback started, or position jumped, at the start of this block.
+    /// Sequencers drop pending notes.
+    pub restarted: bool,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self {
+            playing: false,
+            tempo: 120.0,
+            ramp: 0.0,
+            sample_rate: 48_000.0,
+            frame: 0,
+            anchor_frame: 0,
+            anchor_tick: 0.0,
+            restarted: false,
+        }
+    }
+}
+
+impl Transport {
+    /// Ticks per frame per BPM.
+    fn rate(&self) -> f64 {
+        PPQ / (60.0 * self.sample_rate)
+    }
+
+    /// Tempo in BPM at an engine frame.
+    pub fn tempo_at(&self, frame: u64) -> f64 {
+        if self.ramp == 0.0 {
+            self.tempo
+        } else {
+            self.tempo + self.ramp * (self.tick_at(frame) - self.anchor_tick)
+        }
+    }
+
+    /// Ticks per frame at the start of this block.
+    pub fn ticks_per_frame(&self) -> f64 {
+        if self.ramp == 0.0 {
+            self.tempo * PPQ / (60.0 * self.sample_rate)
+        } else {
+            self.tempo_at(self.frame) * self.rate()
+        }
+    }
+
+    /// Musical position at an engine frame.
+    pub fn tick_at(&self, frame: u64) -> f64 {
+        let n = frame as f64 - self.anchor_frame as f64;
+        if self.ramp == 0.0 {
+            self.anchor_tick + n * self.ticks_per_frame()
+        } else {
+            let k = self.ramp * self.rate();
+            self.anchor_tick + self.tempo / self.ramp * math::exp_m1(k * n)
+        }
+    }
+
+    /// First engine frame at or after `tick`, clamped to the frame range.
+    /// A tick a slowing ramp never reaches gives `u64::MAX`.
+    pub fn frame_of(&self, tick: f64) -> u64 {
+        let delta = tick - self.anchor_tick;
+        let frames = if self.ramp == 0.0 {
+            delta / self.ticks_per_frame()
+        } else {
+            let x = self.ramp * delta / self.tempo;
+            if x <= -1.0 {
+                return u64::MAX;
+            }
+            math::ln_1p(x) / (self.ramp * self.rate())
+        };
+        if frames <= 0.0 {
+            self.anchor_frame
+        } else {
+            self.anchor_frame.saturating_add(math::ceil(frames) as u64)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn a_beat_at_120_bpm_is_half_a_second() {
+        let t = Transport {
+            anchor_frame: 1_000,
+            ..Transport::default()
+        };
+        assert_eq!(t.frame_of(PPQ), 1_000 + 24_000);
+        assert_eq!(t.tick_at(1_000 + 24_000), PPQ);
+        assert_eq!(t.frame_of(-5.0), 1_000);
+        assert_eq!(t.frame_of(f64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn a_ramp_matches_the_integral_of_its_tempo() {
+        // 120 → 240 BPM over 8 beats: r = 120 / (8·960) BPM per tick.
+        let t = Transport {
+            ramp: 120.0 / (8.0 * PPQ),
+            ..Transport::default()
+        };
+        let end = t.frame_of(8.0 * PPQ);
+        // `end` is the first frame at or after the tick: up to one frame late,
+        // and the tempo rises r·c·T ≈ 0.00125 BPM per frame there.
+        let over = t.tempo_at(end) - 240.0;
+        assert!((-1e-9..0.0013).contains(&over), "{over}");
+        // Time over a linear-in-beats ramp: (60·B/ΔT)·ln(T1/T0) seconds.
+        let seconds = 60.0 * 8.0 / 120.0 * libm::log(2.0);
+        assert_eq!(end, libm::ceil(seconds * 48_000.0) as u64);
+    }
+
+    #[test]
+    fn a_slowing_ramp_never_reaches_a_tick_past_zero_tempo() {
+        let t = Transport {
+            ramp: -120.0 / (4.0 * PPQ),
+            ..Transport::default()
+        };
+        assert_eq!(t.frame_of(4.0 * PPQ), u64::MAX);
+        assert!(t.frame_of(3.9 * PPQ) < u64::MAX);
+    }
+
+    fn transport() -> impl Strategy<Value = Transport> {
+        (
+            20.0..999.0f64,
+            prop_oneof![Just(0.0), -0.05..0.05f64],
+            prop_oneof![Just(44_100.0), Just(48_000.0), Just(96_000.0)],
+            0..1u64 << 40,
+            -1e6..1e9f64,
+        )
+            .prop_map(|(tempo, ramp, sample_rate, anchor_frame, anchor_tick)| {
+                // Keep the tempo above 1 BPM over the tested span.
+                let ramp = if ramp < 0.0 {
+                    ramp * tempo / 999.0 / 4.0
+                } else {
+                    ramp
+                };
+                Transport {
+                    tempo,
+                    ramp,
+                    sample_rate,
+                    anchor_frame,
+                    anchor_tick,
+                    ..Transport::default()
+                }
+            })
+    }
+
+    proptest! {
+        #[test]
+        fn frame_to_tick_to_frame_is_within_one_frame(t in transport(), n in 0..1u64 << 22) {
+            let frame = t.anchor_frame + n;
+            let back = t.frame_of(t.tick_at(frame));
+            prop_assert!(back.abs_diff(frame) <= 1, "{frame} → {back}");
+        }
+
+        #[test]
+        fn ticks_never_run_backwards(t in transport(), n in 0..1u64 << 22, step in 1..4096u64) {
+            let a = t.anchor_frame + n;
+            prop_assert!(t.tick_at(a + step) >= t.tick_at(a));
+        }
+
+        #[test]
+        fn frames_never_run_backwards(t in transport(), a in 0.0..1e6f64, b in 0.0..1e6f64) {
+            let (lo, hi) = (a.min(b), a.max(b));
+            prop_assert!(t.frame_of(t.anchor_tick + lo) <= t.frame_of(t.anchor_tick + hi));
+        }
+
+        #[test]
+        fn position_ignores_where_blocks_start(t in transport(), n in 0..1u64 << 22, block in 1..4096u64) {
+            // The block start (`frame`) never enters the conversion.
+            let frame = t.anchor_frame + n;
+            let other = Transport { frame: frame - n % block, ..t };
+            prop_assert_eq!(t.tick_at(frame).to_bits(), other.tick_at(frame).to_bits());
+        }
+    }
+}

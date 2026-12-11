@@ -1,0 +1,19 @@
+[package]
+name = "confu-sdk"
+description = "The CONFUstudio module contract: the Module trait, descriptors, contexts and events."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-assets.workspace = true
+confu-dsp.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

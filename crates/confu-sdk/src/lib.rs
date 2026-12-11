@@ -1,0 +1,149 @@
+//! The module contract.
+//!
+//! A module is a descriptor (what it is, which params and ports it has) plus a
+//! realtime `process` function. Descriptors are the single source of truth:
+//! UI controls, document schemas, automation targets and MIDI learn are all
+//! generated from them.
+//!
+//! Keep this crate small. A change here must serve at least two modules.
+
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+extern crate alloc;
+
+use alloc::sync::Arc;
+use confu_assets::{Key, Sample};
+
+mod descriptor;
+
+pub use confu_dsp::smooth::SmoothingKind as Smoothing;
+pub use descriptor::{
+    Block, Curve, FADER_LAW, FADER_OFF_DB, Family, ModuleDescriptor, ModuleKind, Notch, Page,
+    ParamDescriptor, PortDescriptor, PortKind, Unit, fader_db, fader_gain, fader_travel, fits,
+};
+
+/// Fixed facts about the environment a module runs in. Passed to
+/// [`Module::prepare`], which is the only place a module may allocate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrepareContext {
+    /// Samples per second.
+    pub sample_rate: f32,
+    /// Largest number of frames any single `process` call will ask for.
+    pub max_block: usize,
+}
+
+impl PrepareContext {
+    /// An output event queue sized for this block size.
+    pub fn event_queue(&self) -> EventQueue {
+        EventQueue::for_block(self.max_block)
+    }
+}
+
+mod events;
+mod transport;
+
+pub use events::{Event, EventKind, EventQueue, Expr, Flags, NoteId, Segment, segments};
+pub use transport::{PPQ, Transport};
+
+/// Everything a module sees during one `process` call.
+///
+/// Two lifetimes on purpose: `'a` is this call's borrow of the port arrays and
+/// `'io` is the life of the buffers themselves. With a single lifetime a host
+/// could not reuse one port array across blocks, because `&mut [&mut T]` is
+/// invariant in its inner lifetime.
+pub struct ProcessContext<'a, 'io> {
+    /// Frames to produce. Every buffer below holds at least this many.
+    pub frames: usize,
+    /// Current param values, in descriptor order, already clamped to range.
+    /// Modules smooth them as their descriptor's [`Smoothing`] says.
+    pub params: &'a [f32],
+    /// Events for this block, sorted by offset, every offset `< frames`.
+    pub events: &'a [Event],
+    /// Where a module that emits events (a sequencer) writes them, sorted by
+    /// offset. The host clears it before each call.
+    pub events_out: &'a mut EventQueue,
+    /// Musical time for this block.
+    pub transport: &'a Transport,
+    /// Bit mask of input ports with a source. Disconnected ports still have a
+    /// zero-filled buffer. Modules can distinguish a mono route from stereo.
+    pub connected_inputs: u64,
+    /// One buffer per input port, in descriptor order.
+    pub inputs: &'a [&'io [f32]],
+    /// One buffer per output port, in descriptor order.
+    pub outputs: &'a mut [&'io mut [f32]],
+}
+
+impl ProcessContext<'_, '_> {
+    /// Whether an input port has a source connected.
+    pub fn input_connected(&self, port: usize) -> bool {
+        port < u64::BITS as usize && self.connected_inputs & (1 << port) != 0
+    }
+}
+
+/// A unit of DSP.
+pub trait Module: Send {
+    /// The static description of this module type.
+    fn descriptor(&self) -> &'static ModuleDescriptor;
+
+    /// Called off the realtime path whenever the sample rate or block size
+    /// changes. Allocate everything the module needs here.
+    fn prepare(&mut self, ctx: &PrepareContext);
+
+    /// Clears state (voices, delay lines, phases) without allocating, and
+    /// jumps to `params` with no smoothing.
+    fn reset(&mut self, params: &[f32]);
+
+    /// Realtime. Must not allocate, lock, block, or do I/O.
+    fn process(&mut self, ctx: &mut ProcessContext<'_, '_>);
+
+    /// Writes module data (a sequencer's steps; later, sample frames)
+    /// starting at `offset`. Called between blocks; must not allocate.
+    /// Returns `false` if the module has no data or the range does not fit.
+    fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
+        let _ = (offset, data);
+        false
+    }
+
+    /// Optional asset this module binds to. Read during graph or asset updates.
+    fn sample_key(&self) -> Option<Key> {
+        None
+    }
+
+    /// Bind an immutable asset between host render calls.
+    fn bind_sample(&mut self, _sample: Arc<Sample>) {}
+
+    /// Quantized recording destination at an already rendered engine frame.
+    fn record_target(&self, _frame: u64) -> Option<(u8, u8)> {
+        None
+    }
+
+    /// Fundamental frequency for the display trigger. Zero means no stable pitch.
+    fn display_pitch(&self) -> f32 {
+        0.0
+    }
+
+    /// Gain multiplier reported to the display. Unity means no gain reduction.
+    fn display_gain(&self) -> f32 {
+        1.0
+    }
+
+    /// Post-fader level of one of the module's own channels (a mixer strip
+    /// or a return) over the last block: `[peak_left, peak_right, energy]`,
+    /// where energy is the block mean of `(l² + r²) / 2`. `None` when the
+    /// module has no such channel. Called between blocks; must not allocate.
+    fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
+        let _ = channel;
+        None
+    }
+
+    /// A small readout of state for the host's display (a sequencer's
+    /// playhead). Writes up to `out.len()` values and returns how many.
+    /// Called between blocks; must not allocate.
+    fn telemetry(&self, out: &mut [f32]) -> usize {
+        let _ = out;
+        0
+    }
+}
