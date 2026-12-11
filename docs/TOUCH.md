@@ -1,0 +1,123 @@
+# Touch and gestures
+
+**Status:** the principles are decided, and navigation is still open. A
+glass screen is flat, and gestures are how we make up for it. Today's
+gestures are the minimum, and the set will keep growing. Every new gesture
+follows the rules below. The gesture kernel lives in `confu-surface`
+([Platform](PLATFORM.md#crate-layers)), and tests drive it
+through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
+
+## Ten fingers
+
+1. **Every finger is independent.** The only limit is how many contacts
+   the device reports. A device that stops at five plays five fingers, and
+   nothing breaks.
+   - No function needs more than two fingers to reach it.
+   - Every action that uses several fingers also has a one-finger or
+     keyboard path: hold to latch, or select then edit.
+2. **A finger belongs to one owner, from down to up.**
+   - The owner is the control the finger landed on, or the bench.
+   - The finger keeps its owner when it slides off the control.
+   - Ownership never passes to another finger.
+   - There is no global "active control".
+3. **A second finger on an owned control** follows that control's policy:
+
+   | Control | Policy |
+   | --- | --- |
+   | Pads, keys, roll | Each finger is its own note or step. |
+   | Knob, fader, crossfader | The newest finger takes over from the current value, with no jump. The earlier finger goes idle until it lifts. The whole hold is one undo step. |
+   | XY pad, joystick, morph | The first finger owns it. Later fingers are ignored. |
+
+4. **The sound answers the touch, not the frame.**
+   - The kernel sends the live value to the engine on the input event and
+     the document edit at commit. The drawing follows.
+   - Drags read coalesced pointer events.
+   - Predicted events are used only for drawing.
+5. **Cancel is a normal ending.** The system can take fingers away (an
+   edge swipe, a call, a notification). The gesture then ends as the
+   protocol defines a cancel: the value returns to where it started, notes
+   stop and holds release.
+6. **Contacts are filtered:**
+   - Contacts larger than a finger count as a palm and are ignored, where
+     the platform reports contact size.
+   - A pen counts as a precise finger.
+
+## Navigation: zoom and pan
+
+**Today:**
+- The device only scales and never reflows.
+- One finger on the bench pans while zoomed in.
+- Two fingers on the bench pinch.
+- A double tap fits the view.
+- Ctrl-wheel and the zoom keys also work.
+- The faces keep deliberate blank areas that act as the bench when zoomed
+  in, so there is something to grab for panning.
+
+**Rules (decided):**
+- A finger on a control never moves the view.
+- A finger on the bench never changes the sound.
+- Grab areas are part of each face's layout, not leftover space.
+  `confu-surface` records them as named zones, so every skin keeps them.
+
+**The open problem.** Zoomed in, most of the screen is controls:
+- The bench shrinks to the grab areas.
+- A finger meant to pan can land on a control.
+- A pinch needs two fingers on the bench.
+
+**Options to weigh, possibly combined:**
+
+| Option | Gain | Cost |
+| --- | --- | --- |
+| Section jumps: tap a section's name plate to zoom it to fit; tap again to fit the device | Most navigation becomes one tap | A plate on every section |
+| Overview: a small device outline with the view rectangle, dragged to pan | Always reachable, shows where you are | Screen space while zoomed |
+| Edge rails: a thin strip along the screen edge that drags the view | Panning without grab areas | The system edge gestures compete; the native app can claim edges |
+| Two fingers landing together pan from anywhere | Works over controls | Every control waits about 80 ms to know, which breaks rule 4 |
+| View lock while playing: the view freezes and every finger goes to sound | No accidental pans mid-performance | One more state to show |
+
+**What we measure:**
+- The time to reach any control from the fitted view.
+- Accidental edits per minute in a scripted performance.
+
+## Beyond a flat screen
+
+- **Per-finger expression on pads and keys.** Each finger is its own note,
+  with its own expression:
+  - the slide across the pad (pitch or timbre);
+  - the vertical position;
+  - the contact size or pressure, where the device reports them;
+  - the release speed.
+
+  The same expression goes out as per-note MIDI expression.
+- **Hold and drag everywhere**, as already decided.
+- **Latch.** A hold can latch a gesture, freeing that hand.
+- **Haptics on native:** a tick at detents and step boundaries. Some
+  phones' browsers have none.
+- **Readouts away from the finger.** The status line shows the touched
+  control's value. Zoomed views can float the value above the finger.
+
+## Platforms
+
+| | Browser | Native |
+| --- | --- | --- |
+| Contacts | Pointer Events with one ID per finger; the device's count from `maxTouchPoints` | Touch IDs from the host |
+| System edge gestures | Cannot be claimed; keep critical controls off the edges | The host defers edge gestures or excludes zones |
+| Pressure and size | Varies; optional | Varies; optional |
+| Touch to sound | Extra compositor and frame stages | Shortest path |
+
+The session records the reported contact count with its telemetry.
+
+## Tests
+
+- `ui.pointer` scripts with up to ten contacts. One example: a four-finger
+  chord on pads while a fader, a knob and the crossfader move at once.
+  - Each owner gets only its own fingers.
+  - There are no stray stores.
+  - Each gesture is one undo step.
+- Edge cases:
+  - a finger that leaves its control;
+  - a cancel in the middle of a gesture;
+  - a contact beyond the limit, which is ignored cleanly.
+- Device runs on the oldest phone and on a tablet:
+  - the reported contact count;
+  - touch to sound, measured with a camera or a contact microphone;
+  - accidental edits during a scripted performance.
