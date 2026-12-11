@@ -64,6 +64,12 @@ pub fn pow(x: f32, y: f32) -> f32 {
     libm::powf(x, y)
 }
 
+/// Natural logarithm.
+#[inline]
+pub fn ln(x: f32) -> f32 {
+    libm::logf(x)
+}
+
 /// Base-10 logarithm.
 #[inline]
 pub fn log10(x: f32) -> f32 {

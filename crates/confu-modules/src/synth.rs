@@ -129,7 +129,7 @@ const PARAMS: [ParamDescriptor; 15] = [
         Unit::None,
         (0.0, 8.0, 3.0),
         Curve::Linear,
-        Smoothing::None,
+        Smoothing::Exponential { ms: 10.0 },
     ),
     time("filter_decay", "Filter Decay", 5.0, 250.0),
     time("attack", "Attack", 0.5, 2.0),
@@ -270,7 +270,7 @@ impl Voice {
 #[derive(Debug)]
 pub struct Synth {
     voices: [Voice; VOICES],
-    smoothers: [Smoother; 6], // pulse width, cutoff, resonance, level, bend, vibrato
+    smoothers: [Smoother; 7], // pulse width, cutoff, resonance, level, bend, vibrato, env
     /// Vibrato phase in cycles, advanced every sample.
     vibrato_phase: f32,
     params: [f32; PARAMS.len()],
@@ -290,7 +290,15 @@ impl Default for Synth {
     }
 }
 
-const SMOOTHED: [usize; 6] = [PULSE_WIDTH, CUTOFF, RESONANCE, LEVEL, BEND, VIBRATO];
+const SMOOTHED: [usize; 7] = [
+    PULSE_WIDTH,
+    CUTOFF,
+    RESONANCE,
+    LEVEL,
+    BEND,
+    VIBRATO,
+    ENV_AMOUNT,
+];
 
 impl Synth {
     /// A silent synth at default params.
@@ -410,9 +418,8 @@ impl Synth {
     fn render(&mut self, out: &mut [f32]) {
         let sr = self.sample_rate;
         let detune = self.params[DETUNE] * 0.5;
-        let env_amount = self.params[ENV_AMOUNT];
         for sample in out {
-            let [pw, cutoff, resonance, level, bend, vibrato] =
+            let [pw, cutoff, resonance, level, bend, vibrato, env_amount] =
                 self.smoothers.each_mut().map(Smoother::tick);
             let update = self.control == 0;
             self.control = (self.control + 1) % CONTROL_RATE;
@@ -613,6 +620,7 @@ mod tests {
         synth.params[CUTOFF] = 500.0;
         synth.params[ENV_AMOUNT] = 2.0;
         synth.smoothers[1].reset(500.0);
+        synth.smoothers[6].reset(2.0);
         synth.apply_params();
         synth.note_on(0.0, 1.0);
         let mut buffer = [0.0; 64];

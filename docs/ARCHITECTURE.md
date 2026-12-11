@@ -55,13 +55,16 @@ taps.
 - Check: pads with repeat while recording → document notes equal the events
   heard.
 
-**A4 Parameters.** Each param declares smoothing: none, linear (ms) or
-multiplicative (ms, for Hz, dB and time), oversampling-aware. One
-`Smoother` in `confu-dsp`. Each module declares its own control rate,
-phase-locked to the absolute frame (today 4, 8 or 16 frames; the oracle
-depends on them). `ramp_frames` is a linear segment; the smoother applies to
-unramped changes only.
-- Check: a step change stays under the zipper threshold.
+**A4 Parameters.** Each param declares smoothing: none, linear,
+exponential or multiplicative (ms; multiplicative for Hz, times and
+ratios), oversampling-aware. One `Smoother` in `confu-dsp`; settled, it
+returns its target exactly. A module may update costly coefficients at its
+own control rate (4, 8 or 16 frames), counted per sample so block size
+never moves it, and restarted by each note so a note's first sample hears
+its params (the oracle depends on both). `ramp_frames` is a linear segment;
+the smoother applies to unramped changes only.
+- Check: a step across a param's whole range is no rougher than the module
+  held at either end or swept in 50 ms.
 
 **A5 One modulation model.** Automation, LFOs, MIDI CC, macros and touch
 expression are sources in one matrix per target: base + sum of mods in the

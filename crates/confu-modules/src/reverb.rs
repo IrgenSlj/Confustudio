@@ -14,7 +14,7 @@
 use confu_dsp::{
     filter::{Svf, SvfMode},
     math,
-    smooth::OnePole,
+    smooth::{OnePole, Smoother},
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
@@ -49,7 +49,7 @@ const PARAMS: [ParamDescriptor; 7] = [
         max: 12.0,
         default: 2.2,
         curve: Curve::Exponential,
-        smoothing: Smoothing::None,
+        smoothing: Smoothing::Multiplicative { ms: 10.0 },
         labels: &[],
     },
     ParamDescriptor {
@@ -60,7 +60,7 @@ const PARAMS: [ParamDescriptor; 7] = [
         max: 18_000.0,
         default: 6_000.0,
         curve: Curve::Exponential,
-        smoothing: Smoothing::None,
+        smoothing: Smoothing::Multiplicative { ms: 10.0 },
         labels: &[],
     },
     ParamDescriptor {
@@ -311,10 +311,14 @@ pub struct Reverb {
     gains: [f32; LINES],
     damp_state: [f32; LINES],
     damp: f32,
+    /// Decay and damping glide; the lines' gains and damping follow them
+    /// while they move.
+    decay: Smoother,
+    damping: Smoother,
     mix: OnePole,
     dry: OnePole,
     sample_rate: f32,
-    applied: [f32; 5],
+    applied: [f32; 3],
 }
 
 /// A sine-like wave in `-1..=1` for a phase in cycles (`0..1`): two
@@ -349,16 +353,34 @@ impl Reverb {
             // Whole samples keep the lines mutually prime once settled.
             line.set_length(libm::floorf(ms * scale * 0.001 * sr));
         }
-        for (g, line) in self.gains.iter_mut().zip(&self.lines) {
-            // -60 dB after `decay` seconds.
-            *g = math::pow(10.0, -3.0 * line.length() / (p[DECAY] * sr));
-        }
-        self.damp = 1.0 - math::exp(-math::TAU * p[DAMPING] / sr);
+        self.set_decay(self.decay.value());
         self.predelay
             .set_length(libm::floorf(p[PREDELAY] * 0.001 * sr));
         self.low_cut
             .set(p[LOW_CUT], core::f32::consts::FRAC_1_SQRT_2, sr);
-        self.applied = [p[SIZE], p[DECAY], p[DAMPING], p[PREDELAY], p[LOW_CUT]];
+        self.applied = [p[SIZE], p[PREDELAY], p[LOW_CUT]];
+    }
+
+    /// Sets the lines' gains for a decay (RT60) of `seconds`.
+    fn set_decay(&mut self, seconds: f32) {
+        let sr = self.sample_rate;
+        for (g, line) in self.gains.iter_mut().zip(&self.lines) {
+            // -60 dB after `decay` seconds.
+            *g = math::pow(10.0, -3.0 * line.length() / (seconds * sr));
+        }
+    }
+
+    /// Sets the lines' damping corner to `hz`.
+    fn set_damping(&mut self, hz: f32) {
+        self.damp = 1.0 - math::exp(-math::TAU * hz / self.sample_rate);
+    }
+
+    /// Builds the decay and damping smoothers resting at `params`.
+    fn rest_smoothers(&mut self, params: &[f32]) {
+        let sr = self.sample_rate;
+        self.decay = Smoother::new(PARAMS[DECAY].smoothing, params[DECAY], sr);
+        self.damping = Smoother::new(PARAMS[DAMPING].smoothing, params[DAMPING], sr);
+        self.set_damping(params[DAMPING]);
     }
 }
 
@@ -379,7 +401,9 @@ impl Module for Reverb {
         self.drift_step = DRIFT_HZ.map(|hz| hz / sr);
         self.dry.set_time(20.0, ctx.sample_rate);
         self.mix.set_time(20.0, sr);
-        self.configure(&PARAMS.map(|p| p.default));
+        let defaults = PARAMS.map(|p| p.default);
+        self.rest_smoothers(&defaults);
+        self.configure(&defaults);
         self.settle();
     }
 
@@ -398,6 +422,7 @@ impl Module for Reverb {
         // Lines start spread across their drift cycles.
         self.drift = core::array::from_fn(|k| k as f32 / LINES as f32);
         if self.sample_rate > 0.0 {
+            self.rest_smoothers(params);
             self.configure(params);
             self.settle();
         }
@@ -408,9 +433,11 @@ impl Module for Reverb {
             return;
         }
         let p = ctx.params;
-        if self.applied != [p[SIZE], p[DECAY], p[DAMPING], p[PREDELAY], p[LOW_CUT]] {
+        if self.applied != [p[SIZE], p[PREDELAY], p[LOW_CUT]] {
             self.configure(p);
         }
+        self.decay.set_target(p[DECAY]);
+        self.damping.set_target(p[DAMPING]);
         self.mix.set_target(p[MIX]);
         self.dry.set_target(ctx.params[DRY]);
         let stereo = ctx.input_connected(1) || ctx.input_connected(2);
@@ -421,6 +448,14 @@ impl Module for Reverb {
             return;
         };
         for i in 0..ctx.frames {
+            let (decay, damping) = (self.decay.value(), self.damping.value());
+            let next = (self.decay.tick(), self.damping.tick());
+            if next.0 != decay {
+                self.set_decay(next.0);
+            }
+            if next.1 != damping {
+                self.set_damping(next.1);
+            }
             let mut x = self.predelay.read();
             let input = if stereo {
                 (left[i] + right[i]) * 0.5

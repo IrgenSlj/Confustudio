@@ -250,6 +250,8 @@ pub struct Saturator {
     dc: DcBlocker,
     drive: f32,
     bias: f32,
+    /// The curve's slope at zero for a drive of one: `1 - tanh²(bias)`.
+    slope: f32,
     makeup: f32,
     /// Zero inputs in a row, up to [`Self::SETTLE`].
     zeros: u32,
@@ -262,6 +264,7 @@ impl Default for Saturator {
             dc: DcBlocker::default(),
             drive: 1.0,
             bias: 0.0,
+            slope: 1.0,
             makeup: 1.0,
             zeros: 0,
         };
@@ -279,12 +282,20 @@ impl Saturator {
 
     /// Sets drive (clamped to `1..=100`), asymmetry (`0..=1`) and sample rate.
     pub fn set(&mut self, drive: f32, asymmetry: f32, sample_rate: f32) {
-        self.drive = drive.clamp(1.0, 100.0);
         self.bias = asymmetry.clamp(0.0, 1.0) * Self::MAX_BIAS;
         // d/dx tanh(x + b) at 0 = 1 - tanh²(b); times the drive.
         let t = math::tanh(self.bias);
-        self.makeup = 1.0 / (self.drive * (1.0 - t * t));
+        self.slope = 1.0 - t * t;
+        self.set_drive(drive);
         self.dc.set(10.0, sample_rate);
+    }
+
+    /// Sets drive alone (clamped to `1..=100`): cheap enough to call every
+    /// sample while a smoothed drive moves.
+    #[inline]
+    pub fn set_drive(&mut self, drive: f32) {
+        self.drive = drive.clamp(1.0, 100.0);
+        self.makeup = 1.0 / (self.drive * self.slope);
     }
 
     /// Clears state.

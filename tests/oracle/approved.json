@@ -1,1 +1,6 @@
-{}
+{
+  "descriptors": {
+    "sha256": "480f1a94fb0bbf95aa018cadde4a0abbd962ce208918cbef54d58ac4ffb5c025",
+    "reason": "Owner approved 2026-12-11: glide on clicky knobs (synth env amount, drum kick tune and drive, reverb decay and damping), pattern A4"
+  }
+}

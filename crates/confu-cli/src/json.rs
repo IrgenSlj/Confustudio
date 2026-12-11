@@ -70,6 +70,9 @@ fn param(p: &ParamDescriptor) -> String {
             format!("{{\"type\":\"exponential\",\"ms\":{}}}", number(ms))
         }
         Smoothing::Linear { ms } => format!("{{\"type\":\"linear\",\"ms\":{}}}", number(ms)),
+        Smoothing::Multiplicative { ms } => {
+            format!("{{\"type\":\"multiplicative\",\"ms\":{}}}", number(ms))
+        }
     };
     format!(
         "{{\"id\":{},\"name\":{},\"unit\":{},\"min\":{},\"max\":{},\"default\":{},\"curve\":{},\"smoothing\":{},\"labels\":{}}}",

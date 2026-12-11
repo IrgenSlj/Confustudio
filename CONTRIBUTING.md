@@ -35,7 +35,8 @@ CI also runs `cargo xtask ledger verify` and `cargo xtask oracle legacy`.
   table in `xtask/src/layers.rs` and the workspace member list.
 - New dependencies are justified in the commit that adds them, and must
   be permissively licensed. Engine crates aim for `libm` and nothing else.
-- Changing a param or port of a module bumps its descriptor `version`.
+- Changing a param (not its smoothing) or a port of a module bumps its
+  descriptor `version`.
   Changing the saved shape adds a song migration.
 - A different render needs the owner's approval in
   `tests/oracle/approved.json`, with the reason.

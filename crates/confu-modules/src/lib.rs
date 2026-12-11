@@ -158,6 +158,10 @@ mod tests {
                     | confu_sdk::Smoothing::Linear { ms } => {
                         assert!(ms > 0.0, "{at}: smoothing time must be positive");
                     }
+                    confu_sdk::Smoothing::Multiplicative { ms } => {
+                        assert!(ms > 0.0, "{at}: smoothing time must be positive");
+                        assert!(p.min > 0.0, "{at}: multiplicative smoothing needs min > 0");
+                    }
                 }
                 if let confu_sdk::Curve::Stepped(n) = p.curve {
                     assert!(n >= 2, "{at}: stepped needs at least two positions");

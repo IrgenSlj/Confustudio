@@ -155,6 +155,81 @@ impl LinearRamp {
     }
 }
 
+/// One-pole smoother in the log domain: equal ratios take equal time, so a
+/// frequency glides evenly in octaves and a time or gain evenly in ratio.
+///
+/// It decays the log distance to the target, which keeps full precision as
+/// the distance shrinks. Values must be positive (a param with `min > 0`).
+/// Settled, it returns its target exactly.
+#[derive(Clone, Copy, Debug)]
+pub struct Multiplicative {
+    value: f32,
+    target: f32,
+    /// `ln(target / value)`, exactly zero when settled.
+    distance: f32,
+    /// Per-sample decay of the distance in `[0, 1)`; `0` jumps.
+    decay: f32,
+}
+
+impl Multiplicative {
+    /// A smoother resting at `initial`, jumping until
+    /// [`set_time`](Self::set_time) is called.
+    pub const fn new(initial: f32) -> Self {
+        Self {
+            value: initial,
+            target: initial,
+            distance: 0.0,
+            decay: 0.0,
+        }
+    }
+
+    /// Sets the time constant (to 63 % of the distance in log terms).
+    pub fn set_time(&mut self, time_ms: f32, sample_rate: f32) {
+        let samples = time_ms * 0.001 * sample_rate;
+        self.decay = if samples <= 0.0 {
+            0.0
+        } else {
+            math::exp(-1.0 / samples)
+        };
+    }
+
+    /// Sets the value to move towards.
+    #[inline]
+    pub fn set_target(&mut self, target: f32) {
+        if target != self.target {
+            self.target = target;
+            self.distance = math::ln(target / self.value);
+        }
+    }
+
+    /// Jumps to `value` immediately.
+    pub fn reset(&mut self, value: f32) {
+        self.value = value;
+        self.target = value;
+        self.distance = 0.0;
+    }
+
+    /// Advances one sample and returns the new value.
+    #[inline]
+    pub fn tick(&mut self) -> f32 {
+        if self.distance != 0.0 {
+            self.distance *= self.decay;
+            if math::abs(self.distance) < SNAP_EPSILON {
+                self.distance = 0.0;
+                self.value = self.target;
+            } else {
+                self.value = self.target * math::exp(-self.distance);
+            }
+        }
+        self.value
+    }
+
+    /// Current value.
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+}
+
 /// How a param approaches a new value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SmoothingKind {
@@ -170,9 +245,14 @@ pub enum SmoothingKind {
         /// Ramp duration in milliseconds.
         ms: f32,
     },
+    /// One-pole in the log domain, for Hz, times and ratios (`min > 0`).
+    Multiplicative {
+        /// Time constant in milliseconds.
+        ms: f32,
+    },
 }
 
-/// A smoother of either kind, chosen at runtime (typically from a param's
+/// A smoother of any kind, chosen at runtime (typically from a param's
 /// descriptor).
 #[derive(Clone, Copy, Debug)]
 pub enum Smoother {
@@ -180,6 +260,15 @@ pub enum Smoother {
     Exponential(OnePole),
     /// Linear.
     Linear(LinearRamp),
+    /// Exponential in the log domain.
+    Multiplicative(Multiplicative),
+}
+
+impl Default for Smoother {
+    /// A smoother that jumps, resting at zero.
+    fn default() -> Self {
+        Self::Exponential(OnePole::new(0.0))
+    }
 }
 
 impl Smoother {
@@ -201,6 +290,11 @@ impl Smoother {
                 s.set_time(ms, sample_rate);
                 Self::Linear(s)
             }
+            SmoothingKind::Multiplicative { ms } => {
+                let mut s = Multiplicative::new(initial);
+                s.set_time(ms, sample_rate);
+                Self::Multiplicative(s)
+            }
         }
     }
 
@@ -210,6 +304,7 @@ impl Smoother {
         match self {
             Self::Exponential(s) => s.set_target(target),
             Self::Linear(s) => s.set_target(target),
+            Self::Multiplicative(s) => s.set_target(target),
         }
     }
 
@@ -218,6 +313,7 @@ impl Smoother {
         match self {
             Self::Exponential(s) => s.reset(value),
             Self::Linear(s) => s.reset(value),
+            Self::Multiplicative(s) => s.reset(value),
         }
     }
 
@@ -227,6 +323,16 @@ impl Smoother {
         match self {
             Self::Exponential(s) => s.tick(),
             Self::Linear(s) => s.tick(),
+            Self::Multiplicative(s) => s.tick(),
+        }
+    }
+
+    /// Current value.
+    pub fn value(&self) -> f32 {
+        match self {
+            Self::Exponential(s) => s.value(),
+            Self::Linear(s) => s.value(),
+            Self::Multiplicative(s) => s.value(),
         }
     }
 }
@@ -236,6 +342,31 @@ mod tests {
     use super::*;
 
     const SR: f32 = 48_000.0;
+
+    #[test]
+    fn multiplicative_moves_in_equal_ratios_and_lands_exactly() {
+        let mut s = Multiplicative::new(100.0);
+        s.set_time(10.0, SR);
+        s.set_target(10_000.0);
+        // After one time constant, 63 % of the two decades: 1.26 decades.
+        for _ in 0..480 {
+            s.tick();
+        }
+        let decades = math::log10(s.value()) - 2.0;
+        assert!((decades - 2.0 * 0.632).abs() < 0.01, "{decades}");
+        let mut previous = s.value();
+        for _ in 0..48_000 {
+            let v = s.tick();
+            assert!(v >= previous && v <= 10_000.0);
+            previous = v;
+        }
+        assert_eq!(s.value(), 10_000.0);
+        // At rest it is exact, and a reset lands at once.
+        s.set_target(10_000.0);
+        assert_eq!(s.tick(), 10_000.0);
+        s.reset(31.7);
+        assert_eq!(s.tick(), 31.7);
+    }
 
     #[test]
     fn covers_99_percent_after_five_time_constants() {

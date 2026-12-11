@@ -69,7 +69,10 @@ const EXP: Curve = Curve::Exponential;
 const LIN: Curve = Curve::Linear;
 
 const PARAMS: [ParamDescriptor; 12] = [
-    p("kick_tune", "Kick Tune", Unit::Hz, 30.0, 120.0, 48.0, EXP),
+    ParamDescriptor {
+        smoothing: Smoothing::Multiplicative { ms: 10.0 },
+        ..p("kick_tune", "Kick Tune", Unit::Hz, 30.0, 120.0, 48.0, EXP)
+    },
     p(
         "kick_decay",
         "Kick Decay",
@@ -143,7 +146,11 @@ const PARAMS: [ParamDescriptor; 12] = [
         220.0,
         EXP,
     ),
-    p("drive", "Drive", Unit::Percent, 0.0, 1.0, 0.25, LIN),
+    // Drive moves loudness by up to 9 dB, so it glides like a gain.
+    ParamDescriptor {
+        smoothing: Smoothing::Exponential { ms: 20.0 },
+        ..p("drive", "Drive", Unit::Percent, 0.0, 1.0, 0.25, LIN)
+    },
     ParamDescriptor {
         smoothing: Smoothing::Linear { ms: 10.0 },
         ..p("level", "Level", Unit::Percent, 0.0, 1.0, 0.8, Curve::Fader)
@@ -276,6 +283,12 @@ pub struct Drums {
     sample_rate: f32,
     noise: WhiteNoise,
     level: Smoother,
+    /// The kick's tune glides, so a turn bends the pitch instead of
+    /// kinking the waveform.
+    kick_tune: Smoother,
+    /// Drive glides; [`Self::applied_drive`] is the value the saturator holds.
+    drive: Smoother,
+    applied_drive: f32,
     saturator: Saturator,
     // Kick: sine with a falling pitch, plus a click.
     kick_phase: f32,
@@ -325,6 +338,13 @@ impl Drums {
             sample_rate: 48_000.0,
             noise: WhiteNoise::new(0xD5_0001),
             level: Smoother::new(PARAMS[LEVEL].smoothing, PARAMS[LEVEL].default, 48_000.0),
+            kick_tune: Smoother::new(
+                PARAMS[KICK_TUNE].smoothing,
+                PARAMS[KICK_TUNE].default,
+                48_000.0,
+            ),
+            drive: Smoother::new(PARAMS[DRIVE].smoothing, PARAMS[DRIVE].default, 48_000.0),
+            applied_drive: PARAMS[DRIVE].default,
             saturator: Saturator::default(),
             kick_phase: 0.0,
             kick_amp: Decay::default(),
@@ -352,7 +372,27 @@ impl Drums {
             makeup: 1.0,
         };
         d.apply_params();
+        d.saturator.set(1.0, 0.15, d.sample_rate);
+        d.set_drive(d.applied_drive);
         d
+    }
+
+    /// Builds the smoothers at the current params and sample rate.
+    fn rest_smoothers(&mut self) {
+        let (p, sr) = (self.params, self.sample_rate);
+        self.level = Smoother::new(PARAMS[LEVEL].smoothing, p[LEVEL], sr);
+        self.kick_tune = Smoother::new(PARAMS[KICK_TUNE].smoothing, p[KICK_TUNE], sr);
+        self.drive = Smoother::new(PARAMS[DRIVE].smoothing, p[DRIVE], sr);
+        self.saturator.set(1.0, 0.15, sr);
+        self.set_drive(p[DRIVE]);
+    }
+
+    /// Applies a drive amount (`0..=1`) to the saturator and its makeup.
+    fn set_drive(&mut self, amount: f32) {
+        let drive = 1.0 + 7.0 * amount;
+        self.saturator.set_drive(drive);
+        self.makeup = math::sqrt(drive);
+        self.applied_drive = amount;
     }
 
     fn apply_params(&mut self) {
@@ -374,9 +414,6 @@ impl Drums {
         self.clap.coef = decay_coef(p[CLAP_DECAY], sr);
         self.clap_burst.coef = decay_coef(9.0, sr);
         self.clap_filter.set(1_100.0, 1.8, sr);
-        let drive = 1.0 + 7.0 * p[DRIVE];
-        self.saturator.set(drive, 0.15, sr);
-        self.makeup = math::sqrt(drive);
     }
 
     fn trigger(&mut self, voice: i32, velocity: f32) {
@@ -438,10 +475,11 @@ impl Drums {
             let noise = self.noise.tick();
             let mut mix = 0.0;
 
+            let tune = self.kick_tune.tick();
             if self.kick_amp.active() {
                 let bend = self.kick_pitch.tick();
                 let punch = p[KICK_PUNCH];
-                let hz = p[KICK_TUNE] * (1.0 + (2.0 + 6.0 * punch) * bend * bend);
+                let hz = tune * (1.0 + (2.0 + 6.0 * punch) * bend * bend);
                 self.kick_phase = (self.kick_phase + hz * inv_sr).fract();
                 let body = math::sin(math::TAU * self.kick_phase) * self.kick_amp.tick();
                 self.kick_last = body;
@@ -489,6 +527,10 @@ impl Drums {
                 mix += 1.4 * self.clap_filter.tick(noise, SvfMode::Bandpass) * env;
             }
 
+            let drive = self.drive.tick();
+            if drive != self.applied_drive {
+                self.set_drive(drive);
+            }
             *sample = self.saturator.tick(mix) * self.makeup * self.level.tick();
         }
     }
@@ -539,7 +581,7 @@ impl Module for Drums {
 
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
-        self.level = Smoother::new(PARAMS[LEVEL].smoothing, self.params[LEVEL], ctx.sample_rate);
+        self.rest_smoothers();
         self.apply_params();
     }
 
@@ -548,14 +590,14 @@ impl Module for Drums {
         *self = Self::new();
         self.sample_rate = sr;
         self.params.copy_from_slice(params);
-        self.level = Smoother::new(PARAMS[LEVEL].smoothing, params[LEVEL], sr);
+        self.rest_smoothers();
         self.apply_params();
     }
 
     fn display_pitch(&self) -> f32 {
         if self.kick_amp.active() {
             let bend = self.kick_pitch.value;
-            self.params[KICK_TUNE] * (1.0 + (2.0 + 6.0 * self.params[KICK_PUNCH]) * bend * bend)
+            self.kick_tune.value() * (1.0 + (2.0 + 6.0 * self.params[KICK_PUNCH]) * bend * bend)
         } else if self.snare_tone.active() {
             self.params[SNARE_TUNE]
         } else {
@@ -569,6 +611,8 @@ impl Module for Drums {
             self.apply_params();
         }
         self.level.set_target(ctx.params[LEVEL]);
+        self.kick_tune.set_target(ctx.params[KICK_TUNE]);
+        self.drive.set_target(ctx.params[DRIVE]);
         let events = ctx.events;
         let out = &mut *ctx.outputs[0];
         segments(ctx.frames, events, |seg| match seg {
