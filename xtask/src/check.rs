@@ -22,8 +22,24 @@ const PERMISSIVE: &[&str] = &[
     "Unicode-DFS-2016",
 ];
 
-/// Weak-copyleft crates allowed as unmodified dependencies, by name.
-const MPL_ALLOWED: &[&str] = &[];
+/// The only external crates a workspace member may name, each with its
+/// reason. Own, researched implementations come first: a crate joins this
+/// list only where writing it is impractical, and only under a permissive
+/// licence.
+const ALLOWED_DEPENDENCIES: &[(&str, &str)] = &[
+    (
+        "libm",
+        "float rounding and roots that `core` lacks in `no_std`; transcendentals use `confu_dsp::math`",
+    ),
+    ("proptest", "test-only property testing with shrinking"),
+    (
+        "loom",
+        "test-only model checking of the lock-free transfer (cfg loom)",
+    ),
+    ("serde", "xtask only, never shipped"),
+    ("serde_json", "xtask only, never shipped"),
+    ("sha2", "xtask only, never shipped: oracle hashes"),
+];
 
 /// Runs the checks; `fast` skips clippy and the test suite.
 pub fn all(fast: bool) -> Result {
@@ -88,6 +104,14 @@ struct Package {
     id: String,
     name: String,
     license: Option<String>,
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    name: String,
+    /// Set for a path dependency (a workspace member).
+    path: Option<String>,
 }
 
 fn permissive(expr: &str) -> bool {
@@ -106,12 +130,28 @@ fn licences() -> Result {
         &["metadata", "--format-version", "1", "--locked"],
     )?;
     let meta: Metadata = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    let unlisted: Vec<String> = meta
+        .packages
+        .iter()
+        .filter(|p| meta.workspace_members.contains(&p.id))
+        .flat_map(|p| {
+            p.dependencies
+                .iter()
+                .filter(|d| d.path.is_none())
+                .filter(|d| !ALLOWED_DEPENDENCIES.iter().any(|(name, _)| *name == d.name))
+                .map(move |d| format!("{} -> {}", p.name, d.name))
+        })
+        .collect();
+    if !unlisted.is_empty() {
+        return Err(format!(
+            "dependencies not in ALLOWED_DEPENDENCIES (write our own, or add one with its reason): {}",
+            unlisted.join(", ")
+        ));
+    }
     let bad: Vec<String> = meta
         .packages
         .iter()
-        .filter(|p| {
-            !meta.workspace_members.contains(&p.id) && !MPL_ALLOWED.contains(&p.name.as_str())
-        })
+        .filter(|p| !meta.workspace_members.contains(&p.id))
         .filter(|p| !p.license.as_deref().is_some_and(permissive))
         .map(|p| {
             format!(

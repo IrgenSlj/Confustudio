@@ -379,7 +379,9 @@ and dropped frames, shown in a debug panel and sent in telemetry.
 **G4 One command.** `cargo xtask check` runs exactly what CI runs.
 
 **G5 Guards.**
-- A licence check refuses copyleft.
+- Own, researched Rust implementations come first. A workspace member may
+  name only the external crates on the check's allowlist, each with its
+  reason, and every crate in the build must be permissively licensed.
 - Brand grep runs before every commit.
 - A test count may never drop, and no new ignored tests are allowed.
 
