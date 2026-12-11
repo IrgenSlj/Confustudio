@@ -18,20 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the pinned toolchain (rust-toolchain.toml)
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo xtask check
-      - name: Rerun the checks of passing ledger rows
-        run: cargo xtask ledger verify
-
-  oracle:
-    # The legacy build reproduces every hash on Linux too, so the oracle
-    # does not depend on the machine it was captured on.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
         with:
+          # The legacy-final tag: passing oracle rows rebuild the legacy CLI.
           fetch-depth: 0
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
@@ -40,4 +28,6 @@ jobs:
           workspaces: |
             .
             target/legacy
-      - run: cargo xtask oracle legacy
+      - run: cargo xtask check
+      - name: Rerun the checks of passing ledger rows
+        run: cargo xtask ledger verify
