@@ -1,6 +1,8 @@
 //! Dynamic quality bar for every registered module: param jumps never click,
 //! tails never go subnormal, and every module settles to exact silence.
 
+mod support;
+
 use confu_sdk::{
     Event, EventKind, EventQueue, Module, ModuleDescriptor, PrepareContext, ProcessContext,
     Smoothing, Transport,

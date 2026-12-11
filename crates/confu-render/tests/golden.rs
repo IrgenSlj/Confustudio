@@ -4,6 +4,8 @@
 //! `cargo run -p confu-cli --release -- measure --write-golden` and commit it.
 //! Every metric is lower-is-better, so improvements only ever lower values.
 
+mod support;
+
 use confu_render::report::{dsp_metrics, parse_golden_json};
 
 /// Allowed noise between machines and toolchains, in dB.

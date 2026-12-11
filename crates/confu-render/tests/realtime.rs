@@ -1,68 +1,17 @@
-//! Realtime safety: `process` must never allocate.
+//! Realtime safety: `process` must never allocate or free.
 //!
-//! A counting global allocator records allocations made by the current thread
-//! while counting is switched on. Other tests in this binary run on other
-//! threads and are not counted.
+//! The support allocator counts heap calls made by the current thread while
+//! counting is switched on. Other tests in this binary run on other threads
+//! and are not counted.
 
 mod support;
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
-use confu_engine::{DEFAULT_MAX_BLOCK, Engine};
-use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, Transport};
-
-struct Counting;
-
-thread_local! {
-    static COUNTING: Cell<bool> = const { Cell::new(false) };
-    static COUNT: Cell<usize> = const { Cell::new(0) };
-}
-
-fn record() {
-    // `try_with` because the allocator can run during thread teardown.
-    let _ = COUNTING.try_with(|on| {
-        if on.get() {
-            let _ = COUNT.try_with(|c| c.set(c.get() + 1));
-        }
-    });
-}
-
-// SAFETY: every method forwards to `System` unchanged; counting only touches
-// const-initialized thread-locals, which never allocate.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        record();
-        // SAFETY: caller upholds `GlobalAlloc::alloc`'s contract.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        record();
-        // SAFETY: caller upholds `GlobalAlloc::alloc_zeroed`'s contract.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        record();
-        // SAFETY: caller upholds `GlobalAlloc::realloc`'s contract.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: caller upholds `GlobalAlloc::dealloc`'s contract.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-/// Runs `f` and returns how many allocations it made on this thread.
-fn allocations_in(f: impl FnOnce()) -> usize {
-    COUNT.with(|c| c.set(0));
-    COUNTING.with(|on| on.set(true));
-    f();
-    COUNTING.with(|on| on.set(false));
-    COUNT.with(Cell::get)
-}
+use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
+use confu_sdk::{
+    Block, Event, EventKind, EventQueue, Family, Module, ModuleDescriptor, ModuleFactory,
+    ModuleKind, PrepareContext, ProcessContext, Transport,
+};
+use support::heap_calls_in as allocations_in;
 
 #[test]
 fn the_counter_catches_allocations() {
@@ -72,6 +21,64 @@ fn the_counter_catches_allocations() {
         std::hint::black_box(vec![0u8; 64]);
     });
     assert!(count >= 1);
+}
+
+static LEAKY: ModuleDescriptor = ModuleDescriptor {
+    id: "test.leaky",
+    name: "Leaky",
+    version: 1,
+    kind: ModuleKind::Instrument,
+    params: &[],
+    inputs: &[],
+    outputs: &[],
+    block: Block {
+        family: Family::Sound,
+        input: None,
+        output: None,
+        controls: &[],
+        pages: &[],
+    },
+};
+
+/// Allocates on every block: what the heap guard exists to catch.
+struct Leaky;
+
+impl Module for Leaky {
+    fn descriptor(&self) -> &'static ModuleDescriptor {
+        &LEAKY
+    }
+    fn prepare(&mut self, _: &PrepareContext) {}
+    fn reset(&mut self, _: &[f32]) {}
+    fn process(&mut self, _: &mut ProcessContext<'_, '_>) {
+        std::hint::black_box(Vec::<u8>::with_capacity(16));
+    }
+}
+
+struct LeakyFactory;
+
+impl ModuleFactory for LeakyFactory {
+    fn descriptors(&self) -> &'static [&'static ModuleDescriptor] {
+        static ALL: [&ModuleDescriptor; 1] = [&LEAKY];
+        &ALL
+    }
+    fn create(&self, id: &str) -> Option<Box<dyn Module>> {
+        (id == LEAKY.id).then(|| Box::new(Leaky) as Box<dyn Module>)
+    }
+}
+
+/// B1: every render test binary runs the engine under the heap guard, so a
+/// module that allocates fails whichever test plays it.
+#[test]
+#[should_panic(expected = "Engine::process touched the heap")]
+fn pattern_b1_the_heap_guard_fails_an_allocating_module() {
+    let patch = Patch::from_json(
+        r#"{"modules": [{"slot": 0, "type": "test.leaky"}]}"#,
+        &LeakyFactory,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(&LeakyFactory, 48_000.0, DEFAULT_MAX_BLOCK, &patch);
+    let (mut left, mut right) = ([0.0; 64], [0.0; 64]);
+    engine.process(&mut left, &mut right);
 }
 
 #[test]

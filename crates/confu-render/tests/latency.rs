@@ -1,6 +1,8 @@
 //! Latency: what each module reports (B5) against where its output lands,
 //! and the uncompensated paths it adds up to.
 
+mod support;
+
 use confu_engine::{Engine, Patch};
 use confu_modules::{limiter::Limiter, osc::Osc};
 use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};

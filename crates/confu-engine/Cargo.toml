@@ -13,6 +13,10 @@ confu-dsp.workspace = true
 confu-json.workspace = true
 confu-sdk.workspace = true
 
+[features]
+# Test builds only: lets a test allocator fail audio-thread heap use (B1).
+heap-guard = []
+
 [dev-dependencies]
 confu-modules.workspace = true
 

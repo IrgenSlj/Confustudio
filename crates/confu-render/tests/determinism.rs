@@ -1,6 +1,8 @@
 //! Determinism (B8): every patch renders the same bits at any block size, at
 //! every rate, from the start and after a locate.
 
+mod support;
+
 use confu_engine::{Engine, Patch};
 
 const PATCHES: &[(&str, &str)] = &[

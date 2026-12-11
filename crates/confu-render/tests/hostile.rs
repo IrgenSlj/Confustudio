@@ -10,6 +10,8 @@
 //! subnormal (B1: decaying state snaps first); and the same bits at every
 //! block size (B8).
 
+mod support;
+
 use std::sync::Arc;
 
 use confu_assets::Sample;

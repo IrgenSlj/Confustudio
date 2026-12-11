@@ -2,6 +2,8 @@
 //! plays exactly once on the frame its tick falls on, and synced delays
 //! bend smoothly instead of clicking.
 
+mod support;
+
 use std::sync::{Arc, Mutex};
 
 use confu_engine::repeat::Pattern;
@@ -92,7 +94,10 @@ fn glide(
     seconds: u64,
     start: impl FnOnce(&mut Engine),
 ) -> (Vec<f64>, Vec<(u64, f32)>) {
-    let log = Log::default();
+    // Reserved and locked once, so the probe neither grows its log nor
+    // creates its lock (lazily allocated on some platforms) inside process.
+    let log = Log::new(Mutex::new(Vec::with_capacity(1 << 16)));
+    drop(log.lock());
     let all = [confu_modules::REGISTRY, &[&PROBE]].concat();
     let factory: &'static Probed = Box::leak(Box::new(Probed(log.clone(), all.leak())));
     let patch = Patch::from_json(patch, factory).unwrap();

@@ -5,6 +5,8 @@
 //! raises far above any 1 kHz tone (A4). The held renders keep a decaying
 //! note fair: a step that arrives sooner is louder sooner, not rougher.
 
+mod support;
+
 use std::sync::Arc;
 
 use confu_assets::Sample;

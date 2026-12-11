@@ -15,6 +15,7 @@
 
 pub mod bypass;
 pub mod guard;
+pub mod heap_guard;
 pub mod metronome;
 pub mod modulation;
 pub mod patch;
@@ -907,6 +908,7 @@ impl Engine {
     /// Renders stereo audio. `left` and `right` must have equal lengths.
     /// Realtime-safe: never allocates.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let _scope = heap_guard::Scope::enter("Engine::process");
         assert_eq!(left.len(), right.len(), "channel lengths differ");
         let mut done = 0;
         while done < left.len() {

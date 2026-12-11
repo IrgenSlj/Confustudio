@@ -1,6 +1,6 @@
 //! `cargo xtask check`: exactly what CI runs.
 
-use crate::{Result, layers, ledger, manual, output, root, run};
+use crate::{Result, layers, ledger, manual, output, realtime, root, run};
 use serde::Deserialize;
 use std::process::Command;
 
@@ -55,6 +55,7 @@ pub fn all(fast: bool) -> Result {
     step("brands", brands)?;
     step("wall clock", no_wall_clock)?;
     step("deterministic DSP", deterministic_dsp)?;
+    step("real-time crates", realtime::check)?;
     step("portable core", portable)?;
     if fast {
         step("build", || {

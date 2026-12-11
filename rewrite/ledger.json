@@ -198,7 +198,7 @@
 {"id":"pattern.A3","area":"pattern","behaviour":"Record what was heard","source":"docs/ARCHITECTURE.md","decision":"new","spec":"A3","check":"test named by the row id","milestone":"M6","passes":false},
 {"id":"pattern.A4","area":"pattern","behaviour":"Parameter smoothing and per-module control rates","source":"docs/ARCHITECTURE.md","decision":"new","spec":"A4","check":"cargo test --release -p confu-render --test zipper","milestone":"M2","passes":true},
 {"id":"pattern.A5","area":"pattern","behaviour":"One modulation model","source":"docs/ARCHITECTURE.md","decision":"new","spec":"A5","check":"test named by the row id","milestone":"M6","passes":false},
-{"id":"pattern.B1","area":"pattern","behaviour":"Real-time safety guards in CI","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B1","check":"test named by the row id","milestone":"M2","passes":false},
+{"id":"pattern.B1","area":"pattern","behaviour":"Real-time safety guards in CI","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B1","check":"cargo test --release -p confu-render --test realtime","milestone":"M2","passes":true},
 {"id":"pattern.B2","area":"pattern","behaviour":"Factory and staged installs","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B2","check":"test named by the row id","milestone":"M2","passes":false},
 {"id":"pattern.B3","area":"pattern","behaviour":"One declaration per module","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B3","check":"cargo test --release -p confu-modules pattern_b3","milestone":"M2","passes":true},
 {"id":"pattern.B4","area":"pattern","behaviour":"One strip chain with named taps","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B4","check":"test named by the row id","milestone":"M7","passes":false},

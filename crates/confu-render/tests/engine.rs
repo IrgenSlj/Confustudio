@@ -1,6 +1,8 @@
 //! Engine acceptance: sample-accurate timing at any block size, determinism,
 //! cycles, and the final limiter's true-peak ceiling.
 
+mod support;
+
 use confu_engine::{Engine, Patch};
 use confu_render::render_engine;
 

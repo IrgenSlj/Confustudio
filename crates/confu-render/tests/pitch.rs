@@ -7,6 +7,8 @@
 //! (detune, drift, vibrato, glide, chorus, filter sweeps) are set neutral:
 //! a moving filter shifts phase and would read as a pitch error.
 
+mod support;
+
 use confu_assets::Sample;
 use confu_engine::{Engine, Patch};
 use confu_modules::piano;

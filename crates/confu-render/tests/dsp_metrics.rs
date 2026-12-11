@@ -3,6 +3,8 @@
 //! saturator. The ratcheting baselines live in `tests/legacy/golden/metrics.json`
 //! (see `golden.rs`).
 
+mod support;
+
 use confu_dsp::filter::{Ladder, Svf, SvfMode};
 use confu_dsp::osc::Waveform;
 use confu_render::report::{

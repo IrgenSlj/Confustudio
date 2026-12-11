@@ -245,6 +245,7 @@ pub const MAX_WRITE_VALUES: usize = 512;
 /// byte position of the first malformed record (records before it are
 /// applied). Never allocates.
 pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
+    let _scope = crate::heap_guard::Scope::enter("protocol::apply");
     let mut applied = 0;
     for op in decode(bytes) {
         match op? {

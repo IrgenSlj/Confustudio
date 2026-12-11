@@ -2,6 +2,8 @@
 //! click-free crossfade, tails that ring out and then stop costing CPU, and
 //! renders that are bit-identical at any host block size.
 
+mod support;
+
 use confu_engine::{BypassMode, Engine, Patch};
 
 const SR: f32 = 48_000.0;

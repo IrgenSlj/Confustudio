@@ -77,9 +77,12 @@ target is per voice. Automation is saved; live modulation is runtime only.
 
 **B1 Real-time safety.** No allocation, lock, `try_lock`, syscall or
 unbounded work in `process`.
-- Native CI runs every render test under an allocation guard and the
-  real-time sanitizer (`#[nonblocking]` on `process`); the WASM test build
-  counts allocations. The first block may be relaxed; later blocks may not.
+- Every render test runs under a heap guard: `Engine::process` and
+  `protocol::apply` fail the test if they allocate or free, from the first
+  block. `xtask check` bans locks, blocking, I/O, threads and printing from
+  the library code of the audio crates. The toolchain's real-time sanitizer
+  is nightly-only; it joins CI when it is stable. The worklet's WASM test
+  build counts allocations the same way once the worklet crate lands.
 - No flush-to-zero mode (undefined in Rust, impossible in WASM); decaying
   state snaps before it becomes subnormal.
 - NaN or Inf at a strip output becomes silence and lights the bad-audio

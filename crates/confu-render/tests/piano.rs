@@ -1,5 +1,7 @@
 //! Measurements of the actual piano module at its normal event input.
 
+mod support;
+
 use confu_dsp::math;
 use confu_render::spectrum::{mean_power, power_spectrum};
 use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, ProcessContext, Transport};

@@ -5,6 +5,7 @@ mod layers;
 mod ledger;
 mod manual;
 mod oracle;
+mod realtime;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
