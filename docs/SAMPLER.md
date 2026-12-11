@@ -46,7 +46,7 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
   including fractional reads and frequent retriggers, measured 0.05% of one
   native ARM64 core against the 0.5% regression budget.
 
-[S1 engine details](SYSTEMS.md#13-sampler)
+[S1 engine details](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/docs/SYSTEMS.md#13-sampler)
 
 The remaining sections describe the later multi-slot, shaping and capture
 design. The first release uses bounded contiguous assets, per-instrument
@@ -132,7 +132,7 @@ canonicalization. Include samples in S1 project interchange so local
 storage eviction does not destroy the only copy.
 [Web Audio decoding and resampling](https://www.w3.org/TR/webaudio/#dom-baseaudiocontext-decodeaudiodata)
 
-The existing [Keep WAV](BROWSER-AUDIO.md#storage-and-document-wiring) uses a rolling
+The existing [Keep WAV](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/docs/BROWSER-AUDIO.md#storage-and-document-wiring) uses a rolling
 master ring in the worklet with engine-timed bar cues. S3 adds engine tap
 capture and exact whole-bar extraction for Keep → pad.
 

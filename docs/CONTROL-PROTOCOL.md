@@ -30,9 +30,9 @@ slice by slice ([Build order](#build-order)). Architecture:
 | Piece | Crate | Notes |
 | --- | --- | --- |
 | Envelope, dispatcher, registry, validation, gestures, leases, jobs table, permissions | `confu-control` | `no_std` + `alloc`, no I/O, no clock: the host passes time in. |
-| Command declarations | each session schema (`confu-doc` for the song) | One declaration per command (see [Registry](#registry)). |
-| History, revision | `confu-session` (moved out of `confu-doc`) | Exact inverses already exist (`History::apply`). |
-| Transports | `confu-cli serve` (stdio, loopback socket), `confu-doc-web` (in-page), MCP adapter | Framing and auth only; every transport calls the same dispatcher. |
+| Command declarations | each session schema (`confu-song` for the song) | One declaration per command (see [Registry](#registry)). |
+| History, revision | `confu-session` | Exact inverses already exist (`History::apply`). |
+| Transports | `confu-cli serve` (stdio, loopback socket), `confu-app` (in-page), MCP adapter | Framing and auth only; every transport calls the same dispatcher. |
 | Semantic tree and pointer injection | `confu-surface` | `ui.*` methods. |
 
 ## Framing
@@ -115,7 +115,7 @@ those variants.
 
 - A session's revision is a `u64` that grows by one with every applied
   change, including undo and redo. It never wraps and never repeats within
-  a session. (`confu-doc-web` keeps a wrapping `u32` today: widen it.)
+  a session.
 - Opening or replacing the document starts a new `sessionId` (random, 128
   bits) and revision 0. Every reply that reads or changes the document
   carries `sessionId` and `revision`.
@@ -388,9 +388,9 @@ process's trust.
   schema is generated from the rows (`commands` is the source of truth). It
   also maps `doc.inspect` to resources and jobs to long-running tool calls.
   The adapter holds no logic of its own.
-- **In-page.** `confu-doc-web` exposes `request(line) → line` to the app's
-  own code. The in-app assistant calls it with an agent identity. Dev and
-  e2e builds also expose it to Playwright. Production builds never expose it
+- **In-page.** `confu-app` calls the dispatcher directly with
+  `request(line) → line`. The in-app assistant calls it with an agent
+  identity. Dev and e2e builds also expose it to Playwright. Production builds never expose it
   to page scripts other than our own.
 
 ## Conformance

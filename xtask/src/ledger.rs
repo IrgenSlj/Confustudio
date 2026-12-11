@@ -1,0 +1,252 @@
+//! The rewrite ledger (`rewrite/ledger.json`) and state (`rewrite/state.json`).
+//!
+//! Every behaviour the rewrite keeps, changes, drops or adds is one row. A
+//! row passes only through `ledger pass`, which runs its check first; CI
+//! reruns the checks of passing rows.
+
+use crate::{Result, read_json, root, run};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+const LEDGER: &str = "rewrite/ledger.json";
+const STATE: &str = "rewrite/state.json";
+const DECISIONS: [&str; 4] = ["keep", "change", "drop", "new"];
+
+/// One behaviour of the product.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Row {
+    /// Stable id: `area.name`.
+    pub id: String,
+    /// Product area.
+    pub area: String,
+    /// What a player or a test observes.
+    pub behaviour: String,
+    /// Where the behaviour comes from.
+    pub source: String,
+    /// keep, change, drop or new.
+    pub decision: String,
+    /// Pattern ids or the spec section.
+    pub spec: String,
+    /// A `cargo ...` command once the check exists; prose before that.
+    pub check: String,
+    /// The milestone that delivers it.
+    pub milestone: String,
+    /// Set only by `ledger pass`.
+    pub passes: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Ledger {
+    rows: Vec<Row>,
+}
+
+/// A question for the owner, parked so work continues elsewhere.
+#[derive(Serialize, Deserialize)]
+struct Blocked {
+    row: String,
+    question: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct State {
+    milestone: String,
+    blocked: Vec<Blocked>,
+}
+
+fn milestone_number(m: &str) -> Result<u8> {
+    m.strip_prefix('M')
+        .and_then(|n| n.parse().ok())
+        .filter(|n| *n <= 9)
+        .ok_or_else(|| format!("bad milestone `{m}` (M0–M9)"))
+}
+
+fn load() -> Result<Vec<Row>> {
+    Ok(read_json::<Ledger>(LEDGER)?.rows)
+}
+
+fn save(rows: &[Row]) -> Result {
+    let mut text = String::from("{\"rows\": [\n");
+    for (i, row) in rows.iter().enumerate() {
+        text.push_str(&serde_json::to_string(row).map_err(|e| e.to_string())?);
+        text.push_str(if i + 1 < rows.len() { ",\n" } else { "\n" });
+    }
+    text.push_str("]}\n");
+    std::fs::write(root().join(LEDGER), text).map_err(|e| format!("{LEDGER}: {e}"))
+}
+
+fn load_state() -> Result<State> {
+    read_json(STATE)
+}
+
+fn save_state(state: &State) -> Result {
+    let text = serde_json::to_string_pretty(state).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(root().join(STATE), text).map_err(|e| format!("{STATE}: {e}"))
+}
+
+fn runnable(check: &str) -> Option<Vec<&str>> {
+    let mut words = check.split_whitespace();
+    (words.next() == Some("cargo")).then(|| words.collect())
+}
+
+/// Checks the ledger's shape: ids, decisions, milestones, passing rows.
+pub fn validate() -> Result {
+    let rows = load()?;
+    let mut seen = BTreeSet::new();
+    let mut problems = Vec::new();
+    for row in &rows {
+        if !seen.insert(row.id.as_str()) {
+            problems.push(format!("{}: duplicate id", row.id));
+        }
+        let id_ok = row.id.contains('.')
+            && row
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-/@".contains(c));
+        if !id_ok {
+            problems.push(format!(
+                "{}: id must be `area.name` in [A-Za-z0-9._-/@]",
+                row.id
+            ));
+        }
+        if !DECISIONS.contains(&row.decision.as_str()) {
+            problems.push(format!("{}: decision `{}`", row.id, row.decision));
+        }
+        if let Err(e) = milestone_number(&row.milestone) {
+            problems.push(format!("{}: {e}", row.id));
+        }
+        if row.passes && runnable(&row.check).is_none() {
+            problems.push(format!("{}: passes without a runnable check", row.id));
+        }
+    }
+    let state = load_state()?;
+    milestone_number(&state.milestone)?;
+    for b in &state.blocked {
+        if !seen.contains(b.row.as_str()) {
+            problems.push(format!(
+                "state: blocked row `{}` is not in the ledger",
+                b.row
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("ledger:\n  {}", problems.join("\n  ")))
+    }
+}
+
+/// Prints the milestone, progress per milestone, the next rows and blocked questions.
+pub fn status() -> Result {
+    validate()?;
+    let rows = load()?;
+    let state = load_state()?;
+    let mut per: BTreeMap<u8, (usize, usize)> = BTreeMap::new();
+    for row in &rows {
+        let e = per.entry(milestone_number(&row.milestone)?).or_default();
+        e.1 += 1;
+        e.0 += usize::from(row.passes);
+    }
+    println!("milestone {}", state.milestone);
+    let line: Vec<String> = per
+        .iter()
+        .map(|(m, (p, t))| format!("M{m} {p}/{t}"))
+        .collect();
+    println!("ledger    {}", line.join("  "));
+    let blocked: BTreeSet<&str> = state.blocked.iter().map(|b| b.row.as_str()).collect();
+    let mut next: Vec<&Row> = rows
+        .iter()
+        .filter(|r| !r.passes && !blocked.contains(r.id.as_str()))
+        .collect();
+    next.sort_by_key(|r| milestone_number(&r.milestone).unwrap_or(9));
+    println!("next");
+    for row in next.iter().take(5) {
+        println!("  {} {}  {}", row.milestone, row.id, row.behaviour);
+    }
+    if !state.blocked.is_empty() {
+        println!("blocked");
+        for b in &state.blocked {
+            println!("  {}: {}", b.row, b.question);
+        }
+    }
+    Ok(())
+}
+
+/// Runs the row's check and marks it passing.
+pub fn pass(id: &str) -> Result {
+    let mut rows = load()?;
+    let row = rows
+        .iter_mut()
+        .find(|r| r.id == id)
+        .ok_or_else(|| format!("no row `{id}`"))?;
+    let args = runnable(&row.check).ok_or_else(|| {
+        format!("`{id}` has no runnable check: write its test, then set check to the cargo command")
+    })?;
+    run(&root(), "cargo", &args)?;
+    row.passes = true;
+    save(&rows)?;
+    println!("{id} passes");
+    Ok(())
+}
+
+/// Reruns every passing row's check (each distinct command once).
+pub fn verify() -> Result {
+    let rows = load()?;
+    let mut by_check: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for row in rows.iter().filter(|r| r.passes) {
+        by_check
+            .entry(row.check.as_str())
+            .or_default()
+            .push(&row.id);
+    }
+    let mut failed = Vec::new();
+    for (check, ids) in &by_check {
+        let args = runnable(check).ok_or_else(|| format!("`{check}` is not runnable"))?;
+        if let Err(e) = run(&root(), "cargo", &args) {
+            failed.push(format!("{} ({e})", ids.join(", ")));
+        }
+    }
+    println!(
+        "{} checks for {} passing rows",
+        by_check.len(),
+        rows.iter().filter(|r| r.passes).count()
+    );
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("passing rows now fail:\n  {}", failed.join("\n  ")))
+    }
+}
+
+/// Fails unless every row up to `m` passes; when the current milestone is
+/// complete, the state moves to the next one.
+pub fn milestone(m: &str) -> Result {
+    let n = milestone_number(m)?;
+    let rows = load()?;
+    let mut open = Vec::new();
+    for row in &rows {
+        if milestone_number(&row.milestone)? <= n && !row.passes {
+            open.push(format!("{} {}", row.milestone, row.id));
+        }
+    }
+    if !open.is_empty() {
+        let more = if open.len() > 20 {
+            format!("\n  … {} more", open.len() - 20)
+        } else {
+            String::new()
+        };
+        open.truncate(20);
+        return Err(format!("{m} is not done:\n  {}{more}", open.join("\n  ")));
+    }
+    let mut state = load_state()?;
+    if state.milestone == m && n < 9 {
+        state.milestone = format!("M{}", n + 1);
+        save_state(&state)?;
+    }
+    println!("{m} done; milestone {}", state.milestone);
+    Ok(())
+}
+
+/// Rewrites the ledger in its canonical one-row-per-line form.
+pub fn normalize() -> Result {
+    save(&load()?)
+}

@@ -1,9 +1,12 @@
 # Rust
 /target
 
-# Web app (M3+)
+# Web build outputs
 node_modules/
 dist/
+
+# Leftovers of a local legacy checkout (the legacy app lives on the legacy branch)
+/app/
 
 # Local environment and editors
 .env
@@ -17,8 +20,8 @@ dist/
 # Local research notes (reference products, manuals, links). Never committed.
 .research/
 
-# Original artwork: the raster sources of the printed faces. The app ships
-# traced SVGs (app/src/gb1/design/pedals/); originals stay local.
+# Original artwork: the raster sources of the printed faces. The repo keeps
+# traced SVGs (assets/pedals/); originals stay local.
 artworks*/
 *.psd
 *.kra

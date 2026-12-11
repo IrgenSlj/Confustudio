@@ -18,4 +18,4 @@ For the contributor challenge, open a pull request with your shared cap file, an
 
 ## Built-in designs
 
-The Claude Design collection in [the cap directory](../app/src/gb1/design/caps/) contains the original `confu.cap/1` recipes and the supplied cap portraits, with their reference LED rings removed. Use those recipes and the included [schema](../app/src/gb1/design/caps/cap.schema.json) if you also want to submit a material or geometry recipe. The browser library uses the portrait artwork.
+The design collection in [the cap directory](../assets/caps/) contains the original `confu.cap/1` recipes and the supplied cap portraits, with their reference LED rings removed. Use those recipes and the included [schema](../assets/caps/cap.schema.json) if you also want to submit a material or geometry recipe. The browser library uses the portrait artwork.

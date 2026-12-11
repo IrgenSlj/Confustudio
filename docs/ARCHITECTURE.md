@@ -1,0 +1,427 @@
+# Architecture
+
+How CONFUstudio is built: the patterns every crate, host and view
+follows, and the order the rewrite lands in. Each pattern has a rule, a
+spec and a check. [Platform](PLATFORM.md) holds products, layers and
+platform decisions; [control protocol](CONTROL-PROTOCOL.md) and
+[touch](TOUCH.md) hold their own specs.
+
+Everything is Rust except the browser's unavoidable glue: the page
+loader, the AudioWorklet processor shim and the service worker. The
+interface is egui, drawn with the existing art, fonts and layout.
+
+## A. Time and events
+
+**A1 One clock.** The engine's output frame is the only time.
+- `Frame(u64)` counts output frames. Engine beat position is `f64` beats,
+  with tempo ramps computed in closed form per segment; integer 960 PPQ is
+  for saved positions only.
+- `tick_at` and `frame_of` are the only converters. Input timestamps become
+  frames once at the host edge (browser: `getOutputTimestamp`, re-sampled
+  often; MIDI shares the same time base). Telemetry carries frames.
+- MIDI clock out, sync and schedules derive from the same counter; the wall
+  clock drives animation only.
+- Check: frame → beat → frame within one frame, monotonic and identical at
+  every block size; a lint refuses wall-clock reads outside animation.
+
+**A2 One event stream.** Every note and parameter change is an event.
+- `Event { offset: u32, kind }`, sorted per block with a total order at
+  equal offsets (note-off, param, note-on). Kinds: `NoteOn { id, key,
+  tuning, velocity }`, `NoteOff`, `NoteChoke`, `NoteExpr { id, pitch |
+  pressure | timbre | pan | gain, value }` with absolute values,
+  `Param { target, value, ramp_frames }`, `Transport`, `GestureBegin/End`.
+  Flags: `live`, `dont_record`. Voices report `NoteEnd` back.
+- Note ids are minted at the host edge; MIDI 1, MPE and MIDI 2.0 per-note
+  addressing map onto them.
+- Producers (pads, keys, roll, MIDI in, `ui.pointer`, assistant) write
+  frame-stamped events into their own SPSC ring; the engine merges them with
+  sequencer, repeat and arpeggiator output. Capacity is per frame (the block
+  size is not fixed); overflow and late events are counted, never allocated,
+  and note-offs are never dropped.
+- Check: a recorded input log renders the same hash every run; soak ends
+  with overflow and late counters at zero.
+
+**A3 Record what was heard.** Recording taps the event stream after repeat
+and arpeggiator; sequencer playback carries `dont_record`, so overdubs never
+double. At punch-out the session writes notes or steps as one undo step,
+quantized per the owner setting. An always-on ring of the last 4096 events
+lets CAPTURE keep what was played before record. Audio is recorded from B4
+taps.
+- Check: pads with repeat while recording → document notes equal the events
+  heard.
+
+**A4 Parameters.** Each param declares smoothing: none, linear (ms) or
+multiplicative (ms, for Hz, dB and time), oversampling-aware. One
+`Smoother` in `confu-dsp`. Each module declares its own control rate,
+phase-locked to the absolute frame (today 4, 8 or 16 frames; the oracle
+depends on them). `ramp_frames` is a linear segment; the smoother applies to
+unramped changes only.
+- Check: a step change stays under the zipper threshold.
+
+**A5 One modulation model.** Automation, LFOs, MIDI CC, macros and touch
+expression are sources in one matrix per target: base + sum of mods in the
+normalized domain, clamped to the descriptor range, per voice where the
+target is per voice. Automation is saved; live modulation is runtime only.
+- Check: removing every mod returns the exact base value; automation render
+  equals offline render.
+
+## B. Audio graph and real time
+
+**B1 Real-time safety.** No allocation, lock, `try_lock`, syscall or
+unbounded work in `process`.
+- Native CI runs every render test under an allocation guard and the
+  real-time sanitizer (`#[nonblocking]` on `process`); the WASM test build
+  counts allocations. The first block may be relaxed; later blocks may not.
+- No flush-to-zero mode (undefined in Rust, impossible in WASM); decaying
+  state snaps before it becomes subnormal.
+- NaN or Inf at a strip output becomes silence and lights the bad-audio
+  pedal light.
+
+**B2 Factory and staged installs.** `trait ModuleFactory { fn create(&self,
+id, version, rate) -> Result<Box<dyn Module>> }` is passed into `Engine`,
+so the engine has no dependency on `confu-modules`.
+- A new graph is built in stages under a budget (≤ 0.3 ms per block), WASM
+  memory grown before the swap, then switched whole. State carries by stable
+  node id.
+- Native builds construct on a worker thread. Old graphs and freed modules
+  go to a collector through a deferred-drop queue, never freed on the audio
+  thread.
+- Check: graph edits during playback keep the worst block under budget, zero
+  dropouts.
+
+**B3 One declaration per module.** `module! { id, version, family, params,
+ports, ctor }` yields descriptor, factory arm and feature gate;
+`descriptors.json` is generated. Unknown ids fail at prepare, never in
+`process`. Shipped ids and param order never change.
+- Check: generated descriptors equal the oracle.
+
+**B4 One strip chain with named taps.** source → inserts → strip (gain,
+pan, EQ, filter, mute, solo) → sends A–H (each pre or post) → group →
+master inserts → master strip → limiter → ports. Taps: `ch{n}.pre`,
+`ch{n}.post`, `group{x}.post`, `return{x}.post`, `premaster`, `master`.
+Meters, stems and cue read taps.
+- Check: post taps sum and null against `premaster` below −120 dBFS.
+
+**B5 Delay compensation.** Modules report `latency_frames`; latency changes
+only on rebuild. The compiler balances every summing input, sends and
+returns included, and warns when latency is ambiguous. Sources read ahead by
+the master latency, so play-start, playhead and MIDI clock stay aligned.
+- Check: a look-ahead test pedal on one channel still nulls the stems.
+
+**B6 Host ports and devices.** The engine exposes program, cue, record
+taps, N inputs and MIDI out; the host maps ports to devices.
+- Browser: output by sink ID where the browser supports it, otherwise
+  through a media element (latency measured) or the default device; input
+  with echo cancellation, noise suppression and gain control off; the audio
+  session switches to play-and-record while input is armed.
+- Route loss falls back to the default device with a notice and restores
+  when the device returns (`sinkchange`, context `error`, `devicechange`,
+  and a stall watchdog where those events are missing).
+
+**B7 Shared voice pool.** One preallocated pool for every polyphonic
+instrument. Steal order: same key, oldest released, quietest, oldest; the
+lowest and highest held notes are protected; stolen voices fade. Voice count
+against capacity is reported.
+- Check: a 64-note burst with zero allocations.
+
+**B8 Determinism.** Native, WASM, real-time and offline render the same
+bits at any block size and after any locate.
+- Random sources are counter-based, keyed by (song seed, instance id) and
+  indexed by absolute frame.
+- Forbidden in DSP: FTZ, relaxed SIMD, fused multiply-add, platform libm,
+  unordered bus sums.
+- DSP is written in seconds and Hz; each nonlinear module declares its
+  oversampling.
+- Check: block sizes 1, primes, 128, 1024 and one larger than prepared, at
+  44.1, 48 and 96 kHz, bit-identical.
+
+**B9 Transfer primitives.** One crate: SPSC rings (events, records), a
+latest-value buffer (telemetry), a collapsing parameter queue, a
+chunk-lending pool (recording), a deferred-drop queue. Native takes
+permissively licensed crates (rtrb, basedrop); copyleft code is never
+copied. Cache-line padding; model-checked under concurrency.
+- Browser: `postMessage` by default. When the page is cross-origin isolated
+  (headers from our own service worker, `require-corp`), rings live in a
+  standalone shared buffer and the worklet copies each block's bytes into the
+  engine's memory, keeping the engine import-free.
+
+**B10 Overload policy.** In order: skip silent modules and finished tails,
+shed voices, lower live preview quality. Each step is deterministic offline
+and never blocks.
+- DSP load = elapsed ÷ period, rising instantly and falling exponentially;
+  browser underruns come from `playbackStats`.
+
+**B11 Silence and tails.** Buffers carry silence flags; modules report
+sleep, tail or active, so idle tracks cost almost nothing.
+
+**B12 Offline mode.** Renders set an offline flag so modules may pick
+better algorithms. Native offline may run independent branches on helper
+threads, with bus sums in a fixed order.
+
+**B13 SIMD.** The engine is built with WASM SIMD128. Voices are laid out
+structure-of-arrays, four lanes, at one fixed width on every target, so
+native equals WASM.
+
+## C. Song and session
+
+**C1 Crates.**
+- `confu-song` holds the schema, migrations and validation. It is no_std,
+  has no engine dependency and no serde in the worklet build.
+- `confu-session` holds revision, history, leases, selection and the
+  transport and record state machines.
+- `confu-control` holds the command registry and envelope.
+- The compiler emits `confu-graph::Patch`.
+- `confu-legacy` reads every older format, so new code never sees old
+  shapes.
+
+**C2 Commands with inverses.** `apply(&mut Song) -> Result<Inverse>`.
+- Structural edits store copy-on-write shared data per track and per
+  pattern bank, never a whole-song copy. Today a structural undo costs
+  1.3 MB per step.
+- Undo captures redo at undo time.
+- A gesture lease merges into one undo step; `doc.batch` is all or
+  nothing.
+- Check: state-machine property tests. Random command sequences, then undo
+  everything, give the original bytes; redo everything gives the final
+  bytes; `validate()` runs after every transition.
+
+**C3 Identity.** Typed id newtypes, unique per actor (actor and counter).
+Ordered lists that may be co-edited (chains, arrangement rows) use
+fractional order keys. Saved data never stores an index.
+
+**C4 Strict schema and codegen.**
+- Commands refuse unknown keys.
+- The song keeps unknown data only in an explicit `extensions` field,
+  preserved on round trip.
+- `song.json` is canonical JSON (RFC 8785).
+- JSON Schema and the command reference are generated from the registry and
+  doc comments.
+
+**C5 Migrations.** Pure JSON-to-JSON steps from version n to n+1, with a
+frozen fixture per version.
+- Each type keeps a frozen list of reserved keys.
+- `format_version` is separate from `min_reader`.
+- Persisted commands (journal, clipboard, scripts) are versioned and
+  migrated too.
+
+**C6 Invariants.** `Song::validate()` checks ranges, references, an acyclic
+graph and lengths, on every load and after every command in debug builds.
+
+**C7 One revisioned log.** Undo, the crash journal, `changes_since(rev)`,
+the protocol's watch and any future sync read one log of
+`(rev, actor, base digest, command)`. Views query the session per frame;
+there is no JSON snapshot per revision.
+- Future collaboration would be server-authoritative, last writer wins per
+  property. There is no CRDT now, and the log format already allows one
+  later.
+- Check: the mixer opens in under 30 ms; each edit stays within its
+  main-thread budget.
+
+**C8 State machines.**
+- Transport: stopped → playing → tape-stop → silence.
+- Record: armed → count-in → recording → commit.
+- Their transition tables are tested, and neither is ever saved.
+
+**C9 Selection, focus and clipboard** live in the session. Clipboard payloads
+are typed (steps, notes, track, pedal chain), versioned through C5 and
+validated on paste.
+
+**C10 Crash journal.**
+- Records are length-prefixed and checksummed. Replay recomputes the
+  inverses.
+- Autosave every 2 minutes or 200 commands, keeping a ring of 10 backups.
+- In the browser, journal appends are relaxed and saves are strict.
+- Undo history is not saved in `.confu`.
+- Check: killing the app at every write step, including a torn last
+  record, then reopening gives the last durable document.
+
+## D. Control and interface
+
+**D1 The registry is the only way in.** UI, keys, MIDI learn, assistant
+and scripts all call commands.
+- Each command declares:
+  - id and argument schema;
+  - range and unit;
+  - undo kind and merge kind (assign or structural);
+  - scope and gesture policy;
+  - journal flag and schema version;
+  - doc text.
+- The registry generates the control inventory, the assistant tools and
+  the docs table.
+
+**D2 Gesture kernel** ([touch](TOUCH.md)), in `confu-surface`:
+- one owner per contact;
+- a second-finger policy per control;
+- a 2 s lease;
+- cancel restores the previous value;
+- one undo step per gesture.
+
+**D3 Keymap as data.** A table maps keys to commands; CI fails on
+conflicts.
+
+**D4 egui views.** `confu-app` runs eframe: WebGL2 on the web, wgpu on
+native.
+- Views read session state each frame and emit commands; they never write
+  the song.
+- Widgets live in `confu-widgets` (knob, fader, pad, meter, LED, key,
+  pedal, screen) and draw the existing art and fonts.
+- The device is a fixed scene that zooms and pans, as today.
+- Layout and paint time are measured during playback.
+
+**D5 Design tokens.** One `tokens.toml` holds colours, type scale, spacing
+and radii, read by the widgets.
+
+**D6 Semantic layer.** Every inventory control has a role, label and value.
+AccessKit provides it on native; on the web it is a hidden DOM mirror.
+
+**D7 Strings table.** Tips, errors and manual text live in one table.
+
+**D8 Errors and recovery.**
+- Errors are typed per crate; user messages come from D7.
+- A stalled or failed audio processor is rebuilt, and the graph and
+  transport are restored from the session.
+- The `interrupted` audio state resumes on the next gesture.
+- Check: an injected failure recovers within one second.
+
+## E. Files and assets
+
+**E1 `.confu` container**, a zip:
+- A stored first entry `mimetype` names the format, so readers can sniff it.
+- `manifest.json`:
+  - kind (song, track, preset or kit), `format_version`, `min_reader`;
+  - app and engine version, sample rate, tempo, key, length, title;
+  - credits, SPDX licence, packages by digest, optional signature.
+- `song.json` in canonical JSON.
+- `media/<digest>`, each with its original name, format, rate, channels,
+  frames, file digest and original relative path.
+- Optional `view.json`; `cache/`, cover and preview can always be rebuilt.
+
+Saving and reading:
+- Native save writes a temp file in the same folder, syncs, renames, then
+  syncs the folder. The browser uses an atomic OPFS write, with a worker
+  temp file and move on older Safari.
+- A newer file opens read-only with a notice.
+- Missing media relinks by digest, then size, then name.
+- Check: every legacy song opens and saves losslessly.
+
+**E2 Asset store.**
+- Two digests per file: the original file (relink, import dedupe) and the
+  canonical PCM (storage key).
+- Native rate is kept; resampling happens at load.
+- Files are reference-counted, decoded lazily in a worker, and kept under a
+  memory budget with least-recently-used eviction (never audible PCM).
+- The browser asks for persistent storage and shows the answer.
+
+**E3 Jobs.** Render, export, analysis and import are jobs with progress,
+cancel and a result, through the protocol. Cancel takes effect within
+100 ms.
+
+**E4 Settings** live in a separate versioned store with C5 migrations, never
+in the song.
+
+## F. Hosts and platform
+
+**F1 Layers.** `cargo xtask layers` fails on any upward dependency
+([layers](PLATFORM.md#crate-layers)).
+
+**F2 Capabilities.** Hosts declare what they can do (output select, input,
+MIDI, files, share, background audio, wake lock). Features ask for a
+capability, never test the platform.
+
+**F3 Portable core.** Everything below the hosts builds for wasm32 and
+native. The worklet stays single-threaded; stems, analysis and decoding run
+in workers with their own instances.
+
+**F4 Budgets**, recorded in CI:
+- first-load compressed size and cold time to the first note;
+- mixer open time and main-thread time per edit;
+- CPU per module in ns per sample and the worst block;
+- memory high-water.
+
+Engine memory is pre-sized and never grows inside `process`.
+
+**F5 Handshake.** At boot the host and engine exchange protocol and engine
+versions, block size (`renderQuantumSize`), sample rate, transport kind,
+SIMD build and memory pages. Binary fixtures pin the protocol.
+
+**F6 Browser life cycle.**
+- Hidden, silent pages are throttled after five minutes; a wake lock and a
+  media session keep a playing set alive.
+- Autoplay waits for the first gesture.
+- Web MIDI is missing on some browsers, and the UI says so (F2).
+
+## G. Quality and tooling
+
+**G1 Oracle.** `tests/oracle/manifest.json` pins the legacy renders,
+descriptors and factory song by SHA-256. The legacy CLI is rebuilt from the
+`legacy-final` tag for differential runs on seeded random songs. Approved
+differences go in `tests/oracle/approved.json` with the owner's reason.
+
+**G2 Tests.**
+- unit tests;
+- property and state-machine tests;
+- golden audio and the block-size matrix;
+- scenario replay;
+- fuzzing of the song reader, protocol decoder and command parser;
+- mutation testing on ported crates;
+- one end-to-end script per mode, driven through `ui.pointer`.
+
+**G3 Counters.** A block-time histogram, xruns, event overflow, late events
+and dropped frames, shown in a debug panel and sent in telemetry.
+
+**G4 One command.** `cargo xtask check` runs exactly what CI runs.
+
+**G5 Guards.**
+- A licence check refuses copyleft.
+- Brand grep runs before every commit.
+- A test count may never drop, and no new ignored tests are allowed.
+
+## Rewrite
+
+The legacy app is frozen on the `legacy` branch and tag `legacy-final`,
+and stays live at the site root until the new app reaches parity. The new
+app deploys to `/next`. Main starts empty. Code enters only through port
+commits that bring the code and its tests and pass the new gates. New
+capability comes in where its milestone says so.
+
+**State files.** Git is the log; these hold only current truth.
+- `rewrite/ledger.json` lists every behaviour as `{id, area, behaviour,
+  source, decision: keep|change|drop|new, spec, check, milestone,
+  passes}`. Only `cargo xtask ledger pass <id>` sets `passes`, after its
+  check runs. CI reruns that check.
+- `rewrite/state.json` records `{milestone, blocked: [{row,
+  question}]}`. It is overwritten, never appended.
+- `tests/oracle/` holds the manifest, approvals and fixtures. It is read
+  only.
+- `git log legacy-final` is the archaeology. Each area's milestone mines
+  its commit subjects for regression rows.
+
+**Session loop.**
+1. Run `xtask status`.
+2. Run `xtask check --fast`; a red tree is the first task.
+3. Pick the lowest failing row, parking owner questions in `blocked`.
+4. Port it with its check.
+5. Run `ledger pass`, commit, push.
+
+At a milestone's end, a fresh reviewer compares the diff to the cited
+pattern ids.
+
+**Done for a milestone:**
+- every row up to the milestone passes;
+- every oracle item is bit-exact, nulls below −120 dBFS, or is approved;
+- `xtask check` is green;
+- no test was removed;
+- the milestone gate below holds.
+
+| Milestone | Ships | Gate |
+| --- | --- | --- |
+| M0 Freeze | `legacy` branch and tag; legacy site at root; oracle; ledger; xtask | Oracle hashes reproduce on the legacy build |
+| M1 Core | Workspace by layer, xtask, CI; `confu-dsp`, `confu-json`, B9 primitives, `confu-sdk` with A1 clock and A2 events | DSP goldens and metrics equal the oracle |
+| M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11; `confu-render`, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
+| M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C10, D1 | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
+| M4 Web host | Worklet shim, engine WASM with SIMD, B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
+| M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app`: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
+| M6 Modes | MIXER, ROLL, AUTOMATION, FX, INSTRUMENTS, PROJECT; A3–A5 | Each area's ledger rows |
+| M7 Taps | B4 taps, B5, stems real time and offline, cue, inputs | Stems null; ten-minute take, zero dropped frames |
+| M8 Files | E1–E4, C10 journal, relink, settings | Kill-and-recover; legacy import |
+| M9 Parity | Ledger at 100%; budgets met | The site root switches to the new app |

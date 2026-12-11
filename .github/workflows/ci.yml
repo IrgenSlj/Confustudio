@@ -4,144 +4,40 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  rust:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask check
+      - name: Rerun the checks of passing ledger rows
+        run: cargo xtask ledger verify
 
-      - name: Cache
-        uses: Swatinem/rust-cache@v2
-
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test --workspace
-
-      - name: CPU budgets (release build)
-        run: cargo test --release -p confu-render --test cpu -- --nocapture
-
-      - name: Build the engine for WASM
-        run: cargo build -p confu-web --target wasm32-unknown-unknown --release
-
-      - name: Render the demo song natively
-        run: cargo run -p confu-cli --release -- render examples/beat.json --seconds 8 --out target/beat.wav
-
-      - name: Zero imports, and native == WASM bit for bit
-        run: node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/beat.wav examples/beat.json
-
-      - name: Instruments render bit-identically in WASM
-        run: |
-          for patch in acid acid-circuit mono chords poly poly-arp piano piano-coupled; do
-            target/release/confu render "examples/${patch}.json" --seconds 8 --out "target/${patch}.wav"
-            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/${patch}.wav" "examples/${patch}.json"
-            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/${patch}.wav" "examples/${patch}.json" --prepared
-          done
-
-      - name: Validate the current demo and stress projects through the master chain
-        run: |
-          for fixture in demo stress; do
-            song="examples/gb1-${fixture}.confu-song.json"
-            target/release/confu compile "$song" > "target/gb1-${fixture}.patch.json"
-            target/release/confu render "$song" --seconds 8 --out "target/gb1-${fixture}.wav"
-            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/gb1-${fixture}.wav" "target/gb1-${fixture}.patch.json"
-            node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm "target/gb1-${fixture}.wav" "target/gb1-${fixture}.patch.json" --prepared
-          done
-
-  web:
+  oracle:
+    # The legacy build reproduces every hash on Linux too, so the oracle
+    # does not depend on the machine it was captured on.
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
-
-      - name: Cache
-        uses: Swatinem/rust-cache@v2
-
-      - name: Node
-        uses: actions/setup-node@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - name: Install
-        run: npm ci
-
-      - name: Build the engine and export descriptors
-        run: npm run engine
-
-      - name: WASM gzip budgets
-        run: |
-          node --input-type=module <<'JS'
-          import { readFileSync } from 'node:fs';
-          import { gzipSync } from 'node:zlib';
-          for (const [module, limitKiB] of [['confu_web', 250], ['confu_doc_web', 315]]) {
-            const size = gzipSync(readFileSync(`src/wasm/${module}.wasm`)).byteLength;
-            console.log(`${module}: ${(size / 1024).toFixed(1)} KiB gzip (budget ${limitKiB} KiB)`);
-            if (size > limitKiB * 1024) process.exitCode = 1;
-          }
-          JS
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Unit tests (protocol encoder vs the Rust fixture)
-        run: npm test
-
-      - name: Verify the external audio capture detector
-        run: python3 ../scripts/test_audio_capture.py
-
-      - name: Install Firefox and WebKit for Playwright
-        run: npx playwright install --with-deps firefox webkit
-
-      # Runners have no sound card. Chrome and WebKit fake an output device;
-      # Firefox needs a sound server, or its AudioContext never starts.
-      - name: Virtual sound server
-        run: |
-          sudo apt-get install -y --no-install-recommends pulseaudio
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=ci
-          pactl set-default-sink ci
-
-      - name: Production build
-        run: npm run build
-
-      - name: Browser acceptance (Chrome, Firefox; the gate)
-        run: npx playwright test --project=chrome --project=firefox
-
-      # Owner decision (2026-12-01): headless WebKit on Linux runners passes
-      # and fails the same code from run to run, so it is informational. It
-      # still runs on every PR and keeps its screenshots; Safari acceptance is
-      # the physical iPhone check in PLAN §4.
-      - name: Browser acceptance (WebKit, iPhone; informational)
-        id: webkit
-        continue-on-error: true
-        run: npx playwright test --project=webkit --project=phone --output=test-results-webkit
-
-      - name: Keep browser failure context (screenshots)
-        if: failure() || steps.webkit.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-results
-          path: |
-            app/test-results/
-            app/test-results-webkit/
-          retention-days: 7
+          workspaces: |
+            .
+            target/legacy
+      - run: cargo xtask oracle legacy

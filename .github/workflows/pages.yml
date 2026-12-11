@@ -1,10 +1,12 @@
 name: Deploy app
 
-# Publishes the browser app to GitHub Pages on every push to main.
+# Serves the legacy app at the site root until the rewrite reaches parity.
+# The new app will deploy beside it at /next.
 
 on:
   push:
     branches: [main]
+    paths: [.github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +26,8 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: legacy-final
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2

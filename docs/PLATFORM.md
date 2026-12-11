@@ -1,9 +1,9 @@
 # Platform: architecture, products and reach
 
 Where CONFU goes after GB-1: one Rust core on every host, a family of
-products, studio and DJ I/O, sources, files and the community. GB-1's
-[session queue](PLAN.md#session-queue) comes first; each step here earns
-its place with a measurement. Editing by every caller is specified in
+products, studio and DJ I/O, sources, files and the community. The
+[rewrite](ARCHITECTURE.md#rewrite) comes first; each step here earns its
+place with a measurement. Editing by every caller is specified in
 [Control protocol](CONTROL-PROTOCOL.md), which includes the assistant.
 Fingers and navigation are in [Touch](TOUCH.md).
 
@@ -15,10 +15,10 @@ Fingers and navigation are in [Touch](TOUCH.md).
   semantic DOM layer on the web. The interface and the song run in one
   Rust module, so views read the document directly instead of a JSON
   snapshot per revision.
-- **No-regret work first, the toolkit behind a cheap art spike.** The
-  control protocol, the module registry and the gesture kernel pay off
-  whatever draws the pixels. If the spike fails, Svelte stays the web skin
-  over the same Rust logic and native targets get a web-view shell.
+- **All in Rust.** The interface is egui drawn with today's art, fonts
+  and layout. The browser keeps only its unavoidable glue: page loader,
+  worklet shim, service worker. Svelte stays in the legacy app. The
+  rewrite and its order are in [Architecture](ARCHITECTURE.md#rewrite).
 - **One core, two kinds of host.** Features live in Rust. The browser is
   the instant, no-install path and keeps GB-1 fully featured. The native
   app (desktop, then phones) is the full studio: multichannel interfaces,
@@ -52,20 +52,19 @@ cold load; migration risk; one codebase long term.
 
 | Option | Verdict |
 | --- | --- |
-| **egui with our own widgets** | **Chosen, behind the art spike.** The identity is a fixed device that zooms and pans: a drawn scene. Costs: ~1 MB more first download, our own multitouch widgets, a web semantic layer. |
-| Svelte for good, Rust underneath | The fallback: best accessibility and lightest load today; no native UI, UI code outside the compiler. |
+| **egui with our own widgets** | **Chosen.** The identity is a fixed device that zooms and pans: a drawn scene. Costs: ~1 MB more first download, our own multitouch widgets, a web semantic layer. |
+| Svelte for good, Rust underneath | Best accessibility and lightest load today; no native UI, UI code outside the compiler. |
 | Rust DOM framework | Keeps the DOM's style and layout cost that makes the mixer mount slow; phones only through a web view. |
 | Our own GPU widget set | egui minus a mature text, input and platform base. |
 | DOM pages plus a canvas device | Two UI technologies for good. |
 | Svelte in native web-view shells | Zero UI work, native audio; the baseline spike for native hosting. |
 
 **Per platform:**
-- **Web.** The egui canvas mounts inside today's page and replaces one
-  region at a time, mixer first: no second app, no flag. The merged Rust
-  module exports the document API the remaining Svelte panels call, so
-  there is one document owner. A text field becomes a real input over the
-  canvas while focused. Content-hashed WASM behind a service worker makes
-  the extra megabyte a first-visit cost.
+- **Web.** One page, one canvas: eframe runs the interface and the session
+  in one Rust module; the engine runs in its own import-free module in the
+  worklet. A text field becomes a real input over the canvas while
+  focused. Content-hashed WASM behind a service worker makes the extra
+  megabyte a first-visit cost.
 - **iOS.** An Xcode app links a Rust `staticlib`; a Metal-backed view runs
   egui with `egui-wgpu`; the host forwards touches with IDs, safe area,
   lifecycle and text input, opens the audio session and calls
@@ -89,12 +88,12 @@ Dependencies point down only. Names in *italics* are new.
 | 2 Modules | `confu-modules` in feature families | `fx`, `strip` (channel, group, master), `voices` (synths, drums, piano, sampler), `seq` | each product takes its families |
 | 2 Media | *`confu-media`* | decode, canonical PCM, resampling, seekable stream source with a bounded decoded window and seek generations, waveform, beat and key analysis, key-locked time-stretch | sampler, deck, radio |
 | 3 Engine | `confu-engine` | graph, slots, anchored clock, transport, telemetry, host ports (inputs, program, cue, record, MIDI out) | all |
-| 4 Session core | *`confu-session`* (from `confu-doc`) | revision, history with exact inverses, gestures, migrations, assets by digest, the [`.confu` container](#files-confu-and-interchange) | all |
-| 4 Session schemas | `confu-doc` (song), *mixer session*, *deck library*, *radio rundown* | each product's saved shape and commands, each compiling to an `EnginePatch` | one product each |
+| 4 Session core | *`confu-session`* | revision, history with exact inverses, gestures, migrations, assets by digest, the [`.confu` container](#files-confu-and-interchange) | all |
+| 4 Session schemas | `confu-song`, *mixer session*, *deck library*, *radio rundown* | each product's saved shape and commands, each compiling to an `EnginePatch` | one product each |
 | 5 Control | *`confu-control`* | command registry, envelope, validation, jobs, permissions ([protocol](CONTROL-PROTOCOL.md)) | touch, keys, MIDI, CLI, agents, tests |
 | 5 Surface | *`confu-surface`* | pointer ownership by touch ID, gesture state machines, navigation zones, value mappings, layout geometry, focus, selection, semantic tree, design tokens ([Touch](TOUCH.md)) | every skin |
 | 6 Hosts | `confu-web` + bridge; *`confu-host-native`*; `confu-cli`; *`confu-plugin`* | browser APIs and worklet; native audio and devices; headless render, serve, MCP; modules inside other DAWs | per platform |
-| 7 Skins | *egui widgets*; Svelte until replaced | pixels, art, text | — |
+| 7 Skins | *`confu-widgets`*, *`confu-app`* (egui) | pixels, art, text | — |
 
 **Composition.** One Rust declaration per module yields its stable ID,
 descriptor, factory and family; today the descriptor array and the
@@ -146,9 +145,8 @@ clock does not fit decks or a radio schedule.
 - Automation shares curve evaluation by stable block and parameter IDs.
   GB-1 resolves it from musical ticks; deck seek, mixer touch takeover and
   the radio's civil-time schedule bring their own clock conversion.
-- Project I/O and recovery leave `Instrument.svelte` (2,988 lines) behind
-  a document-session interface, so a mixer shell saves and recovers
-  without mounting the groovebox.
+- Project I/O and recovery sit behind the session interface, so a mixer
+  shell saves and recovers without mounting the groovebox.
 
 ## Studio I/O
 
@@ -328,21 +326,14 @@ royalties**, and it grows as they share back.
   sets and challenges first; paid packs and revenue shares along the
   attribution graph later.
 
-## Rewrite plan
+## After parity
 
-Each step ships to main, playable, with its check. A Svelte region is
-deleted only after its egui replacement passes the same fixtures.
+The rewrite to parity is the [build order](ARCHITECTURE.md#rewrite).
+Then, one product at a time:
 
 | Step | Ships | Acceptance |
 | --- | --- | --- |
-| 1 Guardrails | Generated control inventory (control, command, range, unit, gesture, undo boundary); e2e records the command log and document hash per scenario; licence and size checks in CI. | Inventory diffs in CI; scenarios replay to the same document and undo stack. |
-| 2 Art spike | One mixer bank in egui on desktop with the real art, fonts, 10 px captions, LED meters and two-finger faders, on recorded telemetry. | Owner review at playing distance beside the Svelte bank; frame time and download measured. Decides egui. |
-| 3 `confu-control` | [Protocol build order](CONTROL-PROTOCOL.md#build-order) 1–8; e2e drives the app through it. | "Lower this channel 3 dB, undo, render four bars" matches the reference render bit for bit. |
-| 4 Registry and families | One declaration per module, feature families, per-product engine builds. | Same descriptors JSON; legacy songs render identically; budgets recorded. |
-| 5 `confu-surface` | Gesture kernel by touch ID, called from Svelte: scene A/B hold first, then fader, knob, pad. | Ten-contact `ui.pointer` scripts: zero stray stores, one undo step per gesture. |
-| 6 First egui region | The mixer bank inside the live app; document merged into the UI module; semantic DOM layer. | Svelte bank's fixtures; mixer opens < 30 ms; screen reader and keyboard pass; first-load budget met. |
-| 7 Native host | `confu-host-native` on a desktop notebook, then the oldest phone, running the GB-1 demo with the egui mixer. | Same render as offline; touch-to-sound and a 20-minute gap-free run against the browser on one device. |
-| 8 Remaining regions | Transport and pads, faces, sequencer, roll and automation, then project, library and export; one per release. | Each region's fixtures, gestures, accessibility and projects; Svelte region removed. |
+| Native host | `confu-host-native` on a desktop notebook, then the oldest phone, running the GB-1 demo. | Same render as offline; touch-to-sound and a 20-minute gap-free run against the browser on one device. |
 | 9 Pro mixer | `confu-session` extracted; mixer session as the second schema. | One physical stereo input through a strip and aux send, monitored pre-fader on an independent cue while program records. Channel identity, phase, cue isolation and route-loss recovery verified. |
 | 10 Deck | `confu-media` stream source, analysis, time-stretch; two decks and the DJ mixer. | Both decks play while one seeks repeatedly under memory pressure; seek-to-ready and heap high-water measured; stale frames never reach program. |
 | 11 Radio | Rundown, schedule resolved to engine frames, primed next item, fallback. | Unattended soak across missing media, reconnect and restart: on-air and recording continuous, expired items never replay. |
@@ -361,12 +352,11 @@ play offline. Agents act through `confu-control` with their own identity.
 
 1. Phones: native app as the target, or the browser primary with native
    for the deck and pro mixer? Native before or after the deck?
-2. Is ~1 MB more on the first visit acceptable for one Rust UI?
-3. One hub with modes, or separate apps sharing an account and library?
-4. Which catalogs and partners first, for which use: personal listening,
+2. One hub with modes, or separate apps sharing an account and library?
+3. Which catalogs and partners first, for which use: personal listening,
    recorded mixes, live streams? Which open creator platform first?
-5. Live streaming browser-first (WHIP) or with the native app?
-6. Open library default licence: CC0 or CC BY?
-7. Module listing: open after automated checks, or curated?
+4. Live streaming browser-first (WHIP) or with the native app?
+5. Open library default licence: CC0 or CC BY?
+6. Module listing: open after automated checks, or curated?
 
 References: `.research/rust-stack/`, `.research/platform/` (local).

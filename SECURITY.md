@@ -1,13 +1,13 @@
 # Security Policy
 
-CONFUstudio is in early development. Only the latest commit on `main` is
-supported.
+CONFUstudio is in early development. Only the latest commit on `main`
+and the published site are supported.
 
 The browser instrument is published as a static site. Song and preset
 autosaves use IndexedDB. Imported songs and presets cross a validation
 boundary before the engine applies them. Include the relevant entry point,
 browser and build when reporting a problem with input handling, local
-storage or the Rust/WASM boundary.
+storage or the WASM boundary.
 
 ## Reporting a vulnerability
 

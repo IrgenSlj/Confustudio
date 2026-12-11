@@ -1,7 +1,6 @@
 # Instrument acoustics and calibration
 
-[PLAN](PLAN.md) sets the work order. [SYSTEMS](SYSTEMS.md) describes the running
-signal paths. This note records the acoustic targets, test method and the parts
+[Architecture](ARCHITECTURE.md#rewrite) sets the work order. This note records the acoustic targets, test method and the parts
 of the models that still need measurements.
 
 ## Grand piano

@@ -1,61 +1,49 @@
 # Contributing to CONFUstudio
 
-Read [`docs/PLAN.md`](./docs/PLAN.md) first. It defines the architecture, the
-module contract, the quality bar and the milestone you should be working in.
+Start with `cargo xtask status` and [Architecture](./docs/ARCHITECTURE.md).
 Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
+
+## The loop
+
+1. `cargo xtask status` names the milestone and the next failing rows.
+2. Port or build what a row describes, with its test. The reference is
+   `git show legacy-final:<path>`.
+3. Set the row's `check` to the cargo command that proves it, then
+   `cargo xtask ledger pass <id>`. Never set `passes` by hand.
+4. `cargo xtask check` is green: commit and push to `main`.
+5. When every row of the milestone passes, `cargo xtask milestone M<n>`.
+
+A question only the owner can answer goes in `rewrite/state.json` under
+`blocked`, with its row; work continues on rows it does not affect.
 
 ## Checks
 
-Run the Rust checks from the repository root.
-
-```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo build -p confu-web --target wasm32-unknown-unknown --release
-cargo run -p confu-cli --release -- render examples/beat.json --seconds 8 --out target/beat.wav
-node scripts/check-wasm.mjs target/wasm32-unknown-unknown/release/confu_web.wasm target/beat.wav examples/beat.json
-```
-
-Run the browser checks from `app/`. Local Playwright uses the installed Chrome channel for both desktop and
-phone emulation. CI uses Node 22 and also installs Firefox and WebKit.
-
-```bash
-npm ci
-npm test
-npm run build
-npx playwright test
-```
-
-See the [CI workflow](./.github/workflows/ci.yml) for the full parity,
-performance and browser matrix.
+`cargo xtask check` runs exactly what CI runs: format, layers, ledger shape,
+dependency licences, no ignored tests, a brand-name scan, clippy with
+warnings denied and the test suite. `--fast` skips clippy and tests.
+CI also runs `cargo xtask ledger verify` and `cargo xtask oracle legacy`.
 
 ## Rules
 
-- Work happens one milestone at a time, on branches named `m<N>/<short-name>`.
-  Each PR says which acceptance criteria in `docs/PLAN.md` it moves forward and
-  updates the status table there when a milestone changes state.
 - Tests come with the change. A bug fix starts with a failing test.
-- `process` never allocates, locks, blocks or does I/O. `confu-dsp` and
-  `confu-sdk` are `no_std` so this is hard to break by accident, and
-  `confu-render/tests/realtime.rs` checks every registered module.
-- All transcendental math goes through `confu_dsp::math` (`libm`), so native and
-  WASM renders stay bit-identical.
-- New dependencies are justified in the PR that adds them. Engine crates aim for
-  `libm` and nothing else.
-- Changing a param or port of an existing module bumps its descriptor
-  `version`.
-- Commit subjects are imperative and at most 72 characters; reference issues
-  with `Refs #N` or `Fixes #N`.
-
-## Adding a module
-
-1. Create `crates/confu-modules/src/<name>.rs` with a `DESCRIPTOR` and a type
-   implementing `confu_sdk::Module`.
-2. Register it in `REGISTRY` and `create` in `crates/confu-modules/src/lib.rs`.
-3. Run `cargo test --workspace`. The registry, quality and realtime tests cover
-   it automatically; add tests for anything specific to the module.
+- `process` never allocates, locks, blocks or does I/O; the real-time
+  guards check every module.
+- All transcendental math goes through `confu_dsp::math` (`libm`), so
+  renders are bit-identical on every target.
+- A crate depends only on its own layer or lower ones
+  ([crate layers](./docs/PLATFORM.md#crate-layers)). A new crate joins the
+  table in `xtask/src/layers.rs` and the workspace member list.
+- New dependencies are justified in the commit that adds them, and must
+  be permissively licensed. Engine crates aim for `libm` and nothing else.
+- Changing a param or port of a module bumps its descriptor `version`.
+  Changing the saved shape adds a song migration.
+- A different render needs the owner's approval in
+  `tests/oracle/approved.json`, with the reason.
+- No brand or product names of other companies in tracked files, commits
+  or pull requests: describe the principle instead.
+- Commit subjects are imperative and at most 72 characters.
 
 ## Knob design challenge
 
-Design, test and share a cap for the GB-1 knob library. Follow the [knob design guide](./docs/KNOB-DESIGN.md).
+Design, test and share a cap for the GB-1 knob library. Follow the
+[knob design guide](./docs/KNOB-DESIGN.md).

@@ -1,0 +1,28 @@
+{
+ "legacy_tag": "legacy-final",
+ "legacy_commit": "5872204494df26c660df045749b251cb50f65101",
+ "toolchain": "1.95.0",
+ "note": "Render arguments run from the repository root; render items add --out. Read only after capture.",
+ "items": [
+  {"id": "render/acid-circuit@48000", "args": ["render", "examples/acid-circuit.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "8012b7a3ede2e1956e6db7c70c3b0652a34d75cfc0ba3917b15a02085645218a"},
+  {"id": "render/acid@48000", "args": ["render", "examples/acid.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "b25efbf74ef9a5ad9ae13b9061420f0b1ead80c9f5395af3f5de8adf567d6a4f"},
+  {"id": "render/beat@44100", "args": ["render", "examples/beat.json", "--seconds", "8", "--sample-rate", "44100"], "output": "wav", "sha256": "7ada1cb76f12778dc92d3ee865585ac9f853f9550f3356810c71b1a7c323aece"},
+  {"id": "render/beat@48000", "args": ["render", "examples/beat.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "bec0554516902bbecaa36c758637d43a000923b72babd6fd1c28ae5efb9fa3dd"},
+  {"id": "render/beat@96000", "args": ["render", "examples/beat.json", "--seconds", "8", "--sample-rate", "96000"], "output": "wav", "sha256": "ce2b2daebf4b2c0084feee35960bda07ce9c74524c51c580822fa7d194e6fd1b"},
+  {"id": "render/chords@48000", "args": ["render", "examples/chords.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "246180fe6fa3c21dd41cc2de4b9b66e4e2748979c7e4830d01472263a7cbefce"},
+  {"id": "render/gb1-demo.confu-song@48000", "args": ["render", "examples/gb1-demo.confu-song.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "b71b161dc51237f52c838191e139874a3d00b67fec7b3d742cc833e64226dd52"},
+  {"id": "render/gb1-stress.confu-song@48000", "args": ["render", "examples/gb1-stress.confu-song.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "89de136661a9d902c6e5db5b08a2aaf55fc8b9f81ce4f7d8490739b9922dd12e"},
+  {"id": "render/mono@48000", "args": ["render", "examples/mono.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "d41916495a94110ab434a1c464a549f20125d4f07e6d5d551ee4e277f4099124"},
+  {"id": "render/performance-demo@48000", "args": ["render", "--performance-demo"], "output": "wav", "sha256": "1edef1598554dbe479fc8ceb19af03e57285d4dea849d6bc0b891f9b33d92cf4"},
+  {"id": "render/piano-coupled@48000", "args": ["render", "examples/piano-coupled.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "4402e72e63c28fa758d1d537dd7f75d2b2e4b76bf9aa4e5bfbc6fb782e2159ec"},
+  {"id": "render/piano@44100", "args": ["render", "examples/piano.json", "--seconds", "8", "--sample-rate", "44100"], "output": "wav", "sha256": "3a1b1754b79cdbbbb23e8594415bdb8762b81840eae6f8934fec16123ec70c97"},
+  {"id": "render/piano@48000", "args": ["render", "examples/piano.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "df8a8851fd27e3311beb19911cfe527049c0c538de294cdd3c795d4736c2112f"},
+  {"id": "render/piano@96000", "args": ["render", "examples/piano.json", "--seconds", "8", "--sample-rate", "96000"], "output": "wav", "sha256": "f883654d53fc7ff344292f874865cd9cd781982653c0c4dd219482aee94a4dff"},
+  {"id": "render/poly-arp@48000", "args": ["render", "examples/poly-arp.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "393201ccda85768d39086b72dc8751b1a592eb767ccd263865b063eafe46bf62"},
+  {"id": "render/poly@48000", "args": ["render", "examples/poly.json", "--seconds", "16", "--sample-rate", "48000"], "output": "wav", "sha256": "b02569bbd6a365a55c3953f0c28257573743054e8e40a77c8ed564d5b5d5ea81"},
+  {"id": "patch/gb1-demo", "args": ["compile", "examples/gb1-demo.confu-song.json"], "output": "stdout", "sha256": "f88ccfef8c349947eb322773d7fe810f65b4cc4173110654c6e786d7e57cd246"},
+  {"id": "patch/gb1-stress", "args": ["compile", "examples/gb1-stress.confu-song.json"], "output": "stdout", "sha256": "150be3a19cb010ffe55821831ecf9198091a42f56295d79aefb40e5197182439"},
+  {"id": "descriptors", "args": ["descriptors"], "output": "stdout", "sha256": "851250560ef4d4b9b4951cedade413336b807f2bcfe65d176e106a4f98c4e5ef"},
+  {"id": "factory-song", "args": ["song"], "output": "stdout", "sha256": "8d6b4b8a9b5e17a5f8594fe06f418498c6415d2b7064bb8c8845dac9cb65850c"}
+ ]
+}

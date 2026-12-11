@@ -1,0 +1,164 @@
+//! `cargo xtask check`: exactly what CI runs.
+
+use crate::{Result, layers, ledger, output, root, run};
+use serde::Deserialize;
+use std::process::Command;
+
+/// Licences a dependency may use (one alternative of an `OR` is enough).
+const PERMISSIVE: &[&str] = &[
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+];
+
+/// Weak-copyleft crates allowed as unmodified dependencies, by name.
+const MPL_ALLOWED: &[&str] = &[];
+
+/// Runs the checks; `fast` skips clippy and the test suite.
+pub fn all(fast: bool) -> Result {
+    let root = root();
+    step("format", || {
+        run(&root, "cargo", &["fmt", "--all", "--check"])
+    })?;
+    step("layers", layers::check)?;
+    step("ledger", ledger::validate)?;
+    step("licences", licences)?;
+    step("ignored tests", no_ignored_tests)?;
+    step("brands", brands)?;
+    if fast {
+        step("build", || {
+            run(
+                &root,
+                "cargo",
+                &["check", "--workspace", "--all-targets", "--locked"],
+            )
+        })?;
+    } else {
+        step("clippy", || {
+            run(
+                &root,
+                "cargo",
+                &[
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--locked",
+                    "--",
+                    "-D",
+                    "warnings",
+                ],
+            )
+        })?;
+        step("tests", || {
+            run(&root, "cargo", &["test", "--workspace", "--locked"])
+        })?;
+    }
+    println!("check: green");
+    Ok(())
+}
+
+fn step(name: &str, f: impl FnOnce() -> Result) -> Result {
+    f().map_err(|e| format!("{name}: {e}"))
+}
+
+#[derive(Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+    workspace_members: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    id: String,
+    name: String,
+    license: Option<String>,
+}
+
+fn permissive(expr: &str) -> bool {
+    let expr = expr.replace(['(', ')'], "");
+    expr.split(" AND ").all(|part| {
+        part.split(" OR ")
+            .flat_map(|alt| alt.split('/'))
+            .any(|alt| PERMISSIVE.contains(&alt.trim()))
+    })
+}
+
+fn licences() -> Result {
+    let json = output(
+        &root(),
+        "cargo",
+        &["metadata", "--format-version", "1", "--locked"],
+    )?;
+    let meta: Metadata = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    let bad: Vec<String> = meta
+        .packages
+        .iter()
+        .filter(|p| {
+            !meta.workspace_members.contains(&p.id) && !MPL_ALLOWED.contains(&p.name.as_str())
+        })
+        .filter(|p| !p.license.as_deref().is_some_and(permissive))
+        .map(|p| {
+            format!(
+                "{} ({})",
+                p.name,
+                p.license.as_deref().unwrap_or("no SPDX licence")
+            )
+        })
+        .collect();
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("not permissive: {}", bad.join(", ")))
+    }
+}
+
+fn no_ignored_tests() -> Result {
+    let out = Command::new("git")
+        .args(["grep", "-n", "-E", r"#\[ignore", "--", "*.rs", ":!xtask"])
+        .current_dir(root())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.stdout.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "ignored tests are not allowed:\n{}",
+            String::from_utf8_lossy(&out.stdout)
+        ))
+    }
+}
+
+/// Greps tracked files for the local brand list (`.research/brands.txt`,
+/// one extended regex per line). The list stays out of the repository.
+fn brands() -> Result {
+    let list = root().join(".research/brands.txt");
+    if !list.exists() {
+        println!("brands: skipped (no local list)");
+        return Ok(());
+    }
+    let list = list.to_str().ok_or("path is not UTF-8")?.to_owned();
+    let out = Command::new("git")
+        .args(["grep", "-I", "-n", "-w", "-E", "-f", &list])
+        .current_dir(root())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.stdout.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "brand names in tracked files:\n{}",
+            String::from_utf8_lossy(&out.stdout)
+        ))
+    }
+}

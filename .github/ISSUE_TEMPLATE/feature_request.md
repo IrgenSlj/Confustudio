@@ -12,7 +12,7 @@ What workflow are you trying to support? What can you not do today?
 
 ## Plan alignment
 
-Which release or workflow in `docs/PLAN.md` would this improve?
+Which part of the instrument or which workflow would this improve?
 
 ## Proposal
 

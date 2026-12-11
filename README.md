@@ -2,22 +2,19 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
-**An original, boutique groovebox that runs in your browser.** You can write a
-whole track in one small, opinionated instrument: drums, basses, leads and
-chords from your own synths, a pedalboard of printed effect pedals, a console
-mixer with group buses, a performance strip and an arrangement.
-
-Underneath it is a realtime audio engine written in Rust. It runs in an
-AudioWorklet through WebAssembly and natively for command-line tools. Its
-Rust render path runs through DSP quality and allocation tests. CI
-requires bit-identical native and WASM output on the reference fixtures.
-Physical browser playback has its own acceptance procedure.
+**An original, boutique groovebox.** You can write a whole track in one
+small, opinionated instrument: drums, basses, leads and chords from your own
+synths, a pedalboard of printed effect pedals, a console mixer with group
+buses, a performance strip and an arrangement.
 
 **Play it: https://irgenslj.github.io/Confustudio/**
 
-GB-1 is in active development. The [session queue](./docs/PLAN.md#session-queue)
-lists what comes next: recording what the arpeggiator played, CPU limits on
-pedal chains, live tempo changes without artefacts, and delay compensation.
+The site serves the first version of GB-1 (Rust engine in an AudioWorklet,
+Svelte interface), kept on the `legacy` branch and the `legacy-final` tag.
+This branch is the rewrite: everything in Rust, the interface in egui on the
+web and natively, rebuilt from a ledger of every behaviour and proven
+against the legacy renders bit for bit. The plan is in
+[Architecture](./docs/ARCHITECTURE.md).
 
 ![GB-1: the touchscreen with the master EQ and meters, the performance strip, the mixer with a group bus, and the pedalboard](./docs/images/gb1.jpg)
 
@@ -52,8 +49,6 @@ pedal chains, live tempo changes without artefacts, and delay compensation.
 | **Piano** | An eight-note modelled grand with velocity-dependent felt, stiff strings, a shared soundboard and a sustain pedal. |
 
 The named instruments use playable faces in the left Instrument rack.
-See the [face guide](./docs/INSTRUMENT-FACES.md) and the
-[acoustic calibration plan](./docs/INSTRUMENT-ACOUSTICS.md).
 
 ### Pedals and mix
 
@@ -96,99 +91,53 @@ See the [face guide](./docs/INSTRUMENT-FACES.md) and the
 - **Layouts:** phone and desktop, keyboard reachable. Hold any track key to
   drag it; hold a group key to move the whole group.
 
-## Engineering
+## How the rewrite works
 
-- **Measured DSP:**
-  - band-limited oscillators with audible aliasing ≤ −107 dB up to 8 kHz;
-  - SVF and ladder filters within 0.01 dB of analog theory;
-  - diode and OTA ladders matching their linear models (golden error
-    0.0000 dB);
-  - half-band oversampling flat to 0.0013 dB;
-  - BS.1770 loudness that passes the EBU test cases.
-- **Ratchet metrics:** `tests/golden/metrics.json` holds every DSP metric
-  (aliasing, model errors, chorus mono compatibility …). CI fails if any of
-  them gets worse.
-- **Realtime safety and cost:** a counting allocator proves that `process`
-  never allocates. Every module has a CPU budget, measured under worst-case
-  parameters (the polysynth: 3.3% of a core for six voices and the chorus).
-- **Determinism:**
-  - Musical time is anchored, never accumulated, so renders are
-    bit-identical at any block size.
-  - All transcendental math goes through `libm`.
-  - CI renders the reference patches natively and in WASM and requires
-    identical bits.
-- **The song lives in Rust.** `confu-doc` owns v13 songs and v15 sampler projects.
-  It handles migrations from v1, commands with exact inverses, compiling to
-  an engine patch, and live graph edits. Those edits keep the surviving
-  modules' state and land bit-identically on a fresh load.
-- **Zero-import WASM:** plain `extern "C"` exports, with no `wasm-bindgen`
-  glue in the AudioWorklet.
-
-## Quick start
-
-Requires [rustup](https://rustup.rs) (the pinned toolchain and WASM target
-install from `rust-toolchain.toml`) and Node 20+.
+- `rewrite/ledger.json` lists every behaviour: kept, changed, dropped or
+  new, with its milestone and the check that proves it. A row passes only
+  when its check runs green.
+- `tests/oracle/` holds the SHA-256 of every legacy render, compiled song
+  and module listing. Ported code must reproduce them, or the owner
+  approves the difference.
+- `cargo xtask` runs the loop:
 
 ```bash
-cd app && npm install && npm run dev     # builds the engine, serves http://localhost:5291
+cargo xtask status              # milestone, progress, next rows, open questions
+cargo xtask check               # everything CI runs
+cargo xtask ledger pass <id>    # run a row's check and mark it passing
+cargo xtask oracle legacy       # rebuild the legacy CLI and reproduce every hash
 ```
 
-Render and measure from the command line:
-
-```bash
-cargo test --workspace                                                     # everything
-cargo run -p confu-cli --release -- render examples/beat.json --seconds 16 --out beat.wav
-cargo run -p confu-cli --release -- render examples/poly.json --seconds 11 --out poly.wav
-cargo run -p confu-cli --release -- render song.json --seconds 30 --out song.wav   # a song saved by the app
-cargo run -p confu-cli --release -- render --performance-demo --out performance.wav
-cargo run -p confu-cli --release -- measure                                # quality report and DSP metrics
-cargo run -p confu-cli -- descriptors                                      # module descriptors as JSON
-```
-
-CI checks native and WASM parity for `beat.json`, the AcidLove, MonoCeros,
-PolyPragmon and Piano reference patches, and both importable GB-1 songs.
-Use [GB-1 demo](./examples/gb1-demo.confu-song.json) for the two-minute
-arrangement and [GB-1 stress](./examples/gb1-stress.confu-song.json) for
-live editing and playback checks.
-
-For external notes, enable MIDI input in Settings and select a track. To use
-a WAV, add a Sampler track, open its instrument panel, and choose Load WAV.
-Export song includes the PCM when the song uses samples.
+Requires [rustup](https://rustup.rs); the pinned toolchain installs from
+`rust-toolchain.toml`. To run the first version locally:
+`git worktree add ../confu-legacy legacy-final`, then
+`cd ../confu-legacy/app && npm install && npm run dev`.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `crates/confu-dsp` | `no_std` DSP: oscillators, filters (SVF, ladder, transistor, diode, OTA), matched EQ, envelopes, oversampling, ADAA saturation, bucket-brigade lines and chorus, voice allocation |
-| `crates/confu-sdk` | The module contract: `Module`, descriptors, Blocks metadata, events, transport |
-| `crates/confu-modules` | First-party modules, one file each, plus the registry |
-| `crates/confu-engine` | Slot graph, events, anchored transport, modulation, patches, protocol |
-| `crates/confu-doc` | The song document: schema, migrations, commands and undo, compile, diff |
-| `crates/confu-json` | Strict `no_std` JSON shared by every crate |
-| `crates/confu-render` | Offline rendering, WAV I/O, measurement, quality and CPU suites |
-| `targets/confu-cli` | The `confu` command line |
-| `targets/confu-web` | The engine as WASM for the AudioWorklet |
-| `targets/confu-doc-web` | The document core as WASM for the main thread |
-| `app/` | The browser app: worklet host, document bridge, GB-1 (Svelte 5) |
+| `crates/` | The Rust crates, added as they are ported ([layers](./docs/PLATFORM.md#crate-layers)) |
+| `xtask/` | The rewrite's tooling: checks, ledger, oracle, layers |
+| `rewrite/` | The ledger and the current milestone |
+| `tests/oracle/` | Legacy hashes and approved differences |
+| `tests/legacy/` | Legacy song fixtures and DSP golden metrics |
+| `assets/` | Fonts, caps, faces, pedals, icons and tokens |
 | `examples/` | Reference patches and songs |
 
 ## Documentation
 
-- [Plan](./docs/PLAN.md) holds the session queue, release order, engineering
-  priorities and acceptance.
-- [Browser audio](./docs/BROWSER-AUDIO.md) covers callback measurements,
-  browser traces and physical-device capture.
-- [Systems](./docs/SYSTEMS.md) documents signal flow and browser wiring.
-- [Instrument faces](./docs/INSTRUMENT-FACES.md) covers the integrated rack.
-  [Instrument acoustics](./docs/INSTRUMENT-ACOUSTICS.md) covers calibration.
-- [Sampler](./docs/SAMPLER.md) covers WAV playback, portable projects and the remaining R5 work.
-- [Platform](./docs/PLATFORM.md) holds the Rust architecture, the product
-  range, studio and DJ I/O, files and the open library.
-  [Control protocol](./docs/CONTROL-PROTOCOL.md) specifies editing by every
-  caller, the assistant included. [Touch](./docs/TOUCH.md) sets the finger
-  and navigation rules.
-- [Architecture decisions](./docs/adr/) record the platform and interaction
-  choices. The JavaScript prototype is archived at the git tag `prototype-final`.
+- [Architecture](./docs/ARCHITECTURE.md): the patterns, the crates and the
+  milestones of the rewrite.
+- [Platform](./docs/PLATFORM.md): the product range, studio and DJ I/O,
+  files and the open library.
+- [Control protocol](./docs/CONTROL-PROTOCOL.md): editing by every caller,
+  the assistant included. [Touch](./docs/TOUCH.md): finger and navigation
+  rules.
+- [Instrument faces](./docs/INSTRUMENT-FACES.md),
+  [instrument acoustics](./docs/INSTRUMENT-ACOUSTICS.md),
+  [sampler](./docs/SAMPLER.md), [tape lab](./docs/TAPE-LAB.md) and
+  [knob design](./docs/KNOB-DESIGN.md).
 
 ## License
 

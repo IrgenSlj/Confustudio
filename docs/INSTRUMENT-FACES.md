@@ -22,21 +22,23 @@ Note switch writes the selected step's accent flag.
 
 ## Implementation
 
-- [Face layout](../app/src/gb1/faces.ts) maps module IDs to sections, rows
+The first version, which the egui faces port:
+
+- [Face layout](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/src/gb1/faces.ts) maps module IDs to sections, rows
   and presentation. Each control binds to a descriptor parameter. The layout
   test checks parameter coverage. Generic controls remain available for other
   instruments.
-- [InstrumentFace](../app/src/gb1/InstrumentFace.svelte) renders the face and
-  [InstrumentPanel](../app/src/gb1/InstrumentPanel.svelte) wires it to track
+- [InstrumentFace](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/src/gb1/InstrumentFace.svelte) renders the face and
+  [InstrumentPanel](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/src/gb1/InstrumentPanel.svelte) wires it to track
   edits, presets and step locks. Shared controls handle drag, wheel and keyboard
   input and expose the descriptor name to assistive technology.
-- [Face CSS](../app/src/gb1/design/faces/face-kits.css) defines the material
+- [Face CSS](../assets/faces/face-kits.css) defines the material
   and texture of each face. Use the shared rack and pedal tokens for spacing
   and typography. Preserve clear labels and reachable controls while scrolling.
 
-The [face browser tests](../app/e2e/faces.spec.ts) cover desktop and touch
+The [face browser tests](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/e2e/faces.spec.ts) cover desktop and touch
 entry points, edits and reload. Use the
-[browser profiling procedure](BROWSER-AUDIO.md#browser-interaction-profile)
+[browser profiling procedure](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/docs/BROWSER-AUDIO.md#browser-interaction-profile)
 for layout changes during playback. Physical audio acceptance and instrument
-listening are tracked in the [plan](PLAN.md#session-queue)
-and [acoustic calibration notes](INSTRUMENT-ACOUSTICS.md).
+listening are tracked in the ledger (`rewrite/ledger.json`) and the
+[acoustic calibration notes](INSTRUMENT-ACOUSTICS.md).
