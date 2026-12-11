@@ -75,6 +75,18 @@ impl<const N: usize, const B: usize> History<N, B> {
     fn clear(&mut self) {
         self.buf = [0.0; B];
     }
+
+    fn is_silent(&self) -> bool {
+        self.buf.iter().all(|&x| x == 0.0)
+    }
+}
+
+/// Equal when they behave the same: the windows match, wherever the ring
+/// stands.
+impl<const N: usize, const B: usize> PartialEq for History<N, B> {
+    fn eq(&self, other: &Self) -> bool {
+        self.window() == other.window()
+    }
 }
 
 /// One half-band stage: 2× up and 2× down. `N` branch taps, `B = 2N`, and a
@@ -130,10 +142,30 @@ impl<const N: usize, const B: usize, const D: usize> Stage<N, B, D> {
         self.down_even.clear();
         self.down_odd.fill(0.0);
     }
+
+    fn is_silent(&self) -> bool {
+        self.up.is_silent() && self.down_even.is_silent() && self.down_odd.iter().all(|&x| x == 0.0)
+    }
+
+    /// The odd branch's delay line, oldest first.
+    fn odd(&self) -> impl Iterator<Item = f32> + '_ {
+        let (newer, older) = self.down_odd.split_at(self.down_odd_pos);
+        older.iter().chain(newer).copied()
+    }
+}
+
+/// Equal when they behave the same, wherever the rings stand.
+impl<const N: usize, const B: usize, const D: usize> PartialEq for Stage<N, B, D> {
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::eq(self.branch, other.branch)
+            && self.up == other.up
+            && self.down_even == other.down_even
+            && self.odd().eq(other.odd())
+    }
 }
 
 /// Runs a per-sample function at twice the sample rate.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Oversampler2x {
     stage: Outer,
 }
@@ -157,6 +189,12 @@ impl Oversampler2x {
         self.stage.reset();
     }
 
+    /// Its histories are all zero: silence in, through a function that
+    /// maps zero to zero, gives silence out and leaves them so.
+    pub fn is_silent(&self) -> bool {
+        self.stage.is_silent()
+    }
+
     /// Upsamples `x`, applies `f` to both high-rate samples, and decimates.
     #[inline]
     pub fn process(&mut self, x: f32, mut f: impl FnMut(f32) -> f32) -> f32 {
@@ -167,7 +205,7 @@ impl Oversampler2x {
 }
 
 /// Runs a per-sample function at four times the sample rate.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Oversampler4x {
     outer: Outer,
     inner: Inner,
@@ -196,6 +234,12 @@ impl Oversampler4x {
         self.outer.reset();
         self.inner.reset();
         self.held = 0.0;
+    }
+
+    /// Its histories are all zero: silence in, through a function that
+    /// maps zero to zero, gives silence out and leaves them so.
+    pub fn is_silent(&self) -> bool {
+        self.held == 0.0 && self.outer.is_silent() && self.inner.is_silent()
     }
 
     /// Reconstructs four samples at the oversampled rate without decimation.

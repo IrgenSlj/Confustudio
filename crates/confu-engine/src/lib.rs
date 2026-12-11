@@ -99,6 +99,33 @@ struct Slot {
     repeat: NoteRepeat,
     /// Bad-audio state (see [`guard`]).
     guard: Guard,
+    /// The params the module last processed or was reset with, so a host
+    /// change wakes it (see [`Activity`]).
+    heard: Vec<f32>,
+    /// Output ports whose last block was all zeros, one bit each.
+    silent: u64,
+    /// The outputs hold +0.0 written for a skipped block.
+    zeroed: bool,
+    /// What the slot did in the last block.
+    activity: Activity,
+}
+
+/// What a slot did in the last block (B11).
+///
+/// A module that declares itself at rest ([`Module::at_rest`]) is skipped
+/// while its inputs are silent, it receives no events or modulation, the
+/// params it last heard stand, its footswitch is settled on and the
+/// transport is steady. Skipping is exact: the outputs are what processing
+/// would have written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Activity {
+    /// Processed with sound or events coming in.
+    #[default]
+    Active,
+    /// Processed with silent inputs and no events: a tail ringing out.
+    Tail,
+    /// Skipped.
+    Asleep,
 }
 
 /// The engine.
@@ -111,6 +138,10 @@ pub struct Engine {
     order: Vec<usize>,
     output: Option<PatchOutput>,
     transport: Transport,
+    /// The transport of the last block: a change wakes every slot.
+    last_transport: Transport,
+    /// Idle slots may sleep (B11); off, every slot runs every block.
+    sleeping: bool,
     frame: u64,
     pending_restart: bool,
     /// Scratch shared by all slots, which render one at a time.
@@ -175,6 +206,11 @@ impl Engine {
                 sample_rate: f64::from(sample_rate),
                 ..Transport::default()
             },
+            last_transport: Transport {
+                sample_rate: f64::from(sample_rate),
+                ..Transport::default()
+            },
+            sleeping: true,
             frame: 0,
             pending_restart: false,
             events_in: Box::default(),
@@ -315,6 +351,7 @@ impl Engine {
         };
         if b.set(mode) {
             s.module.reset(&s.effective);
+            s.heard.copy_from_slice(&s.effective);
             s.guard.wake(frame);
         }
         true
@@ -665,6 +702,17 @@ impl Engine {
             .and_then(|s| s.module.channel_meter(channel))
     }
 
+    /// Lets idle slots sleep, the default. Off, every slot runs every
+    /// block: for measuring what sleep saves and checking it is exact.
+    pub fn set_sleeping(&mut self, on: bool) {
+        self.sleeping = on;
+    }
+
+    /// What `slot` did in the last block; `None` for an empty slot.
+    pub fn activity(&self, slot: usize) -> Option<Activity> {
+        self.slot(slot).map(|s| s.activity)
+    }
+
     /// Voices sounding and voices available in `slot`'s instrument;
     /// `(0, 0)` without one.
     pub fn voices(&self, slot: usize) -> (usize, usize) {
@@ -741,6 +789,7 @@ impl Engine {
             s.locks.fill(None);
             s.repeat.forget();
             s.module.reset(&s.params);
+            s.heard.copy_from_slice(&s.params);
             s.host_events.clear();
             s.events_out.clear();
         }
@@ -784,6 +833,8 @@ impl Engine {
         self.transport.frame = self.frame;
         self.transport.restarted = core::mem::take(&mut self.pending_restart);
         let transport = self.transport;
+        let steady = steady(&self.last_transport, &transport);
+        self.last_transport = transport;
 
         // Musical order breaks ties when different ticks hit the same
         // sample, including after a seek. A full event queue keeps changes
@@ -852,18 +903,21 @@ impl Engine {
             };
 
             // Inputs: sum each port's sources. A source that has not run yet
-            // this block (a cycle) still holds the previous block.
+            // this block (a cycle) still holds the previous block. A sum of
+            // silent sources is +0.0 throughout.
+            let mut quiet = true;
             for (port, sources) in slot.sources.iter().enumerate() {
                 let sum = &mut slot.inputs[port][..n];
                 sum.fill(0.0);
                 for &(src, src_port) in sources {
-                    let buf = if src == i {
-                        &slot.outputs[src_port]
+                    let (buf, silent) = if src == i {
+                        (&slot.outputs[src_port], slot.silent)
                     } else if let Some(s) = self.slots[src].as_ref() {
-                        &s.outputs[src_port]
+                        (&s.outputs[src_port], s.silent)
                     } else {
                         continue;
                     };
+                    quiet &= silent >> src_port & 1 == 1;
                     for (a, b) in sum.iter_mut().zip(&buf[..n]) {
                         *a += b;
                     }
@@ -899,6 +953,22 @@ impl Engine {
                 b.before(&mut slot.inputs, n);
             }
             let run = slot.bypass.as_ref().is_none_or(Bypass::runs) && !slot.guard.holding();
+            let quiet = quiet && events_in.as_slice().is_empty();
+            let sleep = run
+                && self.sleeping
+                && quiet
+                && steady
+                && slot.modulation.is_empty()
+                && slot.bypass.as_ref().is_none_or(Bypass::transparent)
+                && slot.hears_its_params()
+                && slot.module.at_rest();
+            let run = run && !sleep;
+            if sleep {
+                slot.module.skip(n);
+                if !core::mem::replace(&mut slot.zeroed, true) {
+                    slot.outputs.iter_mut().for_each(|o| o.fill(0.0));
+                }
+            }
 
             let Slot {
                 module,
@@ -915,6 +985,10 @@ impl Engine {
                 stale_modulation,
                 bypass,
                 guard,
+                heard,
+                silent,
+                zeroed,
+                activity,
                 ..
             } = &mut slot;
             let descriptor = module.descriptor();
@@ -1051,7 +1125,15 @@ impl Engine {
                 outputs.iter_mut().for_each(|o| o[..n].fill(0.0));
                 guard.count_hold(n, transport.frame + n as u64);
             }
-            let (mut level, bad) = guard::scan(outputs, n);
+            let (mut level, bad, mut quiet_outputs) = if sleep {
+                ([0.0; 2], false, u64::MAX)
+            } else {
+                guard::scan(outputs, n)
+            };
+            if run {
+                heard.copy_from_slice(effective);
+                *zeroed = false;
+            }
             if bad {
                 // Silent from the block's first sample, state cleared.
                 let frame = transport.frame;
@@ -1064,14 +1146,21 @@ impl Engine {
                     None => {
                         params.copy_from_slice(guard.trip(frame, true));
                         module.reset(params);
+                        heard.copy_from_slice(params);
                         outputs.iter_mut().for_each(|o| o[..n].fill(0.0));
                     }
                 }
-                (level, _) = guard::scan(outputs, n);
+                (level, _, quiet_outputs) = guard::scan(outputs, n);
                 self.trips = self.trips.wrapping_add(1);
-            } else if run {
+            } else if run || sleep {
                 guard.played(params, n);
             }
+            *silent = quiet_outputs;
+            *activity = match (sleep, quiet) {
+                (true, _) => Activity::Asleep,
+                (false, true) => Activity::Tail,
+                (false, false) => Activity::Active,
+            };
             for (p, l) in peak.iter_mut().zip(level) {
                 *p = p.max(l);
             }
@@ -1085,6 +1174,32 @@ impl Engine {
         }
         self.frame += n as u64;
     }
+}
+
+impl Slot {
+    /// The params in force are the ones the module last heard.
+    fn hears_its_params(&self) -> bool {
+        let d = self.module.descriptor().params;
+        self.heard.iter().enumerate().all(|(k, &h)| {
+            let now = match self.locks[k] {
+                Some(v) => d[k].clamp(v),
+                None => self.params[k],
+            };
+            now.to_bits() == h.to_bits()
+        })
+    }
+}
+
+/// The transport only moved on: no seek, restart, tempo or play change.
+fn steady(last: &Transport, now: &Transport) -> bool {
+    !now.restarted
+        && now.ramp == 0.0
+        && last.ramp == 0.0
+        && now.playing == last.playing
+        && now.tempo.to_bits() == last.tempo.to_bits()
+        && now.sample_rate.to_bits() == last.sample_rate.to_bits()
+        && now.anchor_frame == last.anchor_frame
+        && now.anchor_tick.to_bits() == last.anchor_tick.to_bits()
 }
 
 fn slot_span(patch: &Patch) -> usize {

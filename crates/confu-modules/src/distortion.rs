@@ -144,6 +144,8 @@ pub struct Distortion {
     dist: Smoother,
     tone: Smoother,
     level: Smoother,
+    /// The Dist the corners were last tuned to.
+    tuned: f32,
 }
 
 impl Default for Distortion {
@@ -161,6 +163,7 @@ impl Distortion {
             dist: Smoother::new(PARAMS[DIST].smoothing, PARAMS[DIST].default, 48_000.0),
             tone: Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, 48_000.0),
             level: Smoother::new(PARAMS[LEVEL].smoothing, PARAMS[LEVEL].default, 48_000.0),
+            tuned: PARAMS[DIST].default,
         };
         d.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -171,6 +174,7 @@ impl Distortion {
     }
 
     fn tune(&mut self, dist: f32) {
+        self.tuned = dist;
         let corner = stage(dist).1;
         for c in &mut self.channels {
             c.feedback.set(corner, self.sample_rate * 4.0);
@@ -214,6 +218,22 @@ impl Module for Distortion {
         self.tone.reset(params[TONE]);
         self.level.reset(params[LEVEL]);
         self.tune(params[DIST]);
+    }
+
+    fn at_rest(&self) -> bool {
+        [&self.dist, &self.tone, &self.level]
+            .iter()
+            .all(|s| s.settled())
+            && self.tuned.to_bits() == self.dist.value().to_bits()
+            && self.channels.iter().all(|c| {
+                c.oversampler.is_silent()
+                    && c.feedback.is_silent()
+                    && c.transistor.rests_at(BIAS)
+                    && c.diodes.rests_at(0.0)
+                    && c.stack_lp.is_silent()
+                    && c.stack_hp.is_silent()
+                    && c.dc.is_silent()
+            })
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {

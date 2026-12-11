@@ -283,6 +283,10 @@ impl Module for Group {
         }
     }
 
+    fn at_rest(&self) -> bool {
+        self.gains.iter().all(OnePole::settled)
+    }
+
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         for (g, t) in self.gains.iter_mut().zip(targets(ctx.params)) {
             g.set_target(t);

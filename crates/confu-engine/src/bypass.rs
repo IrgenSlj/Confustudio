@@ -156,7 +156,7 @@ impl Bypass {
     }
 
     /// Settled on, with no fade under way: the slot is the bare effect.
-    fn transparent(&self) -> bool {
+    pub fn transparent(&self) -> bool {
         !self.on && self.pos == self.len
     }
 

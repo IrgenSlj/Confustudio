@@ -31,6 +31,7 @@ use confu_dsp::{
     eq::{Band, Coefs, Shape},
     math,
     oversample::{self, Oversampler4x},
+    rest,
     saturate::{Adaa, Antiderivative, DcBlocker, Tanh},
     smooth::Smoother,
 };
@@ -234,7 +235,7 @@ fn langevin(x: f32) -> (f32, f32) {
 
 /// Normalized Jiles–Atherton magnetization (Chowdhury, DAFx 2019, Eq. 18):
 /// saturation magnetization and the shape parameter are unity.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Magnetization {
     field: f32,
     value: f32,
@@ -316,7 +317,7 @@ impl Magnetization {
 /// anhysteretic magnetization (normalized, shape parameter one). Ideal AC
 /// bias drives recorded tape onto this curve, so it is the biased core of
 /// the tape voice. Its antiderivative is ln(sinh x / x).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Anhysteretic;
 
 impl Antiderivative for Anhysteretic {
@@ -359,13 +360,64 @@ fn flush(x: f32) -> f32 {
 }
 
 /// One channel: its oversampler and every voice's state at the 4× rate.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Channel {
     oversampler: Oversampler4x,
     state: State,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+/// What a frame needs besides its channel.
+struct Frame {
+    voice: Voice,
+    leaving: Voice,
+    fade: f32,
+    up: f32,
+    down: f32,
+    gain: f32,
+    mix: f32,
+    output: f32,
+}
+
+impl Frame {
+    #[inline]
+    fn new(
+        (voice, leaving): (Voice, Voice),
+        drive: f32,
+        mix: f32,
+        output_db: f32,
+        fade: f32,
+    ) -> Self {
+        Self {
+            voice,
+            leaving,
+            fade,
+            up: makeup(voice, drive),
+            down: makeup(leaving, drive),
+            gain: math::db_to_gain(DRIVE_DB * drive),
+            mix,
+            output: math::db_to_gain(output_db),
+        }
+    }
+}
+
+impl Channel {
+    /// One base-rate frame of one side.
+    #[inline]
+    fn frame(&mut self, x: f32, k: &Frame, fixed: &Fixed, tilt: &Coefs) -> f32 {
+        let Self { oversampler, state } = self;
+        oversampler.process(x, |v| {
+            let mut wet = k.up * state.voice(k.voice, v, k.gain, fixed);
+            if k.fade > 0.0 {
+                let old = k.down * state.voice(k.leaving, v, k.gain, fixed);
+                wet += k.fade * (old - wet);
+            }
+            let wet = state.dc.tick(state.tilt.tick(wet, tilt));
+            v + k.mix * (wet - v)
+        }) * k.output
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct State {
     tape: Magnetization,
     biased: Adaa<Anhysteretic>,
@@ -480,6 +532,8 @@ pub struct Saturator {
     tone: Smoother,
     mix: Smoother,
     output: Smoother,
+    /// The Tone the tilt was last set to.
+    tilted: f32,
 }
 
 impl Default for Saturator {
@@ -513,6 +567,7 @@ impl Saturator {
             tone: Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, 48_000.0),
             mix: Smoother::new(PARAMS[MIX].smoothing, PARAMS[MIX].default, 48_000.0),
             output: Smoother::new(PARAMS[OUTPUT].smoothing, PARAMS[OUTPUT].default, 48_000.0),
+            tilted: PARAMS[TONE].default,
         };
         s.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -566,6 +621,29 @@ impl Module for Saturator {
         self.mix.reset(params[MIX]);
         self.output.reset(params[OUTPUT]);
         self.tilt = tilt_coefs(params[TONE], self.sample_rate * 4.0);
+        self.tilted = params[TONE];
+    }
+
+    fn at_rest(&self) -> bool {
+        let settled = [&self.drive, &self.tone, &self.mix, &self.output]
+            .iter()
+            .all(|s| s.settled())
+            && self.tilted.to_bits() == self.tone.value().to_bits()
+            && self.fade_left == 0;
+        // Tape holds its magnetization at zero field: rest is where a silent
+        // frame changes nothing, not all zeros.
+        let k = Frame::new(
+            (self.voice, self.leaving),
+            self.drive.value(),
+            self.mix.value(),
+            self.output.value(),
+            0.0,
+        );
+        settled
+            && self
+                .channels
+                .iter()
+                .all(|c| rest::holds(c, |c| c.frame(0.0, &k, &self.fixed, &self.tilt)))
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
@@ -593,35 +671,21 @@ impl Module for Saturator {
             // The tilt follows its knob every 16 frames of the engine grid.
             if (ctx.transport.frame + i as u64).is_multiple_of(16) {
                 self.tilt = tilt_coefs(tone, fast);
+                self.tilted = tone;
             }
             let mix = self.mix.tick();
-            let output = math::db_to_gain(self.output.tick());
-            let gain = math::db_to_gain(DRIVE_DB * drive);
-            let (voice, leaving) = (self.voice, self.leaving);
+            let output = self.output.tick();
             let fade = if self.fade_left > 0 {
                 self.fade_left -= 1;
                 self.fade_left as f32 / self.fade_len as f32
             } else {
                 0.0
             };
-            let up = makeup(voice, drive);
-            let down = makeup(leaving, drive);
+            let k = Frame::new((self.voice, self.leaving), drive, mix, output, fade);
             let (fixed, tilt) = (&self.fixed, &self.tilt);
-            let x = [inp[0][i], inp[1][i]];
-            let mut y = [0.0; 2];
-            for (side, Channel { oversampler, state }) in self.channels.iter_mut().enumerate() {
-                y[side] = oversampler.process(x[side], |v| {
-                    let mut wet = up * state.voice(voice, v, gain, fixed);
-                    if fade > 0.0 {
-                        let old = down * state.voice(leaving, v, gain, fixed);
-                        wet += fade * (old - wet);
-                    }
-                    let wet = state.dc.tick(state.tilt.tick(wet, tilt));
-                    v + mix * (wet - v)
-                }) * output;
-            }
-            out_l[i] = y[0];
-            out_r[i] = y[1];
+            let [l, r] = &mut self.channels;
+            out_l[i] = l.frame(inp[0][i], &k, fixed, tilt);
+            out_r[i] = r.frame(inp[1][i], &k, fixed, tilt);
         }
     }
 }

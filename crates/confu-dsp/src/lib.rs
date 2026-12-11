@@ -22,6 +22,7 @@ pub mod math;
 pub mod noise;
 pub mod osc;
 pub mod oversample;
+pub mod rest;
 pub mod saturate;
 pub mod sinc;
 pub mod smooth;

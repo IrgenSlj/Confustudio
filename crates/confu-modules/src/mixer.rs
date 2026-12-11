@@ -1108,6 +1108,20 @@ impl Module for Mixer {
     fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
         self.meters.get(channel).copied()
     }
+
+    fn at_rest(&self) -> bool {
+        self.meters.iter().flatten().all(|&m| m == 0.0)
+            && self.strips.iter().all(|s| {
+                s.switching.is_none()
+                    && s.next == s.route
+                    && s.gains.iter().chain(&s.sends).all(OnePole::settled)
+            })
+            && self.eqs.iter().all(|e| {
+                e.settings.iter().all(OnePole::settled)
+                    && e.computed == e.settings.map(|s| s.value())
+                    && e.bands.iter().flatten().all(Band::is_silent)
+            })
+    }
 }
 
 /// Accumulates one post-fader stereo sample into `[peak_l, peak_r, energy]`.

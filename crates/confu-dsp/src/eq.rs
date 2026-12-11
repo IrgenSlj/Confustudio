@@ -118,7 +118,7 @@ impl Coefs {
 }
 
 /// One band's filter state.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Band {
     ic1: f32,
     ic2: f32,
@@ -132,6 +132,11 @@ impl Band {
     pub fn reset(&mut self) {
         self.ic1 = 0.0;
         self.ic2 = 0.0;
+    }
+
+    /// At rest: silence in gives silence out and leaves it at rest.
+    pub fn is_silent(&self) -> bool {
+        self.ic1 == 0.0 && self.ic2 == 0.0
     }
 
     /// Processes one sample.

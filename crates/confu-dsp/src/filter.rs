@@ -29,7 +29,7 @@ fn flush(x: f32) -> f32 {
 
 /// First-order TPT filter: one integrator, low-pass and high-pass outputs
 /// that sum back to the input (`lp + hp = x`).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnePole {
     /// `g / (1 + g)`.
     k: f32,
@@ -37,6 +37,11 @@ pub struct OnePole {
 }
 
 impl OnePole {
+    /// At rest: silence in gives silence out and leaves it at rest.
+    pub fn is_silent(&self) -> bool {
+        self.s == 0.0
+    }
+
     /// Sets the corner.
     pub fn set(&mut self, cutoff_hz: f32, sample_rate: f32) {
         let g = prewarp(cutoff_hz, sample_rate);
@@ -104,7 +109,7 @@ pub struct SvfOutputs {
 }
 
 /// Two-pole TPT state-variable filter (Zavalishin; Simper's formulation).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Svf {
     ic1: f32,
     ic2: f32,
@@ -112,6 +117,13 @@ pub struct Svf {
     a1: f32,
     a2: f32,
     a3: f32,
+}
+
+impl Svf {
+    /// At rest: silence in gives silence out and leaves it at rest.
+    pub fn is_silent(&self) -> bool {
+        self.ic1 == 0.0 && self.ic2 == 0.0
+    }
 }
 
 impl Default for Svf {

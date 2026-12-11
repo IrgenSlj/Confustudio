@@ -119,6 +119,18 @@ impl SlidingMin {
         }
     }
 
+    /// Holds only unity, pushed last: a unity push leaves it the same but
+    /// for the clock.
+    fn rests(&self) -> bool {
+        self.len == 1 && self.value[self.head] == 1.0 && self.index[self.head] + 1 == self.now
+    }
+
+    /// `frames` unity pushes at rest.
+    fn skip(&mut self, frames: u64) {
+        self.now += frames;
+        self.index[self.head] = self.now - 1;
+    }
+
     fn push(&mut self, v: f32) -> f32 {
         // Expire the head first so a full ring has room for this sample.
         if self.len > 0 && self.now - self.index[self.head] >= self.window {
@@ -160,6 +172,17 @@ impl MovingAverage {
             pos: 0,
             sum: len as f32,
         }
+    }
+
+    /// All unity with an exact sum: a unity push leaves it the same but for
+    /// the ring, whose position times the exact re-sum.
+    fn rests(&self) -> bool {
+        self.sum == self.len as f32 && self.values[..self.len].iter().all(|&v| v == 1.0)
+    }
+
+    /// `frames` unity pushes at rest.
+    fn skip(&mut self, frames: usize) {
+        self.pos = (self.pos + frames % self.len) % self.len;
     }
 
     #[inline]
@@ -237,6 +260,31 @@ impl Lookahead {
         }
     }
 
+    /// Recovered to unity with nothing in flight: silence in gives silence
+    /// out and leaves it so.
+    fn rests(&self) -> bool {
+        self.fast == 1.0
+            && self.slow == 1.0
+            && self.hold_left == 0
+            && self.block_gain == 1.0
+            && self.hold.rests()
+            && self.stages.iter().all(MovingAverage::rests)
+            && self.detectors.iter().all(Oversampler4x::is_silent)
+            && self
+                .delay
+                .iter()
+                .all(|d| d[..self.delay_len].iter().all(|&x| x == 0.0))
+    }
+
+    /// `frames` of silence at rest.
+    fn skip(&mut self, frames: usize) {
+        self.hold.skip(frames as u64);
+        for s in &mut self.stages {
+            s.skip(frames);
+        }
+        self.delay_pos = (self.delay_pos + frames % self.delay_len) % self.delay_len;
+    }
+
     #[inline]
     fn tick(&mut self, l: f32, r: f32, ceiling: f32) -> (f32, f32) {
         let mut peak = 0.0_f32;
@@ -298,6 +346,8 @@ pub struct Limiter {
     /// The ceiling in use (linear, detector margin applied) and its glide.
     ceiling: f32,
     ceiling_glide: f32,
+    /// The ceiling it glides to.
+    ceiling_target: f32,
 }
 
 impl Default for Limiter {
@@ -312,6 +362,27 @@ impl Limiter {
         2 * stage_len(sample_rate) + DETECTOR_SLACK
     }
 
+    /// The ceiling after one step of its glide.
+    #[inline]
+    fn glide(&self) -> f32 {
+        let (ceiling, target) = (self.ceiling, self.ceiling_target);
+        if ceiling == target {
+            return ceiling;
+        }
+        let next = ceiling + (target - ceiling) * self.ceiling_glide;
+        if math::abs(target - next) < 1.0e-6 {
+            target
+        } else {
+            next
+        }
+    }
+
+    /// The glide is over: a step leaves the ceiling where it is, at the
+    /// target or stalled a step too small for f32 short of it.
+    fn glided(&self) -> bool {
+        self.glide().to_bits() == self.ceiling.to_bits()
+    }
+
     /// A limiter at default params.
     pub fn new() -> Self {
         Self {
@@ -319,6 +390,7 @@ impl Limiter {
             sample_rate: 48_000.0,
             ceiling: ceiling_gain(PARAMS[CEILING].default),
             ceiling_glide: coefficient(CEILING_SECONDS, 48_000.0),
+            ceiling_target: ceiling_gain(PARAMS[CEILING].default),
         }
     }
 }
@@ -342,7 +414,16 @@ impl Module for Limiter {
         self.state = Lookahead::new(self.sample_rate);
         if let Some(&ceiling) = params.get(CEILING) {
             self.ceiling = ceiling_gain(ceiling);
+            self.ceiling_target = self.ceiling;
         }
+    }
+
+    fn at_rest(&self) -> bool {
+        self.glided() && self.state.rests()
+    }
+
+    fn skip(&mut self, frames: usize) {
+        self.state.skip(frames);
     }
 
     fn display_gain(&self) -> f32 {
@@ -352,17 +433,13 @@ impl Module for Limiter {
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         self.state.block_gain = 1.0;
         let target = ceiling_gain(ctx.params[CEILING]);
+        self.ceiling_target = target;
         let inp = ctx.inputs;
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
         for i in 0..ctx.frames {
-            if self.ceiling != target {
-                self.ceiling += (target - self.ceiling) * self.ceiling_glide;
-                if math::abs(target - self.ceiling) < 1.0e-6 {
-                    self.ceiling = target;
-                }
-            }
+            self.ceiling = self.glide();
             (out_l[i], out_r[i]) = self.state.tick(inp[0][i], inp[1][i], self.ceiling);
         }
     }

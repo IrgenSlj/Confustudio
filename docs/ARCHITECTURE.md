@@ -175,8 +175,23 @@ and never blocks.
 - DSP load = elapsed ÷ period, rising instantly and falling exponentially;
   browser underruns come from `playbackStats`.
 
-**B11 Silence and tails.** Buffers carry silence flags; modules report
-sleep, tail or active, so idle tracks cost almost nothing.
+**B11 Silence and tails.** Buffers carry silence flags; each slot reports
+active, tail or asleep, so idle tracks cost almost nothing.
+- A module that says `at_rest` sleeps: silence in, no events or modulation,
+  the params it last heard, a steady transport and a settled footswitch.
+  Asleep, its outputs stay zero and `skip(frames)` advances only what runs
+  on in silence (a ring position).
+- Rest is exact, never close: processing silence would write +0.0 and leave
+  the state as it is. A smoother is settled when a step leaves it where it
+  is, which may be short of its target in f32; a coefficient retuned on the
+  16-frame grid matches its settled value; a nonzero steady state (tape
+  remanence, a DC blocker holding its input) passes one silent frame on a
+  copy.
+- Free-running clocks (LFOs, noise) and long feedback tails keep a module
+  awake. Instruments idle at about 0.1% of a core and stay awake for now.
+- A test skips each sleeper at rest, turns knobs, wakes it off the grid and
+  compares it bit for bit with a copy that never slept; a stopped song
+  renders the same with sleep on and off.
 
 **B12 Offline mode.** Renders set an offline flag so modules may pick
 better algorithms. Native offline may run independent branches on helper

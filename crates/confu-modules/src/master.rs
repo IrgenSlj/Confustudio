@@ -265,4 +265,9 @@ impl Module for Master {
     fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
         self.meters.get(channel).copied()
     }
+
+    fn at_rest(&self) -> bool {
+        self.smoothers.iter().all(Smoother::settled)
+            && self.meters.iter().flatten().all(|&m| m == 0.0)
+    }
 }

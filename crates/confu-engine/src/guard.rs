@@ -130,12 +130,13 @@ impl Guard {
 
 /// One pass over a slot's outputs: the peak of the first two, and whether
 /// any sample is NaN, infinite or above [`RUNAWAY`].
-pub fn scan(outputs: &[Vec<f32>], n: usize) -> ([f32; 2], bool) {
+pub fn scan(outputs: &[Vec<f32>], n: usize) -> ([f32; 2], bool, u64) {
     // `x * 0.0` is NaN exactly when `x` is NaN or infinite, so one sum finds
     // both; `max` ignores NaN, so the probe is needed beside it.
     let mut probe = 0.0f32;
     let mut loudest = 0.0f32;
     let mut level = [0.0f32; 2];
+    let mut silent = 0u64;
     for (k, out) in outputs.iter().enumerate() {
         let mut m = 0.0f32;
         for &s in &out[..n] {
@@ -146,8 +147,9 @@ pub fn scan(outputs: &[Vec<f32>], n: usize) -> ([f32; 2], bool) {
         if let Some(l) = level.get_mut(k) {
             *l = m;
         }
+        silent |= u64::from(m == 0.0) << k;
     }
-    (level, probe.is_nan() || loudest > RUNAWAY)
+    (level, probe.is_nan() || loudest > RUNAWAY, silent)
 }
 
 #[cfg(test)]
@@ -157,7 +159,8 @@ mod tests {
     #[test]
     fn scan_finds_nan_infinity_and_runaways() {
         let clean = vec![vec![0.5, -0.25], vec![0.1, 0.0], vec![-2.0, 0.0]];
-        assert_eq!(scan(&clean, 2), ([0.5, 0.1], false));
+        assert_eq!(scan(&clean, 2), ([0.5, 0.1], false, 0));
+        assert_eq!(scan(&[vec![0.0, 1.0], vec![-0.0, 0.0]], 1).2, 0b11);
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, RUNAWAY * 2.0] {
             let mut outputs = clean.clone();
             outputs[2][1] = bad;

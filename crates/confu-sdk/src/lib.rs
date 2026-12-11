@@ -170,6 +170,25 @@ pub trait Module: Send {
         0
     }
 
+    /// The module rests: with silent inputs, no events and the params it
+    /// last heard, `process` would write +0.0 to every output and change
+    /// nothing that [`Module::skip`] does not advance. The engine then calls
+    /// `skip` in place of `process` until something arrives. Exact, never
+    /// close: a quiet tail is not at rest, so decaying state snaps to zero
+    /// first; rest may also be a steady state that silence leaves alone.
+    /// Called between blocks; must not allocate.
+    fn at_rest(&self) -> bool {
+        false
+    }
+
+    /// Advances what runs on in silence (a ring position, a counter) by
+    /// `frames`, as `process` of that much silence would, so a woken module
+    /// continues exactly where a running one would be. O(1), called only at
+    /// rest, from the audio thread: same rules as `process`.
+    fn skip(&mut self, frames: usize) {
+        let _ = frames;
+    }
+
     /// Voices sounding and voices the instrument has: `(0, 0)` for modules
     /// without voices. Called between blocks; must not allocate.
     fn voices(&self) -> (usize, usize) {

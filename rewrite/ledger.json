@@ -208,7 +208,7 @@
 {"id":"pattern.B8","area":"pattern","behaviour":"Determinism and the block-size matrix","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B8","check":"cargo test --release -p confu-render --test determinism","milestone":"M2","passes":true},
 {"id":"pattern.B9","area":"pattern","behaviour":"Transfer primitives","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B9","check":"cargo xtask loom","milestone":"M1","passes":true},
 {"id":"pattern.B10","area":"pattern","behaviour":"Overload policy","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B10","check":"test named by the row id","milestone":"M2","passes":false},
-{"id":"pattern.B11","area":"pattern","behaviour":"Silence and tails","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B11","check":"test named by the row id","milestone":"M2","passes":false},
+{"id":"pattern.B11","area":"pattern","behaviour":"Silence and tails","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B11","check":"cargo test --release -p confu-render --test silence","milestone":"M2","passes":true},
 {"id":"pattern.B12","area":"pattern","behaviour":"Offline mode","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B12","check":"test named by the row id","milestone":"M2","passes":false},
 {"id":"pattern.B13","area":"pattern","behaviour":"SIMD layout","source":"docs/ARCHITECTURE.md","decision":"new","spec":"B13","check":"test named by the row id","milestone":"M2","passes":false},
 {"id":"pattern.C1","area":"pattern","behaviour":"Song, session, control and legacy crates","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C1","check":"test named by the row id","milestone":"M3","passes":false},

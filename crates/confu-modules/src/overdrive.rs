@@ -143,6 +143,8 @@ pub struct Overdrive {
     drive: Smoother,
     tone: Smoother,
     level: Smoother,
+    /// The Drive and Tone the corners were last tuned to.
+    tuned: [f32; 2],
 }
 
 impl Default for Overdrive {
@@ -160,6 +162,7 @@ impl Overdrive {
             drive: Smoother::new(PARAMS[DRIVE].smoothing, PARAMS[DRIVE].default, 48_000.0),
             tone: Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, 48_000.0),
             level: Smoother::new(PARAMS[LEVEL].smoothing, PARAMS[LEVEL].default, 48_000.0),
+            tuned: [PARAMS[DRIVE].default, PARAMS[TONE].default],
         };
         o.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -170,6 +173,7 @@ impl Overdrive {
     }
 
     fn tune(&mut self, drive: f32, tone: f32) {
+        self.tuned = [drive, tone];
         let fast = self.sample_rate * 4.0;
         let (_, corner) = loop_shape(drive);
         for c in &mut self.channels {
@@ -213,6 +217,22 @@ impl Module for Overdrive {
         self.tone.reset(params[TONE]);
         self.level.reset(params[LEVEL]);
         self.tune(params[DRIVE], params[TONE]);
+    }
+
+    fn at_rest(&self) -> bool {
+        [&self.drive, &self.tone, &self.level]
+            .iter()
+            .all(|s| s.settled())
+            && self.tuned.map(f32::to_bits)
+                == [self.drive.value(), self.tone.value()].map(f32::to_bits)
+            && self.channels.iter().all(|c| {
+                c.oversampler.is_silent()
+                    && c.loop_hp.is_silent()
+                    && c.loop_lp.is_silent()
+                    && c.diodes.rests_at(0.0)
+                    && c.tone.is_silent()
+                    && c.dc.is_silent()
+            })
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {

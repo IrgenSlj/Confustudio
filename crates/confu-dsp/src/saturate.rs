@@ -28,7 +28,7 @@ pub trait Antiderivative {
 }
 
 /// `tanh`, whose antiderivative is `ln cosh`.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tanh;
 
 impl Antiderivative for Tanh {
@@ -49,7 +49,7 @@ impl Antiderivative for Tanh {
 
 /// A hard clip with a cubic knee: `u − 4u³/27` up to `|u| = 1.5`, then flat
 /// at ±1.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CubicClip;
 
 impl Antiderivative for CubicClip {
@@ -91,7 +91,7 @@ impl Antiderivative2 for CubicClip {
 /// which matters for a hard clip whose harmonics decay slowly. It delays by
 /// one sample. `f64` throughout; nearly equal inputs fall back to the
 /// limits of the divided differences.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Adaa2<C> {
     x1: f64,
     x2: f64,
@@ -113,6 +113,13 @@ impl<C: Antiderivative2> Adaa2<C> {
     /// Clears the history.
     pub fn reset(&mut self) {
         self.reset_at(0.0);
+    }
+
+    /// Rests at `x`: as [`Adaa2::reset_at`] left it, so a steady `x` in
+    /// gives the same out and leaves it there.
+    pub fn rests_at(&self, x: f32) -> bool {
+        let x = f64::from(x);
+        self.x1 == x && self.x2 == x && self.d1 == C::big_f(x)
     }
 
     /// `(F₂(a) − F₂(b)) / (a − b)`, or `F₁` at the midpoint when they meet.
@@ -154,7 +161,7 @@ impl<C: Antiderivative2> Adaa2<C> {
 /// harmonics a waveshaper creates above Nyquist by about 6 dB per octave
 /// more. It delays by half a sample. Runs in `f64`: the difference of two
 /// large, nearly equal antiderivatives would cancel in `f32`.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Adaa<C> {
     x1: f64,
     big_f1: f64,
@@ -172,6 +179,11 @@ impl<C: Antiderivative> Adaa<C> {
     pub fn reset_at(&mut self, x: f32) {
         self.x1 = f64::from(x);
         self.big_f1 = C::big_f(self.x1);
+    }
+
+    /// Rests at `x`: a steady `x` in gives the same out and leaves it there.
+    pub fn rests_at(&self, x: f32) -> bool {
+        self.x1 == f64::from(x)
     }
 
     /// One sample.
@@ -192,7 +204,7 @@ impl<C: Antiderivative> Adaa<C> {
 }
 
 /// First-order DC blocker (high-pass) with a configurable corner.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DcBlocker {
     x1: f32,
     y1: f32,

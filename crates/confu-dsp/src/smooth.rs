@@ -79,6 +79,17 @@ impl OnePole {
     pub fn target(&self) -> f32 {
         self.target
     }
+
+    /// Settled: ticking leaves it where it is. A step too small to move
+    /// the value in f32 settles it short of the target.
+    pub fn settled(&self) -> bool {
+        let distance = self.target - self.value;
+        if math::abs(distance) < SNAP_EPSILON {
+            self.value.to_bits() == self.target.to_bits()
+        } else {
+            (self.value + distance * self.k).to_bits() == self.value.to_bits()
+        }
+    }
 }
 
 /// Linear ramp: reaches each new target in exactly the configured time.
@@ -152,6 +163,11 @@ impl LinearRamp {
     /// Current value.
     pub fn value(&self) -> f32 {
         self.value
+    }
+
+    /// Settled: ticking leaves it where it is.
+    pub fn settled(&self) -> bool {
+        self.remaining == 0
     }
 }
 
@@ -227,6 +243,11 @@ impl Multiplicative {
     /// Current value.
     pub fn value(&self) -> f32 {
         self.value
+    }
+
+    /// Settled: ticking leaves it where it is.
+    pub fn settled(&self) -> bool {
+        self.distance == 0.0
     }
 }
 
@@ -333,6 +354,15 @@ impl Smoother {
             Self::Exponential(s) => s.value(),
             Self::Linear(s) => s.value(),
             Self::Multiplicative(s) => s.value(),
+        }
+    }
+
+    /// Settled: ticking leaves it where it is.
+    pub fn settled(&self) -> bool {
+        match self {
+            Self::Exponential(s) => s.settled(),
+            Self::Linear(s) => s.settled(),
+            Self::Multiplicative(s) => s.settled(),
         }
     }
 }

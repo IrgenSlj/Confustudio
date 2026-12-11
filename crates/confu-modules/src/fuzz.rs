@@ -418,6 +418,22 @@ impl State {
         self.held = [0.0; 2];
     }
 
+    /// At rest with the clip resting at `rest`: silence in gives silence
+    /// out and leaves it so.
+    fn rests(&self, rest: f32) -> bool {
+        self.input.is_silent()
+            && self.rectifier.x1 == 0.0
+            && self.rectifier.y1 == 0.0
+            && self.driven1 == 0.0
+            && self.octave_dc.is_silent()
+            && self.shift == 0.0
+            && self.clip.rests_at(rest)
+            && self.tone.is_silent()
+            && self.dc.is_silent()
+            && self.dry == [0.0; 2]
+            && self.held == [0.0; 2]
+    }
+
     /// One 4× sample: the dry input in, the blend out.
     #[inline]
     fn tick(&mut self, v: f32, s: &Settings, f: &Fixed) -> f32 {
@@ -462,6 +478,8 @@ pub struct Fuzz {
     octave: Smoother,
     mix: Smoother,
     level: Smoother,
+    /// The Tone the filter was last tuned to.
+    tuned: f32,
 }
 
 impl Default for Fuzz {
@@ -484,6 +502,7 @@ impl Fuzz {
             octave: smoother(OCTAVE),
             mix: smoother(MIX),
             level: smoother(LEVEL),
+            tuned: PARAMS[TONE].default,
         };
         f.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -494,6 +513,7 @@ impl Fuzz {
     }
 
     fn tune(&mut self, tone: f32) {
+        self.tuned = tone;
         let fast = self.sample_rate * 4.0;
         for c in &mut self.channels {
             c.state.tone.set(tone_hz(tone), TONE_Q, fast);
@@ -546,6 +566,24 @@ impl Module for Fuzz {
         self.mix.reset(params[MIX]);
         self.level.reset(params[LEVEL]);
         self.tune(params[TONE]);
+    }
+
+    fn at_rest(&self) -> bool {
+        let smoothers = [
+            &self.fuzz,
+            &self.bias,
+            &self.tone,
+            &self.octave,
+            &self.mix,
+            &self.level,
+        ];
+        let (rest, _) = operating_point(self.bias.value());
+        smoothers.iter().all(|s| s.settled())
+            && self.tuned.to_bits() == self.tone.value().to_bits()
+            && self
+                .channels
+                .iter()
+                .all(|c| c.oversampler.is_silent() && c.state.rests(rest))
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {

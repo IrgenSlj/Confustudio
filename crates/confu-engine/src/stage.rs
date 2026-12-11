@@ -171,6 +171,7 @@ impl Engine {
             // The footswitch follows the new patch, fading from where it is.
             if slot.bypass.as_mut().is_some_and(|b| b.set(c.bypass)) {
                 slot.module.reset(&slot.effective);
+                slot.heard.copy_from_slice(&slot.effective);
                 slot.guard.wake(self.frame);
             }
             graph.slots[c.to] = Some(slot);
@@ -403,6 +404,10 @@ impl Slot {
                 .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block))
                 .flatten(),
             repeat: NoteRepeat::default(),
+            heard: m.params.clone(),
+            silent: 0,
+            zeroed: false,
+            activity: Activity::Active,
         }
     }
 }
