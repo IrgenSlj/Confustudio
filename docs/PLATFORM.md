@@ -358,5 +358,11 @@ play offline. Agents act through `confu-control` with their own identity.
 4. Live streaming browser-first (WHIP) or with the native app?
 5. Open library default licence: CC0 or CC BY?
 6. Module listing: open after automated checks, or curated?
+7. Network tempo and phase sync: its reference code is copyleft or
+   commercial. Ask for commercial terms, or rule it out?
+8. Native Windows: sign the low-latency driver interface's royalty-free
+   agreement, or ship the system's shared and exclusive modes only?
+9. Allow MPL-2.0 crates as unmodified dependencies (native lossy decode,
+   persistent collections), or keep refusing all copyleft?
 
 References: `.research/rust-stack/`, `.research/platform/` (local).

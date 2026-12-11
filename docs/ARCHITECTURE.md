@@ -381,6 +381,73 @@ and dropped frames, shown in a debug panel and sent in telemetry.
 - Brand grep runs before every commit.
 - A test count may never drop, and no new ignored tests are allowed.
 
+## H. Protocols
+
+Standards apply at the edges; inside, everything is A2 events, C commands
+and frames. Each protocol has one owning crate, a pinned version and a
+ledger row. Versions and sources: `.research/protocols/` (local).
+
+**H1 Notes at MIDI 2 precision.** The A2 model (note ids, absolute `f32`
+per-note expression, pitch in octaves) holds everything MIDI 1.0, MPE and
+MIDI 2.0 per-note messages carry, so no later protocol changes the engine.
+Mapping lives at the host edge: (channel, key) or the per-note number
+becomes a `NoteId`; 7-, 14- and 32-bit values normalise to `f32`; MPE
+member channels become `NoteExpr`. MIDI input at M4 (parity, no SysEx);
+MPE input at M6.
+
+**H2 MIDI out ports.** The engine has frame-stamped MIDI out host ports
+from M2; a host converts frames to device time with a per-port offset
+(A1). Clock out (24 PPQN, start, stop, song position), then clock in with
+drift smoothing, come first after parity and need no engine change.
+
+**H3 Audio files.** Our own RIFF writer (M2): PCM 16 and 24 bit, 32-bit
+float, the extensible format above two channels or 16 bits, `cue `
+markers. M7 adds broadcast `bext` with `TimeReference` on stems and RF64
+for takes past 4 GiB (a reserved `JUNK` chunk becomes `ds64`). Tests read
+every file back with a strict reader. Media in `.confu` is FLAC
+(RFC 9639); lossy input is decoded once on import and stored as FLAC, so
+renders stay deterministic.
+
+**H4 Control and agents.** The C envelope is JSON lines, shaped like
+JSON-RPC 2.0 without claiming it; param schemas are JSON Schema 2020-12
+generated from the registry (C4). Hashed JSON is RFC 8785 canonical;
+integers above 2^53 are strings. An MCP adapter over stdio ships in
+`confu-cli` at M3, on the current stateless MCP revision: grants come from
+the transport, never a handshake, and jobs map to its tasks extension. MCP
+over HTTP (OAuth 2.1, protected-resource metadata, resource indicators)
+and OSC 1.0 come after parity with the native host.
+
+**H5 Browser platform.** Each API is feature-detected and degrades as the
+[I/O table](PLATFORM.md#studio-io) says.
+- M4: AudioWorklet (render-size hint and playback stats where present);
+  output device choice with the media-element fallback; capture with echo
+  cancellation, noise suppression and gain control off; our own service
+  worker for cross-origin isolation; wake lock and media session; MIDI in.
+- M5: Pointer Events 3; the WAI-ARIA 1.2 DOM mirror (D6) is our own, as
+  the accessibility-tree library has no web adapter.
+- M7: origin-private storage with `persist()` for chunked takes.
+- M8: Web Locks and `BroadcastChannel`, so one tab owns the journal.
+
+**H6 Loudness.** BS.1770-5 (in `confu-dsp`) feeds R 128 meters:
+momentary, short-term, integrated, range and true peak (M6), checked
+against the EBU conformance signals. The export report (M7) states
+integrated level and true peak against a chosen streaming target.
+
+**H7 Licences.** Specs are free to implement; code is the constraint. G5
+refuses copyleft dependencies; LGPL system audio and MIDI libraries are
+linked dynamically, never vendored. Plugins: the open format first, then
+the widely supported commercial format through its MIT SDK on a
+permissive binding, then the system format on Apple platforms. Network
+tempo sync and the low-latency Windows driver interface stay out unless
+the owner takes their licences ([questions](PLATFORM.md#open-questions)).
+
+**After parity:** MIDI clock out then in; native audio and MIDI; plugins
+in H7 order; open DAW project export, then import; MCP over HTTP and OSC;
+MIDI 2.0 I/O with capability inquiry, and network MIDI 2.0; control
+surfaces over MIDI; HID and gamepads; WHIP and HLS for going live. Not
+planned: other apps' private project files, post-production interchange
+(custom licence), notation exchange.
+
 ## Rewrite
 
 The legacy app is frozen on the `legacy` branch and tag `legacy-final`,
@@ -422,8 +489,8 @@ pattern ids.
 | --- | --- | --- |
 | M0 Freeze | `legacy` branch and tag; legacy site at root; oracle; ledger; xtask | Oracle hashes reproduce on the legacy build |
 | M1 Core | Workspace by layer, xtask, CI; `confu-dsp`, `confu-json`, B9 primitives, `confu-sdk` with A1 clock and A2 events | DSP goldens and metrics equal the oracle |
-| M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11; `confu-render`, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
-| M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C10, D1 | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
+| M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11, H2; `confu-render` with H3, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
+| M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C10, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
 | M4 Web host | Worklet shim, engine WASM with SIMD, B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app`: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
 | M6 Modes | MIXER, ROLL, AUTOMATION, FX, INSTRUMENTS, PROJECT; A3–A5 | Each area's ledger rows |
