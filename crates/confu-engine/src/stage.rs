@@ -1,0 +1,408 @@
+//! Staged graph installs (B2).
+//!
+//! A [`Stager`] builds the next graph away from the audio thread, one
+//! module per [`Staging::step`], so a single-threaded host can spread the
+//! work over blocks under a budget and a native host can do it all on a
+//! worker. [`Engine::install`] then switches to the finished [`Graph`] whole
+//! between blocks: it moves the carried modules into place and swaps
+//! vectors, without allocating or freeing, and hands the old graph to a
+//! [`Trash`] so the control side drops it.
+
+use super::*;
+use crate::patch::PatchModule;
+use confu_rt::trash::Trash;
+
+/// Builds graphs for one engine. Get it from [`Engine::stager`] and keep
+/// it on the control side; it remembers the module type in each slot of
+/// the last graph it began, so it knows which carried modules can keep
+/// running. Graphs must be installed in the order they were begun.
+pub struct Stager {
+    factory: &'static dyn ModuleFactory,
+    prepare: PrepareContext,
+    /// Module type in each slot of the graph the next one replaces.
+    kinds: Vec<Option<&'static str>>,
+}
+
+/// A graph being built. [`Staging::step`] builds one module at a time;
+/// [`Staging::finish`] builds the rest.
+pub struct Staging {
+    factory: &'static dyn ModuleFactory,
+    prepare: PrepareContext,
+    patch: Patch,
+    /// Next index into `patch.modules` to look at.
+    next: usize,
+    /// Per slot: the old slot of a module that keeps running.
+    carried_from: Vec<Option<usize>>,
+    /// Per slot: inputs from the patch's cables.
+    wiring: Vec<Wiring>,
+    graph: Box<Graph>,
+}
+
+/// A graph ready for [`Engine::install`]. After the install it holds what
+/// the old graph left behind, for the control side to drop.
+pub struct Graph {
+    /// New modules in their slots; carried slots fill in at the install.
+    slots: Vec<Option<Slot>>,
+    carried: Vec<Carried>,
+    /// Slots of new modules, to bind resident samples to.
+    fresh: Vec<usize>,
+    /// Per old slot: where its module moves, for scheduled changes.
+    new_for_old: Vec<Option<usize>>,
+    order: Vec<usize>,
+    output: Option<PatchOutput>,
+    tempo: f64,
+    /// Keeps the transport running (the patch had `carry`).
+    live: bool,
+    /// Room for the samples no module uses any more.
+    samples: Vec<(Key, Arc<Sample>)>,
+}
+
+/// A running module's new wiring and modulation.
+struct Carried {
+    from: usize,
+    to: usize,
+    id: &'static str,
+    wiring: Wiring,
+    modulation: Vec<Live>,
+    bypass: BypassMode,
+}
+
+#[derive(Default)]
+struct Wiring {
+    /// Sources of each input port.
+    sources: Vec<Vec<(usize, usize)>>,
+    connected_inputs: u64,
+    event_sources: Vec<usize>,
+}
+
+/// Why [`Engine::install`] kept the running graph.
+pub enum Refused {
+    /// The trash had no room for the old graph: install this one again
+    /// after the collector has run.
+    Full(Box<Graph>),
+    /// The graph carries modules the running graph does not have where it
+    /// expects them: it was begun against another graph. It went to the
+    /// trash.
+    Stale,
+}
+
+impl core::fmt::Debug for Refused {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Full(_) => "Full",
+            Self::Stale => "Stale",
+        })
+    }
+}
+
+impl Engine {
+    /// A stager for graphs that replace the running one. Allocates.
+    pub fn stager(&self) -> Stager {
+        Stager {
+            factory: self.factory,
+            prepare: PrepareContext {
+                sample_rate: self.sample_rate,
+                max_block: self.max_block,
+            },
+            kinds: self
+                .slots
+                .iter()
+                .map(|s| s.as_ref().map(|s| s.module.descriptor().id))
+                .collect(),
+        }
+    }
+
+    /// Switches to `graph` between blocks and defers the old graph to
+    /// `trash`. Real-time safe: moves and swaps, never allocates or frees.
+    ///
+    /// With a live graph the transport keeps playing, the carried modules
+    /// keep their state, and the tempo glides to the graph's. Otherwise
+    /// every module starts fresh and the transport stops at tick 0.
+    pub fn install(
+        &mut self,
+        mut graph: Box<Graph>,
+        trash: &mut Trash<Box<Graph>>,
+    ) -> Result<(), Refused> {
+        let _scope = heap_guard::Scope::enter("Engine::install");
+        if !trash.has_room(1) {
+            return Err(Refused::Full(graph));
+        }
+        let fits = self.fits(&graph);
+        if fits {
+            self.switch(&mut graph);
+        }
+        let deferred = trash.defer(graph);
+        debug_assert!(deferred.is_ok(), "room was checked");
+        if fits { Ok(()) } else { Err(Refused::Stale) }
+    }
+
+    /// Whether every module `graph` carries is running where it expects.
+    fn fits(&self, graph: &Graph) -> bool {
+        graph.carried.iter().all(|c| {
+            self.slots
+                .get(c.from)
+                .and_then(Option::as_ref)
+                .is_some_and(|s| s.module.descriptor().id == c.id)
+        })
+    }
+
+    /// Makes `graph` current; `graph` keeps the old one. The caller checked
+    /// [`Engine::fits`].
+    fn switch(&mut self, graph: &mut Graph) {
+        for c in &mut graph.carried {
+            let Some(mut slot) = self.slots[c.from].take() else {
+                continue;
+            };
+            core::mem::swap(&mut slot.sources, &mut c.wiring.sources);
+            core::mem::swap(&mut slot.event_sources, &mut c.wiring.event_sources);
+            slot.connected_inputs = c.wiring.connected_inputs;
+            // Modulation always follows the new patch; an unchanged spec
+            // keeps its held values, so nothing jumps off-grid.
+            let same = slot.modulation.len() == c.modulation.len()
+                && slot
+                    .modulation
+                    .iter()
+                    .zip(&c.modulation)
+                    .all(|(l, s)| l.spec == s.spec);
+            if !same {
+                core::mem::swap(&mut slot.modulation, &mut c.modulation);
+                slot.stale_modulation = true;
+            }
+            // The footswitch follows the new patch, fading from where it is.
+            if slot.bypass.as_mut().is_some_and(|b| b.set(c.bypass)) {
+                slot.module.reset(&slot.effective);
+                slot.guard.wake(self.frame);
+            }
+            graph.slots[c.to] = Some(slot);
+        }
+        core::mem::swap(&mut self.slots, &mut graph.slots);
+        core::mem::swap(&mut self.order, &mut graph.order);
+        self.output = graph.output;
+        for &i in &graph.fresh {
+            let Some(slot) = self.slots[i].as_mut() else {
+                continue;
+            };
+            if let Some((_, sample)) = slot
+                .module
+                .sample_key()
+                .and_then(|key| self.samples.iter().find(|(id, _)| *id == key))
+            {
+                slot.module.bind_sample(Arc::clone(sample));
+            }
+        }
+        // Samples no module uses leave with the old graph.
+        let mut i = 0;
+        while i < self.samples.len() {
+            let key = self.samples[i].0;
+            let used = self
+                .slots
+                .iter()
+                .flatten()
+                .any(|slot| slot.module.sample_key() == Some(key));
+            if used || graph.samples.len() == graph.samples.capacity() {
+                i += 1;
+            } else {
+                graph.samples.push(self.samples.swap_remove(i));
+            }
+        }
+        if graph.live {
+            self.scheduled.retain_mut(|s| {
+                let Some(new) = graph.new_for_old.get(s.slot).copied().flatten() else {
+                    return false;
+                };
+                s.slot = new;
+                true
+            });
+            if self.transport.tempo != graph.tempo {
+                self.set_tempo(graph.tempo);
+            }
+        } else {
+            self.scheduled.clear();
+            self.transport.playing = false;
+            self.transport.tempo = graph.tempo;
+            self.transport.anchor_frame = self.frame;
+            self.transport.anchor_tick = 0.0;
+        }
+    }
+
+    /// Stages and switches in one go, dropping the old graph here: the
+    /// allocating path behind [`Engine::load`] and [`Engine::replace`].
+    pub(crate) fn load_ordered(&mut self, patch: Patch, order: Option<Vec<usize>>) {
+        let mut graph = self.stager().begin_ordered(patch, order).finish();
+        self.switch(&mut graph);
+    }
+}
+
+impl Stager {
+    /// Starts building `patch`. Allocates.
+    pub fn begin(&mut self, patch: Patch) -> Staging {
+        self.begin_ordered(patch, None)
+    }
+
+    /// Starts building a validated graph with its routing order.
+    pub fn begin_prepared(&mut self, prepared: PreparedPatch) -> Staging {
+        self.begin_ordered(prepared.patch, Some(prepared.order))
+    }
+
+    /// Builds all of `patch` at once.
+    pub fn stage(&mut self, patch: Patch) -> Box<Graph> {
+        self.begin(patch).finish()
+    }
+
+    fn begin_ordered(&mut self, patch: Patch, order: Option<Vec<usize>>) -> Staging {
+        let len = slot_span(&patch);
+        let mut kinds = vec![None; len];
+        let mut ports = vec![0; len];
+        for m in &patch.modules {
+            let d = m.descriptor;
+            assert!(
+                d.inputs.len() <= MAX_PORTS && d.outputs.len() <= MAX_PORTS,
+                "{} declares more than {MAX_PORTS} ports",
+                d.id
+            );
+            kinds[m.slot] = Some(d.id);
+            ports[m.slot] = d.inputs.len();
+        }
+        let mut wiring: Vec<Wiring> = ports
+            .iter()
+            .map(|&n| Wiring {
+                sources: vec![Vec::new(); n],
+                ..Wiring::default()
+            })
+            .collect();
+        for cable in &patch.cables {
+            match *cable {
+                Cable::Audio { from, to } => {
+                    if let Some(w) = wiring.get_mut(to.0).filter(|w| to.1 < w.sources.len()) {
+                        w.sources[to.1].push(from);
+                        w.connected_inputs |= 1u64 << to.1;
+                    }
+                }
+                Cable::Events { from, to } => {
+                    if kinds.get(to).is_some_and(Option::is_some) {
+                        wiring[to].event_sources.push(from);
+                    }
+                }
+            }
+        }
+
+        // A module keeps running when its old slot held the same type.
+        let mut carried_from = vec![None; len];
+        let mut new_for_old = vec![None; self.kinds.len()];
+        for &(from, to) in patch.carry.as_deref().unwrap_or_default() {
+            let same = kinds.get(to).copied().flatten().is_some()
+                && self.kinds.get(from).copied().flatten() == kinds[to];
+            if same && carried_from[to].is_none() && new_for_old[from].is_none() {
+                carried_from[to] = Some(from);
+                new_for_old[from] = Some(to);
+            }
+        }
+        let carried = patch
+            .modules
+            .iter()
+            .filter_map(|m| {
+                Some(Carried {
+                    from: carried_from[m.slot]?,
+                    to: m.slot,
+                    id: m.descriptor.id,
+                    wiring: core::mem::take(&mut wiring[m.slot]),
+                    modulation: m.modulation.iter().cloned().map(Live::new).collect(),
+                    bypass: m.bypass,
+                })
+            })
+            .collect();
+        let order =
+            order.unwrap_or_else(|| execution_order(len, &patch.cables, |i| kinds[i].is_some()));
+        self.kinds = kinds;
+        Staging {
+            factory: self.factory,
+            prepare: self.prepare,
+            next: 0,
+            carried_from,
+            wiring,
+            graph: Box::new(Graph {
+                slots: (0..len).map(|_| None).collect(),
+                carried,
+                fresh: Vec::with_capacity(patch.modules.len()),
+                new_for_old,
+                order,
+                output: patch.output,
+                tempo: patch.tempo,
+                live: patch.carry.is_some(),
+                samples: Vec::with_capacity(MAX_SLOTS),
+            }),
+            patch,
+        }
+    }
+}
+
+impl Staging {
+    /// Builds the next new module: creates, prepares and resets it and
+    /// writes its data. `false` once nothing is left to build. Allocates.
+    pub fn step(&mut self) -> bool {
+        while let Some(m) = self.patch.modules.get(self.next) {
+            self.next += 1;
+            if self.carried_from[m.slot].is_some() {
+                continue;
+            }
+            let wiring = core::mem::take(&mut self.wiring[m.slot]);
+            let slot = Slot::fresh(self.factory, &self.prepare, m, wiring);
+            self.graph.slots[m.slot] = Some(slot);
+            self.graph.fresh.push(m.slot);
+            return true;
+        }
+        false
+    }
+
+    /// Builds whatever is left and returns the graph.
+    pub fn finish(mut self) -> Box<Graph> {
+        while self.step() {}
+        self.graph
+    }
+}
+
+impl Slot {
+    /// A new module in its first state, from `m`.
+    fn fresh(
+        factory: &dyn ModuleFactory,
+        prepare: &PrepareContext,
+        m: &PatchModule,
+        wiring: Wiring,
+    ) -> Self {
+        let d = m.descriptor;
+        let mut module = factory
+            .create(d.id)
+            .expect("the patch was parsed with this engine's factory");
+        module.prepare(prepare);
+        module.reset(&m.params);
+        for (offset, values) in &m.data {
+            module.write_data(*offset, values);
+        }
+        Slot {
+            module,
+            params: m.params.clone(),
+            locks: vec![None; m.params.len()],
+            effective: m.params.clone(),
+            outputs: vec![vec![0.0; prepare.max_block]; d.outputs.len()],
+            inputs: vec![vec![0.0; prepare.max_block]; d.inputs.len()],
+            sources: wiring.sources,
+            connected_inputs: wiring.connected_inputs,
+            event_sources: wiring.event_sources,
+            events_out: Box::default(),
+            host_events: Box::default(),
+            peak: [0.0; 2],
+            guard: Guard::new(
+                d.params.iter().map(|p| p.default).collect(),
+                &m.params,
+                prepare.sample_rate,
+            ),
+            modulation: m.modulation.iter().cloned().map(Live::new).collect(),
+            note_tick: 0.0,
+            stale_modulation: true,
+            bypass: (d.kind == ModuleKind::Effect)
+                .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block))
+                .flatten(),
+            repeat: NoteRepeat::default(),
+        }
+    }
+}

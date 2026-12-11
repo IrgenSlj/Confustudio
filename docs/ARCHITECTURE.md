@@ -92,14 +92,20 @@ unbounded work in `process`.
 descriptors(&self); fn create(&self, id) -> Option<Box<dyn Module>> }` is
 passed into `Engine` and into patch parsing, so the engine has no dependency
 on `confu-modules`. Rate and block size arrive at prepare.
-- A new graph is built in stages under a budget (≤ 0.3 ms per block), WASM
-  memory grown before the swap, then switched whole. State carries by stable
-  node id.
-- Native builds construct on a worker thread. Old graphs and freed modules
-  go to a collector through a deferred-drop queue, never freed on the audio
-  thread.
-- Check: graph edits during playback keep the worst block under budget, zero
-  dropouts.
+- A `Stager`, taken from the engine and kept on the control side, builds the
+  next graph one module per step. Native hosts step on a worker thread, which
+  also touches every buffer so the audio thread takes no first-touch page
+  faults. The worklet steps between blocks under a budget (≤ 0.3 ms per
+  block), so WASM memory grows before the swap; a module whose single step
+  is over budget (the punch pedal: about 0.5 ms) must split its clearing
+  there.
+- `Engine::install` switches whole between blocks: carried modules move by
+  stable slot id with their state, vectors swap, nothing is allocated or
+  freed. The old graph, with every module it dropped, returns through a
+  deferred-drop queue to the control side. A full queue hands the graph
+  back; a graph begun against another graph is refused.
+- Check: edits staged on a worker play bit-exact with direct loads under the
+  heap guard, and the worst install is far under budget.
 
 **B3 One declaration per module.** The descriptor (id, version, family,
 params, ports) lives beside the DSP; one `modules!` line per module (feature,

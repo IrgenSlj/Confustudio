@@ -10,8 +10,9 @@
 //!   timing is sample-accurate.
 //! - **Transport.** Tempo, play state and an anchored tick clock
 //!   ([`Transport`]), so musical timing never depends on block slicing.
-//! - **Realtime.** [`Engine::process`] and every setter never allocate;
-//!   [`Engine::load`] does, and is called off the hot path.
+//! - **Realtime.** [`Engine::process`], [`Engine::install`] and every
+//!   setter never allocate or free. A [`Stager`] builds the next graph off
+//!   the audio thread; [`Engine::load`] stages and installs in one call.
 
 pub mod bypass;
 pub mod guard;
@@ -21,6 +22,7 @@ pub mod modulation;
 pub mod patch;
 pub mod protocol;
 pub mod repeat;
+mod stage;
 
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 
@@ -41,6 +43,7 @@ use repeat::NoteRepeat;
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
 pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput, PreparedPatch};
+pub use stage::{Graph, Refused, Stager, Staging};
 
 /// Default largest block, matching the Web Audio render quantum.
 pub const DEFAULT_MAX_BLOCK: usize = 128;
@@ -198,34 +201,22 @@ impl Engine {
         engine
     }
 
-    /// Replaces everything with `patch`. Allocates: call between blocks,
-    /// never inside `process`.
+    /// Replaces everything with `patch`. Allocates and frees: call between
+    /// blocks, never inside `process`. A real-time host stages instead
+    /// ([`Engine::stager`]) and installs ([`Engine::install`]).
     ///
     /// Without [`Patch::carry`] this is a fresh load: every module starts
     /// from the patch and the transport stops at tick 0. With it, this is a
     /// live edit ([`Engine::replace`]): the listed modules keep running and
     /// the transport continues.
     pub fn load(&mut self, patch: &Patch) {
-        self.load_ordered(patch, None);
+        self.load_ordered(patch.clone(), None);
     }
 
-    /// Loads a validated graph with its precomputed routing order.
-    /// Slot preparation and retirement still happen between render blocks.
+    /// Loads a validated graph with its precomputed routing order, like
+    /// [`Engine::load`].
     pub fn load_prepared(&mut self, prepared: PreparedPatch) {
-        self.load_ordered(&prepared.patch, Some(prepared.order));
-    }
-
-    fn load_ordered(&mut self, patch: &Patch, order: Option<Vec<usize>>) {
-        if let Some(carry) = &patch.carry {
-            self.replace_ordered(patch, carry, order);
-            return;
-        }
-        self.build(patch, order, |_, _| None);
-        self.scheduled.clear();
-        self.transport.playing = false;
-        self.transport.tempo = patch.tempo;
-        self.transport.anchor_frame = self.frame;
-        self.transport.anchor_tick = 0.0;
+        self.load_ordered(prepared.patch, Some(prepared.order));
     }
 
     /// Swaps in a new graph while playing. Each `(old slot, new slot)` pair
@@ -235,170 +226,11 @@ impl Engine {
     /// Carried modules ignore the patch's params and data: the host sends
     /// records for what changed. The transport keeps playing, and the tempo
     /// changes to the patch's continuously. Scheduled changes follow their
-    /// module or are dropped with it. Allocates.
+    /// module or are dropped with it. Allocates and frees.
     pub fn replace(&mut self, patch: &Patch, carry: &[(usize, usize)]) {
-        self.replace_ordered(patch, carry, None);
-    }
-
-    fn replace_ordered(
-        &mut self,
-        patch: &Patch,
-        carry: &[(usize, usize)],
-        order: Option<Vec<usize>>,
-    ) {
-        let mut old = core::mem::take(&mut self.slots);
-        let len = slot_span(patch);
-        let mut old_for_new = vec![None; len];
-        for &(from, to) in carry {
-            if let Some(entry) = old_for_new.get_mut(to) {
-                entry.get_or_insert(from);
-            }
-        }
-        let mut new_for_old = if self.scheduled.is_empty() {
-            Vec::new()
-        } else {
-            vec![None; old.len()]
-        };
-        self.build(patch, order, |new, d| {
-            let from = old_for_new[new]?;
-            let slot = old.get_mut(from)?;
-            if slot.as_ref()?.module.descriptor().id != d.id {
-                return None;
-            }
-            if let Some(entry) = new_for_old.get_mut(from) {
-                *entry = Some(new);
-            }
-            slot.take()
-        });
-        self.scheduled.retain_mut(|s| {
-            let Some(new) = new_for_old[s.slot] else {
-                return false;
-            };
-            s.slot = new;
-            true
-        });
-        if self.transport.tempo != patch.tempo {
-            self.set_tempo(patch.tempo);
-        }
-    }
-
-    /// Builds slots, cables and order for `patch`. `reuse(slot, descriptor)`
-    /// may hand over a running slot for a module, which then keeps its state.
-    fn build(
-        &mut self,
-        patch: &Patch,
-        order: Option<Vec<usize>>,
-        mut reuse: impl FnMut(usize, &'static ModuleDescriptor) -> Option<Slot>,
-    ) {
-        let prepare = PrepareContext {
-            sample_rate: self.sample_rate,
-            max_block: self.max_block,
-        };
-        let len = slot_span(patch);
-        self.slots = (0..len).map(|_| None).collect();
-        for m in &patch.modules {
-            let d = m.descriptor;
-            assert!(
-                d.inputs.len() <= MAX_PORTS && d.outputs.len() <= MAX_PORTS,
-                "{} declares more than {MAX_PORTS} ports",
-                d.id
-            );
-            let slot = match reuse(m.slot, d) {
-                Some(mut running) => {
-                    running.sources.iter_mut().for_each(Vec::clear);
-                    running.connected_inputs = 0;
-                    running.event_sources.clear();
-                    // Modulation always follows the new patch; an unchanged
-                    // spec keeps its held values, so nothing jumps off-grid.
-                    let same = running.modulation.len() == m.modulation.len()
-                        && running
-                            .modulation
-                            .iter()
-                            .zip(&m.modulation)
-                            .all(|(l, s)| l.spec == *s);
-                    if !same {
-                        running.modulation = m.modulation.iter().cloned().map(Live::new).collect();
-                        running.stale_modulation = true;
-                    }
-                    // The footswitch follows the new patch, fading from
-                    // where it is.
-                    if running.bypass.as_mut().is_some_and(|b| b.set(m.bypass)) {
-                        running.module.reset(&running.effective);
-                        running.guard.wake(self.frame);
-                    }
-                    running
-                }
-                None => {
-                    let mut module = self
-                        .factory
-                        .create(d.id)
-                        .expect("the patch was parsed with this engine's factory");
-                    module.prepare(&prepare);
-                    module.reset(&m.params);
-                    for (offset, values) in &m.data {
-                        module.write_data(*offset, values);
-                    }
-                    if let Some(sample) = module
-                        .sample_key()
-                        .and_then(|key| self.samples.iter().find(|(id, _)| *id == key))
-                        .map(|(_, sample)| sample)
-                    {
-                        module.bind_sample(Arc::clone(sample));
-                    }
-                    Slot {
-                        module,
-                        params: m.params.clone(),
-                        locks: vec![None; m.params.len()],
-                        effective: m.params.clone(),
-                        outputs: vec![vec![0.0; self.max_block]; d.outputs.len()],
-                        inputs: vec![vec![0.0; self.max_block]; d.inputs.len()],
-                        sources: vec![Vec::new(); d.inputs.len()],
-                        connected_inputs: 0,
-                        event_sources: Vec::new(),
-                        events_out: Box::default(),
-                        host_events: Box::default(),
-                        peak: [0.0; 2],
-                        guard: Guard::new(
-                            d.params.iter().map(|p| p.default).collect(),
-                            &m.params,
-                            self.sample_rate,
-                        ),
-                        modulation: m.modulation.iter().cloned().map(Live::new).collect(),
-                        note_tick: 0.0,
-                        stale_modulation: true,
-                        bypass: (d.kind == ModuleKind::Effect)
-                            .then(|| Bypass::new(d, m.bypass, self.sample_rate, self.max_block))
-                            .flatten(),
-                        repeat: NoteRepeat::default(),
-                    }
-                }
-            };
-            self.slots[m.slot] = Some(slot);
-        }
-        for cable in &patch.cables {
-            match *cable {
-                Cable::Audio { from, to } => {
-                    if let Some(s) = self.slots[to.0].as_mut() {
-                        s.sources[to.1].push(from);
-                        s.connected_inputs |= 1u64 << to.1;
-                    }
-                }
-                Cable::Events { from, to } => {
-                    if let Some(s) = self.slots[to].as_mut() {
-                        s.event_sources.push(from);
-                    }
-                }
-            }
-        }
-        self.order = order
-            .unwrap_or_else(|| execution_order(len, &patch.cables, |i| self.slots[i].is_some()));
-        self.output = patch.output;
-        self.samples.retain(|(key, _)| {
-            self.slots
-                .iter()
-                .flatten()
-                .any(|slot| slot.module.sample_key().as_ref() == Some(key))
-        });
+        let mut patch = patch.clone();
+        patch.carry = Some(carry.to_vec());
+        self.load_ordered(patch, None);
     }
 
     /// Whether this canonical asset is already resident.

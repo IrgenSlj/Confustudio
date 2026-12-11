@@ -17,6 +17,7 @@ confu-modules.workspace = true
 
 [dev-dependencies]
 confu-engine = { workspace = true, features = ["heap-guard"] }
+confu-rt.workspace = true
 
 [lints]
 workspace = true

@@ -135,6 +135,7 @@ dependencies = [
  "confu-dsp",
  "confu-json",
  "confu-modules",
+ "confu-rt",
  "confu-sdk",
 ]
 
@@ -168,6 +169,7 @@ dependencies = [
  "confu-engine",
  "confu-media",
  "confu-modules",
+ "confu-rt",
  "confu-sdk",
 ]
 
