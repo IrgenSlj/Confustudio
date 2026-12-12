@@ -263,7 +263,8 @@ stored, text compressed):
 - `manifest.json`: kind (project, kit, preset set, face, module, set
   recording), format and engine versions, required packages by digest,
   title, credits, SPDX licence, signature;
-- the document as JSON (`song.json` for a project), migrated by Rust;
+- the document as JSON (`project.json`: its songs, pattern bank and
+  shared sound), migrated by Rust;
 - `media/<digest>.flac`, lossless and content-addressed, so a sample used
   twice is stored once and a project can reference media it does not
   carry;

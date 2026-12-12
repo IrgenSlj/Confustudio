@@ -239,9 +239,9 @@ native equals WASM.
   version's own build.
 
 **C2 Commands with inverses.** `apply(&mut Song) -> Result<Inverse>`.
-- Patterns are copy on write. A structural edit's undo snapshot shares
-  every pattern it did not write, so a step costs kilobytes, not the
-  song's patterns.
+- Step lists are copy on write. A structural edit's undo snapshot shares
+  every one it did not write, so a step costs kilobytes, not the
+  project's patterns.
 - A step exists exactly when the saved song changed. Undo captures redo at
   undo time, and redo captures undo.
 - Edits to one target within 800 ms merge into one step until gestures
@@ -250,10 +250,10 @@ native equals WASM.
   everything, give the original bytes; redo everything gives the final
   bytes; `validate()` runs after every transition.
 
-**C3 Identity.** Blocks and tracks have stable numeric IDs that the song
-stores and every command uses; nothing saved names a block by its
-position. Fixed banks (patterns, scenes, mixer channels, buses, sends) are
-addressed by position, which is their identity.
+**C3 Identity.** Blocks, tracks, patterns and songs have stable numeric
+IDs that the project stores and every command uses; nothing saved names
+one by its position. Fixed banks (scenes, mixer channels, buses, sends)
+are addressed by position, which is their identity.
 - New IDs come from `Project::fresh_ids`, smallest first. A freed ID may
   return, because removing a block forgets everything stored under it.
 - Commands carry their base revision (C7), so no client acts on IDs from a
@@ -348,6 +348,41 @@ or undone.
 - Undo history is not saved in `.confu`.
 - Check: killing the app at every write step, including a torn last
   record, then reopening gives the last durable document.
+
+**C11 Project, songs and patterns.** A project is one sound and the music
+played on it: songs are made of patterns, patterns of track sequences.
+- The sound is shared by the whole project: tracks (name, colour, kind,
+  instrument, LFOs), routing, params, samples and scenes. A pattern varies
+  it only through its steps' locks and its lanes; scenes are recalled by
+  hand. No kit per pattern: one sound keeps every switch instant and lets
+  any pattern follow any other.
+- The pattern bank holds 1 to 16 patterns (128 from M4) in display order.
+  Each has a stable ID (smallest free first), a name of up to 8
+  characters and a sequence per track: length, steps and automation
+  lanes. A track a pattern does not hold rests there; that default
+  (16 empty steps, no lanes) is never stored. Patterns never share
+  sequences: a duplicate is a copy, whose steps are shared only until
+  written (C2).
+- 1 to 16 songs, each with a stable ID, a name of up to 32 characters, a
+  tempo, a swing and up to 64 rows of (pattern, bars). A pattern played on
+  its own takes the selected song's tempo and swing. Removing a pattern
+  removes the rows that play it.
+- Saved as `{"version":18,"songs":[{"id","name","tempo","swing","rows"}],
+  "patterns":[{"id","name","tracks":[{"track","length","steps","lanes"}]}],
+  "tracks",…}`. Version 17 migrates: every pattern up to the last one a
+  track or row uses keeps its number ("P1"…), a row that gave tracks
+  patterns of their own becomes one pattern per distinct combination
+  ("Row n"), each track's length and lanes copy into its sequences, and
+  tempo, swing and rows become "Song 1".
+- Compiling takes a cue (song, pattern): the song gives tempo, swing and
+  rows, the pattern the lengths and lanes. Each sequencer plays pattern
+  `n` from its slot `n`, so an edit never moves the pattern playing. M4
+  sizes the slots to the bank at install and switches lengths and lanes
+  with the pattern at its loop end.
+- The selection names a song and a pattern, fitted like tracks (C9); a
+  take records into the pattern it plays.
+- Check: random bank, song and step edits keep every reference valid and
+  undo exactly; every older save migrates and renders as before.
 
 ## D. Control and interface
 
@@ -625,7 +660,7 @@ pattern ids.
 | M0 Freeze | `legacy` branch and tag; legacy site at root; oracle; ledger; xtask | Oracle hashes reproduce on the legacy build |
 | M1 Core | Workspace by layer, xtask, CI; `confu-dsp`, `confu-json`, B9 primitives, `confu-sdk` with A1 clock and A2 events | DSP goldens and metrics equal the oracle |
 | M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11, H2; `confu-render` with H3, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
-| M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C10, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
+| M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C11, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
 | M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app`: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
 | M6 Modes | MIXER, ROLL, AUTOMATION, FX, INSTRUMENTS, PROJECT; A3–A5 | Each area's ledger rows |
