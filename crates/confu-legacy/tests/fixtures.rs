@@ -1,9 +1,11 @@
 //! The first version's frozen song and patch fixtures (`tests/legacy/doc`):
-//! its saves open to the songs it built, and those compile to its patches.
+//! its saves open to the songs it built, those compile to its patches, and
+//! scene morphs send its values.
 
 use std::path::PathBuf;
 
-use confu_song::{ArrangementRow, Command, Scene, Slot, Song, Step, compile};
+use confu_json::Value;
+use confu_song::{ArrangementRow, Command, EngineOp, Scene, Slot, Song, Step, compile, morph};
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/legacy/doc")
@@ -138,6 +140,29 @@ fn rich_song_and_patch() {
     let song = rich_song();
     assert_eq!(legacy("rich-song.json"), song);
     check("rich-patch.json", &compile(&song).to_json());
+}
+
+#[test]
+fn rich_song_morph() {
+    let song = rich_song();
+    let rows: Vec<Value> = [0.0, 0.25, 0.5, 1.0]
+        .iter()
+        .map(|&x| {
+            let ops = morph(&song, 0, 1, x)
+                .into_iter()
+                .map(|op| match op {
+                    EngineOp::Param { slot, index, value } => Value::Array(vec![
+                        f64::from(slot).into(),
+                        f64::from(index).into(),
+                        value.into(),
+                    ]),
+                    other => panic!("morph only sets params: {other:?}"),
+                })
+                .collect();
+            Value::Array(vec![x.into(), Value::Array(ops)])
+        })
+        .collect();
+    check("rich-morph.json", &Value::Array(rows).to_string());
 }
 
 #[test]

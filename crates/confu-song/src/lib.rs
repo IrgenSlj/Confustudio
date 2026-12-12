@@ -7,7 +7,9 @@
 //! - [`Command`] is the only way to change a song. Every command is an
 //!   assignment, so applying one returns its exact inverse (the assignment
 //!   of the old value), captured at apply time and never written by hand.
-//! - [`compile`] turns a song into the [`Patch`] the engine runs.
+//! - [`compile`] turns a song into the [`Patch`] the engine runs, and
+//!   [`EngineState`] / [`diff`] move a running engine from one song to
+//!   another by sending only what changed.
 //!
 //! `no_std` (with `alloc`): no I/O and no clock, so everything is a pure
 //! function of its inputs and runs the same natively, in WASM and in tests.
@@ -22,7 +24,11 @@ mod compile;
 mod edit;
 mod error;
 mod layout;
+mod lights;
+mod morph;
+mod request;
 mod song;
+mod sync;
 mod topology;
 
 pub use automation::Automation;
@@ -34,12 +40,15 @@ pub use compile::{
 pub use edit::TopologyEdit;
 pub use error::SongError;
 pub use layout::Slot;
+pub use lights::{StepLight, TrigKind, step_lights};
+pub use morph::morph;
 pub use song::{
     ArrangementRow, BAR_STEPS, BARS, CHORD_SPAN, DEFAULT_LENGTH, DEFAULT_VELOCITY, MAX_BARS,
     MAX_CHORD, MAX_LOCKS, MAX_RATCHET, PATTERNS, Pattern, Reader, SAMPLER_VERSION, SCENES,
     SONG_ROWS, STEPS, SampleRef, Scene, Song, Step, TEMPO_RANGE, Track, TrackKind, VERSION,
     check_param_value, condition_is_valid, descriptor, topology_value,
 };
+pub use sync::{EngineOp, EngineState, diff};
 pub use topology::{
     Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, MAX_RETURNS, MISSING, Return,
     Topology, Voice,

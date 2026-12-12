@@ -1,0 +1,1447 @@
+//! Structural editing, stable addresses, and legacy audio compatibility.
+
+use confu_engine::{Engine, Patch};
+use confu_session::History;
+use confu_song::{
+    Block, Chain, Command, Slot, Song, Step, TopologyEdit, Track, TrackKind, Voice, compile,
+};
+
+mod common;
+use common::send;
+
+fn edit(song: &mut Song, edit: TopologyEdit) -> Command {
+    Command::Topology(edit).apply(song).unwrap()
+}
+
+fn effect(id: u32, module: &'static str) -> Block {
+    Block {
+        id,
+        module,
+        bypass: false,
+        trails: false,
+        key: None,
+    }
+}
+
+fn audio(patch: &str, song_mode: bool) -> (Vec<f32>, Vec<f32>) {
+    let patch = Patch::from_json(patch, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    if song_mode {
+        for slot in 0..7 {
+            assert!(engine.set_param_by_id(slot, "song", 1.0));
+        }
+    }
+    engine.play();
+    let mut left = vec![0.0; 320_000];
+    let mut right = left.clone();
+    engine.process(&mut left, &mut right);
+    (left, right)
+}
+
+#[test]
+fn legacy_songs_keep_their_signal_and_compiled_event_order() {
+    for (song, patch, song_mode) in [
+        (
+            include_str!("../../../tests/legacy/doc/factory-song.json"),
+            include_str!("../../../tests/legacy/doc/factory-patch.json"),
+            false,
+        ),
+        (
+            include_str!("../../../tests/legacy/doc/rich-song.json"),
+            include_str!("../../../tests/legacy/doc/rich-patch.json"),
+            true,
+        ),
+    ] {
+        let v5 = confu_legacy::open(song).unwrap();
+        let actual = audio(&compile(&v5).to_json(), song_mode);
+        let expected = audio(patch, song_mode);
+        assert!(
+            actual
+                .0
+                .iter()
+                .zip(expected.0)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+        );
+        assert!(
+            actual
+                .1
+                .iter()
+                .zip(expected.1)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+        );
+        assert_eq!(v5, Song::from_json(&v5.to_json()).unwrap());
+    }
+}
+
+#[test]
+fn inserts_move_between_chains_with_scene_and_param_ids_intact() {
+    let original = Song::factory();
+    let mut song = original.clone();
+    let mut history = History::new();
+    let voice = Chain::Voice(Slot::BASS);
+    let insert = Command::Topology(TopologyEdit::InsertBlock {
+        chain: voice,
+        index: 0,
+        block: effect(9_000, "confu.delay"),
+    });
+    let param = Command::SetParam {
+        block: 9_000,
+        id: "feedback".into(),
+        value: Some(0.6),
+    };
+    let mut scene = confu_song::Scene::default();
+    scene
+        .params
+        .entry(9_000)
+        .or_default()
+        .insert("feedback".into(), 0.4);
+    let scene = Command::SetScene {
+        index: 2,
+        scene: Box::new(scene),
+    };
+    let baseline = compile(&song);
+    history
+        .apply(
+            &mut song,
+            Command::Batch(vec![insert, param, scene]),
+            1.0,
+            false,
+        )
+        .unwrap();
+    let compiled = compile(&song);
+    assert!(!baseline.same_graph(&compiled));
+    let slot = compiled.slots[&9_000];
+    assert_ne!(slot, 9_000);
+    assert!(
+        compiled
+            .cables
+            .contains(&((slot, "l"), (Slot::MIXER, "ch2_l")))
+    );
+    assert!(
+        compiled
+            .cables
+            .contains(&((slot, "r"), (Slot::MIXER, "ch2_r")))
+    );
+    let delayed = audio(&compiled.to_json(), false);
+    assert!(delayed.0.iter().zip(&delayed.1).any(|(l, r)| l != r));
+    assert!(delayed.0.iter().any(|sample| sample.abs() > 0.01));
+
+    let moved = TopologyEdit::MoveBlock {
+        block: 9_000,
+        chain: Chain::Master,
+        index: 0,
+    };
+    history
+        .apply(&mut song, Command::Topology(moved), 2.0, false)
+        .unwrap();
+    assert_eq!(song.param(9_000, "feedback"), Some(0.6));
+    assert_eq!(song.scenes()[2].params[&9_000]["feedback"], 0.4);
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+
+    let invalid = TopologyEdit::InsertBlock {
+        chain: voice,
+        index: 0,
+        block: effect(74, "confu.synth"),
+    };
+    let before = song.clone();
+    assert!(
+        history
+            .apply(&mut song, Command::Topology(invalid), 3.0, false)
+            .is_err()
+    );
+    assert_eq!(song, before);
+
+    let remove = edit(&mut song, TopologyEdit::RemoveBlock(9_000));
+    assert!(!song.scenes()[2].params.contains_key(&9_000));
+    assert_eq!(song.param(9_000, "feedback"), None);
+    remove.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    assert!(history.undo(&mut song).unwrap());
+    assert_eq!(compile(&song), compiled);
+    assert!(history.undo(&mut song).unwrap());
+    assert_eq!(song, original);
+    assert!(history.redo(&mut song).unwrap());
+    assert!(history.redo(&mut song).unwrap());
+    assert_eq!(song, before);
+}
+
+#[test]
+fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
+    let mut song = Song::legacy_factory();
+    let id = 1_000;
+    let track = Track::empty(
+        id,
+        "Extra".into(),
+        Slot::BASS,
+        TrackKind::Melodic {
+            root: 0.0,
+            rows: vec![0.0],
+            gate: 0.5,
+        },
+    );
+    edit(
+        &mut song,
+        TopologyEdit::InsertTrack {
+            index: 0,
+            track: Box::new(track),
+            voice: None,
+        },
+    );
+    Command::SetStep {
+        track: id,
+        pattern: 0,
+        step: 0,
+        value: Some(Step {
+            locks: vec![("cutoff".into(), 300.0)],
+            ..Step::new(0.5)
+        }),
+    }
+    .apply(&mut song)
+    .unwrap();
+    edit(
+        &mut song,
+        TopologyEdit::MoveTrack {
+            track: id,
+            index: 4,
+        },
+    );
+    assert_eq!(song.tracks()[4].seq, id);
+    let undo = edit(
+        &mut song,
+        TopologyEdit::ReplaceInstrument {
+            block: Slot::BASS,
+            module: "confu.drums",
+        },
+    );
+    let step = song.tracks()[4].patterns[0][0].as_ref().unwrap();
+    assert_eq!(step.velocity, 0.5);
+    assert!(step.locks.is_empty());
+    assert_eq!(song.param(Slot::BASS, "cutoff"), None);
+    undo.apply(&mut song).unwrap();
+    assert_eq!(
+        song.tracks()[4].patterns[0][0].as_ref().unwrap().locks[0].0,
+        "cutoff"
+    );
+
+    let new_voice = Voice {
+        channel: 3,
+        instrument: effect(150, "confu.synth"),
+        effects: Vec::new(),
+        group: None,
+    };
+    let lane = Track::empty(151, "New lane".into(), 150, TrackKind::Drum { note: 0 });
+    edit(
+        &mut song,
+        TopologyEdit::InsertTrack {
+            index: 0,
+            track: Box::new(lane),
+            voice: Some(new_voice),
+        },
+    );
+    assert!(
+        Command::Topology(TopologyEdit::RemoveVoice(150))
+            .apply(&mut song)
+            .is_err()
+    );
+    edit(&mut song, TopologyEdit::RemoveTrack(151));
+    edit(&mut song, TopologyEdit::RemoveVoice(150));
+    assert!(song.block_descriptor(150).is_none());
+}
+
+#[test]
+fn studio_track_commands_keep_routing_and_history_authoritative() {
+    let mut song = Song::legacy_factory();
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|lane| lane.target == Slot::BASS)
+        .unwrap()
+        .seq;
+    let kick = song.tracks()[0].seq;
+    edit(
+        &mut song,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block: effect(9000, "confu.delay"),
+        },
+    );
+    let original = song.clone();
+    let compiled = compile(&song);
+
+    let rename = Command::SetTrackName {
+        track: bass,
+        name: "Sub".into(),
+    };
+    let restore_name = rename.apply(&mut song).unwrap();
+    assert_eq!(compile(&song), compiled);
+    assert_eq!(
+        song.tracks()
+            .iter()
+            .find(|lane| lane.seq == bass)
+            .unwrap()
+            .name,
+        "Sub"
+    );
+    restore_name.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    // A colour is display-only too: undoable, saved, and checked.
+    let colour = |colour: Option<&str>| Command::SetTrackColour {
+        track: bass,
+        colour: colour.map(str::to_owned),
+    };
+    for bad in ["violet", "#FF0000", "#12345", "ff0000"] {
+        assert!(colour(Some(bad)).apply(&mut song).is_err(), "{bad}");
+    }
+    for good in ["ember", "#1a2b3c"] {
+        let restore = colour(Some(good)).apply(&mut song).unwrap();
+        assert_eq!(compile(&song), compiled);
+        let json = song.to_json();
+        assert!(json.contains(&format!("\"colour\":\"{good}\"")), "{good}");
+        assert_eq!(Song::from_json(&json).unwrap(), song);
+        restore.apply(&mut song).unwrap();
+        assert_eq!(song, original);
+    }
+
+    let move_note = |to| Command::MoveNote {
+        track: bass,
+        pattern: 0,
+        from: 0,
+        to,
+        note: 2,
+    };
+    assert!(
+        move_note(3).apply(&mut song).is_err(),
+        "occupied steps are preserved"
+    );
+    assert_eq!(song, original);
+    let restore_note = move_note(1).apply(&mut song).unwrap();
+    let lane = song.tracks().iter().find(|lane| lane.seq == bass).unwrap();
+    assert!(lane.patterns[0][0].is_none());
+    assert_eq!(lane.patterns[0][1].as_ref().unwrap().note, Some(2));
+    restore_note.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    let synth = TrackKind::Melodic {
+        root: -1.0,
+        rows: vec![-1.0, 0.0, 1.0],
+        gate: 0.75,
+    };
+    assert!(
+        Command::Topology(TopologyEdit::ReplaceTrackMachine {
+            track: kick,
+            kind: synth.clone()
+        })
+        .apply(&mut song)
+        .is_err()
+    );
+    assert_eq!(song, original);
+
+    let undo = edit(
+        &mut song,
+        TopologyEdit::ReplaceTrackMachine {
+            track: bass,
+            kind: TrackKind::Drum { note: 2 },
+        },
+    );
+    let drum = song.tracks().iter().find(|lane| lane.seq == bass).unwrap();
+    let old = original
+        .tracks()
+        .iter()
+        .find(|lane| lane.seq == bass)
+        .unwrap();
+    assert_eq!(drum.target, old.target);
+    for (new, old) in drum
+        .patterns
+        .iter()
+        .flatten()
+        .zip(old.patterns.iter().flatten())
+    {
+        assert_eq!(
+            new.as_ref().map(|s| s.velocity),
+            old.as_ref().map(|s| s.velocity)
+        );
+        assert!(new.as_ref().is_none_or(|step| step.note.is_none()));
+    }
+    let voice = song
+        .topology()
+        .voices
+        .iter()
+        .find(|v| v.instrument.id == Slot::BASS)
+        .unwrap();
+    assert_eq!(voice.instrument.module, "confu.drums");
+    assert_eq!(voice.effects, vec![effect(9000, "confu.delay")]);
+
+    let back = edit(
+        &mut song,
+        TopologyEdit::ReplaceTrackMachine {
+            track: bass,
+            kind: synth,
+        },
+    );
+    assert!(
+        song.tracks()
+            .iter()
+            .find(|lane| lane.seq == bass)
+            .unwrap()
+            .patterns
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|step| step.note == Some(0))
+    );
+    back.apply(&mut song).unwrap();
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    Command::SetParam {
+        block: Slot::MIXER,
+        id: "ch2_gain".into(),
+        value: Some(-12.0),
+    }
+    .apply(&mut song)
+    .unwrap();
+    let before_delete = song.clone();
+    let undo_delete = Command::Batch(vec![
+        Command::Topology(TopologyEdit::RemoveTrack(bass)),
+        Command::Topology(TopologyEdit::RemoveVoice(Slot::BASS)),
+    ])
+    .apply(&mut song)
+    .unwrap();
+    assert_eq!(song.param(Slot::MIXER, "ch2_gain"), None);
+    undo_delete.apply(&mut song).unwrap();
+    assert_eq!(song, before_delete);
+}
+
+/// Two seconds from the top with every module's state cleared.
+fn from_the_top(engine: &mut Engine) -> Vec<f32> {
+    engine.reset();
+    engine.seek(0.0);
+    engine.play();
+    let (mut left, mut right) = (vec![0.0; 96_000], vec![0.0; 96_000]);
+    for (l, r) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
+        engine.process(l, r);
+    }
+    left.extend(right);
+    left
+}
+
+#[test]
+fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
+    use confu_song::{EngineState, diff};
+    let tempo = Command::SetTempo(140.0);
+    let level = |value| Command::SetParam {
+        block: Slot::DRUMS,
+        id: "level".into(),
+        value: Some(value),
+    };
+    let insert = |chain, id, module| {
+        Command::Topology(TopologyEdit::InsertBlock {
+            chain,
+            index: 0,
+            block: effect(id, module),
+        })
+    };
+    let edits: Vec<(&str, Vec<Command>)> = vec![
+        (
+            "insert on a voice",
+            vec![insert(Chain::Voice(Slot::BASS), 16, "confu.delay")],
+        ),
+        (
+            "insert on the master, then switch it off",
+            vec![
+                insert(Chain::Master, 16, "confu.delay"),
+                Command::Topology(TopologyEdit::SetBypass {
+                    block: 16,
+                    bypass: true,
+                }),
+            ],
+        ),
+        (
+            "split a lane off the shared kit",
+            vec![Command::Topology(TopologyEdit::SplitTrack {
+                track: Slot::DRUM_SEQS[1],
+                instrument: 16,
+                channel: 3,
+            })],
+        ),
+        (
+            "insert on the master with params and tempo",
+            vec![insert(Chain::Master, 16, "confu.reverb"), level(0.5), tempo],
+        ),
+        (
+            "remove a lane, renumbering every later slot",
+            vec![Command::Topology(TopologyEdit::RemoveTrack(
+                Slot::DRUM_SEQS[1],
+            ))],
+        ),
+        (
+            "group the lead with the drums, with an insert on the group",
+            vec![
+                Command::Topology(TopologyEdit::GroupTracks {
+                    tracks: vec![Slot::LEAD_SEQ, Slot::DRUM_SEQS[0]],
+                    strip: 16,
+                    name: "Beat".into(),
+                }),
+                insert(Chain::Group(16), 17, "confu.delay"),
+            ],
+        ),
+        (
+            "replace an instrument with another type",
+            vec![Command::Topology(TopologyEdit::ReplaceInstrument {
+                block: Slot::LEAD,
+                module: "confu.drums",
+            })],
+        ),
+    ];
+    for (name, commands) in edits {
+        let a = Song::legacy_factory();
+        let mut b = a.clone();
+        Command::Batch(commands).apply(&mut b).unwrap();
+        let (pa, pb) = (compile(&a), compile(&b));
+        assert!(!pa.same_graph(&pb), "{name}: a graph edit");
+        let carry = pa.carry(&pb);
+        let ops = diff(
+            &EngineState::of(&pa).carried(&pb, &carry),
+            &EngineState::of(&pb),
+        );
+
+        let mut live = Engine::with_patch(
+            &confu_modules::MODULES,
+            48_000.0,
+            128,
+            &Patch::from_json(&pa.to_json(), &confu_modules::MODULES).unwrap(),
+        );
+        live.play();
+        let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+        live.process(&mut l, &mut r);
+        let position = live.position();
+        // Exactly what the browser sends: carried modules as bare entries.
+        let text = pb.to_live_value(&carry).to_string();
+        assert!(
+            text.len() * 2 < pb.to_json().len(),
+            "{name}: a live edit sends {} of {} bytes",
+            text.len(),
+            pb.to_json().len()
+        );
+        live.load(&Patch::from_json(&text, &confu_modules::MODULES).unwrap());
+        send(&mut live, &ops);
+        assert!(live.playing(), "{name}: the transport keeps playing");
+        assert!(live.position() >= position, "{name}: and keeps its place");
+
+        let mut fresh = Engine::with_patch(
+            &confu_modules::MODULES,
+            48_000.0,
+            128,
+            &Patch::from_json(&pb.to_json(), &confu_modules::MODULES).unwrap(),
+        );
+        let (x, y) = (from_the_top(&mut live), from_the_top(&mut fresh));
+        let first = x
+            .iter()
+            .zip(&y)
+            .position(|(p, q)| p.to_bits() != q.to_bits());
+        assert_eq!(first, None, "{name}: renders differ ({} ops)", ops.len());
+    }
+}
+
+#[test]
+fn a_split_lane_takes_its_sound_and_channel_with_it_and_undoes_exactly() {
+    let mut song = Song::legacy_factory();
+    Command::SetParam {
+        block: Slot::MIXER,
+        id: "ch1_eq_low".into(),
+        value: Some(4.0),
+    }
+    .apply(&mut song)
+    .unwrap();
+    Command::SetParam {
+        block: Slot::DRUMS,
+        id: "snare_tune".into(),
+        value: Some(220.0),
+    }
+    .apply(&mut song)
+    .unwrap();
+    let original = song.clone();
+    let snare = Slot::DRUM_SEQS[1];
+    let split = |channel| {
+        Command::Topology(TopologyEdit::SplitTrack {
+            track: snare,
+            instrument: 100,
+            channel,
+        })
+    };
+    assert!(
+        split(1).apply(&mut song.clone()).is_err(),
+        "channel 2 belongs to the bass"
+    );
+    let undo = split(5).apply(&mut song).unwrap();
+    let lane = song.tracks().iter().find(|t| t.seq == snare).unwrap();
+    assert_eq!(lane.target, 100);
+    assert_eq!(song.topology().voice(100).unwrap().channel, 5);
+    assert_eq!(song.param(100, "snare_tune"), Some(220.0));
+    assert_eq!(song.param(Slot::MIXER, "ch6_eq_low"), Some(4.0));
+    assert_eq!(song.param(Slot::MIXER, "ch6_send_b"), Some(0.08));
+    assert!(
+        Command::Topology(TopologyEdit::SplitTrack {
+            track: Slot::DRUM_SEQS[0],
+            instrument: 101,
+            channel: 6,
+        })
+        .apply(&mut song.clone())
+        .is_ok(),
+        "the kick still shares the kit"
+    );
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+
+    let mut factory = Song::factory();
+    let drums: Vec<_> = factory
+        .tracks()
+        .iter()
+        .filter(|t| matches!(t.kind, TrackKind::Drum { .. }))
+        .map(|t| t.target)
+        .collect();
+    let mut unique = drums.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(
+        unique.len(),
+        drums.len(),
+        "every factory drum has its own voice"
+    );
+    assert!(
+        Command::Topology(TopologyEdit::SplitTrack {
+            track: Slot::DRUM_SEQS[0],
+            instrument: 200,
+            channel: 9,
+        })
+        .apply(&mut factory)
+        .is_err(),
+        "a lane with its own voice cannot split"
+    );
+}
+
+#[test]
+fn a_section_gives_each_track_its_own_pattern_and_forgets_removed_tracks() {
+    use confu_song::ArrangementRow;
+    let mut song = Song::factory();
+    let bass = Slot::BASS_SEQ;
+    let mut row = ArrangementRow::new(0, 4);
+    row.lanes.insert(bass, 3);
+    let undo = Command::SetArrangement(vec![row.clone()])
+        .apply(&mut song)
+        .unwrap();
+    // Each sequencer's first song row carries its own pattern.
+    let compiled = compile(&song);
+    for track in song.tracks() {
+        let slot = compiled.slots[&track.seq];
+        let module = compiled.modules.iter().find(|m| m.slot == slot).unwrap();
+        let (_, values) = module
+            .data
+            .iter()
+            .find(|(offset, _)| *offset == confu_song::row_offset(0))
+            .unwrap();
+        let want = if track.seq == bass { 3.0 } else { 0.0 };
+        assert_eq!(values, &vec![want, 4.0], "track {}", track.name);
+    }
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+
+    let mut stray = row.clone();
+    stray.lanes.insert(9_999, 1);
+    assert!(
+        Command::SetArrangement(vec![stray])
+            .apply(&mut song.clone())
+            .is_err()
+    );
+
+    let before = song.clone();
+    let restore = Command::Topology(TopologyEdit::RemoveTrack(bass))
+        .apply(&mut song)
+        .unwrap();
+    assert!(song.arrangement()[0].lanes.is_empty());
+    restore.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    undo.apply(&mut song).unwrap();
+    assert!(song.arrangement().is_empty());
+}
+
+#[test]
+fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
+    use confu_song::automation::{Automation, Breakpoint, Lane, Lfo, Retrigger};
+    let mut song = Song::factory();
+    let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap().seq;
+    let point = |at, value, tension| Breakpoint { at, value, tension };
+    let automation = Automation {
+        lanes: vec![Lane {
+            param: "cutoff".into(),
+            points: vec![point(0.0, 0.1, 0.0), point(8.0, 0.8, 0.5)],
+        }],
+        lfos: vec![Lfo {
+            param: "resonance".into(),
+            rate: 4.0,
+            depth: 0.3,
+            phase: 0.0,
+            retrigger: Retrigger::Note,
+            shape: vec![point(0.0, -1.0, 0.0), point(0.5, 1.0, 0.0)],
+        }],
+    };
+    let before = song.clone();
+    let undo = Command::SetAutomation {
+        track: bass,
+        automation: Box::new(automation.clone()),
+    }
+    .apply(&mut song)
+    .unwrap();
+    // Saved and read back unchanged.
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+    // The patch carries it, and the engine accepts it.
+    let compiled = compile(&song);
+    let synth = compiled
+        .modules
+        .iter()
+        .find(|m| m.slot == compiled.slots[&Slot::BASS])
+        .unwrap();
+    assert_eq!(synth.modulation.len(), 2);
+    assert_eq!(
+        synth.modulation[0].lane.as_ref().unwrap().0,
+        16.0 * 240.0,
+        "the lane spans the track's loop"
+    );
+    let patch = Patch::from_json(&compiled.to_json(), &confu_modules::MODULES).unwrap();
+    assert!(patch.modules.iter().any(|m| m.modulation.len() == 2));
+    // A modulation change is a live edit (carry), not a param record.
+    assert!(!compile(&before).same_graph(&compiled));
+    // Exact undo.
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    // A param the instrument lacks is refused.
+    let bad = Automation {
+        lanes: vec![Lane {
+            param: "kick_tune".into(),
+            points: vec![point(0.0, 0.5, 0.0)],
+        }],
+        lfos: vec![],
+    };
+    assert!(
+        Command::SetAutomation {
+            track: bass,
+            automation: Box::new(bad)
+        }
+        .apply(&mut song)
+        .is_err()
+    );
+}
+
+#[test]
+fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
+    let render = |song: &Song| {
+        let mut engine = Engine::with_patch(
+            &confu_modules::MODULES,
+            48_000.0,
+            128,
+            &Patch::from_json(&compile(song).to_json(), &confu_modules::MODULES).unwrap(),
+        );
+        from_the_top(&mut engine)
+    };
+    let dry = Song::legacy_factory();
+    let mut wet = dry.clone();
+    edit(
+        &mut wet,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block: effect(16, "confu.delay"),
+        },
+    );
+    Command::SetParam {
+        block: 16,
+        id: "mix".into(),
+        value: Some(0.7),
+    }
+    .apply(&mut wet)
+    .unwrap();
+    let mut off = wet.clone();
+    let undo = edit(
+        &mut off,
+        TopologyEdit::SetBypass {
+            block: 16,
+            bypass: true,
+        },
+    );
+    // Off: the pedal passes its input through bit for bit, so any bypassed
+    // pedal in that place sounds the same (the chain stays wired; the
+    // engine crossfades the footswitch).
+    let mut other = dry.clone();
+    edit(
+        &mut other,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block: Block {
+                bypass: true,
+                ..effect(16, "confu.distortion")
+            },
+        },
+    );
+    let (a, b) = (render(&other), render(&off));
+    assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    // And like no pedal at all: the mono voice keeps its pan law when its
+    // chain turns stereo, so adding a pedal never changes the level.
+    let none = render(&dry);
+    assert!(none.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    assert_ne!(render(&wet), b, "the delay is audible when on");
+    // The setting survives a save, and undo switches it back on exactly.
+    let saved = Song::from_json(&off.to_json()).unwrap();
+    assert_eq!(saved, off);
+    assert!(off.to_json().contains(r#""bypass":true"#));
+    assert_eq!(saved.param(16, "mix"), Some(0.7));
+    undo.apply(&mut off).unwrap();
+    assert_eq!(off, wet);
+    // Instruments cannot be bypassed; unknown inserts are refused.
+    let mut song = Song::legacy_factory();
+    assert!(
+        Command::Topology(TopologyEdit::SetBypass {
+            block: Slot::BASS,
+            bypass: true,
+        })
+        .apply(&mut song)
+        .is_err()
+    );
+}
+
+#[test]
+fn a_note_keeps_its_own_length_through_save_undo_and_compile() {
+    use confu_song::{StepEdit, encode_step};
+    let mut song = Song::factory();
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|t| t.name == "Bass")
+        .unwrap()
+        .clone();
+    let step = (0..16)
+        .find(|&i| bass.patterns[0][i].is_some())
+        .expect("the factory bass plays");
+    let length = |edit| Command::EditStep {
+        track: bass.seq,
+        pattern: 0,
+        step,
+        edit,
+    };
+    let before = song.clone();
+    let undo = length(StepEdit::Length(Some(3.0)))
+        .apply(&mut song)
+        .unwrap();
+    let lane = song.tracks().iter().find(|t| t.seq == bass.seq).unwrap();
+    let note = lane.patterns[0][step].as_ref().unwrap();
+    assert_eq!(note.length, Some(3.0));
+    assert_eq!(
+        encode_step(lane, note)[4],
+        3.0,
+        "the sequencer gets the note's gate"
+    );
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+    assert_ne!(compile(&song).to_json(), compile(&before).to_json());
+    // Out of range is refused; None goes back to the track's gate.
+    assert!(
+        length(StepEdit::Length(Some(100.0)))
+            .apply(&mut song)
+            .is_err()
+    );
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    length(StepEdit::Length(Some(2.0)))
+        .apply(&mut song)
+        .unwrap();
+    length(StepEdit::Length(None)).apply(&mut song).unwrap();
+    assert_eq!(compile(&song).to_json(), compile(&before).to_json());
+}
+
+#[test]
+fn grouped_tracks_share_a_bus_strip_and_inserts_and_ungroup_exactly() {
+    let render = |song: &Song| {
+        let mut engine = Engine::with_patch(
+            &confu_modules::MODULES,
+            48_000.0,
+            128,
+            &Patch::from_json(&compile(song).to_json(), &confu_modules::MODULES).unwrap(),
+        );
+        from_the_top(&mut engine)
+    };
+    let original = Song::legacy_factory();
+    let mut song = original.clone();
+    let tracks = |song: &Song| song.tracks().iter().map(|t| t.seq).collect::<Vec<_>>();
+    let before = tracks(&song);
+    // The lead (last) joins the kick (first): the kit's lanes share one
+    // voice, so the whole kit joins, and the lead moves up beside it.
+    let undo_group = edit(
+        &mut song,
+        TopologyEdit::GroupTracks {
+            tracks: vec![Slot::LEAD_SEQ, Slot::DRUM_SEQS[0]],
+            strip: 16,
+            name: "Beat".into(),
+        },
+    );
+    let mut order = Slot::DRUM_SEQS.to_vec();
+    order.extend([Slot::LEAD_SEQ, Slot::BASS_SEQ]);
+    assert_eq!(tracks(&song), order);
+    let routing = song.topology();
+    assert_eq!(routing.groups.len(), 1);
+    assert_eq!(routing.voice(Slot::DRUMS).unwrap().group, Some(16));
+    assert_eq!(routing.voice(Slot::LEAD).unwrap().group, Some(16));
+    assert_eq!(routing.voice(Slot::BASS).unwrap().group, None);
+
+    // At rest the group is a wire: only the summing order differs.
+    let (dry, grouped) = (render(&original), render(&song));
+    let worst = dry
+        .iter()
+        .zip(&grouped)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-6, "a resting group changes the sound by {worst}");
+    assert!(dry.iter().any(|x| x.abs() > 0.05), "the song plays");
+
+    // Its fader moves only its members; mute silences them.
+    let mut quiet = song.clone();
+    Command::SetParam {
+        block: 16,
+        id: "mute".into(),
+        value: Some(1.0),
+    }
+    .apply(&mut quiet)
+    .unwrap();
+    let mut bass_only = original.clone();
+    for (block, id) in [(Slot::MIXER, "ch1_mute"), (Slot::MIXER, "ch3_mute")] {
+        Command::SetParam {
+            block,
+            id: id.into(),
+            value: Some(1.0),
+        }
+        .apply(&mut bass_only)
+        .unwrap();
+    }
+    let (a, b) = (render(&quiet), render(&bass_only));
+    let worst = a
+        .iter()
+        .zip(&b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f32::max);
+    assert!(
+        worst < 1e-6,
+        "a muted group equals muting its channels: {worst}"
+    );
+
+    // Inserts on the group colour the whole group.
+    let mut wet = song.clone();
+    edit(
+        &mut wet,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Group(16),
+            index: 0,
+            block: effect(17, "confu.delay"),
+        },
+    );
+    assert_ne!(render(&wet), grouped);
+
+    // The routing switch belongs to the group, never to a knob.
+    assert!(
+        Command::SetParam {
+            block: Slot::MIXER,
+            id: "ch2_bus".into(),
+            value: Some(1.0),
+        }
+        .apply(&mut song.clone())
+        .is_err()
+    );
+
+    // Save, rename, move a track out, ungroup; undo walks back exactly.
+    let saved = Song::from_json(&wet.to_json()).unwrap();
+    assert_eq!(saved, wet);
+    let mut history = vec![edit(
+        &mut wet,
+        TopologyEdit::RenameGroup {
+            group: 16,
+            name: "Drums".into(),
+        },
+    )];
+    assert_eq!(wet.topology().group(16).unwrap().name, "Drums");
+    history.push(edit(
+        &mut wet,
+        TopologyEdit::SetTrackGroup {
+            track: Slot::LEAD_SEQ,
+            group: None,
+        },
+    ));
+    assert_eq!(wet.topology().voice(Slot::LEAD).unwrap().group, None);
+    history.push(edit(&mut wet, TopologyEdit::Ungroup(16)));
+    assert!(wet.topology().groups.is_empty());
+    assert!(wet.param(17, "mix").is_none());
+    for undo in history.into_iter().rev() {
+        undo.apply(&mut wet).unwrap();
+    }
+    assert_eq!(wet, saved);
+    undo_group.apply(&mut song).unwrap();
+    assert_eq!(song, original);
+    assert_eq!(tracks(&song), before);
+
+    // A fifth group has no bus to go to; a long name is refused.
+    let mut full = original.clone();
+    for (i, track) in [Slot::DRUM_SEQS[0], Slot::BASS_SEQ, Slot::LEAD_SEQ]
+        .into_iter()
+        .enumerate()
+    {
+        edit(
+            &mut full,
+            TopologyEdit::GroupTracks {
+                tracks: vec![track],
+                strip: 20 + i as u32,
+                name: "G".into(),
+            },
+        );
+    }
+    edit(
+        &mut full,
+        TopologyEdit::GroupTracks {
+            tracks: vec![Slot::BASS_SEQ],
+            strip: 23,
+            name: "G".into(),
+        },
+    );
+    for (strip, name) in [(24, "G"), (25, "Too long a name")] {
+        assert!(
+            Command::Topology(TopologyEdit::GroupTracks {
+                tracks: vec![Slot::LEAD_SEQ],
+                strip,
+                name: name.into(),
+            })
+            .apply(&mut full.clone())
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn a_ducker_keyed_to_the_kick_hears_its_notes_and_lets_go_when_it_is_deleted() {
+    let mut song = Song::factory();
+    let kick = song.tracks()[0].seq;
+    let bass = song
+        .tracks()
+        .iter()
+        .find(|t| t.name == "Bass")
+        .unwrap()
+        .target;
+    edit(
+        &mut song,
+        TopologyEdit::InsertBlock {
+            chain: Chain::Voice(bass),
+            index: 0,
+            block: effect(9_100, "confu.ducker"),
+        },
+    );
+    // Only a ducker takes a key, and only a real track.
+    assert!(
+        Command::Topology(TopologyEdit::SetKey {
+            block: 9_100,
+            key: Some(4_242)
+        })
+        .apply(&mut song)
+        .is_err()
+    );
+    let undo = edit(
+        &mut song,
+        TopologyEdit::SetKey {
+            block: 9_100,
+            key: Some(kick),
+        },
+    );
+    let compiled = compile(&song);
+    let (seq, duck) = (compiled.slots[&kick], compiled.slots[&9_100]);
+    assert!(
+        compiled
+            .cables
+            .contains(&((seq, "events"), (duck, "events")))
+    );
+    // Saved and read back.
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+    // Deleting the kick track sends the ducker back to the beat; undo restores both.
+    let keyed = song.clone();
+    let restore = edit(&mut song, TopologyEdit::RemoveTrack(kick));
+    let voice = song
+        .topology()
+        .voices
+        .iter()
+        .find(|v| v.instrument.id == bass)
+        .unwrap();
+    assert_eq!(voice.effects[0].key, None);
+    restore.apply(&mut song).unwrap();
+    assert_eq!(song, keyed);
+    undo.apply(&mut song).unwrap();
+    assert!(
+        !compile(&song)
+            .cables
+            .iter()
+            .any(|c| c.1.0 == compile(&song).slots[&9_100] && c.1.1 == "events")
+    );
+}
+
+/// The factory song with an insert from a newer build on the drums: a
+/// module this build doesn't know, with its params and a scene value.
+fn song_from_the_future() -> String {
+    let factory = Song::factory().to_json();
+    let with_insert = factory.replacen(
+        r#""effects":[]"#,
+        r#""effects":[{"id":40,"module":"confu.wah","key":1}]"#,
+        1,
+    );
+    let with_params = with_insert.replacen(
+        r#""params":{"#,
+        r#""params":{"40":{"depth":0.7,"gate":-3},"#,
+        1,
+    );
+    let with_scene = with_params.replacen(
+        r#""scenes":[{"params":{}}"#,
+        r#""scenes":[{"params":{"40":{"depth":0.2}}}"#,
+        1,
+    );
+    assert!(with_scene.contains(r#""depth":0.7"#) && with_scene.contains(r#""depth":0.2"#));
+    with_scene
+}
+
+#[test]
+fn a_pedal_from_a_newer_build_loads_passes_sound_and_writes_back_unchanged() {
+    let text = song_from_the_future();
+    let song = Song::from_json(&text).unwrap();
+    let missing = song.topology().voices[0].effects[0];
+    assert!(missing.is_missing());
+    assert_eq!(song.topology().missing[&40], "confu.wah");
+    // Written back exactly: module ID, params and key.
+    assert_eq!(Song::from_json(&song.to_json()).unwrap(), song);
+    let saved = song.to_json();
+    assert!(
+        saved.contains(r#"{"id":40,"module":"confu.wah","key":1}"#),
+        "{saved}"
+    );
+    assert!(saved.contains(r#""40":{"depth":0.7,"gate":-3}"#), "{saved}");
+    // A hole in the chain: the engine gets exactly the song without it.
+    assert_eq!(
+        compile(&song).to_json(),
+        compile(&Song::factory()).to_json()
+    );
+}
+
+#[test]
+fn a_missing_pedal_can_be_removed_and_restored_but_not_edited_or_added() {
+    let mut song = Song::from_json(&song_from_the_future()).unwrap();
+    let before = song.clone();
+    assert!(
+        Command::SetParam {
+            block: 40,
+            id: "depth".into(),
+            value: Some(0.2),
+        }
+        .apply(&mut song)
+        .is_err()
+    );
+    let insert = TopologyEdit::InsertBlock {
+        chain: Chain::Master,
+        index: 0,
+        block: effect(41, confu_song::MISSING.id),
+    };
+    // Capturing a scene can't read the missing pedal; it keeps its values.
+    let undo_scene = Command::SetScene {
+        index: 0,
+        scene: Box::default(),
+    }
+    .apply(&mut song)
+    .unwrap();
+    assert_eq!(song.scenes()[0].params[&40]["depth"], 0.2);
+    undo_scene.apply(&mut song).unwrap();
+    // The stand-in comes only from a stored song, never from an edit.
+    assert!(Command::Topology(insert).apply(&mut song).is_err());
+    let undo = edit(&mut song, TopologyEdit::RemoveBlock(40));
+    assert!(song.topology().missing.is_empty());
+    assert!(!song.to_json().contains("confu.wah"));
+    undo.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+    // Only inserts can be stand-ins: an unknown instrument still fails.
+    let unknown_voice = Song::factory()
+        .to_json()
+        .replacen("confu.drums", "confu.nonesuch", 1);
+    assert!(Song::from_json(&unknown_voice).is_err());
+}
+
+#[test]
+fn every_knob_reaches_the_engine_live_without_a_graph_rebuild() {
+    use confu_song::{EngineOp, EngineState, diff};
+    // The factory song with one of every effect on the bass voice.
+    let mut song = Song::factory();
+    let effects = confu_modules::REGISTRY
+        .iter()
+        .filter(|d| d.kind == confu_sdk::ModuleKind::Effect);
+    for (i, d) in effects.enumerate() {
+        let block = effect(500 + i as u32, d.id);
+        let insert = TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index: 0,
+            block,
+        };
+        // Some effects belong elsewhere (the master limiter); skip those.
+        let _ = Command::Topology(insert).apply(&mut song);
+    }
+    let base = compile(&song);
+    let state = EngineState::of(&base);
+    let mut checked = 0;
+    let mut indirect = Vec::new();
+    for block in 0..1_000 {
+        let Some(d) = song.block_descriptor(block) else {
+            continue;
+        };
+        for p in d.params {
+            let now = song.param(block, p.id).unwrap_or(f64::from(p.default)) as f32;
+            let travel = p.to_normalized(now);
+            let next = p.from_normalized(if travel < 0.5 {
+                travel + 0.4
+            } else {
+                travel - 0.4
+            });
+            if next == now {
+                continue;
+            }
+            let mut edited = song.clone();
+            let set = Command::SetParam {
+                block,
+                id: p.id.into(),
+                value: Some(f64::from(next)),
+            };
+            if set.apply(&mut edited).is_err() {
+                continue; // owned by another control (sequencer steps, routing)
+            }
+            let compiled = compile(&edited);
+            let at = format!("{}.{}", d.id, p.id);
+            assert!(base.same_graph(&compiled), "{at} rebuilds the graph");
+            // The record the UI sends while dragging (the block's slot, the
+            // param's index, the value) is exactly what the commit sends.
+            let ops = diff(&state, &EngineState::of(&compiled));
+            let slot = compiled.slots[&block];
+            let index = d.params.iter().position(|q| q.id == p.id).unwrap() as u32;
+            let live = EngineOp::Param {
+                slot,
+                index,
+                value: f64::from(next),
+            };
+            if !ops.contains(&live) {
+                // A value the compiler moves elsewhere (a drum split, a
+                // track's level) is not a plain knob: list it.
+                indirect.push(format!("{at}: {ops:?}"));
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 150, "only {checked} knobs checked");
+    assert!(indirect.is_empty(), "{}", indirect.join("\n"));
+}
+
+#[test]
+fn a_bypass_cuts_by_default_and_time_pedals_can_ring_out() {
+    let mut song = Song::legacy_factory();
+    for (id, module) in [(16, "confu.delay"), (17, "confu.distortion")] {
+        edit(
+            &mut song,
+            TopologyEdit::InsertBlock {
+                chain: Chain::Voice(Slot::BASS),
+                index: 0,
+                block: Block {
+                    bypass: true,
+                    ..effect(id, module)
+                },
+            },
+        );
+    }
+    let code = |song: &Song, id| {
+        let compiled = compile(song);
+        let slot = compiled.slots[&id];
+        compiled
+            .modules
+            .iter()
+            .find(|m| m.slot == slot)
+            .unwrap()
+            .bypass
+    };
+    // Transparent by default: both cut.
+    assert_eq!((code(&song, 16), code(&song, 17)), (1, 1));
+    let set = |block, trails| TopologyEdit::SetTrails { block, trails };
+    let undo = edit(&mut song, set(16, true));
+    assert_eq!(code(&song, 16), 2, "the delay rings out");
+    assert!(
+        Command::Topology(set(17, true)).apply(&mut song).is_err(),
+        "a distortion has no tail"
+    );
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+    assert!(song.to_json().contains(r#""trails":true"#));
+    undo.apply(&mut song).unwrap();
+    assert_eq!(code(&song, 16), 1);
+}
+
+#[test]
+fn a_stereo_instrument_reaches_its_mixer_channel_on_both_sides() {
+    // The poly is the first instrument with two outputs: its chorus is
+    // stereo. Put it on the bass track and give a step a chord.
+    let mut song = Song::factory();
+    let bass = song.tracks().iter().position(|t| t.name == "Bass").unwrap();
+    let block = song.tracks()[bass].target;
+    edit(
+        &mut song,
+        TopologyEdit::ReplaceInstrument {
+            block,
+            module: "confu.poly",
+        },
+    );
+    let track = song.tracks()[bass].seq;
+    Command::SetStep {
+        track,
+        pattern: 0,
+        step: 0,
+        value: Some(Step {
+            chord: vec![3, 7],
+            ..Step::on_note(0.9, 12)
+        }),
+    }
+    .apply(&mut song)
+    .unwrap();
+    let compiled = compile(&song);
+    let slot = compiled.slots[&block];
+    let sides: Vec<&str> = compiled
+        .cables
+        .iter()
+        .filter(|(from, _)| from.0 == slot)
+        .map(|(from, _)| from.1)
+        .collect();
+    assert_eq!(sides, ["l", "r"], "both outputs wired");
+    let (left, right) = audio(&compiled.to_json(), false);
+    // The chorus makes the two sides differ.
+    assert!(left.iter().zip(&right).any(|(l, r)| (l - r).abs() > 1.0e-4));
+}
+
+#[test]
+fn groups_move_past_neighbours_and_grow_or_shrink_at_their_right_edge() {
+    let mut song = Song::legacy_factory();
+    let original = song.clone();
+    let tracks = |song: &Song| song.tracks().iter().map(|t| t.seq).collect::<Vec<_>>();
+    let drums = Slot::DRUM_SEQS.to_vec();
+    let fails = |song: &mut Song, edit: TopologyEdit| Command::Topology(edit).apply(song).is_err();
+    let mv = |group, step| TopologyEdit::MoveGroup { group, step };
+    let resize = |group, grow| TopologyEdit::ResizeGroup { group, grow };
+    let mut order = drums.clone();
+    order.extend([Slot::BASS_SEQ, Slot::LEAD_SEQ]);
+    assert_eq!(tracks(&song), order);
+
+    let mut history = vec![edit(
+        &mut song,
+        TopologyEdit::GroupTracks {
+            tracks: vec![Slot::BASS_SEQ],
+            strip: 16,
+            name: "Low".into(),
+        },
+    )];
+    // Past one track left, then right again, then to the right edge.
+    history.push(edit(&mut song, mv(16, -1)));
+    let mut left = drums[..drums.len() - 1].to_vec();
+    left.extend([Slot::BASS_SEQ, *drums.last().unwrap(), Slot::LEAD_SEQ]);
+    assert_eq!(tracks(&song), left);
+    history.push(edit(&mut song, mv(16, 1)));
+    history.push(edit(&mut song, mv(16, 1)));
+    assert_eq!(tracks(&song).last(), Some(&Slot::BASS_SEQ));
+    assert!(fails(&mut song, mv(16, 1)), "the right edge holds");
+    assert!(fails(&mut song, mv(16, 2)), "one place at a time");
+    assert!(fails(&mut song, resize(16, true)), "nothing to grow into");
+    history.push(edit(&mut song, mv(16, -1)));
+    assert_eq!(tracks(&song), order);
+
+    // Grow by the lead, shrink back; the last track cannot leave.
+    history.push(edit(&mut song, resize(16, true)));
+    assert_eq!(song.topology().voice(Slot::LEAD).unwrap().group, Some(16));
+    history.push(edit(&mut song, resize(16, false)));
+    assert_eq!(song.topology().voice(Slot::LEAD).unwrap().group, None);
+    assert_eq!(tracks(&song), order);
+    assert!(fails(&mut song, resize(16, false)));
+
+    // A neighbouring group is passed whole and never grown into.
+    history.push(edit(
+        &mut song,
+        TopologyEdit::GroupTracks {
+            tracks: drums.clone(),
+            strip: 20,
+            name: "Kit".into(),
+        },
+    ));
+    history.push(edit(&mut song, mv(16, -1)));
+    let mut first = vec![Slot::BASS_SEQ];
+    first.extend(drums.iter().copied());
+    first.push(Slot::LEAD_SEQ);
+    assert_eq!(tracks(&song), first);
+    assert!(fails(&mut song, resize(16, true)));
+    assert!(fails(&mut song, mv(99, 1)), "no such group");
+
+    for undo in history.into_iter().rev() {
+        undo.apply(&mut song).unwrap();
+    }
+    assert_eq!(song, original);
+}
+
+#[test]
+fn any_pedal_opens_a_return_and_closing_it_forgets_its_sends_exactly() {
+    let mut song = Song::factory();
+    let (mixer, bus) = (song.topology().mixer, song.topology().bus);
+    let before = song.clone();
+    let add = |send, id| TopologyEdit::AddReturn {
+        send,
+        block: effect(id, "confu.saturator"),
+    };
+    let undo_add = edit(&mut song, add(2, 40));
+    assert!(
+        Command::Topology(add(2, 41)).apply(&mut song).is_err(),
+        "one return per send"
+    );
+    for (block, id) in [(mixer, "ch1_send_c"), (bus, "return_c")] {
+        Command::SetParam {
+            block,
+            id: id.into(),
+            value: Some(0.5),
+        }
+        .apply(&mut song)
+        .unwrap();
+    }
+    let compiled = compile(&song);
+    let (m, s, b) = (
+        compiled.slots[&mixer],
+        compiled.slots[&40],
+        compiled.slots[&bus],
+    );
+    // A stereo pedal hears its send on both sides and returns on C.
+    for cable in [
+        ((m, "send_c"), (s, "l")),
+        ((m, "send_c"), (s, "r")),
+        ((s, "l"), (b, "return_c_l")),
+        ((s, "r"), (b, "return_c_r")),
+    ] {
+        assert!(compiled.cables.contains(&cable), "{cable:?}");
+    }
+    let saved = Song::from_json(&song.to_json()).unwrap();
+    assert_eq!(saved, song);
+
+    let with_levels = song.clone();
+    let undo_remove = edit(&mut song, TopologyEdit::RemoveReturn(2));
+    let json = song.to_json();
+    assert!(
+        !json.contains("send_c") && !json.contains("return_c"),
+        "{json}"
+    );
+    assert!(!compile(&song).slots.contains_key(&40));
+    undo_remove.apply(&mut song).unwrap();
+    assert_eq!(song, with_levels);
+    undo_add.apply(&mut song).unwrap();
+    assert_eq!(song, before);
+}

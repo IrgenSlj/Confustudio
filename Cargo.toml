@@ -20,6 +20,7 @@ confu-sdk = { path = "crates/confu-sdk" }
 confu-graph = { path = "crates/confu-graph" }
 confu-modules = { path = "crates/confu-modules" }
 confu-engine = { path = "crates/confu-engine" }
+confu-session = { path = "crates/confu-session" }
 confu-song = { path = "crates/confu-song" }
 confu-legacy = { path = "crates/confu-legacy" }
 confu-render = { path = "crates/confu-render" }

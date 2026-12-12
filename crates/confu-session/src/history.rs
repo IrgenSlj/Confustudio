@@ -1,0 +1,228 @@
+//! Undo and redo over command/inverse pairs.
+
+use alloc::collections::VecDeque;
+use alloc::vec::Vec;
+
+use confu_song::{Command, Song, SongError};
+
+/// Most undo steps kept.
+pub const LIMIT: usize = 200;
+/// Edits to the same target closer together than this (a slider drag)
+/// become one undo step.
+pub const COALESCE_MS: f64 = 800.0;
+
+#[derive(Clone, Debug)]
+struct Entry {
+    redo: Command,
+    undo: Command,
+    /// Host time of the last edit merged into this entry, in ms.
+    at: f64,
+}
+
+/// Undo/redo for one song. The song itself is owned by the caller and
+/// passed in, so the history never holds a stale copy.
+#[derive(Clone, Debug, Default)]
+pub struct History {
+    past: VecDeque<Entry>,
+    future: Vec<Entry>,
+    /// Whether the newest past entry may absorb the next edit (false right
+    /// after an undo or redo, so an edit after undo starts a new step).
+    open: bool,
+}
+
+impl History {
+    /// An empty history.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Applies `command` to `song` and records it. With `coalesce`, an edit
+    /// to the same target as the previous one within [`COALESCE_MS`] joins
+    /// its undo step; a drag that ends where it started leaves no step at
+    /// all. `now_ms` is the host's clock (this crate cannot read one).
+    ///
+    /// Returns whether the song changed. On error nothing changes.
+    pub fn apply(
+        &mut self,
+        song: &mut Song,
+        command: Command,
+        now_ms: f64,
+        coalesce: bool,
+    ) -> Result<bool, SongError> {
+        let undo = command.clone().apply(song)?;
+        if undo == command {
+            // Assigned the value already there.
+            return Ok(false);
+        }
+        self.future.clear();
+        let target = command.target();
+        match self.past.back_mut() {
+            Some(last)
+                if coalesce
+                    && self.open
+                    && target.is_some()
+                    && last.redo.target() == target
+                    && now_ms - last.at < COALESCE_MS =>
+            {
+                last.redo = command;
+                last.at = now_ms;
+                if last.redo == last.undo {
+                    self.past.pop_back();
+                    self.open = false;
+                }
+            }
+            _ => {
+                self.past.push_back(Entry {
+                    redo: command,
+                    undo,
+                    at: now_ms,
+                });
+                if self.past.len() > LIMIT {
+                    self.past.pop_front();
+                }
+                self.open = true;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether there is something to undo.
+    pub fn can_undo(&self) -> bool {
+        !self.past.is_empty()
+    }
+
+    /// Whether there is something to redo.
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
+    }
+
+    /// Undoes the newest step. Returns whether there was one.
+    pub fn undo(&mut self, song: &mut Song) -> Result<bool, SongError> {
+        let Some(entry) = self.past.pop_back() else {
+            return Ok(false);
+        };
+        if let Err(e) = entry.undo.clone().apply(song) {
+            self.past.push_back(entry);
+            return Err(e);
+        }
+        self.future.push(entry);
+        self.open = false;
+        Ok(true)
+    }
+
+    /// Redoes the newest undone step. Returns whether there was one.
+    pub fn redo(&mut self, song: &mut Song) -> Result<bool, SongError> {
+        let Some(entry) = self.future.pop() else {
+            return Ok(false);
+        };
+        if let Err(e) = entry.redo.clone().apply(song) {
+            self.future.push(entry);
+            return Err(e);
+        }
+        self.past.push_back(entry);
+        self.open = false;
+        Ok(true)
+    }
+
+    /// Forgets everything (after loading another song).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_is_one_step_and_a_round_trip_drag_is_none() {
+        let mut song = Song::factory();
+        let mut h = History::new();
+        for (n, bpm) in [100.0, 110.0, 120.0].into_iter().enumerate() {
+            h.apply(&mut song, Command::SetTempo(bpm), n as f64 * 100.0, true)
+                .unwrap();
+        }
+        assert!(h.undo(&mut song).unwrap());
+        assert_eq!(song.tempo(), 122.0);
+        assert!(!h.can_undo());
+
+        h.redo(&mut song).unwrap();
+        h.clear();
+        let t0 = 10_000.0;
+        h.apply(&mut song, Command::SetTempo(90.0), t0, true)
+            .unwrap();
+        h.apply(&mut song, Command::SetTempo(120.0), t0 + 50.0, true)
+            .unwrap();
+        assert!(!h.can_undo(), "dragged back to the start: nothing to undo");
+    }
+
+    #[test]
+    fn a_lock_dragged_across_picked_steps_is_one_undo_step() {
+        use confu_song::StepEdit;
+        let mut song = Song::factory();
+        let kick = song.tracks()[0].seq;
+        let before = song.clone();
+        let mut h = History::new();
+        let batch = |velocity: f64, steps: &[usize]| {
+            Command::Batch(
+                steps
+                    .iter()
+                    .map(|&step| Command::EditStep {
+                        track: kick,
+                        pattern: 0,
+                        step,
+                        edit: StepEdit::Velocity(velocity),
+                    })
+                    .collect(),
+            )
+        };
+        for (n, velocity) in [0.5, 0.4, 0.3].into_iter().enumerate() {
+            h.apply(&mut song, batch(velocity, &[0, 4]), n as f64 * 100.0, true)
+                .unwrap();
+        }
+        // Other steps are another gesture.
+        h.apply(&mut song, batch(0.3, &[8]), 300.0, true).unwrap();
+        assert!(h.undo(&mut song).unwrap());
+        assert!(h.undo(&mut song).unwrap());
+        assert_eq!(song, before);
+        assert!(!h.can_undo());
+    }
+
+    #[test]
+    fn edits_far_apart_or_after_undo_are_separate_steps() {
+        let mut song = Song::factory();
+        let mut h = History::new();
+        h.apply(&mut song, Command::SetTempo(100.0), 0.0, true)
+            .unwrap();
+        h.apply(&mut song, Command::SetTempo(101.0), COALESCE_MS, true)
+            .unwrap();
+        h.undo(&mut song).unwrap();
+        h.apply(&mut song, Command::SetTempo(102.0), COALESCE_MS + 1.0, true)
+            .unwrap();
+        h.undo(&mut song).unwrap();
+        assert_eq!(song.tempo(), 100.0);
+        h.undo(&mut song).unwrap();
+        assert_eq!(song.tempo(), 122.0);
+    }
+
+    #[test]
+    fn no_op_edits_are_not_recorded_and_the_limit_holds() {
+        let mut song = Song::factory();
+        let mut h = History::new();
+        assert!(
+            !h.apply(&mut song, Command::SetTempo(122.0), 0.0, false)
+                .unwrap()
+        );
+        assert!(!h.can_undo());
+        for n in 0..LIMIT + 10 {
+            let bpm = 60.0 + (n % 2) as f64;
+            h.apply(&mut song, Command::SetTempo(bpm), 0.0, false)
+                .unwrap();
+        }
+        let mut undone = 0;
+        while h.undo(&mut song).unwrap() {
+            undone += 1;
+        }
+        assert_eq!(undone, LIMIT);
+    }
+}

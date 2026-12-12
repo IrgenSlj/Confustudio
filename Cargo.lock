@@ -212,6 +212,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-session"
+version = "0.1.0"
+dependencies = [
+ "confu-engine",
+ "confu-graph",
+ "confu-legacy",
+ "confu-modules",
+ "confu-sdk",
+ "confu-song",
+]
+
+[[package]]
 name = "confu-song"
 version = "0.1.0"
 dependencies = [
