@@ -238,8 +238,15 @@ impl TopologyEdit {
                         .filter(|track| track.target == *block)
                     {
                         track.target_type = module;
-                        for step in track.patterns.iter_mut().flatten().flatten() {
-                            step.locks.clear();
+                        // Only patterns with locks are written (and so copied).
+                        for pattern in track
+                            .patterns
+                            .iter_mut()
+                            .filter(|p| p.iter().flatten().any(|step| !step.locks.is_empty()))
+                        {
+                            for step in pattern.iter_mut().flatten() {
+                                step.locks.clear();
+                            }
                         }
                         // Automation addresses the old instrument's params.
                         track.automation = Default::default();
@@ -272,8 +279,15 @@ impl TopologyEdit {
                     Self::ReplaceInstrument { block, module }.apply(song)?;
                 }
                 if was_drum != drum {
-                    for step in song.tracks[i].patterns.iter_mut().flatten().flatten() {
-                        step.note = note;
+                    // Only patterns with steps are written (and so copied).
+                    for pattern in song.tracks[i]
+                        .patterns
+                        .iter_mut()
+                        .filter(|p| p.iter().any(Option::is_some))
+                    {
+                        for step in pattern.iter_mut().flatten() {
+                            step.note = note;
+                        }
                     }
                 }
                 song.tracks[i].kind = kind.clone();

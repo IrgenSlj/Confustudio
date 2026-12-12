@@ -6,6 +6,7 @@ use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -182,12 +183,31 @@ pub enum TrackKind {
 
 /// One pattern: [`STEPS`] steps. Steps past the track's length are kept
 /// (shortening a track hides them, lengthening brings them back).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Pattern(pub [Option<Step>; STEPS]);
+///
+/// Copy on write: clones share the steps until one side writes, so an undo
+/// snapshot of the whole song holds no pattern data of its own.
+#[derive(Clone, Debug)]
+pub struct Pattern(Arc<[Option<Step>; STEPS]>);
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        // Shared steps are equal without looking: comparing two snapshots
+        // costs only the patterns that were written.
+        self.shares(other) || self.0 == other.0
+    }
+}
 
 impl Default for Pattern {
     fn default() -> Self {
-        Self([const { None }; STEPS])
+        Self(Arc::new([const { None }; STEPS]))
+    }
+}
+
+impl Pattern {
+    /// Whether `self` and `other` share their steps (a clone neither has
+    /// written since).
+    pub fn shares(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -199,8 +219,9 @@ impl core::ops::Deref for Pattern {
 }
 
 impl core::ops::DerefMut for Pattern {
+    /// Copies the steps first if another clone still shares them.
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+        Arc::make_mut(&mut self.0)
     }
 }
 
@@ -216,7 +237,7 @@ impl<'a> IntoIterator for &'a mut Pattern {
     type Item = &'a mut Option<Step>;
     type IntoIter = core::slice::IterMut<'a, Option<Step>>;
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter_mut()
+        Arc::make_mut(&mut self.0).iter_mut()
     }
 }
 
@@ -730,6 +751,21 @@ impl Song {
             return Err(SongError::UnknownVersion(version.to_string()));
         }
         Self::from_value_current(v)
+    }
+
+    /// Checks every invariant a saved song must hold (ranges, references,
+    /// routing without cycles, lengths) and that it saves losslessly: it
+    /// must read back from its own save, equal to itself. One check, the
+    /// reader's, so loading and editing can never disagree on what is valid.
+    pub fn validate(&self) -> Result<(), SongError> {
+        let read = Self::from_value(&self.to_value())?;
+        if read == *self {
+            Ok(())
+        } else {
+            Err(SongError::Invalid(
+                "the song does not read back equal to itself".into(),
+            ))
+        }
     }
 
     /// The song as JSON, in the current version's format.

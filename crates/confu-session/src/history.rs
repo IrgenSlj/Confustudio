@@ -49,9 +49,13 @@ impl History {
         now_ms: f64,
         coalesce: bool,
     ) -> Result<bool, SongError> {
+        // A step exists exactly when the song changed: a setter assigning the
+        // value already there, a batch of those, or a batch that cancels
+        // itself records nothing. Patterns are shared, so the snapshot and
+        // the comparison cost only the song's small parts.
+        let before = song.clone();
         let undo = command.clone().apply(song)?;
-        if undo == command {
-            // Assigned the value already there.
+        if *song == before {
             return Ok(false);
         }
         self.future.clear();
@@ -83,6 +87,7 @@ impl History {
                 self.open = true;
             }
         }
+        checked(song);
         Ok(true)
     }
 
@@ -107,6 +112,7 @@ impl History {
         }
         self.future.push(entry);
         self.open = false;
+        checked(song);
         Ok(true)
     }
 
@@ -121,12 +127,23 @@ impl History {
         }
         self.past.push_back(entry);
         self.open = false;
+        checked(song);
         Ok(true)
     }
 
     /// Forgets everything (after loading another song).
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+}
+
+/// Every transition leaves a valid song. Debug builds check it after each
+/// one; release builds trust the commands, which validate their own input.
+fn checked(song: &Song) {
+    if cfg!(debug_assertions)
+        && let Err(e) = song.validate()
+    {
+        panic!("an edit left the song invalid: {e}");
     }
 }
 

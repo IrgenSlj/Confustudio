@@ -800,6 +800,52 @@ mod tests {
     }
 
     #[test]
+    fn a_structural_undo_step_shares_every_pattern_and_an_edit_copies_one() {
+        use crate::{Block, Chain};
+        let mut song = Song::factory();
+        let inverse = Command::Topology(TopologyEdit::InsertBlock {
+            chain: Chain::Master,
+            index: 0,
+            block: Block {
+                id: 40,
+                module: "confu.overdrive",
+                bypass: false,
+                trails: false,
+                key: None,
+            },
+        })
+        .apply(&mut song)
+        .unwrap();
+        let Command::RestoreSong(before) = &inverse else {
+            panic!("a structural edit undoes by snapshot: {inverse:?}");
+        };
+        let shared = |a: &Song, b: &Song| {
+            a.tracks
+                .iter()
+                .zip(&b.tracks)
+                .flat_map(|(a, b)| a.patterns.iter().zip(&b.patterns))
+                .filter(|(a, b)| a.shares(b))
+                .count()
+        };
+        let all = song.tracks.len() * PATTERNS;
+        assert_eq!(shared(&song, before), all);
+
+        Command::EditStep {
+            track: song.tracks[0].seq,
+            pattern: 0,
+            step: 0,
+            edit: StepEdit::Velocity(0.5),
+        }
+        .apply(&mut song)
+        .unwrap();
+        assert_eq!(shared(&song, before), all - 1);
+        assert_eq!(
+            before.tracks[0].patterns[0],
+            Song::factory().tracks[0].patterns[0]
+        );
+    }
+
+    #[test]
     fn acid_accent_reserves_a_lock_slot_without_invalidating_old_songs() {
         let mut song = Song::factory();
         let (track, block) = (song.tracks[5].seq, song.tracks[5].target);

@@ -475,3 +475,65 @@ fn a_short_track_loops_on_its_own_length() {
     );
     assert_ne!(a[wrap..], b[wrap..], "the 3-step track keeps its own loop");
 }
+
+/// One knob dragged through `values` as a gesture: edits 50 ms apart.
+fn drag(r: &mut Rng, values: usize) -> Vec<Command> {
+    let (slot, kind) = Slot::FIXED[r.below(Slot::FIXED.len())];
+    let d = confu_modules::REGISTRY
+        .iter()
+        .find(|d| d.id == kind)
+        .unwrap();
+    let p = knob(r, d);
+    (0..values)
+        .map(|_| Command::SetParam {
+            block: slot,
+            id: p.id.to_owned(),
+            value: Some(f64::from(p.min) + r.unit() * f64::from(p.max - p.min)),
+        })
+        .collect()
+}
+
+/// `song.undo-audit`: random edits and knob gestures, then undo walks back
+/// through every saved state byte for byte to the original, and redo
+/// forward again to the final bytes. A step exists exactly when the saved
+/// song changed; a gesture is one step. History validates the song after
+/// every transition in debug builds, so an invalid state fails here too.
+#[test]
+fn song_undo_audit() {
+    for seed in 1..=40 {
+        let mut r = Rng(seed);
+        let mut song = Song::factory();
+        let mut history = History::new();
+        let mut states = vec![song.to_json()];
+        let mut now = 0.0;
+        for _ in 0..60 {
+            // Far apart: separate actions never merge.
+            now += 10_000.0;
+            if r.chance(0.3) {
+                let values = 2 + r.below(6);
+                for (k, c) in drag(&mut r, values).into_iter().enumerate() {
+                    history
+                        .apply(&mut song, c, now + k as f64 * 50.0, true)
+                        .unwrap();
+                }
+            } else {
+                let c = random_command(&mut r, &song);
+                history.apply(&mut song, c, now, false).unwrap();
+            }
+            let bytes = song.to_json();
+            if states.last() != Some(&bytes) {
+                states.push(bytes);
+            }
+        }
+        for expected in states.iter().rev().skip(1) {
+            assert!(history.undo(&mut song).unwrap(), "seed {seed}");
+            assert_eq!(&song.to_json(), expected, "seed {seed}");
+        }
+        assert!(!history.undo(&mut song).unwrap(), "seed {seed}: extra step");
+        for expected in states.iter().skip(1) {
+            assert!(history.redo(&mut song).unwrap(), "seed {seed}");
+            assert_eq!(&song.to_json(), expected, "seed {seed}");
+        }
+        assert!(!history.redo(&mut song).unwrap(), "seed {seed}");
+    }
+}
