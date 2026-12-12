@@ -242,10 +242,11 @@ fn portable() -> Result {
     run(&root(), "cargo", &args)
 }
 
-/// Files allowed to read the wall clock: animation, tooling and CPU
-/// measurement, which times computation and never places a sound.
+/// Files allowed to read the wall clock: animation, tooling, CPU
+/// measurement and the control host, which dates jobs; none places a sound.
 const WALL_CLOCK_ALLOWED: &[&str] = &[
     ":!xtask",
+    ":!crates/confu-cli/src/serve.rs",
     ":!crates/confu-render/tests/cpu.rs",
     ":!crates/confu-render/tests/stage.rs",
     ":!crates/confu-render/examples",

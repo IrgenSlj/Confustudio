@@ -1,6 +1,8 @@
-//! `confu`: render audio, measure it, and export module descriptors.
+//! `confu`: render audio, measure it, export module descriptors, and
+//! serve the control protocol.
 
 mod json;
+mod serve;
 
 use std::process::ExitCode;
 
@@ -48,6 +50,18 @@ USAGE:
         Print every module descriptor as JSON. The web app's schemas and
         controls are generated from this output.
 
+    confu serve [--song FILE.json] [--root DIR] [--grant SCOPES] [--write]
+        Answer the control protocol on standard input and output, one JSON
+        line each way, over a project (the factory one without --song).
+        Renders go into --root (default: the song's folder). The caller may
+        do everything unless --grant names its scopes: read, edit, render,
+        files.write. Edits stay in memory unless --write saves the song
+        after each. At the end of input, the jobs asked for finish first.
+
+    confu mcp [--song FILE.json] [--root DIR] [--grant SCOPES] [--write]
+        The same for agents, as MCP tools. An agent may only read until
+        --grant gives it more.
+
     confu commands schema|docs
         Print the command registry as JSON Schema, or as the Markdown
         reference. tests/protocol/commands.schema.json and docs/COMMANDS.md
@@ -82,6 +96,8 @@ fn main() -> ExitCode {
                 "confu commands takes `schema` or `docs`\n\n{USAGE}"
             )),
         },
+        Some("serve") => serve::run(serve::Wire::Control, &args[1..]),
+        Some("mcp") => serve::run(serve::Wire::Mcp, &args[1..]),
         Some("help" | "--help" | "-h") | None => {
             print!("{USAGE}");
             Ok(())

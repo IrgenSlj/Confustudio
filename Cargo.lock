@@ -113,12 +113,15 @@ name = "confu-cli"
 version = "0.1.0"
 dependencies = [
  "confu-assets",
+ "confu-control",
  "confu-engine",
+ "confu-json",
  "confu-legacy",
  "confu-media",
  "confu-modules",
  "confu-render",
  "confu-sdk",
+ "confu-session",
  "confu-song",
 ]
 

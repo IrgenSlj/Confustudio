@@ -1,0 +1,19 @@
+{"send":{"id":1,"method":"doc.inspect","params":{}},"expect":{"id":1,"ok":false,"error":{"code":"unauthenticated","retry":"never"}}}
+{"send":{"id":2,"method":"session.hello","params":{"client":"conformance"}},"expect":{"id":2,"ok":true,"result":{"protocol":1,"server":"<any>","registry":2,"sessionId":"<any>","revision":0,"scopes":["read","edit","render","files.write"],"limits":{"request":1048576,"reply":8388608,"string":4096,"batch":256,"queuedJobs":16}}}}
+{"send":{"id":3,"method":"methods","params":{}},"expect":{"id":3,"ok":true,"result":{"methods":"<any>"}}}
+{"send":{"id":4,"method":"commands","params":{"name":"setTempo"}},"expect":{"id":4,"ok":true,"result":{"registry":2,"commands":[{"name":"setTempo","undo":"merge","schema":"<any>"}]}}}
+{"send":{"id":5,"method":"doc.inspect","params":{"path":"songs.0.tempo"}},"expect":{"id":5,"ok":true,"result":{"revision":0,"path":"songs.0.tempo","value":122}}}
+{"send":{"id":6,"method":"doc.execute","params":{"expectedRevision":5,"command":{"type":"setTempo","song":0,"tempo":99}}},"expect":{"id":6,"ok":false,"error":{"code":"stale_revision","retry":"inspect","path":"expectedRevision","details":{"currentRevision":0}}}}
+{"send":{"id":7,"method":"doc.execute","params":{"expectedRevision":0,"command":{"type":"setTempo","song":0,"tempo":99}}},"expect":{"id":7,"ok":true,"result":{"revision":1,"changed":true}}}
+{"send":{"id":8,"method":"doc.inspect","params":{"path":"songs.0.tempo"}},"expect":{"id":8,"ok":true,"result":{"revision":1,"value":99}}}
+{"send":{"id":9,"method":"doc.undo","params":{"expectedRevision":1}},"expect":{"id":9,"ok":true,"result":{"revision":2,"changed":true}}}
+{"send":{"id":10,"method":"doc.redo","params":{"expectedRevision":2}},"expect":{"id":10,"ok":true,"result":{"revision":3,"changed":true}}}
+{"send":{"id":11,"method":"doc.batch","params":{"expectedRevision":3,"label":"half","commands":[{"type":"setTempo","song":0,"tempo":100},{"type":"setTempo","song":0,"tempo":9000}]}},"expect":{"id":11,"ok":false,"error":{"code":"out_of_range","path":"commands.1.tempo","details":{"step":1}}}}
+{"send":{"id":12,"method":"doc.inspect","params":{"path":"songs.0.tempo"}},"expect":{"id":12,"ok":true,"result":{"revision":3,"value":99}}}
+{"send":{"id":13,"method":"doc.log","params":{"since":0}},"expect":{"id":13,"ok":true,"result":{"revision":3,"changes":[{"revision":1,"caller":"conformance","commands":["setTempo"]},{"revision":2,"caller":"conformance","commands":["setTempo"]},{"revision":3,"caller":"conformance","commands":["setTempo"]}]}}}
+{"send":{"id":14,"method":"doc.execute","params":{"expectedRevision":3,"command":{"type":"setTrackMidiChannel","track":0,"channel":17}}},"expect":{"id":14,"ok":false,"error":{"code":"out_of_range","path":"command.channel"}}}
+{"send":{"id":15,"method":"render","params":{"path":"../x.wav"}},"expect":{"id":15,"ok":false,"error":{"code":"invalid_params","path":"path"}}}
+{"send":{"id":16,"method":"render","params":{"path":"a.wav","song":999}},"expect":{"id":16,"ok":false,"error":{"code":"not_found","path":"song"}}}
+{"send":{"id":17,"method":"jobs.get","params":{"job":"j-0"}},"expect":{"id":17,"ok":false,"error":{"code":"not_found","path":"job"}}}
+{"send":{"id":18,"method":"nope","params":{}},"expect":{"id":18,"ok":false,"error":{"code":"unknown_method"}}}
+{"send":"not json","expect":{"id":null,"ok":false,"error":{"code":"parse_error"}}}

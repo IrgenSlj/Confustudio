@@ -1,6 +1,10 @@
 # Control protocol
 
-**Status: specification, not yet implemented.** How every caller changes a
+**Status:** built through jobs (mix renders) and the MCP adapter, served
+on stdio by `confu serve` and `confu mcp`. Not yet built: request keys,
+gestures and leases, `transport.*`, `watch`, the socket and `ui.*`.
+
+How every caller changes a
 CONFU session: touch, keys, MIDI, the CLI, tests, the
 [assistant](#the-assistant) and outside agents. A session can build it
 slice by slice ([Build order](#build-order)). Architecture:
@@ -32,7 +36,7 @@ slice by slice ([Build order](#build-order)). Architecture:
 | Envelope, dispatcher, registry, validation, gestures, leases, jobs table, permissions | `confu-control` | `no_std` + `alloc`, no I/O, no clock: the host passes time in. |
 | Command declarations | each session schema (`confu-song` for the song) | One declaration per command (see [Registry](#registry)). |
 | History, revision | `confu-session` | Exact inverses already exist (`History::apply`). |
-| Transports | `confu-cli serve` (stdio, loopback socket), `confu-app` (in-page), MCP adapter | Framing and auth only; every transport calls the same dispatcher. |
+| Transports | `confu serve` and `confu mcp` (stdio, later a loopback socket), `confu-app` (in-page) | Framing and auth only; every transport calls the same dispatcher. |
 | Semantic tree and pointer injection | `confu-surface` | `ui.*` methods. |
 
 ## Framing
@@ -283,8 +287,9 @@ resent automatically. After a lost connection, a caller without keys reads
 - One running job per kind. At most 16 queued, then `busy`.
 - Jobs never change the document. A cancelled or failed job leaves no
   artifact.
-- `wait: true` (the default for the CLI) holds the reply until the job
-  ends, within the caller's deadline. `wait: false` returns at once.
+- `render` answers at once with the queued job, and `jobs.get` polls it.
+  Over MCP, a client without the tasks extension gets its reply when the
+  job ends, and requests sent meanwhile are answered first.
 
 ### Watch
 
@@ -379,15 +384,18 @@ process's trust.
 
 ## Transports
 
-- **`confu-cli serve`.** JSON lines on stdio over a song file
-  (`--song path --root dir`), with the engine headless for render jobs. The
-  reference transport. The conformance suite runs here.
-- **Loopback socket.** `confu-cli serve --listen 127.0.0.1:0` and the native
+- **`confu serve`.** JSON lines on stdio over a song file
+  (`--song path --root dir --grant scopes --write`), with the engine
+  headless on a worker thread for render jobs. The reference transport;
+  the conformance suite runs here. Edits stay in memory unless `--write`
+  saves the song, whole and before the reply, after each change.
+- **`confu mcp`.** The same over MCP for agents: read only until `--grant`
+  says more. Five tools call the dispatcher: `inspect`, `find`
+  (`commands`), `propose` (`doc.preview`), `apply` (`doc.batch`) and
+  `render`, whose jobs are tasks for clients with the tasks extension. The
+  adapter holds no logic of its own.
+- **Loopback socket.** `confu serve --listen 127.0.0.1:0` and the native
   app's opt-in setting. Authenticated as above.
-- **MCP adapter.** It maps each registry group to a tool whose input
-  schema is generated from the rows (`commands` is the source of truth). It
-  also maps `doc.inspect` to resources and jobs to long-running tool calls.
-  The adapter holds no logic of its own.
 - **In-page.** `confu-app` calls the dispatcher directly with
   `request(line) → line`. The in-app assistant calls it with an agent
   identity. Dev and e2e builds also expose it to Playwright. Production builds never expose it
@@ -395,9 +403,11 @@ process's trust.
 
 ## Conformance
 
-- `tests/control/*.jsonl`: request and expected reply pairs (with fields
-  such as `revision` matched by rule). They run against `confu-cli serve`
-  and the in-page dispatcher, and both must pass the same files.
+- `tests/control/*.jsonl`: one `{"send", "expect"}` pair per line. `send`
+  is a request, or a raw line when a string; the reply must hold what
+  `expect` names (objects as subsets, `"<any>"` for any value). They run
+  against `confu serve`, and the in-page dispatcher must pass the same
+  files.
 - Property tests:
   - Any rejected request leaves the document hash, the revision and the
     history unchanged.
@@ -410,13 +420,13 @@ process's trust.
 - `ui.pointer` scripts for every multitouch control, up to ten contacts
   ([Touch](TOUCH.md#tests)); the scene A/B hold overwrite is the first.
 - e2e records the command log and the document hash for each scenario.
-  Replaying the log through `confu-cli serve` must reach the same hash.
+  Replaying the log through `confu serve` must reach the same hash.
 
 ## Build order
 
 Each slice ships to main with its conformance files.
 
-1. **Envelope and strict commands.** `confu-control` dispatcher, `confu-cli
+1. **Envelope and strict commands.** `confu-control` dispatcher, `confu
    serve` on stdio, `session.hello`, `doc.inspect`, `doc.execute`,
    `doc.undo`/`redo`, error codes, `u64` revision, required
    `expectedRevision`, and unknown keys rejected in `Command::from_value`.
