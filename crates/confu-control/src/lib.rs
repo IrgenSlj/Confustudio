@@ -9,6 +9,7 @@
 
 extern crate alloc;
 
+mod capability;
 mod diff;
 mod envelope;
 mod error;
@@ -17,6 +18,7 @@ mod jobs;
 pub mod mcp;
 mod server;
 
+pub use capability::{Capabilities, Capability};
 pub use envelope::{MAX_BATCH, MAX_ID, MAX_REPLY, MAX_REQUEST, MAX_STRING};
 pub use error::{Code, Error, Retry};
 pub use grant::{Caller, Scopes};

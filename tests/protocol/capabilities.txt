@@ -1,0 +1,8 @@
+output-select
+audio-input
+midi
+files
+share
+background-audio
+wake-lock
+media-keys

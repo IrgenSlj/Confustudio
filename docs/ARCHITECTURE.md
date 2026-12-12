@@ -516,8 +516,10 @@ in the song.
 ([layers](PLATFORM.md#crate-layers)).
 
 **F2 Capabilities.** Hosts declare what they can do (output select, input,
-MIDI, files, share, background audio, wake lock). Features ask for a
-capability, never test the platform.
+MIDI, files, share, background audio, wake lock, media keys). Features
+ask for a capability, never test the platform. Hosts declare them by the
+names in `tests/protocol/capabilities.txt`; an app ignores a name it does
+not know.
 
 **F3 Portable core.** Everything below the hosts builds for wasm32 and
 native. The worklet stays single-threaded; stems, analysis and decoding run
@@ -540,7 +542,8 @@ stale cache) and reloads. Binary fixtures pin the records and the hello.
 **F6 Browser life cycle.**
 - Hidden, silent pages are throttled after five minutes; a wake lock and a
   media session keep a playing set alive.
-- Autoplay waits for the first gesture.
+- Autoplay waits for the first gesture: a key, a mouse press, or a touch
+  as the finger lifts (the standard's activation events).
 - Web MIDI is missing on some browsers, and the UI says so (F2).
 
 **F7 Extension seams.** Instruments, effects, sounds and faces from

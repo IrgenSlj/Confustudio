@@ -15,12 +15,26 @@
 </p>
 <p id="state" role="status">Stopped.</p>
 <p id="engine"></p>
+<p id="host"></p>
 <script type="module">
 import { Audio, records } from './host.js';
+import { Life, capabilities, onGesture } from './life.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (text) => ($('state').textContent = text);
 let audio;
+let life;
+
+const missing = {
+  'output-select': 'choosing the output',
+  'audio-input': 'audio input',
+  'midi': 'MIDI',
+  'wake-lock': 'keeping the screen on',
+  'media-keys': 'media keys',
+};
+const can = capabilities();
+const lacks = Object.keys(missing).filter((name) => !can.includes(name)).map((name) => missing[name]);
+$('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.` : '';
 
 $('start').onclick = async () => {
   $('start').disabled = true;
@@ -34,7 +48,9 @@ $('start').onclick = async () => {
     const h = audio.hello;
     $('engine').textContent = `Engine ${h.engine.join('.')}, protocol ${h.protocol}, ${h.sampleRate} Hz, `
       + `blocks of ${h.maxBlock}, ${h.outputs} outputs${h.flags & 1 ? ', SIMD' : ''}.`;
+    life = new Life({ onplay: () => audio.edit(records.play()), onstop: () => audio.edit(records.stop()) });
     audio.onstatus = (s) => {
+      life.playing(s.playing);
       const bar = Math.floor(s.ticks / 3840) + 1;
       const beat = Math.floor((s.ticks % 3840) / 960) + 1;
       const step = ['', ', shedding voices', ', draft quality'][s.step];
@@ -54,7 +70,7 @@ $('start').onclick = async () => {
 };
 $('play').onclick = () => audio.edit(records.play());
 $('stop').onclick = () => audio.edit(records.stop());
-document.addEventListener('pointerdown', () => audio?.interrupted && audio.resume().catch(() => {}));
+onGesture(document, () => audio?.interrupted && audio.resume().catch(() => {}));
 </script>
 </body>
 </html>
