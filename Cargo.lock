@@ -318,6 +318,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-surface"
+version = "0.1.0"
+dependencies = [
+ "confu-dsp",
+]
+
+[[package]]
 name = "confu-web"
 version = "0.1.0"
 dependencies = [

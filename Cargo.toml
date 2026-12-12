@@ -25,6 +25,7 @@ confu-session = { path = "crates/confu-session" }
 confu-song = { path = "crates/confu-song" }
 confu-legacy = { path = "crates/confu-legacy" }
 confu-control = { path = "crates/confu-control" }
+confu-surface = { path = "crates/confu-surface" }
 confu-render = { path = "crates/confu-render" }
 confu-cli = { path = "crates/confu-cli" }
 confu-web = { path = "crates/confu-web" }

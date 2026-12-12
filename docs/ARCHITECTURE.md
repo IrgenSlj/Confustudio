@@ -708,6 +708,40 @@ surfaces over MIDI; HID and gamepads; WHIP and HLS for going live. Not
 planned: other apps' private project files, post-production interchange
 (custom licence), notation exchange.
 
+**Sounds after parity.** Each is a module behind `module!` with its own
+face, named by the owner or by what it is; a model follows a circuit or an
+instrument, never a product.
+- **Panama Automatic**, an autopan pedal: equal-power pan from an LFO
+  synced to the engine clock (sine, triangle, slewed square, random),
+  with depth, width and a tremolo mode.
+- **NaughtyCEO**, an orange four-stage phaser pedal: four all-pass stages
+  swept by one LFO through a modelled transistor bias, Speed and a
+  feedback switch.
+- **Smile Toddler**, a wah pedal with three modes: wah (an inductor
+  band-pass swept by an expression pedal, a control or MIDI), auto-wah (an
+  envelope follower sweeps it) and a vowel mode (formant filters).
+- **An amp pedal**: preamp, tone stack and power-amp sag modelled per amp
+  family of the 1950s to the 2000s, a clean channel, a noise gate before
+  the gain, and a cabinet impulse response from the sample pool.
+- **An FM and wavetable synth**: operators that modulate each other,
+  wavetables from the pool, unison up to 16 voices a note (detune, spread,
+  blend), several envelopes and LFOs through a modulation matrix, macros
+  that turn many destinations from one knob, per-note expression (A2).
+  Its cost is polyphony × unison, so B10 shedding drops unison first.
+- **An electric bass and a single-coil guitar**: waveguide strings from
+  the piano's work, pluck and pickup positions, the pickup's coil as a
+  resonant low-pass, a passive tone control; slides, bends and mutes as
+  per-note expression.
+- **A granulator, its own instrument.** It reads the sampler's pool through
+  the sampler's interpolating reader, so the sampler keeps its params and
+  descriptor. Its grain engine (scheduler, windows, per-grain pitch and
+  pan, freeze) lives in the SDK, so a later live grain delay that writes a
+  ring buffer reuses it.
+- **Also:** a tuner for guitar and bass inputs (M7), a spring reverb
+  (dispersive all-pass chirps, which the delay-network reverb cannot
+  make), a bit crusher and sample-rate reducer, an octaver, and a vocoder
+  with a synth as carrier and an input as modulator.
+
 ## Rewrite
 
 The legacy app is frozen on the `legacy` branch and tag `legacy-final`,
