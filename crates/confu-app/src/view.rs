@@ -4,6 +4,9 @@
 //! head, the transport keys down the screen, the tempo under it, and
 //! plain strips, one a track, in the middle until their faces land.
 
+use confu_engine::Step;
+use confu_engine::load;
+use confu_engine::status::Status;
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
@@ -17,8 +20,8 @@ use confu_widgets::vector::{Icon, Icons};
 use egui::accesskit::{self, ActionData};
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
-    EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    Align2, EventFilter, FontFamily, FontId, Key, PointerButton, Pos2, Rect, Response, Sense,
+    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::app::Action;
@@ -75,6 +78,11 @@ const ZOOM_IN: f32 = 1.5;
 /// How far one arrow key or assistive step moves a fader: a hundredth of
 /// its travel, half a dB near unity.
 const STEP: f64 = 0.01;
+
+/// The engine's load at the glass's top right, this far in from both
+/// edges, and its ink's opacity while the load is easy.
+const CPU_INSET: f32 = 10.0;
+const CPU_OPACITY: f32 = 0.55;
 
 /// What the views ask for, and the controls they drew for the next
 /// touches.
@@ -143,7 +151,7 @@ pub fn show(
     tokens: &Tokens,
     icons: &Icons,
     bench: Bench,
-    (voice, middle): (Voice<'_>, Middle<'_>),
+    (voice, engine, middle): (Voice<'_>, Option<Status>, Middle<'_>),
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
@@ -160,6 +168,9 @@ pub fn show(
             });
             speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
             transport(ui, &chassis, session, tokens, icons, &mut asks.actions);
+            if let Some(status) = engine {
+                cpu(ui, &chassis, &status, tokens);
+            }
             band(ui, chassis.under, row, |ui| {
                 tempo(ui, session, &mut asks.actions);
             });
@@ -640,6 +651,37 @@ fn edit(r: &Response, command: impl FnOnce() -> Command) -> Option<Action> {
 fn pressed(ui: &Ui, r: &Response) -> bool {
     (r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()))
         || (r.clicked() && !r.clicked_by(PointerButton::Primary))
+}
+
+/// The engine's load, small at the glass's top right: muted while it is
+/// easy, amber from where the engine starts to ease off, or while it has.
+fn cpu(ui: &Ui, chassis: &Chassis, status: &Status, tokens: &Tokens) {
+    let c = &tokens.colours;
+    let percent = (status.load * 100.0).round().clamp(0.0, 999.0);
+    let value = format!("{percent:.0}%");
+    let strained = status.load >= load::HIGH || status.step() != Step::Full;
+    let ink = if strained {
+        colour(c.orange_led)
+    } else {
+        colour(c.screen_ink).gamma_multiply(CPU_OPACITY)
+    };
+    let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(Text::CpuIs.with(&value), font, ink);
+    let glass = chassis.glass();
+    let corner = pos2(glass.right() - CPU_INSET, glass.top() + CPU_INSET);
+    let rect = Align2::RIGHT_TOP.anchor_size(corner, galley.size());
+    painter.galley(rect.min, galley, ink);
+    let r = ui.interact(rect, ui.make_persistent_id("cpu"), Sense::hover());
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(accesskit::Role::Meter);
+        node.set_label(Text::Cpu.name());
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(100.0);
+        node.set_numeric_value(f64::from(percent));
+        node.set_value(value);
+    });
+    tip(r, Text::Cpu);
 }
 
 /// `r` with the table's tip for `text` on hover.

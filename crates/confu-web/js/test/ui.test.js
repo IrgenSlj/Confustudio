@@ -226,6 +226,33 @@ test('the page paints again when the frame asks: next, after its wait, or not un
   assert.equal(asked, 3, 'none until something happens');
 });
 
+test('reports that come while no frame runs reach the next frame as the latest one of each', (t) => {
+  const raf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  t.after(() => (globalThis.requestAnimationFrame = raf));
+  const kinds = [];
+  const frame = (records) => {
+    const v = new DataView(records.buffer, records.byteOffset, records.byteLength);
+    for (let at = 0; at < records.byteLength; at += 8 + Math.ceil(v.getUint32(at + 4, true) / 4) * 4) {
+      const kind = v.getUint16(at, true);
+      kinds.push(kind === IN.CLOCK ? [kind, Number(v.getBigUint64(at + 8, true))] : [kind, v.getUint8(at + 8)]);
+    }
+    return new Uint8Array(0);
+  };
+  const ui = new Interface({ style: {} }, { frame }, new Painter());
+  // A hidden page: the engine reports, no display frame runs.
+  for (let n = 1; n <= 1000; n++) {
+    ui.clock(n * 128, 48_000, true);
+    ui.status(Uint8Array.of(n % 256, 0));
+  }
+  assert.equal(ui.records.len, 0, 'nothing piles up');
+  ui.frame(16);
+  assert.deepEqual(kinds, [[IN.CLOCK, 128_000], [IN.STATUS, 1000 % 256]]);
+  kinds.length = 0;
+  ui.frame(32);
+  assert.deepEqual(kinds, [], 'each goes once');
+});
+
 test('play and stop from the interface start and stop the engine', async (t) => {
   const ui = open();
   const context = new FakeAudioContext();
@@ -236,7 +263,12 @@ test('play and stop from the interface start and stop the engine', async (t) => 
   let loading;
   ui.onload = (text) => (loading = audio.load(text));
   ui.onrecords = (bytes) => audio.edit(bytes);
-  audio.onstatus = (s) => ui.clock(s.frames, audio.hello.sampleRate, s.playing);
+  // A status the interface could not read would end the read there, and
+  // the transport keys after it would never reach the engine.
+  audio.onstatus = (s, _, bytes) => {
+    ui.clock(s.frames, audio.hello.sampleRate, s.playing);
+    ui.status(bytes);
+  };
   const render = async (blocks) => {
     for (let b = 0; b < blocks; b++) {
       context.render(1);

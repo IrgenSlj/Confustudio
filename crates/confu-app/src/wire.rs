@@ -11,6 +11,7 @@ use egui::{
     vec2,
 };
 
+use confu_engine::status::Status;
 use confu_session::Input;
 use confu_surface::{Phase, Point, Touch};
 
@@ -40,6 +41,9 @@ pub mod input {
     /// A transport key from outside the interface (media keys):
     /// `input: u32`, one of [`PLAY_PAUSE`], [`STOP`], [`RESTART`].
     pub const TRANSPORT: u16 = 9;
+    /// The engine's status as its host sent it: the bytes of a
+    /// [`confu_engine::status::Status`], this version or a later one.
+    pub const STATUS: u16 = 10;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -153,6 +157,8 @@ pub enum Host {
     },
     /// A transport key, for [`crate::App::transport`].
     Transport(Input),
+    /// The engine's status, for [`crate::App::status`].
+    Status(Status),
     /// A finger, a pen, or the mouse with its main button down, for
     /// [`crate::App::touch`].
     Touch(Touch),
@@ -277,6 +283,7 @@ impl Page {
                 input::RESTART => Input::Restart,
                 _ => return None,
             })),
+            input::STATUS => host.push(Host::Status(Status::decode(f.rest())?)),
             _ => {}
         }
         Some(())
@@ -437,9 +444,11 @@ impl<'a> Fields<'a> {
     }
     /// The rest of the body as text.
     fn text(&mut self) -> Option<&'a str> {
-        let text = core::str::from_utf8(self.0).ok()?;
-        self.0 = &[];
-        Some(text)
+        core::str::from_utf8(self.rest()).ok()
+    }
+    /// The rest of the body.
+    fn rest(&mut self) -> &'a [u8] {
+        core::mem::take(&mut self.0)
     }
 }
 
@@ -784,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn size_clock_and_transport_records_reach_their_owners() {
+    fn size_clock_status_and_transport_records_reach_their_owners() {
         let mut page = Page::default();
         let mut r = Records::default();
         let mut resize = Vec::new();
@@ -794,8 +803,14 @@ mod tests {
         let mut clock = 96_000_u64.to_le_bytes().to_vec();
         clock.extend_from_slice(&48_000.0_f64.to_le_bytes());
         clock.extend_from_slice(&1_u32.to_le_bytes());
+        let status = Status {
+            load: 0.25,
+            xruns: 3,
+            ..Status::default()
+        };
         r.push(input::RESIZE, &resize)
             .push(input::CLOCK, &clock)
+            .push(input::STATUS, &status.encode())
             .push(input::TRANSPORT, &input::STOP.to_le_bytes());
         let (input, host, malformed) = read(&mut page, &r);
         assert_eq!(malformed, None);
@@ -813,6 +828,7 @@ mod tests {
                     rate: 48_000.0,
                     playing: true
                 },
+                Host::Status(status),
                 Host::Transport(Input::Stop)
             ]
         );

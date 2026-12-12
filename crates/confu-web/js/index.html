@@ -78,8 +78,9 @@ $('start').onclick = async () => {
       onplay: () => audio.status?.playing || ui.transport(TRANSPORT.PLAY_PAUSE),
       onstop: () => audio.status?.playing && ui.transport(TRANSPORT.PLAY_PAUSE),
     });
-    audio.onstatus = (s) => {
+    audio.onstatus = (s, _, bytes) => {
       ui.clock(s.frames, h.sampleRate, s.playing);
+      ui.status(bytes);
       life.playing(s.playing);
       const bar = Math.floor(s.ticks / 3840) + 1;
       const beat = Math.floor((s.ticks % 3840) / 960) + 1;

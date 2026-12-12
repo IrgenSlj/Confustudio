@@ -9,6 +9,7 @@
 //! the finger is, and egui's events turn into points at the scale of the
 //! frame they landed on.
 
+use confu_engine::status::Status;
 use confu_session::{Actor, Clip, Clock, Input, Select, Session, State};
 use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Patch, Project, Step, TrackKind, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
@@ -97,6 +98,9 @@ const DOUBLE_TAP_MS: f64 = 300.0;
 /// power of e, and the pixels one line of wheel stands for.
 const WHEEL_ZOOM: f32 = 0.01;
 const WHEEL_LINE: f32 = 40.0;
+/// A host reports its engine many times a second: a status older than
+/// this is from an engine that stopped, and shows nothing.
+const STALE_MS: f64 = 1000.0;
 
 /// One frame for the host to show.
 pub struct Frame {
@@ -186,6 +190,8 @@ pub struct App {
     sounding: Sounding,
     keyboard: bool,
     moded: Option<BlockId>,
+    /// The engine's last status, and when it came.
+    engine: Option<(Status, f64)>,
 }
 
 /// A slide across the pads: its gesture, and the kernel's holds painting.
@@ -272,6 +278,7 @@ impl App {
             sounding: Sounding::default(),
             keyboard: false,
             moded: None,
+            engine: None,
         };
         app.sync();
         app
@@ -349,7 +356,10 @@ impl App {
         // controls.
         self.listen(now_ms);
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
-        let wake = self.speaker.wake(now_ms);
+        let engine = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
+        let wake = (self.speaker.wake(now_ms).into_iter())
+            .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
+            .min_by(f64::total_cmp);
         let picks = self.session.selection().picks();
         let focus = Focus::of(&self.session);
         let lit = |step: usize| focus.as_ref().is_some_and(|f| f.step(step).is_some());
@@ -387,7 +397,7 @@ impl App {
                 &self.tokens,
                 &self.icons,
                 bench,
-                (voice, middle),
+                (voice, engine.map(|(status, _)| status), middle),
                 &mut asks,
             );
         });
@@ -471,6 +481,12 @@ impl App {
         };
         let effects = self.session.transport_step(Input::Clock(clock));
         self.out.effects(&effects);
+    }
+
+    /// The engine's status as its host reported it at the host's clock
+    /// `now_ms`: its load shows on the screen until it goes stale.
+    pub fn status(&mut self, status: Status, now_ms: f64) {
+        self.engine = Some((status, now_ms));
     }
 
     /// A finger, a pen or the mouse with its button down, in the page's

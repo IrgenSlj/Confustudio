@@ -101,7 +101,8 @@ export class Refused extends Error {}
  * included: the host loads it into a processor that replaces a failed one.
  *
  * Events, each a property the page sets:
- * - `onstatus(status, at)`: about 30 a second; `at` is the context frame.
+ * - `onstatus(status, at, bytes)`: about 30 a second; `at` is the context
+ *   frame, and `bytes` the status as it came, for this call only.
  * - `onresync()`: edits outran the engine and were dropped. The page sends
  *   its state again, as a live load and records, and releases what it holds.
  * - `onrebuild(reason)`: a new processor took over a failed one, with the
@@ -206,8 +207,11 @@ export class Audio {
     if (m.type === 'status') {
       this.reports++;
       this.status = decodeStatus(m.buffer);
-      node.port.postMessage({ type: 'recycle', buffer: m.buffer }, [m.buffer]);
-      this.onstatus?.(this.status, m.at);
+      try {
+        this.onstatus?.(this.status, m.at, new Uint8Array(m.buffer));
+      } finally {
+        node.port.postMessage({ type: 'recycle', buffer: m.buffer }, [m.buffer]);
+      }
     } else if (m.type === 'drained') {
       this.drained = m.ticket;
       this.sounded(m.ticket, m.at);

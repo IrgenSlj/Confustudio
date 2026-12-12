@@ -33,7 +33,7 @@
 //! worklet makes its views again after those calls. Nothing else
 //! allocates.
 
-pub mod status;
+pub use confu_engine::status;
 
 use confu_engine::counters::{HostCounters, LOAD_BINS};
 use confu_engine::load::{Overload, Timed, Timing};

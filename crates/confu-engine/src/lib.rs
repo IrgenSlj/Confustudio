@@ -30,6 +30,7 @@ pub mod protocol;
 mod receive;
 pub mod repeat;
 mod stage;
+pub mod status;
 
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 

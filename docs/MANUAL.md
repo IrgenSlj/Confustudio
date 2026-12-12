@@ -943,6 +943,10 @@ this manual.
   on the device shows whether it is on (Shift K). It plays beside the music
   and is never recorded or exported. A count-in clicks one bar, then the
   music starts exactly on the next downbeat.
+- **CPU**: the small figure at the screen's top right is how hard the
+  sound engine works, the share of each audio block's time it needs. It
+  turns amber past 90%, where the engine plays fewer voices to keep the
+  sound whole. Switch it off here.
 - **Knob caps**: swap the look of the knobs.
 - **Keyboard**: rebind any command. Keys that play notes are fixed.
 - **MIDI input**: play GB-1 from a keyboard or controller.

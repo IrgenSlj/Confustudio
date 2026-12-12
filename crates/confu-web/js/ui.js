@@ -3,7 +3,7 @@
 // forwarded as records, and its engine messages handed to the audio host.
 // The record layouts live in crates/confu-app/src/wire.rs.
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11,
@@ -39,7 +39,11 @@ export class Records {
   }
 
   text(kind, text) {
-    const bytes = new TextEncoder().encode(text);
+    this.raw(kind, new TextEncoder().encode(text));
+  }
+
+  /** Appends a record whose body is `bytes`. */
+  raw(kind, bytes) {
     this.push(kind, bytes.length, (_, at) => this.bytes.set(bytes, at));
   }
 
@@ -354,17 +358,38 @@ export class Interface {
     this.wait = 0;
     this.keyed = false;
     this.pending = this.timer = 0;
+    /** The engine's latest clock and status, for the next frame. */
+    this.transportClock = this.engine = undefined;
   }
 
-  /** The engine's transport, from its status: every status, so a count-in
-   * or a tape stop ends on time. */
+  /** The engine's transport, from its status: every status asks for a
+   * frame, so a count-in or a tape stop ends on time. Like the status,
+   * only the latest goes to the frame, so reports that come while no
+   * frame runs, in a hidden page, never pile up. */
   clock(frame, rate, playing) {
-    this.records.push(IN.CLOCK, 20, (v, at) => {
-      v.setBigUint64(at, BigInt(frame), true);
-      v.setFloat64(at + 8, rate, true);
-      v.setUint32(at + 16, playing ? 1 : 0, true);
-    });
+    this.transportClock = { frame, rate, playing };
     this.request();
+  }
+
+  /** The engine's status as its host sent it
+   * (crates/confu-engine/src/status.rs). */
+  status(bytes) {
+    this.engine = bytes.slice();
+    this.request();
+  }
+
+  /** The latest clock and status, for the frame about to run. */
+  reports() {
+    const clock = this.transportClock;
+    if (clock) {
+      this.records.push(IN.CLOCK, 20, (v, at) => {
+        v.setBigUint64(at, BigInt(clock.frame), true);
+        v.setFloat64(at + 8, clock.rate, true);
+        v.setUint32(at + 16, clock.playing ? 1 : 0, true);
+      });
+    }
+    if (this.engine) this.records.raw(IN.STATUS, this.engine);
+    this.transportClock = this.engine = undefined;
   }
 
   /** A transport input from outside the canvas (`TRANSPORT`). */
@@ -389,6 +414,7 @@ export class Interface {
   frame(time) {
     // Event and frame stamps share a clock but arrive out of order.
     this.time = Math.max(this.time, time);
+    this.reports();
     const out = this.module.frame(this.records.bytes.subarray(0, this.records.len), this.time / 1000);
     this.records.clear();
     let sent = false;

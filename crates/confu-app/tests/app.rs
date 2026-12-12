@@ -3,6 +3,7 @@
 //! fingers, and what reaches a real engine is read back.
 
 use confu_app::{App, Message, speaker};
+use confu_engine::status::Status;
 use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Input, State};
 use confu_song::{Cue, Project, Slot, Step, descriptor};
@@ -817,6 +818,35 @@ fn the_dot_display_says_play_and_stop() {
     d.app.transport(Input::Stop);
     d.frame(Vec::new());
     assert_eq!(d.status(), Some(stop));
+}
+
+/// The engine's load shows small on the screen, in whole percent, while
+/// its host reports it, and goes once the reports stop.
+#[test]
+fn settings_cpu_indicator_reads_the_engines_load() {
+    let mut d = Driver::new();
+    let cpu = |d: &Driver| {
+        (d.nodes.iter().map(|(_, n)| n))
+            .find(|n| d.name(n).as_deref() == Some(Text::Cpu.name()))
+            .map(|n| (n.role(), n.value().map(str::to_owned), n.numeric_value()))
+    };
+    assert_eq!(cpu(&d), None, "no engine, no figure");
+    let status = Status {
+        load: 0.424,
+        ..Status::default()
+    };
+    d.app.status(status, d.time * 1000.0);
+    d.frame(Vec::new());
+    assert_eq!(
+        cpu(&d),
+        Some((Role::Meter, Some("42%".to_owned()), Some(42.0)))
+    );
+    assert!(
+        d.again.is_some_and(|ms| ms <= 1000.0),
+        "a frame comes to take it away"
+    );
+    d.later(1000.0);
+    assert_eq!(cpu(&d), None, "an engine that stopped reporting");
 }
 
 /// A press sliding left along the dot display undoes a step each 48

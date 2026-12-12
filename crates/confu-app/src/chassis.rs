@@ -97,6 +97,12 @@ impl Chassis {
         Rect::from_min_max(s.min, pos2(s.left() + TRANSPORT, s.bottom()))
     }
 
+    /// The screen's glass right of the transport column.
+    pub fn glass(&self) -> Rect {
+        let s = self.screen;
+        Rect::from_min_max(pos2(s.left() + TRANSPORT, s.top()), s.max)
+    }
+
     /// The speaker's housing at the head's right for a grille `grille`
     /// big, and the grille in it. Taller than the head, it stands over the
     /// band's edges as much above as below.

@@ -1,8 +1,8 @@
-//! What the worklet reports to its page after a block: transport, the
+//! What a host reports to its page after a block: transport, the
 //! engine's counters and the host's (G3), the load (B10) and the output
-//! peak since the last report.
+//! peak since the last report. The page passes it on to the interface.
 //!
-//! Little-endian, and like the hello ([`confu_engine::hello`]) it only ever
+//! Little-endian, and like the hello ([`crate::hello`]) it only ever
 //! grows at the end, so every page reads every engine's status:
 //!
 //! | offset | field                                                |
@@ -26,8 +26,8 @@
 //!
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
-use confu_engine::Step;
-use confu_engine::counters::Counters;
+use crate::Step;
+use crate::counters::Counters;
 
 /// Bytes in this version of the status.
 pub const LEN: usize = 96;
@@ -57,7 +57,7 @@ pub fn step_flags(step: Step) -> u16 {
     (step_number(step) as u16) << STEP_SHIFT
 }
 
-/// One report from the worklet.
+/// One report from the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Status {
     /// [`PLAYING`], [`COUNTING_IN`] and [`step_flags`].
@@ -81,6 +81,16 @@ pub struct Status {
 }
 
 impl Status {
+    /// The overload step it reports.
+    #[must_use]
+    pub fn step(&self) -> Step {
+        match (self.flags >> STEP_SHIFT) & 3 {
+            1 => Step::Shed,
+            2 => Step::Draft,
+            _ => Step::Full,
+        }
+    }
+
     /// The status as bytes.
     #[must_use]
     pub fn encode(&self) -> [u8; LEN] {
@@ -177,6 +187,7 @@ mod tests {
         assert_eq!(pinned().encode().as_slice(), fixture());
         assert_eq!(Status::decode(&fixture()), Some(pinned()));
         assert_eq!(fixture()[2], 0b1001, "playing, at draft");
+        assert_eq!(pinned().step(), Step::Draft);
     }
 
     #[test]
