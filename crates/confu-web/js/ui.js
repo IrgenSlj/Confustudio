@@ -6,7 +6,7 @@
 export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
-  CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10,
+  CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -272,6 +272,13 @@ export class Module {
     if (refused) throw new Error(`the song did not open: ${this.text(refused)}`);
   }
 
+  /** Wears the built-in `theme`; false when there is none by that name. */
+  theme(name) {
+    const bytes = new TextEncoder().encode(name);
+    this.input(bytes);
+    return this.x.ui_theme(this.ui, bytes.length) === 1;
+  }
+
   /** Copies `bytes` into the module's input. */
   input(bytes) {
     const at = this.x.ui_input(this.ui, bytes.length);
@@ -308,11 +315,12 @@ export class Module {
 
 /** The interface on a canvas. Its engine messages go to `onload(patch)`
  * and `onrecords(bytes)`, which returns whether the engine took them; a
- * press whose frame sent records goes to `onpress(timeStamp)`. */
+ * press whose frame sent records goes to `onpress(timeStamp)`; a look the
+ * device switches to goes to `ontheme(name)`. */
 export class Interface {
   /** Fetches the interface module, opens `song` (JSON) and draws it on
-   * `canvas`, taking its input. */
-  static async start(canvas, { wasm, song }) {
+   * `canvas` in `theme`, or the first theme, taking its input. */
+  static async start(canvas, { wasm, song, theme }) {
     const response = await fetch(wasm, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
     // Compiled as it downloads, and kept compiled by the browser, where the
@@ -321,7 +329,9 @@ export class Interface {
     const { instance } = await (streams
       ? WebAssembly.instantiateStreaming(response, {})
       : WebAssembly.instantiate(await response.arrayBuffer(), {}));
-    const ui = new Interface(canvas, new Module(instance.exports, song));
+    const module = new Module(instance.exports, song);
+    if (theme && !module.theme(theme)) console.warn(`No theme named ${theme}.`);
+    const ui = new Interface(canvas, module);
     ui.listen();
     return ui;
   }
@@ -332,7 +342,7 @@ export class Interface {
     this.painter = painter;
     painter.onrestored = () => this.request();
     this.records = new Records();
-    this.onload = this.onrecords = this.onpress = undefined;
+    this.onload = this.onrecords = this.onpress = this.ontheme = undefined;
     this.time = 0;
     this.again = true;
     this.pending = 0;
@@ -390,6 +400,7 @@ export class Interface {
         case OUT.COPY: globalThis.navigator?.clipboard?.writeText(text()).catch(() => {}); break;
         case OUT.ENGINE_LOAD: this.onload?.(text()); break;
         case OUT.ENGINE_RECORDS: sent = this.onrecords?.(bytes().slice().buffer) || sent; break;
+        case OUT.THEME: this.ontheme?.(text()); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);
           this.again = v.getUint32(at + 4, true) !== 0;

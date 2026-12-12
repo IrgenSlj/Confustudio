@@ -8,20 +8,25 @@ use confu_session::{Input, State};
 use confu_song::{Project, Slot, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
-use confu_widgets::tokens::{STUDIO, Tokens};
+use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use egui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 
 /// The mouse's contact, as the page names it.
 const MOUSE: u64 = 1;
 
-/// The app, a real engine fed its messages, and the newest accessibility
-/// tree.
+/// The app, a real engine fed its messages, the newest accessibility
+/// tree, and what the page was told.
 struct Driver {
     app: App,
     engine: Engine,
     time: f64,
     nodes: Vec<(NodeId, Node)>,
+    focus: Option<NodeId>,
+    /// Whether the last frame asked for another.
+    again: bool,
+    /// The looks the page was told to keep, in order.
+    themes: Vec<&'static str>,
 }
 
 impl Driver {
@@ -31,6 +36,9 @@ impl Driver {
             engine: Engine::new(&confu_modules::MODULES, 48_000.0, 128),
             time: 0.0,
             nodes: Vec::new(),
+            focus: None,
+            again: false,
+            themes: Vec::new(),
         };
         // The first frame lays out; presses hit what it laid out.
         d.frame(Vec::new());
@@ -59,7 +67,10 @@ impl Driver {
         frame.textures.clear();
         if let Some(update) = frame.platform.accesskit_update {
             self.nodes = update.nodes;
+            self.focus = Some(update.focus);
         }
+        self.again = frame.again;
+        self.themes.extend(frame.theme);
         for message in self.app.messages() {
             match message {
                 Message::Load(text) => self
@@ -154,6 +165,31 @@ impl Driver {
         };
         self.frame(vec![event(true)]);
         self.frame(vec![event(false)]);
+    }
+
+    /// Tabs to the control named `label`.
+    fn focus_on(&mut self, label: &str) {
+        for _ in 0..40 {
+            let focused = (self.nodes.iter()).find(|(id, _)| Some(*id) == self.focus);
+            if focused.is_some_and(|(_, n)| self.name(n).as_deref() == Some(label)) {
+                return;
+            }
+            self.key("Tab", Modifiers::NONE);
+        }
+        panic!("Tab never reaches {label:?}");
+    }
+
+    /// Whether anything is named or reads `text`.
+    fn shows(&self, text: &str) -> bool {
+        (self.nodes.iter())
+            .any(|(_, n)| n.value() == Some(text) || self.name(n).as_deref() == Some(text))
+    }
+
+    /// Display frames for `ms` milliseconds.
+    fn idle(&mut self, ms: f64) {
+        for _ in 0..(ms * 60.0 / 1000.0).ceil() as usize {
+            self.frame(Vec::new());
+        }
     }
 
     fn playing(&self) -> bool {
@@ -447,9 +483,9 @@ fn pattern_d3_keys_play_and_undo() {
 #[test]
 fn pattern_d3_a_focused_control_keeps_its_keys() {
     let mut d = Driver::new();
-    // Tab brings the focus to the first control, Play: Space presses it
-    // once, not once for the button and once for the keymap.
-    d.key("Tab", Modifiers::NONE);
+    // With the focus on Play, Space presses it once, not once for the
+    // button and once for the keymap.
+    d.focus_on(Text::Play.name());
     d.key("Space", Modifiers::NONE);
     assert!(d.playing(), "one press, so playing");
     d.key("Space", Modifiers::NONE);
@@ -459,4 +495,75 @@ fn pattern_d3_a_focused_control_keeps_its_keys() {
     d.tap("Tempo");
     d.key("Space", Modifiers::NONE);
     assert!(!d.playing(), "Space typed into the tempo stays there");
+}
+
+/// A theme is worn by name, and a name with no theme leaves the look.
+#[test]
+fn a_theme_is_worn_by_name() {
+    let mut d = Driver::new();
+    assert!(d.app.theme(STAGE));
+    d.frame(Vec::new());
+    assert_eq!(d.app.tokens().theme, STAGE);
+    assert!(!d.app.theme("no such theme"));
+    assert_eq!(d.app.tokens().theme, STAGE);
+    assert!(d.app.theme(STUDIO));
+}
+
+/// The wordmark's studio switches the look and back; the page is told
+/// each time, to keep it. The song is not touched.
+#[test]
+fn the_wordmark_switches_the_look() {
+    let mut d = Driver::new();
+    let song = d.app.session().project().clone();
+    assert_eq!(d.app.tokens().theme, STUDIO);
+    d.tap(Text::Studio.name());
+    assert_eq!(d.app.tokens().theme, STAGE);
+    d.tap(Text::Studio.name());
+    assert_eq!(d.app.tokens().theme, STUDIO);
+    assert_eq!(d.themes, [STAGE, STUDIO]);
+    assert_eq!(*d.app.session().project(), song);
+    assert!(!d.can_undo(), "a look is no edit");
+}
+
+/// CONFU brings the device home: a greeting flashes, then holds, then
+/// goes, and frames stop. Each is the next of its list, stopped or
+/// playing. The music plays on and the song is not touched.
+#[test]
+fn home_greets_and_keeps_the_sound() {
+    let mut d = Driver::new();
+    let song = d.app.session().project().clone();
+    d.tap(Text::Confu.name());
+    assert!(d.shows(Text::HelloFriend.name()));
+    d.idle(200.0);
+    assert!(!d.shows(Text::HelloFriend.name()), "dark between flashes");
+    d.idle(200.0);
+    assert!(d.shows(Text::HelloFriend.name()));
+    assert!(d.again, "frames come while it flashes");
+    d.idle(1300.0);
+    assert!(!d.shows(Text::HelloFriend.name()), "gone after its time");
+    assert!(!d.again, "and frames stop");
+
+    d.tap(Text::Confu.name());
+    assert!(d.shows(Text::LetsCook.name()));
+    d.tap(Text::Confu.name());
+    assert!(d.shows(Text::HelloFriend.name()));
+
+    d.tap(Text::Play.name());
+    d.tap(Text::Confu.name());
+    assert!(d.shows(Text::IFeelYou.name()));
+    d.tap(Text::Confu.name());
+    assert!(d.shows(Text::Harder.name()));
+    assert!(d.playing(), "the music plays on");
+    assert_eq!(*d.app.session().project(), song);
+}
+
+/// Home lets go of the focus, so the keys go back to the device.
+#[test]
+fn home_lets_go_of_the_focus() {
+    let mut d = Driver::new();
+    d.focus_on(Text::Confu.name());
+    d.key("Space", Modifiers::NONE);
+    assert!(d.shows(Text::HelloFriend.name()), "the key pressed CONFU");
+    d.key("Space", Modifiers::NONE);
+    assert!(d.playing(), "Space is the device's again");
 }

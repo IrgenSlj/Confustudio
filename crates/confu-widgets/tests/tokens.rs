@@ -45,7 +45,8 @@ fn pattern_d5_both_themes_read_every_token() {
     let studio = Tokens::built_in(STUDIO).expect("studio");
     let stage = Tokens::built_in(STAGE).expect("stage");
     assert_eq!(studio.colours.surface, rgb(0xc3bdb1), "grey-300");
-    assert_eq!(stage.colours.surface, rgb(0x0b0b0c), "ink-950");
+    assert_eq!(stage.colours.surface, rgb(0x171717), "charcoal");
+    assert_eq!(stage.colours.body, rgb(0x15203c), "navy");
     assert_eq!(studio.colours.led_ghost.a, 0x1a);
     assert_eq!(studio.sizes, stage.sizes, "sizes are the same in both");
 

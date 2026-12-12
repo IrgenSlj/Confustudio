@@ -1,6 +1,6 @@
 {
   "milestone": "M4",
-  "tests": 831,
+  "tests": 836,
   "blocked": [
     {
       "row": "audio-host.device-setup",
@@ -21,6 +21,14 @@
     {
       "row": "input.press-to-sound.devices",
       "question": "Open /next on your desktop, phone and tablet, start the audio and press Play a few times: what 'Press to sound' figures do you read?"
+    },
+    {
+      "row": "device.wordmark-brings-device-home",
+      "question": "Home and the master at -6 dB: Home otherwise never changes the sound. Proposal: Home leaves the master alone; or, if you want it, Home only ever lowers the master to -6 dB (never raises it), ramped, as one undoable step. Which?"
+    },
+    {
+      "row": "device.wordmark-brings-device-home",
+      "question": "Greetings: stopped says Hello friend / Let's cook!, playing says I feel you / Harder, harder, each in turn. Any more lines to add?"
     }
   ]
 }

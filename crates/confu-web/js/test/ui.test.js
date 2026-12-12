@@ -71,6 +71,48 @@ test('the interface opens the song, draws it, and sends the engine the patch the
   assert.equal(loads.length, 1, 'an unchanged song is sent once');
 });
 
+test('the page puts on a theme by name', () => {
+  const ui = open();
+  ui.frame(0);
+  assert.equal(ui.module.theme('stage'), true);
+  assert.equal(ui.module.theme('no such theme'), false, 'and keeps the one it wears');
+  ui.painter.log.length = 0;
+  ui.frame(16);
+  assert.ok(ui.painter.log.some(([kind]) => kind === OUT.DRAWS), 'drawn again in it');
+});
+
+/** A key pressed and let go at `time` ms, a frame each, as the page sends
+ * it: its place on the keyboard, then what it types. Returns the time
+ * after. */
+function press(ui, code, name, time) {
+  const encode = (text) => new TextEncoder().encode(text);
+  for (const down of [1, 0]) {
+    const [c, n] = [encode(code), encode(name)];
+    ui.records.push(IN.KEY, 16 + c.length + n.length, (v, at) => {
+      [down, 0, 0, c.length].forEach((x, i) => v.setUint32(at + i * 4, x, true));
+      ui.records.bytes.set(c, at + 16);
+      ui.records.bytes.set(n, at + 16 + c.length);
+    });
+    ui.frame((time += 16));
+  }
+  return time;
+}
+
+test('the look the device switches to reaches the page to keep', () => {
+  const ui = open();
+  const kept = [];
+  ui.ontheme = (name) => kept.push(name);
+  let time = 0;
+  ui.frame(time);
+  // The wordmark leads the keyboard order: CONFU, then studio.
+  time = press(ui, 'Tab', 'Tab', time);
+  time = press(ui, 'Tab', 'Tab', time);
+  time = press(ui, 'Space', ' ', time);
+  assert.deepEqual(kept, ['stage']);
+  press(ui, 'Space', ' ', time);
+  assert.deepEqual(kept, ['stage', 'studio']);
+});
+
 test('a texture freed in a frame stays until that frame is painted', () => {
   const frame = new Uint8Array(28);
   const v = new DataView(frame.buffer);

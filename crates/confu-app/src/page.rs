@@ -10,6 +10,7 @@
 //! ```text
 //! const ui = ui_create();
 //! write the song's JSON at ui_input(ui, n); ui_open(ui, n)      0: opened
+//! write a theme's name at ui_input(ui, n); ui_theme(ui, n)     1: worn
 //! each frame: write input records at ui_input(ui, n);
 //!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
 //! the engine lost its state: ui_resync(ui), then a frame
@@ -84,6 +85,28 @@ pub unsafe extern "C" fn ui_open(ui: *mut Ui, len: u32) -> u32 {
             ui.output = why.into_bytes();
             u32::try_from(ui.output.len()).unwrap_or(u32::MAX).max(1)
         }
+    }
+}
+
+/// Wears the built-in theme named in the first `len` input bytes, from the
+/// next frame. 1 when it is worn; 0, and the look stays, when no song is
+/// open or there is no such theme.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_theme(ui: *mut Ui, len: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    let name = ui
+        .input
+        .get(..len as usize)
+        .and_then(|b| core::str::from_utf8(b).ok());
+    match (ui.app.as_mut(), name) {
+        (Some(app), Some(name)) => u32::from(app.theme(name)),
+        _ => 0,
     }
 }
 

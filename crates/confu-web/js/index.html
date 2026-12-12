@@ -49,7 +49,14 @@ $('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.
 const song = await (await fetch('song.json', { cache: 'no-cache' })).text();
 let ui;
 try {
-  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song });
+  // A theme by name in the address, else the look the device last
+  // switched to: a setting of this browser, never song data. Storage can
+  // be refused; the look then lasts the visit.
+  const LOOK = 'confu.theme';
+  const kept = () => { try { return localStorage.getItem(LOOK) ?? undefined; } catch { return undefined; } };
+  const theme = new URLSearchParams(location.search).get('theme') ?? kept();
+  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme });
+  ui.ontheme = (name) => { try { localStorage.setItem(LOOK, name); } catch { /* the visit keeps it */ } };
   say('Stopped.');
   $('start').disabled = false;
 } catch (error) {

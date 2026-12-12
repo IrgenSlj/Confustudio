@@ -45,6 +45,16 @@ strings! {
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";
 
+    // The wordmark: its two words are two keys.
+    Confu: "CONFU", "Bring the device home. The music plays on.";
+    Studio: "studio", "Switch between the studio and stage looks.";
+
+    // What the device says when it comes home, stopped and playing.
+    HelloFriend: "Hello friend";
+    LetsCook: "Let's cook!";
+    IFeelYou: "I feel you";
+    Harder: "Harder, harder";
+
     // A track's strip.
     Level: "{} level", "How loud this channel plays.";
     Mute: "Mute", "Silence this channel.";

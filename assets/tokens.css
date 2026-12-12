@@ -78,15 +78,17 @@
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffffb3;
 }
 [data-theme="stage"] {
-  --surface: var(--ink-950);
-  --body: var(--ink-900);
-  --faceplate: var(--ink-800);
-  --raised: var(--ink-700);
-  --raised-side: #0d0d0e;
-  --well: var(--ink-950);
+  /* A navy device on charcoal: the lightness steps of a familiar dark
+     studio, tinted with marine (hue 265.5 in OKLCH). */
+  --surface: #171717;
+  --body: #15203c;
+  --faceplate: #1d2a49;
+  --raised: #2a3859;
+  --raised-side: #0e1830;
+  --well: #111111;
   --ink: var(--milk-100);
-  --ink-muted: var(--grey-300);
-  --edge: var(--grey-500);
+  --ink-muted: #abb1be;
+  --edge: #69748d;
   --on: var(--green);
   --on-ink: var(--milk-50);
   --on-led: var(--green-led);

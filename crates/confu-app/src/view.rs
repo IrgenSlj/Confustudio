@@ -1,6 +1,6 @@
 //! The views. They read the session each frame and return actions; they
 //! never write the song. Plain controls until the device scene lands: a
-//! transport bar and one strip per track.
+//! transport bar with the wordmark, and one strip per track.
 
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
@@ -34,9 +34,23 @@ pub struct Asks {
 
 /// Draws every view into `ui` and collects what they ask for. The
 /// controls sit on the device's body, as on the device.
-pub fn show(ui: &mut Ui, session: &Session, tokens: &Tokens, asks: &mut Asks) {
+/// `greeting` is what the device says now, if anything.
+pub fn show(
+    ui: &mut Ui,
+    session: &Session,
+    tokens: &Tokens,
+    greeting: Option<Text>,
+    asks: &mut Asks,
+) {
     let body = egui::Frame::central_panel(ui.style()).fill(colour(tokens.colours.body));
     egui::CentralPanel::default().frame(body).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            wordmark(ui, tokens, &mut asks.actions);
+            if let Some(text) = greeting {
+                let ink = colour(tokens.colours.accent_text);
+                ui.label(egui::RichText::new(text.name()).color(ink).strong());
+            }
+        });
         transport(ui, session, &mut asks.actions);
         ui.separator();
         let project = session.project();
@@ -44,6 +58,23 @@ pub fn show(ui: &mut Ui, session: &Session, tokens: &Tokens, asks: &mut Asks) {
             strip(ui, project, track, tokens, asks);
         }
     });
+}
+
+/// The name, its two words two keys: CONFU brings the device home, studio
+/// switches the look.
+fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
+    ui.spacing_mut().item_spacing.x = 0.0;
+    let ink = colour(tokens.colours.ink);
+    for (text, action) in [(Text::Confu, Action::Home), (Text::Studio, Action::Look)] {
+        let word = egui::RichText::new(text.name())
+            .size(24.0)
+            .italics()
+            .color(ink);
+        let r = tip(ui.add(egui::Button::new(word).frame(false)), text);
+        if pressed(ui, &r) {
+            actions.push(action);
+        }
+    }
 }
 
 fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {

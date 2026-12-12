@@ -494,6 +494,8 @@ typed groups:
 - A name no widget reads, and text below WCAG 2.2 contrast (4.5:1, or
   3:1 for marks), come back as notes. Anything outside the subset is an
   error with its line, never a guess.
+- The look is a setting of the device, never song data: the wordmark
+  switches it and the host keeps it for the next visit.
 
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is a hidden DOM mirror.

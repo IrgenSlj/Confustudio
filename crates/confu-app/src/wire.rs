@@ -105,6 +105,8 @@ pub mod output {
     pub const ENGINE_RECORDS: u16 = 9;
     /// `pixels_per_point: f32, again: u32`: draw another frame soon.
     pub const FRAME: u16 = 10;
+    /// The name of the look the device switched to, for the page to keep.
+    pub const THEME: u16 = 11;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -513,6 +515,11 @@ pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
             }
         }
     }
+    if let Some(theme) = frame.theme {
+        record(out, output::THEME, |b| {
+            b.extend_from_slice(theme.as_bytes())
+        });
+    }
     record(out, output::FRAME, |b| {
         b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
         b.extend_from_slice(&u32::from(frame.again).to_le_bytes());
@@ -898,6 +905,7 @@ mod tests {
             platform: PlatformOutput::default(),
             pixels_per_point: 2.0,
             again: true,
+            theme: Some("stage"),
         };
         let mut out = Vec::new();
         write(frame, &[Message::Records(vec![1, 2, 3, 4])], &mut out);
@@ -911,6 +919,7 @@ mod tests {
                 output::DRAWS,
                 output::CURSOR,
                 output::ENGINE_RECORDS,
+                output::THEME,
                 output::FRAME
             ]
         );
@@ -927,9 +936,58 @@ mod tests {
         assert_ne!(draws[5], draws[13]);
         assert_eq!(list[3].1, b"default");
         assert_eq!(list[4].1, [1, 2, 3, 4]);
+        assert_eq!(list[5].1, b"stage");
         assert_eq!(
-            list[5].1,
+            list[6].1,
             [2.0_f32.to_le_bytes(), 1_u32.to_le_bytes()].concat()
         );
+    }
+
+    /// `NAME: N` for each `pub const NAME: u16 = N;` in `pub mod module`
+    /// of `source`.
+    fn kinds_here(source: &str, module: &str) -> Vec<(String, u16)> {
+        let at = source
+            .find(&format!("pub mod {module} {{"))
+            .expect("the module");
+        let body = &source[at..];
+        let body = &body[..body.find("\n}").expect("its end")];
+        let mut kinds: Vec<_> = (body.lines())
+            .filter_map(|line| {
+                let rest = line.trim().strip_prefix("pub const ")?;
+                let (name, value) = rest.split_once(": u16 = ")?;
+                Some((name.to_owned(), value.trim_end_matches(';').parse().ok()?))
+            })
+            .collect();
+        kinds.sort();
+        kinds
+    }
+
+    /// `NAME: N` for each entry of `export const table = { .. }` in the
+    /// page's `source`.
+    fn kinds_there(source: &str, table: &str) -> Vec<(String, u16)> {
+        let at = source
+            .find(&format!("export const {table} = {{"))
+            .expect("the table");
+        let body = &source[at..];
+        let body = &body[body.find('{').expect("open") + 1..body.find('}').expect("close")];
+        let mut kinds: Vec<_> = (body.split(','))
+            .filter_map(|entry| {
+                let (name, value) = entry.split_once(':')?;
+                Some((name.trim().to_owned(), value.trim().parse().ok()?))
+            })
+            .collect();
+        kinds.sort();
+        kinds
+    }
+
+    #[test]
+    fn the_page_reads_the_record_kinds_written_here() {
+        let here = include_str!("wire.rs");
+        let page = include_str!("../../confu-web/js/ui.js");
+        for (module, table) in [("input", "IN"), ("output", "OUT")] {
+            let kinds = kinds_here(here, module);
+            assert!(kinds.len() > 8, "{module}: {kinds:?}");
+            assert_eq!(kinds, kinds_there(page, table), "{table}");
+        }
     }
 }

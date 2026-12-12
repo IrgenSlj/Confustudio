@@ -3,11 +3,12 @@
 //! and return actions, which the frame applies after drawing. Fingers go
 //! through the gesture kernel (D2) to the controls the last frame drew.
 
-use confu_session::{Actor, Clock, Input, Session};
+use confu_session::{Actor, Clock, Input, Session, State};
 use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
 use confu_surface::{Hold, Out, Point, Surface, Touch, Zone};
+use confu_widgets::strings::Text;
 use confu_widgets::style;
-use confu_widgets::tokens::{STUDIO, Tokens};
+use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use std::sync::Arc;
 
 use egui::{
@@ -40,6 +41,38 @@ pub enum Action {
     Undo,
     /// Redo the newest undone step.
     Redo,
+    /// Bring the device home: views back to where they start, a greeting
+    /// on show. Never the sound.
+    Home,
+    /// Switch between the studio and stage looks.
+    Look,
+}
+
+/// What comes home with the device: each stopped and each playing
+/// greeting in turn.
+const STOPPED: [Text; 2] = [Text::HelloFriend, Text::LetsCook];
+const PLAYING: [Text; 2] = [Text::IFeelYou, Text::Harder];
+/// How long a greeting shows, and how it flashes first: lit and dark
+/// for [`BLINK_MS`] each, [`BLINKS`] times, under three flashes a second.
+pub const FLASH_MS: f64 = 1600.0;
+const BLINK_MS: f64 = 170.0;
+const BLINKS: f64 = 3.0;
+
+/// A greeting on show since `at` on the host's clock.
+#[derive(Clone, Copy, Debug)]
+struct Flash {
+    text: Text,
+    at: f64,
+}
+
+impl Flash {
+    /// The greeting if it is lit at `now`: it blinks, holds, then goes.
+    fn lit(self, now: f64) -> Option<Text> {
+        let since = (now - self.at).max(0.0);
+        let blink = (since / BLINK_MS) as u32;
+        let dark = f64::from(blink) < 2.0 * BLINKS && blink % 2 == 1;
+        (since < FLASH_MS && !dark).then_some(self.text)
+    }
 }
 
 /// One frame for the host to show.
@@ -54,6 +87,9 @@ pub struct Frame {
     pub pixels_per_point: f32,
     /// Draw another frame soon: something is still moving.
     pub again: bool,
+    /// The look the device switched to in this frame, for the page to
+    /// keep for the next visit. A user setting, never song data.
+    pub theme: Option<&'static str>,
 }
 
 /// The open project, its interface and its engine link.
@@ -81,6 +117,12 @@ pub struct App {
     /// The last gesture ID given out: presses and holds share one count,
     /// so they never meet in the session.
     gesture: u64,
+    /// The greeting on show, and how many of each list have been said,
+    /// stopped and playing.
+    flash: Option<Flash>,
+    greeted: [usize; 2],
+    /// A look switched to since the last frame.
+    switched: Option<&'static str>,
 }
 
 /// A kernel hold on a control: the gesture it drives, and where the
@@ -104,11 +146,7 @@ impl App {
         ctx.set_fonts(fonts());
         // The built-in sheets read in every theme: pattern_d5 proves it.
         let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
-        ctx.all_styles_mut(|s| {
-            style::apply(s, &tokens);
-            // Figures that change under a finger keep their width.
-            s.drag_value_text_style = TextStyle::Monospace;
-        });
+        dress(&ctx, &tokens);
         let mut app = Self {
             session: Session::new(project),
             ctx,
@@ -123,9 +161,29 @@ impl App {
             zones: Vec::new(),
             grips: Vec::new(),
             gesture: 0,
+            flash: None,
+            greeted: [0; 2],
+            switched: None,
         };
         app.sync();
         app
+    }
+
+    /// Wears the built-in `theme`; false, and the look stays, when there is
+    /// no such theme.
+    pub fn theme(&mut self, theme: &str) -> bool {
+        let Ok(tokens) = Tokens::built_in(theme) else {
+            return false;
+        };
+        dress(&self.ctx, &tokens);
+        self.tokens = tokens;
+        self.ctx.request_repaint();
+        true
+    }
+
+    /// The theme the interface wears.
+    pub fn tokens(&self) -> &Tokens {
+        &self.tokens
     }
 
     /// Runs one frame: lays out and draws the views from the session as it
@@ -153,9 +211,11 @@ impl App {
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's
         // controls.
+        self.flash = self.flash.filter(|f| now_ms - f.at < FLASH_MS);
+        let greeting = self.flash.and_then(|f| f.lit(now_ms));
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
-            view::show(ui, &self.session, &self.tokens, &mut asks);
+            view::show(ui, &self.session, &self.tokens, greeting, &mut asks);
         });
         self.zones.clear();
         self.zones.extend(asks.controls.iter().map(Control::zone));
@@ -172,13 +232,15 @@ impl App {
             .any(|v| v.repaint_delay.is_zero())
             || self.ctx.has_requested_repaint()
             || !self.pressing.is_empty()
-            || !self.grips.is_empty();
+            || !self.grips.is_empty()
+            || self.flash.is_some();
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
             textures: output.textures_delta,
             platform: output.platform_output,
             pixels_per_point: output.pixels_per_point,
             again,
+            theme: self.switched.take(),
         }
     }
 
@@ -240,8 +302,6 @@ impl App {
         &self.session
     }
 
-    /// Applies the views' actions, then ends the presses the frame no
-    /// longer reports. Returns whether anything changed.
     /// What a key command asks of the session. Commands whose view is
     /// not built yet ask nothing.
     fn keyed(&self, command: keys::Command) -> Option<Action> {
@@ -256,6 +316,8 @@ impl App {
         })
     }
 
+    /// Applies the views' actions, then ends the presses the frame no
+    /// longer reports. Returns whether anything changed.
     fn act(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
         let mut changed = false;
         let mut pressing = Vec::new();
@@ -292,6 +354,16 @@ impl App {
                 }
                 Action::Undo => self.session.undo(Actor::User).unwrap_or(false),
                 Action::Redo => self.session.redo(Actor::User).unwrap_or(false),
+                Action::Home => self.home(now_ms),
+                Action::Look => {
+                    let next = if self.tokens.theme == STAGE {
+                        STUDIO
+                    } else {
+                        STAGE
+                    };
+                    self.switched = Some(next);
+                    self.theme(next)
+                }
             };
         }
         for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
@@ -301,6 +373,27 @@ impl App {
         }
         self.session.expire(now_ms);
         changed
+    }
+
+    /// Brings the device home at `now_ms`: the focus let go and a
+    /// greeting on show, the next of its list. The song and the sound
+    /// stay as they are.
+    fn home(&mut self, now_ms: f64) -> bool {
+        let playing = !matches!(self.session.transport().state(), State::Stopped);
+        let (list, said) = if playing {
+            (&PLAYING, &mut self.greeted[1])
+        } else {
+            (&STOPPED, &mut self.greeted[0])
+        };
+        let text = list[*said % list.len()];
+        *said += 1;
+        self.flash = Some(Flash { text, at: now_ms });
+        self.ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        true
     }
 
     /// Moves the controls as the kernel says. Returns whether the song
@@ -429,4 +522,13 @@ fn fonts() -> FontDefinitions {
             .push(name.to_owned());
     }
     fonts
+}
+
+/// Styles egui's own widgets from `tokens`.
+fn dress(ctx: &Context, tokens: &Tokens) {
+    ctx.all_styles_mut(|s| {
+        style::apply(s, tokens);
+        // Figures that change under a finger keep their width.
+        s.drag_value_text_style = TextStyle::Monospace;
+    });
 }
