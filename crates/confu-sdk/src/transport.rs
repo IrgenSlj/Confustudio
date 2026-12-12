@@ -154,18 +154,25 @@ mod tests {
         assert!(t.frame_of(3.9 * PPQ) < u64::MAX);
     }
 
+    /// The frames past the anchor the properties look at.
+    const SPAN: u64 = 1 << 22;
+
     fn transport() -> impl Strategy<Value = Transport> {
         (
             20.0..999.0f64,
-            prop_oneof![Just(0.0), -0.05..0.05f64],
+            prop_oneof![Just(0.0), -1.0..0.05f64],
             prop_oneof![Just(44_100.0), Just(48_000.0), Just(96_000.0)],
             0..1u64 << 40,
             -1e6..1e9f64,
         )
             .prop_map(|(tempo, ramp, sample_rate, anchor_frame, anchor_tick)| {
-                // Keep the tempo above 1 BPM over the tested span.
+                // A slowing ramp decays as T0·e^(r·c·n): keep the tempo
+                // above 1 BPM over the span, |r| ≤ ln(T0)/(c·SPAN) at the
+                // lowest rate. Slower, a frame moves the tick by less
+                // than a float's step at a billion ticks.
                 let ramp = if ramp < 0.0 {
-                    ramp * tempo / 999.0 / 4.0
+                    let c = PPQ / (60.0 * 44_100.0);
+                    ramp * libm::log(tempo) / (c * SPAN as f64)
                 } else {
                     ramp
                 };
@@ -182,14 +189,14 @@ mod tests {
 
     proptest! {
         #[test]
-        fn frame_to_tick_to_frame_is_within_one_frame(t in transport(), n in 0..1u64 << 22) {
+        fn frame_to_tick_to_frame_is_within_one_frame(t in transport(), n in 0..SPAN) {
             let frame = t.anchor_frame + n;
             let back = t.frame_of(t.tick_at(frame));
             prop_assert!(back.abs_diff(frame) <= 1, "{frame} → {back}");
         }
 
         #[test]
-        fn ticks_never_run_backwards(t in transport(), n in 0..1u64 << 22, step in 1..4096u64) {
+        fn ticks_never_run_backwards(t in transport(), n in 0..SPAN, step in 1..4096u64) {
             let a = t.anchor_frame + n;
             prop_assert!(t.tick_at(a + step) >= t.tick_at(a));
         }
@@ -201,7 +208,7 @@ mod tests {
         }
 
         #[test]
-        fn position_ignores_where_blocks_start(t in transport(), n in 0..1u64 << 22, block in 1..4096u64) {
+        fn position_ignores_where_blocks_start(t in transport(), n in 0..SPAN, block in 1..4096u64) {
             // The block start (`frame`) never enters the conversion.
             let frame = t.anchor_frame + n;
             let other = Transport { frame: frame - n % block, ..t };
