@@ -1,23 +1,42 @@
 //! Vector art from the sheets' SVG icons, drawn as meshes.
 //!
-//! An icon is one `<path>` in a `viewBox`. The path's commands are read in
-//! full (moves, lines, cubic and quadratic curves, arcs, closes, absolute
-//! and relative); curves are flattened to within a thousandth of the
-//! icon's height, a quarter pixel when it stands 250 pixels tall. Each closed outline is filled on its own: outlines
-//! that overlap add, so holes are not cut (no icon has one). A fill is
-//! ear-clipped, then feathered over one pixel as egui feathers its own
-//! shapes, so edges stay smooth at every zoom.
+//! An icon is the `<path>`s in a `viewBox`. Each path's commands are read
+//! in full (moves, lines, cubic and quadratic curves and their smooth
+//! forms, arcs, closes, absolute and relative); curves are flattened to
+//! within a thousandth of the icon's height, a quarter pixel when it
+//! stands 250 pixels tall. A path is filled unless its `fill` is `none`,
+//! and drawn with a pen when it has a `stroke`.
+//!
+//! Each closed outline is filled on its own: outlines that overlap add, so
+//! holes are not cut (no icon has one). A fill is ear-clipped, then
+//! feathered over one pixel as egui feathers its own shapes, so edges stay
+//! smooth at every zoom. A pen's line is egui's own stroke.
 
-use egui::epaint::{Color32, Mesh};
+use egui::epaint::{Color32, Mesh, Shape, Stroke};
 use egui::{Painter, Pos2, Rect, Vec2, pos2, vec2};
 
-/// An icon's outlines in its own units, and the box they are drawn in.
+/// An icon's outlines and lines in its own units, and the box they are
+/// drawn in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Icon {
     /// The `viewBox`.
     pub view: Rect,
     /// Closed outlines, each counter-clockwise on screen.
     pub outlines: Vec<Vec<Pos2>>,
+    /// Lines drawn with a pen.
+    pub lines: Vec<Line>,
+}
+
+/// A line an icon draws with a pen, in the icon's units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    /// Its points in order. An open line's round or square caps are in
+    /// them: its ends reach half the pen past where the path ends.
+    pub points: Vec<Pos2>,
+    /// It closes on its first point.
+    pub closed: bool,
+    /// The pen's width.
+    pub width: f32,
 }
 
 /// What is wrong with an icon's source.
@@ -25,14 +44,14 @@ pub struct Icon {
 pub enum Error {
     /// No `viewBox`, or not four numbers.
     View,
-    /// No `d` attribute.
+    /// No path with a `d` attribute, or a pen width that is not a number.
     Path,
     /// A command letter or number that does not parse, at this byte.
     Syntax(usize),
 }
 
 impl Icon {
-    /// Reads the first path of an SVG icon.
+    /// Reads the paths of an SVG icon.
     pub fn parse(svg: &str) -> Result<Self, Error> {
         let view = attribute(svg, "viewBox").ok_or(Error::View)?;
         let n: Vec<f32> = view
@@ -44,12 +63,36 @@ impl Icon {
         let [x, y, w, h] = n[..] else {
             return Err(Error::View);
         };
-        let d = attribute(svg, " d").ok_or(Error::Path)?;
-        let outlines = outlines(d, h / 1000.0)?;
-        Ok(Self {
+        let mut icon = Self {
             view: Rect::from_min_size(pos2(x, y), vec2(w, h)),
-            outlines,
-        })
+            outlines: Vec::new(),
+            lines: Vec::new(),
+        };
+        let mut read = false;
+        for tag in svg.split("<path").skip(1) {
+            let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
+            let Some(d) = attribute(tag, " d") else {
+                continue;
+            };
+            read = true;
+            let paths = subpaths(d, h / 1000.0)?;
+            if attribute(tag, " fill") != Some("none") {
+                icon.outlines
+                    .extend(paths.iter().filter_map(|(points, _)| ring(points)));
+            }
+            if attribute(tag, " stroke").is_some_and(|s| s != "none") {
+                let width = attribute(tag, " stroke-width")
+                    .map_or(Ok(1.0), str::parse)
+                    .map_err(|_| Error::Path)?;
+                let capped = matches!(attribute(tag, " stroke-linecap"), Some("round" | "square"));
+                let cap = if capped { width / 2.0 } else { 0.0 };
+                icon.lines.extend(
+                    (paths.into_iter())
+                        .filter_map(|(points, closed)| line(points, closed, width, cap)),
+                );
+            }
+        }
+        if read { Ok(icon) } else { Err(Error::Path) }
     }
 
     /// Draws the icon filling `rect`, keeping its proportions, centred.
@@ -65,6 +108,15 @@ impl Icon {
             fill(&mut mesh, &points, feather, colour);
         }
         painter.add(mesh);
+        for line in &self.lines {
+            let points = line.points.iter().map(|&p| place(p)).collect();
+            let pen = Stroke::new(line.width * scale, colour);
+            painter.add(if line.closed {
+                Shape::closed_line(points, pen)
+            } else {
+                Shape::line(points, pen)
+            });
+        }
     }
 }
 
@@ -75,8 +127,51 @@ fn attribute<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
     Some(&svg[start..start + end])
 }
 
-/// Reads path data into closed outlines, curves flattened to `tolerance`.
-fn outlines(d: &str, tolerance: f32) -> Result<Vec<Vec<Pos2>>, Error> {
+/// A subpath as a fill closes it: a ring of three points or more turning
+/// counter-clockwise on screen, or nothing.
+fn ring(points: &[Pos2]) -> Option<Vec<Pos2>> {
+    let mut ring = points.to_vec();
+    ring.dedup_by(|a, b| a.distance(*b) < 1e-4);
+    if ring.len() > 1 && ring[0].distance(ring[ring.len() - 1]) < 1e-4 {
+        ring.pop();
+    }
+    if ring.len() < 3 {
+        return None;
+    }
+    if area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    Some(ring)
+}
+
+/// A subpath as a pen `width` wide draws it, an open one's ends reaching
+/// `cap` further: a round cap drawn square, which at an icon's sizes
+/// strays from round by under half a pixel, and leaves one shape to draw.
+fn line(points: Vec<Pos2>, closed: bool, width: f32, cap: f32) -> Option<Line> {
+    let mut points = points;
+    points.dedup_by(|a, b| a.distance(*b) < 1e-4);
+    if closed && points.len() > 2 && points[0].distance(points[points.len() - 1]) < 1e-4 {
+        points.pop();
+    }
+    let n = points.len();
+    if n < 2 {
+        return None;
+    }
+    if !closed {
+        let reach = |end: Pos2, from: Pos2| end + (end - from).normalized() * cap;
+        points[0] = reach(points[0], points[1]);
+        points[n - 1] = reach(points[n - 1], points[n - 2]);
+    }
+    Some(Line {
+        points,
+        closed,
+        width,
+    })
+}
+
+/// Reads path data into subpaths, each with whether it closes, curves
+/// flattened to `tolerance`.
+fn subpaths(d: &str, tolerance: f32) -> Result<Vec<(Vec<Pos2>, bool)>, Error> {
     let mut out = Vec::new();
     let mut lex = Lexer {
         s: d.as_bytes(),
@@ -85,17 +180,13 @@ fn outlines(d: &str, tolerance: f32) -> Result<Vec<Vec<Pos2>>, Error> {
     let mut current: Vec<Pos2> = Vec::new();
     let (mut pen, mut start) = (Pos2::ZERO, Pos2::ZERO);
     let mut command = 0u8;
-    let close = |current: &mut Vec<Pos2>, out: &mut Vec<Vec<Pos2>>| {
-        let mut ring = std::mem::take(current);
-        ring.dedup_by(|a, b| a.distance(*b) < 1e-4);
-        if ring.len() > 1 && ring[0].distance(ring[ring.len() - 1]) < 1e-4 {
-            ring.pop();
-        }
-        if ring.len() >= 3 {
-            if area(&ring) < 0.0 {
-                ring.reverse();
-            }
-            out.push(ring);
+    // The last curve's kind and the control point a smooth curve after it
+    // mirrors.
+    let mut control: Option<(u8, Pos2)> = None;
+    let end = |current: &mut Vec<Pos2>, out: &mut Vec<(Vec<Pos2>, bool)>, closed: bool| {
+        let points = std::mem::take(current);
+        if points.len() > 1 {
+            out.push((points, closed));
         }
     };
     while let Some(c) = lex.command()? {
@@ -112,9 +203,16 @@ fn outlines(d: &str, tolerance: f32) -> Result<Vec<Vec<Pos2>>, Error> {
         let rel = c.is_ascii_lowercase();
         // Where relative coordinates count from.
         let base = if rel { pen } else { Pos2::ZERO };
+        // A smooth curve's first control: the last one mirrored through
+        // the pen after a curve of its kind, else the pen.
+        let mirrored = |kind: u8| match control {
+            Some((k, p)) if k == kind => pen + (pen - p),
+            _ => pen,
+        };
+        let mut next = None;
         match c.to_ascii_uppercase() {
             b'M' => {
-                close(&mut current, &mut out);
+                end(&mut current, &mut out, false);
                 pen = base + lex.point()?;
                 start = pen;
                 current.push(pen);
@@ -131,20 +229,28 @@ fn outlines(d: &str, tolerance: f32) -> Result<Vec<Vec<Pos2>>, Error> {
                 pen.y = lex.number()? + base.y;
                 current.push(pen);
             }
-            b'C' => {
-                let (a, b, e) = (
-                    base + lex.point()?,
-                    base + lex.point()?,
-                    base + lex.point()?,
-                );
+            upper @ (b'C' | b'S') => {
+                let a = if upper == b'C' {
+                    base + lex.point()?
+                } else {
+                    mirrored(b'C')
+                };
+                let (b, e) = (base + lex.point()?, base + lex.point()?);
                 cubic(&mut current, [pen, a, b, e], tolerance);
                 pen = e;
+                next = Some((b'C', b));
             }
-            b'Q' => {
-                let (a, e) = (base + lex.point()?, base + lex.point()?);
+            upper @ (b'Q' | b'T') => {
+                let a = if upper == b'Q' {
+                    base + lex.point()?
+                } else {
+                    mirrored(b'Q')
+                };
+                let e = base + lex.point()?;
                 let (b1, b2) = (pen + (a - pen) * (2.0 / 3.0), e + (a - e) * (2.0 / 3.0));
                 cubic(&mut current, [pen, b1, b2, e], tolerance);
                 pen = e;
+                next = Some((b'Q', a));
             }
             b'A' => {
                 let (rx, ry, turn) = (lex.number()?, lex.number()?, lex.number()?);
@@ -163,14 +269,16 @@ fn outlines(d: &str, tolerance: f32) -> Result<Vec<Vec<Pos2>>, Error> {
                 pen = e;
             }
             b'Z' => {
-                close(&mut current, &mut out);
+                current.push(start);
+                end(&mut current, &mut out, true);
                 pen = start;
                 current.push(pen);
             }
             _ => return Err(Error::Syntax(lex.at - 1)),
         }
+        control = next;
     }
-    close(&mut current, &mut out);
+    end(&mut current, &mut out, false);
     Ok(out)
 }
 
@@ -461,6 +569,10 @@ pub struct Icons {
     pub record: Icon,
     /// The instrument key's keyboard.
     pub keys: Icon,
+    /// A drum track.
+    pub drum: Icon,
+    /// A melodic track: a saw wave.
+    pub melodic: Icon,
 }
 
 impl Icons {
@@ -472,6 +584,8 @@ impl Icons {
             stop: Icon::parse(include_str!("../../../assets/icons/stop.svg"))?,
             record: Icon::parse(include_str!("../../../assets/icons/record.svg"))?,
             keys: Icon::parse(include_str!("../../../assets/icons/keyboard-keys.svg"))?,
+            drum: Icon::parse(include_str!("../../../assets/icons/drum.svg"))?,
+            melodic: Icon::parse(include_str!("../../../assets/icons/saw.svg"))?,
         })
     }
 }
@@ -560,6 +674,100 @@ mod tests {
         ] {
             assert!(Icon::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn every_shipped_icon_reads_and_draws_something() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/icons");
+        let mut read = 0;
+        for entry in std::fs::read_dir(folder).expect("the icons folder") {
+            let path = entry.expect("an entry").path();
+            let svg = std::fs::read_to_string(&path).expect("the icon");
+            let icon = Icon::parse(&svg).unwrap_or_else(|e| panic!("{path:?}: {e:?}"));
+            let pens = svg.matches("stroke-width").count();
+            assert_eq!(icon.lines.is_empty(), pens == 0, "{path:?}");
+            assert!(
+                !(icon.outlines.is_empty() && icon.lines.is_empty()),
+                "{path:?}"
+            );
+            for line in &icon.lines {
+                assert!(line.points.len() >= 2 && line.width == 2.0, "{path:?}");
+                let inside = icon.view.expand(1.0);
+                assert!(line.points.iter().all(|p| inside.contains(*p)), "{path:?}");
+            }
+            read += 1;
+        }
+        assert!(read >= 17, "{read} icons");
+    }
+
+    #[test]
+    fn a_pen_draws_lines_and_reaches_past_their_ends() {
+        let pen = |d: &str, rest: &str| {
+            let svg = format!(
+                r#"<svg viewBox="0 0 24 24"><path d="{d}" fill="none" stroke="black" stroke-width="2"{rest}/></svg>"#
+            );
+            Icon::parse(&svg).expect("it reads")
+        };
+        let round = pen("M12 5v14", r#" stroke-linecap="round""#);
+        assert!(round.outlines.is_empty(), "nothing filled");
+        let line = &round.lines[0];
+        assert_eq!(line.points, vec![pos2(12.0, 4.0), pos2(12.0, 20.0)]);
+        assert!(!line.closed);
+        // Butt ends stop where the path does.
+        let butt = pen("M5 12h14", "");
+        assert_eq!(
+            butt.lines[0].points,
+            vec![pos2(5.0, 12.0), pos2(19.0, 12.0)]
+        );
+        // A closed path is a closed line, its first point not repeated.
+        let square = pen("M4 4h16v16H4z", r#" stroke-linecap="round""#);
+        let line = &square.lines[0];
+        assert!(line.closed);
+        assert_eq!(line.points.len(), 4);
+        assert_eq!(line.points[0], pos2(4.0, 4.0));
+        // A path filled and stroked is both; one without a pen, filled.
+        let both = Icon::parse(
+            r#"<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" stroke="black"/><path d="M1 1h2v2H1z"/></svg>"#,
+        )
+        .expect("it reads");
+        assert_eq!((both.outlines.len(), both.lines.len()), (2, 1));
+        assert_eq!(
+            both.lines[0].width, 1.0,
+            "a pen is one unit wide unless told"
+        );
+        let bad =
+            r#"<svg viewBox="0 0 1 1"><path d="M0 0h1" stroke="black" stroke-width="x"/></svg>"#;
+        assert_eq!(Icon::parse(bad), Err(Error::Path));
+    }
+
+    #[test]
+    fn a_smooth_curve_mirrors_the_last_control() {
+        let lines = |d: &str| {
+            let svg = format!(
+                r#"<svg viewBox="0 0 20 20"><path d="{d}" fill="none" stroke="black"/></svg>"#
+            );
+            Icon::parse(&svg).expect("it reads").lines.remove(0).points
+        };
+        // An arch up, then its mirror down: the smooth curve's first
+        // control is the arch's last, mirrored through where they meet.
+        for (d, peak) in [
+            ("M0 0C0 10 10 10 10 0S20-10 20 0", 7.5),
+            ("M0 0Q5 10 10 0T20 0", 5.0),
+            ("m0 0q5 10 10 0t10 0", 5.0),
+        ] {
+            let points = lines(d);
+            let (first, second): (Vec<Pos2>, Vec<Pos2>) = points.iter().partition(|p| p.x <= 10.0);
+            let high = first.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+            let low = second.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            assert!((high - peak).abs() < 0.05, "{d}: {high}");
+            assert!((low + peak).abs() < 0.05, "{d}: {low}");
+            assert!(first.iter().all(|p| p.y >= -1e-4), "{d}");
+            assert!(second.iter().all(|p| p.y <= 1e-4), "{d}");
+        }
+        // After anything else, the pen is the first control: a smooth
+        // curve after a line starts along its chord to the second.
+        let points = lines("M0 0L10 0S20 10 20 0");
+        assert!(points.iter().all(|p| p.y >= -1e-4));
     }
 
     #[test]
