@@ -1479,7 +1479,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::project::TRACK_COLOURS;
-    use crate::request::tests::SAMPLES;
+    use crate::request::tests::samples;
     use crate::{Command, StepEdit};
 
     /// Values a type accepts, its bounds included, and values just past
@@ -1719,7 +1719,7 @@ pub(crate) mod tests {
     #[test]
     fn pattern_d1_the_samples_cover_the_registry() {
         let mut seen = BTreeSet::new();
-        for text in SAMPLES {
+        for text in samples() {
             let value = confu_json::parse(text).unwrap();
             let spec = check(&value).unwrap_or_else(|e| panic!("{text}: {e:?}"));
             assert_eq!(Some(spec.name), value.get("type").and_then(Value::as_str));

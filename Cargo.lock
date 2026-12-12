@@ -130,6 +130,7 @@ name = "confu-control"
 version = "0.1.0"
 dependencies = [
  "confu-json",
+ "confu-legacy",
  "confu-session",
  "confu-song",
  "proptest",

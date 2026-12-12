@@ -16,4 +16,5 @@ confu-song.workspace = true
 workspace = true
 
 [dev-dependencies]
+confu-legacy.workspace = true
 proptest = "1"

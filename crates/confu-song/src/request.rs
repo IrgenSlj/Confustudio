@@ -884,99 +884,19 @@ pub(crate) mod tests {
     }
 
     /// One command of every type and every step edit, each in the form the
-    /// writer gives: key order included.
-    pub(crate) const SAMPLES: &[&str] = &[
-        r#"{"type":"setSample","block":3,"sample":{"hash":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a","name":"kick.wav","bytes":4116}}"#,
-        r#"{"type":"setSample","block":3,"sample":null}"#,
-        r#"{"type":"setTempo","song":1,"tempo":128.5}"#,
-        r#"{"type":"setSwing","song":0,"swing":0.25}"#,
-        r#"{"type":"setTrackName","track":0,"name":"Kick"}"#,
-        r##"{"type":"setTrackColour","track":0,"colour":"#a1b2c3"}"##,
-        r#"{"type":"setTrackColour","track":0,"colour":null}"#,
-        r#"{"type":"setTrackMidiChannel","track":0,"channel":10}"#,
-        r#"{"type":"setTrackMidiChannel","track":0,"channel":null}"#,
-        r#"{"type":"setTrackInput","track":0,"input":[3]}"#,
-        r#"{"type":"setTrackInput","track":0,"input":[1,2]}"#,
-        r#"{"type":"setTrackInput","track":0,"input":null}"#,
-        r#"{"type":"setParam","block":3,"param":"cutoff","value":0.5}"#,
-        r#"{"type":"setParam","block":3,"param":"cutoff","value":null}"#,
-        r#"{"type":"setStep","track":0,"pattern":1,"step":2,"value":{"velocity":0.8,"chance":0.5,"condition":21,"ratchet":2,"micro":-0.25,"locks":{"cutoff":0.3},"accent":true,"note":7,"length":1.5,"chord":[4,7]}}"#,
-        r#"{"type":"setStep","track":0,"pattern":1,"step":2,"value":null}"#,
-        r#"{"type":"moveNote","track":0,"pattern":1,"from":2,"to":5,"note":-3}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"reset":true}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"velocity":0.5}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"note":12}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"played":{"note":0,"chord":[3,7],"velocity":0.9}}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"micro":0.125}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"chance":0.75}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"condition":3}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"ratchet":4}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"length":2}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"length":null}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"accent":false}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"chord":[]}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"pitch":-2.5}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"lock":"cutoff","value":0.5}}"#,
-        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"lock":"cutoff","value":null}}"#,
-        r#"{"type":"setSteps","track":0,"pattern":2,"steps":[null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}"#,
-        r#"{"type":"setSteps","track":0,"pattern":2,"steps":[null]}"#,
-        r#"{"type":"setBar","track":0,"pattern":2,"bar":1,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}"#,
-        r#"{"type":"setLength","track":0,"pattern":2,"length":12}"#,
-        r#"{"type":"setLanes","track":0,"pattern":2,"lanes":[{"param":"cutoff","points":[[0,0.25,0],[8,1,-0.5]]}]}"#,
-        r#"{"type":"setLanes","track":0,"pattern":2,"lanes":[]}"#,
-        r#"{"type":"setLfos","track":0,"lfos":[{"param":"cutoff","rate":32,"depth":-0.5,"phase":0.25,"retrigger":"note","shape":[[0,1,0],[0.5,-1,0.5]]}]}"#,
-        r#"{"type":"setLfos","track":0,"lfos":[]}"#,
-        r#"{"type":"setRows","song":0,"rows":[{"pattern":0,"bars":4},{"pattern":15,"bars":2}]}"#,
-        r#"{"type":"setRows","song":0,"rows":[]}"#,
-        r#"{"type":"addPattern","pattern":1,"name":"Break","copy":0,"at":1}"#,
-        r#"{"type":"addPattern","pattern":15,"name":"P16","at":0}"#,
-        r#"{"type":"removePattern","pattern":1}"#,
-        r#"{"type":"renamePattern","pattern":1,"name":"Chorus"}"#,
-        r#"{"type":"movePattern","pattern":1,"at":0}"#,
-        r#"{"type":"addSong","song":1,"name":"Encore","copy":0,"at":1}"#,
-        r#"{"type":"addSong","song":15,"name":"Live set","at":0}"#,
-        r#"{"type":"removeSong","song":1}"#,
-        r#"{"type":"renameSong","song":1,"name":"Opener"}"#,
-        r#"{"type":"moveSong","song":1,"at":0}"#,
-        r#"{"type":"setScene","index":7,"params":{"3":{"cutoff":0.25}}}"#,
-        r#"{"type":"insertBlock","chain":{"kind":"voice","instrument":3},"index":0,"block":{"id":40,"module":"confu.overdrive","bypass":true,"trails":true}}"#,
-        r#"{"type":"insertBlock","chain":{"kind":"master"},"index":1,"block":{"id":41,"module":"confu.ducker","key":0}}"#,
-        r#"{"type":"removeBlock","block":40}"#,
-        r#"{"type":"addReturn","send":1,"block":{"id":42,"module":"confu.reverb"}}"#,
-        r#"{"type":"removeReturn","send":1}"#,
-        r#"{"type":"setBypass","block":40,"bypass":true}"#,
-        r#"{"type":"setTrails","block":40,"trails":false}"#,
-        r#"{"type":"setKey","block":41,"key":2}"#,
-        r#"{"type":"setKey","block":41,"key":null}"#,
-        r#"{"type":"moveBlock","block":40,"chain":{"kind":"group","group":50},"index":0}"#,
-        r#"{"type":"moveBlock","block":40,"chain":{"kind":"return","send":0},"index":0}"#,
-        r#"{"type":"replaceInstrument","block":3,"module":"confu.poly"}"#,
-        r#"{"type":"replaceTrackMachine","track":0,"machine":{"kind":"drum","note":36}}"#,
-        r#"{"type":"replaceTrackMachine","track":0,"machine":{"kind":"melodic","root":-2,"rows":[0,2,4,5,7],"gate":0.5}}"#,
-        r#"{"type":"insertTrack","index":2,"track":{"kind":"drum","name":"Clap","note":39,"id":60,"instrument":3}}"#,
-        r#"{"type":"insertTrack","index":2,"track":{"kind":"melodic","name":"Bass","id":61,"instrument":62,"root":0,"rows":[0,12],"gate":1},"voice":{"channel":5,"instrument":{"id":62,"module":"confu.acid"},"effects":[{"id":63,"module":"confu.delay"}],"group":50}}"#,
-        r#"{"type":"removeTrack","track":60}"#,
-        r#"{"type":"moveTrack","track":60,"index":0}"#,
-        r#"{"type":"removeVoice","instrument":62}"#,
-        r#"{"type":"splitTrack","track":60,"instrument":64,"channel":6}"#,
-        r#"{"type":"groupTracks","tracks":[0,1],"strip":50,"name":"Drums"}"#,
-        r#"{"type":"ungroup","group":50}"#,
-        r#"{"type":"setTrackGroup","track":0,"group":50}"#,
-        r#"{"type":"setTrackGroup","track":0,"group":null}"#,
-        r#"{"type":"moveGroup","group":50,"step":-1}"#,
-        r#"{"type":"resizeGroup","group":50,"grow":true}"#,
-        r#"{"type":"renameGroup","group":50,"name":"Perc"}"#,
-        r#"{"type":"batch","commands":[{"type":"setSwing","song":0,"swing":0},{"type":"batch","commands":[]}]}"#,
-    ];
+    /// writer gives: key order included. The fuzzers seed from them too.
+    pub(crate) fn samples() -> impl Iterator<Item = &'static str> {
+        include_str!("../../../tests/protocol/commands.jsonl").lines()
+    }
 
     /// D1: the writer writes what the decoder reads. Each sample decodes,
     /// and writes back to the same JSON, key order included.
     #[test]
     fn pattern_d1_every_command_round_trips() {
-        for text in SAMPLES {
+        for text in samples() {
             let value = confu_json::parse(text).unwrap();
             let command = Command::from_value(&value).unwrap_or_else(|e| panic!("{text}: {e:?}"));
-            assert_eq!(command.to_value().to_string(), *text);
+            assert_eq!(command.to_value().to_string(), text);
         }
     }
 

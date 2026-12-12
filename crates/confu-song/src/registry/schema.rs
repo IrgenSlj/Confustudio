@@ -375,7 +375,7 @@ mod tests {
     use super::{command_schema, decimals_up_to, schema};
     use crate::registry::COMMANDS;
     use crate::registry::tests::command_cases;
-    use crate::request::tests::SAMPLES;
+    use crate::request::tests::samples;
 
     /// The keywords the generator may write: [`Validator`] checks each.
     const KNOWN: [&str; 26] = [
@@ -708,7 +708,7 @@ mod tests {
         let root = schema();
         only_known(&root);
         let v = Validator { root: &root };
-        for text in SAMPLES {
+        for text in samples() {
             let value = confu_json::parse(text).unwrap();
             assert!(v.valid(&root, &value), "refused {text}");
         }
