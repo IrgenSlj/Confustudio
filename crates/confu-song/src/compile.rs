@@ -18,8 +18,8 @@ use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
 /// Ticks per sequencer step at the default rate (sixteenths).
 const STEP_TICKS: f64 = confu_sdk::PPQ / 4.0;
 
-/// What the engine plays: a song's tempo, swing and rows, and a pattern's
-/// lengths and lanes. Transport state, never saved.
+/// What the engine plays: a song's tempo, swing and rows, and the pattern
+/// it plays outside song mode. Transport state, never saved.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cue {
     /// The song.
@@ -48,18 +48,18 @@ impl Cue {
     }
 }
 
-/// Each track's automation as modulation of its instrument, by slot: the
-/// cue pattern's lanes and the track's LFOs. A param automated by two
-/// tracks of a shared kit keeps the first track's.
+/// Each track's automation as modulation of its instrument, by slot: every
+/// pattern's lanes, which the track's sequencer picks and places, and the
+/// track's LFOs. A param automated by two tracks of a shared kit keeps the
+/// first track's.
 fn modulation(
     project: &Project,
-    cue: &Pattern,
+    bank: &[&Pattern],
     slots: &BTreeMap<BlockId, u32>,
 ) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
     let point = |p: &crate::automation::Breakpoint, scale: f64| [p.at * scale, p.value, p.tension];
     for t in &project.tracks {
-        let sequence = &cue.tracks[&t.seq];
         let entries = out.entry(slots[&t.target]).or_default();
         let mut mine: Vec<Modulation> = Vec::new();
         /// This track's entry for `param`, unless another track owns it.
@@ -72,25 +72,33 @@ fn modulation(
                 None => {
                     mine.push(Modulation {
                         param: param.to_owned(),
-                        lane: None,
+                        seq: None,
+                        lanes: Vec::new(),
                         lfos: Vec::new(),
                     });
                     mine.len() - 1
                 }
             })
         }
-        let length = f64::from(sequence.length);
-        let span = length * STEP_TICKS;
-        for lane in &sequence.lanes {
-            // Points past the sequence's length never play.
-            let points: Vec<_> = lane
-                .points
-                .iter()
-                .filter(|p| p.at < length)
-                .map(|p| point(p, STEP_TICKS))
-                .collect();
-            if let (false, Some(i)) = (points.is_empty(), entry(entries, &mut mine, &lane.param)) {
-                mine[i].lane = Some((span, points));
+        // In pattern order, as the engine wants them.
+        for pattern in bank {
+            let sequence = &pattern.tracks[&t.seq];
+            let length = f64::from(sequence.length);
+            for lane in &sequence.lanes {
+                // Points past the sequence's length never play.
+                let points: Vec<_> = lane
+                    .points
+                    .iter()
+                    .filter(|p| p.at < length)
+                    .map(|p| point(p, 1.0))
+                    .collect();
+                if let (false, Some(i)) =
+                    (points.is_empty(), entry(entries, &mut mine, &lane.param))
+                {
+                    let id = u8::try_from(pattern.id.0).expect("pattern IDs fit the sequencer");
+                    mine[i].seq = Some(slots[&t.seq]);
+                    mine[i].lanes.push((id, points));
+                }
             }
         }
         for lfo in &t.lfos {
@@ -200,6 +208,13 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
                             .map(|s| (step_offset(p.id, i), encode_step(t, s)))
                     })
             });
+            // Every pattern's length, so any of them can play next; an ID
+            // the bank skips gets 0 and is never played.
+            let mut lengths = vec![0.0; bank.last().map_or(0, |p| p.id.0 as usize + 1)];
+            for p in &bank {
+                lengths[p.id.0 as usize] = f64::from(p.tracks[&t.seq].length);
+            }
+            let lengths = (seq::LENGTH_BASE as u32, lengths);
             let rows = song
                 .rows
                 .iter()
@@ -209,10 +224,7 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
                     let values = vec![f64::from(row.pattern.0), f64::from(row.bars)];
                     (row_offset(r), values)
                 });
-            let mut params = BTreeMap::from([
-                ("swing".to_owned(), song.swing),
-                ("length".to_owned(), f64::from(cued.tracks[&t.seq].length)),
-            ]);
+            let mut params = BTreeMap::from([("swing".to_owned(), song.swing)]);
             // Pattern 0 is the sequencer's default: leave it unsaid.
             if cued.id.0 != 0 {
                 params.insert("pattern".to_owned(), f64::from(cued.id.0));
@@ -221,14 +233,14 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
                 slot: slots[&t.seq],
                 kind: "confu.seq",
                 params,
-                data: steps.chain(rows).collect(),
+                data: steps.chain([lengths]).chain(rows).collect(),
                 modulation: Vec::new(),
                 bypass: 0,
             }
         })
         .collect();
     let routing = project.topology();
-    let mut modulated = modulation(project, cued, &slots);
+    let mut modulated = modulation(project, &bank, &slots);
     // A missing pedal is a hole in its chain: no slot, no module.
     modules.extend(routing.blocks().filter(|b| !b.is_missing()).map(|block| {
         let mut params = project.params.get(&block.id).cloned().unwrap_or_default();
@@ -544,7 +556,8 @@ mod tests {
         let patch = compile(&project, Cue::first(&project));
         let kick = patch.modules.iter().find(|m| m.slot == 0).unwrap();
         let offsets: Vec<u32> = kick.data.iter().map(|(o, _)| *o).collect();
-        assert_eq!(offsets, [0, 4, 8, 12, 15]);
+        // The steps, then the one write of the bank's lengths.
+        assert_eq!(offsets, [0, 4, 8, 12, 15, seq::LENGTH_BASE as u32]);
         assert_eq!(kick.data[0].1.len(), seq::FIELDS - seq::CHORD);
     }
 }

@@ -91,14 +91,16 @@ pub fn bypass_code(module: &str, bypass: bool, trails: bool) -> u16 {
     }
 }
 
-/// The modulation of one param, in ticks: points are `[at, value,
-/// tension]`.
+/// The modulation of one param: points are `[at, value, tension]`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Modulation {
     /// Param id.
     pub param: String,
-    /// `(span in ticks, points)`.
-    pub lane: Option<(f64, Vec<[f64; 3]>)>,
+    /// Slot of the sequencer whose pattern picks and places the lanes.
+    pub seq: Option<u32>,
+    /// `(pattern, points)` in pattern order, `at` in steps from the
+    /// pattern's loop start.
+    pub lanes: Vec<(u8, Vec<[f64; 3]>)>,
     /// LFOs added to the value.
     pub lfos: Vec<Lfo>,
 }
@@ -304,14 +306,17 @@ fn modulation_value(list: &[Modulation]) -> Value {
         list.iter()
             .map(|m| {
                 let mut fields = vec![("param", Value::from(m.param.as_str()))];
-                if let Some((span, lane)) = &m.lane {
-                    fields.push((
-                        "lane",
+                if let Some(seq) = m.seq {
+                    fields.push(("seq", Value::Number(f64::from(seq))));
+                }
+                if !m.lanes.is_empty() {
+                    let lanes = m.lanes.iter().map(|(pattern, lane)| {
                         object(vec![
-                            ("span", Value::Number(*span)),
+                            ("pattern", Value::Number(f64::from(*pattern))),
                             ("points", points(lane)),
-                        ]),
-                    ));
+                        ])
+                    });
+                    fields.push(("lanes", Value::Array(lanes.collect())));
                 }
                 if !m.lfos.is_empty() {
                     let lfos = m.lfos.iter().map(|lfo| {

@@ -1199,8 +1199,15 @@ impl Engine {
                         {
                             *note_tick = tick;
                         }
+                        // The sequencer feeding the slot ran first (it is
+                        // an event source), so it knows this block's steps.
                         for live in modulation.iter_mut() {
-                            live.evaluate(tick, *note_tick);
+                            let place = live
+                                .spec
+                                .seq
+                                .and_then(|s| self.slots.get(s)?.as_ref())
+                                .and_then(|s| s.module.loop_at(tick));
+                            live.evaluate(tick, *note_tick, place);
                         }
                         *stale_modulation = false;
                     }

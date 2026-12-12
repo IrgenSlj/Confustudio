@@ -483,7 +483,7 @@ fn a_live_replacement_rebuilds_modules_it_does_not_carry() {
 fn modulated_synth(modulation: bool) -> Patch {
     let modulation = if modulation {
         r#", "modulation": [
-            {"param": "cutoff", "lane": {"span": 3840, "points": [[0, 0.2, 0], [1920, 0.9, 0.6], [3600, 0.4, -0.5]]}},
+            {"param": "cutoff", "seq": 0, "lanes": [{"pattern": 0, "points": [[0, 0.2, 0], [8, 0.9, 0.6], [15, 0.4, -0.5]]}]},
             {"param": "resonance", "lfos": [{"period": 480, "depth": 0.5, "phase": 0.25, "retrigger": "note",
                 "shape": [[0, -1, 0], [0.5, 1, 0.3]]}]},
             {"param": "level", "lfos": [{"period": 1920, "depth": -0.3, "retrigger": "free",
@@ -567,7 +567,7 @@ fn a_step_lock_wins_over_a_lane_while_it_holds() {
             r#"{{"tempo": {EXACT_TEMPO}, "modules": [
                 {{"slot": 0, "type": "confu.seq", "data": {data}}},
                 {{"slot": 1, "type": "confu.osc", "params": {{"level": 0.8}},
-                  "modulation": [{{"param": "level", "lane": {{"span": 3840, "points": [[0, 0, 0]]}}}}]}}
+                  "modulation": [{{"param": "level", "seq": 0, "lanes": [{{"pattern": 0, "points": [[0, 0, 0]]}}]}}]}}
             ],
             "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
             "output": [1, "out"]}}"#
@@ -595,27 +595,30 @@ fn a_step_lock_wins_over_a_lane_while_it_holds() {
 
 #[test]
 fn the_engine_reports_the_live_value_of_an_automated_param() {
-    // A level lane ramping 0 → 1 over one bar: half a bar in, the knob
-    // sits half way and the engine reports the value there (the level
-    // follows the fader law, so that is about -20 dB).
+    // A level lane ramping 0 → 1 over the first 16 steps of a 32-step
+    // pattern: 8 steps in, the knob sits half way and the engine reports
+    // the value there (the level follows the fader law, so that is about
+    // -20 dB).
     let patch = Patch::from_json(&format!(
         r#"{{"tempo": {EXACT_TEMPO}, "modules": [
-            {{"slot": 0, "type": "confu.osc", "params": {{"level": 0.8}},
-              "modulation": [{{"param": "level", "lane": {{"span": 7680, "points": [[0, 0, 0], [3840, 1, 0]]}}}}]}}
+            {{"slot": 0, "type": "confu.seq", "params": {{"length": 32}}}},
+            {{"slot": 1, "type": "confu.osc", "params": {{"level": 0.8}},
+              "modulation": [{{"param": "level", "seq": 0, "lanes": [{{"pattern": 0, "points": [[0, 0, 0], [16, 1, 0]]}}]}}]}}
         ],
-        "output": [0, "out"]}}"#
+        "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
+        "output": [1, "out"]}}"#
     ), &confu_modules::MODULES)
     .unwrap();
     let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
     let mut pairs = [[0.0; 2]; 4];
     assert_eq!(
-        e.modulated(0, &mut pairs),
+        e.modulated(1, &mut pairs),
         0,
         "nothing before the first block"
     );
     e.play();
     render_sliced(&mut e, 8 * 3840, 128); // 8 steps of 3840 frames
-    assert_eq!(e.modulated(0, &mut pairs), 1);
+    assert_eq!(e.modulated(1, &mut pairs), 1);
     assert_eq!(pairs[0][0], 1.0, "param index of level");
     let osc = confu_modules::REGISTRY
         .iter()
@@ -625,7 +628,7 @@ fn the_engine_reports_the_live_value_of_an_automated_param() {
     let travel = level.to_normalized(pairs[0][1]);
     assert!((travel - 0.5).abs() < 0.05, "half way: {travel}");
     assert_eq!(
-        e.modulated(1, &mut pairs),
+        e.modulated(2, &mut pairs),
         0,
         "an empty slot reports nothing"
     );

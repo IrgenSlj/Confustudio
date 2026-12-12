@@ -377,7 +377,7 @@ played on it: songs are made of patterns, patterns of track sequences.
   it only through its steps' locks and its lanes; scenes are recalled by
   hand. No kit per pattern: one sound keeps every switch instant and lets
   any pattern follow any other.
-- The pattern bank holds 1 to 16 patterns (128 from M4) in display order.
+- The pattern bank holds 1 to 128 patterns in display order.
   Each has a stable ID (smallest free first), a name of up to 8
   characters and a sequence per track: length, steps and automation
   lanes. A track a pattern does not hold rests there; that default
@@ -396,10 +396,17 @@ played on it: songs are made of patterns, patterns of track sequences.
   ("Row n"), each track's length and lanes copy into its sequences, and
   tempo, swing and rows become "Song 1".
 - Compiling takes a cue (song, pattern): the song gives tempo, swing and
-  rows, the pattern the lengths and lanes. Each sequencer plays pattern
-  `n` from its slot `n`, so an edit never moves the pattern playing. M4
-  sizes the slots to the bank at install and switches lengths and lanes
-  with the pattern at its loop end.
+  rows, the cue the pattern played outside the song. Each sequencer holds
+  the whole bank, every pattern's steps and length, at a fixed size so an
+  edit reaches any pattern without allocating, and plays pattern `n` from
+  its slot `n`, so an edit never moves the pattern playing.
+- A new pattern, and joining or leaving the song, waits for the playing
+  pattern's loop end. In the song each row starts its pattern at the row's
+  first bar, so what plays is a function of the playhead alone.
+- A lane belongs to one pattern and runs in steps over its loop. The
+  sequencer that feeds the track's instrument says which pattern plays
+  and where in its loop; while the pattern has no lane, the param plays
+  its own value.
 - The selection names a song and a pattern, fitted like tracks (C9); a
   take records into the pattern it plays.
 - Check: random bank, song and step edits keep every reference valid and

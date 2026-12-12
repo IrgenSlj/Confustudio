@@ -148,7 +148,7 @@ Set or clear one step. Undo: merge.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `step` | integer in [0, 63] | Step, from 0. |
 | `value` | [step](#step) or `null` | The step; `null` clears it. |
 
@@ -159,7 +159,7 @@ Move a melodic note to an empty step, or change its pitch in place. Undo: step.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `from` | integer in [0, 63] | Its step. |
 | `to` | integer in [0, 63] | The step it moves to; the same step changes only its pitch. |
 | `note` | integer in [-127, 127] semitones | Its note there, above the track's root. |
@@ -171,7 +171,7 @@ Change one thing about a step, as a gesture on its pad does. An empty step start
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `step` | integer in [0, 63] | Step, from 0. |
 | `edit` | object with one of: `reset` · `velocity` · `note` · `played` · `micro` · `chance` · `condition` · `ratchet` · `length` · `accent` · `chord` · `pitch` · `lock` and `value` | The change, named by its one key. |
 | `edit.reset` | `true` | Back to the track's default step. |
@@ -199,7 +199,7 @@ Replace all the steps of one track in a pattern (paste, clear). Undo: merge.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `steps` | list: 1 to 64 × [step](#step) or `null` | Its steps from the first; the rest are empty. |
 
 ## `setBar`
@@ -209,7 +209,7 @@ Replace one bar of a track in a pattern; the rest is kept. Undo: step.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `bar` | integer in [0, 3] | Bar, from 0. |
 | `steps` | list: exactly 16 × [step](#step) or `null` | Its steps. |
 
@@ -220,7 +220,7 @@ Set how many steps a track plays in a pattern; steps past it are kept. Undo: mer
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `length` | integer in [1, 64] steps | Length. |
 
 ## `setLanes`
@@ -230,7 +230,7 @@ Replace a track's automation lanes in a pattern. Undo: merge.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `lanes` | [lanes](#lanes) | The lanes. |
 
 ## `setLfos`
@@ -257,10 +257,10 @@ Add a pattern to the bank: a copy of another, which then changes apart, or empty
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pattern` | integer in [0, 15] | Its ID, unused in the bank. |
+| `pattern` | integer in [0, 127] | Its ID, unused in the bank. |
 | `name` | text of 1 to 8 characters | Its name. |
-| `copy` | integer in [0, 15] (optional) | The pattern to copy; absent is empty. |
-| `at` | integer in [0, 15] | Its place in the bank, from 0. |
+| `copy` | integer in [0, 127] (optional) | The pattern to copy; absent is empty. |
+| `at` | integer in [0, 127] | Its place in the bank, from 0. |
 
 ## `removePattern`
 
@@ -268,7 +268,7 @@ Remove a pattern and every song row that plays it; the bank keeps at least one. 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 
 ## `renamePattern`
 
@@ -276,7 +276,7 @@ Rename a pattern. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `name` | text of 1 to 8 characters | Its name. |
 
 ## `movePattern`
@@ -285,8 +285,8 @@ Move a pattern in the bank. Undo: step.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
-| `at` | integer in [0, 15] | Its new place, from 0. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
+| `at` | integer in [0, 127] | Its new place, from 0. |
 
 ## `addSong`
 
@@ -684,7 +684,7 @@ A row of a song: a pattern played for some bars.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `pattern` | integer in [0, 127] | The pattern, by ID. |
 | `bars` | integer in [1, 64] bars | Length. |
 
 ## Modules

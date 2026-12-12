@@ -1,9 +1,13 @@
 //! Parameter modulation: automation lanes and LFOs, evaluated against the
 //! transport's musical time.
 //!
-//! - A **lane** is a breakpoint curve over a span of ticks (a track's loop):
-//!   it sets the param's normalized value. A step lock on the same param wins
-//!   while it holds, as the more specific edit.
+//! - A **lane** is a breakpoint curve over one pattern's loop, in steps from
+//!   the loop's start: it sets the param's normalized value. The sequencer
+//!   that plays the slot picks the lane by the pattern it plays and places it
+//!   ([`confu_sdk::Module::loop_at`]), so a lane follows its pattern through
+//!   switches, songs and rate changes. While the playing pattern has no lane
+//!   the param is left alone. A step lock on the same param wins while it
+//!   holds, as the more specific edit.
 //! - An **LFO** adds `depth × shape(phase)` to the normalized value. Its
 //!   phase comes from ticks: free-running from the song start, restarted each
 //!   bar, or restarted by each note the slot receives.
@@ -27,7 +31,7 @@ pub const MAX_LFOS: usize = 4;
 /// straight line, toward 1 it rises late, toward -1 it rises early.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
-    /// Lane: ticks from the span start. Shape: phase, `0..1`.
+    /// Lane: steps from the loop's start. Shape: phase, `0..1`.
     pub at: f64,
     /// Lane: normalized value, `0..1`. Shape: `-1..1`.
     pub value: f32,
@@ -46,12 +50,12 @@ pub enum Retrigger {
     Note,
 }
 
-/// A breakpoint lane over a loop.
+/// A breakpoint lane over one pattern's loop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lane {
-    /// Loop length in ticks.
-    pub span: f64,
-    /// Sorted by `at`, within `0..span`.
+    /// The pattern it automates.
+    pub pattern: u8,
+    /// Sorted by `at`, at or after the loop's start.
     pub points: Vec<Point>,
 }
 
@@ -76,8 +80,12 @@ pub struct Lfo {
 pub struct Modulation {
     /// Param index in the module's descriptor.
     pub param: usize,
-    /// Sets the value, when present.
-    pub lane: Option<Lane>,
+    /// The slot of the sequencer that plays this one, which picks and places
+    /// the lanes; needed when there are lanes.
+    pub seq: Option<usize>,
+    /// Set the value while their pattern plays: sorted by pattern, at most
+    /// one each.
+    pub lanes: Vec<Lane>,
     /// Add to the value.
     pub lfos: Vec<Lfo>,
 }
@@ -100,11 +108,16 @@ impl Modulation {
                 })
                 && points.windows(2).all(|w| w[0].at < w[1].at)
         };
-        if let Some(lane) = &self.lane {
-            // A span of zero or less has no room for a point.
-            let valid = lane.span.is_finite()
-                && !lane.points.is_empty()
-                && sorted(&lane.points, lane.span, 0.0);
+        if !self.lanes.is_empty() && self.seq.is_none() {
+            return Err(format!("lanes on `{name}` have no sequencer"));
+        }
+        if !self.lanes.windows(2).all(|w| w[0].pattern < w[1].pattern) {
+            return Err(format!(
+                "lanes on `{name}` are not one per pattern in order"
+            ));
+        }
+        for lane in &self.lanes {
+            let valid = !lane.points.is_empty() && sorted(&lane.points, f64::INFINITY, 0.0);
             if !valid {
                 return Err(format!("lane on `{name}` is malformed"));
             }
@@ -149,10 +162,9 @@ fn segment(from: Point, to_value: f32, u: f64) -> f32 {
 }
 
 impl Lane {
-    /// The lane's value at `tick`: holds the first value before the first
-    /// point and the last value after the last one.
-    pub fn at(&self, tick: f64) -> f32 {
-        let x = wrap(tick, self.span);
+    /// The lane's value `x` steps into its loop: holds the first value
+    /// before the first point and the last value after the last one.
+    pub fn at(&self, x: f64) -> f32 {
         let points = &self.points;
         let next = points.partition_point(|p| p.at <= x);
         if next == 0 {
@@ -209,7 +221,8 @@ impl Lfo {
 pub struct Live {
     /// What modulates the param.
     pub spec: Modulation,
-    /// Lane value from the last evaluation, if the param has a lane.
+    /// Lane value from the last evaluation, if the playing pattern has a
+    /// lane.
     lane: Option<f32>,
     /// Sum of the LFOs from the last evaluation.
     lfo: f32,
@@ -228,9 +241,15 @@ impl Live {
         }
     }
 
-    /// Evaluates at `tick`; `note` is the tick of the slot's last note-on.
-    pub fn evaluate(&mut self, tick: f64, note: f64) {
-        self.lane = self.spec.lane.as_ref().map(|lane| lane.at(tick));
+    /// Evaluates at `tick`; `note` is the tick of the slot's last note-on,
+    /// `place` the pattern the sequencer plays there and the steps since its
+    /// loop began.
+    pub fn evaluate(&mut self, tick: f64, note: f64, place: Option<(u8, f64)>) {
+        let lanes = &self.spec.lanes;
+        self.lane = place.and_then(|(pattern, x)| {
+            let i = lanes.binary_search_by_key(&pattern, |l| l.pattern).ok()?;
+            Some(lanes[i].at(x))
+        });
         self.lfo = self
             .spec
             .lfos
@@ -313,51 +332,37 @@ mod tests {
             retrigger: Retrigger::Free,
             shape: points(1.0, -1.0),
         };
+        let lane = |pattern| Lane {
+            pattern,
+            points: points(64.0, 0.0),
+        };
         let edge = Modulation {
             param: descriptor.params.len() - 1,
-            lane: Some(Lane {
-                span: 3840.0,
-                points: points(3840.0, 0.0),
-            }),
+            seq: Some(0),
+            lanes: vec![lane(0), lane(u8::MAX)],
             lfos: vec![lfo(-1.0), lfo(1.0), lfo(0.0), lfo(1.0)],
         };
         assert_eq!(edge.lfos.len(), MAX_LFOS);
         assert_eq!(edge.check(descriptor), Ok(()));
         type Break = (&'static str, fn(&mut Modulation));
-        let past: [Break; 26] = [
+        let past: [Break; 27] = [
             ("param", |m| m.param += 1),
-            ("span zero", |m| m.lane.as_mut().unwrap().span = 0.0),
-            ("span infinite", |m| {
-                m.lane.as_mut().unwrap().span = f64::INFINITY
-            }),
-            ("no points", |m| m.lane.as_mut().unwrap().points.clear()),
+            ("lanes without a sequencer", |m| m.seq = None),
+            ("two lanes on a pattern", |m| m.lanes[1].pattern = 0),
+            ("lanes out of order", |m| m.lanes.swap(0, 1)),
+            ("no points", |m| m.lanes[1].points.clear()),
             ("a point too many", |m| {
-                let points = &mut m.lane.as_mut().unwrap().points;
-                points.push(point(3839.5, 1.0, 0.0));
+                m.lanes[1].points.push(point(63.5, 1.0, 0.0));
             }),
-            ("at the end", |m| {
-                m.lane.as_mut().unwrap().points[63].at = 3840.0
-            }),
-            ("before the start", |m| {
-                m.lane.as_mut().unwrap().points[0].at = -1.0
-            }),
-            ("at NaN", |m| {
-                m.lane.as_mut().unwrap().points[0].at = f64::NAN
-            }),
-            ("value below", |m| {
-                m.lane.as_mut().unwrap().points[0].value = -0.01
-            }),
-            ("value above", |m| {
-                m.lane.as_mut().unwrap().points[63].value = 1.01
-            }),
-            ("tension below", |m| {
-                m.lane.as_mut().unwrap().points[0].tension = -1.01
-            }),
-            ("tension above", |m| {
-                m.lane.as_mut().unwrap().points[63].tension = 1.01
-            }),
+            ("at infinity", |m| m.lanes[1].points[63].at = f64::INFINITY),
+            ("before the start", |m| m.lanes[1].points[0].at = -1.0),
+            ("at NaN", |m| m.lanes[1].points[0].at = f64::NAN),
+            ("value below", |m| m.lanes[1].points[0].value = -0.01),
+            ("value above", |m| m.lanes[1].points[63].value = 1.01),
+            ("tension below", |m| m.lanes[1].points[0].tension = -1.01),
+            ("tension above", |m| m.lanes[1].points[63].tension = 1.01),
             ("two at once", |m| {
-                let points = &mut m.lane.as_mut().unwrap().points;
+                let points = &mut m.lanes[1].points;
                 points[1].at = points[0].at;
             }),
             ("an LFO too many", |m| m.lfos.push(m.lfos[0].clone())),
@@ -384,26 +389,64 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_interpolates_holds_and_loops() {
+    fn a_lane_interpolates_and_holds() {
         let lane = Lane {
-            span: 3840.0,
-            points: vec![point(960.0, 0.2, 0.0), point(1920.0, 0.8, 0.0)],
+            pattern: 0,
+            points: vec![point(4.0, 0.2, 0.0), point(8.0, 0.8, 0.0)],
         };
         assert_eq!(lane.at(0.0), 0.2, "holds the first value before it");
-        assert_eq!(lane.at(1440.0), 0.5);
-        assert_eq!(lane.at(3000.0), 0.8, "holds the last value after it");
-        assert_eq!(lane.at(3840.0 + 1440.0), 0.5, "loops over its span");
-        // On a point's tick the lane reads the point itself, not the end of
+        assert_eq!(lane.at(6.0), 0.5);
+        assert_eq!(lane.at(12.5), 0.8, "holds the last value after it");
+        // On a point's step the lane reads the point itself, not the end of
         // the segment before it, which can round a step away.
         let lane = Lane {
-            span: 3840.0,
+            pattern: 0,
             points: vec![
                 point(0.0, 0.15, 0.0),
-                point(960.0, 0.7, 0.0),
-                point(1920.0, 0.15, 0.0),
+                point(4.0, 0.7, 0.0),
+                point(8.0, 0.15, 0.0),
             ],
         };
-        assert_eq!(lane.at(960.0), 0.7);
+        assert_eq!(lane.at(4.0), 0.7);
+    }
+
+    #[test]
+    fn pattern_c11_the_playing_pattern_picks_its_lane_and_others_pass_through() {
+        use confu_sdk::ModuleFactory;
+        let osc = confu_modules::MODULES
+            .descriptors()
+            .iter()
+            .find(|d| d.id == "confu.osc")
+            .unwrap();
+        let level = osc.param_index("level").unwrap();
+        let p = &osc.params[level];
+        let flat = |pattern, value| Lane {
+            pattern,
+            points: vec![point(0.0, value, 0.0)],
+        };
+        let mut live = Live::new(Modulation {
+            param: level,
+            seq: Some(0),
+            lanes: vec![flat(2, 0.25), flat(9, 0.75), flat(200, 1.0)],
+            lfos: Vec::new(),
+        });
+        let base = p.from_normalized(0.5);
+        for (place, want) in [
+            (Some((2, 3.5)), Some(0.25)),
+            (Some((9, 0.0)), Some(0.75)),
+            (Some((200, 63.0)), Some(1.0)),
+            (Some((3, 1.0)), None),
+            (Some((0, 1.0)), None),
+            (Some((255, 1.0)), None),
+            (None, None),
+        ] {
+            live.evaluate(0.0, 0.0, place);
+            let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
+            assert_eq!(live.apply(osc, base, false), want, "{place:?}");
+        }
+        // A lock wins over the lane.
+        live.evaluate(0.0, 0.0, Some((2, 0.0)));
+        assert_eq!(live.apply(osc, base, true), base);
     }
 
     #[test]
@@ -431,7 +474,8 @@ mod tests {
         let freq = &osc.params[0];
         let mut live = Live::new(Modulation {
             param: 0,
-            lane: None,
+            seq: None,
+            lanes: Vec::new(),
             lfos: vec![Lfo {
                 period: 3840.0,
                 depth: 0.5,
@@ -446,7 +490,7 @@ mod tests {
         assert_ne!(freq.from_normalized(freq.to_normalized(base)), base);
         assert_eq!(live.apply(osc, base, false), base);
         // A quarter of the range up from the middle.
-        live.evaluate(0.0, 0.0);
+        live.evaluate(0.0, 0.0, None);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
         assert!((live.apply(osc, middle, false) - want).abs() < 1e-3 * want);
@@ -496,13 +540,14 @@ mod tests {
         // Depth scales the shape: half depth where the shape is at half.
         let mut live = Live::new(Modulation {
             param: 0,
-            lane: None,
+            seq: None,
+            lanes: Vec::new(),
             lfos: vec![Lfo {
                 depth: 0.5,
                 ..lfo(Retrigger::Free)
             }],
         });
-        live.evaluate(480.0, 0.0);
+        live.evaluate(480.0, 0.0, None);
         assert_eq!(live.lfo, 0.25);
         let note = lfo(Retrigger::Note);
         assert_eq!(note.phase_at(1000.0, 1000.0), 0.0, "a note restarts it");

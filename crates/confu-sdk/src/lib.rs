@@ -155,6 +155,15 @@ pub trait Module: Send {
         None
     }
 
+    /// The pattern a sequencer plays at `tick`, and the steps (fractional)
+    /// since that pattern's loop began: what positions the pattern's
+    /// automation.
+    /// Answers for the ticks of the block just rendered and, while stopped,
+    /// for the parked position. Called between modules; must not allocate.
+    fn loop_at(&self, _tick: f64) -> Option<(u8, f64)> {
+        None
+    }
+
     /// Fundamental frequency for the display trigger. Zero means no stable pitch.
     fn display_pitch(&self) -> f32 {
         0.0

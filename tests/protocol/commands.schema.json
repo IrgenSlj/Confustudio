@@ -438,7 +438,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "step": {
           "description": "Step, from 0.",
@@ -484,7 +484,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "from": {
           "description": "Its step.",
@@ -532,7 +532,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "step": {
           "description": "Step, from 0.",
@@ -854,7 +854,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "steps": {
           "description": "Its steps from the first; the rest are empty.",
@@ -898,7 +898,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "bar": {
           "description": "Bar, from 0.",
@@ -949,7 +949,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "length": {
           "description": "Length. In steps.",
@@ -983,7 +983,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "lanes": {
           "description": "The lanes.",
@@ -1063,7 +1063,7 @@
           "description": "Its ID, unused in the bank.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "name": {
           "description": "Its name.",
@@ -1078,7 +1078,7 @@
             {
               "type": "integer",
               "minimum": 0,
-              "maximum": 15
+              "maximum": 127
             },
             {
               "type": "null"
@@ -1089,7 +1089,7 @@
           "description": "Its place in the bank, from 0.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         }
       },
       "required": [
@@ -1111,7 +1111,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         }
       },
       "required": [
@@ -1131,7 +1131,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "name": {
           "description": "Its name.",
@@ -1159,13 +1159,13 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "at": {
           "description": "Its new place, from 0.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         }
       },
       "required": [
@@ -2663,7 +2663,7 @@
           "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 15
+          "maximum": 127
         },
         "bars": {
           "description": "Length. In bars.",

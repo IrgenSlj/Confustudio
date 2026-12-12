@@ -24,11 +24,13 @@
 //!   module's `write_data` (for `confu.seq`, offset is a step index).
 //! - The port name `events` connects event streams (sequencer → instrument);
 //!   every other port name must exist on the module's descriptor.
-//! - Optional `modulation` on a module: `[{ "param": "cutoff", "lane": {
-//!   "span": ticks, "points": [[tick, normalized, tension], ...] }, "lfos": [{
-//!   "period": ticks, "depth": -1..1, "phase": 0..1, "retrigger": "free" |
-//!   "bar" | "note", "shape": [[phase, -1..1, tension], ...] }] }]` (see
-//!   [`crate::modulation`]). It always comes from the new patch, carried or not.
+//! - Optional `modulation` on a module: `[{ "param": "cutoff", "seq": slot,
+//!   "lanes": [{ "pattern": 0..255, "points": [[step, normalized, tension],
+//!   ...] }, ...], "lfos": [{ "period": ticks, "depth": -1..1, "phase": 0..1,
+//!   "retrigger": "free" | "bar" | "note", "shape": [[phase, -1..1, tension],
+//!   ...] }] }]` (see [`crate::modulation`]). Lanes need `seq`, a slot that
+//!   sends this one events. It always comes from the new patch, carried or
+//!   not.
 //! - `output` names a slot and one or two output ports (one is copied to both
 //!   channels).
 //! - Optional `carry`, `[[old slot, new slot], ...]`, makes loading a live
@@ -291,6 +293,7 @@ impl Patch {
                 pitch,
             });
         }
+        check_sequencers(&modules, &cables)?;
 
         Ok(Self {
             tempo,
@@ -431,6 +434,27 @@ fn parse_module(
     })
 }
 
+/// Each modulation names as its sequencer a slot that sends it events, so
+/// the sequencer renders first and knows the block's steps.
+fn check_sequencers(modules: &[PatchModule], cables: &[Cable]) -> Result<(), String> {
+    for m in modules {
+        for spec in &m.modulation {
+            let Some(seq) = spec.seq else { continue };
+            let events = Cable::Events {
+                from: seq,
+                to: m.slot,
+            };
+            if seq == m.slot || !cables.contains(&events) {
+                return Err(format!(
+                    "slot {}: modulation's sequencer {seq} sends it no events",
+                    m.slot
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn number(v: &Value, field: &str) -> Result<f64, String> {
     v.get(field)
         .and_then(Value::as_f64)
@@ -462,7 +486,20 @@ fn points(v: Option<&Value>) -> Result<Vec<Point>, String> {
         .collect()
 }
 
+/// Refuses a key `v` does not define, so input in an older shape fails
+/// instead of losing what it meant.
+fn known(v: &Value, what: &str, keys: &[&str]) -> Result<(), String> {
+    let fields = v
+        .as_object()
+        .ok_or_else(|| format!("{what} must be an object"))?;
+    match fields.iter().find(|(k, _)| !keys.contains(&k.as_str())) {
+        Some((k, _)) => Err(format!("{what} has no `{k}`")),
+        None => Ok(()),
+    }
+}
+
 fn parse_modulation(v: &Value, descriptor: &ModuleDescriptor) -> Result<Modulation, String> {
+    known(v, "a modulation", &["param", "seq", "lanes", "lfos"])?;
     let id = v
         .get("param")
         .and_then(Value::as_str)
@@ -470,13 +507,29 @@ fn parse_modulation(v: &Value, descriptor: &ModuleDescriptor) -> Result<Modulati
     let param = descriptor
         .param_index(id)
         .ok_or_else(|| format!("{} has no param `{id}`", descriptor.id))?;
-    let lane = match v.get("lane") {
+    let seq = match v.get("seq") {
         None | Some(Value::Null) => None,
-        Some(lane) => Some(Lane {
-            span: number(lane, "span")?,
-            points: points(lane.get("points"))?,
-        }),
+        seq => Some(slot_number(seq)?),
     };
+    let mut lanes = Vec::new();
+    if let Some(list) = v.get("lanes") {
+        let list = list.as_array().ok_or("`lanes` must be an array")?;
+        if list.len() > usize::from(u8::MAX) + 1 {
+            return Err("at most one lane per pattern".to_owned());
+        }
+        for lane in list {
+            known(lane, "a lane", &["pattern", "points"])?;
+            let pattern = lane
+                .get("pattern")
+                .and_then(Value::as_f64)
+                .filter(|n| n.fract() == 0.0 && (0.0..=f64::from(u8::MAX)).contains(n))
+                .ok_or("a lane's `pattern` must be an integer in 0..=255")?;
+            lanes.push(Lane {
+                pattern: pattern as u8,
+                points: points(lane.get("points"))?,
+            });
+        }
+    }
     let mut lfos = Vec::new();
     if let Some(list) = v.get("lfos") {
         let list = list.as_array().ok_or("`lfos` must be an array")?;
@@ -484,6 +537,11 @@ fn parse_modulation(v: &Value, descriptor: &ModuleDescriptor) -> Result<Modulati
             return Err(format!("at most {MAX_LFOS} LFOs"));
         }
         for lfo in list {
+            known(
+                lfo,
+                "an LFO",
+                &["period", "depth", "phase", "retrigger", "shape"],
+            )?;
             let retrigger = match lfo.get("retrigger").and_then(Value::as_str) {
                 None | Some("free") => Retrigger::Free,
                 Some("bar") => Retrigger::Bar,
@@ -499,5 +557,10 @@ fn parse_modulation(v: &Value, descriptor: &ModuleDescriptor) -> Result<Modulati
             });
         }
     }
-    Ok(Modulation { param, lane, lfos })
+    Ok(Modulation {
+        param,
+        seq,
+        lanes,
+        lfos,
+    })
 }

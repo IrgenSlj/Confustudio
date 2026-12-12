@@ -2452,9 +2452,10 @@ mod tests {
     #[test]
     fn rejects_what_the_engine_cannot_load() {
         let text = Project::factory().to_json();
+        let past_the_bank = format!(r#""id":{MAX_PATTERNS},"name":"P1""#);
         for (from, to) in [
             (r#""tempo":122"#, r#""tempo":1000"#),
-            (r#""id":0,"name":"P1""#, r#""id":16,"name":"P1""#),
+            (r#""id":0,"name":"P1""#, past_the_bank.as_str()),
             (r#""length":16"#, r#""length":65"#),
             (r#""8":{"#, r#""8":{"nope":1,"#),
             (r#""module":"confu.drums""#, r#""module":"confu.nope""#),

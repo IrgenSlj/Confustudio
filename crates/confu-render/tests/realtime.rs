@@ -111,13 +111,19 @@ fn a_full_song_renders_without_allocating() {
 
 const BEAT: &str = include_str!("../../../examples/beat.json");
 
+/// Two bars in song mode, one per pattern, so the cutoff follows one lane
+/// and then switches to the other.
 #[test]
 fn modulation_evaluates_without_allocating() {
     let patch = confu_engine::Patch::from_json(
         r#"{"modules": [
-            {"slot": 0, "type": "confu.seq", "data": [[0, 0, 1, 1, 0, 0.5], [8, 5, 1, 1, 0, 0.5]]},
+            {"slot": 0, "type": "confu.seq", "params": {"song": 1},
+             "data": [[0, 0, 1, 1, 0, 0.5], [8, 5, 1, 1, 0, 0.5], [68, 3, 1, 1, 0, 0.5],
+                      [8192, 0, 1], [8193, 1, 1]]},
             {"slot": 1, "type": "confu.synth", "modulation": [
-                {"param": "cutoff", "lane": {"span": 3840, "points": [[0, 0.1, 0], [1920, 0.9, 0.5]]},
+                {"param": "cutoff", "seq": 0, "lanes": [
+                    {"pattern": 0, "points": [[0, 0.1, 0], [8, 0.9, 0.5]]},
+                    {"pattern": 1, "points": [[0, 0.7, 0], [12, 0.2, -0.5]]}],
                  "lfos": [{"period": 960, "depth": 0.2, "retrigger": "note", "shape": [[0, -1, 0], [0.5, 1, 0]]}]}
             ]},
             {"slot": 2, "type": "confu.synth"}

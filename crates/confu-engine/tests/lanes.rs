@@ -1,0 +1,124 @@
+//! C11: a lane belongs to a pattern. The sequencer feeding the slot says
+//! which pattern plays and where in its loop, so the lane follows pattern
+//! switches and song rows, on any block size.
+
+use confu_engine::{Engine, Patch};
+use confu_modules::seq::{LENGTH_BASE, SONG_BASE};
+
+const SR: f32 = 48_000.0;
+/// At 120 BPM a sixteenth step is 6000 frames and a bar 96 000.
+const STEP: usize = 6_000;
+const BAR: usize = 16 * STEP;
+
+/// A sequencer feeding an oscillator whose level (base 0.8) has a flat
+/// lane on pattern 2 and a rising one on pattern 5, which loops every 8
+/// steps; pattern 9 has none. `song` plays rows 2, 5, 9, one bar each.
+fn patch(song: bool) -> Patch {
+    Patch::from_json(
+        &format!(
+            r#"{{"tempo": 120, "modules": [
+                {{"slot": 0, "type": "confu.seq", "params": {{"song": {song}, "pattern": 2}},
+                  "data": [[128, 0, 1, 1, 0, 0.5], [320, 0, 1, 1, 0, 0.5], [576, 0, 1, 1, 0, 0.5],
+                           [{lengths}, 8], [{row}, 2, 1], [{row1}, 5, 1], [{row2}, 9, 1]]}},
+                {{"slot": 1, "type": "confu.osc", "params": {{"level": 0.8}},
+                  "modulation": [{{"param": "level", "seq": 0, "lanes": [
+                      {{"pattern": 2, "points": [[0, 0.2, 0]]}},
+                      {{"pattern": 5, "points": [[0, 0, 0], [8, 1, 0]]}}]}}]}}
+            ],
+            "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
+            "output": [1, "out"]}}"#,
+            song = u8::from(song),
+            lengths = LENGTH_BASE + 5,
+            row = SONG_BASE,
+            row1 = SONG_BASE + 1,
+            row2 = SONG_BASE + 2,
+        ),
+        &confu_modules::MODULES,
+    )
+    .unwrap()
+}
+
+/// The level's normalized travel after rendering up to `frame`.
+fn level_at(engine: &mut Engine, rendered: &mut usize, frame: usize) -> f32 {
+    let mut out = vec![0.0; frame - *rendered];
+    let mut right = out.clone();
+    for (l, r) in out.chunks_mut(128).zip(right.chunks_mut(128)) {
+        engine.process(l, r);
+    }
+    *rendered = frame;
+    let mut pairs = [[0.0; 2]; 1];
+    assert_eq!(engine.modulated(1, &mut pairs), 1);
+    let level = &engine.descriptor(1).unwrap().params[1];
+    assert_eq!(level.id, "level");
+    level.to_normalized(pairs[0][1])
+}
+
+#[test]
+fn pattern_c11_lanes_follow_the_song_rows() {
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch(true));
+    e.play();
+    let mut at = 0;
+    let base = e.descriptor(1).unwrap().params[1].to_normalized(0.8);
+    let mut check = |frame: usize, expected: f32, what: &str| {
+        let got = level_at(&mut e, &mut at, frame);
+        assert!((got - expected).abs() < 0.01, "{what}: {got}");
+    };
+    check(8 * STEP, 0.2, "row 1 plays pattern 2's lane");
+    // Pattern 5 loops every 8 steps: step 12 of its row is step 4 of its
+    // second loop.
+    check(BAR + 4 * STEP, 0.5, "row 2, first loop");
+    check(BAR + 12 * STEP, 0.5, "row 2, second loop");
+    check(2 * BAR + 8 * STEP, base, "pattern 9 has no lane: the param");
+    check(3 * BAR + 8 * STEP, 0.2, "the song repeats");
+}
+
+#[test]
+fn pattern_c11_a_pattern_switch_takes_its_lane_at_the_loop_end() {
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch(false));
+    e.play();
+    let mut at = 0;
+    assert!((level_at(&mut e, &mut at, 4 * STEP) - 0.2).abs() < 1e-6);
+    // Cued mid-loop, pattern 5 waits for pattern 2's loop to end.
+    let index = e.descriptor(0).unwrap().param_index("pattern").unwrap();
+    assert!(e.set_param(0, index, 5.0));
+    assert!((level_at(&mut e, &mut at, 15 * STEP) - 0.2).abs() < 1e-6);
+    let got = level_at(&mut e, &mut at, BAR + 2 * STEP);
+    assert!((got - 0.25).abs() < 0.01, "pattern 5 from its start: {got}");
+}
+
+#[test]
+fn pattern_c11_a_parked_playhead_shows_the_lane_there() {
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch(true));
+    e.seek(((BAR + 12 * STEP) / STEP * 240) as f64);
+    let mut at = 0;
+    let got = level_at(&mut e, &mut at, 128);
+    assert!((got - 0.5).abs() < 1e-6, "row 2, step 4 of its loop: {got}");
+}
+
+#[test]
+fn pattern_c11_lanes_render_bit_identically_at_any_block_size() {
+    let render = |max_block: usize, host_block: usize| {
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, max_block, &patch(true));
+        e.play();
+        let mut left = vec![0.0; 3 * BAR];
+        let mut right = left.clone();
+        for (l, r) in left
+            .chunks_mut(host_block)
+            .zip(right.chunks_mut(host_block))
+        {
+            e.process(l, r);
+        }
+        left
+    };
+    let reference = render(128, 128);
+    for (max_block, host_block) in [(128, 7), (64, 300), (37, 37)] {
+        let other = render(max_block, host_block);
+        assert!(
+            reference
+                .iter()
+                .zip(&other)
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "blocks {max_block}/{host_block}"
+        );
+    }
+}

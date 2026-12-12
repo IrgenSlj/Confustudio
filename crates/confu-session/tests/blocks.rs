@@ -739,9 +739,14 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         .unwrap();
     assert_eq!(synth.modulation.len(), 2);
     assert_eq!(
-        synth.modulation[0].lane.as_ref().unwrap().0,
-        16.0 * 240.0,
-        "the lane spans the track's loop"
+        synth.modulation[0].lanes,
+        [(0, vec![[0.0, 0.1, 0.0], [8.0, 0.8, 0.5]])],
+        "the pattern's lane, in steps"
+    );
+    assert_eq!(
+        synth.modulation[0].seq,
+        Some(compiled.slots[&bass]),
+        "placed by the track's sequencer"
     );
     let patch = Patch::from_json(&compiled.to_json(), &confu_modules::MODULES).unwrap();
     assert!(patch.modules.iter().any(|m| m.modulation.len() == 2));

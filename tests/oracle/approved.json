@@ -1,7 +1,7 @@
 {
   "descriptors": {
-    "sha256": "60f6162df50ce30b1c614b204df7eecc1d7e56a8ffe3a185b0bf1d077f3e78d3",
-    "reason": "2026-12-12: adds confu.midi_out (H2) at the end; without it the list hashes to the owner-approved 480f1a94 (glide on clicky knobs, A4), so no earlier descriptor changed"
+    "sha256": "a1aca49e5654677bfbbdf3df3898b07ef0ca1e7fbc3c095507f584e4d8ec090a",
+    "reason": "2026-12-12: confu.seq version 7 (C11): its pattern param spans the 128-pattern bank (max 127 in 128 steps) where it spanned 16; no other descriptor changed. Before, 60f6162d added confu.midi_out (H2) to the owner-approved 480f1a94"
   },
   "render/beat@44100": {
     "sha256": "0bf9515e7b30efdf607644f0be2e1b0a79bf7f022a3db96c37daa5ff5212ef9a",
@@ -44,11 +44,15 @@
     "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): with the drums (its only 4x module) removed, the gestures render as legacy bit for bit"
   },
   "patch/gb1-demo": {
-    "sha256": "37dea464a93e4d67b6ab152eed57115d7d4125d7562e9b3e31929531b4fa44f5",
-    "reason": "2026-12-12: projects with a pattern bank (C11). The v17 rows that gave tracks different patterns migrate to combination patterns (ids 3 to 5), so the patch carries their steps and every sequencer plays the same row list; every render stays bit-identical"
+    "sha256": "0a8596cfa308c91d1faf019d5bcaabebc0133607b5f4a40412192d86b03f8481",
+    "reason": "2026-12-12: the patch gains its MIDI routes (B6), each track to the voice it plays, and the whole-bank layout (C11): each sequencer drops its `length` param for one write of its patterns' lengths at 8256, and its song rows move from 1024 to 8192. Steps unchanged; every render stays bit-identical"
   },
   "factory-song": {
     "sha256": "5b633af5e31ec17b58576d4a17fb26d0ec1f50a4c1fba73e8ec6301300af8542",
     "reason": "2026-12-12: saved as a version 19 project, which names its minimum reader (C5): the header reads \"version\":19,\"minReader\":19 where version 18 read \"version\":18; the rest is byte-identical to the version 18 save (C11), whose songs and pattern bank replaced the single arrangement with the factory's tracks, sound and steps unchanged"
+  },
+  "patch/gb1-stress": {
+    "sha256": "a806a3c80e406b898e55ff8a5323db59e9b84991923e912250e5efcab71a0767",
+    "reason": "2026-12-12: as patch/gb1-demo: MIDI routes (B6) and the whole-bank layout (C11), lengths at 8256 and song rows at 8192 in place of the `length` param and rows at 1024. Steps unchanged; every render stays bit-identical"
   }
 }

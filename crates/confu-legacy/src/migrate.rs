@@ -11,9 +11,16 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_song::{
-    MAX_PATTERNS, Project, ProjectError, Reader, STEPS, Slot, Step, TEMPO_RANGE, Topology,
-    TrackKind, VERSION, check_param_value, descriptor, topology_value,
+    MAX_PATTERNS, Project, ProjectError, Reader, SONG_ROWS, STEPS, Slot, Step, TEMPO_RANGE,
+    Topology, TrackKind, VERSION, check_param_value, descriptor, topology_value,
 };
+
+/// The patterns a v17 track held.
+const V17_PATTERNS: usize = 16;
+
+// Every combination a v17 song can ask for fits the bank: its patterns, and
+// at most one more per row.
+const _: () = assert!(V17_PATTERNS + SONG_ROWS <= MAX_PATTERNS);
 
 /// The legacy factory song as v17 saved it: v1 files fill it in.
 const FACTORY_V17: &str = include_str!("legacy-factory-v17.json");
@@ -95,8 +102,8 @@ const V17: u32 = 17;
 ///   across patterns. LFOs stay on the track.
 /// - A row that sent tracks to other patterns plays a new pattern holding
 ///   that combination, named after the row; equal combinations share one.
-///   The engine's bank holds [`MAX_PATTERNS`], so a song needing more is
-///   refused.
+///   A song of more than [`SONG_ROWS`] rows is refused, so every
+///   combination fits the bank.
 /// - Tempo, swing and the rows become the project's one song.
 fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
     struct Lane<'a> {
@@ -131,7 +138,12 @@ fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
     lanes.sort_by_key(|l| l.id);
 
     let arrangement = root.field("arrangement")?.items()?;
-    let bank = |r: &Reader<'_>| r.index(MAX_PATTERNS).map(|p| p as usize);
+    if arrangement.len() > SONG_ROWS {
+        return Err(root
+            .field("arrangement")?
+            .error(&format!("more than {SONG_ROWS} rows")));
+    }
+    let bank = |r: &Reader<'_>| r.index(V17_PATTERNS).map(|p| p as usize);
     let mut used = 0;
     let mut rows = Vec::with_capacity(arrangement.len());
     for row in &arrangement {
@@ -155,7 +167,7 @@ fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
         rows.push((combination, row.field("bars")?.value.clone()));
     }
     for lane in &lanes {
-        for (p, steps) in lane.patterns.iter().enumerate().take(MAX_PATTERNS) {
+        for (p, steps) in lane.patterns.iter().enumerate().take(V17_PATTERNS) {
             if steps
                 .as_array()
                 .is_some_and(|s| s.iter().any(|s| *s != Value::Null))
@@ -201,11 +213,6 @@ fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
             *id
         } else {
             let id = bank.len();
-            if id >= MAX_PATTERNS {
-                return Err(arrangement[r].error(&format!(
-                    "its track combination needs more than {MAX_PATTERNS} patterns"
-                )));
-            }
             bank.push(pattern(id, format!("Row {}", r + 1), &|i| combination[i]));
             combinations.push((combination, id));
             id
@@ -1100,18 +1107,27 @@ mod tests {
         assert_eq!(crate::open(&project.to_json()), Ok(project));
     }
 
-    /// C11: a row naming a track the song does not have, or a song whose
-    /// combinations need more patterns than the bank holds, is refused.
+    /// C11: a row naming a track or a pattern the song cannot have, or a
+    /// song of too many rows, is refused; every song v17 could hold fits.
     #[test]
     fn pattern_c11_a_v17_song_the_bank_cannot_hold_is_refused() {
         let unknown = v17(r#""arrangement":[{"pattern":1,"bars":2,"lanes":{"9":0}}]"#);
         assert!(crate::open(&unknown).is_err());
-        let full = v17(
-            r#""arrangement":[{"pattern":15,"bars":2},{"pattern":1,"bars":2,"lanes":{"5":0}}]"#,
-        );
-        assert!(crate::open(&full).is_err());
+        let past = v17(r#""arrangement":[{"pattern":16,"bars":2}]"#);
+        assert!(crate::open(&past).is_err());
+        let past = v17(r#""arrangement":[{"pattern":1,"bars":2,"lanes":{"5":16}}]"#);
+        assert!(crate::open(&past).is_err());
         let fits = v17(r#""arrangement":[{"pattern":15,"bars":2},{"pattern":1,"bars":2}]"#);
         assert_eq!(crate::open(&fits).unwrap().patterns().len(), 16);
+        // Every row a new combination: 16 patterns, then one per row.
+        let rows = |n: usize| {
+            let rows: Vec<_> = (0..n)
+                .map(|r| format!(r#"{{"pattern":15,"bars":1,"lanes":{{"5":{}}}}}"#, r % 15))
+                .collect();
+            v17(&format!(r#""arrangement":[{}]"#, rows.join(",")))
+        };
+        assert_eq!(crate::open(&rows(15)).unwrap().patterns().len(), 31);
+        assert!(crate::open(&rows(SONG_ROWS + 1)).is_err());
     }
 
     /// The frozen v17 factory that v1 saves fill in is the legacy factory.

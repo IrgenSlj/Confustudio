@@ -1,4 +1,4 @@
-//! `confu.seq`: a step sequencer with 16 patterns of 64 steps.
+//! `confu.seq`: a step sequencer with [`PATTERNS`] patterns of 64 steps.
 //!
 //! Reads the transport and emits events on its event output: notes, and
 //! per-step locks (param overrides for the receiving module, applied by the
@@ -28,15 +28,18 @@
 //! accumulated, so a pattern renders identically at any block size.
 //! Probability rolls are a pure hash of (seed, loop, step).
 //!
-//! **Patterns** switch when the current one completes a loop, so a change
-//! always lands on the downbeat.
+//! **Patterns** each loop at their own length, `write_data(LENGTH_BASE +
+//! pattern, [steps])`, `1..=64`; `0` (or nothing written) plays the
+//! `length` param. A requested pattern starts when the current one
+//! completes a loop, so a change always lands on its downbeat.
 //!
 //! **Song mode** (`song` = 1): the pattern comes from an arrangement of up
 //! to [`SONG_ROWS`] rows, each `[pattern, bars]`, written at
 //! `write_data(SONG_BASE + row, [pattern, bars])`; a row with 0 bars ends
-//! the arrangement, which then loops. The row is a pure function of the
-//! playhead (4/4 bars), so every sequencer agrees on it and seeking lands
-//! in the right place. Changes still land at the end of a loop.
+//! the arrangement, which then loops. Each row starts its pattern on the
+//! row's first bar and loops it until the row ends, cut short if it runs
+//! over. What plays is a pure function of the playhead (4/4 bars), so every
+//! sequencer agrees on it and seeking lands in the right place.
 
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, NoteId,
@@ -45,8 +48,9 @@ use confu_sdk::{
 
 /// Steps in a pattern.
 pub const STEPS: usize = 64;
-/// Patterns per sequencer.
-pub const PATTERNS: usize = 16;
+/// Patterns per sequencer: the whole bank, so an edit reaches any pattern
+/// without rebuilding the sequencer.
+pub const PATTERNS: usize = 128;
 /// Locks per step.
 pub const LOCKS: usize = 4;
 /// Extra notes a step can stack on its own (a six-note chord).
@@ -59,6 +63,8 @@ const CHORD_FIELD: usize = 7 + 2 * LOCKS;
 pub const SONG_ROWS: usize = 64;
 /// Data offset of arrangement row 0.
 pub const SONG_BASE: usize = PATTERNS * STEPS;
+/// Data offset of pattern 0's length.
+pub const LENGTH_BASE: usize = SONG_BASE + SONG_ROWS;
 /// Ticks in a 4/4 bar.
 const BAR_TICKS: f64 = 4.0 * PPQ;
 
@@ -116,7 +122,7 @@ const PARAMS: [ParamDescriptor; 9] = [
         ..stepped("transpose", "Transpose", 24.0, 0.0)
     },
     stepped("seed", "Seed", 255.0, 0.0),
-    stepped("pattern", "Pattern", 15.0, 0.0),
+    stepped("pattern", "Pattern", (PATTERNS - 1) as f32, 0.0),
     stepped("fill", "Fill", 1.0, 0.0),
     stepped("song", "Song Mode", 1.0, 0.0),
     stepped("mute", "Mute", 1.0, 0.0),
@@ -126,7 +132,7 @@ const PARAMS: [ParamDescriptor; 9] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 6,
+    version: 7,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
@@ -348,16 +354,27 @@ struct RecordStep {
 /// The sequencer.
 #[derive(Debug)]
 pub struct Seq {
-    steps: Box<[Step; PATTERNS * STEPS]>,
+    steps: Box<[Step]>,
+    /// Each pattern's loop in steps; 0 plays the `length` param.
+    lengths: [u8; PATTERNS],
     held: [Held; MAX_HELD],
     held_len: usize,
     /// Next note id to mint.
     next_id: u32,
     /// Params locked by the last trig, to unlock at the next.
     locked: [Option<u16>; LOCKS],
-    /// Pattern playing and the global step it started on.
+    /// Pattern playing and the global step it started on (its arrangement
+    /// row's first step in song mode), which laps count from.
     current: u8,
     started_at: u64,
+    /// First step playback decides after it starts or seeks.
+    origin: u64,
+    /// In song mode, playing the arrangement's place rather than joining it
+    /// at the current pattern's loop end.
+    following: bool,
+    /// Ticks per step and the `length` param, as the last block saw them.
+    st: f64,
+    param_len: u64,
     /// The tick playback last started or resumed from: earlier hits are
     /// not played, so a resume never repeats the step under the playhead.
     from_tick: f64,
@@ -388,13 +405,19 @@ impl Seq {
     /// Empty patterns.
     pub fn new() -> Self {
         Self {
-            steps: Box::new([OFF; PATTERNS * STEPS]),
+            // Built on the heap: the bank is too big for a stack temporary.
+            steps: vec![OFF; PATTERNS * STEPS].into_boxed_slice(),
+            lengths: [0; PATTERNS],
             held: [Held::default(); MAX_HELD],
             held_len: 0,
             next_id: 0,
             locked: [None; LOCKS],
             current: 0,
             started_at: 0,
+            origin: 0,
+            following: false,
+            st: step_ticks(PARAMS[RATE].default),
+            param_len: PARAMS[LENGTH].default as u64,
             from_tick: 0.0,
             decided_until: 0,
             memory: [Decision::default(); MEMORY],
@@ -409,28 +432,60 @@ impl Seq {
     /// The arrangement row playing at `tick`, as `(row, pattern)`, or
     /// `None` without an arrangement. Loops after the last row.
     pub fn song_row_at(&self, tick: f64) -> Option<(usize, u8)> {
+        let bar = libm::floor(tick.max(0.0) / BAR_TICKS) as u64;
+        self.row_in(bar).map(|(row, pattern, _)| (row, pattern))
+    }
+
+    /// The row playing in `bar`: `(row, pattern, the bar it began on)`.
+    fn row_in(&self, bar: u64) -> Option<(usize, u8, u64)> {
         let rows = self.song.iter().take_while(|(_, bars)| *bars > 0);
         let total: u64 = rows.clone().map(|(_, b)| u64::from(*b)).sum();
         if total == 0 {
             return None;
         }
-        let mut bar = (libm::floor(tick.max(0.0) / BAR_TICKS) as u64) % total;
-        for (i, (pattern, bars)) in rows.enumerate() {
-            if bar < u64::from(*bars) {
-                return Some((i, *pattern));
+        let mut start = bar - bar % total;
+        for (i, &(pattern, bars)) in rows.enumerate() {
+            let end = start + u64::from(bars);
+            if bar < end {
+                return Some((i, pattern, start));
             }
-            bar -= u64::from(*bars);
+            start = end;
         }
         None
     }
 
-    /// The pattern wanted at global step `k`: the arrangement's in song
-    /// mode, otherwise the `pattern` param.
-    fn wanted(&self, k: u64, st: f64, song_mode: bool, param: u8) -> u8 {
-        if song_mode && let Some((_, p)) = self.song_row_at(k as f64 * st) {
-            return p;
+    /// In song mode, the arrangement's pattern at global step `k` and the
+    /// step its row began on; `None` in pattern mode or without rows.
+    fn song_at(&self, k: u64, per_bar: u64, song_mode: bool) -> Option<(u8, u64)> {
+        let (_, pattern, bar) = self.row_in(k / per_bar).filter(|_| song_mode)?;
+        Some((pattern, bar * per_bar))
+    }
+
+    /// Steps `pattern` loops over.
+    fn len_of(&self, pattern: u8) -> u64 {
+        match self.lengths[usize::from(pattern)] {
+            0 => self.param_len,
+            n => u64::from(n),
         }
-        param
+    }
+
+    /// Places playback starting at global step `now`. In song mode the
+    /// arrangement decides every step, so deciding starts a few steps back
+    /// and their late hits sound as if playback had run through. Otherwise
+    /// the requested pattern starts on its loop grid from step 0.
+    fn start_at(&mut self, now: u64, per_bar: u64, song_mode: bool, param: u8) {
+        if let Some((pattern, row)) = self.song_at(now, per_bar, song_mode) {
+            self.current = pattern;
+            self.started_at = row;
+            self.origin = now.saturating_sub(LOOKBACK);
+            self.following = true;
+        } else {
+            self.current = param;
+            self.started_at = now - now % self.len_of(param);
+            self.origin = self.started_at;
+            self.following = false;
+        }
+        self.decided_until = self.origin;
     }
 
     /// Step `index` of `pattern`.
@@ -549,23 +604,37 @@ impl Seq {
         self.record_count += 1;
     }
 
+    /// A step this run decided (memory from before a seek is stale).
     fn remembered_decision(&self, k: u64) -> Option<Decision> {
         let d = self.memory[(k % MEMORY as u64) as usize];
-        (k < self.decided_until && d.k == k).then_some(d)
+        ((self.origin..self.decided_until).contains(&k) && d.k == k).then_some(d)
     }
 
     /// Pattern, step index and lap for global step `k`, deciding steps in
-    /// order so pattern switches happen exactly at loop boundaries.
-    fn decide(&mut self, k: u64, len: u64, st: f64, song_mode: bool, param: u8) -> Decision {
+    /// order. A requested pattern starts at the current one's loop end. In
+    /// song mode each row starts its pattern on its first step; joining the
+    /// arrangement waits for the current loop to end, then lands where the
+    /// playhead is in it.
+    fn decide(&mut self, k: u64, per_bar: u64, song_mode: bool, param: u8) -> Decision {
         while self.decided_until <= k {
             let j = self.decided_until;
-            let requested = self.wanted(j, st, song_mode, param);
             let since = j.saturating_sub(self.started_at);
-            if j > self.started_at && since.is_multiple_of(len) && requested != self.current {
-                self.current = requested;
-                self.started_at = j;
+            let looped = j > self.started_at && since.is_multiple_of(self.len_of(self.current));
+            if let Some((pattern, row)) = self.song_at(j, per_bar, song_mode) {
+                if self.following || looped {
+                    self.following = true;
+                    self.current = pattern;
+                    self.started_at = row;
+                }
+            } else {
+                self.following = false;
+                if looped && param != self.current {
+                    self.current = param;
+                    self.started_at = j;
+                }
             }
-            let since = j - self.started_at.min(j);
+            let since = j.saturating_sub(self.started_at);
+            let len = self.len_of(self.current);
             self.memory[(j % MEMORY as u64) as usize] = Decision {
                 k: j,
                 pattern: self.current,
@@ -591,8 +660,10 @@ impl Module for Seq {
         self.held_len = 0;
         self.next_id = 0;
         self.locked = [None; LOCKS];
-        self.current = params[PATTERN] as u8;
+        self.current = (params[PATTERN] as usize).min(PATTERNS - 1) as u8;
         self.started_at = 0;
+        self.origin = 0;
+        self.following = false;
         self.decided_until = 0;
         self.now = None;
         self.record_count = 0;
@@ -633,6 +704,22 @@ impl Module for Seq {
         Some((target.pattern, target.step))
     }
 
+    /// The decision rendered for the step under `tick`; before the first
+    /// decision of a run (stopped, say), the pattern parked at the playhead.
+    fn loop_at(&self, tick: f64) -> Option<(u8, f64)> {
+        let at = tick.max(0.0) / self.st;
+        let k = libm::floor(at) as u64;
+        let (pattern, index) = match self.remembered_decision(k) {
+            Some(d) => (d.pattern, d.index),
+            None if k >= self.started_at => {
+                let since = k - self.started_at;
+                (self.current, (since % self.len_of(self.current)) as u8)
+            }
+            None => return None,
+        };
+        Some((pattern, f64::from(index) + (at - k as f64)))
+    }
+
     fn telemetry(&self, out: &mut [f32]) -> usize {
         let Some(d) = self.now else { return 0 };
         let values = [f32::from(d.pattern), f32::from(d.index), d.lap as f32];
@@ -642,6 +729,24 @@ impl Module for Seq {
     }
 
     fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
+        if (LENGTH_BASE..LENGTH_BASE + PATTERNS).contains(&offset) {
+            // Consecutive patterns' lengths.
+            let Some(lengths) = self
+                .lengths
+                .get_mut(offset - LENGTH_BASE..)
+                .and_then(|l| l.get_mut(..data.len()))
+            else {
+                return false;
+            };
+            for (length, &v) in lengths.iter_mut().zip(data) {
+                *length = if v.is_finite() {
+                    libm::roundf(v).clamp(0.0, STEPS as f32) as u8
+                } else {
+                    0
+                };
+            }
+            return true;
+        }
         if (SONG_BASE..SONG_BASE + SONG_ROWS).contains(&offset) {
             // One arrangement row: [pattern, bars].
             let row = &mut self.song[offset - SONG_BASE];
@@ -680,20 +785,18 @@ impl Module for Seq {
         let t: Transport = *ctx.transport;
         let param = (ctx.params[PATTERN] as usize).min(PATTERNS - 1) as u8;
         let song_mode = ctx.params[SONG] >= 0.5;
-        let len = libm::roundf(ctx.params[LENGTH]).clamp(1.0, STEPS as f32) as u64;
+        self.param_len = libm::roundf(ctx.params[LENGTH]).clamp(1.0, STEPS as f32) as u64;
         let st = step_ticks(ctx.params[RATE]);
+        self.st = st;
+        let per_bar = libm::round(BAR_TICKS / st) as u64;
         // A newly built lane can join a running transport during a live
         // graph replacement. Start on its current loop without walking
         // through every step since tick zero.
         if !t.playing || t.restarted || self.decided_until == 0 {
             self.release_all(ctx);
             self.record_count = 0;
-            // Start (or restart) on the requested pattern, aligned to the
-            // loop grid from tick 0, so a seek lands mid-pattern correctly.
             let now = libm::floor(t.tick_at(t.frame) / st).max(0.0) as u64;
-            self.started_at = now - now % len;
-            self.current = self.wanted(self.started_at, st, song_mode, param);
-            self.decided_until = self.started_at;
+            self.start_at(now, per_bar, song_mode, param);
             self.from_tick = t.tick_at(t.frame);
             if !t.playing {
                 self.now = None;
@@ -712,10 +815,12 @@ impl Module for Seq {
             .max(0) as u64;
         let k1 = libm::floor(t1 / st).max(0.0) as u64 + 1;
         for k in k0..=k1 {
-            if k < self.started_at {
+            // Steps before the start are not played; steps before a pattern
+            // switch still sound their late hits.
+            if k < self.origin {
                 continue;
             }
-            let d = self.decide(k, len, st, song_mode, param);
+            let d = self.decide(k, per_bar, song_mode, param);
             let index = usize::from(d.index);
             let step = self.steps[usize::from(d.pattern) * STEPS + index];
             if step.velocity <= 0.0 {
@@ -827,19 +932,29 @@ mod tests {
         seq: &mut Seq,
         frames: u64,
         block: u64,
+        params_at: impl FnMut(u64) -> Vec<f32>,
+    ) -> Vec<(u64, EventKind)> {
+        play(seq, 0..frames, block, params_at)
+    }
+
+    /// Plays from `span.start`, as after a seek there.
+    fn play(
+        seq: &mut Seq,
+        span: core::ops::Range<u64>,
+        block: u64,
         mut params_at: impl FnMut(u64) -> Vec<f32>,
     ) -> Vec<(u64, EventKind)> {
         let mut out = Vec::new();
         let mut q = EventQueue::new();
-        let mut frame = 0;
-        while frame < frames {
-            let n = block.min(frames - frame);
+        let mut frame = span.start;
+        while frame < span.end {
+            let n = block.min(span.end - frame);
             let transport = Transport {
                 playing: true,
                 tempo: TEMPO,
                 sample_rate: SR,
                 frame,
-                restarted: frame == 0,
+                restarted: frame == span.start,
                 ..Transport::default()
             };
             q.clear();
@@ -1030,7 +1145,7 @@ mod tests {
     }
 
     #[test]
-    fn a_requested_pattern_starts_on_the_next_downbeat() {
+    fn pattern_c11_a_requested_pattern_starts_at_the_playing_loop_end() {
         let mut s = Seq::new();
         s.write_data(0, &[0.0, 1.0]); // pattern 0, step 0
         s.write_data(STEPS + 2, &[0.5, 1.0]); // pattern 1, step 2
@@ -1152,6 +1267,263 @@ mod tests {
         for block in [1, 37, 1_000, 4_096] {
             assert_eq!(render(block), reference, "block {block}");
         }
+    }
+
+    /// Note-on steps and pitches, for trigs on the grid.
+    fn trigs(events: &[(u64, EventKind)]) -> Vec<(u64, f32)> {
+        let on = |(f, k): &(u64, EventKind)| match *k {
+            EventKind::NoteOn { pitch, .. } => {
+                assert_eq!(f % STEP_FRAMES, 0, "off the grid: {f}");
+                Some((f / STEP_FRAMES, pitch))
+            }
+            _ => None,
+        };
+        events.iter().filter_map(on).collect()
+    }
+
+    #[test]
+    fn pattern_c11_each_pattern_loops_at_its_own_length() {
+        let mut s = Seq::new();
+        assert!(s.write_data(LENGTH_BASE, &[3.0, 5.0]));
+        s.write_data(0, &[0.0, 1.0]); // pattern 0: step 0
+        s.write_data(STEPS, &[0.5, 1.0]); // pattern 1: step 0
+        // Pattern 1 is requested in step 7; pattern 0 finishes its loop.
+        let events = run(&mut s, 20 * STEP_FRAMES, 128, |frame| {
+            let mut p = params();
+            p[PATTERN] = if frame >= 7 * STEP_FRAMES { 1.0 } else { 0.0 };
+            p
+        });
+        assert_eq!(
+            trigs(&events),
+            [(0, 0.0), (3, 0.0), (6, 0.0), (9, 0.5), (14, 0.5), (19, 0.5)]
+        );
+    }
+
+    #[test]
+    fn pattern_c11_song_rows_start_their_pattern_on_their_first_bar() {
+        let mut s = Seq::new();
+        s.write_data(LENGTH_BASE, &[12.0, 32.0]);
+        for at in [0, 8, STEPS, STEPS + 20] {
+            s.write_data(at, &[0.0, 1.0]);
+        }
+        for (row, bars) in [(0.0, 1.0), (0.0, 1.0), (1.0, 1.0), (1.0, 2.0)]
+            .iter()
+            .enumerate()
+        {
+            s.write_data(SONG_BASE + row, &[bars.0, bars.1]);
+        }
+        let events = run(&mut s, 96 * STEP_FRAMES, 333, |_| {
+            let mut p = params();
+            p[SONG] = 1.0;
+            p
+        });
+        let steps: Vec<u64> = trigs(&events).iter().map(|t| t.0).collect();
+        // Row 0 loops its 12 steps and is cut at the bar; row 1 starts the
+        // same pattern over; a 32-step pattern is cut by its 1-bar row and
+        // starts over in the next; then the arrangement loops.
+        assert_eq!(steps, [0, 8, 12, 16, 24, 28, 32, 48, 68, 80, 88, 92]);
+    }
+
+    #[test]
+    fn pattern_c11_song_rows_are_bars_at_every_rate() {
+        for (rate, per_bar) in [(0.0, 8), (1.0, 16), (2.0, 32)] {
+            let mut s = Seq::new();
+            s.write_data(LENGTH_BASE, &[64.0, 64.0]); // no loop within a bar
+            s.write_data(0, &[0.0, 1.0]);
+            s.write_data(STEPS, &[0.5, 1.0]);
+            s.write_data(SONG_BASE, &[0.0, 1.0]);
+            s.write_data(SONG_BASE + 1, &[1.0, 1.0]);
+            let bar = 16 * STEP_FRAMES;
+            let events = run(&mut s, 3 * bar, 128, |_| {
+                let mut p = params();
+                p[SONG] = 1.0;
+                p[RATE] = rate;
+                p
+            });
+            let on: Vec<u64> = ons(&events);
+            assert_eq!(on, [0, bar, 2 * bar], "{per_bar} steps a bar");
+        }
+    }
+
+    #[test]
+    fn pattern_c11_song_mode_is_joined_and_left_at_a_loop_end() {
+        let mut s = Seq::new();
+        s.write_data(LENGTH_BASE + 2, &[6.0]);
+        s.write_data(0, &[0.0, 1.0]); // pattern 0: steps 0 and 4
+        s.write_data(4, &[0.0, 1.0]);
+        s.write_data(2 * STEPS, &[1.0, 1.0]); // pattern 2: step 0
+        s.write_data(SONG_BASE, &[0.0, 4.0]);
+        // Pattern 2 plays; song mode is on from step 8 to step 40.
+        let events = run(&mut s, 64 * STEP_FRAMES, 128, |frame| {
+            let mut p = params();
+            p[PATTERN] = 2.0;
+            p[SONG] = f32::from(u8::from((8..40).contains(&(frame / STEP_FRAMES))));
+            p
+        });
+        // It joins at pattern 2's loop end (12), where the arrangement is
+        // at step 12 of pattern 0, and leaves at pattern 0's (48).
+        assert_eq!(
+            trigs(&events),
+            [
+                (0, 1.0),
+                (6, 1.0),
+                (16, 0.0),
+                (20, 0.0),
+                (32, 0.0),
+                (36, 0.0),
+                (48, 1.0),
+                (54, 1.0),
+                (60, 1.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn pattern_c11_a_seek_in_song_mode_plays_what_playing_through_would() {
+        let mut seed = 0x9e37_79b9_u32;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        let mut compared = 0;
+        for case in 0..40 {
+            let mut fields = Vec::new();
+            for i in 0..4 * STEPS {
+                // Trigs with chance, conditions and ratchets: all lap-driven.
+                let on = next(2) == 0;
+                fields.extend([
+                    (i % 24) as f32 / 12.0,
+                    if on { 0.8 } else { 0.0 },
+                    0.6,
+                    next(9) as f32 / 8.0 - 0.5,
+                    0.4,
+                    [0.0, 3.0, 4.0, 21.0, 32.0][next(5)],
+                    (1 + next(3)) as f32,
+                ]);
+                fields.extend([-1.0, 0.0].repeat(LOCKS));
+                fields.extend([0.0; CHORD]);
+            }
+            let lengths: Vec<f32> = (0..4).map(|_| (1 + next(STEPS)) as f32).collect();
+            let rows: Vec<[f32; 2]> = (0..1 + next(5))
+                .map(|_| [next(4) as f32, (1 + next(3)) as f32])
+                .collect();
+            let rate = next(3) as f32;
+            let swing = next(5) as f32 / 4.0;
+            let fresh = || {
+                let mut s = Seq::new();
+                assert!(s.write_data(0, &fields));
+                assert!(s.write_data(LENGTH_BASE, &lengths));
+                for (r, row) in rows.iter().enumerate() {
+                    s.write_data(SONG_BASE + r, row);
+                }
+                s
+            };
+            let at = |_| {
+                let mut p = params();
+                p[SONG] = 1.0;
+                p[RATE] = rate;
+                p[SWING] = swing;
+                p[SEED] = case as f32;
+                p
+            };
+            let end = 40 * 16 * STEP_FRAMES;
+            // Early in a step, where the steps before still sound late hits.
+            let step = (step_ticks(rate) * 16.0) as u64;
+            let from = next((end / step) as usize) as u64 * step + next(step as usize / 4) as u64;
+            let notes = |events: Vec<(u64, EventKind)>| -> Vec<(u64, f32, f32)> {
+                let on = |(f, k)| match k {
+                    EventKind::NoteOn {
+                        pitch, velocity, ..
+                    } if f >= from => Some((f, pitch, velocity)),
+                    _ => None,
+                };
+                events.into_iter().filter_map(on).collect()
+            };
+            let played = notes(play(&mut fresh(), 0..end, 512, at));
+            let sought = notes(play(&mut fresh(), from..end, 512, at));
+            assert_eq!(sought, played, "case {case} from {from}");
+            compared += played.len();
+        }
+        assert!(compared > 1_000, "{compared}");
+    }
+
+    #[test]
+    fn pattern_c11_late_hits_of_the_last_step_survive_a_pattern_switch() {
+        // Pattern 0 ends on a swung, late, ratcheted step; pattern 1 is
+        // requested from step 1 and starts at step 16.
+        let render = |block| {
+            let mut s = Seq::new();
+            s.write_data(15, &[0.0, 1.0, 1.0, 0.25, 0.2, 0.0, 4.0]);
+            s.write_data(STEPS + 16, &[0.5, 1.0]);
+            s.write_data(STEPS, &[0.5, 1.0]);
+            ons(&run(&mut s, 24 * STEP_FRAMES, block, |frame| {
+                let mut p = params();
+                p[PATTERN] = f32::from(u8::from(frame >= STEP_FRAMES));
+                p[SWING] = 0.5;
+                p
+            }))
+        };
+        // Hits at 15.5, 15.75, 16 and 16.25 steps, and pattern 1 at 16.
+        let q = STEP_FRAMES / 4;
+        let expected = [62 * q, 63 * q, 64 * q, 64 * q, 65 * q];
+        for block in [1, 37, 128, 4_096] {
+            assert_eq!(render(block), expected, "block {block}");
+        }
+    }
+
+    #[test]
+    fn pattern_c11_lengths_write_per_pattern_and_clamp() {
+        let mut s = Seq::new();
+        assert!(s.write_data(LENGTH_BASE + 126, &[70.0, -3.0]));
+        assert_eq!(s.lengths[126..], [64, 0]);
+        assert!(
+            !s.write_data(LENGTH_BASE + 127, &[1.0, 2.0]),
+            "past the bank"
+        );
+        assert!(s.write_data(LENGTH_BASE + 5, &[f32::NAN]));
+        assert!(s.write_data(LENGTH_BASE + 4, &[2.6]));
+        assert_eq!(s.lengths[3..7], [0, 3, 0, 0]);
+        assert!(s.write_data(SONG_BASE, &[200.0, 1.0]));
+        assert_eq!(s.song_row_at(0.0), Some((0, (PATTERNS - 1) as u8)));
+    }
+
+    #[test]
+    fn pattern_c11_loop_at_places_a_tick_in_the_pattern_playing_there() {
+        let st = PPQ / 4.0;
+        let mut s = Seq::new();
+        s.write_data(LENGTH_BASE + 1, &[5.0]);
+        s.write_data(SONG_BASE, &[1.0, 1.0]);
+        s.write_data(SONG_BASE + 1, &[0.0, 1.0]);
+        let mut p = params();
+        p[LENGTH] = 6.0;
+        p[SONG] = 1.0;
+        run(&mut s, 32 * STEP_FRAMES, 128, |_| p.clone());
+        // Row 0: 5-step pattern 1. Row 1, from step 16: pattern 0 at the
+        // 6-step length param.
+        assert_eq!(s.loop_at(7.5 * st), Some((1, 2.5)));
+        assert_eq!(s.loop_at(16.25 * st), Some((0, 0.25)));
+        assert_eq!(s.loop_at(29.0 * st), Some((0, 1.0)));
+        // Stopped at step 20: parked in row 1.
+        let mut q = EventQueue::new();
+        s.process(&mut ProcessContext {
+            connected_inputs: 0,
+            frames: 128,
+            params: &p,
+            events: &[],
+            events_out: &mut q,
+            transport: &Transport {
+                tempo: TEMPO,
+                sample_rate: SR,
+                frame: 20 * STEP_FRAMES,
+                ..Transport::default()
+            },
+            inputs: &[],
+            outputs: &mut [],
+        });
+        assert_eq!(s.loop_at(20.5 * st), Some((0, 4.5)));
+        assert_eq!(s.loop_at(3.0 * st), None, "before the parked row");
     }
 }
 

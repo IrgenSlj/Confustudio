@@ -29,7 +29,7 @@ fn a_note_between_evaluations_retriggers_from_its_own_tick() {
     let spec = patch.modules[1].modulation[0].clone();
     let param = spec.param;
     let mut live = Live::new(spec);
-    live.evaluate(960.0 + 19.0 / 16.0, 960.0);
+    live.evaluate(960.0 + 19.0 / 16.0, 960.0, None);
     let expected = live.apply(engine.descriptor(1).unwrap(), 0.5, false);
     assert_eq!(out[0], [param as f32, expected]);
 }

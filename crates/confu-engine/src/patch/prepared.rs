@@ -125,9 +125,10 @@ impl Patch {
             w.word(m.modulation.len())?;
             for modulation in &m.modulation {
                 w.word(modulation.param)?;
-                w.word(usize::from(modulation.lane.is_some()))?;
-                if let Some(lane) = &modulation.lane {
-                    w.double(lane.span);
+                w.word(modulation.seq.unwrap_or(NONE))?;
+                w.word(modulation.lanes.len())?;
+                for lane in &modulation.lanes {
+                    w.word(lane.pattern.into())?;
                     w.points(&lane.points)?;
                 }
                 w.word(modulation.lfos.len())?;
@@ -252,14 +253,17 @@ impl Patch {
                 if core::mem::replace(seen.get_mut(param).ok_or(BAD)?, true) {
                     return Err(BAD);
                 }
-                let lane = match r.word()? {
-                    0 => None,
-                    1 => Some(Lane {
-                        span: r.double()?,
-                        points: r.points()?,
-                    }),
-                    _ => return Err(BAD),
+                let seq = match r.word()? {
+                    NONE => None,
+                    seq => Some(seq),
                 };
+                let len = r.word()?;
+                let lanes = r.list(len, usize::from(u8::MAX) + 1, 8, |r| {
+                    Ok(Lane {
+                        pattern: u8::try_from(r.word()?).map_err(|_| BAD)?,
+                        points: r.points()?,
+                    })
+                })?;
                 let len = r.word()?;
                 let lfos = r.list(len, MAX_LFOS, 28, |r| {
                     let period = r.double()?;
@@ -279,7 +283,12 @@ impl Patch {
                         shape: r.points()?,
                     })
                 })?;
-                let spec = Modulation { param, lane, lfos };
+                let spec = Modulation {
+                    param,
+                    seq,
+                    lanes,
+                    lfos,
+                };
                 spec.check(descriptor).map_err(|_| BAD)?;
                 Ok(spec)
             })?;
@@ -361,6 +370,7 @@ impl Patch {
         if (1..midi.len()).any(|i| midi[..i].iter().any(|m| m.track == midi[i].track)) {
             return Err(BAD);
         }
+        check_sequencers(&modules, &cables).map_err(|_| BAD)?;
         let count = r.word()?;
         if count != modules.len() {
             return Err(BAD);
@@ -394,6 +404,7 @@ impl Patch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_modules::MODULES;
 
     #[test]
     fn prepared_graph_keeps_values_and_rejects_truncation() {
@@ -456,5 +467,95 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    /// C11: lanes follow the sequencer that sends their slot events, one
+    /// lane per pattern, in steps; a patch that cannot place them is
+    /// refused in both forms.
+    #[test]
+    fn pattern_c11_prepared_graph_keeps_lanes_and_rejects_bad_ones() {
+        let json = |seq: &str, lanes: &str, cables: &str| {
+            format!(
+                r#"{{"modules":[{{"slot":0,"type":"confu.seq"}},{{"slot":1,"type":"confu.synth",
+                "modulation":[{{"param":"cutoff"{seq}{lanes}}}]}}],"cables":[{cables}]}}"#
+            )
+        };
+        let cable = r#"{"from":[0,"events"],"to":[1,"events"]}"#;
+        let lanes = r#","lanes":[{"pattern":0,"points":[[0,0.1,0],[8,0.9,0.5]]},
+            {"pattern":200,"points":[[3.5,0.4,0]]}]"#;
+        let patch = Patch::from_json(&json(r#","seq":0"#, lanes, cable), &MODULES).unwrap();
+        let spec = &patch.modules[1].modulation[0];
+        assert_eq!(spec.seq, Some(0));
+        assert_eq!(
+            spec.lanes.iter().map(|l| l.pattern).collect::<Vec<_>>(),
+            [0, 200]
+        );
+        assert_eq!(spec.lanes[1].points[0].at, 3.5);
+        let decoded = Patch::from_prepared(&patch.to_prepared(&MODULES).unwrap(), &MODULES)
+            .unwrap()
+            .patch;
+        assert_eq!(decoded.modules[1].modulation, patch.modules[1].modulation);
+
+        let refused = [
+            // No sequencer to place them, one that sends no events, or the
+            // slot itself.
+            json("", lanes, cable),
+            json(r#","seq":0"#, lanes, ""),
+            json(r#","seq":1"#, lanes, cable),
+            json(r#","seq":9"#, lanes, cable),
+            // A pattern twice, out of order, or past the bank's indices.
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"pattern":3,"points":[[0,0,0]]},{"pattern":3,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"pattern":3,"points":[[0,0,0]]},{"pattern":2,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"pattern":256,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"pattern":1.5,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            // The shape before lanes were per pattern, and unknown keys.
+            json(
+                r#","seq":0"#,
+                r#","lane":{"span":3840,"points":[[0,0,0]]}"#,
+                cable,
+            ),
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"pattern":0,"span":16,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+        ];
+        for json in refused {
+            assert!(Patch::from_json(&json, &MODULES).is_err(), "{json}");
+        }
+
+        let prepared_refuses = |edit: &dyn Fn(&mut Patch)| {
+            let mut p = patch.clone();
+            edit(&mut p);
+            let bytes = p.to_prepared(&MODULES).unwrap();
+            Patch::from_prepared(&bytes, &MODULES).is_err()
+        };
+        assert!(prepared_refuses(&|p| p.cables.clear()));
+        assert!(prepared_refuses(&|p| p.modules[1].modulation[0].seq = None));
+        assert!(prepared_refuses(
+            &|p| p.modules[1].modulation[0].seq = Some(1)
+        ));
+        assert!(prepared_refuses(&|p| p.modules[1].modulation[0]
+            .lanes
+            .swap(0, 1)));
+        assert!(prepared_refuses(&|p| {
+            p.modules[1].modulation[0].lanes[0].points[1].at = f64::NAN;
+        }));
     }
 }
