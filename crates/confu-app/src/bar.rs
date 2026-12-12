@@ -5,9 +5,10 @@
 //! [`PRESETS`]; Shift with any of them, or a held preset key, sets every
 //! track's. The steps screen between them reads the length and is a
 //! slider: dragged up or down it shows a new length and sets it when let
-//! go, one edit, and the arrow and page keys step it. The dots are the
-//! track's bars: a finger on them, or the wheel over them, shows another
-//! on the pads. Which bar shows is the selection's, not the song's.
+//! go, one edit, and the arrow and page keys and the wheel step it. The
+//! dots are the track's bars: a finger on them, or the wheel over them,
+//! shows another on the pads. Which bar shows is the selection's, not
+//! the song's.
 //!
 //! While steps are picked, lock boxes take the length's place: each shows
 //! a lock of the step held or picked last and turns it on every picked
@@ -34,6 +35,7 @@ use crate::locks::{self, Lock};
 use crate::pads::{COLUMNS, Grid, KEY_SPACE};
 use crate::seq::{Focus, layer, mix};
 use crate::view::{self, Asks};
+use crate::wheel;
 
 /// Lengths the preset keys step through.
 const PRESETS: [u32; 4] = [4, 16, 32, 64];
@@ -43,13 +45,10 @@ const BARS: usize = STEPS / BAR_STEPS;
 /// A preset key held this long sets every track's length, and the gear
 /// held this long opens the stats.
 pub(crate) const HOLD_S: f64 = 0.5;
-/// Points of drag a step on the steps screen, and of wheel a bar.
+/// Points of drag a step on the steps screen.
 const DRAG_STEP: f32 = 8.0;
-const WHEEL_BAR: f32 = 40.0;
 
-/// Points of wheel a lock box turns a unit; the height of its caption,
-/// and the caption's size.
-const WHEEL_UNIT: f32 = 30.0;
+/// The height of a lock box's caption, and the caption's size.
 const BOX_CAPTION: f32 = 13.0;
 const BOX_CAPTION_SIZE: f32 = 10.0;
 
@@ -158,22 +157,25 @@ impl Layout {
 }
 
 /// The edit that sets the focused track's length, or every track's, in
-/// the pattern in focus. None with no track.
+/// the pattern in focus: one track's alone, so a wheel's turn can hold
+/// it. None with no track.
 pub fn lengths(session: &Session, length: u32, every: bool) -> Option<Command> {
     let selection = session.selection();
     let (focused, pattern) = (selection.track()?, selection.pattern());
     let tracks = (session.project().tracks().iter())
         .map(|t| t.seq)
         .filter(|&t| every || t == focused);
-    Some(Command::Batch(
-        tracks
-            .map(|track| Command::SetLength {
-                track,
-                pattern,
-                length,
-            })
-            .collect(),
-    ))
+    let mut edits: Vec<Command> = tracks
+        .map(|track| Command::SetLength {
+            track,
+            pattern,
+            length,
+        })
+        .collect();
+    match edits.len() {
+        1 => edits.pop(),
+        _ => Some(Command::Batch(edits)),
+    }
 }
 
 /// The preset below `length`, and the one above.
@@ -281,6 +283,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
             asks.actions.push(Action::Length {
                 length: to,
                 every: every || shift,
+                turn: None,
             });
         }
     }
@@ -295,6 +298,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
             asks.actions.push(Action::Length {
                 length: to,
                 every: shift,
+                turn: None,
             });
         }
     }
@@ -377,15 +381,17 @@ fn lock_box(
                 command: turn(within(from + by.round() as i32)),
             });
         }
-        let mut by = 0;
-        if r.hovered() {
-            let wheel = id.with("wheel");
-            let turned = ui.data(|d| d.get_temp::<f32>(wheel)).unwrap_or(0.0)
-                + ui.input(|i| i.smooth_scroll_delta().y);
-            let units = (turned / WHEEL_UNIT).trunc();
-            ui.data_mut(|d| d.insert_temp(wheel, turned - units * WHEEL_UNIT));
-            by += units as i32;
+        let turned = wheel::steps(ui, &r);
+        if turned != 0
+            && !r.dragged()
+            && let Some(command) = turn(within(value + turned))
+        {
+            asks.actions.push(Action::Turn {
+                id: r.id.value(),
+                command,
+            });
         }
+        let mut by = 0;
         if r.has_focus() {
             let filter = EventFilter {
                 horizontal_arrows: true,
@@ -589,6 +595,7 @@ fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut 
             asks.actions.push(Action::Length {
                 length: to,
                 every: shift,
+                turn: None,
             });
         }
     }
@@ -629,7 +636,20 @@ fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut 
     });
     to.extend(set.map(|length| (length, false)));
     for (length, every) in to {
-        asks.actions.push(Action::Length { length, every });
+        asks.actions.push(Action::Length {
+            length,
+            every,
+            turn: None,
+        });
+    }
+    // The wheel steps the focused track's, a turn at a time.
+    let turned = wheel::steps(ui, &r);
+    if turned != 0 && !r.dragged() {
+        asks.actions.push(Action::Length {
+            length: moved(length, turned),
+            every: false,
+            turn: Some(r.id.value()),
+        });
     }
 
     r.widget_info(|| WidgetInfo::slider(true, f64::from(shown), Text::Steps.name()));
@@ -745,17 +765,9 @@ fn dots(
         let i = ((at.x - layout.dots.left()) / layout.dots.height()).floor();
         to = Some((i.max(0.0) as usize).min(bars - 1));
     }
-    let over = ui
-        .input(|i| i.pointer.hover_pos())
-        .is_some_and(|at| layout.dots.contains(at));
-    if over {
-        let wheel = ui.input(|i| i.smooth_scroll_delta());
-        let turned = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0) - wheel.x - wheel.y;
-        let by = (turned / WHEEL_BAR).trunc();
-        ui.data_mut(|d| d.insert_temp(id, turned - by * WHEEL_BAR));
-        if by != 0.0 {
-            to = Some(shown.saturating_add_signed(by as isize).min(bars - 1));
-        }
+    let by = wheel::pages(ui, &strip);
+    if by != 0 {
+        to = Some(shown.saturating_add_signed(by as isize).min(bars - 1));
     }
     let (c, s) = (&look.tokens.colours, &look.tokens.sizes);
     for i in 0..BARS {

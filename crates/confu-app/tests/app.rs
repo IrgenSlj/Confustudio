@@ -275,6 +275,23 @@ impl Driver {
         self.frame(Vec::new());
     }
 
+    /// The wheel turned `by` pixels over `at`, as a page reports it.
+    fn wheel(&mut self, at: Pos2, by: Vec2) {
+        self.wheel_in(at, by, MouseWheelUnit::Point);
+    }
+
+    /// The wheel turned `by` in `unit`s over `at`.
+    fn wheel_in(&mut self, at: Pos2, by: Vec2, unit: MouseWheelUnit) {
+        let turn = Event::MouseWheel {
+            unit,
+            delta: by,
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![Event::PointerMoved(at), turn]);
+    }
+
     /// Display frames for `ms` milliseconds.
     fn idle(&mut self, ms: f64) {
         for _ in 0..(ms * 60.0 / 1000.0).ceil() as usize {
@@ -615,6 +632,29 @@ fn an_armed_count_in_ends_when_the_engines_clock_plays() {
     assert_eq!(state(&d), State::CountingIn, "the engine is still counting");
     d.app.clock(96_000, 48_000.0, true);
     assert_eq!(state(&d), State::Playing);
+}
+
+/// The wheel steps a fader, up or right raising it; a drag in the middle
+/// of a turn takes the fader over as its own undo step.
+#[test]
+fn the_wheel_steps_a_fader_and_a_drag_takes_over() {
+    let mut d = Driver::in_mixer();
+    let label = d.level(0);
+    let at = d.centre(&label);
+    let before = d.mixer("ch1_gain");
+    d.wheel(at, vec2(0.0, -40.0));
+    let down = d.mixer("ch1_gain");
+    assert!(down < before, "{before} → {down}");
+    d.wheel(at, vec2(-80.0, 0.0));
+    let right = d.mixer("ch1_gain");
+    assert!(right > before, "{before} → {right}");
+
+    d.drag(&label, -120.0);
+    assert!(d.mixer("ch1_gain") < down - 1.0, "the drag moved it");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.mixer("ch1_gain").to_bits(), right.to_bits(), "the drag");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits(), "the turn");
 }
 
 /// D2: the newest finger on a fader takes over from where it stands, with
@@ -1103,8 +1143,9 @@ fn pattern_d4_the_device_zooms_and_comes_back_to_fit() {
             0 => d.tap(fit),
             1 => d.key("Digit0", Modifiers::COMMAND),
             _ => {
-                // The wordmark is above the window: a plain wheel brings
-                // the device's top down to it.
+                // The wordmark is above the window: a plain wheel no
+                // control takes brings the device's top down to it, drawn
+                // from the next frame.
                 d.frame(vec![Event::MouseWheel {
                     unit: MouseWheelUnit::Point,
                     delta: vec2(0.0, 1000.0),
@@ -1112,6 +1153,7 @@ fn pattern_d4_the_device_zooms_and_comes_back_to_fit() {
                     source: MouseWheelSource::Unknown,
                     modifiers: Modifiers::NONE,
                 }]);
+                d.frame(Vec::new());
                 assert!(d.centre(Text::Confu.name()).y > 0.0);
                 d.tap(Text::Confu.name());
             }
@@ -1505,6 +1547,30 @@ fn the_lock_boxes_turn_every_picked_step() {
     assert!(d.shows(Text::Steps.name()) && !d.shows(Text::StepNote.name()));
 }
 
+/// S1: the wheel turns a lock box's picked steps a unit a notch, the
+/// whole turn one undo step.
+#[test]
+fn the_wheel_turns_a_lock_box() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let held = d.pad(0);
+    d.fingers(&[(1, Phase::Down, held)]);
+    d.idle(400.0);
+    let at = d.pad(3);
+    d.fingers(&[(2, Phase::Down, at)]);
+    d.fingers(&[(2, Phase::Up, at)]);
+    d.fingers(&[(1, Phase::Up, held)]);
+    d.frame(Vec::new());
+    let velocity = |d: &Driver| [0, 3].map(|n| d.step_at(n).map(|s| s.velocity));
+    let before = velocity(&d);
+    let over = d.centre(Text::StepVelocity.name());
+    d.wheel(over, vec2(0.0, -80.0));
+    let after = velocity(&d);
+    assert!(after[0] < before[0] && after[1] < before[1], "{after:?}");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(velocity(&d), before, "one undo step");
+}
+
 /// D3, S1: a focused pad takes Enter and Space, and the arrows move along
 /// and across the pads.
 #[test]
@@ -1611,6 +1677,47 @@ fn the_steps_screen_drags_and_takes_keys() {
     assert_eq!(d.length(), 49);
 }
 
+/// The wheel steps the steps screen a step a notch, up or right raising
+/// it; the notches of one turn are one undo step, and a rest ends it.
+#[test]
+fn the_wheel_steps_the_steps_screen_a_turn_an_undo_step() {
+    let mut d = Driver::new();
+    let at = d.centre(Text::Steps.name());
+    d.wheel(at, vec2(0.0, 80.0));
+    assert_eq!(d.length(), 18, "two notches up");
+    d.wheel(at, vec2(40.0, 0.0));
+    assert_eq!(d.length(), 17, "a swipe left");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.length(), 16, "one undo step");
+
+    d.wheel(at, vec2(0.0, 40.0));
+    d.later(900.0);
+    d.wheel(at, vec2(0.0, 40.0));
+    assert_eq!(d.length(), 18);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.length(), 17, "a rest ends the turn");
+
+    d.wheel_in(at, vec2(0.0, -1.0), MouseWheelUnit::Line);
+    assert_eq!(d.length(), 16, "a line is a notch");
+}
+
+/// Zoomed in, the wheel over a control turns the control and leaves the
+/// device where it is.
+#[test]
+fn the_wheel_zoomed_in_turns_a_control_before_it_pans() {
+    let mut d = Driver::new();
+    let fitted = d.scale();
+    d.key("Equal", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "zoomed in");
+    let play = d.centre(Text::Play.name());
+    let at = d.centre(Text::Steps.name());
+    d.wheel(at, vec2(0.0, 40.0));
+    d.frame(Vec::new());
+    assert_eq!(d.length(), 17);
+    assert_eq!(d.centre(Text::Play.name()), play, "no pan");
+}
+
 /// S1: the dots show the track's bars; a tap, a slide, the wheel and a
 /// screen reader each show another, and those past the length do not.
 #[test]
@@ -1644,9 +1751,9 @@ fn the_bar_dots_follow_a_slide_and_the_wheel() {
         source: MouseWheelSource::Unknown,
         modifiers: Modifiers::NONE,
     };
-    // Turned away from the reader: back a bar, and half a bar left over.
-    let turn = 60.0 * d.scale();
-    d.frame(vec![Event::PointerMoved(over), wheel(turn)]);
+    // Turned away from the reader: back a bar, and half a notch left
+    // over, the same on any screen.
+    d.frame(vec![Event::PointerMoved(over), wheel(60.0)]);
     d.idle(500.0);
     assert_eq!(d.bar(), 2, "the wheel");
 

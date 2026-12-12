@@ -24,7 +24,8 @@ use std::time::Duration;
 
 use egui::{
     ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, MouseWheelUnit,
-    PlatformOutput, Pos2, RawInput, Rect, TextStyle, TexturesDelta, Vec2, ViewportId, pos2, vec2,
+    PlatformOutput, Pos2, RawInput, Rect, TextStyle, TexturesDelta, TouchPhase, Vec2, ViewportId,
+    pos2, vec2,
 };
 
 use crate::bar;
@@ -42,6 +43,7 @@ use crate::stage::{self, Stage};
 use crate::stats::Stats;
 use crate::strip::{self, Strip};
 use crate::view::{self, Area, Asks, Bench, Middle, Voice};
+use crate::wheel;
 
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +58,14 @@ pub enum Action {
         id: u64,
         /// Its value this frame, if it changed.
         command: Option<Command>,
+    },
+    /// A step of the wheel on control `id`: the steps of one turn, none
+    /// more than [`wheel::REST_MS`] apart, are one undo step.
+    Turn {
+        /// The control.
+        id: u64,
+        /// Its value this step.
+        command: Command,
     },
     /// A transport key.
     Transport(Input),
@@ -82,6 +92,8 @@ pub enum Action {
         length: u32,
         /// Every track's, not only the focused one's.
         every: bool,
+        /// The wheel's turn on this control, if it is one.
+        turn: Option<u64>,
     },
     /// Copy the picked steps, or else the shown bar of every track, into
     /// the device's own clipboard.
@@ -119,9 +131,8 @@ pub enum Action {
 /// Two bench taps closer than this fit the device.
 const DOUBLE_TAP_MS: f64 = 300.0;
 /// How much a pixel of wheel with Ctrl or the command key zooms, as a
-/// power of e, and the pixels one line of wheel stands for.
+/// power of e.
 const WHEEL_ZOOM: f32 = 0.01;
-const WHEEL_LINE: f32 = 40.0;
 /// A host reports its engine many times a second: a status older than
 /// this is from an engine that stopped, and shows nothing.
 const STALE_MS: f64 = 1000.0;
@@ -203,6 +214,9 @@ pub struct App {
     /// owner, where it lies in points, and its step), and their faces.
     pads: Pads,
     pad_zones: Vec<(u64, Rect, usize)>,
+    /// The wheel turning a control: its id, its gesture, and when it
+    /// last stepped.
+    turning: Option<(u64, u64, f64)>,
     /// The track strip's fingers and scroll, and its keys as last drawn.
     strip: Strip,
     strip_zones: Vec<(u64, Rect, BlockId, usize)>,
@@ -312,6 +326,7 @@ impl App {
             area: Area::default(),
             pads: Pads::default(),
             pad_zones: Vec::new(),
+            turning: None,
             strip: Strip::default(),
             strip_zones: Vec::new(),
             faces: Faces::default(),
@@ -366,6 +381,24 @@ impl App {
             self.window = screen.size();
         }
         self.land(&mut input.events);
+        // A press, a key or a rest ends the wheel's turn: what comes next
+        // is its own undo step, on a control the turn no longer holds.
+        let pressed = (input.events.iter()).any(|e| {
+            matches!(
+                e,
+                Event::PointerButton { pressed: true, .. }
+                    | Event::Touch {
+                        phase: TouchPhase::Start,
+                        ..
+                    }
+                    | Event::Key { pressed: true, .. }
+                    | Event::Text(_)
+                    | Event::WindowFocused(false)
+            )
+        });
+        if pressed || (self.turning).is_some_and(|(_, _, at)| now_ms - at >= wheel::REST_MS) {
+            self.rest();
+        }
         // The device in points, scaled into the window.
         let scale = self.stage.scale(self.window);
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
@@ -488,6 +521,7 @@ impl App {
                 };
                 sheet::show(ui, open, &device, pixel, &mut asks.actions);
             }
+            asks.wheel += ui.input(wheel::left);
         });
         // Under a sheet the device waits: every finger goes to the sheet.
         if self.sheet.is_some() {
@@ -495,6 +529,14 @@ impl App {
             asks.pads.clear();
             asks.strip.clear();
             asks.over.clear();
+            asks.wheel = Vec2::ZERO;
+        }
+        // The wheel no control took pans the device while it is zoomed in.
+        let mut panned = false;
+        if self.stage.zoom() > 1.0 && asks.wheel != Vec2::ZERO {
+            let mut stage = self.stage;
+            stage.pan_by(asks.wheel, self.window);
+            panned = self.view(stage);
         }
         self.scale = scale;
         // Every widget a finger can press keeps it off the bench, so a
@@ -537,7 +579,7 @@ impl App {
         self.strip_zones = asks.strip;
         self.keyboard = asks.keys;
         self.zones.extend(asks.over.into_iter().map(plain));
-        let acted = self.act(asks.actions, now_ms) || picked || sounded;
+        let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
         if acted {
             self.ctx.request_repaint();
         }
@@ -555,10 +597,12 @@ impl App {
         // A key played from the keyboard lets go on time.
         let due = (self.sounding.due()).map(|t| (t - now_ms).max(0.0));
         let waits = (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0);
+        // A turn ends on time, freeing its control.
+        let turned = (self.turning).map(|(_, _, at)| (at + wheel::REST_MS - now_ms).max(0.0));
         let again = if acted || resting {
             Some(0.0)
         } else {
-            [waits, due].into_iter().flatten().reduce(f64::min)
+            [waits, due, turned].into_iter().flatten().reduce(f64::min)
         };
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
@@ -606,6 +650,10 @@ impl App {
     /// double tap fits the device; one that moves as far as a click may
     /// not is no tap.
     pub fn touch(&mut self, touch: Touch, now_ms: f64) {
+        if touch.phase == Phase::Down {
+            // A finger ends the wheel's turn, as a press does.
+            self.rest();
+        }
         let bench = !self.zones.iter().any(|z| z.rect.contains(touch.at));
         match touch.phase {
             Phase::Down if bench && self.surface.contacts() == 0 => {
@@ -758,13 +806,20 @@ impl App {
                         }
                     }
                 }
+                Action::Turn { id, command } => self.turn(id, command, now_ms),
                 Action::Transport(input) => {
                     let effects = self.session.transport_step(input);
                     self.out.effects(&effects);
                     !effects.is_empty()
                 }
-                Action::Undo => self.session.undo(Actor::User).unwrap_or(false),
-                Action::Redo => self.session.redo(Actor::User).unwrap_or(false),
+                Action::Undo => {
+                    self.rest();
+                    self.session.undo(Actor::User).unwrap_or(false)
+                }
+                Action::Redo => {
+                    self.rest();
+                    self.session.redo(Actor::User).unwrap_or(false)
+                }
                 Action::Home => self.home(now_ms),
                 Action::Look => {
                     let next = if self.tokens.theme == STAGE {
@@ -787,7 +842,11 @@ impl App {
                     self.pinned |= matches!(change, Select::Bar(_));
                     self.session.select(change)
                 }
-                Action::Length { length, every } => self.length(length, every, now_ms),
+                Action::Length {
+                    length,
+                    every,
+                    turn,
+                } => self.length(length, every, turn, now_ms),
                 Action::Copy => self.copy(now_ms),
                 Action::Paste => (self.session.paste(Actor::User, None, now_ms)).unwrap_or(false),
                 Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
@@ -949,10 +1008,11 @@ impl App {
     }
 
     /// Sets the focused track's length, or every track's, and says so.
-    fn length(&mut self, length: u32, every: bool, now_ms: f64) -> bool {
+    fn length(&mut self, length: u32, every: bool, turn: Option<u64>, now_ms: f64) -> bool {
         let edit = bar::lengths(&self.session, length, every);
-        let changed = edit.is_some_and(|edit| {
-            (self.session.apply(Actor::User, None, edit, now_ms)).unwrap_or(false)
+        let changed = edit.is_some_and(|edit| match turn {
+            Some(id) => self.turn(id, edit, now_ms),
+            None => (self.session.apply(Actor::User, None, edit, now_ms)).unwrap_or(false),
         });
         if changed {
             let said = if every {
@@ -1243,10 +1303,11 @@ impl App {
                     modifiers,
                     ..
                 } => {
+                    // A line is a step's worth, so a notch steps a control.
                     let px = *delta
                         * match unit {
                             MouseWheelUnit::Point => 1.0,
-                            MouseWheelUnit::Line => WHEEL_LINE,
+                            MouseWheelUnit::Line => wheel::STEP,
                             MouseWheelUnit::Page => window.y,
                         };
                     if modifiers.ctrl || modifiers.command || modifiers.mac_cmd {
@@ -1254,13 +1315,11 @@ impl App {
                         stage.zoom_at(zoom, self.pointer, window);
                         return false;
                     }
-                    if stage.zoom() > 1.0 {
-                        stage.pan_by(px, window);
-                        return false;
-                    }
-                    if *unit == MouseWheelUnit::Point {
-                        *delta /= s;
-                    }
+                    // The views take it in the page's pixels, whatever the
+                    // device's scale; what they leave pans the device (see
+                    // `frame`).
+                    *unit = MouseWheelUnit::Point;
+                    *delta = px;
                 }
                 _ => {}
             }
@@ -1423,6 +1482,29 @@ impl App {
     fn release(&mut self, hold: Hold) -> Option<Grip> {
         let at = self.grips.iter().position(|g| g.hold == hold)?;
         Some(self.grips.remove(at))
+    }
+
+    /// A step of the wheel's turn on control `id`: it goes on the turn's
+    /// gesture while the wheel stays on the control and keeps turning, or
+    /// else begins a new one. Returns whether the song changed.
+    fn turn(&mut self, id: u64, command: Command, now_ms: f64) -> bool {
+        let gesture = match self.turning {
+            Some((on, gesture, at)) if on == id && now_ms - at < wheel::REST_MS => gesture,
+            _ => {
+                self.rest();
+                self.next_gesture()
+            }
+        };
+        self.turning = Some((id, gesture, now_ms));
+        (self.session.update(Actor::User, gesture, command, now_ms)).unwrap_or(false)
+    }
+
+    /// Ends the wheel's turn, if one is under way: its steps are one undo
+    /// step, and its control is free for fingers and keys.
+    fn rest(&mut self) {
+        if let Some((_, gesture, _)) = self.turning.take() {
+            self.session.end(Actor::User, gesture);
+        }
     }
 
     fn next_gesture(&mut self) -> u64 {

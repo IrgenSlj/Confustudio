@@ -20,6 +20,7 @@ pub mod stage;
 mod stats;
 mod strip;
 mod view;
+mod wheel;
 pub mod wire;
 
 pub use app::{Action, App, Frame};

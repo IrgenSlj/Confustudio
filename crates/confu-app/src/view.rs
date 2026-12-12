@@ -34,6 +34,7 @@ use crate::seq::{self, Seq};
 use crate::sheet::Sheet;
 use crate::speaker::Slide;
 use crate::strip::Strip;
+use crate::wheel;
 
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
 /// their letters.
@@ -128,6 +129,8 @@ pub struct Asks {
     /// The track keys fingers can land on: each one's owner, where it
     /// shows in points, its track and its place.
     pub strip: Vec<(u64, Rect, BlockId, usize)>,
+    /// The wheel no view took, in the page's pixels.
+    pub wheel: Vec2,
 }
 
 /// What the middle shows.
@@ -215,7 +218,7 @@ pub fn show(
                 }
             }
             let look = (session, tokens, icons);
-            crate::strip::show(ui, chassis.strip, look, keys, asks);
+            crate::strip::show(ui, (chassis.strip, bench.scale), look, keys, asks);
             gear(ui, chassis.device, tokens, &mut asks.actions);
         });
     bench_keys(ui, tokens, bench, asks);
@@ -544,7 +547,8 @@ fn strip(ui: &mut Ui, project: &Project, track: &Track, tokens: &Tokens, asks: &
 
 /// A horizontal fader for `param` that fingers move through the gesture
 /// kernel, each from where the fader stands, never jumping to the touch;
-/// egui only gives it focus. Arrow keys and assistive actions step it.
+/// egui only gives it focus. Arrow keys, the wheel and assistive actions
+/// step it.
 fn fader(
     ui: &mut Ui,
     project: &Project,
@@ -588,9 +592,16 @@ fn fader(
             })
             .last()
     });
+    let at = |steps: i32| (travel + f64::from(steps) * STEP).clamp(0.0, 1.0);
     if steps != 0 {
-        let to = (travel + f64::from(steps) * STEP).clamp(0.0, 1.0);
-        asks.actions.push(Action::Edit(param.to(to)));
+        asks.actions.push(Action::Edit(param.to(at(steps))));
+    }
+    let turned = wheel::steps(ui, &r);
+    if turned != 0 {
+        asks.actions.push(Action::Turn {
+            id: r.id.value(),
+            command: param.to(at(turned)),
+        });
     }
     if let Some(v) = set_to {
         asks.actions

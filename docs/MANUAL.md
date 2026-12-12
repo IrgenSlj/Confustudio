@@ -124,10 +124,14 @@ do: idle, it suggests a first move, and playing, a next one.
 - **Every finger plays on its own.** Play the pads with one hand and ride
   a fader with the other.
 - **Knobs act while you turn them**, and one whole turn is one undo step.
+- **The mouse wheel** moves the fader, box or number under the pointer a
+  step a notch, up or right to raise it; a turn of the wheel is one undo
+  step. Over the track keys it slides them along.
 - **Zoom** with two fingers, or Ctrl and the mouse wheel. Double tap to
   fit the device on the screen.
-- **Pan**, zoomed in, by dragging a plain area of the device. The faces
-  keep some blank space on purpose, so there is always somewhere to grab.
+- **Pan**, zoomed in, by dragging a plain area of the device, or with the
+  wheel over it. The faces keep some blank space on purpose, so there is
+  always somewhere to grab.
 
 <!-- more -->
 
@@ -208,9 +212,10 @@ the knobs under the screen edit its step:
   moves each by the same interval. Double tap any pad to end the pick.
 - **The step boxes.** While steps are picked, the bar over the pads shows
   the held step's **Note** (**Pitch** on drums), **Velo**, **Micro** and
-  **Cond**. Drag a box up or down, scroll over it, or use the arrow keys
-  (with Shift, an octave or ten) to turn every picked step that plays. A
-  note box moves a semitone at a time; a picked phrase keeps its shape.
+  **Cond**. Drag a box up or down, turn the wheel over it, or use the
+  arrow keys (with Shift, an octave or ten) to turn every picked step
+  that plays. A note box moves a semitone at a time; a picked phrase
+  keeps its shape.
 - **COPY** copies the picked steps or, with none picked, the bar on show
   of every track. **PASTE** puts copied steps from the first picked step,
   and a copied bar on the bar on show. **CLEAR** empties the picked steps
@@ -303,8 +308,8 @@ makes a shuffle.
 - **Length**: 1 to 64 steps per track, and each track has its own. The
   bar over the pads sets it: **‹ BAR** and **BAR ›** jump to 4, 16, 32 or
   64 steps, **−** and **+** move it a step, and dragging the number up or
-  down moves it as far as you like. Hold a BAR key, or hold Shift, to set
-  every track at once. Steps past a shortened end are kept for when the
+  down, or turning the wheel over it, moves it as far as you like. Hold a
+  BAR key, or hold Shift, to set every track at once. Steps past a shortened end are kept for when the
   track grows again.
 - **Rate**: a step is a 1/8, a 1/16 or a 1/32 note.
 - **Transpose**: moves a whole track up to two octaves either way.

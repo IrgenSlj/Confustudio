@@ -27,6 +27,7 @@ use crate::app::Action;
 use crate::keys;
 use crate::seq::{light, mix};
 use crate::view::{self, Asks};
+use crate::wheel;
 
 /// Keys the rail shows at once: the mixer's strips line up with them.
 pub const VISIBLE: usize = 10;
@@ -328,6 +329,13 @@ impl Strip {
         })
     }
 
+    /// Slides the rail `by` points, within its reach as last laid; returns
+    /// the scroll to draw with.
+    pub fn slide(&mut self, by: f32) -> f32 {
+        self.scroll = (self.scroll + by).clamp(0.0, self.reach());
+        self.scroll
+    }
+
     /// How far the rail scrolls as last drawn.
     fn reach(&self) -> f32 {
         self.shown.map_or(0.0, |(rail, count)| rail.reach(count))
@@ -419,11 +427,11 @@ struct Face<'a> {
     lifted: bool,
 }
 
-/// Draws the strip in `band`, lays its keys out for fingers and keys, and
-/// collects what they ask for.
+/// Draws the strip in `band`, the device drawn at `scale` pixels a point,
+/// lays its keys out for fingers and keys, and collects what they ask for.
 pub fn show(
     ui: &Ui,
-    band: Rect,
+    (band, scale): (Rect, f32),
     (session, tokens, icons): (&Session, &Tokens, &Icons),
     strip: &mut Strip,
     asks: &mut Asks,
@@ -436,8 +444,15 @@ pub fn show(
     let current = (tracks.iter())
         .position(|t| Some(t.seq) == selected)
         .map(|i| (tracks[i].seq, i));
-    let scroll = strip.fit(rail, tracks.len(), current);
+    let mut scroll = strip.fit(rail, tracks.len(), current);
     let lifted = strip.lifted();
+    // The wheel slides the rail, and at either end goes on; a lifted key
+    // keeps it where its finger has it.
+    if lifted.is_none() {
+        let well = ui.interact(rail.view, Id::unique("track rail"), Sense::hover());
+        let range = (scroll, rail.reach(tracks.len()));
+        scroll = strip.slide(wheel::slide(ui, &well, range, scale));
+    }
     let mutes = session.mutes();
     let shown = rail.view.expand(RING + FOCUS_GAP);
     let painter = ui.painter().with_clip_rect(shown.intersect(ui.clip_rect()));
@@ -636,6 +651,16 @@ mod tests {
         let mut strip = Strip::default();
         strip.fit(rail(), count, None);
         strip
+    }
+
+    #[test]
+    fn the_wheel_slides_the_rail_within_its_reach() {
+        let mut strip = strip(20);
+        let reach = rail().reach(20);
+        assert!(reach > 50.0, "{reach}");
+        assert_eq!(strip.slide(50.0), 50.0);
+        assert_eq!(strip.slide(reach), reach, "no further than its end");
+        assert_eq!(strip.slide(-2.0 * reach), 0.0, "nor back past its start");
     }
 
     #[test]
