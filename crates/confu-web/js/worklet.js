@@ -167,8 +167,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
   apply() {
     let edits = 0;
     let bytes = 0;
+    // Builds the next module of a load, or frees the graph the last one
+    // replaced.
+    const building = this.x.confu_stage(this.web);
     if (this.staging) {
-      const building = this.x.confu_stage(this.web);
       this.views();
       if (!building) {
         this.port.postMessage({ type: 'loaded', id: this.staging.id });

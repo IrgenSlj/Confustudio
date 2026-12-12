@@ -1,12 +1,13 @@
 name: Deploy app
 
-# Serves the legacy app at the site root until the rewrite reaches parity.
-# The new app will deploy beside it at /next.
+# The legacy app at the site root until the rewrite reaches parity, and the
+# new one, built from main, beside it at /next. Deploys once CI passes.
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths: [.github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -20,27 +21,42 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
     steps:
       - uses: actions/checkout@v4
         with:
           ref: legacy-final
-      - name: Install the pinned toolchain (rust-toolchain.toml)
-        run: rustup toolchain install
+          path: legacy
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          path: next
+      - name: Install the pinned toolchains (rust-toolchain.toml)
+        run: |
+          (cd legacy && rustup toolchain install)
+          (cd next && rustup toolchain install)
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            legacy
+            next
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: app/package-lock.json
-      - run: npm ci
-      - run: npm run build
+          cache-dependency-path: legacy/app/package-lock.json
+      - name: Build the legacy app
+        working-directory: legacy/app
+        run: npm ci && npm run build
+      - name: Build the new engine and its page
+        working-directory: next
+        run: cargo xtask web
+      - name: Put the new page at /next
+        run: cp -R next/target/site/next legacy/app/dist/next
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: app/dist
+          path: legacy/app/dist
 
   deploy:
     needs: build

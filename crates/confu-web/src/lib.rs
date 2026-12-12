@@ -10,7 +10,7 @@
 //! const web = confu_create(sampleRate, renderQuantumSize);  // 0: refused
 //! hello at confu_hello(web), hello::LEN bytes                 (F5)
 //! write a patch's JSON at confu_input(web, n); confu_load(web, n)
-//! each block: confu_stage(web) while a load builds, then nothing after it
+//! each block: confu_stage(web)
 //!             write records at confu_input(web, n); confu_apply(web, n)
 //!             t = clock; confu_process(web, frames); confu_timed(web, clock - t)
 //!             read channel c of the block at confu_output(web, c)
@@ -27,9 +27,11 @@
 //! built (B2): the worklet's clock is too coarse to time a budget, and one
 //! module is the smallest step there is.
 //!
-//! `confu_create`, `confu_input`, `confu_load` and `confu_stage` allocate
-//! and may grow the memory, which detaches every view on it: the worklet
-//! makes its views again after them. Nothing else allocates.
+//! `confu_create`, `confu_input`, `confu_load` and `confu_stage` allocate.
+//! The memory `confu_create` reserves holds the loads of any demo; one
+//! beyond it grows the memory, which detaches every view on it: the
+//! worklet makes its views again after those calls. Nothing else
+//! allocates.
 
 pub mod status;
 
@@ -41,6 +43,12 @@ use status::Status;
 
 /// The largest block a host may ask for.
 pub const MAX_BLOCK: u32 = 1 << 14;
+
+/// Memory the engine takes when it is made, in seconds of one channel of
+/// audio at the device's rate: delay lines are most of a graph. Two
+/// graphs of the heaviest demo, the most a load holds at once, measured
+/// 186 s at their high-water. Loads within it never grow the memory (F4).
+pub const RESERVE_SECONDS: f32 = 256.0;
 
 /// One engine and the buffers it shares with the worklet.
 pub struct Web {
@@ -78,6 +86,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         return core::ptr::null_mut();
     }
     let block = block as usize;
+    reserve(sample_rate);
     let engine = Engine::new(&confu_modules::MODULES, sample_rate, block);
     let channels = usize::from(engine.hello().outputs);
     let (trash, collector) = trash::channel(1);
@@ -99,6 +108,20 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         status: [0; status::LEN],
         peak: [0.0; 2],
     }))
+}
+
+/// Grows the memory once by [`RESERVE_SECONDS`] and hands it to the
+/// allocator, which keeps what is freed: loads take it from there. On a
+/// device that will not give that much, the memory grows as loads need it.
+fn reserve(sample_rate: f32) {
+    if cfg!(target_arch = "wasm32") {
+        let mut room = Vec::<f32>::new();
+        let samples = (RESERVE_SECONDS * sample_rate) as usize;
+        if room.try_reserve_exact(samples).is_ok() {
+            // Kept, or the compiler drops the allocation with the free.
+            drop(core::hint::black_box(room));
+        }
+    }
 }
 
 /// Frees an engine.
@@ -177,8 +200,9 @@ pub unsafe extern "C" fn confu_load(web: *mut Web, len: u32) -> u32 {
 
 /// Builds the next new module of the load [`confu_load`] began: 1 while
 /// more is left, 0 once the load is in place, or when none was waiting.
-/// The install between blocks only moves and swaps; the graph it replaced
-/// is freed at the next install. Allocates.
+/// The install between blocks only moves and swaps; the call after it
+/// frees the graph it replaced, so two graphs at most share the memory
+/// (F4). Allocates.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
@@ -189,6 +213,7 @@ pub unsafe extern "C" fn confu_stage(web: *mut Web) -> u32 {
         return 0;
     };
     let Some(staging) = web.staging.as_mut() else {
+        web.collector.collect();
         return 0;
     };
     if staging.step() {

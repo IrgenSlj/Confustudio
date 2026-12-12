@@ -98,6 +98,14 @@ fn test(row: Option<&str>) -> Result {
         // Two bars: a shorter excerpt of a bass-heavy song averages off zero.
         &cli_args(&["render", &patch, "--seconds", "4", "--out", &native]),
     )?;
+    // The heaviest demo, for the memory budget (F4).
+    let stress = root.join("examples/gb1-stress.confu-song.json");
+    let stress = output(
+        &root,
+        "cargo",
+        &cli_args(&["compile", &stress.to_string_lossy()]),
+    )?;
+    write(&site.join("stress.json"), &stress)?;
     let tests = root.join("crates/confu-web/js/test");
     let mut files: Vec<String> = std::fs::read_dir(&tests)
         .map_err(|e| format!("{}: {e}", tests.display()))?
@@ -107,9 +115,11 @@ fn test(row: Option<&str>) -> Result {
         .collect();
     files.sort();
     // The summary goes to a file as TAP, the progress to the terminal.
+    // One file at a time: the budgets time the engine on this machine.
     let tap = site.join("test.tap");
     let mut args = vec![
         "--test".to_owned(),
+        "--test-concurrency=1".to_owned(),
         "--test-reporter=spec".to_owned(),
         "--test-reporter-destination=stdout".to_owned(),
         "--test-reporter=tap".to_owned(),

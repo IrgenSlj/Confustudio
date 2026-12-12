@@ -39,7 +39,7 @@ $('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.
 $('start').onclick = async () => {
   $('start').disabled = true;
   try {
-    const patch = await (await fetch('patch.json')).text();
+    const patch = await (await fetch('patch.json', { cache: 'no-cache' })).text();
     audio = await Audio.start(new AudioContext({ latencyHint: 'interactive' }), {
       wasm: 'confu_web.wasm',
       worklet: 'worklet.js',

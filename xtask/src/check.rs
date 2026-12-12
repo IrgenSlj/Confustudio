@@ -275,6 +275,7 @@ const WALL_CLOCK_ALLOWED: &[&str] = &[
     ":!xtask",
     ":!crates/confu-cli/src/serve.rs",
     ":!crates/confu-render/tests/cpu.rs",
+    ":!crates/confu-web/js/test/budget.test.js",
     ":!crates/confu-render/tests/stage.rs",
     ":!crates/confu-render/examples",
 ];

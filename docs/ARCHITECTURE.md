@@ -531,7 +531,10 @@ in workers with their own instances.
 - CPU per module in ns per sample and the worst block;
 - memory high-water.
 
-Engine memory is pre-sized and never grows inside `process`.
+The engine takes its memory when it is made: room for two graphs of the
+heaviest demo at the device's rate, the most a load holds at once, since
+it frees the graph it replaced on the next block. Loads within it never
+grow the memory, and `process` never allocates.
 
 **F5 Handshake.** The host makes the engine with the device's sample rate
 and block size (`renderQuantumSize`); the engine answers with a hello: its
