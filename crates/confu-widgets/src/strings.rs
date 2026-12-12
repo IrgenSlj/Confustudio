@@ -49,11 +49,38 @@ strings! {
     Confu: "CONFU", "Bring the device home. The music plays on.";
     Studio: "studio", "Switch between the studio and stage looks.";
 
-    // What the device says when it comes home, stopped and playing.
+    // The dot display, and what it says when the transport turns.
+    DotDisplay: "Dot display", "What the device says. Slide left along it to undo, right to redo. [More](#you-cannot-break-it)";
+    PlayAt: "Play {}";
+    StopAt: "Stop {}";
+
+    // What the device says when it comes home: stopped, then playing.
     HelloFriend: "Hello friend";
     LetsCook: "Let's cook!";
+    ReadyWhenYouAre: "Ready when you are";
+    WhatShallWePlay: "What shall we play?";
+    GoodToSeeYou: "Good to see you";
+    WarmUp: "Warm up those fingers";
+    FreshPage: "Fresh page, big ideas";
+    IDareYou: "Press Play, I dare you";
     IFeelYou: "I feel you";
     Harder: "Harder, harder";
+    ThatsTheGroove: "That's the groove";
+    KeepItRolling: "Keep it rolling";
+    NowWereCooking: "Now we're cooking";
+    FeelThatBass: "Feel that bass?";
+    DontStopNow: "Don't stop now";
+    RideTheBeat: "Ride the beat";
+
+    // What the dot display says in turn while the music rests.
+    LetsMakeSomeMusic: "Let's make some music";
+    ToMakeMusic: "To make music is to dare";
+    SlideLeftToUndo: "<< Slide left to undo";
+    WritePlayErase: "Write play erase rewrite";
+    SlideRightToRedo: "Slide right to redo >>";
+    FollowTheGroove: "Follow the groove";
+    RockThisPlace: "Let's rock this place";
+    ALittleNoise: "Make a little noise";
 
     // A track's strip.
     Level: "{} level", "How loud this channel plays.";

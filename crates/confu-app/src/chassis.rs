@@ -2,7 +2,7 @@
 //! version laid them, and where its screws and transport keys sit. Pure
 //! geometry in points, from the device's rect.
 
-use egui::{Pos2, Rect, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// The chassis padding: top, sides, bottom.
 const PAD: [f32; 3] = [20.0, 26.0, 24.0];
@@ -27,6 +27,10 @@ pub const KEYS: usize = 4;
 const SCREWS: [(f32, f32); 4] = [(10.0, 18.0), (10.0, 72.0), (10.0, 105.0), (18.0, 40.0)];
 /// A screw's diameter.
 const SCREW: f32 = 12.0;
+
+/// Around the speaker's grille inside its housing: either side, and above
+/// and below.
+const SPEAKER_PAD: Vec2 = vec2(11.0, 9.0);
 
 /// The device's bands, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,6 +98,17 @@ impl Chassis {
         Rect::from_min_max(s.min, pos2(s.left() + TRANSPORT, s.bottom()))
     }
 
+    /// The speaker's housing at the head's right for a grille `grille`
+    /// big, and the grille in it. Taller than the head, it stands over the
+    /// band's edges as much above as below.
+    pub fn speaker(&self, grille: Vec2) -> (Rect, Rect) {
+        let size = grille + 2.0 * SPEAKER_PAD;
+        let head = self.head;
+        let corner = pos2(head.right() - size.x, head.center().y - size.y / 2.0);
+        let housing = Rect::from_min_size(corner, size);
+        (housing, Rect::from_min_size(corner + SPEAKER_PAD, grille))
+    }
+
     /// The transport keys, top to bottom, filling the column's height:
     /// thumb targets on a touchscreen.
     pub fn keys(&self) -> [Rect; KEYS] {
@@ -157,5 +172,20 @@ mod tests {
             assert!(key.height() >= 56.0, "a thumb target: {key:?}");
         }
         assert!((keys[KEYS - 1].bottom() - (column.bottom() - KEYS_PAD)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_speaker_stands_at_the_heads_right_over_its_edges() {
+        let c = Chassis::of(Rect::from_min_size(Pos2::ZERO, DEVICE));
+        let (housing, grille) = c.speaker(vec2(546.0, 77.0));
+        assert_eq!(housing.size(), vec2(568.0, 95.0), "the first version's");
+        assert_eq!(housing.right(), c.head.right());
+        assert_eq!(housing.center().y, c.head.center().y);
+        assert_eq!(grille.center(), housing.center());
+        // Clear of the screws and the screen.
+        for (at, _) in c.screws() {
+            assert!(!housing.expand(SCREW / 2.0).contains(at));
+        }
+        assert!(housing.bottom() < c.screen.top());
     }
 }

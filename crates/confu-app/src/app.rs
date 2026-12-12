@@ -12,6 +12,7 @@
 use confu_session::{Actor, Clock, Input, Session, State};
 use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
+use confu_widgets::dots::{Font, Grille, Panel};
 use confu_widgets::strings::Text;
 use confu_widgets::style;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -27,8 +28,9 @@ use egui::{
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
+use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
-use crate::view::{self, Asks, Bench};
+use crate::view::{self, Asks, Bench, Voice};
 
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,40 +63,12 @@ pub enum Action {
     Fit,
 }
 
-/// What comes home with the device: each stopped and each playing
-/// greeting in turn.
-const STOPPED: [Text; 2] = [Text::HelloFriend, Text::LetsCook];
-const PLAYING: [Text; 2] = [Text::IFeelYou, Text::Harder];
-/// How long a greeting shows, and how it flashes first: lit and dark
-/// for [`BLINK_MS`] each, [`BLINKS`] times, under three flashes a second.
-pub const FLASH_MS: f64 = 1600.0;
-const BLINK_MS: f64 = 170.0;
-const BLINKS: f64 = 3.0;
-const _: () = assert!(
-    1000.0 / (2.0 * BLINK_MS) < 3.0,
-    "three flashes a second at most"
-);
 /// Two bench taps closer than this fit the device.
 const DOUBLE_TAP_MS: f64 = 300.0;
 /// How much a pixel of wheel with Ctrl or the command key zooms, as a
 /// power of e, and the pixels one line of wheel stands for.
 const WHEEL_ZOOM: f32 = 0.01;
 const WHEEL_LINE: f32 = 40.0;
-
-/// A greeting on show since `at` on the host's clock.
-#[derive(Clone, Copy, Debug)]
-struct Flash {
-    text: Text,
-    at: f64,
-}
-
-impl Flash {
-    /// Whether the greeting is lit at `now`: it blinks, then holds.
-    fn lit(self, now: f64) -> bool {
-        let blink = ((now - self.at).max(0.0) / BLINK_MS) as u32;
-        f64::from(blink) >= 2.0 * BLINKS || blink.is_multiple_of(2)
-    }
-}
 
 /// One frame for the host to show.
 pub struct Frame {
@@ -142,10 +116,13 @@ pub struct App {
     /// The last gesture ID given out: presses and holds share one count,
     /// so they never meet in the session.
     gesture: u64,
-    /// The greeting on show, and how many of each list have been said,
-    /// stopped and playing.
-    flash: Option<Flash>,
-    greeted: [usize; 2],
+    /// What the dot display says, its drilled grille, and the greetings
+    /// it deals coming home, stopped and playing.
+    speaker: Speaker,
+    panel: Panel,
+    greetings: [Deck; 2],
+    /// Whether the music rolled as of the last frame.
+    rolling: bool,
     /// A look switched to since the last frame.
     switched: Option<&'static str>,
     /// Where the device sits on the bench.
@@ -186,6 +163,11 @@ impl App {
         // The built-in sheets read in every theme: pattern_d5 proves it.
         let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
         dress(&ctx, &tokens);
+        let grille = Grille {
+            pitch: tokens.sizes.speaker_pitch,
+            ..Grille::WIDE
+        };
+        let font = Font::built_in().expect("the built-in dot font reads");
         let mut app = Self {
             session: Session::new(project),
             ctx,
@@ -201,8 +183,10 @@ impl App {
             zones: Vec::new(),
             grips: Vec::new(),
             gesture: 0,
-            flash: None,
-            greeted: [0; 2],
+            speaker: Speaker::new(font, grille.cols),
+            panel: Panel::new(grille),
+            greetings: [Deck::new(&speaker::STOPPED), Deck::new(&speaker::PLAYING)],
+            rolling: false,
             switched: None,
             stage: Stage::FIT,
             window: Vec2::ZERO,
@@ -274,18 +258,29 @@ impl App {
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's
         // controls.
-        self.flash = self.flash.filter(|f| now_ms - f.at < FLASH_MS);
-        let greeting = self.flash.map(|f| (f.text, f.lit(now_ms)));
+        self.listen(now_ms);
+        let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
+        let wake = self.speaker.wake(now_ms);
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
+            // egui forgets a wait asked for between passes.
+            if let Some(ms) = wake {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(ms / 1000.0));
+            }
+            let voice = Voice {
+                panel: &mut self.panel,
+                dots,
+                status,
+            };
             view::show(
                 ui,
                 &self.session,
                 &self.tokens,
                 &self.icons,
                 bench,
-                greeting,
+                voice,
                 &mut asks,
             );
         });
@@ -324,13 +319,11 @@ impl App {
             .map(|v| v.repaint_delay)
             .min()
             .unwrap_or(Duration::MAX);
-        let again =
-            if acted || !self.pressing.is_empty() || !self.grips.is_empty() || self.flash.is_some()
-            {
-                Some(0.0)
-            } else {
-                (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0)
-            };
+        let again = if acted || !self.pressing.is_empty() || !self.grips.is_empty() {
+            Some(0.0)
+        } else {
+            (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0)
+        };
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
             textures: output.textures_delta,
@@ -513,25 +506,41 @@ impl App {
     }
 
     /// Brings the device home at `now_ms`: fitted, the focus let go and a
-    /// greeting on show, the next of its list. The song and the sound
-    /// stay as they are.
+    /// greeting said, dealt from the stopped or the playing deck. The song
+    /// and the sound stay as they are.
     fn home(&mut self, now_ms: f64) -> bool {
         self.view(Stage::FIT);
-        let playing = !matches!(self.session.transport().state(), State::Stopped);
-        let (list, said) = if playing {
-            (&PLAYING, &mut self.greeted[1])
-        } else {
-            (&STOPPED, &mut self.greeted[0])
-        };
-        let text = list[*said % list.len()];
-        *said += 1;
-        self.flash = Some(Flash { text, at: now_ms });
+        let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
+        self.speaker.say(text.name(), now_ms);
         self.ctx.memory_mut(|m| {
             if let Some(id) = m.focused() {
                 m.surrender_focus(id);
             }
         });
         true
+    }
+
+    /// Whether the music rolls: counting in or playing.
+    fn rolls(&self) -> bool {
+        matches!(
+            self.session.transport().state(),
+            State::CountingIn | State::Playing
+        )
+    }
+
+    /// Brings the dot display to `now_ms`: it says the tempo when the
+    /// music starts or stops, wherever that came from, and the idle lines
+    /// while it rests.
+    fn listen(&mut self, now_ms: f64) {
+        let rolling = self.rolls();
+        if rolling != self.rolling {
+            self.rolling = rolling;
+            let project = self.session.project();
+            let tempo = (project.song(Cue::first(project).song)).map_or(DEFAULT_TEMPO, |s| s.tempo);
+            let say = if rolling { Text::PlayAt } else { Text::StopAt };
+            self.speaker.say(&say.with(tempo.round()), now_ms);
+        }
+        self.speaker.tick(now_ms, !rolling);
     }
 
     /// Moves the controls and the view as the kernel says. Returns whether
@@ -743,28 +752,4 @@ fn dress(ctx: &Context, tokens: &Tokens) {
         // Figures that change under a finger keep their width.
         s.drag_value_text_style = TextStyle::Monospace;
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Lit and dark in turn, then lit.
-    #[test]
-    fn a_greeting_blinks_then_holds() {
-        let flash = Flash {
-            text: Text::HelloFriend,
-            at: 1000.0,
-        };
-        let lit: Vec<bool> = (0..12)
-            .map(|k| flash.lit(1000.0 + 85.0 + 170.0 * f64::from(k)))
-            .collect();
-        assert_eq!(
-            lit,
-            [
-                true, false, true, false, true, false, true, true, true, true, true, true
-            ]
-        );
-        assert!(flash.lit(900.0), "a clock behind the press shows it lit");
-    }
 }

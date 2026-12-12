@@ -2,10 +2,10 @@
 //! by their accessible labels, pressed and dragged with a pointer or with
 //! fingers, and what reaches a real engine is read back.
 
-use confu_app::{App, Message};
+use confu_app::{App, Message, speaker};
 use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Input, State};
-use confu_song::{Project, Slot, descriptor};
+use confu_song::{Cue, Project, Slot, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -209,6 +209,35 @@ impl Driver {
         (self.nodes.iter().map(|(_, n)| n))
             .find(|n| n.value() == Some(text) && n.role() != Role::TextRun)
             .unwrap_or_else(|| panic!("nothing reads {text:?}"))
+    }
+
+    /// What the status reads out: empty while no message goes by.
+    fn status(&self) -> Option<String> {
+        (self.nodes.iter().map(|(_, n)| n))
+            .find(|n| n.role() == Role::Status)
+            .map(|n| n.value().unwrap_or_default().to_owned())
+    }
+
+    /// Taps CONFU once for each of `deck`, and asserts it dealt each once.
+    /// Returns what it said, in order.
+    fn greetings(&mut self, deck: &[Text]) -> Vec<String> {
+        let mut said = Vec::new();
+        for _ in deck {
+            self.tap(Text::Confu.name());
+            said.push(self.status().expect("a status"));
+        }
+        let mut sorted = said.clone();
+        sorted.sort();
+        let mut all: Vec<String> = deck.iter().map(|t| t.name().to_owned()).collect();
+        all.sort();
+        assert_eq!(sorted, all, "each once: {said:?}");
+        said
+    }
+
+    /// `ms` milliseconds go by between two display frames.
+    fn later(&mut self, ms: f64) {
+        self.time += ms / 1000.0;
+        self.frame(Vec::new());
     }
 
     /// Display frames for `ms` milliseconds.
@@ -555,38 +584,37 @@ fn the_wordmark_switches_the_look() {
     assert!(!d.can_undo(), "a look is no edit");
 }
 
-/// CONFU brings the device home: a greeting is said, a status read out
-/// once while it flashes, then goes, and frames stop. Each is the next of
-/// its list, stopped or playing. The music plays on and the song is not
-/// touched.
+/// CONFU brings the device home: the dot display says a greeting, which
+/// a status reads out while it goes by. Stopped, the greetings come from
+/// one deck, each once a round in a shuffled order; playing, from
+/// another. Once it has gone by, the frames rest. The music plays on and
+/// the song is not touched.
 #[test]
 fn home_greets_and_keeps_the_sound() {
     let mut d = Driver::new();
     let song = d.app.session().project().clone();
-    d.tap(Text::Confu.name());
-    let status = d.node_reading(Text::HelloFriend.name());
+    assert_eq!(d.status(), Some(String::new()), "an idle line is not news");
+    let stopped = d.greetings(&speaker::STOPPED);
+    let status = d.node_reading(stopped.last().expect("a greeting"));
     assert_eq!(status.role(), Role::Status);
     assert_eq!(status.live(), Some(Live::Polite));
-    d.idle(200.0);
     assert!(
-        d.shows(Text::HelloFriend.name()),
-        "one status while it blinks"
+        d.again
+            .is_some_and(|ms| ms <= 1000.0 / speaker::SPEED + 1e-9),
+        "frames come as it goes by: {:?}",
+        d.again
     );
-    assert_eq!(d.again, Some(0.0), "frames come while it flashes");
-    d.idle(1500.0);
-    assert!(!d.shows(Text::HelloFriend.name()), "gone after its time");
-    assert_eq!(d.again, None, "and frames stop");
-
-    d.tap(Text::Confu.name());
-    assert!(d.shows(Text::LetsCook.name()));
-    d.tap(Text::Confu.name());
-    assert!(d.shows(Text::HelloFriend.name()));
+    d.later(10_000.0);
+    assert_eq!(d.status(), Some(String::new()), "gone by");
 
     d.tap(Text::Play.name());
-    d.tap(Text::Confu.name());
-    assert!(d.shows(Text::IFeelYou.name()));
-    d.tap(Text::Confu.name());
-    assert!(d.shows(Text::Harder.name()));
+    d.later(10_000.0);
+    d.greetings(&speaker::PLAYING);
+    d.later(10_000.0);
+    assert_eq!(d.status(), Some(String::new()));
+    // The frame its last wait asked for finds nothing left to move.
+    d.frame(Vec::new());
+    assert_eq!(d.again, None, "and the frames rest");
     assert!(d.playing(), "the music plays on");
     assert_eq!(*d.app.session().project(), song);
 }
@@ -597,9 +625,59 @@ fn home_lets_go_of_the_focus() {
     let mut d = Driver::new();
     d.focus_on(Text::Confu.name());
     d.key("Space", Modifiers::NONE);
-    assert!(d.shows(Text::HelloFriend.name()), "the key pressed CONFU");
+    let said = d.status().expect("a status");
+    assert!(
+        speaker::STOPPED.iter().any(|t| t.name() == said),
+        "the key pressed CONFU: {said:?}"
+    );
     d.key("Space", Modifiers::NONE);
     assert!(d.playing(), "Space is the device's again");
+}
+
+/// The dot display says the tempo as the music starts and stops, from
+/// the keys or the page's media keys alike.
+#[test]
+fn the_dot_display_says_play_and_stop() {
+    let mut d = Driver::new();
+    let project = d.app.session().project();
+    let tempo = project
+        .song(Cue::first(project).song)
+        .expect("a song")
+        .tempo;
+    let (play, stop) = (
+        Text::PlayAt.with(tempo.round()),
+        Text::StopAt.with(tempo.round()),
+    );
+    d.tap(Text::Play.name());
+    d.frame(Vec::new());
+    assert_eq!(d.status(), Some(play.clone()));
+    d.later(500.0);
+    assert_eq!(d.status(), Some(play), "while it goes by");
+    d.app.transport(Input::Stop);
+    d.frame(Vec::new());
+    assert_eq!(d.status(), Some(stop));
+}
+
+/// A press sliding left along the dot display undoes a step each 48
+/// pixels, right redoes, as it goes.
+#[test]
+fn the_dot_display_slides_through_the_history() {
+    let mut d = Driver::new();
+    let names: Vec<String> = (d.app.session().project().tracks()[..3].iter())
+        .map(|t| t.name.clone())
+        .collect();
+    let mut songs = vec![d.app.session().project().clone()];
+    for name in &names {
+        d.tap(&format!("{name} mute"));
+        songs.push(d.app.session().project().clone());
+    }
+    let display = Text::DotDisplay.name();
+    d.drag(display, -100.0);
+    assert!(*d.app.session().project() == songs[1], "two steps back");
+    d.drag(display, 50.0);
+    assert!(*d.app.session().project() == songs[2], "one forward");
+    d.drag(display, 40.0);
+    assert!(*d.app.session().project() == songs[2], "too short a slide");
 }
 
 /// D4: the device fits the window. The zoom keys move in and out about

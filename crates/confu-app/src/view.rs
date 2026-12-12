@@ -8,6 +8,7 @@ use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
+use confu_widgets::dots::Panel;
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -23,6 +24,7 @@ use egui::{
 use crate::app::Action;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
+use crate::speaker::Slide;
 
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
 /// their letters.
@@ -31,6 +33,21 @@ pub const WORDMARK: [&str; 2] = ["wordmark-bold", "wordmark"];
 /// The wordmark's size, and its inset from the head's left.
 const WORDMARK_SIZE: f32 = 38.0;
 const WORDMARK_INSET: f32 = 8.0;
+
+/// The speaker's housing and the grille set in it, rounded most at the
+/// lower right as the device is.
+const SPEAKER_CORNERS: CornerRadius = CornerRadius {
+    nw: 6,
+    ne: 6,
+    sw: 6,
+    se: 16,
+};
+const GRILLE_CORNERS: CornerRadius = CornerRadius {
+    nw: 2,
+    ne: 2,
+    sw: 2,
+    se: 10,
+};
 
 /// The device's round lower right corner, and the screen's corners.
 const DEVICE_CORNER: u8 = 48;
@@ -81,16 +98,25 @@ pub struct Bench {
     pub zoom_in: bool,
 }
 
+/// What the dot display says this frame, and its grille's textures.
+pub struct Voice<'a> {
+    /// The grille, drilled once a density.
+    pub panel: &'a mut Panel,
+    /// The dot columns going by, and the hole the first stands over.
+    pub dots: Option<(&'a [u8], i64)>,
+    /// The message a status reads out.
+    pub status: Option<&'a str>,
+}
+
 /// Draws the bench, the device on it and every view inside, and collects
-/// what they ask for. `greeting` is what the device says now, if
-/// anything, and whether it is lit.
+/// what they ask for.
 pub fn show(
     ui: &mut Ui,
     session: &Session,
     tokens: &Tokens,
     icons: &Icons,
     bench: Bench,
-    greeting: Option<(Text, bool)>,
+    voice: Voice<'_>,
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
@@ -104,10 +130,8 @@ pub fn show(
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
             band(ui, head, row, |ui| {
                 wordmark(ui, tokens, &mut asks.actions);
-                if let Some((text, lit)) = greeting {
-                    say(ui, tokens, text, lit);
-                }
             });
+            speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
             transport(ui, &chassis, session, tokens, icons, &mut asks.actions);
             band(ui, chassis.under, row, |ui| {
                 tempo(ui, session, &mut asks.actions);
@@ -236,16 +260,64 @@ fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
     });
 }
 
-/// A message the device says: a status, read out once, while its paint
-/// blinks.
-fn say(ui: &mut Ui, tokens: &Tokens, text: Text, lit: bool) {
-    let ink = colour(tokens.colours.accent_text);
-    let ink = if lit { ink } else { egui::Color32::TRANSPARENT };
-    let r = ui.label(egui::RichText::new(text.name()).color(ink));
-    ui.ctx().accesskit_node_builder(r.id, |node| {
+/// The dot display at the head's right: its housing, the grille lit with
+/// what it says, a status that reads each message out, and a press that
+/// slides along it stepping the edit history.
+fn speaker(
+    ui: &mut Ui,
+    chassis: &Chassis,
+    tokens: &Tokens,
+    bench: Bench,
+    voice: Voice<'_>,
+    actions: &mut Vec<Action>,
+) {
+    let grille = voice.panel.grille();
+    let (housing, insert) = chassis.speaker(grille.size());
+    let look = &tokens.speaker;
+    let painter = ui.painter();
+    paint::rounded_box(
+        painter,
+        housing,
+        SPEAKER_CORNERS,
+        look.face,
+        &tokens.shadows.well,
+    );
+    let (dots, start) = voice.dots.unwrap_or((&[], 0));
+    voice
+        .panel
+        .paint(painter, insert.min, GRILLE_CORNERS, look, |col, row| {
+            grille.spells(dots, start, col, row)
+        });
+    // A live region there from the first frame, so each message is news.
+    let id = ui.make_persistent_id("dot display");
+    let status = ui.interact(insert, id.with("status"), Sense::hover());
+    ui.ctx().accesskit_node_builder(status.id, |node| {
         node.set_role(accesskit::Role::Status);
         node.set_live(accesskit::Live::Polite);
+        node.set_value(voice.status.unwrap_or_default());
     });
+    let r = ui.interact(housing, id, Sense::DRAG);
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, Text::DotDisplay.name()));
+    let r = tip(r, Text::DotDisplay);
+    if r.drag_started() {
+        let from = ui.input(|i| i.pointer.press_origin());
+        ui.data_mut(|d| d.insert_temp(id, (from, Slide::default())));
+    }
+    if !(r.dragged() || r.drag_stopped()) {
+        return;
+    }
+    let Some((Some(from), mut slide)) = ui.data(|d| d.get_temp::<(Option<Pos2>, Slide)>(id)) else {
+        return;
+    };
+    let Some(at) = r.interact_pointer_pos() else {
+        return;
+    };
+    // The step is the window's, whatever the zoom.
+    let moved = (at - from) * bench.scale;
+    let by = slide.to(moved.x, moved.y);
+    ui.data_mut(|d| d.insert_temp(id, (Some(from), slide)));
+    let step = if by < 0 { Action::Undo } else { Action::Redo };
+    actions.extend(std::iter::repeat_n(step, by.unsigned_abs() as usize));
 }
 
 /// The transport keys down the screen's left: Play or Pause, lit while
