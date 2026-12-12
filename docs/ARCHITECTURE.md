@@ -72,8 +72,34 @@ the smoother applies to unramped changes only.
 expression are sources in one matrix per target: base + sum of mods in the
 normalized domain, clamped to the descriptor range, per voice where the
 target is per voice. Automation is saved; live modulation is runtime only.
+- **Modulators are modules**, a kind beside instruments and pedals:
+  descriptor, params, face, presets and migrations, so packages add them
+  (F7). A modulator has no audio out (an envelope follower takes a side
+  input) and writes up to four control outputs to the modulation bus.
+- **Shared and routed.** The project holds its modulators. A route sends
+  one output to any block's param (instrument, pedal, mixer, or another
+  modulator's rate or depth) with an amount in −1..1. Modulators are
+  monophonic, run in dependency order on the 32-frame grid before the
+  slots, and a cycle is refused at install. Their state and routes are
+  sized on the worker at install (B2), so adding one never allocates in
+  `process`. Per-voice sources (an instrument's own LFOs and envelopes,
+  per-note expression) stay inside the instrument; audio-rate modulation
+  stays in module ports.
+- **One shape.** Lanes, LFO shapes and recorded paths are one breakpoint
+  curve (position, value, tension) with one editor.
+- **First modulators:** an LFO (drawn or stock shapes, synced or free rate,
+  phase, retrigger free, by bar or by a chosen track's notes, fade-in,
+  slew); a treadle, the pedal under the foot (touch, MIDI CC or an
+  expression pedal, latched or springing back, playing a recorded path); an
+  envelope follower; random and drift; a step modulator; macros. Today's
+  track LFOs migrate to an LFO and a route.
+- **Recording.** An armed treadle or knob captures its moves on the engine
+  clock. On release the take is simplified (Ramer–Douglas–Peucker in
+  normalized units, capped at the shape's points) into a lane or a
+  bar-synced loop: one undoable step.
 - Check: removing every mod returns the exact base value; automation render
-  equals offline render.
+  equals offline render; modulator chains render the same at any block
+  size; a recorded path plays back within its tolerance of the gesture.
 
 ## B. Audio graph and real time
 
@@ -734,8 +760,14 @@ instrument, never a product.
   swept by one LFO through a modelled transistor bias, Speed and a
   feedback switch.
 - **Smile Toddler**, a wah pedal with three modes: wah (an inductor
-  band-pass swept by an expression pedal, a control or MIDI), auto-wah (an
-  envelope follower sweeps it) and a vowel mode (formant filters).
+  band-pass swept by its treadle, A5), auto-wah (an envelope follower
+  sweeps it) and a vowel mode (formant filters).
+- **A pitch pedal** swept by its treadle: bend (fully shifted, heel to toe
+  between two intervals), harmony (the dry note with a bent interval),
+  detune (a few cents; the treadle sets the mix) and dive. Time domain,
+  under 10 ms: two read heads on a delay line spaced by the detected
+  period (a 1-bit autocorrelation tracker), crossfaded, reset at attacks.
+  One treadle routed to the wah and the pitch pedal moves both.
 - **An amp pedal**: preamp, tone stack and power-amp sag modelled per amp
   family of the 1950s to the 2000s, a clean channel, a noise gate before
   the gain, and a cabinet impulse response from the sample pool.

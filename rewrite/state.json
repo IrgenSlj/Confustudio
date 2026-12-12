@@ -25,6 +25,10 @@
     {
       "row": "device.wordmark-brings-device-home",
       "question": "Home and the master at -6 dB: Home otherwise never changes the sound. Proposal: Home leaves the master alone; or, if you want it, Home only ever lowers the master to -6 dB (never raises it), ramped, as one undoable step. Which?"
+    },
+    {
+      "row": "pattern.A5",
+      "question": "Wah and pitch pedal: two pedals moved by one shared treadle (recommended), or one combined pedal face? And what is the pitch pedal called?"
     }
   ]
 }
