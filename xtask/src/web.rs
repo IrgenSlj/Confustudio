@@ -38,6 +38,7 @@ const INTERFACE: Wasm = Wasm {
         "ui_input",
         "ui_open",
         "ui_theme",
+        "ui_settings",
         "ui_frame",
         "ui_output",
         "ui_resync",

@@ -13,6 +13,8 @@ mod pads;
 pub mod page;
 pub mod play;
 mod seq;
+pub mod settings;
+mod sheet;
 pub mod speaker;
 pub mod stage;
 mod view;

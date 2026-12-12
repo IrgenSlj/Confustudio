@@ -527,6 +527,8 @@ groups! {
         shade: Colour = "shade",
         playhead: Colour = "playhead",
         fog: Colour = "fog",
+        settings: Colour = "settings-gear",
+        settings_bevel: Colour = "settings-gear-bevel",
         green_deep: Colour = "green-deep",
         green: Colour = "green",
         green_led: Colour = "green-led",

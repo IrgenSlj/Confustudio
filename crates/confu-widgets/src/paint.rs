@@ -1,5 +1,5 @@
 //! Paint for the device's own parts, as the sheets draw them: a box with
-//! its shadows, and a screw.
+//! its shadows, a screw, and the settings gear.
 //!
 //! A sheet's shadow is a CSS box shadow. Its outer layers are blurred
 //! rounded boxes under the box. egui has no inner shadow, so the inset
@@ -13,6 +13,7 @@
 //! The band trick wants an opaque fill and bands that do not overlap: at
 //! most one band layer from each edge, which the sheets keep (tested).
 
+use egui::emath::Rot2;
 use egui::epaint::{CornerRadius, Mesh, RectShape, Shape, Stroke, StrokeKind};
 use egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2, pos2, vec2};
 
@@ -213,6 +214,135 @@ fn glow(from: Pos2, reach: f32, centre: Pos2, radius: f32, colour: Color32) -> M
         mesh.add_triangle(0, 1 + i, 1 + (i + 1) % SIDES);
     }
     mesh
+}
+
+/// A gear: teeth round a rim and a hole through the middle, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gear {
+    /// How many teeth.
+    pub teeth: u16,
+    /// From the centre to the teeth's flat tops.
+    pub tip: f32,
+    /// From the centre to the floor between them.
+    pub root: f32,
+    /// The hole's radius.
+    pub hole: f32,
+}
+
+/// A tooth's flat top, as a share of the pitch from one tooth to the next.
+const TOOTH_TOP: f32 = 0.34;
+/// Each of its sloped sides, the same way; the floor takes the rest.
+const TOOTH_FLANK: f32 = 0.12;
+/// How far from each top corner its curve starts, in points.
+const TOOTH_SOFT: f32 = 1.2;
+/// The gear's light: white at its top left, clear by `SHEEN_CLEAR` of
+/// the way, a little dark at its bottom right; the way runs along this
+/// vector across the gear's box, as an SVG gradient does.
+const SHEEN_WAY: Vec2 = vec2(0.35, 1.0);
+const SHEEN_LIGHT: f32 = 0.34;
+const SHEEN_CLEAR: f32 = 0.45;
+const SHEEN_DARK: f32 = 0.1;
+/// The bevel ring, inside the floor between the teeth.
+const BEVEL_IN: f32 = 5.0;
+const BEVEL_WIDTH: f32 = 1.6;
+/// Its drop shadow, as `drop-shadow(1px 3px 2px #00000040)`.
+const CAST: Vec2 = vec2(1.0, 3.0);
+const CAST_BLUR: f32 = 2.0;
+const CAST_COLOUR: Rgba = Rgba::hex(0x00_00_00_40);
+
+impl Gear {
+    /// Its outline round `centre`, turned `turn` radians: each tooth a
+    /// flat-topped trapezoid with softened top corners, every point at a
+    /// larger angle than the last, so a ray from the centre crosses it once.
+    pub fn outline(&self, centre: Pos2, turn: f32) -> Vec<Pos2> {
+        let pitch = core::f32::consts::TAU / f32::from(self.teeth);
+        let at = |angle: f32, radius: f32| centre + radius * vec2(angle.cos(), angle.sin());
+        let (top, flank) = (TOOTH_TOP * pitch / 2.0, TOOTH_FLANK * pitch);
+        let mut points = Vec::with_capacity(usize::from(self.teeth) * 8);
+        for k in 0..self.teeth {
+            let mid = turn + (f32::from(k) + 0.5) * pitch;
+            let feet = [
+                at(mid - top - flank, self.root),
+                at(mid + top + flank, self.root),
+            ];
+            let heads = [at(mid - top, self.tip), at(mid + top, self.tip)];
+            points.push(feet[0]);
+            soften(&mut points, feet[0], heads[0], heads[1]);
+            soften(&mut points, heads[0], heads[1], feet[1]);
+            points.push(feet[1]);
+        }
+        points
+    }
+}
+
+/// The corner at `b`, from `a` to `c`, cut by a quadratic curve.
+fn soften(points: &mut Vec<Pos2>, a: Pos2, b: Pos2, c: Pos2) {
+    let from = b + (a - b).normalized() * TOOTH_SOFT;
+    let to = b + (c - b).normalized() * TOOTH_SOFT;
+    let middle = (from.to_vec2() + 2.0 * b.to_vec2() + to.to_vec2()) / 4.0;
+    points.extend([from, middle.to_pos2(), to]);
+}
+
+/// The ring from the circle `hole` round `centre` out to `outline`, which
+/// a ray from the centre crosses once, each point coloured by `tint`.
+fn ring(centre: Pos2, hole: f32, outline: &[Pos2], tint: impl Fn(Pos2) -> Color32) -> Mesh {
+    let mut mesh = Mesh::default();
+    for &p in outline {
+        let inner = centre + (p - centre).normalized() * hole;
+        // A middle point keeps a tint's turns from smearing across the ring.
+        for q in [inner, inner.lerp(p, 0.5), p] {
+            mesh.colored_vertex(q, tint(q));
+        }
+    }
+    let n = outline.len() as u32;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        for s in 0..2 {
+            let [a, b, c, d] = [3 * i + s, 3 * i + s + 1, 3 * j + s + 1, 3 * j + s];
+            mesh.add_triangle(a, b, c);
+            mesh.add_triangle(a, c, d);
+        }
+    }
+    mesh
+}
+
+/// The settings gear at `centre`, turned `turn` degrees: the theme's gear
+/// colour lit from its top left, a bevel ring inside its teeth, and its
+/// shadow on what lies under it.
+pub fn gear(painter: &Painter, gear: &Gear, centre: Pos2, turn: f32, tokens: &Tokens) {
+    let c = &tokens.colours;
+    let turn = turn.to_radians();
+    let cast = colour(CAST_COLOUR);
+    let shade = gear.outline(centre + CAST, turn);
+    painter.add(ring(centre + CAST, gear.hole, &shade, |_| cast));
+    // egui blurs no shapes: a soft line along the shadow's edge stands in.
+    painter.add(Shape::closed_line(
+        shade,
+        Stroke::new(CAST_BLUR, cast.gamma_multiply(0.5)),
+    ));
+    let body = colour(c.settings);
+    let spin = Rot2::from_angle(-turn);
+    let way = SHEEN_WAY / SHEEN_WAY.length_sq();
+    let lit = |p: Pos2| {
+        let along = ((spin * (p - centre)) / (2.0 * gear.tip) + Vec2::splat(0.5)).dot(way);
+        if along < SHEEN_CLEAR {
+            body.lerp_to_gamma(
+                Color32::WHITE,
+                SHEEN_LIGHT * (1.0 - along.max(0.0) / SHEEN_CLEAR),
+            )
+        } else {
+            let dark = (along.min(1.0) - SHEEN_CLEAR) / (1.0 - SHEEN_CLEAR);
+            body.lerp_to_gamma(Color32::BLACK, SHEEN_DARK * dark)
+        }
+    };
+    let outline = gear.outline(centre, turn);
+    painter.add(ring(centre, gear.hole, &outline, lit));
+    // A line along each edge smooths it; the mesh alone is jagged.
+    let edge = Stroke::new(1.0, body);
+    painter.add(Shape::closed_line(outline, edge));
+    painter.circle_stroke(centre, gear.hole, edge);
+    let bevel = Stroke::new(BEVEL_WIDTH, colour(c.settings_bevel));
+    painter.circle_stroke(centre, gear.root - BEVEL_IN, bevel);
 }
 
 /// How far `at` lies inside `rect` rounded by `corners`: its distance to

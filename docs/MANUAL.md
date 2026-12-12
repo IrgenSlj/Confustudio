@@ -108,7 +108,7 @@ From top to bottom:
   **MST**, the master.
 - **The instrument rack** opens on the left and **the pedalboard** on the
   right.
-- **Settings** sit behind the yellow nut on the side of the device.
+- **Settings** sit behind the yellow gear on the side of the device.
 
 <!-- more -->
 
@@ -933,7 +933,8 @@ not part of a song, and you can export and import them to share.
 
 ## Settings
 
-Settings open from the yellow nut on the device, or key U. They hold the
+Settings open from the yellow gear at the device's right edge, or key U.
+Close them with Close, Escape or a tap beside them. They hold the
 metronome, knob caps, the keyboard map, MIDI input, export formats and
 this manual.
 
@@ -946,7 +947,8 @@ this manual.
 - **CPU**: the small figure at the screen's top right is how hard the
   sound engine works, the share of each audio block's time it needs. It
   turns amber past 90%, where the engine plays fewer voices to keep the
-  sound whole. Switch it off here.
+  sound whole. Switch it off here with **CPU on screen**. Settings stay
+  with this browser, apart from every song.
 - **Knob caps**: swap the look of the knobs.
 - **Keyboard**: rebind any command. Keys that play notes are fixed.
 - **MIDI input**: play GB-1 from a keyboard or controller.

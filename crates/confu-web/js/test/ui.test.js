@@ -117,6 +117,24 @@ test('the look the device switches to reaches the page to keep', () => {
   assert.deepEqual(kept, ['stage', 'studio']);
 });
 
+test('the device\'s settings reach the page to keep, and come back at the next start', () => {
+  const ui = open();
+  const kept = [];
+  ui.onsettings = (text) => kept.push(text);
+  let time = 0;
+  ui.frame(time);
+  // U opens Settings; Tab goes round its keys: Close, then the switch.
+  time = press(ui, 'KeyU', 'u', time);
+  ui.frame((time += 16));
+  time = press(ui, 'Tab', 'Tab', time);
+  time = press(ui, 'Tab', 'Tab', time);
+  press(ui, 'Space', ' ', time);
+  assert.deepEqual(kept.map((text) => JSON.parse(text)), [{ version: 1, cpu: false }]);
+  const next = open();
+  assert.equal(next.module.settings(kept[0]), true);
+  assert.equal(next.module.settings('not settings'), true, 'and starts as it starts');
+});
+
 test('a key the interface runs stays out of the page\'s own shortcuts', (t) => {
   const listeners = new Map();
   const canvas = { style: {}, addEventListener: (type, f) => listeners.set(type, f), focus() {} };

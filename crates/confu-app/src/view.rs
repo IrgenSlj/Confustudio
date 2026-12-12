@@ -20,14 +20,15 @@ use confu_widgets::vector::{Icon, Icons};
 use egui::accesskit::{self, ActionData};
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
-    Align2, EventFilter, FontFamily, FontId, Key, PointerButton, Pos2, Rect, Response, Sense,
-    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Event, EventFilter, FontFamily, FontId, Key, PointerButton, Pos2, Rect, Response,
+    Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::app::Action;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
 use crate::seq::{self, Seq};
+use crate::sheet::Sheet;
 use crate::speaker::Slide;
 
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
@@ -83,6 +84,26 @@ const STEP: f64 = 0.01;
 /// edges, and its ink's opacity while the load is easy.
 const CPU_INSET: f32 = 10.0;
 const CPU_OPACITY: f32 = 0.55;
+/// The settings gear: a ring of small teeth and a hole, its centre on
+/// the right edge this far down, turned a little; only its outer half
+/// shows, the rest under the edge.
+const GEAR: paint::Gear = paint::Gear {
+    teeth: 24,
+    tip: 41.0,
+    root: 35.0,
+    hole: 12.5,
+};
+const GEAR_DOWN: f32 = 62.0;
+const GEAR_TURN: f32 = -6.0;
+/// Its key: the half showing, and how far a press reaches past it,
+/// outwards and along the edge.
+const GEAR_HALF: f32 = 42.0;
+const GEAR_REACH: Vec2 = vec2(8.0, 6.0);
+/// Under a pointer it slides this far out; pressed, this far under; it
+/// takes this long, in seconds.
+const GEAR_OUT: f32 = 2.0;
+const GEAR_IN: f32 = 3.0;
+const GEAR_SLIDE: f32 = 0.16;
 
 /// What the views ask for, and the controls they drew for the next
 /// touches.
@@ -186,6 +207,7 @@ pub fn show(
                     });
                 }
             }
+            gear(ui, chassis.device, tokens, &mut asks.actions);
         });
     bench_keys(ui, tokens, bench, asks);
 }
@@ -647,9 +669,17 @@ fn edit(r: &Response, command: impl FnOnce() -> Command) -> Option<Action> {
 }
 
 /// Acts on the press, not the release, so a transport key sounds when the
-/// finger lands. Keyboard and assistive clicks still count.
+/// finger lands; a tap pressed and let go within one frame, as a host
+/// that gathers a frame's input may send it, acts then. Keyboard and
+/// assistive clicks still count.
 fn pressed(ui: &Ui, r: &Response) -> bool {
-    (r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()))
+    let landed = ui.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(e, Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. }
+                if r.interact_rect.contains(*pos))
+        })
+    });
+    (landed && (r.is_pointer_button_down_on() || r.clicked()))
         || (r.clicked() && !r.clicked_by(PointerButton::Primary))
 }
 
@@ -682,6 +712,48 @@ fn cpu(ui: &Ui, chassis: &Chassis, status: &Status, tokens: &Tokens) {
         node.set_value(value);
     });
     tip(r, Text::Cpu);
+}
+
+/// The settings gear, half out from under the device's right edge: a
+/// press opens Settings. Under a pointer it slides out, and pressed it
+/// slides under.
+fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let centre = pos2(device.right(), device.top() + GEAR_DOWN);
+    let half = Rect::from_min_max(
+        pos2(centre.x, centre.y - GEAR_HALF),
+        pos2(centre.x + GEAR_HALF, centre.y + GEAR_HALF),
+    );
+    let reach = Rect::from_min_max(half.min - vec2(0.0, GEAR_REACH.y), half.max + GEAR_REACH);
+    let r = ui.interact(reach, ui.make_persistent_id("gear"), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::ShowSettings.name()));
+    let to = if r.is_pointer_button_down_on() {
+        -GEAR_IN
+    } else if r.hovered() {
+        GEAR_OUT
+    } else {
+        0.0
+    };
+    let by = ui.ctx().animate_value_with_time(r.id, to, GEAR_SLIDE);
+    let mut outside = Rect::EVERYTHING;
+    outside.min.x = device.right();
+    let painter = ui.painter().with_clip_rect(outside);
+    paint::gear(&painter, &GEAR, centre + vec2(by, 0.0), GEAR_TURN, tokens);
+    if r.has_focus() {
+        let ring = Stroke::new(s.stroke_bold, colour(c.focus));
+        let end = round(GEAR_HALF + 2.0);
+        let corners = CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: end,
+            se: end,
+        };
+        ui.painter()
+            .rect_stroke(half.expand(2.0), corners, ring, StrokeKind::Outside);
+    }
+    if pressed(ui, &r) {
+        actions.push(Action::Sheet(Some(Sheet::Settings)));
+    }
 }
 
 /// `r` with the table's tip for `text` on hover.

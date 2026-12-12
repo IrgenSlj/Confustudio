@@ -49,6 +49,12 @@ strings! {
     Cpu: "CPU", "How much of each audio block's time the engine needs. Past 90% it plays fewer voices to keep the sound whole. [More](#settings)";
     CpuIs: "CPU {}";
 
+    // The settings sheet.
+    CpuOnScreen: "CPU on screen", "Show the engine's load small at the screen's top right. [More](#settings)";
+    On: "On";
+    Off: "Off";
+    Close: "Close";
+
     // The wordmark: its two words are two keys.
     Confu: "CONFU", "Bring the device home. The music plays on.";
     Studio: "studio", "Switch between the studio and stage looks.";

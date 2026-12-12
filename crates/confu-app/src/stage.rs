@@ -10,6 +10,11 @@ use egui::{Pos2, Rect, Vec2, vec2};
 
 /// The device's design size, in its own points.
 pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
+/// How far its parts stand out past its right edge: the settings gear, and
+/// the room it slides out into under a pointer.
+pub const OUTBOARD: f32 = 46.0;
+/// The device and what stands out from it: what fits and centres.
+const FRAME: Vec2 = vec2(DEVICE.x + OUTBOARD, DEVICE.y);
 /// The bench shown around the fitted device, in window pixels.
 const MARGIN: f32 = 16.0;
 /// How far past fit the view zooms.
@@ -61,12 +66,13 @@ impl Stage {
         fit(window) * self.zoom
     }
 
-    /// Where the device sits in the window, in window pixels: centred, then
-    /// panned, never further than shows the bench past its edge.
+    /// Where the device sits in the window, in window pixels: its frame
+    /// centred, then panned, never further than shows the bench past it.
     pub fn device(&self, window: Vec2) -> Rect {
-        let size = DEVICE * self.scale(window);
+        let scale = self.scale(window);
+        let size = FRAME * scale;
         let pan = self.pan.clamp(-limit(size, window), limit(size, window));
-        Rect::from_min_size((centred(size, window) + pan).to_pos2(), size)
+        Rect::from_min_size((centred(size, window) + pan).to_pos2(), DEVICE * scale)
     }
 
     /// Zoom to `zoom` past fit, keeping the device point under `at` still.
@@ -78,7 +84,7 @@ impl Stage {
         }
         let before = self.device(window);
         let point = (at - before.min) / before.width() * DEVICE.x;
-        let size = DEVICE * fit(window) * zoom;
+        let size = FRAME * fit(window) * zoom;
         let pan = at.to_vec2() - point * fit(window) * zoom - centred(size, window);
         self.zoom = zoom;
         self.pan = pan.clamp(-limit(size, window), limit(size, window));
@@ -87,7 +93,7 @@ impl Stage {
     /// Move the view by `by` window pixels while zoomed in.
     pub fn pan_by(&mut self, by: Vec2, window: Vec2) {
         if self.zoom > 1.0 {
-            let size = DEVICE * self.scale(window);
+            let size = FRAME * self.scale(window);
             self.pan = (self.pan + by).clamp(-limit(size, window), limit(size, window));
         }
     }
@@ -100,18 +106,19 @@ fn room(window: Vec2) -> Vec2 {
     window - vec2(0.0, reserve)
 }
 
-/// The scale at which the whole device fits `window`.
+/// The scale at which the whole device, with what stands out, fits
+/// `window`.
 fn fit(window: Vec2) -> f32 {
     let room = (room(window) - Vec2::splat(2.0 * MARGIN)).max(Vec2::splat(1.0));
-    (room.x / DEVICE.x).min(room.y / DEVICE.y)
+    (room.x / FRAME.x).min(room.y / FRAME.y)
 }
 
-/// Where a device of `size` sits, centred in the room, unpanned.
+/// Where a frame of `size` sits, centred in the room, unpanned.
 fn centred(size: Vec2, window: Vec2) -> Vec2 {
     (room(window) - size) / 2.0
 }
 
-/// How far a device of `size` may move off centre: none while it fits the
+/// How far a frame of `size` may move off centre: none while it fits the
 /// room, and past that no further than the margin of bench beyond its edge.
 fn limit(size: Vec2, window: Vec2) -> Vec2 {
     ((size - room(window)) / 2.0 + Vec2::splat(MARGIN)).max(Vec2::ZERO)
@@ -137,14 +144,19 @@ mod tests {
         }
     }
 
-    /// At rest the device fits inside the margin, centred, touching it on
-    /// one side.
+    /// The device and what stands out past its right edge.
+    fn frame(device: Rect) -> Rect {
+        Rect::from_min_size(device.min, FRAME * device.width() / DEVICE.x)
+    }
+
+    /// At rest the device and what stands out fit inside the margin,
+    /// centred, touching it on one side.
     #[test]
     fn at_rest_the_device_fits_centred() {
         let mut rng = Rng(0x5eed);
         for _ in 0..500 {
             let window = rng.window();
-            let device = Stage::FIT.device(window);
+            let device = frame(Stage::FIT.device(window));
             let room = room(window);
             assert_eq!(
                 room.y < window.y,
@@ -157,7 +169,7 @@ mod tests {
             let touches = (device.width() - (room.x - 2.0 * MARGIN)).abs() < 0.01
                 || (device.height() - (room.y - 2.0 * MARGIN)).abs() < 0.01;
             assert!(touches, "as big as fits");
-            assert!((device.width() / device.height() - DEVICE.x / DEVICE.y).abs() < 1e-4);
+            assert!((device.width() / device.height() - FRAME.x / FRAME.y).abs() < 1e-4);
         }
     }
 
@@ -174,7 +186,7 @@ mod tests {
             let before = stage.device(window);
             let point = (at - before.min) / before.width();
             let free = |s: &Stage| {
-                let room = limit(DEVICE * s.scale(window), window);
+                let room = limit(FRAME * s.scale(window), window);
                 s.pan.x.abs() < room.x - 0.01 && s.pan.y.abs() < room.y - 0.01
             };
             stage.zoom_at(stage.zoom() * STEP, at, window);
@@ -202,7 +214,7 @@ mod tests {
                 stage.zoom_at(MAX_ZOOM * 1.5 * rng.next(), at, window);
                 let by = vec2(rng.next() - 0.5, rng.next() - 0.5) * 6000.0;
                 stage.pan_by(by, window);
-                let device = stage.device(window);
+                let device = frame(stage.device(window));
                 let screen = Rect::from_min_size(Pos2::ZERO, window);
                 assert!(device.intersects(screen));
                 if device.width() > window.x {

@@ -31,8 +31,9 @@ struct Driver {
     focus: Option<NodeId>,
     /// When the last frame asked for another, in milliseconds.
     again: Option<f64>,
-    /// The looks the page was told to keep, in order.
+    /// The looks the page was told to keep, in order, and the settings.
     themes: Vec<&'static str>,
+    kept: Vec<String>,
     /// The window, in the page's pixels.
     window: Vec2,
     /// The notes sent the engine: slot, on, pitch, velocity.
@@ -61,6 +62,7 @@ impl Driver {
             focus: None,
             again: None,
             themes: Vec::new(),
+            kept: Vec::new(),
             window,
             notes: Vec::new(),
         };
@@ -95,6 +97,7 @@ impl Driver {
         }
         self.again = frame.again;
         self.themes.extend(frame.theme);
+        self.kept.extend(frame.settings);
         for message in self.app.messages() {
             match message {
                 Message::Load(text) => self
@@ -480,6 +483,27 @@ fn play_starts_the_engine_when_the_finger_lands() {
     assert!(!d.engine.playing());
 }
 
+/// A tap whose press and release reach the same frame, as a trackpad's
+/// tap sends them, still acts, once.
+#[test]
+fn a_tap_quicker_than_a_frame_still_acts_once() {
+    let mut d = Driver::new();
+    let at = d.centre("Play");
+    let tap = |d: &mut Driver, at| {
+        d.step(
+            vec![Event::PointerMoved(at), button(at, true), button(at, false)],
+            vec![touch(MOUSE, Phase::Down, at), touch(MOUSE, Phase::Up, at)],
+        );
+    };
+    tap(&mut d, at);
+    assert!(d.engine.playing());
+    d.frame(Vec::new());
+    assert!(d.engine.playing(), "acts once");
+    let pause = d.centre("Pause");
+    tap(&mut d, pause);
+    assert!(!d.engine.playing());
+}
+
 #[test]
 fn a_fader_drag_reaches_the_engine_and_undoes_in_one_step() {
     let mut d = Driver::in_mixer();
@@ -847,6 +871,77 @@ fn settings_cpu_indicator_reads_the_engines_load() {
     );
     d.later(1000.0);
     assert_eq!(cpu(&d), None, "an engine that stopped reporting");
+}
+
+/// The gear opens Settings over the device. Their switch takes the
+/// engine's load off the screen, and the page is told to keep it for the
+/// next visit, which starts with it off.
+#[test]
+fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
+    let mut d = Driver::new();
+    let report = |d: &mut Driver| {
+        let status = Status {
+            load: 0.424,
+            ..Status::default()
+        };
+        d.app.status(status, d.time * 1000.0);
+        d.frame(Vec::new());
+    };
+    report(&mut d);
+    assert!(d.shows(Text::Cpu.name()));
+    assert!(!d.shows(Text::CpuOnScreen.name()), "closed at start");
+    d.tap(Text::ShowSettings.name());
+    assert!(d.on(Text::CpuOnScreen.name()));
+    d.tap(Text::CpuOnScreen.name());
+    assert!(!d.on(Text::CpuOnScreen.name()));
+    report(&mut d);
+    assert!(!d.shows(Text::Cpu.name()), "the figure is off");
+    assert_eq!(d.kept, [r#"{"version":1,"cpu":false}"#]);
+    d.tap(Text::Close.name());
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::CpuOnScreen.name()), "Close closes");
+
+    let mut next = Driver::new();
+    next.app.settings(&d.kept[0]);
+    report(&mut next);
+    assert!(!next.shows(Text::Cpu.name()), "kept off");
+    assert!(next.kept.is_empty(), "nothing changed to keep");
+}
+
+/// Under a sheet the device waits: Tab goes round the sheet's keys only,
+/// and a tap beside the sheet closes it and reaches nothing under it. U
+/// opens and closes it, and Escape closes it.
+#[test]
+fn settings_sheet_keeps_the_device_under_it_waiting() {
+    let mut d = Driver::new();
+    let play = d.centre(Text::Play.name());
+    d.key("KeyU", Modifiers::NONE);
+    // A sheet sizes itself unseen in its first frame.
+    d.frame(Vec::new());
+    assert!(d.shows(Text::CpuOnScreen.name()), "U opens");
+    let mut met = Vec::new();
+    for _ in 0..3 {
+        d.key("Tab", Modifiers::NONE);
+        let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
+        met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
+    }
+    assert_eq!(met, ["Close", "CPU on screen", "Close"]);
+    d.tap_at(play);
+    d.frame(Vec::new());
+    assert!(!d.playing(), "the tap never reached Play");
+    assert!(
+        !d.shows(Text::CpuOnScreen.name()),
+        "a tap beside it closes it"
+    );
+    d.key("KeyU", Modifiers::NONE);
+    d.key("KeyU", Modifiers::NONE);
+    assert!(!d.shows(Text::CpuOnScreen.name()), "U closes");
+    d.key("KeyU", Modifiers::NONE);
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::CpuOnScreen.name()), "Escape closes");
+    d.tap(Text::Play.name());
+    assert!(d.playing(), "the device works again");
 }
 
 /// A press sliding left along the dot display undoes a step each 48

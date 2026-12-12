@@ -34,6 +34,8 @@ use crate::locks::{self, Axis, Lock};
 use crate::pads::{Ask, COLUMNS, PAGE, Pads};
 use crate::play::{self, Function, Modes, Sound, Sounding};
 use crate::seq::{Faces, Focus, Seq};
+use crate::settings::Settings;
+use crate::sheet::{self, Sheet};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::view::{self, Area, Asks, Bench, Middle, Voice};
@@ -90,6 +92,10 @@ pub enum Action {
     /// Play the `n`th key, from the top left, for a tap's length: a key
     /// pressed from the keyboard or an assistive tool.
     Tap(usize),
+    /// Open a sheet over the device, or close the one open.
+    Sheet(Option<Sheet>),
+    /// Change the device's settings.
+    Settings(Settings),
 }
 
 /// Two bench taps closer than this fit the device.
@@ -118,6 +124,9 @@ pub struct Frame {
     /// The look the device switched to in this frame, for the page to
     /// keep for the next visit. A user setting, never song data.
     pub theme: Option<&'static str>,
+    /// The device's settings as they changed in this frame, for the page
+    /// to keep (see [`crate::settings`]).
+    pub settings: Option<String>,
     /// A key ran a command: the page keeps it from its own shortcuts.
     pub keyed: bool,
 }
@@ -192,6 +201,11 @@ pub struct App {
     moded: Option<BlockId>,
     /// The engine's last status, and when it came.
     engine: Option<(Status, f64)>,
+    /// The device's settings; their text, changed since the last frame;
+    /// and the sheet open over the device.
+    settings: Settings,
+    kept: Option<String>,
+    sheet: Option<Sheet>,
 }
 
 /// A slide across the pads: its gesture, and the kernel's holds painting.
@@ -279,6 +293,9 @@ impl App {
             keyboard: false,
             moded: None,
             engine: None,
+            settings: Settings::default(),
+            kept: None,
+            sheet: None,
         };
         app.sync();
         app
@@ -294,6 +311,12 @@ impl App {
         self.tokens = tokens;
         self.ctx.request_repaint();
         true
+    }
+
+    /// Takes the device's settings from the text the page kept of them.
+    pub fn settings(&mut self, text: &str) {
+        self.settings = Settings::read(text);
+        self.ctx.request_repaint();
     }
 
     /// The theme the interface wears.
@@ -356,7 +379,8 @@ impl App {
         // controls.
         self.listen(now_ms);
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
-        let engine = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
+        let engine =
+            (self.engine.filter(|&(_, at)| now_ms - at < STALE_MS)).filter(|_| self.settings.cpu);
         let wake = (self.speaker.wake(now_ms).into_iter())
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
             .min_by(f64::total_cmp);
@@ -400,7 +424,17 @@ impl App {
                 (voice, engine.map(|(status, _)| status), middle),
                 &mut asks,
             );
+            if let Some(open) = self.sheet {
+                let pixel = (&self.tokens, 1.0 / scale);
+                sheet::show(ui, open, &self.settings, pixel, &mut asks.actions);
+            }
         });
+        // Under a sheet the device waits: every finger goes to the sheet.
+        if self.sheet.is_some() {
+            asks.controls.clear();
+            asks.pads.clear();
+            asks.over.clear();
+        }
         self.scale = scale;
         // Every widget a finger can press keeps it off the bench, so a
         // press on a key never pans; the controls lie over them, and the
@@ -461,6 +495,7 @@ impl App {
             pixels_per_point: output.pixels_per_point,
             again,
             theme: self.switched.take(),
+            settings: self.kept.take(),
             keyed,
         }
     }
@@ -573,6 +608,10 @@ impl App {
             K::Fit => Action::Fit,
             K::Show(keys::View::Sequencer) => Action::Area(Area::Sequencer),
             K::Show(keys::View::Mixer) => Action::Area(Area::Mixer),
+            K::Show(keys::View::Settings) => match self.sheet {
+                Some(Sheet::Settings) => Action::Sheet(None),
+                _ => Action::Sheet(Some(Sheet::Settings)),
+            },
             K::Track(n) => {
                 let at = usize::from(n).checked_sub(1)?;
                 Action::Select(Select::Track(self.session.project().tracks().get(at)?.seq))
@@ -654,6 +693,14 @@ impl App {
                 Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
                 Action::Function(function) => self.function(function, now_ms),
                 Action::Tap(key) => self.keyboard && self.strike(None, key, now_ms),
+                Action::Sheet(open) => core::mem::replace(&mut self.sheet, open) != open,
+                Action::Settings(settings) => {
+                    let changed = core::mem::replace(&mut self.settings, settings) != settings;
+                    if changed {
+                        self.kept = Some(settings.write());
+                    }
+                    changed
+                }
             };
         }
         for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {

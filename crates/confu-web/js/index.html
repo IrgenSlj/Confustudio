@@ -52,11 +52,15 @@ try {
   // A theme by name in the address, else the look the device last
   // switched to: a setting of this browser, never song data. Storage can
   // be refused; the look then lasts the visit.
+  // The device's settings are kept the same way.
   const LOOK = 'confu.theme';
-  const kept = () => { try { return localStorage.getItem(LOOK) ?? undefined; } catch { return undefined; } };
-  const theme = new URLSearchParams(location.search).get('theme') ?? kept();
-  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme });
-  ui.ontheme = (name) => { try { localStorage.setItem(LOOK, name); } catch { /* the visit keeps it */ } };
+  const SETTINGS = 'confu.settings';
+  const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; } };
+  const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
+  const theme = new URLSearchParams(location.search).get('theme') ?? kept(LOOK);
+  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme, settings: kept(SETTINGS) });
+  ui.ontheme = keep(LOOK);
+  ui.onsettings = keep(SETTINGS);
   say('Stopped.');
   $('start').disabled = false;
 } catch (error) {

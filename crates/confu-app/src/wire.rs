@@ -114,6 +114,9 @@ pub mod output {
     pub const FRAME: u16 = 10;
     /// The name of the look the device switched to, for the page to keep.
     pub const THEME: u16 = 11;
+    /// The device's settings as JSON, for the page to keep and hand back
+    /// at start (see [`crate::settings`]).
+    pub const SETTINGS: u16 = 12;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -559,6 +562,11 @@ pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
             b.extend_from_slice(theme.as_bytes())
         });
     }
+    if let Some(settings) = &frame.settings {
+        record(out, output::SETTINGS, |b| {
+            b.extend_from_slice(settings.as_bytes())
+        });
+    }
     record(out, output::FRAME, |b| {
         b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
         let wait = frame.again.map_or(f32::INFINITY, |ms| ms as f32);
@@ -1002,6 +1010,7 @@ mod tests {
             pixels_per_point: 2.0,
             again: Some(41.5),
             theme: Some("stage"),
+            settings: Some("{}".to_owned()),
             keyed: true,
         };
         let mut out = Vec::new();
@@ -1017,6 +1026,7 @@ mod tests {
                 output::CURSOR,
                 output::ENGINE_RECORDS,
                 output::THEME,
+                output::SETTINGS,
                 output::FRAME
             ]
         );
@@ -1034,8 +1044,9 @@ mod tests {
         assert_eq!(list[3].1, b"default");
         assert_eq!(list[4].1, [1, 2, 3, 4]);
         assert_eq!(list[5].1, b"stage");
+        assert_eq!(list[6].1, b"{}");
         assert_eq!(
-            list[6].1,
+            list[7].1,
             [
                 2.0_f32.to_le_bytes(),
                 41.5_f32.to_le_bytes(),

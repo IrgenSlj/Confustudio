@@ -11,6 +11,7 @@
 //! const ui = ui_create();
 //! write the song's JSON at ui_input(ui, n); ui_open(ui, n)      0: opened
 //! write a theme's name at ui_input(ui, n); ui_theme(ui, n)     1: worn
+//! write the kept settings at ui_input(ui, n); ui_settings(ui, n) 1: taken
 //! each frame: write input records at ui_input(ui, n);
 //!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
 //! the engine lost its state: ui_resync(ui), then a frame
@@ -107,6 +108,28 @@ pub unsafe extern "C" fn ui_theme(ui: *mut Ui, len: u32) -> u32 {
     match (ui.app.as_mut(), name) {
         (Some(app), Some(name)) => u32::from(app.theme(name)),
         _ => 0,
+    }
+}
+
+/// Takes the device's settings from the text the page kept of them, in
+/// the first `len` input bytes: what it cannot read stays as it starts.
+/// 1 when a song is open to take them; 0 otherwise.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_settings(ui: *mut Ui, len: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    let text = (ui.input.get(..len as usize)).and_then(|b| core::str::from_utf8(b).ok());
+    match ui.app.as_mut() {
+        Some(app) => {
+            app.settings(text.unwrap_or_default());
+            1
+        }
+        None => 0,
     }
 }
 
