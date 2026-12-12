@@ -38,6 +38,14 @@ pub enum Value {
 }
 
 impl Value {
+    /// Indented two spaces a level, as `JSON.stringify(value, null, 2)`
+    /// writes it: for files people read and diff.
+    pub fn pretty(&self) -> String {
+        let mut out = String::new();
+        write_pretty(&mut out, self, 0);
+        out
+    }
+
     /// The RFC 8785 canonical form: no whitespace, object keys sorted by
     /// their UTF-16 code units at every depth, numbers and strings as
     /// `JSON.stringify` writes them. Equal documents give equal bytes, so
@@ -531,6 +539,45 @@ fn write_canonical(out: &mut String, value: &Value) -> Result<(), String> {
     }
 }
 
+fn write_pretty(out: &mut String, value: &Value, depth: usize) {
+    let line = |out: &mut String, depth: usize| {
+        out.push('\n');
+        (0..depth).for_each(|_| out.push_str("  "));
+    };
+    match value {
+        Value::Array(items) if !items.is_empty() => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                line(out, depth + 1);
+                write_pretty(out, item, depth + 1);
+            }
+            line(out, depth);
+            out.push(']');
+        }
+        Value::Object(fields) if !fields.is_empty() => {
+            out.push('{');
+            for (i, (key, item)) in fields.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                line(out, depth + 1);
+                // Writing to a `String` cannot fail.
+                let _ = write_string(out, key);
+                out.push_str(": ");
+                write_pretty(out, item, depth + 1);
+            }
+            line(out, depth);
+            out.push('}');
+        }
+        compact => {
+            let _ = write!(out, "{compact}");
+        }
+    }
+}
+
 /// Compact output (no whitespace), deterministic: objects keep key order.
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -599,6 +646,17 @@ impl From<Vec<Value>> for Value {
 mod tests {
     use super::*;
     use alloc::vec;
+
+    /// The bytes `JSON.stringify(value, null, 2)` writes for this value.
+    #[test]
+    fn pretty_output_is_what_stringify_indents() {
+        let v = parse(r#"{"a":[],"b":{},"c":[1.5,{"d":"x\n"},[[]]],"e":null,"f":true}"#).unwrap();
+        let expected = "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1.5,\n    {\n      \
+                        \"d\": \"x\\n\"\n    },\n    [\n      []\n    ]\n  ],\n  \"e\": null,\n  \
+                        \"f\": true\n}";
+        assert_eq!(v.pretty(), expected);
+        assert_eq!(parse(&v.pretty()), Ok(v));
+    }
 
     #[test]
     fn parses_nested_documents() {

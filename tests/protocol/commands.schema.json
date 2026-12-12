@@ -1,0 +1,2310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Command",
+  "description": "A command a client sends to edit a song, registry version 1. Batches nest at most 8 deep. A param value or lock must also lie in the param's range unless it is the value already in place; params depend on the block, so applying the command checks this.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/setSample"
+    },
+    {
+      "$ref": "#/$defs/setTempo"
+    },
+    {
+      "$ref": "#/$defs/setSwing"
+    },
+    {
+      "$ref": "#/$defs/setTrackName"
+    },
+    {
+      "$ref": "#/$defs/setTrackColour"
+    },
+    {
+      "$ref": "#/$defs/setParam"
+    },
+    {
+      "$ref": "#/$defs/setStep"
+    },
+    {
+      "$ref": "#/$defs/moveNote"
+    },
+    {
+      "$ref": "#/$defs/editStep"
+    },
+    {
+      "$ref": "#/$defs/setPattern"
+    },
+    {
+      "$ref": "#/$defs/setBar"
+    },
+    {
+      "$ref": "#/$defs/setLength"
+    },
+    {
+      "$ref": "#/$defs/setAutomation"
+    },
+    {
+      "$ref": "#/$defs/setArrangement"
+    },
+    {
+      "$ref": "#/$defs/setScene"
+    },
+    {
+      "$ref": "#/$defs/insertBlock"
+    },
+    {
+      "$ref": "#/$defs/removeBlock"
+    },
+    {
+      "$ref": "#/$defs/addReturn"
+    },
+    {
+      "$ref": "#/$defs/removeReturn"
+    },
+    {
+      "$ref": "#/$defs/setBypass"
+    },
+    {
+      "$ref": "#/$defs/setTrails"
+    },
+    {
+      "$ref": "#/$defs/setKey"
+    },
+    {
+      "$ref": "#/$defs/moveBlock"
+    },
+    {
+      "$ref": "#/$defs/replaceInstrument"
+    },
+    {
+      "$ref": "#/$defs/replaceTrackMachine"
+    },
+    {
+      "$ref": "#/$defs/insertTrack"
+    },
+    {
+      "$ref": "#/$defs/moveTrack"
+    },
+    {
+      "$ref": "#/$defs/removeTrack"
+    },
+    {
+      "$ref": "#/$defs/removeVoice"
+    },
+    {
+      "$ref": "#/$defs/splitTrack"
+    },
+    {
+      "$ref": "#/$defs/groupTracks"
+    },
+    {
+      "$ref": "#/$defs/ungroup"
+    },
+    {
+      "$ref": "#/$defs/setTrackGroup"
+    },
+    {
+      "$ref": "#/$defs/moveGroup"
+    },
+    {
+      "$ref": "#/$defs/resizeGroup"
+    },
+    {
+      "$ref": "#/$defs/renameGroup"
+    },
+    {
+      "$ref": "#/$defs/batch"
+    }
+  ],
+  "$defs": {
+    "setSample": {
+      "description": "Load a sample into a sampler, or empty it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setSample"
+        },
+        "block": {
+          "description": "The sampler, by block ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "sample": {
+          "description": "The sample; `null` empties it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sample"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "block",
+        "sample"
+      ],
+      "additionalProperties": false
+    },
+    "setTempo": {
+      "description": "Set the tempo.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTempo"
+        },
+        "value": {
+          "description": "Tempo. In BPM.",
+          "type": "number",
+          "minimum": 20,
+          "maximum": 400
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "setSwing": {
+      "description": "Set the swing.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setSwing"
+        },
+        "value": {
+          "description": "Swing: 0 straight, 1 the most.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackName": {
+      "description": "Rename a track.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackName"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackColour": {
+      "description": "Colour a track.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackColour"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "colour": {
+          "description": "Its colour; `null` takes its role's.",
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "enum": [
+                    "green",
+                    "marine",
+                    "orange",
+                    "ember",
+                    "ice",
+                    "amber"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-f]{6}$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "colour"
+      ],
+      "additionalProperties": false
+    },
+    "setParam": {
+      "description": "Set a block's param, or return it to its default.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setParam"
+        },
+        "block": {
+          "description": "The block, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "param": {
+          "description": "The param.",
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "description": "A value in the param's range; `null` returns it to its default.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "block",
+        "param",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "setStep": {
+      "description": "Set or clear one step.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setStep"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pattern": {
+          "description": "Pattern, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "step": {
+          "description": "Step, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "value": {
+          "description": "The step; `null` clears it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/step"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "pattern",
+        "step",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "moveNote": {
+      "description": "Move a melodic note to an empty step, or change its pitch in place.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "moveNote"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pattern": {
+          "description": "Pattern, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "from": {
+          "description": "Its step.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "to": {
+          "description": "The step it moves to; the same step changes only its pitch.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "note": {
+          "description": "Its note there, above the track's root. In semitones.",
+          "type": "integer",
+          "minimum": -127,
+          "maximum": 127
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "pattern",
+        "from",
+        "to",
+        "note"
+      ],
+      "additionalProperties": false
+    },
+    "editStep": {
+      "description": "Change one thing about a step, as a gesture on its pad does. An empty step starts from the track's default step.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "editStep"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pattern": {
+          "description": "Pattern, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "step": {
+          "description": "Step, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "edit": {
+          "description": "The change, named by its one key.",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "reset": {
+                  "description": "Back to the track's default step.",
+                  "const": true
+                }
+              },
+              "required": [
+                "reset"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "velocity": {
+                  "description": "How hard it plays.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "velocity"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "note": {
+                  "description": "Melodic note above the track's root. In semitones.",
+                  "type": "integer",
+                  "minimum": -127,
+                  "maximum": 127
+                }
+              },
+              "required": [
+                "note"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "played": {
+                  "description": "Notes and velocity from one played gesture; each is its own undo step.",
+                  "type": "object",
+                  "properties": {
+                    "note": {
+                      "description": "The lowest note, above the root. In semitones.",
+                      "type": "integer",
+                      "minimum": -127,
+                      "maximum": 127
+                    },
+                    "chord": {
+                      "description": "The other notes, from it.",
+                      "type": "array",
+                      "items": {
+                        "description": "In semitones.",
+                        "type": "integer",
+                        "minimum": -24,
+                        "maximum": 24
+                      },
+                      "maxItems": 5
+                    },
+                    "velocity": {
+                      "description": "How hard.",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "note",
+                    "chord",
+                    "velocity"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "played"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "micro": {
+                  "description": "Timing offset. In steps.",
+                  "type": "number",
+                  "minimum": -0.5,
+                  "maximum": 0.5
+                }
+              },
+              "required": [
+                "micro"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "chance": {
+                  "description": "Chance it plays each time round.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "chance"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "condition": {
+                  "description": "Trig condition: 0 always, 1 fill, 2 not fill, 3 first, 4 not first, 10·b + a the a-th of every b loops (2 ≤ b ≤ 8, 1 ≤ a ≤ b).",
+                  "enum": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    21,
+                    22,
+                    31,
+                    32,
+                    33,
+                    41,
+                    42,
+                    43,
+                    44,
+                    51,
+                    52,
+                    53,
+                    54,
+                    55,
+                    61,
+                    62,
+                    63,
+                    64,
+                    65,
+                    66,
+                    71,
+                    72,
+                    73,
+                    74,
+                    75,
+                    76,
+                    77,
+                    81,
+                    82,
+                    83,
+                    84,
+                    85,
+                    86,
+                    87,
+                    88
+                  ]
+                }
+              },
+              "required": [
+                "condition"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ratchet": {
+                  "description": "Hits in the step.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                }
+              },
+              "required": [
+                "ratchet"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "length": {
+                  "description": "The note's own gate; `null` plays the track's. In steps.",
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0.05,
+                      "maximum": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "length"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "accent": {
+                  "description": "Accented.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "accent"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "chord": {
+                  "description": "Extra notes from the step's note, ascending, none of them 0.",
+                  "type": "array",
+                  "items": {
+                    "description": "In semitones.",
+                    "type": "integer",
+                    "minimum": -24,
+                    "maximum": 24
+                  },
+                  "maxItems": 5
+                }
+              },
+              "required": [
+                "chord"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pitch": {
+                  "description": "Pitch from the voice's tuning, as a lock; 0 removes the lock. In semitones.",
+                  "type": "number",
+                  "minimum": -127,
+                  "maximum": 127
+                }
+              },
+              "required": [
+                "pitch"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "lock": {
+                  "description": "Lock this param of the track's instrument.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "description": "A value in the param's range; `null` unlocks it.",
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "lock",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "pattern",
+        "step",
+        "edit"
+      ],
+      "additionalProperties": false
+    },
+    "setPattern": {
+      "description": "Replace a whole pattern of one track (paste, clear).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setPattern"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pattern": {
+          "description": "Pattern, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "steps": {
+          "description": "Its steps from the first; the rest are empty.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/step"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "pattern",
+        "steps"
+      ],
+      "additionalProperties": false
+    },
+    "setBar": {
+      "description": "Replace one bar of a pattern; the rest of it is kept.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setBar"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pattern": {
+          "description": "Pattern, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "bar": {
+          "description": "Bar, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "steps": {
+          "description": "Its steps.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/step"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minItems": 16,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "pattern",
+        "bar",
+        "steps"
+      ],
+      "additionalProperties": false
+    },
+    "setLength": {
+      "description": "Set how many steps a track plays; steps past it are kept.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setLength"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "length": {
+          "description": "Length. In steps.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "length"
+      ],
+      "additionalProperties": false
+    },
+    "setAutomation": {
+      "description": "Replace a track's automation.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setAutomation"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "automation": {
+          "description": "The automation.",
+          "$ref": "#/$defs/automation"
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "automation"
+      ],
+      "additionalProperties": false
+    },
+    "setArrangement": {
+      "description": "Replace the arrangement.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setArrangement"
+        },
+        "rows": {
+          "description": "Its sections in order; none loops the current pattern.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/row"
+          },
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "type",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "setScene": {
+      "description": "Replace a scene (capture, clear).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setScene"
+        },
+        "index": {
+          "description": "Scene, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "params": {
+          "description": "The values it recalls.",
+          "$ref": "#/$defs/params"
+        }
+      },
+      "required": [
+        "type",
+        "index",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "insertBlock": {
+      "description": "Insert an effect into a chain.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "insertBlock"
+        },
+        "chain": {
+          "description": "The chain.",
+          "$ref": "#/$defs/chain"
+        },
+        "index": {
+          "description": "Where, from the top of the chain.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "block": {
+          "description": "The effect.",
+          "$ref": "#/$defs/insert"
+        }
+      },
+      "required": [
+        "type",
+        "chain",
+        "index",
+        "block"
+      ],
+      "additionalProperties": false
+    },
+    "removeBlock": {
+      "description": "Remove an effect from its chain.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "removeBlock"
+        },
+        "block": {
+          "description": "The block, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "type",
+        "block"
+      ],
+      "additionalProperties": false
+    },
+    "addReturn": {
+      "description": "Add a return channel with its pedal.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "addReturn"
+        },
+        "send": {
+          "description": "Its send, from 0 (A).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "block": {
+          "description": "Its pedal.",
+          "$ref": "#/$defs/insert"
+        }
+      },
+      "required": [
+        "type",
+        "send",
+        "block"
+      ],
+      "additionalProperties": false
+    },
+    "removeReturn": {
+      "description": "Remove a return channel.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "removeReturn"
+        },
+        "send": {
+          "description": "Its send, from 0 (A).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      },
+      "required": [
+        "type",
+        "send"
+      ],
+      "additionalProperties": false
+    },
+    "setBypass": {
+      "description": "Switch an effect off or on; it keeps its settings.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setBypass"
+        },
+        "block": {
+          "description": "The block, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "bypass": {
+          "description": "Off.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "block",
+        "bypass"
+      ],
+      "additionalProperties": false
+    },
+    "setTrails": {
+      "description": "Let a bypassed effect's tail ring out, or cut it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrails"
+        },
+        "block": {
+          "description": "The block, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "trails": {
+          "description": "Ring out.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "block",
+        "trails"
+      ],
+      "additionalProperties": false
+    },
+    "setKey": {
+      "description": "Set the track whose notes duck a ducker.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setKey"
+        },
+        "block": {
+          "description": "The block, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "key": {
+          "description": "The track, by ID; `null` for none.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "block",
+        "key"
+      ],
+      "additionalProperties": false
+    },
+    "moveBlock": {
+      "description": "Move an effect, within its chain or to another.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "moveBlock"
+        },
+        "block": {
+          "description": "The block, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "chain": {
+          "description": "The chain.",
+          "$ref": "#/$defs/chain"
+        },
+        "index": {
+          "description": "Where, from the top of the chain.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        }
+      },
+      "required": [
+        "type",
+        "block",
+        "chain",
+        "index"
+      ],
+      "additionalProperties": false
+    },
+    "replaceInstrument": {
+      "description": "Swap a voice's instrument, keeping its ID and chain.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "replaceInstrument"
+        },
+        "block": {
+          "description": "The instrument, by block ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "module": {
+          "description": "The new instrument.",
+          "enum": [
+            "confu.osc",
+            "confu.synth",
+            "confu.drums",
+            "confu.acid",
+            "confu.mono",
+            "confu.poly",
+            "confu.piano",
+            "confu.sampler",
+            "confu.midi_out"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "block",
+        "module"
+      ],
+      "additionalProperties": false
+    },
+    "replaceTrackMachine": {
+      "description": "Make a track drum or melodic, or change its note or scale.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "replaceTrackMachine"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "machine": {
+          "description": "What it plays.",
+          "$ref": "#/$defs/machine"
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "machine"
+      ],
+      "additionalProperties": false
+    },
+    "insertTrack": {
+      "description": "Add a track, with a voice of its own or on an existing one.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "insertTrack"
+        },
+        "index": {
+          "description": "Where, from the first track.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "track": {
+          "description": "The track.",
+          "$ref": "#/$defs/track"
+        },
+        "voice": {
+          "description": "Its new voice; absent plays the voice its instrument starts.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/voice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "index",
+        "track"
+      ],
+      "additionalProperties": false
+    },
+    "moveTrack": {
+      "description": "Move a track.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "moveTrack"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "index": {
+          "description": "Where, from the first track.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "index"
+      ],
+      "additionalProperties": false
+    },
+    "removeTrack": {
+      "description": "Remove a track; its voice goes when no other track plays it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "removeTrack"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "type",
+        "track"
+      ],
+      "additionalProperties": false
+    },
+    "removeVoice": {
+      "description": "Remove a voice and the tracks that play it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "removeVoice"
+        },
+        "instrument": {
+          "description": "The voice, by its instrument's block ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "type",
+        "instrument"
+      ],
+      "additionalProperties": false
+    },
+    "splitTrack": {
+      "description": "Give a track that shares a voice one of its own: a copy of the instrument on a free channel.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "splitTrack"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "instrument": {
+          "description": "The copy's block ID, unused in the song.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "channel": {
+          "description": "Its mixer channel, free.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "instrument",
+        "channel"
+      ],
+      "additionalProperties": false
+    },
+    "groupTracks": {
+      "description": "Group adjacent tracks on a new group strip.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "groupTracks"
+        },
+        "tracks": {
+          "description": "The tracks, by ID, side by side.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "minItems": 1
+        },
+        "strip": {
+          "description": "The strip's block ID, unused in the song.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        }
+      },
+      "required": [
+        "type",
+        "tracks",
+        "strip",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ungroup": {
+      "description": "Remove a group; its tracks feed the master.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "ungroup"
+        },
+        "group": {
+          "description": "The group, by strip ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "type",
+        "group"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackGroup": {
+      "description": "Route a track's voice to a group, or to the master.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackGroup"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "group": {
+          "description": "The group, by strip ID; `null` for the master.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "group"
+      ],
+      "additionalProperties": false
+    },
+    "moveGroup": {
+      "description": "Move a group's tracks one place, past the next track or group.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "moveGroup"
+        },
+        "group": {
+          "description": "The group, by strip ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "step": {
+          "description": "-1 left, 1 right.",
+          "enum": [
+            -1,
+            1
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "group",
+        "step"
+      ],
+      "additionalProperties": false
+    },
+    "resizeGroup": {
+      "description": "Grow a group by the track on its right, or shrink it by its last.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "resizeGroup"
+        },
+        "group": {
+          "description": "The group, by strip ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "grow": {
+          "description": "Grow; false shrinks.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "group",
+        "grow"
+      ],
+      "additionalProperties": false
+    },
+    "renameGroup": {
+      "description": "Rename a group.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "renameGroup"
+        },
+        "group": {
+          "description": "The group, by strip ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        }
+      },
+      "required": [
+        "type",
+        "group",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "batch": {
+      "description": "Several commands as one: all apply or none, and one undo step.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "batch"
+        },
+        "commands": {
+          "description": "The commands, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "commands"
+      ],
+      "additionalProperties": false
+    },
+    "step": {
+      "description": "One step that plays; `null` in its place is an empty step.",
+      "type": "object",
+      "properties": {
+        "velocity": {
+          "description": "How hard it plays.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "chance": {
+          "description": "Chance it plays each time round.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "condition": {
+          "description": "Trig condition: 0 always, 1 fill, 2 not fill, 3 first, 4 not first, 10·b + a the a-th of every b loops (2 ≤ b ≤ 8, 1 ≤ a ≤ b).",
+          "enum": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            21,
+            22,
+            31,
+            32,
+            33,
+            41,
+            42,
+            43,
+            44,
+            51,
+            52,
+            53,
+            54,
+            55,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88
+          ]
+        },
+        "ratchet": {
+          "description": "Hits in the step.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "micro": {
+          "description": "Timing offset. In steps.",
+          "type": "number",
+          "minimum": -0.5,
+          "maximum": 0.5
+        },
+        "locks": {
+          "description": "Param locks of the track's instrument, param ID → value in the param's range. An accent takes one of the slots.",
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "number"
+          },
+          "maxProperties": 4
+        },
+        "accent": {
+          "description": "Accented.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "description": "Melodic note above the track's root; drum steps have none. In semitones.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -127,
+              "maximum": 127
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "length": {
+          "description": "The note's own gate; absent plays the track's. In steps.",
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chord": {
+          "description": "Extra notes from the step's note, ascending, none of them 0.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "description": "In semitones.",
+                "type": "integer",
+                "minimum": -24,
+                "maximum": 24
+              },
+              "maxItems": 5
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "velocity",
+        "chance",
+        "condition",
+        "ratchet",
+        "micro",
+        "locks"
+      ],
+      "additionalProperties": false
+    },
+    "machine": {
+      "description": "What a track plays: one drum note, or notes on a scale.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A drum track: one note.",
+              "const": "drum"
+            },
+            "note": {
+              "description": "The MIDI note it plays.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            }
+          },
+          "required": [
+            "kind",
+            "note"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A melodic track: notes on a scale.",
+              "const": "melodic"
+            },
+            "root": {
+              "description": "Root, from middle C. In octaves.",
+              "type": "number",
+              "minimum": -8,
+              "maximum": 8
+            },
+            "rows": {
+              "description": "The scale: the pad rows, in semitones from the root.",
+              "type": "array",
+              "items": {
+                "description": "In semitones.",
+                "type": "number",
+                "minimum": -128,
+                "maximum": 128
+              },
+              "minItems": 1
+            },
+            "gate": {
+              "description": "How long notes hold. In steps.",
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 64
+            }
+          },
+          "required": [
+            "kind",
+            "root",
+            "rows",
+            "gate"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "track": {
+      "description": "A new track, with no steps yet.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A drum track: one note.",
+              "const": "drum"
+            },
+            "name": {
+              "description": "Its name.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8,
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+            },
+            "note": {
+              "description": "The MIDI note it plays.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
+            "id": {
+              "description": "Its ID, unused in the song.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "instrument": {
+              "description": "The instrument it plays, by block ID.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "note",
+            "id",
+            "instrument"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A melodic track: notes on a scale.",
+              "const": "melodic"
+            },
+            "name": {
+              "description": "Its name.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8,
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+            },
+            "id": {
+              "description": "Its ID, unused in the song.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "instrument": {
+              "description": "The instrument it plays, by block ID.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "root": {
+              "description": "Root, from middle C. In octaves.",
+              "type": "number",
+              "minimum": -8,
+              "maximum": 8
+            },
+            "rows": {
+              "description": "The scale: the pad rows, in semitones from the root.",
+              "type": "array",
+              "items": {
+                "description": "In semitones.",
+                "type": "number",
+                "minimum": -128,
+                "maximum": 128
+              },
+              "minItems": 1
+            },
+            "gate": {
+              "description": "How long notes hold. In steps.",
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 64
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "id",
+            "instrument",
+            "root",
+            "rows",
+            "gate"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "instrument": {
+      "description": "The instrument at the head of a voice.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its block ID, unused in the song.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "module": {
+          "description": "Its module.",
+          "enum": [
+            "confu.osc",
+            "confu.synth",
+            "confu.drums",
+            "confu.acid",
+            "confu.mono",
+            "confu.poly",
+            "confu.piano",
+            "confu.sampler",
+            "confu.midi_out"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "module"
+      ],
+      "additionalProperties": false
+    },
+    "insert": {
+      "description": "An effect in a chain.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its block ID, unused in the song.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "module": {
+          "description": "Its module.",
+          "enum": [
+            "confu.delay",
+            "confu.reverb",
+            "confu.punch",
+            "confu.compressor",
+            "confu.ducker",
+            "confu.eq",
+            "confu.overdrive",
+            "confu.saturator",
+            "confu.distortion",
+            "confu.fuzz",
+            "confu.ensemble",
+            "confu.echo"
+          ]
+        },
+        "bypass": {
+          "description": "Switched off: it keeps its settings and the signal goes around it.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trails": {
+          "description": "When bypassed, its tail rings out instead of stopping.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key": {
+          "description": "A ducker's key: the track whose notes duck it.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "module"
+      ],
+      "additionalProperties": false
+    },
+    "voice": {
+      "description": "A mixer channel with its instrument and inserts.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "description": "Mixer channel, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "instrument": {
+          "description": "The instrument.",
+          "$ref": "#/$defs/instrument"
+        },
+        "effects": {
+          "description": "Inserts in signal order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/insert"
+          },
+          "maxItems": 64
+        },
+        "group": {
+          "description": "The group it feeds, by strip ID; absent feeds the master.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "channel",
+        "instrument",
+        "effects"
+      ],
+      "additionalProperties": false
+    },
+    "chain": {
+      "description": "A chain of inserts.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A voice's inserts.",
+              "const": "voice"
+            },
+            "instrument": {
+              "description": "The voice, by its instrument's block ID.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "kind",
+            "instrument"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "The master inserts, before the limiter.",
+              "const": "master"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A group's inserts.",
+              "const": "group"
+            },
+            "group": {
+              "description": "The group, by strip ID.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "kind",
+            "group"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A return channel's pedal.",
+              "const": "return"
+            },
+            "send": {
+              "description": "The send, from 0 (A).",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            }
+          },
+          "required": [
+            "kind",
+            "send"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "sample": {
+      "description": "A sample file in the song's media, by content hash.",
+      "type": "object",
+      "properties": {
+        "hash": {
+          "description": "SHA-256 of the canonical file.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "name": {
+          "description": "File name to show.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        },
+        "bytes": {
+          "description": "Size of the canonical file, header included. In bytes.",
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 8388624,
+          "multipleOf": 4
+        }
+      },
+      "required": [
+        "hash",
+        "name",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "automation": {
+      "description": "A track's automation: drawn lanes and LFOs on its instrument's params.",
+      "type": "object",
+      "properties": {
+        "lanes": {
+          "description": "Drawn lanes.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "param": {
+                    "description": "The param, unique among lanes.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "points": {
+                    "description": "Breakpoints `[at, value, tension]`, ascending in `at`; value is normalized, tension bends the segment after it.",
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "description": "In steps.",
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMaximum": 64
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 3
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  }
+                },
+                "required": [
+                  "param",
+                  "points"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 4
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lfos": {
+          "description": "LFOs.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "param": {
+                    "description": "The param it moves.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "rate": {
+                    "description": "One cycle. In steps.",
+                    "type": "number",
+                    "minimum": 0.25,
+                    "maximum": 256
+                  },
+                  "depth": {
+                    "description": "Normalized amount.",
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  },
+                  "phase": {
+                    "description": "Start phase; absent is 0.",
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "exclusiveMaximum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "retrigger": {
+                    "description": "What restarts it: nothing (from the song's start), each bar or each note; absent is free.",
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "free",
+                          "bar",
+                          "note"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shape": {
+                    "description": "One cycle as breakpoints `[at, value, tension]`, ascending in `at`.",
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "exclusiveMaximum": 1
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 3
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  }
+                },
+                "required": [
+                  "param",
+                  "rate",
+                  "depth",
+                  "shape"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 2
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "params": {
+      "description": "Param values: block ID → param ID → value in the param's range.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(0|[1-9][0-9]{0,8}|[1-3][0-9]{9}|4[0-1][0-9]{8}|42[0-8][0-9]{7}|429[0-3][0-9]{6}|4294[0-8][0-9]{5}|42949[0-5][0-9]{4}|429496[0-6][0-9]{3}|4294967[0-1][0-9]{2}|42949672[0-8][0-9]|429496729[0-4]|4294967295)$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "minLength": 1
+        },
+        "additionalProperties": {
+          "type": "number"
+        }
+      }
+    },
+    "row": {
+      "description": "A section of the arrangement.",
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "description": "The pattern every track plays.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "bars": {
+          "description": "Length. In bars.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "lanes": {
+          "description": "Track ID → pattern, for tracks that play another one.",
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^(0|[1-9][0-9]{0,8}|[1-3][0-9]{9}|4[0-1][0-9]{8}|42[0-8][0-9]{7}|429[0-3][0-9]{6}|4294[0-8][0-9]{5}|42949[0-5][0-9]{4}|429496[0-6][0-9]{3}|4294967[0-1][0-9]{2}|42949672[0-8][0-9]|429496729[0-4]|4294967295)$"
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "pattern",
+        "bars"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -270,8 +270,9 @@ addressed by position, which is their identity.
 - The writer is byte for byte `JSON.stringify` and keeps the song's fixed
   key order, so saves stay readable and diffable. Hashes and the protocol
   use the RFC 8785 canonical form.
-- JSON Schema and the command reference are generated from the registry and
-  doc comments (D1).
+- `confu commands schema|docs` writes the JSON Schema and the
+  [command reference](COMMANDS.md) from the registry (D1); a test fails
+  when either file is stale.
 
 **C5 Migrations.** Pure JSON-to-JSON steps from version n to n+1, with a
 frozen fixture per version.
@@ -286,9 +287,9 @@ load and after every transition in debug builds.
 - It checks ranges, references, unique block IDs and lengths. Routing is a
   tree by construction (voice, group, master), so no cycle can be written.
 - Stored param values need only be finite and known: the engine clamps,
-  so a song outlives a narrowed range. Client commands are range-checked
-  at the registry (D1), not in `apply`, so undo and scene recall can
-  restore any value a song holds.
+  so a song outlives a narrowed range. New client edits are range-checked
+  in `Command::admit` (D1); undo, redo and scene recall skip it, so they
+  can restore any value a song holds.
 
 **C7 One revisioned log.** Every change goes through the session, which
 logs `(rev, actor, command)`: undo and redo log the inverse they applied,
@@ -335,8 +336,8 @@ and scripts all call commands.
   - scope and gesture policy;
   - journal flag and schema version;
   - doc text.
-- The registry generates the control inventory, the assistant tools and
-  the docs table.
+- The registry generates the JSON Schema and the command reference;
+  later, the control inventory and the assistant tools.
 
 **D2 Gesture kernel** ([touch](TOUCH.md)), in `confu-surface`:
 - one owner per contact;

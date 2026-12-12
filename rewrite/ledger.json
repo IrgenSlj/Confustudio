@@ -221,7 +221,7 @@
 {"id":"pattern.C8","area":"pattern","behaviour":"Transport and record state machines","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C8","check":"test named by the row id","milestone":"M3","passes":false},
 {"id":"pattern.C9","area":"pattern","behaviour":"Selection, focus and clipboard","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C9","check":"test named by the row id","milestone":"M3","passes":false},
 {"id":"pattern.C10","area":"pattern","behaviour":"Crash journal","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C10","check":"test named by the row id","milestone":"M8","passes":false},
-{"id":"pattern.D1","area":"pattern","behaviour":"Command registry is the only way in","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D1","check":"test named by the row id","milestone":"M3","passes":false},
+{"id":"pattern.D1","area":"pattern","behaviour":"Command registry is the only way in","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D1","check":"cargo test -p confu-song -p confu-session pattern_d1","milestone":"M3","passes":false},
 {"id":"pattern.D2","area":"pattern","behaviour":"Gesture kernel","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D2","check":"test named by the row id","milestone":"M5","passes":false},
 {"id":"pattern.D3","area":"pattern","behaviour":"Keymap as data","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D3","check":"test named by the row id","milestone":"M5","passes":false},
 {"id":"pattern.D4","area":"pattern","behaviour":"egui views","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D4","check":"test named by the row id","milestone":"M5","passes":false},

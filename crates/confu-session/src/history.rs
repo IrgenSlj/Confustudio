@@ -262,4 +262,36 @@ mod tests {
         }
         assert_eq!(undone, LIMIT);
     }
+
+    /// D1: history admits new edits through the registry, so a client
+    /// cannot bring a value outside its range; undo and redo apply the
+    /// inverses unchecked, so a value the song already held comes back.
+    #[test]
+    fn pattern_d1_history_admits_edits_and_restores_what_it_took() {
+        let mut song = Song::factory();
+        let mut h = History::new();
+        let set = |v: f64| Command::SetParam {
+            block: confu_song::Slot::DRUMS,
+            id: "kick_tune".into(),
+            value: Some(v),
+        };
+        let before = song.clone();
+        assert!(h.apply(&mut song, set(500.0), 0.0, false).is_err());
+        assert_eq!(song, before);
+        assert!(!h.can_undo());
+
+        set(500.0).apply(&mut song).unwrap();
+        assert!(h.apply(&mut song, set(60.0), 0.0, false).unwrap());
+        h.undo(&mut song).unwrap();
+        assert_eq!(
+            song.param(confu_song::Slot::DRUMS, "kick_tune"),
+            Some(500.0)
+        );
+        h.redo(&mut song).unwrap();
+        h.undo(&mut song).unwrap();
+        assert_eq!(
+            song.param(confu_song::Slot::DRUMS, "kick_tune"),
+            Some(500.0)
+        );
+    }
 }

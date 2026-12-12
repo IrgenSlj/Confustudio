@@ -24,6 +24,12 @@ use crate::song::{
 };
 use crate::topology::{GROUP_NAME, MAX_BLOCKS, MAX_RETURNS};
 
+mod reference;
+mod schema;
+
+pub use reference::reference;
+pub use schema::schema;
+
 /// Raised when a command or field changes meaning or goes away; adding
 /// one does not.
 pub const VERSION: u32 = 1;
@@ -44,19 +50,48 @@ pub struct Spec {
     pub undo: Undo,
 }
 
-/// How history undoes a command.
+/// How history undoes a command; [`Undo::doc`] says how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Undo {
-    /// It assigns one place; repeats to the same place within the
-    /// coalescing window are one undo step (a drag).
+    /// Merged by place.
     Merge,
-    /// It assigns, and is one undo step each time.
+    /// One step each.
     Step,
-    /// It changes routing or tracks; one undo step, never merged.
+    /// Routing or tracks.
     Structural,
-    /// Its commands, undone as one step; it merges while they all edit
-    /// steps of one pattern.
+    /// A batch.
     Batch,
+}
+
+impl Undo {
+    /// Every kind, in reference order.
+    pub const ALL: [Self; 4] = [Self::Merge, Self::Step, Self::Structural, Self::Batch];
+
+    /// Its name in the reference.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Merge => "merge",
+            Self::Step => "step",
+            Self::Structural => "structural",
+            Self::Batch => "batch",
+        }
+    }
+
+    /// How history undoes it.
+    pub const fn doc(self) -> &'static str {
+        match self {
+            Self::Merge => {
+                "It assigns one place; repeats to the same place within the coalescing \
+                 window are one undo step, as a drag is."
+            }
+            Self::Step => "It assigns; one undo step each time.",
+            Self::Structural => "It changes routing or tracks; one undo step, never merged.",
+            Self::Batch => {
+                "Its commands are one undo step; repeats merge while they all edit steps \
+                 of one pattern."
+            }
+        }
+    }
 }
 
 /// One field of an object.
@@ -104,12 +139,14 @@ pub enum Type {
     },
     /// A block or track ID: a whole number in `0..=u32::MAX`.
     Id,
-    /// A whole number in `min..=max`.
+    /// A whole number in `min..=max`, a multiple of `step`.
     Integer {
         /// Least value.
         min: i64,
         /// Greatest value.
         max: i64,
+        /// What the value is a multiple of; 1 for any whole number.
+        step: i64,
         /// Unit, for people.
         unit: &'static str,
     },
@@ -214,7 +251,12 @@ const fn below(min: f64, max: f64, unit: &'static str) -> Type {
 }
 
 const fn integer(min: i64, max: i64, unit: &'static str) -> Type {
-    Type::Integer { min, max, unit }
+    Type::Integer {
+        min,
+        max,
+        step: 1,
+        unit,
+    }
 }
 
 /// A whole number below `len`.
@@ -372,12 +414,13 @@ pub const SAMPLE_DEF: Def = Def {
         ),
         field(
             "bytes",
-            integer(
-                (confu_assets::HEADER_BYTES + 4) as i64,
-                (confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES) as i64,
-                "bytes",
-            ),
-            "Size of the canonical file, header included; a multiple of 4.",
+            Type::Integer {
+                min: (confu_assets::HEADER_BYTES + 4) as i64,
+                max: (confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES) as i64,
+                step: 4,
+                unit: "bytes",
+            },
+            "Size of the canonical file, header included.",
         ),
     ]),
 };
@@ -1169,14 +1212,22 @@ fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), SongError> 
         Type::Id => {
             let n = whole(r)?;
             if !(0.0..=f64::from(u32::MAX)).contains(&n) {
-                return Err(r.error(&format!("{} is not a block ID", show(n))));
+                return Err(r.error(&format!("{} is not an ID", show(n))));
             }
             Ok(())
         }
-        Type::Integer { min, max, unit: _ } => {
+        Type::Integer {
+            min,
+            max,
+            step,
+            unit: _,
+        } => {
             let n = whole(r)?;
             if n < *min as f64 || n > *max as f64 {
                 return Err(r.error(&format!("{} outside {min}..={max}", show(n))));
+            }
+            if n % *step as f64 != 0.0 {
+                return Err(r.error(&format!("{} is not a multiple of {step}", show(n))));
             }
             Ok(())
         }
@@ -1297,7 +1348,7 @@ fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), SongError> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use alloc::collections::BTreeSet;
     use alloc::string::String;
     use alloc::vec;
@@ -1311,9 +1362,9 @@ mod tests {
     /// Values a type accepts, its bounds included, and values just past
     /// them that it refuses.
     #[derive(Default)]
-    struct Cases {
-        ok: Vec<Value>,
-        bad: Vec<Value>,
+    pub(crate) struct Cases {
+        pub(crate) ok: Vec<Value>,
+        pub(crate) bad: Vec<Value>,
     }
 
     fn num(n: f64) -> Value {
@@ -1360,13 +1411,14 @@ mod tests {
                 vec![num(0.0), num(f64::from(u32::MAX))],
                 vec![num(-1.0), num(f64::from(u32::MAX) + 1.0), num(0.5)],
             ),
-            Type::Integer { min, max, .. } => {
+            Type::Integer { min, max, step, .. } => {
                 let (min, max) = (*min as f64, *max as f64);
                 let base = 0f64.clamp(min, max);
-                (
-                    vec![num(base), num(min), num(max)],
-                    vec![num(min - 1.0), num(max + 1.0), num(base + 0.5)],
-                )
+                let mut bad = vec![num(min - 1.0), num(max + 1.0), num(base + 0.5)];
+                if *step > 1 {
+                    bad.push(num(min + 1.0));
+                }
+                (vec![num(base), num(min), num(max)], bad)
             }
             Type::Among(values) => {
                 let (first, last) = (values[0], values[values.len() - 1]);
@@ -1535,7 +1587,7 @@ mod tests {
         c
     }
 
-    fn command_cases(spec: &Spec) -> Cases {
+    pub(crate) fn command_cases(spec: &Spec) -> Cases {
         object_cases(spec.fields, Some(("type", spec.name)))
     }
 
@@ -1636,7 +1688,10 @@ mod tests {
         fn walk(ty: &Type) {
             match ty {
                 Type::Number { min, max, .. } => assert!(min < max),
-                Type::Integer { min, max, .. } => assert!(min <= max),
+                Type::Integer { min, max, step, .. } => {
+                    assert!(min <= max && *step >= 1);
+                    assert!(min % step == 0 && max % step == 0, "bounds off the step");
+                }
                 Type::Among(values) => assert!(values.windows(2).all(|w| w[0] < w[1])),
                 Type::Text { min, max } => assert!(min <= max),
                 Type::Choice(choices) => assert!(!choices.is_empty()),

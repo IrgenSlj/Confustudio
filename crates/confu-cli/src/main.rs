@@ -42,6 +42,11 @@ USAGE:
     confu descriptors
         Print every module descriptor as JSON. The web app's schemas and
         controls are generated from this output.
+
+    confu commands schema|docs
+        Print the command registry as JSON Schema, or as the Markdown
+        reference. tests/protocol/commands.schema.json and docs/COMMANDS.md
+        are this output; a test fails when they differ from it.
 ";
 
 fn main() -> ExitCode {
@@ -58,6 +63,19 @@ fn main() -> ExitCode {
             println!("{}", json::descriptors(confu_modules::REGISTRY));
             Ok(())
         }
+        Some("commands") => match args.get(1).map(String::as_str) {
+            Some("schema") => {
+                println!("{}", confu_song::registry::schema().pretty());
+                Ok(())
+            }
+            Some("docs") => {
+                print!("{}", confu_song::registry::reference());
+                Ok(())
+            }
+            _ => Err(format!(
+                "confu commands takes `schema` or `docs`\n\n{USAGE}"
+            )),
+        },
         Some("help" | "--help" | "-h") | None => {
             print!("{USAGE}");
             Ok(())
