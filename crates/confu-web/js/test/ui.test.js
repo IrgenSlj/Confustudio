@@ -143,6 +143,36 @@ test('a key the interface runs stays out of the page\'s own shortcuts', (t) => {
   assert.equal(key('KeyJ', 'j', false), false, 'a key it has no use for is the page\'s');
 });
 
+test('the interface draws at the pixels the canvas holds, whatever the window says', (t) => {
+  const canvas = { style: {}, addEventListener() {}, focus() {} };
+  let resized;
+  const was = [globalThis.ResizeObserver, globalThis.devicePixelRatio];
+  globalThis.ResizeObserver = class {
+    constructor(f) {
+      resized = f;
+    }
+    observe() {}
+  };
+  globalThis.devicePixelRatio = 2;
+  t.after(() => ([globalThis.ResizeObserver, globalThis.devicePixelRatio] = was));
+  const ui = open(canvas);
+  ui.listen();
+  const fit = (600 - 52 - 32) / 1340;
+  const painted = (box) => {
+    resized([{ contentRect: { width: 800, height: 600 }, devicePixelContentBoxSize: box && [box] }]);
+    ui.frame(0);
+    return ui.painter.log.at(-1)[1];
+  };
+  // The browser's own count of the canvas's pixels.
+  assert.ok(Math.abs(painted({ inlineSize: 1600, blockSize: 1200 }) - 2 * fit) < 1e-4);
+  assert.deepEqual([canvas.width, canvas.height], [1600, 1200]);
+  // An emulated screen: twice the pixels by its ratio, one by its count.
+  assert.ok(Math.abs(painted({ inlineSize: 800, blockSize: 600 }) - fit) < 1e-4);
+  // No count at all: the window's ratio.
+  assert.ok(Math.abs(painted(undefined) - 2 * fit) < 1e-4);
+  assert.deepEqual([canvas.width, canvas.height], [1600, 1200]);
+});
+
 test('a texture freed in a frame stays until that frame is painted', () => {
   const frame = new Uint8Array(32);
   const v = new DataView(frame.buffer);
@@ -200,10 +230,11 @@ test('play and stop from the interface start and stop the engine', async (t) => 
 
 /** A WebGL2 context that logs its calls: constants are their names, and
  * every shader and program compiles. */
-function fakeGl(log) {
-  return new Proxy({}, {
+function fakeGl(log, own = {}) {
+  return new Proxy(own, {
     get(_, name) {
       if (typeof name !== 'string') return undefined;
+      if (name in own) return own[name];
       if (name === name.toUpperCase()) return name;
       if (name.endsWith('Parameter')) return () => true;
       return (...args) => {
@@ -242,4 +273,25 @@ test('a texture the GPU context lost comes back with its patches', () => {
   assert.deepEqual(pixels, [1, 1, 1, 1, 1, 9, 9, 1]);
   assert.equal(asked, 1, 'a frame is asked for, to send the geometry');
   assert.ok(log.some(([name]) => name === 'linkProgram'), 'the program is made again');
+});
+
+test('a buffer smaller than the canvas still takes every point', () => {
+  const log = [];
+  // A 4000 by 3000 canvas the GPU gives 2000 by 1500 pixels, at 2 pixels a
+  // point: the page is 2000 by 1500 points, a buffer pixel each.
+  const canvas = Object.assign(new EventTarget(), { width: 4000, height: 3000 });
+  canvas.getContext = () => fakeGl(log, { drawingBufferWidth: 2000, drawingBufferHeight: 1500 });
+  const painter = new GlPainter(canvas);
+  painter.setTexture(...texture(1, 0, 0, 1, 1, true, 255));
+  const draws = new Uint8Array(32);
+  const v = new DataView(draws.buffer);
+  [10, 20, 110, 70].forEach((n, i) => v.setFloat32(4 + i * 4, n, true));
+  [1, 0, 6].forEach((n, i) => v.setUint32(20 + i * 4, n, true));
+  painter.draws = draws;
+  log.length = 0;
+  painter.paint(2);
+  const calls = (name) => log.filter(([n]) => n === name).map(([, ...args]) => args);
+  assert.deepEqual(calls('viewport'), [[0, 0, 2000, 1500]]);
+  assert.deepEqual(calls('uniform2f').map(([, ...size]) => size), [[2000, 1500]]);
+  assert.deepEqual(calls('scissor').at(-1), [10, 1500 - 70, 100, 50], 'the clip in buffer pixels');
 });

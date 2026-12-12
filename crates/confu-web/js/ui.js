@@ -200,7 +200,12 @@ export class Painter {
   /** Draws the newest geometry at `ppp` device pixels per point. */
   paint(ppp) {
     const gl = this.gl;
-    const { width, height } = this.canvas;
+    // Past what the GPU allows, the buffer is smaller than the canvas
+    // asked and the canvas stretches it: points go to the buffer's own
+    // pixels.
+    const width = gl.drawingBufferWidth;
+    const height = gl.drawingBufferHeight;
+    const [sx, sy] = [(ppp * width) / this.canvas.width, (ppp * height) / this.canvas.height];
     gl.viewport(0, 0, width, height);
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.DEPTH_TEST);
@@ -212,17 +217,17 @@ export class Painter {
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.program);
-    gl.uniform2f(this.screen, width / ppp, height / ppp);
+    gl.uniform2f(this.screen, width / sx, height / sy);
     gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE0);
     const v = new DataView(this.draws.buffer);
     for (let at = 0; at + 32 <= this.draws.length; at += 32) {
       const clear = v.getUint32(at, true);
       const [x0, y0, x1, y1] = [4, 8, 12, 16].map((o) => v.getFloat32(at + o, true));
-      const px0 = clamp(Math.round(x0 * ppp), 0, width);
-      const py0 = clamp(Math.round(y0 * ppp), 0, height);
-      const px1 = clamp(Math.round(x1 * ppp), px0, width);
-      const py1 = clamp(Math.round(y1 * ppp), py0, height);
+      const px0 = clamp(Math.round(x0 * sx), 0, width);
+      const py0 = clamp(Math.round(y0 * sy), 0, height);
+      const px1 = clamp(Math.round(x1 * sx), px0, width);
+      const py1 = clamp(Math.round(y1 * sy), py0, height);
       if (px1 === px0 || py1 === py0) continue;
       gl.scissor(px0, height - py1, px1 - px0, py1 - py0);
       if (clear) {
@@ -501,9 +506,13 @@ export class Interface {
     // nothing is resampled; they change with the window and with the
     // screen's scale, as when the window moves to another display.
     const size = (width, height, pixels) => {
-      const ppp = globalThis.devicePixelRatio || 1;
-      c.width = Math.max(1, pixels?.inlineSize ?? Math.round(width * ppp));
-      c.height = Math.max(1, pixels?.blockSize ?? Math.round(height * ppp));
+      const ratio = globalThis.devicePixelRatio || 1;
+      c.width = Math.max(1, pixels?.inlineSize ?? Math.round(width * ratio));
+      c.height = Math.max(1, pixels?.blockSize ?? Math.round(height * ratio));
+      // The canvas's own pixels a CSS pixel, which may not be the window's
+      // ratio (an emulated screen reports one and sizes by the other):
+      // the interface draws at what the canvas holds.
+      const ppp = width > 0 ? c.width / width : ratio;
       this.records.push(IN.RESIZE, 12, (v, at) => {
         v.setFloat32(at, width, true);
         v.setFloat32(at + 4, height, true);
