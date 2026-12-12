@@ -12,6 +12,7 @@ export const WINDOW = 64;
 export const STALL_MS = 1000;
 
 const HELLO_LEN = 28;
+/** The status's bytes the page reads; the interface reads the rest. */
 const STATUS_LEN = 96;
 
 /** The hello's fields (crates/confu-engine/src/hello.rs). */

@@ -222,12 +222,16 @@ for (const quantum of [128, 256]) {
 test('audio-host.worklet-drives-real-playhead-output-meter: status 30 times a second', async (t) => {
   const { context, audio } = await start(t);
   const reports = [];
-  audio.onstatus = (status, at) => reports.push({ ...status, at });
+  audio.onstatus = (status, at, bytes) => reports.push({ ...status, at, bytes: bytes.slice() });
   await play(context, audio);
   reports.length = 0;
   await run(context, 1);
   assert.ok(Math.abs(reports.length - 30) <= 1, `${reports.length} reports`);
   const last = reports.at(-1);
+  // Whole, as long as it says, with the demo's sequencers' playheads.
+  const v = new DataView(last.bytes.buffer);
+  assert.equal(last.bytes.length, v.getUint16(0, true));
+  assert.ok(v.getUint16(96, true) > 0, 'the sequencers say where they are');
   assert.equal(last.playing, true);
   assert.ok(last.ticks > 0, 'the playhead moves');
   assert.ok(Math.max(...last.peak) > 0 && Math.max(...last.peak) <= 4, `peak ${last.peak}`);

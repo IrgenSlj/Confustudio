@@ -39,7 +39,7 @@ use confu_engine::counters::{HostCounters, LOAD_BINS};
 use confu_engine::load::{Overload, Timed, Timing};
 use confu_engine::{Engine, Graph, Patch, Stager, Staging, hello, protocol};
 use confu_rt::trash::{self, Collector, Trash};
-use status::Status;
+use status::{Playheads, Status};
 
 /// The largest block a host may ask for.
 pub const MAX_BLOCK: u32 = 1 << 14;
@@ -377,6 +377,8 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         }
         | status::step_flags(web.overload.step());
     let host = &web.host;
+    let mut playheads = Playheads::default();
+    e.playheads(&mut playheads);
     web.status = Status {
         flags,
         counters: e.counters(),
@@ -387,6 +389,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         xruns: host.xruns,
         dropped_frames: host.dropped_frames,
         timer_errors: host.load.timer_errors(),
+        playheads,
     }
     .encode();
     web.status.as_ptr()

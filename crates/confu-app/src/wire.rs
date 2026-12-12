@@ -150,7 +150,7 @@ impl Default for Page {
 }
 
 /// A record for the app itself rather than its views.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Host {
     /// The engine's transport, for [`crate::App::clock`].
     Clock {
@@ -163,8 +163,9 @@ pub enum Host {
     },
     /// A transport key, for [`crate::App::transport`].
     Transport(Input),
-    /// The engine's status, for [`crate::App::status`].
-    Status(Status),
+    /// The engine's status, for [`crate::App::status`]: boxed, as its
+    /// playheads make it the largest by far.
+    Status(Box<Status>),
     /// The page's last frame's work, for [`crate::App::work`].
     Work(f32),
     /// A finger, a pen, or the mouse with its main button down, for
@@ -291,7 +292,7 @@ impl Page {
                 input::RESTART => Input::Restart,
                 _ => return None,
             })),
-            input::STATUS => host.push(Host::Status(Status::decode(f.rest())?)),
+            input::STATUS => host.push(Host::Status(Box::new(Status::decode(f.rest())?))),
             input::WORK => host.push(Host::Work(f.f32()?)),
             _ => {}
         }
@@ -843,7 +844,7 @@ mod tests {
                     rate: 48_000.0,
                     playing: true
                 },
-                Host::Status(status),
+                Host::Status(Box::new(status)),
                 Host::Transport(Input::Stop),
                 Host::Work(1.5)
             ]

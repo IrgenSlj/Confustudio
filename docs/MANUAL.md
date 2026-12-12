@@ -222,8 +222,10 @@ the knobs under the screen edit its step:
   painted steps follow how fast you slide.
 - **Pages.** A pattern can be up to 64 steps, four pages of sixteen. The
   dots over the pads show the track's bars: tap or slide along them, or
-  turn the wheel over them, to see another. The pads follow the playhead
-  unless you pick a page. On a keyboard, the left and right arrows move
+  turn the wheel over them, to see another. A ring marks the step that is
+  playing, and its bar's dot glows. The pads follow it from page to page
+  unless you pick a page, and again after a stop; they never turn under a
+  finger. On a keyboard, the left and right arrows move
   the selected step and Enter switches it on or off.
 - **Recording.** Arm Record (Shift R) and press Play: after a bar of
   count-in, what you play on the pads is written into the steps.

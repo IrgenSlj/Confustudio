@@ -685,3 +685,53 @@ fn a_note_burst_past_queue_capacity_is_counted_and_hangs_no_note() {
     let last = &tail[tail.len() - 4800..];
     assert!(last.iter().all(|s| s.abs() < 1.0e-6), "a note hung");
 }
+
+#[test]
+fn the_playheads_say_where_each_sequencer_is() {
+    use confu_engine::status::{Playhead, Playheads};
+    // At this tempo a sixteenth is exactly 3840 frames.
+    const STEP: usize = 3_840;
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &kick_patch(1));
+    let mut heads = Playheads::default();
+    let at = |step| {
+        Some(Playhead {
+            slot: 0,
+            pattern: 0,
+            step,
+        })
+    };
+    e.play();
+    e.playheads(&mut heads);
+    assert_eq!(heads.of(0), at(0), "about to start");
+    assert_eq!(heads.as_slice().len(), 1, "the drums have none");
+    render_sliced(&mut e, 5 * STEP, 128);
+    e.playheads(&mut heads);
+    assert_eq!(heads.of(0), at(4), "the last frame rendered was in step 4");
+    render_sliced(&mut e, 1, 1);
+    e.playheads(&mut heads);
+    assert_eq!(heads.of(0), at(5));
+    render_sliced(&mut e, 11 * STEP, 128);
+    e.playheads(&mut heads);
+    assert_eq!(heads.of(0), at(0), "it looped");
+    e.stop();
+    render_sliced(&mut e, 3 * STEP, 128);
+    e.playheads(&mut heads);
+    assert_eq!(heads.of(0), at(0), "parked where it stopped");
+
+    // Every sequencer, in slot order.
+    let two = Patch::from_json(
+        r#"{"modules": [
+            {"slot": 0, "type": "confu.seq", "data": [[0, 0, 1, 1, 0, 0.5]]},
+            {"slot": 1, "type": "confu.drums"},
+            {"slot": 2, "type": "confu.seq", "data": []}
+        ],
+        "cables": [{"from": [0, "events"], "to": [1, "events"]}],
+        "output": [1, "out"]}"#,
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    e.load(&two);
+    e.playheads(&mut heads);
+    let slots: Vec<_> = heads.as_slice().iter().map(|h| h.slot).collect();
+    assert_eq!(slots, [0, 2]);
+}

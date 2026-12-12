@@ -41,7 +41,8 @@ const PREVIEW_EDITS = QUEUE_EDITS - BLOCK_EDITS;
 const PREVIEW_BYTES = QUEUE_BYTES - BLOCK_BYTES;
 /** Status buffers in flight; a report waits when all are with the page. */
 const STATUS_BUFFERS = 4;
-const STATUS_LEN = 96;
+/** `status::LEN` (crates/confu-engine/src/status.rs): all of it goes to the page. */
+const STATUS_LEN = 356;
 const STATUS_PER_SECOND = 30;
 
 /** Seconds on the best clock the scope has, for load timing only (B10). */

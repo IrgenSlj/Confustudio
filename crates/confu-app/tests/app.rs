@@ -11,7 +11,7 @@ use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use egui::accesskit::{
-    Action, ActionData, ActionRequest, Live, Node, NodeId, Role, Toggled, TreeId,
+    Action, ActionData, ActionRequest, AriaCurrent, Live, Node, NodeId, Role, Toggled, TreeId,
 };
 use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
@@ -336,6 +336,42 @@ impl Driver {
     /// The bar the pads show, from 0.
     fn bar(&self) -> usize {
         self.app.session().selection().bar()
+    }
+
+    /// Plays `frames` of the engine, then gives the app the engine's
+    /// status as a host does, and draws a frame.
+    fn hear(&mut self, frames: usize) {
+        let (mut left, mut right) = (vec![0.0; 128], vec![0.0; 128]);
+        for n in (0..frames).step_by(128) {
+            let n = (frames - n).min(128);
+            self.engine.process(&mut left[..n], &mut right[..n]);
+        }
+        let mut status = Status {
+            flags: if self.engine.playing() {
+                confu_engine::status::PLAYING
+            } else {
+                0
+            },
+            ticks: self.engine.position(),
+            ..Status::default()
+        };
+        self.engine.playheads(&mut status.playheads);
+        self.app.status(status, self.time * 1000.0);
+        self.frame(Vec::new());
+    }
+
+    /// Frames of the engine a sixteenth lasts.
+    fn sixteenth(&self) -> usize {
+        (48_000.0 * 60.0 / self.engine.tempo() / 4.0).round() as usize
+    }
+
+    /// The step of the pad marked as the playing one, counted from 1.
+    fn playing_pad(&self) -> Option<String> {
+        self.nodes
+            .iter()
+            .map(|(_, n)| n)
+            .find(|n| n.aria_current() == Some(AriaCurrent::Step))
+            .and_then(|n| self.name(n))
     }
 
     /// Whether the control named `label` takes presses, once the frame
@@ -1596,6 +1632,53 @@ fn the_bar_dots_follow_a_slide_and_the_wheel() {
 
     d.assist(&Text::Bar.with(1), Action::Click, None);
     assert_eq!(d.bar(), 0, "a screen reader");
+}
+
+/// S1: the pad under the focused track's playhead is marked, as the
+/// engine reports it; the pads follow it from bar to bar until the player
+/// picks one, and pick it up again once it stops.
+#[test]
+fn the_pads_follow_the_playhead_until_the_player_picks_a_bar() {
+    let mut d = Driver::new();
+    d.tap(Text::LengthLonger.name());
+    assert_eq!(d.length(), 32);
+    d.hear(0);
+    assert_eq!(d.playing_pad(), None, "stopped");
+    d.tap("Play");
+    let step = d.sixteenth();
+    d.hear(step / 2);
+    assert_eq!(d.playing_pad(), Some(Text::Pad.with(1)));
+    d.hear(16 * step);
+    assert_eq!(d.playing_pad(), Some(Text::Pad.with(17)));
+    assert_eq!(d.bar(), 1, "the pads turned with it");
+
+    d.tap(&Text::Bar.with(1));
+    d.hear(16 * step);
+    assert_eq!(d.bar(), 0, "the player's pick holds");
+    assert_eq!(
+        d.playing_pad(),
+        Some(Text::Pad.with(1)),
+        "and the playhead came round"
+    );
+    d.hear(16 * step);
+    assert_eq!((d.bar(), d.playing_pad()), (0, None), "on the other bar");
+
+    d.tap("Pause");
+    d.hear(0);
+    assert_eq!(d.playing_pad(), None);
+    d.tap(&Text::Bar.with(1));
+    d.tap("Play");
+    d.hear(step / 2);
+    assert_eq!(d.bar(), 1, "playing again, the pads follow again");
+
+    // A finger on a pad: the page never turns under it.
+    let pad = d.centre(&Text::Pad.with(20));
+    d.down(pad);
+    d.hear(16 * step);
+    assert_eq!(d.bar(), 1);
+    d.up(pad);
+    d.hear(0);
+    assert_eq!(d.bar(), 0);
 }
 
 /// S1, C9: copy takes the shown bar of every track or the picked steps,

@@ -90,6 +90,8 @@ const HOLE_SHADOW: [Layer; 2] = [
 ];
 const DOT_GROUND: Rgba = Rgba::hex(0x1a_1a_1a_ff);
 const DOT_LIT: f32 = 0.45;
+/// The bar playing, when another shows, is brighter.
+const DOT_PLAYING: f32 = 0.7;
 const DOT_GLOW: f32 = 10.0;
 const DOT_SHEEN: Layer = layer(true, [0.0, 1.0], 1.0, 0.0, 0xff_ff_ff_80);
 
@@ -193,12 +195,13 @@ struct Look<'a> {
 }
 
 /// Draws the bar, its keys for `focus` if a track is focused, and asks for
-/// what they do; the lock boxes for `held` while steps are picked.
+/// what they do; the lock boxes for `held` while steps are picked; the
+/// dot of the bar `playing` brighter.
 pub fn show(
     ui: &Ui,
     grid: &Grid,
     session: &Session,
-    (focus, held): (Option<(&Focus<'_>, Rgba)>, Option<usize>),
+    (focus, held, playing): (Option<(&Focus<'_>, Rgba)>, Option<usize>, Option<usize>),
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
@@ -238,7 +241,7 @@ pub fn show(
         Some(held) => boxes(ui, &layout, session, (focus, held), &look, asks),
         None => length(ui, &layout, focus, &look, asks),
     }
-    dots(ui, &layout, session, focus, &look, asks);
+    dots(ui, &layout, session, (focus, playing), &look, asks);
 
     let tools = [
         (Text::Copy, Action::Copy, true),
@@ -724,7 +727,7 @@ fn dots(
     ui: &Ui,
     layout: &Layout,
     session: &Session,
-    focus: &Focus<'_>,
+    (focus, playing): (&Focus<'_>, Option<usize>),
     look: &Look<'_>,
     asks: &mut Asks,
 ) {
@@ -793,7 +796,12 @@ fn dots(
         match (within, i == shown) {
             (false, _) => paint::rounded_box(painter, dot, round, HOLE, &HOLE_SHADOW),
             (true, false) => {
-                let lit = mix(DOT_GROUND, look.led, DOT_LIT);
+                let share = if playing == Some(i) {
+                    DOT_PLAYING
+                } else {
+                    DOT_LIT
+                };
+                let lit = mix(DOT_GROUND, look.led, share);
                 paint::rounded_box(painter, dot, round, lit, &[]);
             }
             (true, true) => paint::rounded_box(painter, dot, round, look.led, &[glow, DOT_SHEEN]),

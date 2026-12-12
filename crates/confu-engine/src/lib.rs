@@ -841,6 +841,35 @@ impl Engine {
             .map_or((0, 0), |s| s.module.voices())
     }
 
+    /// Where each sequencer is at the last frame rendered, or at the
+    /// parked position while stopped, in slot order (see
+    /// [`Module::loop_at`]). Those past `out`'s room go unreported.
+    pub fn playheads(&self, out: &mut status::Playheads) {
+        out.clear();
+        let t = &self.transport;
+        let tick = if t.playing && self.frame > t.anchor_frame {
+            t.tick_at(self.frame - 1)
+        } else {
+            t.anchor_tick
+        };
+        for (slot, s) in self.slots.iter().enumerate() {
+            let Some(s) = s else { continue };
+            let Some((pattern, at)) = s.module.loop_at(tick) else {
+                continue;
+            };
+            let Ok(slot) = u16::try_from(slot) else { break };
+            let head = status::Playhead {
+                slot,
+                pattern,
+                // The whole steps of a fraction never past the pattern.
+                step: at as u8,
+            };
+            if !out.push(head) {
+                break;
+            }
+        }
+    }
+
     /// The module's display readout (see [`Module::telemetry`]).
     pub fn telemetry(&self, slot: usize, out: &mut [f32]) -> usize {
         self.slot(slot).map_or(0, |s| s.module.telemetry(out))

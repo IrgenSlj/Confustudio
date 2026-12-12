@@ -8,8 +8,11 @@
 //! move it, Enter or Space switches its step, and an assistive click does
 //! the same. A focused key plays its note the same ways.
 
+use confu_engine::status::{self, Status};
 use confu_session::Session;
-use confu_song::{Command, PatternId, Sequence, Step, StepEdit, Track, TrackKind};
+use confu_song::{
+    Command, PatternId, Project, Sequence, Step, StepEdit, Track, TrackKind, slot_of,
+};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -67,6 +70,11 @@ const ACCENT_RING: f32 = 3.0;
 /// The cursor's and the pick's outlines, and their distance from the pad.
 const OUTLINE: f32 = 3.0;
 const OUTLINE_GAP: f32 = 2.0;
+/// The playhead's rings around its pad, milk then the track's LED; a dark
+/// pad under it glows this faintly.
+const NOW_MILK: f32 = 3.0;
+const NOW_LED: f32 = 2.0;
+const NOW_GLOW: f32 = 0.18;
 const PICKED: Rgba = Rgba::hex(0x12_12_14_ff);
 
 /// A pad past the track's length, faded and grey.
@@ -155,6 +163,19 @@ impl<'a> Focus<'a> {
     pub fn length(&self) -> usize {
         self.sequence
             .map_or(Sequence::default().length, |s| s.length) as usize
+    }
+
+    /// The step of this pattern under the track's playhead, as the
+    /// engine's `status` says: none while stopped, or while the track
+    /// plays another pattern.
+    pub fn playing(&self, project: &Project, status: &Status) -> Option<usize> {
+        if status.flags & status::PLAYING == 0 {
+            return None;
+        }
+        let slot = u16::try_from(slot_of(project, self.track.seq)?).ok()?;
+        let head = status.playheads.of(slot)?;
+        let step = usize::from(head.step);
+        (u32::from(head.pattern) == self.pattern.0 && step < self.length()).then_some(step)
     }
 
     /// The step at `step`, if it is on.
@@ -360,6 +381,8 @@ pub struct Seq<'a> {
     pub sounding: &'a Sounding,
     /// The step the lock boxes show, while steps are picked.
     pub held: Option<usize>,
+    /// The step under the focused track's playhead, in the pattern shown.
+    pub playing: Option<usize>,
 }
 
 /// Draws the sequencer in `middle`.
@@ -384,7 +407,15 @@ pub fn show(
     tray(ui, &grid, c.recess);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
-    bar::show(ui, &grid, session, (lit, seq.held), tokens, asks);
+    let playing_bar = seq.playing.map(|step| step / PAGE);
+    bar::show(
+        ui,
+        &grid,
+        session,
+        (lit, seq.held, playing_bar),
+        tokens,
+        asks,
+    );
     let Some(focus) = focus else {
         return;
     };
@@ -427,6 +458,7 @@ pub fn show(
             on: focus.step(step),
             picked: picks.contains(step),
             pressed: seq.pads.pressed(step),
+            now: seq.playing == Some(step),
         };
         control(ui, rect, &pad, (&focus, seq.modes), asks);
         draw(ui, rect, &pad, light, tokens, seq.faces);
@@ -470,6 +502,8 @@ struct Pad<'a> {
     picked: bool,
     /// A finger is on it, and whether it holds it.
     pressed: Option<bool>,
+    /// The playhead is on it.
+    now: bool,
 }
 
 /// The `index`th pad's id: by place, so the cursor stays put as the page
@@ -514,16 +548,26 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
         }
         paint::faced_box(&painter, rect, CORNERS, (c.raised, Some(sheen)), &shadow);
     }
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     if let Some(step) = pad.on.filter(|_| pad.within) {
         let glow = faces.glow(ui.ctx(), light, step.accent);
         let shown = GLOW_LEAST + GLOW_VELOCITY * step.velocity as f32;
         let tint = Color32::WHITE.gamma_multiply(shown);
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
         if step.accent {
             let ring = Stroke::new(ACCENT_RING, colour(light[1]).gamma_multiply(shown));
             painter.rect_stroke(rect, CORNERS, ring, StrokeKind::Inside);
         }
+    }
+    if pad.now && pad.within {
+        if pad.on.is_none() {
+            let glow = faces.glow(ui.ctx(), light, false);
+            let tint = Color32::WHITE.gamma_multiply(NOW_GLOW);
+            painter
+                .add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+        }
+        ring(&painter, rect, 0.0, NOW_MILK, c.milk_50);
+        ring(&painter, rect, NOW_MILK, NOW_LED, light[1]);
     }
     let ring = if ui.memory(|m| m.has_focus(id(pad.index))) {
         Some(c.focus)
@@ -581,6 +625,10 @@ fn control(
         }
         if let Some(step) = pad.on {
             node.set_description(Text::PadVelocity.with((step.velocity * 100.0).round()));
+        }
+        // Read when asked, never announced at every step.
+        if pad.now {
+            node.set_aria_current(accesskit::AriaCurrent::Step);
         }
         node.add_action(accesskit::Action::Click);
     });
@@ -726,19 +774,20 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
 
 /// A ring just outside a pad: the cursor, or the pick.
 fn outline(painter: &egui::Painter, rect: Rect, ink: Rgba) {
+    ring(painter, rect, OUTLINE_GAP, OUTLINE, ink);
+}
+
+/// A ring `width` wide around a pad, `gap` from it, rounded with it.
+fn ring(painter: &egui::Painter, rect: Rect, gap: f32, width: f32, ink: Rgba) {
+    let wider = |r: u8| r + gap as u8;
     let around = CornerRadius {
-        nw: CORNERS.nw + OUTLINE_GAP as u8,
-        ne: CORNERS.ne + OUTLINE_GAP as u8,
-        sw: CORNERS.sw + OUTLINE_GAP as u8,
-        se: CORNERS.se + OUTLINE_GAP as u8,
+        nw: wider(CORNERS.nw),
+        ne: wider(CORNERS.ne),
+        sw: wider(CORNERS.sw),
+        se: wider(CORNERS.se),
     };
-    let stroke = Stroke::new(OUTLINE, colour(ink));
-    painter.rect_stroke(
-        rect.expand(OUTLINE_GAP),
-        around,
-        stroke,
-        StrokeKind::Outside,
-    );
+    let stroke = Stroke::new(width, colour(ink));
+    painter.rect_stroke(rect.expand(gap), around, stroke, StrokeKind::Outside);
 }
 
 #[cfg(test)]

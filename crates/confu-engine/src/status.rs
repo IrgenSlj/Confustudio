@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (96 now)         |
+//! | 0      | `u16` length of the status in bytes (356 now)        |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -23,6 +23,10 @@
 //! | 72     | `u64` device underruns reported                      |
 //! | 80     | `u64` frames the device played without audio         |
 //! | 88     | `u64` timer errors: readings no block can have taken |
+//! | 96     | `u16` sequencers reported, at most [`PLAYHEADS`]     |
+//! | 98     | `u16` zero                                           |
+//! | 100    | [`PLAYHEADS`] × `u16` slot, `u8` pattern, `u8` step: |
+//! |        | where each sequencer is, in slot order; the rest 0   |
 //!
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
@@ -30,7 +34,15 @@ use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = 96;
+pub const LEN: usize = HEADS_AT + PLAYHEADS * HEAD_LEN;
+
+/// Sequencers the status reports at most: past them, the rest of a song's
+/// tracks go unreported.
+pub const PLAYHEADS: usize = 64;
+
+/// Where the playheads start, and the bytes of each.
+const HEADS_AT: usize = 100;
+const HEAD_LEN: usize = 4;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -57,6 +69,63 @@ pub fn step_flags(step: Step) -> u16 {
     (step_number(step) as u16) << STEP_SHIFT
 }
 
+/// Where a sequencer is: the pattern it plays and that pattern's step
+/// under the playhead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Playhead {
+    /// The sequencer's slot.
+    pub slot: u16,
+    /// The pattern it plays.
+    pub pattern: u8,
+    /// The step of the pattern it is on.
+    pub step: u8,
+}
+
+/// The sequencers' playheads, in slot order, as many as fit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Playheads {
+    len: usize,
+    heads: [Playhead; PLAYHEADS],
+}
+
+impl Default for Playheads {
+    fn default() -> Self {
+        Self {
+            len: 0,
+            heads: [Playhead::default(); PLAYHEADS],
+        }
+    }
+}
+
+impl Playheads {
+    /// Forgets them all.
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    /// Adds `head` after the others; `false` when there is no room.
+    pub fn push(&mut self, head: Playhead) -> bool {
+        let Some(at) = self.heads.get_mut(self.len) else {
+            return false;
+        };
+        *at = head;
+        self.len += 1;
+        true
+    }
+
+    /// The playheads reported.
+    #[must_use]
+    pub fn as_slice(&self) -> &[Playhead] {
+        &self.heads[..self.len]
+    }
+
+    /// The playhead of the sequencer in `slot`, if it reported one.
+    #[must_use]
+    pub fn of(&self, slot: u16) -> Option<Playhead> {
+        self.as_slice().iter().copied().find(|h| h.slot == slot)
+    }
+}
+
 /// One report from the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Status {
@@ -78,6 +147,8 @@ pub struct Status {
     pub dropped_frames: u64,
     /// Readings left out of the load as timer errors.
     pub timer_errors: u64,
+    /// Where the sequencers are.
+    pub playheads: Playheads,
 }
 
 impl Status {
@@ -113,6 +184,13 @@ impl Status {
         put(72, &self.xruns.to_le_bytes());
         put(80, &self.dropped_frames.to_le_bytes());
         put(88, &self.timer_errors.to_le_bytes());
+        let heads = self.playheads.as_slice();
+        put(96, &(heads.len() as u16).to_le_bytes());
+        for (i, head) in heads.iter().enumerate() {
+            let at = HEADS_AT + i * HEAD_LEN;
+            put(at, &head.slot.to_le_bytes());
+            put(at + 2, &[head.pattern, head.step]);
+        }
         b
     }
 
@@ -127,6 +205,16 @@ impl Status {
         let u32_at = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
         let u64_at = |at: usize| u64::from(u32_at(at)) | u64::from(u32_at(at + 4)) << 32;
         let f32_at = |at: usize| f32::from_bits(u32_at(at));
+        let mut playheads = Playheads::default();
+        let count = usize::from(u16::from_le_bytes([b[96], b[97]]));
+        for i in 0..count.min(PLAYHEADS) {
+            let at = HEADS_AT + i * HEAD_LEN;
+            playheads.push(Playhead {
+                slot: u16::from_le_bytes([b[at], b[at + 1]]),
+                pattern: b[at + 2],
+                step: b[at + 3],
+            });
+        }
         Some(Self {
             flags: u16::from_le_bytes([b[2], b[3]]),
             counters: Counters {
@@ -144,6 +232,7 @@ impl Status {
             xruns: u64_at(72),
             dropped_frames: u64_at(80),
             timer_errors: u64_at(88),
+            playheads,
         })
     }
 }
@@ -171,7 +260,20 @@ mod tests {
             xruns: 7,
             dropped_frames: 8,
             timer_errors: 9,
+            playheads: heads(&[(3, 1, 5), (9, 0, 63)]),
         }
+    }
+
+    fn heads(list: &[(u16, u8, u8)]) -> Playheads {
+        let mut heads = Playheads::default();
+        for &(slot, pattern, step) in list {
+            assert!(heads.push(Playhead {
+                slot,
+                pattern,
+                step
+            }));
+        }
+        heads
     }
 
     fn fixture() -> Vec<u8> {
@@ -188,18 +290,53 @@ mod tests {
         assert_eq!(Status::decode(&fixture()), Some(pinned()));
         assert_eq!(fixture()[2], 0b1001, "playing, at draft");
         assert_eq!(pinned().step(), Step::Draft);
+        assert_eq!(
+            pinned().playheads.of(9),
+            Some(Playhead {
+                slot: 9,
+                pattern: 0,
+                step: 63
+            })
+        );
+        assert_eq!(pinned().playheads.of(4), None);
+    }
+
+    #[test]
+    fn the_playheads_keep_to_their_room() {
+        let mut heads = Playheads::default();
+        for slot in 0..PLAYHEADS as u16 {
+            assert!(heads.push(Playhead {
+                slot,
+                ..Playhead::default()
+            }));
+        }
+        assert!(!heads.push(Playhead::default()), "full");
+        let status = Status {
+            playheads: heads,
+            ..Status::default()
+        };
+        assert_eq!(Status::decode(&status.encode()), Some(status));
+        // A count past the room reads as many as fit.
+        let mut bytes = status.encode();
+        bytes[96] = 0xff;
+        assert_eq!(Status::decode(&bytes), Some(status));
+        heads.clear();
+        assert!(heads.as_slice().is_empty());
     }
 
     #[test]
     fn a_later_longer_status_still_reads_and_a_short_one_does_not() {
+        let len = |bytes: &mut Vec<u8>, len: usize| {
+            bytes[..2].copy_from_slice(&u16::try_from(len).unwrap().to_le_bytes());
+        };
         let mut longer = fixture();
-        longer[0] = LEN as u8 + 8;
+        len(&mut longer, LEN + 8);
         longer.extend([0xee; 8]);
         assert_eq!(Status::decode(&longer), Some(pinned()));
         // A length past the bytes, or short of this version, is refused.
         assert_eq!(Status::decode(&longer[..LEN]), None);
         let mut short = fixture();
-        short[0] = LEN as u8 - 4;
+        len(&mut short, LEN - 4);
         assert_eq!(Status::decode(&short), None);
         assert_eq!(Status::decode(&fixture()[..LEN - 1]), None);
     }

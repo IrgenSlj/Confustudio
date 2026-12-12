@@ -202,6 +202,9 @@ pub struct App {
     moded: Option<BlockId>,
     /// The engine's last status, and when it came.
     engine: Option<(Status, f64)>,
+    /// The player picked the bar the pads show while the track plays it:
+    /// the pads stop following the playhead until it leaves the pattern.
+    pinned: bool,
     /// The device's settings; their text, changed since the last frame;
     /// and the sheet open over the device.
     settings: Settings,
@@ -296,6 +299,7 @@ impl App {
             keyboard: false,
             moded: None,
             engine: None,
+            pinned: false,
             settings: Settings::default(),
             kept: None,
             sheet: None,
@@ -391,6 +395,18 @@ impl App {
         let wake = (self.speaker.wake(now_ms).into_iter())
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
             .min_by(f64::total_cmp);
+        let playing = Focus::of(&self.session)
+            .zip(fresh)
+            .and_then(|(focus, (status, _))| focus.playing(self.session.project(), &status));
+        // The pads follow the playhead from bar to bar, but never turn
+        // under a finger.
+        match playing {
+            Some(step) if !self.pinned && self.pads.idle() => {
+                self.session.select(Select::Bar(step / PAGE));
+            }
+            None => self.pinned = false,
+            Some(_) => {}
+        }
         let picks = self.session.selection().picks();
         let focus = Focus::of(&self.session);
         let lit = |step: usize| focus.as_ref().is_some_and(|f| f.step(step).is_some());
@@ -420,6 +436,7 @@ impl App {
                     modes: &self.modes,
                     sounding: &self.sounding,
                     held: self.held,
+                    playing,
                 },
             };
             view::show(
@@ -705,7 +722,10 @@ impl App {
                 }
                 Action::Fit => self.view(Stage::FIT),
                 Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
-                Action::Select(change) => self.session.select(change),
+                Action::Select(change) => {
+                    self.pinned |= matches!(change, Select::Bar(_));
+                    self.session.select(change)
+                }
                 Action::Length { length, every } => self.length(length, every, now_ms),
                 Action::Copy => self.copy(now_ms),
                 Action::Paste => (self.session.paste(Actor::User, None, now_ms)).unwrap_or(false),
@@ -762,6 +782,7 @@ impl App {
                     Function::Up => bar.checked_sub(1),
                     _ => Some(bar + 1).filter(|&to| to < bars),
                 };
+                self.pinned = true;
                 return to.is_some_and(|to| self.session.select(Select::Bar(to)));
             }
             Function::Hold => {

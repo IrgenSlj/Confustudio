@@ -413,6 +413,21 @@ fn route(track: &Track, slots: &BTreeMap<BlockId, u32>) -> Route {
     }
 }
 
+/// The engine slot [`compile`] gives the block or track sequencer `id`,
+/// if `project` has it; for a frame's lookup, without allocating.
+pub fn slot_of(project: &Project, id: BlockId) -> Option<u32> {
+    let ids = || {
+        (project.topology().blocks())
+            .filter(|block| !block.is_missing())
+            .map(|block| block.id)
+            .chain(project.tracks().iter().map(|track| track.seq))
+    };
+    let below = ids().filter(|&other| other < id).count();
+    ids()
+        .any(|other| other == id)
+        .then(|| u32::try_from(below).expect("slots fit the engine"))
+}
+
 pub(crate) fn slots(project: &Project) -> BTreeMap<BlockId, u32> {
     let mut ids: Vec<_> = project
         .topology()
@@ -491,6 +506,18 @@ mod tests {
         };
         assert_eq!(encode_step(bass, &minor)[15..], [3.0, 7.0, 0.0, 0.0, 0.0]);
         assert_eq!(step_offset(PatternId(2), 5), 133);
+    }
+
+    #[test]
+    fn a_blocks_slot_is_the_one_the_patch_gives_it() {
+        let project = Project::factory();
+        let slots = slots(&project);
+        assert!(slots.len() > 4);
+        for (&id, &slot) in &slots {
+            assert_eq!(slot_of(&project, id), Some(slot));
+        }
+        let past = slots.keys().max().unwrap() + 1;
+        assert_eq!(slot_of(&project, past), None);
     }
 
     #[test]
