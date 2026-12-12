@@ -799,6 +799,115 @@ mod tests {
         assert_eq!(song, original);
     }
 
+    /// C3: a block's ID is all that names it. Adding a block, a return, a
+    /// group or a voice with its lane, setting its params and scene values
+    /// and removing it again
+    /// gives back the song exactly, so an ID freed by a removal can be
+    /// offered again without the new block inheriting anything.
+    #[test]
+    fn pattern_c3_a_removed_block_leaves_nothing_under_its_id() {
+        use crate::{Block, Chain, Track, TrackKind, Voice};
+        let base = Song::factory();
+        let mut fresh = base.fresh_ids();
+        let (id, lane) = (fresh.next().unwrap(), fresh.next().unwrap());
+        assert!(base.topology.blocks().all(|b| b.id != id));
+        assert!(base.tracks.iter().all(|t| t.seq != id));
+
+        let instrument = base.topology.voices[0].instrument.id;
+        let send = (0..crate::MAX_RETURNS)
+            .find(|s| base.topology.returns.iter().all(|r| r.send != *s))
+            .unwrap();
+        let block = Block::new(id, "confu.overdrive");
+        let channel = (0..)
+            .find(|c| base.topology.voices.iter().all(|v| v.channel != *c))
+            .unwrap();
+        let added: [(&str, Command, Command); 5] = [
+            (
+                "voice insert",
+                Command::Topology(TopologyEdit::InsertBlock {
+                    chain: Chain::Voice(instrument),
+                    index: 0,
+                    block,
+                }),
+                Command::Topology(TopologyEdit::RemoveBlock(id)),
+            ),
+            (
+                "master insert",
+                Command::Topology(TopologyEdit::InsertBlock {
+                    chain: Chain::Master,
+                    index: 0,
+                    block,
+                }),
+                Command::Topology(TopologyEdit::RemoveBlock(id)),
+            ),
+            (
+                "return",
+                Command::Topology(TopologyEdit::AddReturn { send, block }),
+                Command::Topology(TopologyEdit::RemoveReturn(send)),
+            ),
+            (
+                "group",
+                Command::Topology(TopologyEdit::GroupTracks {
+                    tracks: vec![base.tracks[0].seq],
+                    strip: id,
+                    name: "Grp".into(),
+                }),
+                Command::Topology(TopologyEdit::Ungroup(id)),
+            ),
+            (
+                "voice and its lane",
+                Command::Topology(TopologyEdit::InsertTrack {
+                    index: 0,
+                    track: Box::new(Track::empty(
+                        lane,
+                        "Lane".into(),
+                        id,
+                        TrackKind::Drum { note: 0 },
+                    )),
+                    voice: Some(Voice {
+                        channel,
+                        instrument: Block::new(id, "confu.synth"),
+                        effects: Vec::new(),
+                        group: None,
+                    }),
+                }),
+                Command::Batch(vec![
+                    Command::Topology(TopologyEdit::RemoveTrack(lane)),
+                    Command::Topology(TopologyEdit::RemoveVoice(id)),
+                ]),
+            ),
+        ];
+        for (what, add, remove) in added {
+            let mut song = base.clone();
+            add.apply(&mut song).unwrap();
+            let d = song.block_descriptor(id).unwrap();
+            let p = &d.params[0];
+            let value = f64::from(p.min + (p.max - p.min) * 0.37);
+            Command::SetParam {
+                block: id,
+                id: p.id.into(),
+                value: Some(value),
+            }
+            .apply(&mut song)
+            .unwrap();
+            let mut scene = song.scenes[3].clone();
+            scene
+                .params
+                .entry(id)
+                .or_default()
+                .insert(p.id.into(), value);
+            Command::SetScene {
+                index: 3,
+                scene: Box::new(scene),
+            }
+            .apply(&mut song)
+            .unwrap();
+            assert_ne!(song, base, "{what}");
+            remove.apply(&mut song).unwrap();
+            assert_eq!(song.to_json(), base.to_json(), "{what}");
+        }
+    }
+
     #[test]
     fn pattern_c2_a_structural_undo_shares_every_pattern_and_an_edit_copies_one() {
         use crate::{Block, Chain};

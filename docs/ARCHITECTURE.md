@@ -249,9 +249,16 @@ native equals WASM.
   everything, give the original bytes; redo everything gives the final
   bytes; `validate()` runs after every transition.
 
-**C3 Identity.** Typed id newtypes, unique per actor (actor and counter).
-Ordered lists that may be co-edited (chains, arrangement rows) use
-fractional order keys. Saved data never stores an index.
+**C3 Identity.** Blocks and tracks have stable numeric IDs that the song
+stores and every command uses; nothing saved names a block by its
+position. Fixed banks (patterns, scenes, mixer channels, buses, sends) are
+addressed by position, which is their identity.
+- New IDs come from `Song::fresh_ids`, smallest first. A freed ID may
+  return, because removing a block forgets everything stored under it.
+- Commands carry their base revision (C7), so no client acts on IDs from a
+  song it has not seen.
+- Actor-scoped IDs and fractional order keys wait for co-editing; the log
+  format leaves room for them.
 
 **C4 Strict schema and codegen.**
 - Commands refuse unknown keys.

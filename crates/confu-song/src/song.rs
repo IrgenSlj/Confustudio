@@ -3,7 +3,7 @@
 //! names the offending path on failure.
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -751,6 +751,19 @@ impl Song {
             return Err(SongError::UnknownVersion(version.to_string()));
         }
         Self::from_value_current(v)
+    }
+
+    /// Block IDs that no block or track uses, smallest first: the IDs a new
+    /// block or track may take. An ID freed by a removal is offered again,
+    /// which is safe because a removal forgets everything stored under it.
+    pub fn fresh_ids(&self) -> impl Iterator<Item = BlockId> + use<> {
+        let used: BTreeSet<BlockId> = self
+            .topology
+            .blocks()
+            .map(|block| block.id)
+            .chain(self.tracks.iter().map(|track| track.seq))
+            .collect();
+        (0..=BlockId::MAX).filter(move |id| !used.contains(id))
     }
 
     /// Checks every invariant a saved song must hold (ranges, references,
