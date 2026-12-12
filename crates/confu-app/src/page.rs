@@ -165,6 +165,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             } => app.clock(frame, rate, playing),
             Host::Transport(input) => app.transport(input),
             Host::Status(status) => app.status(status, seconds * 1000.0),
+            Host::Work(ms) => app.work(ms),
             Host::Touch(touch) => app.touch(touch, seconds * 1000.0),
         }
     }

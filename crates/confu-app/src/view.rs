@@ -4,6 +4,8 @@
 //! head, the transport keys down the screen, the tempo under it, and
 //! plain strips, one a track, in the middle until their faces land.
 
+use core::time::Duration;
+
 use confu_engine::Step;
 use confu_engine::load;
 use confu_engine::status::Status;
@@ -25,6 +27,7 @@ use egui::{
 };
 
 use crate::app::Action;
+use crate::bar;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
 use crate::seq::{self, Seq};
@@ -715,8 +718,8 @@ fn cpu(ui: &Ui, chassis: &Chassis, status: &Status, tokens: &Tokens) {
 }
 
 /// The settings gear, half out from under the device's right edge: a
-/// press opens Settings. Under a pointer it slides out, and pressed it
-/// slides under.
+/// tap opens Settings, and a hold the stats. Under a pointer it slides
+/// out, and pressed it slides under.
 fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
     let (c, s) = (&tokens.colours, &tokens.sizes);
     let centre = pos2(device.right(), device.top() + GEAR_DOWN);
@@ -751,7 +754,24 @@ fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
         ui.painter()
             .rect_stroke(half.expand(2.0), corners, ring, StrokeKind::Outside);
     }
-    if pressed(ui, &r) {
+    let held: bool = ui.data(|d| d.get_temp(r.id)).unwrap_or(false);
+    let down = r.is_pointer_button_down_on();
+    if held && !down {
+        ui.data_mut(|d| d.remove::<bool>(r.id));
+    }
+    if down && !held {
+        let since = ui.input(|i| i.pointer.press_start_time().map(|t| i.time - t));
+        let since = since.unwrap_or(0.0);
+        if since >= bar::HOLD_S {
+            ui.data_mut(|d| d.insert_temp(r.id, true));
+            actions.push(Action::Sheet(Some(Sheet::Stats)));
+        } else {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(bar::HOLD_S - since));
+        }
+    }
+    // The release that ends a hold was the hold's.
+    if r.clicked() && !held {
         actions.push(Action::Sheet(Some(Sheet::Settings)));
     }
 }

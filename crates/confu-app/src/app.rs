@@ -38,6 +38,7 @@ use crate::settings::Settings;
 use crate::sheet::{self, Sheet};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
+use crate::stats::Stats;
 use crate::view::{self, Area, Asks, Bench, Middle, Voice};
 
 /// What a view asks of the session.
@@ -206,6 +207,8 @@ pub struct App {
     settings: Settings,
     kept: Option<String>,
     sheet: Option<Sheet>,
+    /// What the stats sheet shows.
+    stats: Stats,
 }
 
 /// A slide across the pads: its gesture, and the kernel's holds painting.
@@ -296,6 +299,7 @@ impl App {
             settings: Settings::default(),
             kept: None,
             sheet: None,
+            stats: Stats::default(),
         };
         app.sync();
         app
@@ -379,8 +383,11 @@ impl App {
         // controls.
         self.listen(now_ms);
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
-        let engine =
-            (self.engine.filter(|&(_, at)| now_ms - at < STALE_MS)).filter(|_| self.settings.cpu);
+        let fresh = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
+        let engine = fresh.filter(|_| self.settings.cpu);
+        if self.sheet == Some(Sheet::Stats) {
+            self.stats.frame(now_ms);
+        }
         let wake = (self.speaker.wake(now_ms).into_iter())
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
             .min_by(f64::total_cmp);
@@ -426,7 +433,12 @@ impl App {
             );
             if let Some(open) = self.sheet {
                 let pixel = (&self.tokens, 1.0 / scale);
-                sheet::show(ui, open, &self.settings, pixel, &mut asks.actions);
+                let device = sheet::Device {
+                    settings: &self.settings,
+                    stats: &self.stats,
+                    engine: fresh.map(|(status, _)| status),
+                };
+                sheet::show(ui, open, &device, pixel, &mut asks.actions);
             }
         });
         // Under a sheet the device waits: every finger goes to the sheet.
@@ -522,6 +534,13 @@ impl App {
     /// `now_ms`: its load shows on the screen until it goes stale.
     pub fn status(&mut self, status: Status, now_ms: f64) {
         self.engine = Some((status, now_ms));
+        self.stats.load(status.load);
+    }
+
+    /// How long the page spent running and painting the last frame, for
+    /// the stats.
+    pub fn work(&mut self, ms: f32) {
+        self.stats.work(ms);
     }
 
     /// A finger, a pen or the mouse with its button down, in the page's
@@ -693,7 +712,13 @@ impl App {
                 Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
                 Action::Function(function) => self.function(function, now_ms),
                 Action::Tap(key) => self.keyboard && self.strike(None, key, now_ms),
-                Action::Sheet(open) => core::mem::replace(&mut self.sheet, open) != open,
+                Action::Sheet(open) => {
+                    let changed = core::mem::replace(&mut self.sheet, open) != open;
+                    if changed && open == Some(Sheet::Stats) {
+                        self.stats.restart();
+                    }
+                    changed
+                }
                 Action::Settings(settings) => {
                     let changed = core::mem::replace(&mut self.settings, settings) != settings;
                     if changed {

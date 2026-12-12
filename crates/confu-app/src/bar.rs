@@ -39,8 +39,9 @@ const PRESETS: [u32; 4] = [4, 16, 32, 64];
 /// The longest a track plays, and the bars that make it: a dot each.
 const LONGEST: u32 = STEPS as u32;
 const BARS: usize = STEPS / BAR_STEPS;
-/// A preset key held this long sets every track's length.
-const HOLD_S: f64 = 0.5;
+/// A preset key held this long sets every track's length, and the gear
+/// held this long opens the stats.
+pub(crate) const HOLD_S: f64 = 0.5;
 /// Points of drag a step on the steps screen, and of wheel a bar.
 const DRAG_STEP: f32 = 8.0;
 const WHEEL_BAR: f32 = 40.0;

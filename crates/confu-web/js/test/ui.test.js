@@ -268,7 +268,30 @@ test('reports that come while no frame runs reach the next frame as the latest o
   assert.deepEqual(kinds, [[IN.CLOCK, 128_000], [IN.STATUS, 1000 % 256]]);
   kinds.length = 0;
   ui.frame(32);
-  assert.deepEqual(kinds, [], 'each goes once');
+  assert.deepEqual(kinds.filter(([kind]) => kind !== IN.WORK), [], 'each goes once');
+});
+
+test('each frame tells the next what it cost the page, for the stats', (t) => {
+  const raf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  t.after(() => (globalThis.requestAnimationFrame = raf));
+  let clock = 0;
+  t.mock.method(performance, 'now', () => clock);
+  const work = [];
+  const frame = (records) => {
+    const v = new DataView(records.buffer, records.byteOffset, records.byteLength);
+    for (let at = 0; at < records.byteLength; at += 8 + Math.ceil(v.getUint32(at + 4, true) / 4) * 4) {
+      if (v.getUint16(at, true) === IN.WORK) work.push(v.getFloat32(at + 8, true));
+    }
+    clock += 2.5;
+    return new Uint8Array(0);
+  };
+  const ui = new Interface({ style: {} }, { frame }, new Painter());
+  ui.frame(16);
+  assert.deepEqual(work, [], 'the first frame has none before it');
+  ui.frame(32);
+  ui.frame(48);
+  assert.deepEqual(work, [2.5, 2.5]);
 });
 
 test('play and stop from the interface start and stop the engine', async (t) => {

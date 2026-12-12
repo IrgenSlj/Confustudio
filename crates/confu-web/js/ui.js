@@ -3,7 +3,9 @@
 // forwarded as records, and its engine messages handed to the audio host.
 // The record layouts live in crates/confu-app/src/wire.rs.
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10 };
+import { stopwatch } from './stopwatch.js';
+
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
@@ -400,7 +402,9 @@ export class Interface {
       });
     }
     if (this.engine) this.records.raw(IN.STATUS, this.engine);
-    this.transportClock = this.engine = undefined;
+    const work = this.work;
+    if (work !== undefined) this.records.push(IN.WORK, 4, (v, at) => v.setFloat32(at, work, true));
+    this.transportClock = this.engine = this.work = undefined;
   }
 
   /** A transport input from outside the canvas (`TRANSPORT`). */
@@ -425,6 +429,7 @@ export class Interface {
   frame(time) {
     // Event and frame stamps share a clock but arrive out of order.
     this.time = Math.max(this.time, time);
+    const took = stopwatch();
     this.reports();
     const out = this.module.frame(this.records.bytes.subarray(0, this.records.len), this.time / 1000);
     this.records.clear();
@@ -456,6 +461,8 @@ export class Interface {
     });
     this.painter.paint(ppp);
     for (const id of freed) this.painter.freeTexture(id);
+    // What the frame cost the page, for the stats.
+    this.work = took();
     return sent;
   }
 

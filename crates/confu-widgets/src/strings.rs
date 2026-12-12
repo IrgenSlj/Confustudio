@@ -55,6 +55,29 @@ strings! {
     Off: "Off";
     Close: "Close";
 
+    // The stats sheet.
+    Stats: "Stats";
+    Engine: "Engine";
+    LoadIs: "Load {}";
+    WorstIs: "Worst {}";
+    Interface: "Interface";
+    FpsIs: "{} fps";
+    MsIs: "{} ms";
+    NotRunning: "Not running";
+    LateEvents: "Late events";
+    DroppedEvents: "Dropped events";
+    MidiDropped: "MIDI dropped";
+    MidiLost: "MIDI lost";
+    Underruns: "Underruns";
+    SilentFrames: "Silent frames";
+    TimerErrors: "Timer errors";
+    GuardTrips: "Guard trips";
+    EasesOff: "Eases off";
+    No: "No";
+    FewerVoices: "Fewer voices";
+    DraftSound: "Draft sound";
+    Memory: "Memory";
+
     // The wordmark: its two words are two keys.
     Confu: "CONFU", "Bring the device home. The music plays on.";
     Studio: "studio", "Switch between the studio and stage looks.";

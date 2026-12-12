@@ -891,6 +891,7 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     assert!(d.shows(Text::Cpu.name()));
     assert!(!d.shows(Text::CpuOnScreen.name()), "closed at start");
     d.tap(Text::ShowSettings.name());
+    d.frame(Vec::new());
     assert!(d.on(Text::CpuOnScreen.name()));
     d.tap(Text::CpuOnScreen.name());
     assert!(!d.on(Text::CpuOnScreen.name()));
@@ -906,6 +907,52 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     report(&mut next);
     assert!(!next.shows(Text::Cpu.name()), "kept off");
     assert!(next.kept.is_empty(), "nothing changed to keep");
+}
+
+/// A hold on the gear opens the stats, a tap Settings. The stats read the
+/// engine's report, count what went wrong, and time the interface's
+/// frames while they are open.
+#[test]
+fn settings_gear_held_opens_the_stats() {
+    let mut d = Driver::new();
+    let report = |d: &mut Driver| {
+        let status = Status {
+            load: 0.424,
+            worst: 0.6,
+            xruns: 2,
+            ..Status::default()
+        };
+        d.app.status(status, d.time * 1000.0);
+        d.app.work(1.5);
+    };
+    let gear = d.centre(Text::ShowSettings.name());
+    d.down(gear);
+    d.later(600.0);
+    report(&mut d);
+    // A sheet sizes itself unseen in its first frame.
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.shows(Text::Stats.name()), "a hold opens the stats");
+    d.up(gear);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::Stats.name()), "the release adds nothing");
+    assert!(!d.shows(Text::CpuOnScreen.name()));
+    let engine = d.node(Text::Engine.name()).value().map(str::to_owned);
+    assert_eq!(engine.as_deref(), Some("Load 42%  Worst 60%"));
+    assert!(d.shows("Underruns: 2"), "a dropout counts");
+    assert!(d.shows("Late events: 0"));
+    report(&mut d);
+    d.idle(500.0);
+    let frames = d.node(Text::Interface.name()).value().map(str::to_owned);
+    assert_eq!(frames.as_deref(), Some("60 fps  1.5 ms"));
+    d.tap(Text::Close.name());
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::Stats.name()), "Close closes");
+
+    d.tap(Text::ShowSettings.name());
+    d.frame(Vec::new());
+    assert!(d.shows(Text::CpuOnScreen.name()), "a tap opens Settings");
+    assert!(!d.shows(Text::Stats.name()));
 }
 
 /// Under a sheet the device waits: Tab goes round the sheet's keys only,

@@ -17,6 +17,7 @@ pub mod settings;
 mod sheet;
 pub mod speaker;
 pub mod stage;
+mod stats;
 mod view;
 pub mod wire;
 

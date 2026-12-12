@@ -949,6 +949,12 @@ this manual.
   turns amber past 90%, where the engine plays fewer voices to keep the
   sound whole. Switch it off here with **CPU on screen**. Settings stay
   with this browser, apart from every song.
+- **Stats**: hold the gear for half a second to see how GB-1 keeps up:
+  the engine's load over the last few seconds, how smoothly the screen
+  draws, and a count of anything that went wrong since the audio started,
+  such as late events or underruns. **Eases off** says whether the engine
+  is playing fewer voices or a draft sound to keep up. Amber marks
+  trouble.
 - **Knob caps**: swap the look of the knobs.
 - **Keyboard**: rebind any command. Keys that play notes are fixed.
 - **MIDI input**: play GB-1 from a keyboard or controller.

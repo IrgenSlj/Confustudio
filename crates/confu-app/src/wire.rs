@@ -44,6 +44,9 @@ pub mod input {
     /// The engine's status as its host sent it: the bytes of a
     /// [`confu_engine::status::Status`], this version or a later one.
     pub const STATUS: u16 = 10;
+    /// How long the page spent running and painting the last frame, in
+    /// milliseconds: `ms: f32`.
+    pub const WORK: u16 = 11;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -162,6 +165,8 @@ pub enum Host {
     Transport(Input),
     /// The engine's status, for [`crate::App::status`].
     Status(Status),
+    /// The page's last frame's work, for [`crate::App::work`].
+    Work(f32),
     /// A finger, a pen, or the mouse with its main button down, for
     /// [`crate::App::touch`].
     Touch(Touch),
@@ -287,6 +292,7 @@ impl Page {
                 _ => return None,
             })),
             input::STATUS => host.push(Host::Status(Status::decode(f.rest())?)),
+            input::WORK => host.push(Host::Work(f.f32()?)),
             _ => {}
         }
         Some(())
@@ -819,7 +825,8 @@ mod tests {
         r.push(input::RESIZE, &resize)
             .push(input::CLOCK, &clock)
             .push(input::STATUS, &status.encode())
-            .push(input::TRANSPORT, &input::STOP.to_le_bytes());
+            .push(input::TRANSPORT, &input::STOP.to_le_bytes())
+            .push(input::WORK, &1.5f32.to_le_bytes());
         let (input, host, malformed) = read(&mut page, &r);
         assert_eq!(malformed, None);
         assert_eq!(
@@ -837,7 +844,8 @@ mod tests {
                     playing: true
                 },
                 Host::Status(status),
-                Host::Transport(Input::Stop)
+                Host::Transport(Input::Stop),
+                Host::Work(1.5)
             ]
         );
     }

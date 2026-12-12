@@ -113,6 +113,7 @@ fn build(record: bool) -> Result<PathBuf> {
         "output.js",
         "worklet.js",
         "ui.js",
+        "stopwatch.js",
     ] {
         copy(
             &root.join("crates/confu-web/js").join(file),
