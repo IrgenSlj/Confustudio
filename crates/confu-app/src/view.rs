@@ -11,7 +11,7 @@ use confu_engine::load;
 use confu_engine::status::Status;
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
-use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
+use confu_song::{BlockId, Command, Cue, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
 use confu_widgets::dots::Panel;
 use confu_widgets::paint;
@@ -33,6 +33,7 @@ use crate::control::{Control, Param};
 use crate::seq::{self, Seq};
 use crate::sheet::Sheet;
 use crate::speaker::Slide;
+use crate::strip::Strip;
 
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
 /// their letters.
@@ -124,6 +125,9 @@ pub struct Asks {
     pub pads: Vec<(u64, Rect, usize)>,
     /// Whether the pads are keys.
     pub keys: bool,
+    /// The track keys fingers can land on: each one's owner, where it
+    /// shows in points, its track and its place.
+    pub strip: Vec<(u64, Rect, BlockId, usize)>,
 }
 
 /// What the middle shows.
@@ -175,7 +179,7 @@ pub fn show(
     tokens: &Tokens,
     icons: &Icons,
     bench: Bench,
-    (voice, engine, middle): (Voice<'_>, Option<Status>, Middle<'_>),
+    (voice, engine, middle, keys): (Voice<'_>, Option<Status>, Middle<'_>, &mut Strip),
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
@@ -210,6 +214,8 @@ pub fn show(
                     });
                 }
             }
+            let look = (session, tokens, icons);
+            crate::strip::show(ui, chassis.strip, look, keys, asks);
             gear(ui, chassis.device, tokens, &mut asks.actions);
         });
     bench_keys(ui, tokens, bench, asks);

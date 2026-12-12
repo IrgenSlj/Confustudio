@@ -29,6 +29,7 @@ use egui::{
 use std::time::Duration;
 
 use crate::app::Action;
+use crate::keys;
 use crate::locks::{self, Lock};
 use crate::pads::{COLUMNS, Grid, KEY_SPACE};
 use crate::seq::{Focus, layer, mix};
@@ -706,7 +707,7 @@ fn figures(painter: &Painter, rect: Rect, text: &str, look: &Look<'_>) {
 /// Steps the focused screen's keys move the length with `modifiers`: the
 /// arrows one, the page keys a bar.
 fn keyed(i: &mut InputState, modifiers: Modifiers) -> i32 {
-    let mut n = |key| i32::try_from(i.count_and_consume_key(modifiers, key)).unwrap_or(0);
+    let mut n = |key| i32::try_from(keys::take(i, modifiers, key)).unwrap_or(0);
     let pages = n(Key::PageUp) - n(Key::PageDown);
     arrows(i, modifiers) + pages * BAR_STEPS as i32
 }
@@ -714,7 +715,7 @@ fn keyed(i: &mut InputState, modifiers: Modifiers) -> i32 {
 /// Units the arrows with `modifiers` turn a focused slider: up and right
 /// one more, down and left one less.
 fn arrows(i: &mut InputState, modifiers: Modifiers) -> i32 {
-    let mut n = |key| i32::try_from(i.count_and_consume_key(modifiers, key)).unwrap_or(0);
+    let mut n = |key| i32::try_from(keys::take(i, modifiers, key)).unwrap_or(0);
     let up = n(Key::ArrowUp) + n(Key::ArrowRight);
     let down = n(Key::ArrowDown) + n(Key::ArrowLeft);
     up - down
@@ -774,10 +775,7 @@ fn dots(
                 .accesskit_node_builder(r.id, |node| node.add_action(accesskit::Action::Click));
             asked += ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));
             if r.has_focus() {
-                asked += ui.input_mut(|i| {
-                    i.count_and_consume_key(Modifiers::NONE, Key::Enter)
-                        + i.count_and_consume_key(Modifiers::NONE, Key::Space)
-                });
+                asked += ui.input_mut(keys::presses);
             }
         }
         if asked > 0 {

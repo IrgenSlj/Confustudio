@@ -18,6 +18,7 @@ mod sheet;
 pub mod speaker;
 pub mod stage;
 mod stats;
+mod strip;
 mod view;
 pub mod wire;
 

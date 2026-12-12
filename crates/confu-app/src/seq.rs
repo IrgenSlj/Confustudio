@@ -26,6 +26,7 @@ use egui::{
 };
 
 use crate::app::Action;
+use crate::keys;
 use crate::pads::{COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
 use crate::play::{self, Modes, Sounding};
 use crate::view::Asks;
@@ -665,14 +666,14 @@ fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> usize {
     // Taken, so the pad the focus moves to this frame does not move it
     // again.
     let (moved, presses) = ui.input_mut(|i| {
-        let mut n = |key| i.count_and_consume_key(Modifiers::NONE, key);
+        let mut n = |key| keys::take(i, Modifiers::NONE, key);
         let (right, left, down, up) = (
             n(Key::ArrowRight),
             n(Key::ArrowLeft),
             n(Key::ArrowDown),
             n(Key::ArrowUp),
         );
-        let presses = n(Key::Enter) + n(Key::Space);
+        let presses = keys::presses(i);
         let signed =
             |a: usize, b: usize| i32::try_from(a).unwrap_or(0) - i32::try_from(b).unwrap_or(0);
         (

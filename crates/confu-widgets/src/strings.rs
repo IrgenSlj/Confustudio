@@ -120,6 +120,10 @@ strings! {
     Mute: "Mute", "Silence this channel.";
     MuteOf: "{} mute";
 
+    // The track strip.
+    TrackKey: "Track key", "Tap to select the track, double tap to mute it, hold it to drag it to another place. Slide the row for more tracks. [More](#tracks)";
+    Muted: "Muted";
+
     // The sequencer's pads.
     Pad: "Step {}", "Tap to switch a step on or off, double tap to reset it. Slide across pads to paint, hold one to pick steps. [More](#pads-and-steps)";
     PadVelocity: "Velocity {} %";
@@ -226,6 +230,8 @@ strings! {
     NextTrack: "Next track";
     MuteTrack: "Mute the track";
     SoloTrack: "Solo the track";
+    MoveTrackLeft: "Move the track left";
+    MoveTrackRight: "Move the track right";
     MuteSaid: "{} mute";
     SoloSaid: "{} solo";
     OnSaid: "{} on";

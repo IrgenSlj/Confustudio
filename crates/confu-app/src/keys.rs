@@ -9,7 +9,7 @@
 use core::fmt;
 
 use confu_widgets::strings::Text;
-use egui::{Event, Key, Modifiers};
+use egui::{Event, InputState, Key, Modifiers};
 
 /// A view a key brings up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +61,11 @@ pub enum Command {
     PreviousTrack,
     /// The track below.
     NextTrack,
+    /// Move the selected track, or the focused track key's, one place
+    /// left.
+    MoveTrackLeft,
+    /// One place right.
+    MoveTrackRight,
     /// Mute the selected track.
     Mute,
     /// Solo the selected track.
@@ -210,6 +215,18 @@ pub const TABLE: &[Binding] = &[
         Text::NextTrack,
         Text::Tracks,
         &["ArrowDown"],
+    ),
+    row(
+        Command::MoveTrackLeft,
+        Text::MoveTrackLeft,
+        Text::Tracks,
+        &["Alt+ArrowLeft"],
+    ),
+    row(
+        Command::MoveTrackRight,
+        Text::MoveTrackRight,
+        Text::Tracks,
+        &["Alt+ArrowRight"],
     ),
     row(
         Command::Mute,
@@ -411,16 +428,17 @@ impl Keymap {
             .map(|&(combo, _)| combo)
     }
 
-    /// The commands this frame's key presses run, in order. A key typed
-    /// into a text field is the field's; so are the keys a focused control
-    /// moves with or presses with, when pressed alone. Holding a key
-    /// repeats only the commands that step through something.
-    pub fn commands(&self, events: &[Event], typing: bool, focused: bool) -> Vec<Command> {
+    /// The commands this frame's key presses run, in order, taken from
+    /// `events` so that no view acts on the same press. A key typed into a
+    /// text field is the field's; so are the keys a focused control moves
+    /// with or presses with, when pressed alone. Holding a key repeats only
+    /// the commands that step through something.
+    pub fn commands(&self, events: &mut Vec<Event>, typing: bool, focused: bool) -> Vec<Command> {
         if typing {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for event in events {
+        events.retain(|event| {
             let &Event::Key {
                 physical_key: Some(key),
                 pressed: true,
@@ -429,19 +447,44 @@ impl Keymap {
                 ..
             } = event
             else {
-                continue;
+                return true;
             };
             let combo = Combo::of(key, modifiers);
             if focused && combo.plain() && CONTROL_KEYS.contains(&key) {
-                continue;
+                return true;
             }
-            match self.command(combo) {
-                Some(command) if !repeat || command.repeats() => out.push(command),
-                _ => {}
+            let Some(command) = self.command(combo) else {
+                return true;
+            };
+            if !repeat || command.repeats() {
+                out.push(command);
             }
-        }
+            false
+        });
         out
     }
+}
+
+/// Presses of `key` with exactly `modifiers` held, taken from this
+/// frame's input: a focused control takes only its own combos, and with
+/// any other modifier the key stays the keymap's.
+pub(crate) fn take(i: &mut InputState, modifiers: Modifiers, key: Key) -> usize {
+    let combo = Combo::of(key, modifiers);
+    let mut count = 0;
+    i.events.retain(|event| {
+        let hit = matches!(
+            *event,
+            Event::Key { key: k, modifiers: m, pressed: true, .. } if Combo::of(k, m) == combo
+        );
+        count += usize::from(hit);
+        !hit
+    });
+    count
+}
+
+/// Presses of Enter or Space alone: what presses a focused control.
+pub(crate) fn presses(i: &mut InputState) -> usize {
+    take(i, Modifiers::NONE, Key::Enter) + take(i, Modifiers::NONE, Key::Space)
 }
 
 /// The keys a focused control takes for itself when pressed alone.
@@ -467,6 +510,8 @@ impl Command {
                 | Command::Redo
                 | Command::PreviousTrack
                 | Command::NextTrack
+                | Command::MoveTrackLeft
+                | Command::MoveTrackRight
                 | Command::PreviousStep
                 | Command::NextStep
                 | Command::PreviousPattern

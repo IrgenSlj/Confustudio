@@ -155,14 +155,16 @@ notes stop. A pen works as a precise finger.
 
 A track is one sound: an instrument, its patterns, its mixer strip and its
 pedals. Its key in the bottom row selects it. Double tap the key to mute
-the track, and hold and drag it to move it.
+the track, and hold and drag it to move it. Slide the row to see more
+tracks.
 
 <!-- more -->
 
 - **Add** a track with Shift N, **rename** it with F2 and **delete** it
   with Delete. Deleting is one undo away, like everything else.
 - **Numbers** 1 to 9 select tracks, 0 the master; the up and down arrows
-  step through them. Alt and the arrows move the selected track.
+  step through them. Alt and the left and right arrows move the selected
+  track, or the one whose key has the focus.
 - **Split a kit**: a drum track can give every drum its own strip, so the
   kick and the hats get their own faders and pedals.
 - **Groups** gather tracks onto one fader. See [groups](#groups).

@@ -40,6 +40,7 @@ use crate::sheet::{self, Sheet};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::Stats;
+use crate::strip::{self, Strip};
 use crate::view::{self, Area, Asks, Bench, Middle, Voice};
 
 /// What a view asks of the session.
@@ -202,6 +203,9 @@ pub struct App {
     /// owner, where it lies in points, and its step), and their faces.
     pads: Pads,
     pad_zones: Vec<(u64, Rect, usize)>,
+    /// The track strip's fingers and scroll, and its keys as last drawn.
+    strip: Strip,
+    strip_zones: Vec<(u64, Rect, BlockId, usize)>,
     faces: Faces,
     /// The slide painting the pads, if one is: every finger painting at
     /// once paints one gesture, so the slides are one undo step.
@@ -308,6 +312,8 @@ impl App {
             area: Area::default(),
             pads: Pads::default(),
             pad_zones: Vec::new(),
+            strip: Strip::default(),
+            strip_zones: Vec::new(),
             faces: Faces::default(),
             paint: None,
             drags: Vec::new(),
@@ -383,7 +389,7 @@ impl App {
         }
         let mut held = Vec::new();
         self.pads.tick(now_ms, &mut held);
-        let picked = self.ask(held, now_ms);
+        let picked = self.ask(held, now_ms) | self.strip.tick(now_ms);
         let sounded = self.sound(now_ms);
         // Losing the focus takes the fingers away: each hold cancels.
         if (input.events.iter()).any(|e| matches!(e, Event::WindowFocused(false))) {
@@ -392,11 +398,12 @@ impl App {
             self.grip(out, now_ms);
         }
         let mut asks = Asks::default();
-        // Keys go by what had the keyboard as the frame began.
-        let typing = self.ctx.egui_wants_keyboard_input();
+        // Keys go by what had the keyboard as the frame began: a field
+        // being typed in takes every key, a focused control its own.
+        let typing = self.ctx.text_edit_focused();
         let focused = self.ctx.memory(|m| m.focused().is_some());
         let mut keyed = false;
-        for command in self.keys.commands(&input.events, typing, focused) {
+        for command in self.keys.commands(&mut input.events, typing, focused) {
             keyed = true;
             asks.actions.extend(self.keyed(command));
         }
@@ -435,6 +442,7 @@ impl App {
             asks.controls.clear();
             asks.over.clear();
             asks.pads.clear();
+            asks.strip.clear();
             asks.keys = false;
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
@@ -463,7 +471,12 @@ impl App {
                 &self.tokens,
                 &self.icons,
                 bench,
-                (voice, engine.map(|(status, _)| status), middle),
+                (
+                    voice,
+                    engine.map(|(status, _)| status),
+                    middle,
+                    &mut self.strip,
+                ),
                 &mut asks,
             );
             if let Some(open) = self.sheet {
@@ -480,6 +493,7 @@ impl App {
         if self.sheet.is_some() {
             asks.controls.clear();
             asks.pads.clear();
+            asks.strip.clear();
             asks.over.clear();
         }
         self.scale = scale;
@@ -513,6 +527,14 @@ impl App {
                 ..plain(rect)
             }));
         self.pad_zones = asks.pads;
+        // And every finger on a track key.
+        self.zones
+            .extend(asks.strip.iter().map(|&(owner, rect, ..)| Zone {
+                owner,
+                policy: Policy::EachFinger,
+                ..plain(rect)
+            }));
+        self.strip_zones = asks.strip;
         self.keyboard = asks.keys;
         self.zones.extend(asks.over.into_iter().map(plain));
         let acted = self.act(asks.actions, now_ms) || picked || sounded;
@@ -526,7 +548,10 @@ impl App {
             .map(|v| v.repaint_delay)
             .min()
             .unwrap_or(Duration::MAX);
-        let resting = !self.pressing.is_empty() || !self.grips.is_empty() || !self.pads.idle();
+        let resting = !self.pressing.is_empty()
+            || !self.grips.is_empty()
+            || !self.pads.idle()
+            || !self.strip.idle();
         // A key played from the keyboard lets go on time.
         let due = (self.sounding.due()).map(|t| (t - now_ms).max(0.0));
         let waits = (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0);
@@ -683,6 +708,20 @@ impl App {
                     _ => at.checked_sub(1)?,
                 };
                 Action::Select(Select::Track(tracks.get(to)?.seq))
+            }
+            K::MoveTrackLeft | K::MoveTrackRight => {
+                let tracks = self.session.project().tracks();
+                let focused = self.ctx.memory(|m| m.focused());
+                let track = (tracks.iter().map(|t| t.seq))
+                    .find(|&seq| focused == Some(strip::id(seq)))
+                    .or(self.session.selection().track())?;
+                let at = tracks.iter().position(|t| t.seq == track)?;
+                let to = match command {
+                    K::MoveTrackRight => at + 1,
+                    _ => at.checked_sub(1)?,
+                };
+                tracks.get(to)?;
+                strip::move_to(track, to)
             }
             _ => return None,
         })
@@ -1053,6 +1092,12 @@ impl App {
                         changed |= self.ask(ask, now_ms);
                         continue;
                     }
+                    if let Some(&(.., track, from)) = self.strip_zones.iter().find(|k| k.0 == owner)
+                    {
+                        let at = pos2(at.x, at.y) / self.scale;
+                        self.strip.down(hold.0, track, from, at, now_ms);
+                        continue;
+                    }
                     let Some(control) = self.controls.iter().find(|c| c.owner == owner) else {
                         continue;
                     };
@@ -1095,6 +1140,9 @@ impl App {
                     self.pads.moved(hold.0, over, at, now_ms, &mut asks);
                     changed |= self.ask(asks, now_ms);
                 }
+                Out::Move { hold, at } if self.strip.has(hold.0) => {
+                    changed |= self.strip.moved(hold.0, pos2(at.x, at.y) / self.scale);
+                }
                 Out::Move { hold, at } => {
                     if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
                         let to = g.control.travel(g.from, g.start, at);
@@ -1116,6 +1164,14 @@ impl App {
                     let picking = !self.session.selection().picks().is_empty();
                     let ask = self.pads.up(hold.0, now_ms, picking);
                     changed |= self.ask(ask, now_ms);
+                }
+                Out::End { hold } if self.strip.has(hold.0) => {
+                    let shift = self.ctx.input(|i| i.modifiers.shift);
+                    let ask = self.strip.up(hold.0, now_ms, shift);
+                    changed |= self.strip_ask(ask, now_ms);
+                }
+                Out::Cancel { hold } if self.strip.has(hold.0) => {
+                    changed |= self.strip.cancel(hold.0);
                 }
                 Out::Cancel { hold } if self.pads.has(hold.0) => {
                     let ask = self.pads.cancel(hold.0);
@@ -1146,6 +1202,25 @@ impl App {
             }
         }
         changed
+    }
+
+    /// Does what a finger on the track strip asks: select, mute at the
+    /// next bar or at once, or move a track in one undo step. Returns
+    /// whether anything changed.
+    fn strip_ask(&mut self, ask: Option<strip::Ask>, now_ms: f64) -> bool {
+        match ask {
+            None => false,
+            Some(strip::Ask::Select(track)) => self.session.select(Select::Track(track)),
+            Some(strip::Ask::Mute { track, now }) => self.mute(&[track], false, now, now_ms),
+            Some(strip::Ask::Move { track, to }) => {
+                let Action::Edit(command) = strip::move_to(track, to) else {
+                    return false;
+                };
+                (self.session)
+                    .apply(Actor::User, None, command, now_ms)
+                    .unwrap_or(false)
+            }
+        }
     }
 
     /// Brings the page's `events` to points at the scale of the frame they
