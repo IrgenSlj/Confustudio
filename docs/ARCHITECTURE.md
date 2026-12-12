@@ -427,6 +427,18 @@ played on it: songs are made of patterns, patterns of track sequences.
 - Check: random bank, song and step edits keep every reference valid and
   undo exactly; every older save migrates and renders as before.
 
+**C12 Engine link.** The session keeps a running engine in step with the
+song. After the commands of a frame it compiles the project with the cue
+once and compares the engine state the last patch implied with the next
+(`confu_song::sync`). The same graph gets only what differs: tempo,
+params, footswitches and data writes. A changed graph gets a live patch,
+whose carried modules are bare `{slot, type}` and keep their state (B2).
+Undo, redo, scene recall and song switches take the same path, so all of
+them work while playing.
+- Check: random command sequences sent live leave the engine in the state
+  the final song implies, and a graph change keeps the carried modules'
+  state.
+
 ## D. Control and interface
 
 **D1 The registry is the only way in.** UI, keys, MIDI learn, assistant
@@ -451,14 +463,21 @@ and scripts all call commands.
 **D3 Keymap as data.** A table maps keys to commands; CI fails on
 conflicts.
 
-**D4 egui views.** `confu-app` runs eframe: WebGL2 on the web, wgpu on
-native.
+**D4 egui views.** `confu-app` holds the interface and the session in one
+module: a pure frame function from input records to meshes, platform
+output and engine edits. Each host owns its glue: on the web an
+import-free module with our own WebGL2 painter and input forwarding
+([measured](PLATFORM.md#why-egui)); native hosts choose at their
+milestone.
 - Views read session state each frame and emit commands; they never write
   the song.
 - Widgets live in `confu-widgets` (knob, fader, pad, meter, LED, key,
   pedal, screen) and draw the existing art and fonts.
 - The device is a fixed scene that zooms and pans, as today.
 - Layout and paint time are measured during playback.
+- Check: scenario scripts drive the app headless through the semantic
+  layer (D6), pressing, dragging and typing by a control's label, and
+  compare the song and the engine edits.
 
 **D5 Design tokens.** One `tokens.toml` holds colours, type scale, spacing
 and radii, read by the widgets.
@@ -732,7 +751,7 @@ pattern ids.
 | M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11, H2; `confu-render` with H3, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
 | M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C11, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
 | M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
-| M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app`: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
+| M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
 | M6 Modes | MIXER, ROLL, AUTOMATION, FX, INSTRUMENTS, PROJECT; A3–A5 | Each area's ledger rows |
 | M7 Taps | B4 taps, B5, stems real time and offline (B12), cue, inputs | Stems null; ten-minute take, zero dropped frames |
 | M8 Files | E1–E4, C10 journal, relink, settings | Kill-and-recover; legacy import |

@@ -40,11 +40,11 @@ Fingers and navigation are in [Touch](TOUCH.md).
 | Already Rust | ~47k lines: DSP, engine, song schema, migrations, undo, graph compile, offline render; 22 locked crates. Not Rust: ~9.3k Svelte, 6.2k TypeScript, 2.4k CSS, 3.2k e2e. |
 | Today's measured problems | Graph install on the audio thread, samples arriving after the graph, a scene-hold timer outliving its finger, an 81 ms mixer mount. Only the last is a UI-technology problem. |
 | Frame cost, a 10-strip mixer (7 knobs, fader, 48 LEDs, labels each) | 0.23 ms native, 0.36 ms WASM median (p95 0.39 ms). |
-| Web download, minimal app before wasm-opt | 1.03 MB brotli with the GL renderer, 1.73 MB with wgpu. Today: UI 183 KB JS + 32 KB CSS gzip; engine 199 KB and document 239 KB brotli. |
+| Web download, minimal app before wasm-opt | egui alone in an import-free module, ten mixer rows: 687 KB brotli (2.5 MB raw), most of it egui's text stack (shaping, font parsing, glyph rasterizing). The same app on eframe: 1.03 MB with the GL renderer, 1.73 MB with wgpu. Today: UI 183 KB JS + 32 KB CSS gzip; engine 199 KB and document 239 KB brotli. |
 | Touch | One pointer state. Stock widgets follow one finger; further fingers arrive as raw touch events with IDs. Hence `confu-surface`. |
-| Platforms | eframe: Linux, macOS, Windows, Android, web. iOS through winit is community-supported, so we own a thin iOS host. |
+| Platforms | egui runs wherever Rust does; each host owns a thin glue. Ours on the web and iOS; eframe covers Linux, macOS, Windows and Android if the native host takes it. |
 | Accessibility | AccessKit on native; on the web a parallel hidden DOM tree with real roles. |
-| Licence | egui and eframe `MIT OR Apache-2.0`; take Apache-2.0 like this workspace. The dependency tree is permissive (one dual `Apache-2.0 OR GPL-2.0` crate: take Apache). Paid and store releases allowed; ship licence texts. `default_fonts` off, our own OFL fonts. CI runs a licence check. |
+| Licence | egui `MIT OR Apache-2.0`; take Apache-2.0 like this workspace. Its 70 crates are permissive: MIT, Apache-2.0, Zlib, BSD-2-Clause, Unicode-3.0 (one dual `Apache-2.0 OR GPL-2.0` crate: take Apache). Paid and store releases allowed; ship licence texts. Default fonts off, our own OFL fonts. CI runs a licence check. |
 
 Criteria in order: the owner's art and feel; every platform, native
 phones included; compiler-checked code; accessibility and text input;
@@ -60,18 +60,25 @@ cold load; migration risk; one codebase long term.
 | Svelte in native web-view shells | Zero UI work, native audio; the baseline spike for native hosting. |
 
 **Per platform:**
-- **Web.** One page, one canvas: eframe runs the interface and the session
-  in one Rust module; the engine runs in its own import-free module in the
-  worklet. A text field becomes a real input over the canvas while
-  focused. Content-hashed WASM behind a service worker makes the extra
-  megabyte a first-visit cost.
+- **Web.** One page, one canvas. The interface and the session run in
+  one import-free Rust module, as the engine does in the worklet: egui
+  itself, no eframe or bindings layer. The page's own glue sends pointer
+  events with their IDs, keys, wheel and text as binary records, and draws
+  egui's meshes with a small WebGL2 painter. Against eframe: a third less
+  to download, about 45 fewer crates, and the interface runs headless in
+  tests, natively and in node, so scenario scripts need no browser. A
+  text field becomes a real input over the canvas while focused.
+  Content-hashed WASM behind a service worker makes the extra download a
+  first-visit cost.
 - **iOS.** An Xcode app links a Rust `staticlib`; a Metal-backed view runs
   egui with `egui-wgpu`; the host forwards touches with IDs, safe area,
   lifecycle and text input, opens the audio session and calls
   `confu-engine` from the render callback: the same `process`, no
   worklet. Accessibility mirrors `confu-surface` as native elements.
-- **Desktop and Android.** eframe directly, `cpal` for audio.
-- **Renderer.** wgpu on native (Metal, Vulkan, DX12). WebGL2 on the web:
+- **Desktop and Android.** Decided at the native host by the same
+  measure (dependencies, size, tests without a window): eframe and an
+  audio crate, or our own glue as on the web and iOS.
+- **Renderer.** wgpu on native (Metal, Vulkan, DX12). Our WebGL2 painter on the web:
   0.7 MB smaller and works everywhere we support, while WebGPU on phones
   is new. Widgets draw through egui shapes and meshes, the same on both.
   Custom shaders wait for a measured need. Switching the web to wgpu is a
