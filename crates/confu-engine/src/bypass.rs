@@ -150,6 +150,17 @@ impl Bypass {
         true
     }
 
+    /// Ends any fade where it leads: the state a load in the current mode
+    /// starts from. For a reset, which clears what the module rang.
+    pub fn settle(&mut self) {
+        self.trail_pos = if self.trails { self.len } else { 0 };
+        self.close_input = false;
+        self.pos = if self.on { 0 } else { self.len };
+        self.idle = self.on;
+        self.quiet = 0;
+        self.held = false;
+    }
+
     /// Whether the module runs this block.
     pub fn runs(&self) -> bool {
         !self.idle

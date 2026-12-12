@@ -158,16 +158,18 @@ impl Patch {
 
     /// The patch as a JSON value.
     pub fn to_value(&self) -> Value {
-        self.value(&[])
+        self.value(None)
     }
 
     /// The patch as a live edit of a running engine that holds the modules
     /// in `carry` (`(old slot, new slot)`, from [`Patch::carry`]). Carried
     /// modules keep their own params and data, so they are sent as bare
     /// `{slot, type}` entries: the audio thread parses only the cables and
-    /// the new modules, not every sequencer step of the song.
+    /// the new modules, not every sequencer step of the song. It always
+    /// names `carry`, even empty: a live edit keeps the transport playing
+    /// when it keeps no module.
     pub fn to_live_value(&self, carry: &[(u32, u32)]) -> Value {
-        self.value(carry)
+        self.value(Some(carry))
     }
 
     /// The patch as JSON text.
@@ -175,7 +177,8 @@ impl Patch {
         self.to_value().to_string()
     }
 
-    fn value(&self, carry: &[(u32, u32)]) -> Value {
+    fn value(&self, live: Option<&[(u32, u32)]>) -> Value {
+        let carry = live.unwrap_or_default();
         let carried = |slot: u32| carry.iter().any(|&(_, new)| new == slot);
         let endpoint = |(slot, port): (u32, &str)| Value::Array(vec![n(slot), Value::from(port)]);
         let modules = self
@@ -261,7 +264,7 @@ impl Patch {
             });
             fields.push(("midi", Value::Array(routes.collect())));
         }
-        if !carry.is_empty() {
+        if live.is_some() {
             let pairs = carry
                 .iter()
                 .map(|&(old, new)| Value::Array(vec![n(old), n(new)]))

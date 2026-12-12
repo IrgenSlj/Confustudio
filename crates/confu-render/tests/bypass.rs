@@ -240,6 +240,42 @@ fn footswitch_renders_are_bit_identical_at_any_block_size() {
 }
 
 #[test]
+fn a_reset_ends_a_footswitch_fade_where_it_leads() {
+    for (mode, settled) in [
+        (BypassMode::Cut, "cut"),
+        (BypassMode::Trails, "trails"),
+        (BypassMode::Active, ""),
+    ] {
+        let from = if settled.is_empty() { "cut" } else { "" };
+        let mut engine = Engine::with_patch(
+            &confu_modules::MODULES,
+            SR,
+            128,
+            &insert("confu.delay", "{}", from),
+        );
+        render(&mut engine, 4_800, 128);
+        assert!(engine.set_bypass(1, mode));
+        // Mid-fade: 128 of 480 frames.
+        render(&mut engine, 128, 128);
+        engine.reset();
+        let mut fresh = Engine::with_patch(
+            &confu_modules::MODULES,
+            SR,
+            128,
+            &insert("confu.delay", "{}", settled),
+        );
+        let (a, b) = (
+            render(&mut engine, 9_600, 128),
+            render(&mut fresh, 9_600, 128),
+        );
+        assert!(
+            a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()),
+            "{mode:?}: a reset mid-fade renders as a load settled there"
+        );
+    }
+}
+
+#[test]
 fn only_effects_take_a_bypass() {
     let err = Patch::from_json(
         r#"{"modules": [{"slot": 0, "type": "confu.osc", "bypass": "cut"}], "output": [0, "out"]}"#,

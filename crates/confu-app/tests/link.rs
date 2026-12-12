@@ -1,0 +1,288 @@
+//! The engine link (`pattern.C12`), through the wire a host uses: patch
+//! JSON and protocol records, applied to a real engine.
+//!
+//! - Random edits, undos and redos, synced at random frames while playing,
+//!   leave the engine rendering bit for bit what a fresh load of the final
+//!   song renders, and the transport never stops.
+//! - A graph change keeps the carried modules' sound: the tails the old
+//!   graph rang keep ringing.
+//! - A resync after dropped edits lands on the song, still playing.
+
+use confu_app::{Link, Message, Outbox};
+use confu_engine::{Engine, Patch, protocol};
+use confu_session::{Actor, Session};
+use confu_song::{
+    Block, Chain, Command, Cue, Project, Slot, SongId, TopologyEdit, compile as compile_song,
+};
+
+const RATE: f32 = 48_000.0;
+const BLOCK: usize = 128;
+
+/// xorshift64*: tiny, deterministic, good enough to pick edits.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn compile(project: &Project) -> confu_song::Patch {
+    compile_song(project, Cue::first(project))
+}
+
+fn parse(text: &str) -> Patch {
+    Patch::from_json(text, &confu_modules::MODULES).expect("the engine takes the link's patch")
+}
+
+/// Delivers messages as the worklet does; returns whether one was a load
+/// and whether every load was live.
+fn deliver(engine: &mut Engine, messages: Vec<Message>) -> (bool, bool) {
+    let (mut loaded, mut live) = (false, true);
+    for message in messages {
+        match message {
+            Message::Load(text) => {
+                loaded = true;
+                live &= text.contains("\"carry\"");
+                engine.load(&parse(&text));
+            }
+            Message::Records(bytes) => {
+                let applied = protocol::apply(engine, &bytes);
+                assert!(
+                    applied.is_ok(),
+                    "the engine refused a record at {applied:?}"
+                );
+            }
+        }
+    }
+    (loaded, live)
+}
+
+fn render(engine: &mut Engine, frames: usize) -> Vec<f32> {
+    let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+    for (l, r) in left.chunks_mut(BLOCK).zip(right.chunks_mut(BLOCK)) {
+        engine.process(l, r);
+    }
+    left.extend(right);
+    left
+}
+
+fn from_the_top(engine: &mut Engine) -> Vec<f32> {
+    engine.reset();
+    engine.seek(0.0);
+    engine.play();
+    render(engine, 96_000)
+}
+
+fn effect(id: u32, module: &'static str) -> Block {
+    Block {
+        id,
+        module,
+        bypass: false,
+        trails: false,
+        key: None,
+    }
+}
+
+/// An edit a person might make: mostly values, sometimes the graph.
+fn random_command(r: &mut Rng, project: &Project) -> Command {
+    let tracks = project.tracks();
+    let track = &tracks[r.below(tracks.len())];
+    let inserts: Vec<u32> = project
+        .topology()
+        .chain(Chain::Master)
+        .into_iter()
+        .chain(project.topology().chain(Chain::Voice(Slot::BASS)))
+        .flatten()
+        .map(|b| b.id)
+        .filter(|&id| id >= 16)
+        .collect();
+    match r.below(10) {
+        0..=2 => {
+            let channel = 1 + r.below(6);
+            let (id, value) = if r.below(4) == 0 {
+                ("mute", r.below(2) as f64)
+            } else {
+                ("gain", -60.0 + 72.0 * r.unit())
+            };
+            Command::SetParam {
+                block: Slot::MIXER,
+                id: format!("ch{channel}_{id}"),
+                value: Some(value),
+            }
+        }
+        3 => Command::SetTempo {
+            song: SongId(0),
+            tempo: 60.0 + 140.0 * r.unit(),
+        },
+        4 | 5 => Command::SetStep {
+            track: track.seq,
+            pattern: project.patterns()[0].id,
+            step: r.below(16),
+            value: (r.below(2) == 0).then(|| track.default_step()),
+        },
+        6 => {
+            let id = project.fresh_ids().next().expect("a free block id");
+            let chain = if r.below(2) == 0 {
+                Chain::Master
+            } else {
+                Chain::Voice(Slot::BASS)
+            };
+            let module = ["confu.delay", "confu.reverb"][r.below(2)];
+            Command::Topology(TopologyEdit::InsertBlock {
+                chain,
+                index: 0,
+                block: effect(id, module),
+            })
+        }
+        7 if !inserts.is_empty() => {
+            Command::Topology(TopologyEdit::RemoveBlock(inserts[r.below(inserts.len())]))
+        }
+        8 if !inserts.is_empty() => Command::Topology(TopologyEdit::SetBypass {
+            block: inserts[r.below(inserts.len())],
+            bypass: r.below(2) == 0,
+        }),
+        _ => Command::Topology(TopologyEdit::ReplaceInstrument {
+            block: Slot::LEAD,
+            module: ["confu.drums", "confu.synth"][r.below(2)],
+        }),
+    }
+}
+
+#[test]
+fn pattern_c12_live_edits_leave_the_engine_where_the_final_song_puts_it() {
+    for seed in 1..=16_u64 {
+        let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut session = Session::new(Project::legacy_factory());
+        let (mut link, mut out) = (Link::default(), Outbox::default());
+        let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
+
+        link.sync(compile(session.project()), &mut out);
+        let (loaded, live) = deliver(&mut engine, out.take());
+        assert!(loaded && !live, "seed {seed}: the first load is fresh");
+        engine.play();
+
+        let (mut graphs, mut now) = (0, 0.0);
+        for _ in 0..40 {
+            match r.below(8) {
+                0 => {
+                    session.undo(Actor::User).unwrap();
+                }
+                1 => {
+                    session.redo(Actor::User).unwrap();
+                }
+                _ => {
+                    let command = random_command(&mut r, session.project());
+                    // An edit the song refuses changes nothing; that too
+                    // the link must follow.
+                    let _ = session.apply(Actor::User, None, command, now, false);
+                }
+            }
+            now += 100.0;
+            // Some frames carry several edits.
+            if r.below(3) > 0 {
+                link.sync(compile(session.project()), &mut out);
+                let (loaded, live) = deliver(&mut engine, out.take());
+                assert!(live, "seed {seed}: a graph change loads live");
+                graphs += usize::from(loaded);
+                render(&mut engine, BLOCK * (1 + r.below(8)));
+                assert!(engine.playing(), "seed {seed}: the transport keeps playing");
+            }
+        }
+        link.sync(compile(session.project()), &mut out);
+        deliver(&mut engine, out.take());
+        assert!(out.is_empty());
+
+        let final_patch = parse(&compile(session.project()).to_json());
+        let mut fresh = Engine::with_patch(&confu_modules::MODULES, RATE, BLOCK, &final_patch);
+        let (a, b) = (from_the_top(&mut engine), from_the_top(&mut fresh));
+        let first = a
+            .iter()
+            .zip(&b)
+            .position(|(x, y)| x.to_bits() != y.to_bits());
+        assert_eq!(
+            first, None,
+            "seed {seed}: the linked engine renders the final song ({graphs} graph loads)"
+        );
+    }
+}
+
+/// Energy of a rendered stretch.
+fn energy(samples: &[f32]) -> f64 {
+    samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum()
+}
+
+#[test]
+fn pattern_c12_a_graph_change_keeps_the_tails_the_old_graph_rang() {
+    let mut session = Session::new(Project::legacy_factory());
+    let (mut link, mut out) = (Link::default(), Outbox::default());
+    let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
+    link.sync(compile(session.project()), &mut out);
+    deliver(&mut engine, out.take());
+    engine.play();
+    render(&mut engine, 48_000);
+    engine.stop();
+    render(&mut engine, 2_560);
+    let before = energy(&render(&mut engine, 2_560));
+    assert!(before > 1e-6, "the song rings after it stops: {before}");
+
+    let id = session.project().fresh_ids().next().unwrap();
+    let insert = Command::Topology(TopologyEdit::InsertBlock {
+        chain: Chain::Master,
+        index: 0,
+        block: effect(id, "confu.delay"),
+    });
+    assert!(
+        session
+            .apply(Actor::User, None, insert, 0.0, false)
+            .unwrap()
+    );
+    let next = compile(session.project());
+    assert!(!link.patch().unwrap().same_graph(&next), "a graph change");
+    link.sync(next, &mut out);
+    let (loaded, live) = deliver(&mut engine, out.take());
+    assert!(loaded && live);
+    let after = energy(&render(&mut engine, 2_560));
+    assert!(
+        after > before * 0.05,
+        "the tails ring on through the change: {before} then {after}"
+    );
+}
+
+#[test]
+fn pattern_c12_a_resync_lands_on_the_song_while_playing() {
+    let mut session = Session::new(Project::legacy_factory());
+    let (mut link, mut out) = (Link::default(), Outbox::default());
+    let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
+    link.sync(compile(session.project()), &mut out);
+    deliver(&mut engine, out.take());
+    engine.play();
+    render(&mut engine, 12_800);
+
+    // Edits the engine never got.
+    let mut r = Rng(7);
+    for _ in 0..20 {
+        let command = random_command(&mut r, session.project());
+        let _ = session.apply(Actor::User, None, command, 0.0, false);
+        link.sync(compile(session.project()), &mut out);
+        out.take();
+    }
+    link.resync(&mut out);
+    let (loaded, live) = deliver(&mut engine, out.take());
+    assert!(loaded && live, "a resync loads live");
+    assert!(engine.playing(), "and keeps the transport playing");
+
+    let final_patch = parse(&compile(session.project()).to_json());
+    let mut fresh = Engine::with_patch(&confu_modules::MODULES, RATE, BLOCK, &final_patch);
+    let (a, b) = (from_the_top(&mut engine), from_the_top(&mut fresh));
+    assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+}

@@ -1,0 +1,19 @@
+[package]
+name = "confu-app"
+description = "The interface: the open song, its screens, and the link that keeps a running engine in step with it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-engine.workspace = true
+confu-session.workspace = true
+confu-song.workspace = true
+
+[dev-dependencies]
+confu-modules.workspace = true
+
+[lints]
+workspace = true

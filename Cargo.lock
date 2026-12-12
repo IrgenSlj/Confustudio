@@ -96,6 +96,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-app"
+version = "0.1.0"
+dependencies = [
+ "confu-engine",
+ "confu-modules",
+ "confu-session",
+ "confu-song",
+]
+
+[[package]]
 name = "confu-assets"
 version = "0.1.0"
 

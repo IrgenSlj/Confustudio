@@ -944,7 +944,8 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// Clears every module's state and jumps to current params unsmoothed.
+    /// Clears every module's state and jumps to current params unsmoothed
+    /// and footswitches to where they were fading.
     pub fn reset(&mut self) {
         self.scheduled.clear();
         self.live.clear();
@@ -954,6 +955,9 @@ impl Engine {
             s.repeat.forget();
             s.module.reset(&s.params);
             s.heard.copy_from_slice(&s.params);
+            if let Some(b) = s.bypass.as_mut() {
+                b.settle();
+            }
             s.host_events.clear();
             s.events_out.clear();
         }

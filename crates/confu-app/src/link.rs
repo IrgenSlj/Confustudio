@@ -1,0 +1,169 @@
+//! The engine link (C12): keeps a running engine in step with the song.
+//!
+//! Once a frame, after the frame's commands, the app compiles the song if
+//! it changed and hands the patch to [`Link::sync`], which sends only what
+//! differs: values as protocol records, and a changed graph as a live patch
+//! whose carried modules are bare entries, so they keep their state and the
+//! transport keeps playing. Undo, redo, scenes and song switches are edits
+//! like any other and take the same path.
+
+use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
+use confu_session::Effect;
+use confu_song::{EngineOp, EngineState, Patch, diff};
+
+/// One message to the engine.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Message {
+    /// Patch JSON. A fresh one stops the transport at its start; a live
+    /// one names `carry` and keeps it running.
+    Load(String),
+    /// Protocol records, in order.
+    Records(Vec<u8>),
+}
+
+/// The messages a frame sends, in order: a load is in place before the
+/// records that address its new modules.
+#[derive(Debug, Default)]
+pub struct Outbox(Vec<Message>);
+
+impl Outbox {
+    /// Takes the messages, oldest first.
+    pub fn take(&mut self) -> Vec<Message> {
+        core::mem::take(&mut self.0)
+    }
+
+    /// Whether nothing waits to be sent.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn load(&mut self, text: String) {
+        self.0.push(Message::Load(text));
+    }
+
+    /// Appends records to the last message when it holds records.
+    fn records(&mut self, write: impl FnOnce(&mut Encoder)) {
+        let mut encoder = Encoder::default();
+        if let Some(Message::Records(bytes)) = self.0.last_mut() {
+            encoder.bytes = core::mem::take(bytes);
+        }
+        write(&mut encoder);
+        match self.0.last_mut() {
+            Some(Message::Records(bytes)) => *bytes = encoder.bytes,
+            _ if encoder.bytes.is_empty() => {}
+            _ => self.0.push(Message::Records(encoder.bytes)),
+        }
+    }
+
+    /// Sends song changes.
+    pub fn ops(&mut self, ops: &[EngineOp]) {
+        self.records(|e| {
+            for op in ops {
+                match op {
+                    EngineOp::Tempo(bpm) => {
+                        e.tempo(*bpm);
+                    }
+                    EngineOp::Param { slot, index, value } => {
+                        e.set_param(wire(*slot), wire(*index), *value as f32);
+                    }
+                    EngineOp::Bypass { slot, mode } => {
+                        e.bypass(wire(*slot), *mode);
+                    }
+                    EngineOp::Data {
+                        slot,
+                        offset,
+                        values,
+                    } => {
+                        let values: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+                        let mut at = *offset;
+                        for chunk in values.chunks(MAX_WRITE_VALUES) {
+                            e.write_data(wire(*slot), at, chunk);
+                            at += chunk.len() as u32;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// Sends what the transport decided.
+    pub fn effects(&mut self, effects: &[Effect]) {
+        self.records(|e| {
+            for effect in effects {
+                match effect {
+                    Effect::Play => {
+                        e.play();
+                    }
+                    Effect::CountIn(beats) => {
+                        e.count_in(*beats);
+                    }
+                    Effect::Stop => {
+                        e.stop();
+                    }
+                    Effect::Rewind => {
+                        e.seek(0.0);
+                    }
+                    // The engine has no cut yet (row
+                    // input.keys-pick-views-tracks-keyboard-page): tails
+                    // ring out. The app sets no tape stop, so the transport
+                    // never asks for one.
+                    Effect::Silence | Effect::TapeStop { .. } | Effect::TapeRelease { .. } => {}
+                }
+            }
+        });
+    }
+}
+
+/// The engine addresses slots and params in 16 bits; no patch has more.
+fn wire(n: u32) -> u16 {
+    u16::try_from(n).expect("a slot or param index beyond 16 bits")
+}
+
+/// What the engine holds, as far as the link has told it.
+#[derive(Debug, Default)]
+pub struct Link {
+    held: Option<(Patch, EngineState)>,
+}
+
+impl Link {
+    /// Brings the engine in step with `next`: the first patch loads fresh;
+    /// after it, a value change sends records, and a graph change a live
+    /// patch and then the records that move the carried modules' values.
+    pub fn sync(&mut self, next: Patch, out: &mut Outbox) {
+        let target = EngineState::of(&next);
+        match self.held.take() {
+            None => out.load(next.to_json()),
+            Some((held, state)) => {
+                let state = if held.same_graph(&next) {
+                    state
+                } else {
+                    let carry = held.carry(&next);
+                    out.load(next.to_live_value(&carry).to_string());
+                    state.carried(&next, &carry)
+                };
+                out.ops(&diff(&state, &target));
+            }
+        }
+        self.held = Some((next, target));
+    }
+
+    /// Sends the whole song again after the engine dropped edits: every
+    /// module afresh in a live load, so the transport keeps playing and no
+    /// value a dropped edit left behind survives.
+    pub fn resync(&mut self, out: &mut Outbox) {
+        if let Some((held, _)) = &self.held {
+            out.load(held.to_live_value(&[]).to_string());
+        }
+    }
+
+    /// Forgets the engine: the next [`sync`](Self::sync) loads fresh, as
+    /// for a new engine or a song opened.
+    pub fn reset(&mut self) {
+        self.held = None;
+    }
+
+    /// The patch the engine holds, if it holds one.
+    pub fn patch(&self) -> Option<&Patch> {
+        self.held.as_ref().map(|(patch, _)| patch)
+    }
+}
