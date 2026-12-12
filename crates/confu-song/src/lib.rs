@@ -47,10 +47,9 @@ pub use project::{
     BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_TEMPO, DEFAULT_VELOCITY,
     INPUTS, Input, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS, MAX_RATCHET, MAX_SONGS,
     MICRO_RANGE, MIDI_CHANNELS, MIN_READER, NOTE_LENGTH, PATTERN_NAME, Pattern, PatternId, Project,
-    RETIRED, Reader, Row, SAMPLE_NAME, SAMPLER_VERSION, SCENES, SONG_NAME, SONG_ROWS, STEPS,
-    SampleRef, Scene, Sequence, Song, SongId, Step, Steps, TEMPO_RANGE, TRACK_NAME, Track,
-    TrackKind, VERSION, check_midi_channel, check_param_value, condition_is_valid, descriptor,
-    topology_value,
+    RETIRED, Reader, Row, SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS, STEPS, SampleRef, Scene,
+    Sequence, Song, SongId, Step, Steps, TEMPO_RANGE, TRACK_NAME, Track, TrackKind, VERSION,
+    check_midi_channel, check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use sync::{EngineOp, EngineState, diff};
 pub use topology::{

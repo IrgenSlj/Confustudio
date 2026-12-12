@@ -22,9 +22,6 @@ use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
 use crate::write;
 
-/// First document version that may carry sampler sources.
-pub const SAMPLER_VERSION: u32 = 15;
-
 /// Current document version. v16 leaves the eight-band EQ's inner bands
 /// (2, 4, 5 and 7) off; v17 turns the two fixed returns into return
 /// channels A–H that each hold one pedal; v18 makes the document a project
@@ -1167,32 +1164,25 @@ impl Project {
                 })
                 .transpose()?,
         };
-        let sampler = project
-            .topology
-            .voices
-            .iter()
-            .any(|voice| voice.instrument.module == "confu.sampler");
+        // `from_value` has checked the version.
+        r.field("version")?.number()?;
         r.field("minReader")?.integer_in(MIN_READER, VERSION)?;
-        if r.field("version")?.number()? >= f64::from(SAMPLER_VERSION) {
-            // Written only when a sampler holds a sample (absent: none).
-            let samples = r.optional("samples");
-            for entry in samples
-                .as_ref()
-                .map(|s| s.items())
-                .transpose()?
-                .unwrap_or_default()
-            {
-                let block = entry.field("block")?.block_id()?;
-                if project.samples.contains_key(&block) {
-                    return Err(entry.error("duplicate sample assignment"));
-                }
-                let sample = entry.sample_ref()?;
-                project
-                    .set_sample(block, Some(sample))
-                    .map_err(|why| entry.error(why))?;
+        // Written only when a sampler holds a sample (absent: none).
+        let samples = r.optional("samples");
+        for entry in samples
+            .as_ref()
+            .map(|s| s.items())
+            .transpose()?
+            .unwrap_or_default()
+        {
+            let block = entry.field("block")?.block_id()?;
+            if project.samples.contains_key(&block) {
+                return Err(entry.error("duplicate sample assignment"));
             }
-        } else if sampler || r.optional("samples").is_some() {
-            return Err(r.error("sampler sources require song version 15 or later"));
+            let sample = entry.sample_ref()?;
+            project
+                .set_sample(block, Some(sample))
+                .map_err(|why| entry.error(why))?;
         }
         project.params = r
             .field("params")?
