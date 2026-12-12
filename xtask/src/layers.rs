@@ -1,8 +1,8 @@
 //! Crate layers (docs/PLATFORM.md#crate-layers): a crate depends only on its
 //! own layer or lower ones. Every workspace crate must be listed here.
 
+use crate::json::{self, Fields};
 use crate::{Result, output, root};
-use serde::Deserialize;
 use std::collections::BTreeMap;
 
 const LAYERS: &[(&str, u8)] = &[
@@ -29,34 +29,50 @@ const LAYERS: &[(&str, u8)] = &[
     ("confu-app", 7),
 ];
 
-#[derive(Deserialize)]
-struct Metadata {
-    packages: Vec<Package>,
-}
-
-#[derive(Deserialize)]
 struct Package {
     name: String,
     dependencies: Vec<Dependency>,
 }
 
-#[derive(Deserialize)]
 struct Dependency {
     name: String,
     kind: Option<String>,
 }
 
-/// Fails on an unlisted crate or a dependency that points up.
-pub fn check() -> Result {
+/// The workspace's packages, from `cargo metadata --no-deps`.
+fn packages() -> Result<Vec<Package>> {
     let json = output(
         &root(),
         "cargo",
         &["metadata", "--format-version", "1", "--no-deps", "--locked"],
     )?;
-    let meta: Metadata = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    json::parse(&json)?
+        .list("packages")?
+        .iter()
+        .map(|p| {
+            Ok(Package {
+                name: p.text("name")?,
+                dependencies: p
+                    .list("dependencies")?
+                    .iter()
+                    .map(|d| {
+                        Ok(Dependency {
+                            name: d.text("name")?,
+                            kind: d.maybe_text("kind")?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            })
+        })
+        .collect()
+}
+
+/// Fails on an unlisted crate or a dependency that points up.
+pub fn check() -> Result {
+    let packages = packages()?;
     let layer: BTreeMap<&str, u8> = LAYERS.iter().copied().collect();
     let mut problems = Vec::new();
-    for pkg in meta.packages.iter().filter(|p| p.name != "xtask") {
+    for pkg in packages.iter().filter(|p| p.name != "xtask") {
         let Some(&own) = layer.get(pkg.name.as_str()) else {
             problems.push(format!(
                 "{} is not in the layer table (xtask/src/layers.rs)",
@@ -89,15 +105,8 @@ pub fn check() -> Result {
 /// Workspace crates below the hosts (layers 0–5): they must build for
 /// wasm32 as well as natively (portable core).
 pub fn portable() -> Result<Vec<String>> {
-    let json = output(
-        &root(),
-        "cargo",
-        &["metadata", "--format-version", "1", "--no-deps", "--locked"],
-    )?;
-    let meta: Metadata = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
     let layer: BTreeMap<&str, u8> = LAYERS.iter().copied().collect();
-    Ok(meta
-        .packages
+    Ok(packages()?
         .into_iter()
         .filter(|p| layer.get(p.name.as_str()).is_some_and(|&l| l <= 5))
         .map(|p| p.name)

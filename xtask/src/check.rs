@@ -1,7 +1,7 @@
 //! `cargo xtask check`: exactly what CI runs.
 
+use crate::json::{self, Fields, Value};
 use crate::{Result, layers, ledger, manual, output, realtime, root, run};
-use serde::Deserialize;
 use std::process::Command;
 
 /// Licences a dependency may use (one alternative of an `OR` is enough).
@@ -36,9 +36,6 @@ const ALLOWED_DEPENDENCIES: &[(&str, &str)] = &[
         "loom",
         "test-only model checking of the lock-free transfer (cfg loom)",
     ),
-    ("serde", "xtask only, never shipped"),
-    ("serde_json", "xtask only, never shipped"),
-    ("sha2", "xtask only, never shipped: oracle hashes"),
 ];
 
 /// Runs the checks; `fast` skips clippy and the test suite.
@@ -95,13 +92,11 @@ fn step(name: &str, f: impl FnOnce() -> Result) -> Result {
     f().map_err(|e| format!("{name}: {e}"))
 }
 
-#[derive(Deserialize)]
 struct Metadata {
     packages: Vec<Package>,
     workspace_members: Vec<String>,
 }
 
-#[derive(Deserialize)]
 struct Package {
     id: String,
     name: String,
@@ -109,11 +104,40 @@ struct Package {
     dependencies: Vec<Dependency>,
 }
 
-#[derive(Deserialize)]
 struct Dependency {
     name: String,
     /// Set for a path dependency (a workspace member).
     path: Option<String>,
+}
+
+impl Metadata {
+    fn from_json(v: &Value) -> Result<Self> {
+        let package = |p: &Value| -> Result<Package> {
+            Ok(Package {
+                id: p.text("id")?,
+                name: p.text("name")?,
+                license: p.maybe_text("license")?,
+                dependencies: p
+                    .list("dependencies")?
+                    .iter()
+                    .map(|d| {
+                        Ok(Dependency {
+                            name: d.text("name")?,
+                            path: d.maybe_text("path")?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            })
+        };
+        Ok(Self {
+            packages: v
+                .list("packages")?
+                .iter()
+                .map(package)
+                .collect::<Result<_>>()?,
+            workspace_members: v.texts("workspace_members")?,
+        })
+    }
 }
 
 fn permissive(expr: &str) -> bool {
@@ -131,7 +155,7 @@ fn licences() -> Result {
         "cargo",
         &["metadata", "--format-version", "1", "--locked"],
     )?;
-    let meta: Metadata = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    let meta = Metadata::from_json(&json::parse(&json)?)?;
     let unlisted: Vec<String> = meta
         .packages
         .iter()

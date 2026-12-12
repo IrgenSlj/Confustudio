@@ -4,8 +4,8 @@
 //! row passes only through `ledger pass`, which runs its check first; CI
 //! reruns the checks of passing rows.
 
-use crate::{Result, read_json, root, run};
-use serde::{Deserialize, Serialize};
+use crate::json::{self, Fields, Value, object};
+use crate::{Result, root, run};
 use std::collections::{BTreeMap, BTreeSet};
 
 const LEDGER: &str = "rewrite/ledger.json";
@@ -13,7 +13,7 @@ const STATE: &str = "rewrite/state.json";
 const DECISIONS: [&str; 4] = ["keep", "change", "drop", "new"];
 
 /// One behaviour of the product.
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Clone)]
 pub struct Row {
     /// Stable id: `area.name`.
     pub id: String,
@@ -35,25 +35,115 @@ pub struct Row {
     pub passes: bool,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Ledger {
-    rows: Vec<Row>,
+const ROW_KEYS: [&str; 8] = [
+    "id",
+    "area",
+    "behaviour",
+    "source",
+    "decision",
+    "spec",
+    "check",
+    "milestone",
+];
+
+impl Row {
+    fn from_json(v: &Value) -> Result<Self> {
+        let [
+            id,
+            area,
+            behaviour,
+            source,
+            decision,
+            spec,
+            check,
+            milestone,
+        ] = ROW_KEYS.map(|k| v.text(k));
+        Ok(Self {
+            id: id?,
+            area: area?,
+            behaviour: behaviour?,
+            source: source?,
+            decision: decision?,
+            spec: spec?,
+            check: check?,
+            milestone: milestone?,
+            passes: v.flag("passes")?,
+        })
+    }
+
+    fn to_json(&self) -> Value {
+        let texts = [
+            &self.id,
+            &self.area,
+            &self.behaviour,
+            &self.source,
+            &self.decision,
+            &self.spec,
+            &self.check,
+            &self.milestone,
+        ];
+        object(
+            ROW_KEYS
+                .into_iter()
+                .zip(texts)
+                .map(|(k, t)| (k, Value::String(t.clone())))
+                .chain([("passes", Value::Bool(self.passes))]),
+        )
+    }
 }
 
 /// A question for the owner, parked so work continues elsewhere.
-#[derive(Serialize, Deserialize)]
 struct Blocked {
     row: String,
     question: String,
 }
 
-#[derive(Serialize, Deserialize)]
 struct State {
     milestone: String,
     /// Tests in the workspace; may never drop.
-    #[serde(default)]
     tests: u64,
     blocked: Vec<Blocked>,
+}
+
+impl State {
+    fn from_json(v: &Value) -> Result<Self> {
+        Ok(Self {
+            milestone: v.text("milestone")?,
+            tests: if v.get("tests").is_some() {
+                v.count("tests")?
+            } else {
+                0
+            },
+            blocked: v
+                .list("blocked")?
+                .iter()
+                .map(|b| {
+                    Ok(Blocked {
+                        row: b.text("row")?,
+                        question: b.text("question")?,
+                    })
+                })
+                .collect::<Result<_>>()?,
+        })
+    }
+
+    fn to_json(&self) -> Value {
+        let blocked = self
+            .blocked
+            .iter()
+            .map(|b| {
+                object([
+                    ("row", Value::String(b.row.clone())),
+                    ("question", Value::String(b.question.clone())),
+                ])
+            })
+            .collect();
+        object([
+            ("milestone", Value::String(self.milestone.clone())),
+            ("tests", Value::Number(self.tests as f64)),
+            ("blocked", Value::Array(blocked)),
+        ])
+    }
 }
 
 fn milestone_number(m: &str) -> Result<u8> {
@@ -64,13 +154,18 @@ fn milestone_number(m: &str) -> Result<u8> {
 }
 
 fn load() -> Result<Vec<Row>> {
-    Ok(read_json::<Ledger>(LEDGER)?.rows)
+    json::read(LEDGER)?
+        .list("rows")?
+        .iter()
+        .enumerate()
+        .map(|(i, row)| Row::from_json(row).map_err(|e| format!("{LEDGER}: row {i}: {e}")))
+        .collect()
 }
 
 fn save(rows: &[Row]) -> Result {
     let mut text = String::from("{\"rows\": [\n");
     for (i, row) in rows.iter().enumerate() {
-        text.push_str(&serde_json::to_string(row).map_err(|e| e.to_string())?);
+        text.push_str(&row.to_json().to_string());
         text.push_str(if i + 1 < rows.len() { ",\n" } else { "\n" });
     }
     text.push_str("]}\n");
@@ -78,11 +173,11 @@ fn save(rows: &[Row]) -> Result {
 }
 
 fn load_state() -> Result<State> {
-    read_json(STATE)
+    State::from_json(&json::read(STATE)?).map_err(|e| format!("{STATE}: {e}"))
 }
 
 fn save_state(state: &State) -> Result {
-    let text = serde_json::to_string_pretty(state).map_err(|e| e.to_string())? + "\n";
+    let text = state.to_json().pretty() + "\n";
     std::fs::write(root().join(STATE), text).map_err(|e| format!("{STATE}: {e}"))
 }
 
@@ -280,4 +375,22 @@ pub fn ratchet_tests(count: u64) -> Result {
         println!("tests: {count} (recorded)");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ledger_and_state_files_read_and_write_back_unchanged() {
+        let text = |path| std::fs::read_to_string(root().join(path)).unwrap();
+        let state = load_state().unwrap();
+        assert_eq!(state.to_json().pretty() + "\n", text(STATE));
+        let rows = load().unwrap();
+        let written: Vec<String> = rows.iter().map(|r| r.to_json().to_string()).collect();
+        assert_eq!(
+            format!("{{\"rows\": [\n{}\n]}}\n", written.join(",\n")),
+            text(LEDGER)
+        );
+    }
 }

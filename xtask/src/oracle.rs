@@ -2,20 +2,18 @@
 //! (`tests/oracle/manifest.json`). New code must reproduce each hash, or the
 //! owner approves the difference in `tests/oracle/approved.json`.
 
-use crate::{Result, output, read_json, root, run};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
+use crate::json::{self, Fields};
+use crate::sha256::hex;
+use crate::{Result, output, root, run};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Deserialize)]
 struct Manifest {
     legacy_tag: String,
     legacy_commit: String,
     items: Vec<Item>,
 }
 
-#[derive(Deserialize)]
 struct Item {
     id: String,
     args: Vec<String>,
@@ -24,18 +22,44 @@ struct Item {
     sha256: String,
 }
 
-#[derive(Deserialize)]
-struct Approval {
-    sha256: String,
-    #[allow(dead_code)]
-    reason: String,
+const MANIFEST: &str = "tests/oracle/manifest.json";
+const APPROVED: &str = "tests/oracle/approved.json";
+
+fn manifest() -> Result<Manifest> {
+    let v = json::read(MANIFEST)?;
+    let item = |i: &json::Value| -> Result<Item> {
+        Ok(Item {
+            id: i.text("id")?,
+            args: i.texts("args")?,
+            output: i.text("output")?,
+            sha256: i.text("sha256")?,
+        })
+    };
+    let read = || -> Result<Manifest> {
+        Ok(Manifest {
+            legacy_tag: v.text("legacy_tag")?,
+            legacy_commit: v.text("legacy_commit")?,
+            items: v.list("items")?.iter().map(item).collect::<Result<_>>()?,
+        })
+    };
+    read().map_err(|e| format!("{MANIFEST}: {e}"))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
+/// Approved hashes by item id; each approval must give its reason.
+fn approved() -> Result<BTreeMap<String, String>> {
+    let v = json::read(APPROVED)?;
+    let fields = v.as_object().ok_or(format!("{APPROVED}: not an object"))?;
+    fields
         .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+        .map(|(id, a)| {
+            let reason = a.text("reason")?;
+            if reason.trim().is_empty() {
+                return Err(format!("{id}: no reason"));
+            }
+            Ok((id.clone(), a.text("sha256")?))
+        })
+        .collect::<Result<_>>()
+        .map_err(|e| format!("{APPROVED}: {e}"))
 }
 
 /// Runs one item with `bin` from `dir` and returns the hash of its output.
@@ -57,8 +81,8 @@ fn produce(bin: &Path, dir: &Path, item: &Item) -> Result<String> {
     }
 }
 
-fn compare(bin: &Path, dir: &Path, id: &str, approved: &BTreeMap<String, Approval>) -> Result {
-    let manifest: Manifest = read_json("tests/oracle/manifest.json")?;
+fn compare(bin: &Path, dir: &Path, id: &str, approved: &BTreeMap<String, String>) -> Result {
+    let manifest = manifest()?;
     let items: Vec<&Item> = manifest
         .items
         .iter()
@@ -70,7 +94,7 @@ fn compare(bin: &Path, dir: &Path, id: &str, approved: &BTreeMap<String, Approva
     let mut failed = Vec::new();
     for item in &items {
         let got = produce(bin, dir, item)?;
-        let ok = got == item.sha256 || approved.get(&item.id).is_some_and(|a| a.sha256 == got);
+        let ok = got == item.sha256 || approved.get(&item.id).is_some_and(|a| *a == got);
         println!("{} {}", if ok { "same" } else { "DIFF" }, item.id);
         if !ok {
             failed.push(item.id.clone());
@@ -105,14 +129,14 @@ pub fn diff(id: &str, bin: Option<PathBuf>) -> Result {
             root.join("target/release/confu")
         }
     };
-    let approved: BTreeMap<String, Approval> = read_json("tests/oracle/approved.json")?;
+    let approved = approved()?;
     compare(&bin, &root(), id, &approved)
 }
 
 /// Builds the legacy CLI from its tag in `target/legacy` and reproduces
 /// every hash, approvals ignored: proof the oracle is sound on this machine.
 pub fn legacy() -> Result {
-    let manifest: Manifest = read_json("tests/oracle/manifest.json")?;
+    let manifest = manifest()?;
     let root = root();
     let tree = root.join("target/legacy");
     let commit = String::from_utf8_lossy(&output(

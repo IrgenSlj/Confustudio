@@ -1,11 +1,13 @@
 //! Repository tasks. `cargo xtask help` lists them.
 
 mod check;
+mod json;
 mod layers;
 mod ledger;
 mod manual;
 mod oracle;
 mod realtime;
+mod sha256;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -97,10 +99,4 @@ pub fn output(dir: &Path, program: &str, args: &[&str]) -> Result<Vec<u8>> {
             String::from_utf8_lossy(&out.stderr).trim()
         ))
     }
-}
-
-/// Reads and parses a JSON file under the root.
-pub fn read_json<T: serde::de::DeserializeOwned>(path: &str) -> Result<T> {
-    let text = std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
-    serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))
 }
