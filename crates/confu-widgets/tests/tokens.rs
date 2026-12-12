@@ -1,5 +1,6 @@
 //! The design tokens read from the sheets the design tool exports.
 
+use confu_widgets::style::{self, colour};
 use confu_widgets::tokens::{
     BUILT_IN, Ease, Error, Note, Place, Problem, Rgba, STAGE, STUDIO, Tokens,
 };
@@ -333,4 +334,27 @@ fn a_value_that_grows_without_end_is_refused() {
     skin.push_str(" --ink: var(--b63); }");
     let e = skinned(&skin, STUDIO).expect_err("grows");
     assert_eq!(e.problem, Problem::Grows("ink".into()));
+}
+
+/// D5: egui's own widgets wear the theme: the page, the keys, what is on,
+/// the finger's least target and the type sizes.
+#[test]
+fn pattern_d5_egui_wears_the_theme() {
+    for theme in [STUDIO, STAGE] {
+        let tokens = Tokens::built_in(theme).expect(theme);
+        let mut s = egui::Style::default();
+        style::apply(&mut s, &tokens);
+        let (c, v) = (&tokens.colours, &s.visuals);
+        assert_eq!(v.panel_fill, colour(c.surface));
+        assert_eq!(v.widgets.inactive.bg_fill, colour(c.raised));
+        assert_eq!(v.widgets.active.bg_fill, colour(c.raised_side));
+        assert_eq!(v.widgets.inactive.fg_stroke.color, colour(c.ink));
+        assert_eq!(
+            (v.selection.bg_fill, v.selection.stroke.color),
+            (colour(c.on), colour(c.on_ink))
+        );
+        assert_eq!(v.dark_mode, theme == STAGE);
+        assert_eq!(s.spacing.interact_size, egui::vec2(48.0, 48.0));
+        assert_eq!(s.text_styles[&egui::TextStyle::Monospace].size, 13.0);
+    }
 }

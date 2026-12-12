@@ -7,6 +7,7 @@ use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Input, State};
 use confu_song::{Project, Slot, descriptor};
 use confu_surface::{Phase, Point, Touch};
+use confu_widgets::tokens::{STUDIO, Tokens};
 use egui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId};
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 
@@ -379,4 +380,24 @@ fn a_screen_reader_moves_a_fader() {
     assert_eq!(d.mixer("ch1_gain"), -12.0);
     d.frame(Vec::new());
     assert_eq!(d.node(&label).numeric_value(), Some(-12.0));
+}
+
+/// Every control a finger can reach is at least the tokens' least target
+/// across and down.
+#[test]
+fn every_control_takes_a_finger() {
+    let d = Driver::new();
+    let least = Tokens::built_in(STUDIO).expect("tokens").sizes.touch_min;
+    let mut seen = 0;
+    for (_, node) in d
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.supports_action(Action::Focus))
+    {
+        let b = node.bounds().expect("a control has bounds");
+        let (w, h) = (b.width() as f32, b.height() as f32);
+        assert!(w >= least && h >= least, "{:?} is {w} by {h}", d.name(node));
+        seen += 1;
+    }
+    assert!(seen >= 10, "{seen} controls");
 }

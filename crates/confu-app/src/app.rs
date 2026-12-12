@@ -6,6 +6,8 @@
 use confu_session::{Actor, Clock, Input, Session};
 use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
 use confu_surface::{Hold, Out, Point, Surface, Touch, Zone};
+use confu_widgets::style;
+use confu_widgets::tokens::{STUDIO, Tokens};
 use std::sync::Arc;
 
 use egui::{
@@ -57,6 +59,8 @@ pub struct Frame {
 pub struct App {
     session: Session,
     ctx: Context,
+    /// The design the views draw with.
+    tokens: Tokens,
     link: Link,
     out: Outbox,
     /// The session revision the engine was last brought to.
@@ -95,11 +99,17 @@ impl App {
         let ctx = Context::default();
         ctx.enable_accesskit();
         ctx.set_fonts(fonts());
-        // Figures that change under a finger keep their width.
-        ctx.all_styles_mut(|style| style.drag_value_text_style = TextStyle::Monospace);
+        // The built-in sheets read in every theme: pattern_d5 proves it.
+        let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
+        ctx.all_styles_mut(|s| {
+            style::apply(s, &tokens);
+            // Figures that change under a finger keep their width.
+            s.drag_value_text_style = TextStyle::Monospace;
+        });
         let mut app = Self {
             session: Session::new(project),
             ctx,
+            tokens,
             link: Link::default(),
             out: Outbox::default(),
             synced: None,
@@ -135,7 +145,7 @@ impl App {
         // controls.
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
-            view::show(ui, &self.session, &mut asks);
+            view::show(ui, &self.session, &self.tokens, &mut asks);
         });
         self.zones.clear();
         self.zones.extend(asks.controls.iter().map(Control::zone));

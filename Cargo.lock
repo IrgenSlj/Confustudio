@@ -169,6 +169,7 @@ dependencies = [
  "confu-session",
  "confu-song",
  "confu-surface",
+ "confu-widgets",
  "egui",
 ]
 
@@ -338,6 +339,9 @@ dependencies = [
 [[package]]
 name = "confu-widgets"
 version = "0.1.0"
+dependencies = [
+ "egui",
+]
 
 [[package]]
 name = "core_detect"

@@ -6,9 +6,12 @@ use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
+use confu_widgets::style::colour;
+use confu_widgets::tokens::Tokens;
 use egui::accesskit::{self, ActionData};
 use egui::{
-    EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2,
+    EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, pos2,
+    vec2,
 };
 
 use crate::app::Action;
@@ -28,14 +31,16 @@ pub struct Asks {
     pub controls: Vec<Control>,
 }
 
-/// Draws every view into `ui` and collects what they ask for.
-pub fn show(ui: &mut Ui, session: &Session, asks: &mut Asks) {
-    egui::CentralPanel::default().show(ui, |ui| {
+/// Draws every view into `ui` and collects what they ask for. The
+/// controls sit on the device's body, as on the device.
+pub fn show(ui: &mut Ui, session: &Session, tokens: &Tokens, asks: &mut Asks) {
+    let body = egui::Frame::central_panel(ui.style()).fill(colour(tokens.colours.body));
+    egui::CentralPanel::default().frame(body).show(ui, |ui| {
         transport(ui, session, &mut asks.actions);
         ui.separator();
         let project = session.project();
         for track in project.tracks() {
-            strip(ui, project, track, asks);
+            strip(ui, project, track, tokens, asks);
         }
     });
 }
@@ -76,14 +81,15 @@ fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
 }
 
 /// A track's name, its channel fader and its mute.
-fn strip(ui: &mut Ui, project: &Project, track: &Track, asks: &mut Asks) {
+fn strip(ui: &mut Ui, project: &Project, track: &Track, tokens: &Tokens, asks: &mut Asks) {
     let Some(channel) = project.topology().voice(track.target).map(|v| v.channel) else {
         return;
     };
     ui.horizontal(|ui| {
         ui.label(&track.name);
         if let Some(gain) = Param::of(project, Slot::MIXER, &format!("ch{}_gain", channel + 1)) {
-            fader(ui, project, gain, format!("{} level", track.name), asks);
+            let label = format!("{} level", track.name);
+            fader(ui, project, gain, label, tokens, asks);
         }
         if let Some(mute) = Param::of(project, Slot::MIXER, &format!("ch{}_mute", channel + 1)) {
             let mut muted = mute.value(project) >= 0.5;
@@ -101,7 +107,14 @@ fn strip(ui: &mut Ui, project: &Project, track: &Track, asks: &mut Asks) {
 /// A horizontal fader for `param` that fingers move through the gesture
 /// kernel, each from where the fader stands, never jumping to the touch;
 /// egui only gives it focus. Arrow keys and assistive actions step it.
-fn fader(ui: &mut Ui, project: &Project, param: Param, label: String, asks: &mut Asks) {
+fn fader(
+    ui: &mut Ui,
+    project: &Project,
+    param: Param,
+    label: String,
+    tokens: &Tokens,
+    asks: &mut Asks,
+) {
     let size = vec2(ui.spacing().slider_width, ui.spacing().interact_size.y);
     let (rect, r) = ui.allocate_exact_size(size, Sense::focusable_noninteractive());
     let value = param.value(project);
@@ -163,23 +176,25 @@ fn fader(ui: &mut Ui, project: &Project, param: Param, label: String, asks: &mut
     let radius = rect.height() / 2.0;
     let length = rect.width() - 2.0 * radius;
     if ui.is_rect_visible(rect) {
-        let v = ui.visuals();
+        // A slot in the well, lit up to the thumb; the thumb is a key cap,
+        // ringed in the focus colour while the keys move it.
+        let (c, s) = (&tokens.colours, &tokens.sizes);
         let rail = Rect::from_min_max(
-            pos2(rect.left() + radius, rect.center().y - 2.0),
-            pos2(rect.right() - radius, rect.center().y + 2.0),
+            pos2(rect.left() + radius, rect.center().y - s.stroke),
+            pos2(rect.right() - radius, rect.center().y + s.stroke),
         );
         let x = rail.left() + travel as f32 * length;
         let painter = ui.painter();
-        painter.rect_filled(rail, 2.0, v.widgets.inactive.bg_fill);
+        painter.rect_filled(rail, s.stroke, colour(c.well));
         let fill = Rect::from_min_max(rail.min, pos2(x, rail.max.y));
-        painter.rect_filled(fill, 2.0, v.selection.bg_fill);
+        painter.rect_filled(fill, s.stroke, colour(c.on));
         let ring = if r.has_focus() {
-            v.selection.stroke
+            Stroke::new(s.stroke_bold, colour(c.focus))
         } else {
-            v.widgets.inactive.fg_stroke
+            Stroke::new(s.stroke, colour(c.edge))
         };
         let thumb = Pos2::new(x, rect.center().y);
-        painter.circle(thumb, radius * 0.75, v.widgets.inactive.bg_fill, ring);
+        painter.circle(thumb, radius * 0.75, colour(c.raised), ring);
     }
     ui.monospace(readout(param, value));
     asks.controls.push(Control {
