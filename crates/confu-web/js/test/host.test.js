@@ -1,0 +1,476 @@
+// The browser host on the real engine (`cargo xtask web test`): the page
+// side and the worklet over a stand-in for Web Audio. Tests that check a
+// ledger row are named by its id.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Audio, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, records } from '../host.js';
+import { FakeAudioContext, FakeAudioWorkletNode, readWav, settle } from './fake-audio.js';
+
+const site = process.env.CONFU_SITE;
+assert.ok(site, 'run through `cargo xtask web test`');
+const repo = new URL('../../../../', import.meta.url);
+const wasm = new Uint8Array(readFileSync(join(site, 'confu_web.wasm'))).buffer;
+const module = new WebAssembly.Module(wasm);
+const patch = readFileSync(join(site, 'patch.json'), 'utf8');
+const worklet = join(site, 'worklet.js');
+globalThis.AudioWorkletNode = FakeAudioWorkletNode;
+
+const fixture = (name) => {
+  const hex = readFileSync(new URL(`tests/protocol/${name}`, repo), 'utf8').trim();
+  return Uint8Array.from(hex.match(/../g), (b) => parseInt(b, 16));
+};
+
+/** The song as a live edit that rebuilds the modules in `slots` and keeps
+ * every other one running. */
+function live(slots) {
+  const song = JSON.parse(patch);
+  const carry = song.modules.filter((m) => !slots.includes(m.slot)).map((m) => [m.slot, m.slot]);
+  return JSON.stringify({ ...song, carry });
+}
+
+/** Slots of the song's pedals. */
+const pedals = JSON.parse(patch)
+  .modules.filter((m) => /delay|reverb|drive|chorus|punch/.test(m.type))
+  .map((m) => m.slot);
+
+async function start(t, options = {}) {
+  const context = new FakeAudioContext(options);
+  await context.audioWorklet.addModule(worklet);
+  const audio = new Audio(context, wasm, module, () => patch);
+  await audio.boot();
+  t.after(() => audio.close());
+  return { context, audio };
+}
+
+/** Renders `seconds` in steps of about one status report, letting the
+ * messages between the threads through after each. */
+async function run(context, seconds) {
+  const step = Math.ceil(context.sampleRate / 30 / context.renderQuantumSize);
+  const quanta = Math.round((seconds * context.sampleRate) / context.renderQuantumSize);
+  for (let done = 0; done < quanta; done += step) {
+    context.render(Math.min(step, quanta - done));
+    await settle();
+  }
+}
+
+/** Renders a quantum at a time until `promise` settles, as the device
+ * would. */
+async function until(context, promise) {
+  let settled = false;
+  const result = promise.finally(() => (settled = true));
+  // Handled here, so a rejection is the caller's to see, not an unhandled one.
+  result.catch(() => {});
+  for (let i = 0; i < 4000 && !settled; i++) {
+    context.render(1);
+    await settle();
+  }
+  return result;
+}
+
+/** Loads the song and plays it in the block it is in place. */
+async function play(context, audio) {
+  const loaded = audio.load(patch);
+  audio.edit(records.play());
+  await until(context, loaded);
+}
+
+/** Makes the processor's next block trap, as a fault in the engine would. */
+function trap(audio) {
+  const processor = audio.node.processor;
+  processor.x = {
+    ...processor.x,
+    confu_process() {
+      throw new Error('a trap');
+    },
+  };
+}
+
+const rebuilt = (audio) => new Promise((resolve) => (audio.onrebuild = resolve));
+
+test('pattern.F5: the page reads the hello and the status as the engine writes them', () => {
+  assert.deepEqual(decodeHello(fixture('hello.hex').buffer), {
+    protocol: 15,
+    engine: [1, 2, 3],
+    flags: 1,
+    sampleRate: 48000,
+    maxBlock: 128,
+    memoryPages: 300,
+    outputs: 2,
+    inputs: 0,
+  });
+  assert.deepEqual(decodeStatus(fixture('status.hex').buffer), {
+    playing: true,
+    countingIn: false,
+    step: 2,
+    trips: 6,
+    frames: Number(0x0102030405060708n),
+    ticks: 1920.5,
+    lateEvents: 2,
+    droppedEvents: 3,
+    droppedMidi: 4,
+    lostMidi: 5,
+    peak: [0.5, -0],
+    load: 0.75,
+    worst: 1.25,
+    xruns: 7,
+    droppedFrames: 8,
+    timerErrors: 9,
+  });
+  // Too short, or a length past the bytes: refused.
+  assert.equal(decodeHello(fixture('hello.hex').slice(0, 24).buffer), undefined);
+  const longer = fixture('status.hex');
+  longer[0] += 8;
+  assert.equal(decodeStatus(longer.buffer), undefined);
+});
+
+test('pattern.F5: the transport records match the engine encoder byte for byte', () => {
+  // The shared fixture holds SetParam (12 bytes) and Note (16) first.
+  const bytes = fixture('fixture.hex').subarray(28, 48);
+  const ours = new Uint8Array(records.join(records.play(), records.stop(), records.seek(1920)));
+  assert.deepEqual(ours, bytes);
+});
+
+test('pattern.F5: the engine answers with its protocol, rate, block and channels', async (t) => {
+  const { audio } = await start(t, { renderQuantumSize: 256 });
+  const { protocol, sampleRate, maxBlock, outputs, inputs, flags } = audio.hello;
+  assert.deepEqual(
+    { protocol, sampleRate, maxBlock, outputs, inputs },
+    { protocol: PROTOCOL, sampleRate: 48000, maxBlock: 256, outputs: 2, inputs: 0 },
+  );
+  assert.equal(flags & 1, 1, 'built with SIMD128');
+});
+
+test('pattern.F5: the page refuses an engine older than its protocol, and one at another rate', async (t) => {
+  for (const [field, at, value, message] of [
+    ['protocol', 2, PROTOCOL - 1, /reload/],
+    ['sample rate', 12, 44100, /44100 Hz/],
+  ]) {
+    const context = new FakeAudioContext();
+    await context.audioWorklet.addModule(worklet);
+    // The worklet's hello, rewritten as the page receives it.
+    const Node = globalThis.AudioWorkletNode;
+    globalThis.AudioWorkletNode = class extends Node {
+      constructor(...args) {
+        super(...args);
+        let handler;
+        Object.defineProperty(this.port, 'onmessage', {
+          get: () => handler,
+          set: (f) => {
+            handler = f && ((e) => {
+              if (e.data.type === 'hello') {
+                const v = new DataView(e.data.bytes);
+                if (field === 'protocol') v.setUint16(at, value, true);
+                else v.setFloat32(at, value, true);
+              }
+              f(e);
+            });
+          },
+        });
+      }
+    };
+    const audio = new Audio(context, wasm, module, () => patch);
+    try {
+      await assert.rejects(audio.boot(), (error) => error instanceof Mismatch && message.test(error.message));
+    } finally {
+      globalThis.AudioWorkletNode = Node;
+    }
+    await settle();
+    context.render(1);
+    assert.equal(context.nodes[0].done, true, `the refused ${field}'s processor stopped`);
+    assert.equal(audio.node, undefined);
+  }
+});
+
+test('audio-host.starts-audio-from-engine-bytes-when: the worklet compiles the bytes itself', async (t) => {
+  const { context, audio } = await start(t, { cloneModules: false });
+  assert.equal(audio.cloneModules, false);
+  await play(context, audio);
+  await run(context, 0.5);
+  assert.equal(audio.status.playing, true);
+  assert.ok(Math.max(...audio.status.peak) > 0, 'it sounds');
+});
+
+for (const quantum of [128, 256]) {
+  test(`the song plays the native render's samples bit for bit in blocks of ${quantum}`, async (t) => {
+    const native = readWav(readFileSync(join(site, 'native.wav')));
+    const { context, audio } = await start(t, { renderQuantumSize: quantum });
+    await play(context, audio);
+    // `until` stopped after the block the song started in.
+    const frames = native[0].length;
+    const heard = [new Float32Array(frames), new Float32Array(frames)];
+    heard[0].set(context.lastBlock[0]);
+    heard[1].set(context.lastBlock[1]);
+    for (let at = quantum; at < frames; at += quantum) {
+      const block = context.render(1);
+      const n = Math.min(quantum, frames - at);
+      heard[0].set(block[0].subarray(0, n), at);
+      heard[1].set(block[1].subarray(0, n), at);
+    }
+    for (let c = 0; c < 2; c++) {
+      const a = new Uint32Array(heard[c].buffer);
+      const b = new Uint32Array(native[c].buffer);
+      const first = a.findIndex((bits, i) => bits !== b[i]);
+      assert.equal(first, -1, `channel ${c} differs from frame ${first}: ${heard[c][first]} ≠ ${native[c][first]}`);
+    }
+    assert.ok(native[0].some((x) => x !== 0), 'the reference is not silence');
+  });
+}
+
+test('audio-host.worklet-drives-real-playhead-output-meter: status 30 times a second', async (t) => {
+  const { context, audio } = await start(t);
+  const reports = [];
+  audio.onstatus = (status, at) => reports.push({ ...status, at });
+  await play(context, audio);
+  reports.length = 0;
+  await run(context, 1);
+  assert.ok(Math.abs(reports.length - 30) <= 1, `${reports.length} reports`);
+  const last = reports.at(-1);
+  assert.equal(last.playing, true);
+  assert.ok(last.ticks > 0, 'the playhead moves');
+  assert.ok(Math.max(...last.peak) > 0 && Math.max(...last.peak) <= 4, `peak ${last.peak}`);
+  assert.ok(reports.every((r, i) => i === 0 || (r.frames > reports[i - 1].frames && r.at > reports[i - 1].at)));
+  assert.ok(reports.every((r, i) => i === 0 || r.ticks > reports[i - 1].ticks));
+  // Reports the page has not handed back hold the worklet to four.
+  reports.length = 0;
+  context.render(Math.round(context.sampleRate / context.renderQuantumSize));
+  await settle();
+  assert.equal(reports.length, 4);
+});
+
+test('edits and loads apply in the order sent', async (t) => {
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  await run(context, 0.1);
+  // A fresh load stops the transport at its start, after the seek before it.
+  audio.edit(records.seek(3840));
+  await until(context, audio.load(patch));
+  await run(context, 0.1);
+  assert.equal(audio.status.playing, false);
+  assert.equal(audio.status.ticks, 0);
+  // A seek sent after it lands after it.
+  const loaded = audio.load(patch);
+  audio.edit(records.seek(1920));
+  await until(context, loaded);
+  await run(context, 0.1);
+  assert.equal(audio.status.ticks, 1920);
+});
+
+test('previews with one key collapse to the newest', async (t) => {
+  const { context, audio } = await start(t);
+  await until(context, audio.load(patch));
+  for (let i = 1; i <= 40; i++) audio.edit(records.seek(i * 10), 'position');
+  audio.edit(records.seek(1000));
+  for (let i = 1; i <= 3; i++) audio.edit(records.seek(2000 + i), 'position');
+  await run(context, 0.1);
+  assert.equal(audio.status.ticks, 2003);
+  assert.equal(audio.drained, audio.ticket);
+});
+
+test('edits past the window ask the page for its whole state', async (t) => {
+  const { context, audio } = await start(t);
+  await until(context, audio.load(patch));
+  let resyncs = 0;
+  audio.onresync = () => resyncs++;
+  for (let i = 0; i < WINDOW; i++) assert.equal(audio.edit(records.seek(i)), true);
+  assert.equal(audio.edit(records.seek(1)), false, 'the one past the window waits');
+  assert.equal(audio.edit(records.seek(2)), false, 'and so does what follows');
+  await run(context, 0.1);
+  assert.equal(resyncs, 1, 'once caught up, the page sends its state');
+  assert.equal(audio.edit(records.seek(7)), true, 'then edits flow again');
+});
+
+test('a malformed edit is cut short with a warning', async (t) => {
+  const { context, audio } = await start(t);
+  const warnings = [];
+  audio.onwarning = (text) => warnings.push(text);
+  audio.edit(new Uint8Array([5, 0, 8, 0, 1, 2]).buffer);
+  await run(context, 0.05);
+  assert.equal(warnings.length, 1);
+});
+
+test('audio-host.live-pedal-edit-builds-while-playing: the song plays on, unchanged, until the edit is in place', async (t) => {
+  assert.ok(pedals.length >= 2, `the song has pedals: ${pedals}`);
+  const a = await start(t);
+  const b = await start(t);
+  await play(a.context, a.audio);
+  await play(b.context, b.audio);
+  await run(a.context, 0.3);
+  await run(b.context, 0.3);
+  const before = b.audio.status.ticks;
+  const loaded = b.audio.load(live([pedals[0]]));
+  const blocks = [];
+  let settled = false;
+  loaded.finally(() => (settled = true));
+  while (!settled && blocks.length < 100) {
+    blocks.push([a.context.render(1), b.context.render(1)]);
+    await settle();
+  }
+  await loaded;
+  // The edit arrives after the first block, is parsed in the second, its
+  // pedal built in the third, and in place for the fourth: until then the
+  // song plays as if untouched.
+  assert.equal(blocks.length, 4);
+  for (const [x, y] of blocks.slice(0, -1)) assert.deepEqual(y, x);
+  await run(b.context, 0.1);
+  assert.equal(b.audio.status.playing, true);
+  assert.ok(b.audio.status.ticks > before);
+});
+
+test('audio-host.live-pedal-edits-faster-than-they-build: each lands, in order, and the song plays on', async (t) => {
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  await run(context, 0.2);
+  const order = [];
+  const first = audio.load(live(pedals)).then(() => order.push(1));
+  const second = audio.load(live([pedals[0]])).then(() => order.push(2));
+  const third = audio.load(live([pedals[1]])).then(() => order.push(3));
+  await until(context, Promise.all([first, second, third]));
+  assert.deepEqual(order, [1, 2, 3]);
+  await run(context, 0.1);
+  assert.equal(audio.status.playing, true);
+});
+
+test('a patch the engine refuses twice fails with its reason', async (t) => {
+  const { context, audio } = await start(t);
+  await assert.rejects(until(context, audio.load('{"not": "a patch"')), Refused);
+  assert.equal(context.nodes.length, 2, 'it was retried on a new processor');
+});
+
+test('audio-host.rejected-song-load-recovers-new-song: on the same context, stopped', async (t) => {
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  await run(context, 0.2);
+  // The first processor mangles the next load, as a broken one would.
+  const port = audio.node.port;
+  const post = port.postMessage.bind(port);
+  port.postMessage = (m, transfer) =>
+    post(m.type === 'load' ? { ...m, bytes: new Uint8Array([0x7b]).buffer } : m, transfer);
+  let reason;
+  audio.onrebuild = (r) => (reason = r);
+  await until(context, audio.load(patch));
+  assert.equal(reason, 'the engine refused a load');
+  assert.equal(context.nodes.length, 2);
+  assert.deepEqual(context.destination.connected, [context.nodes[1]]);
+  assert.equal(context.nodes[0].done, true, 'the first processor stopped');
+  await run(context, 0.1);
+  assert.equal(audio.status.playing, false, 'the new song waits, stopped');
+  assert.equal(audio.status.ticks, 0);
+});
+
+for (const playing of [false, true]) {
+  const id = `audio-host.rebuilds-crashed-audio-processor-while-${playing ? 'playing' : 'paused'}`;
+  test(`${id}: fades out, then restores the state and the position`, async (t) => {
+    const { context, audio } = await start(t);
+    await play(context, audio);
+    await run(context, 0.5);
+    if (!playing) {
+      audio.edit(records.stop());
+      await run(context, 0.1);
+    }
+    const before = audio.status;
+    assert.equal(before.playing, playing);
+    let states = 0;
+    audio.state = () => (states++, patch);
+    trap(audio);
+    // The fault's block ramps from the last sample to silence in 64 frames.
+    const last = context.lastBlock[0].at(-1);
+    const [left] = context.render(1);
+    assert.equal(left[0], Math.fround(last * (63 / 64)));
+    assert.ok(left.subarray(63).every((x) => x === 0));
+    // The next raises it, and the page rebuilds.
+    assert.equal(await until(context, rebuilt(audio)), 'the audio processor failed');
+    assert.equal(context.nodes.length, 2);
+    assert.equal(states, 1, "the page's state was loaded");
+    await run(context, 0.2);
+    assert.equal(audio.status.playing, playing);
+    if (playing) assert.ok(audio.status.ticks > before.ticks);
+    else assert.equal(audio.status.ticks, before.ticks);
+  });
+}
+
+test('pattern.D8: an injected failure recovers within one second', async (t) => {
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  await run(context, 0.3);
+  const from = context.frame;
+  trap(audio);
+  await until(context, rebuilt(audio));
+  // The transport edit the rebuild sent applies in the next block.
+  context.render(1);
+  await settle();
+  const seconds = (context.frame - from) / context.sampleRate;
+  assert.ok(seconds < 1, `${seconds} s`);
+  await run(context, 0.1);
+  assert.equal(audio.status.playing, true);
+});
+
+test('pattern.D8: a processor that stops reporting while the audio runs is rebuilt', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { context, audio } = await start(t);
+  await until(context, audio.load(patch));
+  await run(context, 0.1);
+  // Not while the context is suspended: nothing renders then.
+  await audio.suspend();
+  t.mock.timers.tick(STALL_MS * 3);
+  assert.equal(context.nodes.length, 1);
+  await audio.resume();
+  audio.node.port.other.held = true;
+  const reason = rebuilt(audio);
+  t.mock.timers.tick(STALL_MS / 2);
+  assert.equal(context.nodes.length, 1, 'one quiet check is not a stall');
+  t.mock.timers.tick(STALL_MS / 2);
+  assert.equal(await until(context, reason), 'the audio processor stalled');
+  assert.equal(context.nodes.length, 2);
+  assert.equal(context.nodes[0].done, true, 'the stalled processor was stopped');
+});
+
+test('a closed host leaves no processor running', async (t) => {
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  audio.close();
+  await settle();
+  context.render(1);
+  assert.equal(context.nodes[0].done, true);
+});
+
+test('audio-host.shows-interrupted-audio-resumes-next-gesture: without restarting playback', async (t) => {
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  await run(context, 0.2);
+  const events = [];
+  audio.oninterrupted = (on) => events.push(on);
+  await audio.suspend();
+  await audio.resume();
+  assert.deepEqual(events, [], 'a suspend of our own is no interruption');
+  const ticks = audio.status.ticks;
+  context.setState('interrupted');
+  assert.deepEqual(events, [true]);
+  await assert.rejects(audio.resume(), { name: 'InvalidStateError' });
+  context.setState('suspended');
+  assert.deepEqual(events, [true], 'still interrupted until it runs again');
+  await audio.resume();
+  assert.deepEqual(events, [true, false]);
+  await run(context, 0.1);
+  assert.equal(audio.status.playing, true);
+  assert.ok(audio.status.ticks > ticks, 'playback went on from where it was');
+  assert.equal(context.nodes.length, 1);
+});
+
+test('pattern.G3: device underruns count as xruns and take the engine a step down', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  await run(context, 0.1);
+  assert.equal(audio.status.step, 0);
+  context.playbackStats.underrunEvents = 3;
+  t.mock.timers.tick(STALL_MS / 2);
+  await run(context, 0.1);
+  assert.equal(audio.status.xruns, 3);
+  assert.equal(audio.status.droppedFrames, 0, 'how long is unknown');
+  // A dropout reads as a full load, which decays from there (τ 5 s).
+  assert.ok(audio.status.load > 0.9, `load ${audio.status.load}`);
+  assert.equal(audio.status.step, 1, 'shed');
+});

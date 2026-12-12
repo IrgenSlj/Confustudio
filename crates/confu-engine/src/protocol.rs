@@ -24,8 +24,9 @@
 //! | 14   | `Select`    | `u16 some, u16 0, u32 track`                     |
 //! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 0` |
 //!
-//! [`Encoder`] is the reference encoder; the web host's TypeScript encoder
-//! mirrors it.
+//! [`Encoder`] is the encoder: every host and the page's Rust use it. The
+//! browser host's JavaScript writes only the transport records it needs to
+//! restore a rebuilt engine, pinned to the same fixture.
 
 use crate::Engine;
 
@@ -139,6 +140,11 @@ pub enum Op<'a> {
         values: &'a [u8],
     },
 }
+
+/// Records `1..=VERSION` are applied. Records are only ever added, never
+/// changed, so an engine applies every record of a host with an equal or
+/// lower version ([`crate::hello`]).
+pub const VERSION: u16 = code::MIDI_INPUT;
 
 /// Record type codes.
 pub mod code {
@@ -281,7 +287,7 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     notes: p[1] != 0,
                     auto: p[2].checked_sub(1),
                 },
-                (code::SET_PARAM..=code::MIDI_INPUT, _) => {
+                (code::SET_PARAM..=VERSION, _) => {
                     failed = true;
                     return Some(Err(start));
                 }
@@ -628,8 +634,8 @@ mod tests {
         }
     }
 
-    /// The byte fixture shared with the web host's encoder test
-    /// (`app/src/protocol.test.ts`): both must produce exactly these bytes.
+    /// The byte fixture shared with the browser host's records test
+    /// (`crates/confu-web/js/test`): both must produce exactly these bytes.
     pub(crate) fn fixture() -> Encoder {
         let mut e = Encoder::default();
         e.set_param(3, 1, 0.25)
@@ -659,6 +665,28 @@ mod tests {
         );
         let stored = std::fs::read_to_string(path).expect("tests/protocol/fixture.hex");
         assert_eq!(hex, stored.trim());
+    }
+
+    #[test]
+    fn pattern_f5_every_record_past_the_version_is_skipped() {
+        // A new record without a new VERSION fails here: an engine would
+        // claim records it does not apply, or apply ones it does not claim.
+        for kind in VERSION + 1..VERSION + 8 {
+            for len in 0..=32 {
+                let mut e = Encoder::default();
+                e.header(kind, len);
+                e.bytes.resize(e.bytes.len() + len, 0);
+                e.play();
+                assert_eq!(decode(&e.bytes).collect::<Vec<_>>(), [Ok(Op::Play)]);
+            }
+        }
+        // And each record up to it is known: a wrong length is an error.
+        for kind in 1..=VERSION {
+            let mut e = Encoder::default();
+            e.header(kind, 2);
+            e.bytes.extend_from_slice(&[0, 0]);
+            assert_eq!(decode(&e.bytes).collect::<Vec<_>>(), [Err(0)], "{kind}");
+        }
     }
 
     #[test]

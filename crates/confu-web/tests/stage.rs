@@ -1,0 +1,154 @@
+//! The worklet's calls, run natively: a load builds one module a block and
+//! switches whole (B2), and the transport keeps going through a live one.
+
+use confu_web::{
+    Web, confu_apply, confu_create, confu_destroy, confu_input, confu_load, confu_output,
+    confu_process, confu_stage, confu_status,
+};
+
+const BLOCK: u32 = 128;
+const BEAT: &str = include_str!("../../../examples/beat.json");
+/// The beat's modules, in slots 0 to 11.
+const MODULES: usize = 12;
+const PLAY: [u8; 4] = [3, 0, 0, 0];
+
+struct Host(*mut Web);
+
+impl Host {
+    fn new() -> Self {
+        let web = confu_create(48_000.0, BLOCK);
+        assert!(!web.is_null());
+        Self(web)
+    }
+
+    fn put(&self, bytes: &[u8]) -> u32 {
+        let len = u32::try_from(bytes.len()).unwrap();
+        // SAFETY: a live engine; the input has room for `len` bytes.
+        unsafe {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), confu_input(self.0, len), bytes.len())
+        };
+        len
+    }
+
+    /// 0, or the length of the reason.
+    fn load(&self, json: &str) -> u32 {
+        let len = self.put(json.as_bytes());
+        // SAFETY: a live engine.
+        unsafe { confu_load(self.0, len) }
+    }
+
+    /// Blocks until the load is in place, rendering each.
+    fn stage(&self) -> usize {
+        let mut blocks = 0;
+        // SAFETY: a live engine.
+        while unsafe { confu_stage(self.0) } == 1 {
+            self.block();
+            blocks += 1;
+        }
+        blocks
+    }
+
+    fn play(&self) {
+        let len = self.put(&PLAY);
+        // SAFETY: a live engine.
+        assert_eq!(unsafe { confu_apply(self.0, len) }, len);
+    }
+
+    /// The block's largest sample, on either side.
+    fn block(&self) -> f32 {
+        // SAFETY: a live engine; each output holds `BLOCK` samples.
+        unsafe {
+            assert_eq!(confu_process(self.0, BLOCK), BLOCK);
+            (0..2)
+                .flat_map(|c| core::slice::from_raw_parts(confu_output(self.0, c), BLOCK as usize))
+                .fold(0.0, |peak: f32, x| peak.max(x.abs()))
+        }
+    }
+
+    /// Playing, and the playhead in ticks.
+    fn transport(&self) -> (bool, f64) {
+        // SAFETY: a live engine; the status is `status::LEN` bytes.
+        let s =
+            unsafe { core::slice::from_raw_parts(confu_status(self.0), confu_web::status::LEN) };
+        (
+            s[2] & 1 == 1,
+            f64::from_le_bytes(s[16..24].try_into().unwrap()),
+        )
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        // SAFETY: from `confu_create`, not used again.
+        unsafe { confu_destroy(self.0) };
+    }
+}
+
+/// The beat as a live edit: every slot keeps running except `rebuilt`.
+fn live(rebuilt: &[usize]) -> String {
+    let carry: Vec<String> = (0..MODULES)
+        .filter(|s| !rebuilt.contains(s))
+        .map(|s| format!("[{s},{s}]"))
+        .collect();
+    format!(
+        "{{\"carry\":[{}],{}",
+        carry.join(","),
+        &BEAT.trim_start()[1..]
+    )
+}
+
+#[test]
+fn a_load_builds_one_module_a_block_then_switches_whole() {
+    let host = Host::new();
+    assert_eq!(host.load(BEAT), 0);
+    // The empty engine plays on while the beat builds; nothing waits after.
+    assert_eq!(host.stage(), MODULES);
+    // SAFETY: a live engine.
+    assert_eq!(unsafe { confu_stage(host.0) }, 0, "nothing is left");
+    host.play();
+    assert!(
+        (0..200).map(|_| host.block()).any(|peak| peak > 0.01),
+        "the beat sounds"
+    );
+}
+
+#[test]
+fn a_live_load_builds_only_its_new_modules_and_the_beat_plays_through() {
+    let host = Host::new();
+    assert_eq!(host.load(BEAT), 0);
+    host.stage();
+    host.play();
+    for _ in 0..100 {
+        host.block();
+    }
+    let (_, before) = host.transport();
+    assert_eq!(host.load(&live(&[3, 7])), 0);
+    assert_eq!(host.stage(), 2);
+    host.block();
+    let (playing, after) = host.transport();
+    assert!(playing && after > before, "{before} → {after}");
+}
+
+#[test]
+fn a_load_begun_while_one_builds_puts_that_one_in_place_first() {
+    let host = Host::new();
+    assert_eq!(host.load(BEAT), 0);
+    host.stage();
+    host.play();
+    // The second live edit is begun against the first: were the first not
+    // in place, the engine would refuse it as stale.
+    assert_eq!(host.load(&live(&[3])), 0);
+    assert_eq!(host.load(&live(&[5])), 0);
+    assert_eq!(host.stage(), 1);
+    assert!(host.transport().0);
+}
+
+#[test]
+fn a_refused_load_leaves_the_one_being_built() {
+    let host = Host::new();
+    assert_eq!(host.load(BEAT), 0);
+    // SAFETY: a live engine.
+    assert_eq!(unsafe { confu_stage(host.0) }, 1);
+    assert!(host.load("{\"not\": \"a patch\"") > 0);
+    assert_eq!(host.stage(), MODULES - 1);
+}

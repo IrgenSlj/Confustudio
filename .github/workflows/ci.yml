@@ -28,6 +28,11 @@ jobs:
           workspaces: |
             .
             target/legacy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: cargo xtask check
+      - name: Run the browser host's tests on the engine built for it
+        run: cargo xtask web test
       - name: Rerun the checks of passing ledger rows
         run: cargo xtask ledger verify

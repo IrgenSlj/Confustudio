@@ -189,6 +189,12 @@ stays clock-free and takes a `Step` per block, so a render never sheds.
   load with τ = 5 s, the same at any block size. A time over four periods is
   a timer error and is ignored. Browser underruns come from `playbackStats`
   and count as full load.
+- A coarse clock is timed in windows. A worklet mostly has only
+  `Date.now()`, in whole milliseconds against a 2.7 ms block, and one block
+  at a time its rounding alone sheds at a true load of 0.76. The host learns
+  the clock's step q from its readings and sums blocks into windows of
+  q² ÷ (4 p · 0.05²), so rounding moves the load by under 0.05: one block
+  on a fine clock, 40 ms on whole milliseconds.
 - One step at a time: up at load 0.9 once the step has held 1 s, down below
   0.5 once it has held 10 s. The first spike sheds at once. The gap stops a
   step's own relief from flapping it.
@@ -525,9 +531,11 @@ in workers with their own instances.
 
 Engine memory is pre-sized and never grows inside `process`.
 
-**F5 Handshake.** At boot the host and engine exchange protocol and engine
-versions, block size (`renderQuantumSize`), sample rate, transport kind,
-SIMD build and memory pages. Binary fixtures pin the protocol.
+**F5 Handshake.** The host makes the engine with the device's sample rate
+and block size (`renderQuantumSize`); the engine answers with a hello: its
+protocol and engine versions, rate, largest block, SIMD build, memory
+pages and its audio channels in port order. The host refuses an engine older than its protocol (in a browser, a
+stale cache) and reloads. Binary fixtures pin the records and the hello.
 
 **F6 Browser life cycle.**
 - Hidden, silent pages are throttled after five minutes; a wake lock and a
@@ -566,8 +574,11 @@ differences go in `tests/oracle/approved.json` with the owner's reason.
   functions are recorded by hash, so a run tests what changed;
 - one end-to-end script per mode, driven through `ui.pointer`.
 
-**G3 Counters.** A block-time histogram, xruns, event overflow, late events
-and dropped frames, shown in a debug panel and sent in telemetry.
+**G3 Counters.** The engine counts late events, event overflow, lost MIDI
+and guard trips; the host counts each block's render time as a share of
+its budget (a histogram that sets B10's timer errors apart), xruns and
+dropped frames. Counts only rise; a debug panel and telemetry show the
+change between reads.
 
 **G4 One command.** `cargo xtask check` runs exactly what CI runs.
 

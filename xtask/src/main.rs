@@ -9,6 +9,7 @@ mod mutants;
 mod oracle;
 mod realtime;
 mod sha256;
+mod web;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -32,7 +33,11 @@ cargo xtask <task>
   mutants [--list | --check] [--all] [--jobs N] [FILE...]
                          plant faults one at a time in the core functions not recorded as
                          tested, run the tests, record those caught; --check runs nothing
-  loom                   test the real-time primitives, then model-check them";
+  loom                   test the real-time primitives, then model-check them
+  web [--record | test [ROW]]
+                         build the engine for the browser, audit its imports, exports and
+                         size (--record: accept the size), assemble target/site/next;
+                         test: run the host's tests (those named by ROW) on it";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -51,6 +56,7 @@ fn main() -> ExitCode {
         ["layers"] => layers::check(),
         ["mutants", rest @ ..] => mutants::cli(rest),
         ["loom"] => check::rt(),
+        ["web", rest @ ..] => web::cli(rest),
         [] | ["help"] | ["--help"] | ["-h"] => {
             println!("{HELP}");
             Ok(())

@@ -16,8 +16,10 @@
 //!   the audio thread; [`Engine::load`] stages and installs in one call.
 
 pub mod bypass;
+pub mod counters;
 pub mod guard;
 pub mod heap_guard;
+pub mod hello;
 mod live;
 pub mod load;
 pub mod metronome;
@@ -336,6 +338,20 @@ impl Engine {
     /// Largest block `process` renders at once internally.
     pub fn max_block(&self) -> usize {
         self.max_block
+    }
+
+    /// What this engine tells its host at boot (F5).
+    pub fn hello(&self) -> hello::Hello {
+        hello::Hello {
+            protocol: protocol::VERSION,
+            engine: hello::ENGINE,
+            flags: hello::FLAGS,
+            sample_rate: self.sample_rate,
+            max_block: u32::try_from(self.max_block).unwrap_or(u32::MAX),
+            memory_pages: hello::memory_pages(),
+            outputs: 2,
+            inputs: 0,
+        }
     }
 
     /// Execution order of the occupied slots.
@@ -840,6 +856,18 @@ impl Engine {
             n += 1;
         }
         n
+    }
+
+    /// The engine's counts since it was made (G3). Does not allocate.
+    pub fn counters(&self) -> counters::Counters {
+        counters::Counters {
+            frames: self.frame,
+            late_events: self.late_events(),
+            dropped_events: self.dropped_events,
+            dropped_midi: self.dropped_midi(),
+            lost_midi: self.midi_lost(),
+            trips: self.trips,
+        }
     }
 
     /// Live events that played after their frame since the engine was
@@ -1709,6 +1737,7 @@ mod tests {
         }
         block(&mut engine);
         assert_eq!(engine.dropped_events(), 88, "the synth's input");
+        assert_eq!(engine.counters().dropped_events, 88);
     }
 
     /// An oscillator into an overdrive, with the slot `poisoned` wrapped.
@@ -1760,6 +1789,7 @@ mod tests {
                 dry_peak = dry.iter().fold(dry_peak, |m, x| m.max(x.abs()));
             }
             assert_eq!(engine.trips(), 1, "a switched-off pedal stops running");
+            assert_eq!(engine.counters().trips, 1);
             assert!(engine.take_trip(1));
             assert!(!engine.take_trip(1) && !engine.take_trip(0));
             assert_eq!(

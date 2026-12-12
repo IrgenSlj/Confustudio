@@ -1,5 +1,22 @@
 {
-  "milestone": "M3",
-  "tests": 742,
-  "blocked": []
+  "milestone": "M4",
+  "tests": 768,
+  "blocked": [
+    {
+      "row": "audio-host.device-setup",
+      "question": "A port with no channel routing plays the selected track; a channel-routed port plays the track set to that channel; turning a port off ends its held notes. OK?"
+    },
+    {
+      "row": "audio-host.device-setup",
+      "question": "New tracks: MIDI channels assigned by track order (track 1 on channel 1), or all on omni?"
+    },
+    {
+      "row": "audio-host.device-setup",
+      "question": "A device is recognised across reconnects by its name and port index. OK?"
+    },
+    {
+      "row": "audio-host.device-setup",
+      "question": "Audio inputs: at most 32, paired as stereo by default. OK?"
+    }
+  ]
 }

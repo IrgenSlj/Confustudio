@@ -179,6 +179,7 @@ fn pattern_h2_a_host_that_falls_behind_loses_starts_never_a_release() {
     }
     e.process(&mut l, &mut r);
     assert!(e.dropped_midi() > 0);
+    assert_eq!(e.counters().dropped_midi, e.dropped_midi());
     let mut out: Vec<MidiEvent> = e.drain_midi().collect();
     assert_eq!(out.len(), confu_engine::MIDI_QUEUE);
     // The host catches up: the owed releases follow on the next block.

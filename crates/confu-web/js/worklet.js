@@ -1,0 +1,260 @@
+// The audio thread: runs the engine (confu_web.wasm) one render quantum at
+// a time. Loaded with `audioWorklet.addModule`; the page talks to it only
+// through host.js.
+//
+// Messages from the page, applied in the order they arrive:
+//   {type: 'edit', bytes, key?, ticket}   control records (one transaction)
+//   {type: 'load', bytes, id}             patch JSON as UTF-8, built a module
+//                                         a block; what follows it waits
+//   {type: 'underrun', count}             the device played without audio
+//   {type: 'recycle', buffer}             a status buffer back to the pool
+//   {type: 'close'}                       the page is done with it: it
+//                                         stops, and its engine goes with it
+// Messages to the page:
+//   {type: 'hello', bytes}                once, after boot (F5)
+//   {type: 'loaded', id}                  the load is in place
+//   {type: 'rejected', id, bytes}         its reason, as UTF-8
+//   {type: 'drained', ticket}             every edit up to it was applied
+//   {type: 'overflow'}                    edits were dropped: resync
+//   {type: 'status', buffer, at}          about 30 a second; `at` is the
+//                                         context frame after the block
+//   {type: 'warning', text}               at most once a second
+//
+// The scope has no TextEncoder or TextDecoder, and in most engines no
+// `performance`: text crosses as bytes, and load timing falls back to
+// `Date`, whose step the engine learns (B10).
+
+/** Frames the output ramps over to silence when the engine stops short or
+ * faults: 1.3 ms at 48 kHz, long enough to hide the step. */
+const FADE_FRAMES = 64;
+/** Transactions and bytes applied per block; the rest waits a block. */
+const BLOCK_EDITS = 16;
+const BLOCK_BYTES = 12 * 1024;
+/** The edit backlog the worklet holds before dropping edits. Previews
+ * (edits with a key) stop short of it so commits and releases still fit.
+ * Loads always queue: each replaces what came before it. */
+const QUEUE_EDITS = 128;
+const QUEUE_BYTES = 256 * 1024;
+const PREVIEW_EDITS = QUEUE_EDITS - BLOCK_EDITS;
+const PREVIEW_BYTES = QUEUE_BYTES - BLOCK_BYTES;
+/** Status buffers in flight; a report waits when all are with the page. */
+const STATUS_BUFFERS = 4;
+const STATUS_LEN = 96;
+const STATUS_PER_SECOND = 30;
+
+/** Seconds on the best clock the scope has, for load timing only (B10). */
+const now = globalThis.performance ? () => performance.now() / 1000 : () => Date.now() / 1000;
+
+class ConfuProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const { module, bytes, block } = options.processorOptions;
+    this.x = new WebAssembly.Instance(module ?? new WebAssembly.Module(bytes), {}).exports;
+    this.web = this.x.confu_create(sampleRate, block);
+    if (!this.web) throw new Error(`the engine refused ${sampleRate} Hz in blocks of ${block}`);
+    this.block = block;
+    this.buffer = null;
+    this.views();
+    this.queue = [];
+    this.queuedBytes = 0;
+    // The load being built, a module a block; nothing after it applies yet.
+    this.staging = undefined;
+    // The highest edit ticket applied, and the highest dropped; a dropped
+    // one counts as drained once nothing before it waits.
+    this.ticket = 0;
+    this.dropped = 0;
+    this.sent = 0;
+    this.lastWarning = -Infinity;
+    this.pool = Array.from({ length: STATUS_BUFFERS }, () => new ArrayBuffer(STATUS_LEN));
+    // Frames since the last status, its phase kept so reports average
+    // STATUS_PER_SECOND at any block size; the first block reports.
+    this.sinceStatus = sampleRate / STATUS_PER_SECOND;
+    this.last = [0, 0];
+    this.fault = undefined;
+    this.port.onmessage = (e) => this.receive(e.data);
+    const hello = this.x.confu_hello(this.web);
+    this.port.postMessage({ type: 'hello', bytes: this.bytes(hello, this.u16(hello)) });
+  }
+
+  /** Makes the views on the engine's memory again after it grew. */
+  views() {
+    const buffer = this.x.memory.buffer;
+    if (buffer === this.buffer) return;
+    this.buffer = buffer;
+    this.memory = new Uint8Array(buffer);
+    this.outputs = [];
+    for (let c = 0; ; c++) {
+      const at = this.x.confu_output(this.web, c);
+      if (!at) break;
+      this.outputs.push(new Float32Array(buffer, at, this.block));
+    }
+  }
+
+  u16(at) {
+    return this.memory[at] | (this.memory[at + 1] << 8);
+  }
+
+  /** A copy of `len` bytes of the engine's memory at `at`. */
+  bytes(at, len) {
+    return this.memory.slice(at, at + len).buffer;
+  }
+
+  /** Copies `bytes` to the engine's input; returns their length. May grow
+   * the memory, so only on receipt or between blocks. */
+  put(bytes) {
+    const at = this.x.confu_input(this.web, bytes.byteLength);
+    this.views();
+    this.memory.set(bytes, at);
+    return bytes.byteLength;
+  }
+
+  receive(m) {
+    if (!this.web) return;
+    if (m.type === 'close') {
+      // A processor runs until it says it is done, connected or not. Its
+      // instance and memory go with it; one that trapped is not called.
+      this.web = 0;
+    } else if (m.type === 'edit' || m.type === 'load') {
+      this.enqueue(m);
+    } else if (m.type === 'underrun') {
+      // The page knows how many, not how long.
+      for (let i = Math.min(m.count >>> 0, 64); i > 0; i--) this.x.confu_underrun(this.web, 0);
+    } else if (m.type === 'recycle' && m.buffer.byteLength === STATUS_LEN && this.pool.length < STATUS_BUFFERS) {
+      this.pool.push(m.buffer);
+    }
+  }
+
+  enqueue(m) {
+    const bytes = new Uint8Array(m.bytes);
+    if (m.type === 'edit' && m.key !== undefined) {
+      // A preview replaces the one at the tail only: an edit between the
+      // two may have read the earlier value.
+      const tail = this.queue[this.queue.length - 1];
+      if (tail?.key === m.key && tail.bytes.byteLength === bytes.byteLength) {
+        tail.bytes = bytes;
+        tail.ticket = m.ticket;
+        return;
+      }
+      if (this.queue.length >= PREVIEW_EDITS || this.queuedBytes + bytes.byteLength > PREVIEW_BYTES) {
+        this.dropped = Math.max(this.dropped, m.ticket);
+        return;
+      }
+    }
+    // One transaction may pass the byte limit on its own; the limit stops
+    // more piling up behind it.
+    const full = this.queue.length >= QUEUE_EDITS || (this.queue.length && this.queuedBytes + bytes.byteLength > QUEUE_BYTES);
+    if (m.type === 'edit' && full) {
+      this.dropped = Math.max(this.dropped, m.ticket);
+      this.port.postMessage({ type: 'overflow' });
+      return;
+    }
+    // Grow the input now, not in the render callback.
+    this.x.confu_input(this.web, bytes.byteLength);
+    this.views();
+    this.queue.push({ type: m.type, bytes, key: m.key, ticket: m.ticket ?? 0, id: m.id });
+    this.queuedBytes += bytes.byteLength;
+  }
+
+  warn(text) {
+    if (currentTime - this.lastWarning < 1) return;
+    this.lastWarning = currentTime;
+    this.port.postMessage({ type: 'warning', text });
+  }
+
+  /** Applies whole transactions in order, up to the block's budget. A
+   * load parses its patch in one block and builds one module in each block
+   * after; once it is in place, what followed it applies. */
+  apply() {
+    let edits = 0;
+    let bytes = 0;
+    if (this.staging) {
+      const building = this.x.confu_stage(this.web);
+      this.views();
+      if (!building) {
+        this.port.postMessage({ type: 'loaded', id: this.staging.id });
+        this.staging = undefined;
+      }
+    }
+    while (this.queue.length && !this.staging) {
+      const m = this.queue[0];
+      if (edits && (edits === BLOCK_EDITS || bytes + m.bytes.byteLength > BLOCK_BYTES)) break;
+      this.queue.shift();
+      this.queuedBytes -= m.bytes.byteLength;
+      const len = this.put(m.bytes);
+      if (m.type === 'load') {
+        const why = this.x.confu_load(this.web, len);
+        this.views();
+        if (why) {
+          this.port.postMessage({ type: 'rejected', id: m.id, bytes: this.bytes(this.x.confu_error(this.web), why) });
+        } else {
+          this.staging = m;
+        }
+      } else {
+        if (this.x.confu_apply(this.web, len) !== len) this.warn('A malformed audio edit was cut short.');
+        this.ticket = Math.max(this.ticket, m.ticket);
+      }
+      edits++;
+      bytes += m.bytes.byteLength;
+    }
+    if (!this.queue.length && !this.staging) this.ticket = Math.max(this.ticket, this.dropped);
+    if (this.ticket !== this.sent) {
+      this.sent = this.ticket;
+      this.port.postMessage({ type: 'drained', ticket: this.ticket });
+    }
+  }
+
+  process(_inputs, outputs) {
+    if (!this.web) return false;
+    const out = outputs[0];
+    const frames = out[0]?.length ?? 0;
+    // An engine that trapped is in an unknown state: this quantum fades
+    // out, and the next raises the fault, so the page rebuilds against
+    // silence rather than a step.
+    if (this.fault !== undefined) throw this.fault;
+    for (let offset = 0; offset < frames; offset += this.block) {
+      try {
+        this.apply();
+        this.render(out, offset, Math.min(frames - offset, this.block));
+      } catch (error) {
+        this.fault = error ?? new Error('the engine faulted');
+        this.fade(out, offset, frames);
+        break;
+      }
+    }
+    return true;
+  }
+
+  render(out, offset, frames) {
+    const start = now();
+    const n = this.x.confu_process(this.web, frames);
+    this.x.confu_timed(this.web, now() - start);
+    for (let c = 0; c < out.length; c++) {
+      const from = this.outputs[c];
+      const to = out[c];
+      if (from) for (let i = 0; i < n; i++) to[offset + i] = from[i];
+    }
+    if (n) for (let c = 0; c < 2; c++) this.last[c] = out[c]?.[offset + n - 1] ?? 0;
+    if (n < frames) this.fade(out, offset + n, offset + frames);
+    this.sinceStatus += n;
+    const every = sampleRate / STATUS_PER_SECOND;
+    if (this.sinceStatus >= every && this.pool.length) {
+      this.sinceStatus %= every;
+      const buffer = this.pool.pop();
+      const at = this.x.confu_status(this.web);
+      new Uint8Array(buffer).set(this.memory.subarray(at, at + STATUS_LEN));
+      this.port.postMessage({ type: 'status', buffer, at: currentFrame + offset + n }, [buffer]);
+    }
+  }
+
+  /** Ramps from the last sample heard to silence over `[from, to)`. */
+  fade(out, from, to) {
+    for (let c = 0; c < out.length; c++) {
+      const last = this.last[c] ?? 0;
+      for (let i = from; i < to; i++) out[c][i] = last * Math.max(0, 1 - (i - from + 1) / FADE_FRAMES);
+    }
+    const left = Math.max(0, 1 - (to - from) / FADE_FRAMES);
+    for (let c = 0; c < this.last.length; c++) this.last[c] *= left;
+  }
+}
+
+registerProcessor('confu', ConfuProcessor);

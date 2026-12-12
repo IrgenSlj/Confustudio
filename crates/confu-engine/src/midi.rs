@@ -316,6 +316,28 @@ mod tests {
     }
 
     #[test]
+    fn a_port_past_the_last_owes_its_release_on_the_last() {
+        let mut q = MidiQueue::new();
+        while q.room() > 0 {
+            q.push(ev(0, 0xB0, 1));
+        }
+        q.push(MidiEvent {
+            frame: 1,
+            port: u8::MAX,
+            bytes: [0x82, 60, 0],
+        });
+        q.drain().for_each(drop);
+        q.pay(2);
+        let got: Vec<MidiEvent> = q.drain().collect();
+        let last = MidiEvent {
+            frame: 2,
+            port: PORTS as u8 - 1,
+            bytes: [0x82, 60, RELEASE_VELOCITY],
+        };
+        assert_eq!(got, [last]);
+    }
+
+    #[test]
     fn what_a_module_could_not_send_counts_as_dropped() {
         use confu_sdk::{EventKind, ModuleFactory, NoteId};
         let flood = |module: &mut dyn Module| {

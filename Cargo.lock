@@ -243,6 +243,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-web"
+version = "0.1.0"
+dependencies = [
+ "confu-engine",
+ "confu-modules",
+ "confu-rt",
+]
+
+[[package]]
 name = "core_detect"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

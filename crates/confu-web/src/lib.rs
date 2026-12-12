@@ -1,0 +1,368 @@
+//! The engine in a browser's audio worklet.
+//!
+//! Plain `extern "C"` exports and no imports: the worklet instantiates the
+//! module with `{}`, and `cargo xtask web` refuses a build that imports
+//! anything. Every pointer is an offset into the module's memory.
+//!
+//! From the worklet:
+//!
+//! ```text
+//! const web = confu_create(sampleRate, renderQuantumSize);  // 0: refused
+//! hello at confu_hello(web), hello::LEN bytes                 (F5)
+//! write a patch's JSON at confu_input(web, n); confu_load(web, n)
+//! each block: confu_stage(web) while a load builds, then nothing after it
+//!             write records at confu_input(web, n); confu_apply(web, n)
+//!             t = clock; confu_process(web, frames); confu_timed(web, clock - t)
+//!             read channel c of the block at confu_output(web, c)
+//! on a dropout the page heard of: confu_underrun(web, frames)
+//! now and then: status at confu_status(web), status::LEN bytes
+//! ```
+//!
+//! The hello names the output channels, in port order (the program pair
+//! first). The clock is whatever the worklet scope has, in seconds: the
+//! engine learns its step and times blocks in windows it resolves (B10,
+//! [`Timing`]).
+//!
+//! A load builds one new module per block and switches whole once all are
+//! built (B2): the worklet's clock is too coarse to time a budget, and one
+//! module is the smallest step there is.
+//!
+//! `confu_create`, `confu_input`, `confu_load` and `confu_stage` allocate
+//! and may grow the memory, which detaches every view on it: the worklet
+//! makes its views again after them. Nothing else allocates.
+
+pub mod status;
+
+use confu_engine::counters::{HostCounters, LOAD_BINS};
+use confu_engine::load::{Overload, Timed, Timing};
+use confu_engine::{Engine, Graph, Patch, Stager, Staging, hello, protocol};
+use confu_rt::trash::{self, Collector, Trash};
+use status::Status;
+
+/// The largest block a host may ask for.
+pub const MAX_BLOCK: u32 = 1 << 14;
+
+/// One engine and the buffers it shares with the worklet.
+pub struct Web {
+    engine: Engine,
+    stager: Stager,
+    /// The load being built.
+    staging: Option<Staging>,
+    /// The graph the last install replaced, until the next one.
+    trash: Trash<Box<Graph>>,
+    collector: Collector<Box<Graph>>,
+    sample_rate: f32,
+    /// One block per output channel the hello names.
+    outputs: Vec<Vec<f32>>,
+    /// Frames the last [`confu_process`] rendered and no
+    /// [`confu_timed`] has timed yet.
+    untimed: usize,
+    timing: Timing,
+    overload: Overload,
+    host: HostCounters,
+    /// Patch JSON or control records from the worklet.
+    input: Vec<u8>,
+    /// Why the last load failed, as UTF-8.
+    error: Vec<u8>,
+    hello: [u8; hello::LEN],
+    status: [u8; status::LEN],
+    /// The largest output sample on each side since the last status.
+    peak: [f32; 2],
+}
+
+/// An engine with no patch, for a device at `sample_rate` that asks for
+/// blocks of `block` frames, or null when either is out of range. Allocates.
+#[unsafe(no_mangle)]
+pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
+    if !(sample_rate.is_finite() && sample_rate > 0.0 && (1..=MAX_BLOCK).contains(&block)) {
+        return core::ptr::null_mut();
+    }
+    let block = block as usize;
+    let engine = Engine::new(&confu_modules::MODULES, sample_rate, block);
+    let channels = usize::from(engine.hello().outputs);
+    let (trash, collector) = trash::channel(1);
+    Box::into_raw(Box::new(Web {
+        stager: engine.stager(),
+        staging: None,
+        trash,
+        collector,
+        engine,
+        sample_rate,
+        outputs: vec![vec![0.0; block]; channels],
+        untimed: 0,
+        timing: Timing::default(),
+        overload: Overload::default(),
+        host: HostCounters::default(),
+        input: Vec::new(),
+        error: Vec::new(),
+        hello: [0; hello::LEN],
+        status: [0; status::LEN],
+        peak: [0.0; 2],
+    }))
+}
+
+/// Frees an engine.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is not used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_destroy(web: *mut Web) {
+    if !web.is_null() {
+        // SAFETY: the caller hands back a pointer from `Box::into_raw`.
+        drop(unsafe { Box::from_raw(web) });
+    }
+}
+
+/// The engine's hello (F5), [`hello::LEN`] bytes.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_hello(web: *mut Web) -> *const u8 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return core::ptr::null();
+    };
+    web.hello = web.engine.hello().encode();
+    web.hello.as_ptr()
+}
+
+/// Room for `len` bytes of input, for the next [`confu_load`] or
+/// [`confu_apply`]. Allocates only past every earlier request.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_input(web: *mut Web, len: u32) -> *mut u8 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return core::ptr::null_mut();
+    };
+    web.input.resize(len as usize, 0);
+    web.input.as_mut_ptr()
+}
+
+/// Begins loading the patch JSON in the first `len` input bytes; then
+/// [`confu_stage`] builds it. A fresh load stops the transport at tick 0.
+/// 0 when the patch was good; otherwise the length of the reason at
+/// [`confu_error`], and the engine plays on as it was. A load still being
+/// built is finished first. Allocates.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_load(web: *mut Web, len: u32) -> u32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return 0;
+    };
+    let text = web
+        .input
+        .get(..len as usize)
+        .ok_or_else(|| "the patch is longer than the input".to_owned())
+        .and_then(|b| core::str::from_utf8(b).map_err(|e| format!("the patch is not UTF-8: {e}")));
+    match text.and_then(|t| Patch::from_json(t, &confu_modules::MODULES)) {
+        Ok(patch) => {
+            web.install();
+            web.staging = Some(web.stager.begin(patch));
+            web.error.clear();
+            0
+        }
+        Err(why) => {
+            web.error = why.into_bytes();
+            u32::try_from(web.error.len()).unwrap_or(u32::MAX).max(1)
+        }
+    }
+}
+
+/// Builds the next new module of the load [`confu_load`] began: 1 while
+/// more is left, 0 once the load is in place, or when none was waiting.
+/// The install between blocks only moves and swaps; the graph it replaced
+/// is freed at the next install. Allocates.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_stage(web: *mut Web) -> u32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return 0;
+    };
+    let Some(staging) = web.staging.as_mut() else {
+        return 0;
+    };
+    if staging.step() {
+        return 1;
+    }
+    web.install();
+    0
+}
+
+impl Web {
+    /// Finishes the load being built, if any, and switches to it.
+    fn install(&mut self) {
+        let Some(staging) = self.staging.take() else {
+            return;
+        };
+        self.collector.collect();
+        // The trash was just emptied, and the stager began this graph
+        // against the one running: nothing refuses it.
+        if let Err(refused) = self.engine.install(staging.finish(), &mut self.trash) {
+            unreachable!("the engine refused a staged graph: {refused:?}");
+        }
+    }
+}
+
+/// Why the last [`confu_load`] failed, as UTF-8.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_error(web: *mut Web) -> *const u8 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    unsafe { web.as_ref() }.map_or(core::ptr::null(), |web| web.error.as_ptr())
+}
+
+/// Applies the control records in the first `len` input bytes
+/// ([`protocol`]). Returns the bytes read: `len`, or the position of a
+/// malformed record, where it stopped; the records before it took effect.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_apply(web: *mut Web, len: u32) -> u32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return 0;
+    };
+    let len = (len as usize).min(web.input.len());
+    match protocol::apply(&mut web.engine, &web.input[..len]) {
+        Ok(_) => len as u32,
+        Err(at) => at as u32,
+    }
+}
+
+/// Renders `frames`, at most the block size, into the output buffers and
+/// returns how many it rendered.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return 0;
+    };
+    let [left, right, ..] = web.outputs.as_mut_slice() else {
+        return 0;
+    };
+    let n = (frames as usize).min(left.len());
+    let (left, right) = (&mut left[..n], &mut right[..n]);
+    web.engine.process(left, right);
+    for (peak, side) in web.peak.iter_mut().zip([&*left, &*right]) {
+        *peak = side.iter().fold(*peak, |m, x| m.max(x.abs()));
+    }
+    web.untimed = n;
+    n as u32
+}
+
+/// The last block's samples on output `channel`, as many as the block
+/// size; null past the channels the hello names.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_output(web: *mut Web, channel: u32) -> *const f32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    unsafe { web.as_ref() }
+        .and_then(|web| web.outputs.get(channel as usize))
+        .map_or(core::ptr::null(), |out| out.as_ptr())
+}
+
+/// The last [`confu_process`] read `seconds` on the worklet's clock. Feeds
+/// the load (B10) and the histogram (G3), and steps the engine when the
+/// load says so. Returns the step: 0 full, 1 shed, 2 draft.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_timed(web: *mut Web, seconds: f32) -> u32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return 0;
+    };
+    if web.untimed > 0 {
+        let period = web.untimed as f32 / web.sample_rate;
+        web.untimed = 0;
+        let timed = web.timing.block(seconds, period);
+        web.host.load.record_timed(timed);
+        if let Timed::Window { elapsed, period } = timed {
+            web.engine.set_step(web.overload.observe(elapsed, period));
+        }
+    }
+    status::step_number(web.overload.step())
+}
+
+/// The page heard the device play `frames` without audio (0 when it does
+/// not know how many): counts it and steps the engine as for a full load.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_underrun(web: *mut Web, frames: u32) -> u32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return 0;
+    };
+    web.host.xruns = web.host.xruns.saturating_add(1);
+    web.host.dropped_frames = web.host.dropped_frames.saturating_add(u64::from(frames));
+    web.engine.set_step(web.overload.underrun());
+    status::step_number(web.overload.step())
+}
+
+/// The render-time histogram (G3): [`LOAD_BINS`] counts, for a debug
+/// panel.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_load_bins(web: *mut Web) -> *const u64 {
+    const _: () = assert!(LOAD_BINS == 23, "the page reads 23 bins");
+    // SAFETY: the caller passes a live engine, used by one thread.
+    unsafe { web.as_ref() }.map_or(core::ptr::null(), |web| web.host.load.bins().as_ptr())
+}
+
+/// The status now ([`status`]), [`status::LEN`] bytes; the output peak
+/// starts again from silence.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return core::ptr::null();
+    };
+    let e = &web.engine;
+    let flags = if e.playing() { status::PLAYING } else { 0 }
+        | if e.counting_in() {
+            status::COUNTING_IN
+        } else {
+            0
+        }
+        | status::step_flags(web.overload.step());
+    let host = &web.host;
+    web.status = Status {
+        flags,
+        counters: e.counters(),
+        ticks: e.position(),
+        peak: core::mem::take(&mut web.peak),
+        load: web.overload.load(),
+        worst: host.load.worst(),
+        xruns: host.xruns,
+        dropped_frames: host.dropped_frames,
+        timer_errors: host.load.timer_errors(),
+    }
+    .encode();
+    web.status.as_ptr()
+}

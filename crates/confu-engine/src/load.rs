@@ -8,6 +8,11 @@
 //! dropouts only afterwards (a browser's playback statistics) reports each
 //! as [`Load::underrun`], a full load.
 //!
+//! A host whose clock steps coarsely (a browser's audio worklet mostly has
+//! only the date clock, in whole milliseconds or coarser, against a 2.7 ms
+//! block) times its blocks through [`Timing`], which sums them into windows
+//! long enough for the clock to resolve.
+//!
 //! [`Overload`] turns the load into a [`Step`] that the host hands to
 //! [`Engine::set_step`](crate::Engine::set_step). Resting modules sleep at
 //! every step (B11). A step is a pure function of the loads observed, and a
@@ -18,7 +23,11 @@ use confu_dsp::math;
 /// Seconds for the load to fall 1/e of the way to the present load.
 const FALL_SECONDS: f32 = 5.0;
 /// Times past this many periods are timer errors.
-const OUTLIER: f32 = 4.0;
+pub const TIMER_ERROR: f32 = 4.0;
+/// The spread a [`Timing`] window allows its load: one standard deviation
+/// of the clock's rounding, as a share of the period. Eight of these fit
+/// between [`LOW`] and [`HIGH`].
+const SPREAD: f32 = 0.05;
 /// Load at which the engine gives up the next thing.
 pub const HIGH: f32 = 0.9;
 /// Load below which it takes the last one back.
@@ -39,7 +48,7 @@ impl Load {
     /// One block took `elapsed` seconds of a `period` (its frames over the
     /// sample rate).
     pub fn observe(&mut self, elapsed: f32, period: f32) {
-        if !(period > 0.0 && elapsed >= 0.0 && elapsed <= OUTLIER * period) {
+        if !(period > 0.0 && elapsed >= 0.0 && elapsed <= TIMER_ERROR * period) {
             return;
         }
         let now = elapsed / period;
@@ -59,6 +68,86 @@ impl Load {
     /// The load: 1.0 spends the whole period.
     pub fn value(&self) -> f32 {
         self.value
+    }
+}
+
+/// Sums blocks timed on a coarse clock into windows that clock resolves.
+///
+/// A clock that steps every `q` seconds reads a block as a whole number of
+/// steps: right on average (where the block starts between two steps is
+/// arbitrary) but off by up to `q / 2` in deviation. Over `n` blocks of
+/// period `p` the load's deviation is at most `q / (2 p √n)`, so a window of
+/// at least `q² / (4 p SPREAD²)` seconds holds it to [`SPREAD`]. With a
+/// fine clock (a native host's, or a page's high-resolution one at 100 µs or
+/// better) that is under one block and every block is its own window. With
+/// whole milliseconds it is about 40 ms at 128 frames and 48 kHz; with
+/// 16.7 ms steps (a browser hiding its timing) it is seconds, and underruns
+/// are what shed.
+///
+/// The step is learned: the smallest positive reading, or difference
+/// between two readings, so far. Readings in whole steps differ by whole
+/// steps, so it is never below the true step and soon equals it. Until the
+/// first positive one each block is its own window, of zero work.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Timing {
+    /// The clock's step in seconds as learned; zero before any.
+    step: f32,
+    /// The last usable reading.
+    last: f32,
+    elapsed: f32,
+    period: f32,
+}
+
+/// What one block's reading gave.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Timed {
+    /// The window is still filling.
+    Waiting,
+    /// A window closed: `elapsed` seconds of work in `period` seconds of
+    /// audio, for [`Overload::observe`].
+    Window {
+        /// Seconds of work read in the window.
+        elapsed: f32,
+        /// Seconds of audio the window's blocks play for.
+        period: f32,
+    },
+    /// The reading cannot be the block's work: negative (the clock was set
+    /// back) or past [`TIMER_ERROR`] periods by more than a step (the
+    /// thread was descheduled). It is left out of the window.
+    TimerError,
+}
+
+impl Timing {
+    /// One block read `elapsed` seconds on the clock and plays for `period`.
+    pub fn block(&mut self, elapsed: f32, period: f32) -> Timed {
+        let usable = elapsed.is_finite() && elapsed >= 0.0;
+        if usable {
+            for step in [elapsed, (elapsed - self.last).abs()] {
+                if step > 0.0 && (self.step == 0.0 || step < self.step) {
+                    self.step = step;
+                }
+            }
+        }
+        if !(usable && period > 0.0 && elapsed <= TIMER_ERROR * period + self.step) {
+            return Timed::TimerError;
+        }
+        self.last = elapsed;
+        self.elapsed += elapsed;
+        self.period += period;
+        if self.period * 4.0 * period * SPREAD * SPREAD < self.step * self.step {
+            return Timed::Waiting;
+        }
+        let window = Timed::Window {
+            elapsed: self.elapsed,
+            period: self.period,
+        };
+        (self.elapsed, self.period) = (0.0, 0.0);
+        window
+    }
+
+    /// The clock's step as learned so far, in seconds; zero before any.
+    pub fn step(&self) -> f32 {
+        self.step
     }
 }
 
@@ -231,6 +320,87 @@ mod tests {
         assert_eq!(run(&mut o, 0.2, 2.0), Step::Full);
         // A reported dropout sheds even when the measured load looks fine.
         assert_eq!(o.underrun(), Step::Shed);
+    }
+
+    /// What a clock stepping every `q` seconds reads for blocks that take
+    /// `load` of their period, each starting at an arbitrary point between
+    /// two steps.
+    fn readings(q: f32, load: f32, seconds: f32) -> impl Iterator<Item = f32> {
+        let mut seed = 0x2545_f491_u32;
+        (0..(seconds / PERIOD) as usize).map(move |_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let start = (seed >> 8) as f32 / (1 << 24) as f32 * q;
+            ((start + load * PERIOD) / q).floor() * q
+        })
+    }
+
+    #[test]
+    fn a_millisecond_clock_reads_the_load_in_windows_without_false_spikes() {
+        // At 0.76 a block takes 2.03 ms and now and then reads 3 ms: one
+        // block at a time, that is a spike past HIGH.
+        let (mut naive, mut windowed, mut timing) =
+            (Overload::default(), Overload::default(), Timing::default());
+        let (mut work, mut audio, mut last) = (0.0, 0.0, 0.0);
+        for reading in readings(0.001, 0.76, 10.0) {
+            naive.observe(reading, PERIOD);
+            if let Timed::Window { elapsed, period } = timing.block(reading, PERIOD) {
+                assert!(period > 0.0375 - 1e-6, "{period}");
+                windowed.observe(elapsed, period);
+                (work, audio, last) = (work + elapsed, audio + period, period);
+            }
+        }
+        assert!((timing.step() - 0.001).abs() < 1e-6, "{}", timing.step());
+        assert!(last < 0.0375 + PERIOD, "a window spans 15 blocks: {last}");
+        assert!((work / audio - 0.76).abs() < 0.01, "{}", work / audio);
+        assert_eq!(windowed.step(), Step::Full);
+        assert_ne!(naive.step(), Step::Full, "rounding alone sheds");
+    }
+
+    #[test]
+    fn a_fine_clock_times_each_block_and_a_hidden_one_takes_seconds() {
+        let mut fine = Timing::default();
+        let windows: Vec<_> = readings(1e-7, 0.4, 0.1)
+            .map(|reading| (reading, fine.block(reading, PERIOD)))
+            .collect();
+        // Once two readings differ the step is known, and it is tiny.
+        for (reading, window) in &windows[8..] {
+            let (elapsed, period) = (*reading, PERIOD);
+            assert_eq!(*window, Timed::Window { elapsed, period });
+        }
+        // A browser hiding its timing steps 16.7 ms: windows of 10 s.
+        let mut hidden = Timing::default();
+        let (mut work, mut audio, mut long) = (0.0, 0.0, 0);
+        for reading in readings(1.0 / 60.0, 0.5, 60.0) {
+            if let Timed::Window { elapsed, period } = hidden.block(reading, PERIOD) {
+                assert!(elapsed == 0.0 || period > 10.0, "{elapsed} in {period}");
+                long += usize::from(period > 10.0);
+                (work, audio) = (work + elapsed, audio + period);
+            }
+        }
+        assert!(
+            long >= 4 && (work / audio - 0.5).abs() < 0.05,
+            "{long}, {work}/{audio}"
+        );
+    }
+
+    #[test]
+    fn readings_the_block_cannot_have_taken_are_timer_errors() {
+        // Two readings 1 µs apart: a fine clock.
+        let mut t = Timing::default();
+        t.block(0.5 * PERIOD, PERIOD);
+        t.block(0.5 * PERIOD + 1e-6, PERIOD);
+        for bad in [-1e-6, 4.01 * PERIOD, f32::NAN, f32::INFINITY] {
+            assert_eq!(t.block(bad, PERIOD), Timed::TimerError, "{bad}");
+        }
+        assert_eq!(t.block(0.0, 0.0), Timed::TimerError, "no period");
+        assert!(matches!(
+            t.block(4.0 * PERIOD, PERIOD),
+            Timed::Window { .. }
+        ));
+        // A clock that reads in 16.7 ms steps reads a short block as one.
+        let mut coarse = Timing::default();
+        assert_eq!(coarse.block(1.0 / 60.0, PERIOD), Timed::Waiting);
+        assert_eq!(coarse.block(2.0 / 60.0, PERIOD), Timed::TimerError);
     }
 
     #[test]

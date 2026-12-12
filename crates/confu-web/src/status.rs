@@ -1,0 +1,195 @@
+//! What the worklet reports to its page after a block: transport, the
+//! engine's counters and the host's (G3), the load (B10) and the output
+//! peak since the last report.
+//!
+//! Little-endian, and like the hello ([`confu_engine::hello`]) it only ever
+//! grows at the end, so every page reads every engine's status:
+//!
+//! | offset | field                                                |
+//! | ------ | ---------------------------------------------------- |
+//! | 0      | `u16` length of the status in bytes (96 now)         |
+//! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
+//! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
+//! | 4      | `u32` guard trips                                    |
+//! | 8      | `u64` frames rendered                                |
+//! | 16     | `f64` position in ticks                              |
+//! | 24     | `u64` late events                                    |
+//! | 32     | `u64` dropped events                                 |
+//! | 40     | `u64` dropped MIDI                                   |
+//! | 48     | `u64` lost MIDI                                      |
+//! | 56     | `f32` × 2 output peak, left and right                |
+//! | 64     | `f32` load meter: 1.0 spends the whole period        |
+//! | 68     | `f32` the longest block so far, as a share of it     |
+//! | 72     | `u64` device underruns reported                      |
+//! | 80     | `u64` frames the device played without audio         |
+//! | 88     | `u64` timer errors: readings no block can have taken |
+//!
+//! `tests/protocol/status.hex` pins it for the page's decoder.
+
+use confu_engine::Step;
+use confu_engine::counters::Counters;
+
+/// Bytes in this version of the status.
+pub const LEN: usize = 96;
+
+/// Flag: the transport is playing.
+pub const PLAYING: u16 = 1;
+
+/// Flag: the metronome is counting in.
+pub const COUNTING_IN: u16 = 2;
+
+/// Where the overload step sits in the flags, two bits wide.
+const STEP_SHIFT: u16 = 2;
+
+/// `step` as a number: 0 full, 1 shed, 2 draft.
+#[must_use]
+pub fn step_number(step: Step) -> u32 {
+    match step {
+        Step::Full => 0,
+        Step::Shed => 1,
+        Step::Draft => 2,
+    }
+}
+
+/// The flags' bits for `step`.
+#[must_use]
+pub fn step_flags(step: Step) -> u16 {
+    (step_number(step) as u16) << STEP_SHIFT
+}
+
+/// One report from the worklet.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Status {
+    /// [`PLAYING`], [`COUNTING_IN`] and [`step_flags`].
+    pub flags: u16,
+    /// The engine's counts; `frames` is the frame after the last rendered.
+    pub counters: Counters,
+    /// Position in ticks.
+    pub ticks: f64,
+    /// The largest output sample, left and right, since the last report.
+    pub peak: [f32; 2],
+    /// The load meter (B10).
+    pub load: f32,
+    /// The longest block timed so far, as a share of its budget.
+    pub worst: f32,
+    /// Device underruns the host reported.
+    pub xruns: u64,
+    /// Frames the device played without the engine's audio.
+    pub dropped_frames: u64,
+    /// Readings left out of the load as timer errors.
+    pub timer_errors: u64,
+}
+
+impl Status {
+    /// The status as bytes.
+    #[must_use]
+    pub fn encode(&self) -> [u8; LEN] {
+        let c = &self.counters;
+        let mut b = [0; LEN];
+        let mut put = |at: usize, bytes: &[u8]| b[at..at + bytes.len()].copy_from_slice(bytes);
+        put(0, &(LEN as u16).to_le_bytes());
+        put(2, &self.flags.to_le_bytes());
+        put(4, &c.trips.to_le_bytes());
+        put(8, &c.frames.to_le_bytes());
+        put(16, &self.ticks.to_le_bytes());
+        put(24, &c.late_events.to_le_bytes());
+        put(32, &c.dropped_events.to_le_bytes());
+        put(40, &c.dropped_midi.to_le_bytes());
+        put(48, &c.lost_midi.to_le_bytes());
+        put(56, &self.peak[0].to_le_bytes());
+        put(60, &self.peak[1].to_le_bytes());
+        put(64, &self.load.to_le_bytes());
+        put(68, &self.worst.to_le_bytes());
+        put(72, &self.xruns.to_le_bytes());
+        put(80, &self.dropped_frames.to_le_bytes());
+        put(88, &self.timer_errors.to_le_bytes());
+        b
+    }
+
+    /// Reads a status of this version or a later, longer one.
+    #[must_use]
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let b = bytes.get(..LEN)?;
+        let len = usize::from(u16::from_le_bytes([b[0], b[1]]));
+        if !(LEN..=bytes.len()).contains(&len) {
+            return None;
+        }
+        let u32_at = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let u64_at = |at: usize| u64::from(u32_at(at)) | u64::from(u32_at(at + 4)) << 32;
+        let f32_at = |at: usize| f32::from_bits(u32_at(at));
+        Some(Self {
+            flags: u16::from_le_bytes([b[2], b[3]]),
+            counters: Counters {
+                frames: u64_at(8),
+                late_events: u64_at(24),
+                dropped_events: u64_at(32),
+                dropped_midi: u64_at(40),
+                lost_midi: u64_at(48),
+                trips: u32_at(4),
+            },
+            ticks: f64::from_bits(u64_at(16)),
+            peak: [f32_at(56), f32_at(60)],
+            load: f32_at(64),
+            worst: f32_at(68),
+            xruns: u64_at(72),
+            dropped_frames: u64_at(80),
+            timer_errors: u64_at(88),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The status pinned by `tests/protocol/status.hex`.
+    pub(crate) fn pinned() -> Status {
+        Status {
+            flags: PLAYING | step_flags(Step::Draft),
+            counters: Counters {
+                frames: 0x0102_0304_0506_0708,
+                late_events: 2,
+                dropped_events: 3,
+                dropped_midi: 4,
+                lost_midi: 5,
+                trips: 6,
+            },
+            ticks: 1920.5,
+            peak: [0.5, -0.0],
+            load: 0.75,
+            worst: 1.25,
+            xruns: 7,
+            dropped_frames: 8,
+            timer_errors: 9,
+        }
+    }
+
+    fn fixture() -> Vec<u8> {
+        let text = include_str!("../../../tests/protocol/status.hex").trim();
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_status_matches_the_shared_fixture() {
+        assert_eq!(pinned().encode().as_slice(), fixture());
+        assert_eq!(Status::decode(&fixture()), Some(pinned()));
+        assert_eq!(fixture()[2], 0b1001, "playing, at draft");
+    }
+
+    #[test]
+    fn a_later_longer_status_still_reads_and_a_short_one_does_not() {
+        let mut longer = fixture();
+        longer[0] = LEN as u8 + 8;
+        longer.extend([0xee; 8]);
+        assert_eq!(Status::decode(&longer), Some(pinned()));
+        // A length past the bytes, or short of this version, is refused.
+        assert_eq!(Status::decode(&longer[..LEN]), None);
+        let mut short = fixture();
+        short[0] = LEN as u8 - 4;
+        assert_eq!(Status::decode(&short), None);
+        assert_eq!(Status::decode(&fixture()[..LEN - 1]), None);
+    }
+}

@@ -1,0 +1,368 @@
+// The page side of the browser host: makes the audio worklet that runs the
+// engine, checks its hello (F5), sends loads and edits in order, reports
+// its status, and rebuilds it when it fails (D8).
+
+/** Records this host sends: `protocol::VERSION` of the engine it ships with. */
+export const PROTOCOL = 15;
+/** Edits in flight before the host stops sending and asks for a resync. */
+export const WINDOW = 64;
+/** Status reports may stop this long before the processor counts as stalled. */
+export const STALL_MS = 1000;
+
+const HELLO_LEN = 28;
+const STATUS_LEN = 96;
+
+/** The hello's fields (crates/confu-engine/src/hello.rs). */
+export function decodeHello(buffer) {
+  const v = new DataView(buffer);
+  const len = buffer.byteLength >= HELLO_LEN ? v.getUint16(0, true) : 0;
+  if (len < HELLO_LEN || len > buffer.byteLength) return undefined;
+  return {
+    protocol: v.getUint16(2, true),
+    engine: [v.getUint16(4, true), v.getUint16(6, true), v.getUint16(8, true)],
+    flags: v.getUint16(10, true),
+    sampleRate: v.getFloat32(12, true),
+    maxBlock: v.getUint32(16, true),
+    memoryPages: v.getUint32(20, true),
+    outputs: v.getUint16(24, true),
+    inputs: v.getUint16(26, true),
+  };
+}
+
+/** The status's fields (crates/confu-web/src/status.rs). */
+export function decodeStatus(buffer) {
+  const v = new DataView(buffer);
+  const len = buffer.byteLength >= STATUS_LEN ? v.getUint16(0, true) : 0;
+  if (len < STATUS_LEN || len > buffer.byteLength) return undefined;
+  const u64 = (at) => Number(v.getBigUint64(at, true));
+  const flags = v.getUint16(2, true);
+  return {
+    playing: (flags & 1) !== 0,
+    countingIn: (flags & 2) !== 0,
+    step: (flags >> 2) & 3,
+    trips: v.getUint32(4, true),
+    frames: u64(8),
+    ticks: v.getFloat64(16, true),
+    lateEvents: u64(24),
+    droppedEvents: u64(32),
+    droppedMidi: u64(40),
+    lostMidi: u64(48),
+    peak: [v.getFloat32(56, true), v.getFloat32(60, true)],
+    load: v.getFloat32(64, true),
+    worst: v.getFloat32(68, true),
+    xruns: u64(72),
+    droppedFrames: u64(80),
+    timerErrors: u64(88),
+  };
+}
+
+/** The transport records a rebuilt engine needs
+ * (crates/confu-engine/src/protocol.rs); the page's Rust encodes the rest. */
+export const records = {
+  play: () => header(3, 0).buffer,
+  stop: () => header(4, 0).buffer,
+  seek(tick) {
+    const b = header(5, 8);
+    new DataView(b.buffer).setFloat64(4, tick, true);
+    return b.buffer;
+  },
+  /** Several records as one transaction. */
+  join(...parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+    let at = 0;
+    for (const p of parts) {
+      out.set(new Uint8Array(p), at);
+      at += p.byteLength;
+    }
+    return out.buffer;
+  },
+};
+
+function header(type, len) {
+  const b = new Uint8Array(4 + len);
+  const v = new DataView(b.buffer);
+  v.setUint16(0, type, true);
+  v.setUint16(2, len, true);
+  return b;
+}
+
+/** Why the host refused an engine. */
+export class Mismatch extends Error {}
+
+/** The engine refused a patch; the text is its reason. */
+export class Refused extends Error {}
+
+/**
+ * The engine in an audio worklet on `context`.
+ *
+ * `state()` returns the page's whole song as patch JSON, current params
+ * included: the host loads it into a processor that replaces a failed one.
+ *
+ * Events, each a property the page sets:
+ * - `onstatus(status, at)`: about 30 a second; `at` is the context frame.
+ * - `onresync()`: edits outran the engine and were dropped. The page sends
+ *   its state again, as a live load and records, and releases what it holds.
+ * - `onrebuild(reason)`: a new processor took over a failed one, with the
+ *   page's state and the transport restored.
+ * - `oninterrupted(on)`: the device took the audio away, or gave it back.
+ * - `onfailure(error)`: no new processor would start; the audio is off
+ *   until the page reloads.
+ * - `onwarning(text)`.
+ */
+export class Audio {
+  /** Fetches the engine and the worklet script and starts the engine on
+   * `context`. */
+  static async start(context, { wasm, worklet, state }) {
+    // Asked of the server every time: an engine older than this page is a
+    // stale copy, which the hello would refuse (F5).
+    const response = await fetch(wasm, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
+    const bytes = await response.arrayBuffer();
+    await context.audioWorklet.addModule(worklet);
+    const audio = new Audio(context, bytes, await WebAssembly.compile(bytes), state);
+    await audio.boot();
+    return audio;
+  }
+
+  constructor(context, bytes, module, state) {
+    this.context = context;
+    this.bytes = bytes;
+    this.module = module;
+    this.state = state;
+    this.node = undefined;
+    this.hello = undefined;
+    this.status = undefined;
+    this.ticket = 0;
+    this.drained = 0;
+    this.behind = false;
+    this.loads = new Map();
+    this.nextLoad = 1;
+    this.reports = 0;
+    this.underruns = context.playbackStats?.underrunEvents ?? 0;
+    this.watch = undefined;
+    this.rebuilding = undefined;
+    this.interrupted = false;
+    this.suspending = false;
+    this.cloneModules = true;
+    this.onstatus = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = undefined;
+    context.addEventListener?.('statechange', () => this.stateChanged());
+  }
+
+  /** Makes a processor, waits for its hello and checks it. */
+  async boot() {
+    const block = this.context.renderQuantumSize ?? 128;
+    let node;
+    if (this.cloneModules) {
+      try {
+        node = this.makeNode({ module: this.module, block });
+      } catch (error) {
+        // Not every engine sends a compiled module to a worklet; then the
+        // worklet compiles the bytes itself.
+        if (error?.name !== 'DataCloneError') throw error;
+        this.cloneModules = false;
+      }
+    }
+    node ??= this.makeNode({ bytes: this.bytes, block });
+    const hello = await new Promise((resolve, reject) => {
+      node.port.onmessage = (e) => e.data.type === 'hello' && resolve(decodeHello(e.data.bytes));
+      node.onprocessorerror = () => reject(new Error('the audio processor failed to start'));
+    });
+    try {
+      check(hello, this.context.sampleRate);
+    } catch (error) {
+      retire(node);
+      throw error;
+    }
+    this.hello = hello;
+    this.ticket = this.drained = 0;
+    this.behind = false;
+    node.port.onmessage = (e) => this.receive(node, e.data);
+    node.onprocessorerror = () => node === this.node && this.recover('the audio processor failed');
+    node.connect(this.context.destination);
+    this.node = node;
+    this.watchStatus();
+  }
+
+  makeNode(processorOptions) {
+    return new AudioWorkletNode(this.context, 'confu', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      processorOptions,
+    });
+  }
+
+  receive(node, m) {
+    if (node !== this.node) return;
+    if (m.type === 'status') {
+      this.reports++;
+      this.status = decodeStatus(m.buffer);
+      node.port.postMessage({ type: 'recycle', buffer: m.buffer }, [m.buffer]);
+      this.onstatus?.(this.status, m.at);
+    } else if (m.type === 'drained') {
+      this.drained = m.ticket;
+      if (this.behind && this.drained === this.ticket) {
+        this.behind = false;
+        this.onresync?.();
+      }
+    } else if (m.type === 'loaded' || m.type === 'rejected') {
+      const load = this.loads.get(m.id);
+      this.loads.delete(m.id);
+      if (m.type === 'loaded') load?.resolve();
+      else load?.reject(new Refused(text(m.bytes)));
+    } else if (m.type === 'overflow') {
+      this.behind = true;
+    } else if (m.type === 'warning') {
+      this.onwarning?.(m.text);
+    }
+  }
+
+  /** Sends one transaction of control records. A `key` marks a preview
+   * (a knob being dragged): of a run of previews with one key, the worklet
+   * applies the newest, and may drop previews under load, so a gesture
+   * ends with an edit without a key. Returns false when the engine is
+   * behind: the edit was dropped, and `onresync` follows once the engine
+   * catches up. */
+  edit(bytes, key) {
+    if (!this.node || this.behind || this.ticket - this.drained >= WINDOW) {
+      this.behind = true;
+      return false;
+    }
+    this.ticket++;
+    this.node.port.postMessage({ type: 'edit', bytes, key, ticket: this.ticket }, [bytes]);
+    return true;
+  }
+
+  /** Loads patch JSON: a fresh load stops the transport at its start; a
+   * patch that carries modules keeps them and the transport running. It
+   * is sent at once, so it applies in order with the edits around it. A
+   * patch the engine refuses was compiled by the page, so the processor is
+   * suspect: the host retries once on a new one, on the same context. */
+  async load(patch) {
+    for (let attempt = 0; ; attempt++) {
+      if (this.rebuilding) await this.rebuilding;
+      try {
+        return await this.send(patch);
+      } catch (error) {
+        if (attempt) throw error;
+        if (error instanceof Refused) await this.rebuild('the engine refused a load', { playing: false, ticks: 0 }, false);
+      }
+    }
+  }
+
+  send(patch) {
+    const id = this.nextLoad++;
+    const bytes = new TextEncoder().encode(patch).buffer;
+    return new Promise((resolve, reject) => {
+      this.loads.set(id, { resolve, reject });
+      this.node.port.postMessage({ type: 'load', bytes, id }, [bytes]);
+    });
+  }
+
+  /** Replaces the processor on the same context (D8): loads the page's
+   * state, unless `restore` is false, and puts the transport back. One
+   * rebuild runs at a time; a second request joins it. */
+  rebuild(reason, transport, restore = true) {
+    this.rebuilding ??= this.replace(reason, transport, restore).finally(() => {
+      this.rebuilding = undefined;
+    });
+    return this.rebuilding;
+  }
+
+  /** Rebuilds for a failure nobody awaits. */
+  recover(reason) {
+    this.rebuild(reason).catch((error) => this.onfailure?.(error));
+  }
+
+  async replace(reason, transport, restore) {
+    const { playing = false, ticks = 0 } = transport ?? this.status ?? {};
+    this.stopWatching();
+    if (this.node) retire(this.node);
+    this.node = undefined;
+    for (const load of this.loads.values()) load.reject(new Error(reason));
+    this.loads.clear();
+    await this.boot();
+    if (restore && this.state) await this.send(this.state());
+    if (ticks || playing) this.edit(records.join(records.seek(ticks), ...(playing ? [records.play()] : [])));
+    this.onrebuild?.(reason);
+  }
+
+  /** Rebuilds a processor that stopped reporting while the audio runs,
+   * and passes on the device's underruns. */
+  watchStatus() {
+    let seen = this.reports;
+    let quiet = 0;
+    const every = STALL_MS / 2;
+    this.watch = setInterval(() => {
+      const underruns = this.context.playbackStats?.underrunEvents ?? this.underruns;
+      if (underruns > this.underruns) this.node?.port.postMessage({ type: 'underrun', count: underruns - this.underruns });
+      this.underruns = underruns;
+      if (this.context.state !== 'running' || this.reports !== seen) {
+        seen = this.reports;
+        quiet = 0;
+      } else if (++quiet * every >= STALL_MS) {
+        this.recover('the audio processor stalled');
+      }
+    }, every);
+  }
+
+  stopWatching() {
+    clearInterval(this.watch);
+  }
+
+  stateChanged() {
+    const state = this.context.state;
+    const interrupted = state !== 'running' && state !== 'closed' && !this.suspending;
+    if (interrupted !== this.interrupted) {
+      this.interrupted = interrupted;
+      this.oninterrupted?.(interrupted);
+    }
+  }
+
+  /** Gives the audio back after an interruption; call it from a gesture.
+   * The engine kept its state, so playback goes on where it was. Fails
+   * while the device still holds the audio. */
+  async resume() {
+    await this.context.resume();
+    this.stateChanged();
+  }
+
+  /** Stops the audio on purpose, which is not an interruption. */
+  async suspend() {
+    this.suspending = true;
+    try {
+      await this.context.suspend();
+    } finally {
+      this.suspending = false;
+    }
+  }
+
+  close() {
+    this.stopWatching();
+    if (this.node) retire(this.node);
+    this.node = undefined;
+  }
+}
+
+/** Stops a processor: one renders, and holds its engine, until it says it
+ * is done, connected or not. A failed one is gone already. */
+function retire(node) {
+  node.disconnect();
+  node.onprocessorerror = null;
+  node.port.onmessage = null;
+  node.port.postMessage({ type: 'close' });
+}
+
+function check(hello, sampleRate) {
+  if (!hello) throw new Mismatch('the engine sent no hello');
+  if (hello.protocol < PROTOCOL) {
+    throw new Mismatch(`the engine applies records up to ${hello.protocol}, the page sends ${PROTOCOL}: reload`);
+  }
+  if (hello.sampleRate !== Math.fround(sampleRate)) {
+    throw new Mismatch(`the engine renders at ${hello.sampleRate} Hz, the device plays ${sampleRate} Hz`);
+  }
+}
+
+function text(buffer) {
+  return new TextDecoder().decode(buffer);
+}

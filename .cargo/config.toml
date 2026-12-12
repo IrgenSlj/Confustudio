@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# The engine's block loops vectorise with SIMD128, which every current
+# browser engine runs; relaxed SIMD stays off: its results vary by machine.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

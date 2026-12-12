@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CONFUstudio next: engine check</title>
+</head>
+<body>
+<h1>Engine check</h1>
+<p>The new engine in this browser, playing the factory song. The studio itself comes later.</p>
+<p>
+  <button id="start">Start audio</button>
+  <button id="play" disabled>Play</button>
+  <button id="stop" disabled>Stop</button>
+</p>
+<p id="state" role="status">Stopped.</p>
+<p id="engine"></p>
+<script type="module">
+import { Audio, records } from './host.js';
+
+const $ = (id) => document.getElementById(id);
+const say = (text) => ($('state').textContent = text);
+let audio;
+
+$('start').onclick = async () => {
+  $('start').disabled = true;
+  try {
+    const patch = await (await fetch('patch.json')).text();
+    audio = await Audio.start(new AudioContext({ latencyHint: 'interactive' }), {
+      wasm: 'confu_web.wasm',
+      worklet: 'worklet.js',
+      state: () => patch,
+    });
+    const h = audio.hello;
+    $('engine').textContent = `Engine ${h.engine.join('.')}, protocol ${h.protocol}, ${h.sampleRate} Hz, `
+      + `blocks of ${h.maxBlock}, ${h.outputs} outputs${h.flags & 1 ? ', SIMD' : ''}.`;
+    audio.onstatus = (s) => {
+      const bar = Math.floor(s.ticks / 3840) + 1;
+      const beat = Math.floor((s.ticks % 3840) / 960) + 1;
+      const step = ['', ', shedding voices', ', draft quality'][s.step];
+      say(`${s.playing ? 'Playing' : 'Stopped'} at ${bar}.${beat}. Load ${Math.round(s.load * 100)}%${step}. `
+        + `Dropouts ${s.xruns}. Late events ${s.lateEvents}.`);
+    };
+    audio.oninterrupted = (on) => on && say('The device took the audio. Tap anywhere to resume.');
+    audio.onrebuild = (reason) => say(`Recovered: ${reason}.`);
+    audio.onfailure = (error) => say(`The audio stopped: ${error.message}. Reload the page.`);
+    audio.onwarning = say;
+    await audio.load(patch);
+    $('play').disabled = $('stop').disabled = false;
+  } catch (error) {
+    say(`The engine did not start: ${error.message}`);
+    $('start').disabled = false;
+  }
+};
+$('play').onclick = () => audio.edit(records.play());
+$('stop').onclick = () => audio.edit(records.stop());
+document.addEventListener('pointerdown', () => audio?.interrupted && audio.resume().catch(() => {}));
+</script>
+</body>
+</html>
