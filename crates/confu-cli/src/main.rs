@@ -55,7 +55,7 @@ fn main() -> ExitCode {
         Some("render") => render(&args[1..]),
         Some("measure") => measure_command(&args[1..]),
         Some("song") => {
-            println!("{}", confu_song::Song::factory().to_json());
+            println!("{}", confu_song::Project::factory().to_json());
             Ok(())
         }
         Some("compile") => compile_song(&args[1..]),
@@ -102,8 +102,8 @@ fn compile_song(args: &[String]) -> Result<(), String> {
 
 /// The patch a saved song of any version compiles to, as JSON.
 fn song_patch(text: &str) -> Result<String, String> {
-    let song = confu_legacy::open(text).map_err(|e| e.to_string())?;
-    Ok(confu_song::compile(&song).to_json())
+    let project = confu_legacy::open(text).map_err(|e| e.to_string())?;
+    Ok(confu_song::compile(&project).to_json())
 }
 
 /// The patch `confu render` uses without a patch file: one oscillator.
@@ -169,7 +169,7 @@ fn render(args: &[String]) -> Result<(), String> {
     }
 
     let patch = if performance_demo {
-        let factory = confu_song::compile(&confu_song::Song::factory()).to_json();
+        let factory = confu_song::compile(&confu_song::Project::factory()).to_json();
         Patch::from_json(&factory, &confu_modules::MODULES)?
     } else if let Some(path) = patch_path {
         let text =
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn performance_demo_returns_to_the_dry_groove_after_each_gesture() {
-        let factory = confu_song::compile(&confu_song::Song::factory()).to_json();
+        let factory = confu_song::compile(&confu_song::Project::factory()).to_json();
         let patch = Patch::from_json(&factory, &confu_modules::MODULES).unwrap();
         let rate = 12_000.0_f32;
         let frame = |beat: f64| (beat * 60.0 * f64::from(rate) / patch.tempo).round() as usize;

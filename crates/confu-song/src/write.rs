@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 
-use crate::song::{ArrangementRow, SampleRef, Step, Track, TrackKind};
+use crate::project::{ArrangementRow, SampleRef, Step, Track, TrackKind};
 use crate::topology::{Block, BlockId, Voice};
 
 /// An object with these fields, in this order.

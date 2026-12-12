@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 use confu_json::Value;
 
 use super::{COMMANDS, DEFS, Field, Key, MAX_DEPTH, Spec, Type, VERSION};
-use crate::song::TRACK_COLOURS;
+use crate::project::TRACK_COLOURS;
 
 /// The JSON Schema dialect.
 pub const DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";

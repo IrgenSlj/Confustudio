@@ -1,15 +1,15 @@
-//! The song: what the user edits, and what it compiles to.
+//! The project: what the user edits, and what it compiles to.
 //!
-//! - [`Song`] is plain data, read from and written to JSON in the current
+//! - [`Project`] is plain data, read from and written to JSON in the current
 //!   format ([`VERSION`]). Runtime state (play state, playhead, meters,
 //!   selection) is never part of it. Older formats open through
 //!   `confu-legacy`.
-//! - [`Command`] is the only way to change a song. Every command is an
+//! - [`Command`] is the only way to change a project. Every command is an
 //!   assignment, so applying one returns its exact inverse (the assignment
 //!   of the old value), captured at apply time and never written by hand.
-//! - [`compile`] turns a song into the [`Patch`] the engine runs, and
-//!   [`EngineState`] / [`diff`] move a running engine from one song to
-//!   another by sending only what changed.
+//! - [`compile`] turns a project into the [`Patch`] the engine runs, and
+//!   [`EngineState`] / [`diff`] move a running engine from one project
+//!   to another by sending only what changed.
 //!
 //! `no_std` (with `alloc`): no I/O and no clock, so everything is a pure
 //! function of its inputs and runs the same natively, in WASM and in tests.
@@ -26,9 +26,9 @@ mod error;
 mod layout;
 mod lights;
 mod morph;
+mod project;
 pub mod registry;
 mod request;
-mod song;
 mod sync;
 mod topology;
 mod write;
@@ -40,16 +40,16 @@ pub use compile::{
     has_trails, module_descriptor, row_offset, step_offset,
 };
 pub use edit::TopologyEdit;
-pub use error::SongError;
+pub use error::ProjectError;
 pub use layout::Slot;
 pub use lights::{StepLight, TrigKind, step_lights};
 pub use morph::morph;
-pub use song::{
+pub use project::{
     ArrangementRow, BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_VELOCITY,
     MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_RATCHET, MICRO_RANGE, NOTE_LENGTH, PATTERNS, Pattern,
-    Reader, SAMPLE_NAME, SAMPLER_VERSION, SCENES, SONG_ROWS, STEPS, SampleRef, Scene, Song, Step,
-    TEMPO_RANGE, TRACK_NAME, Track, TrackKind, VERSION, check_param_value, condition_is_valid,
-    descriptor, topology_value,
+    Project, Reader, SAMPLE_NAME, SAMPLER_VERSION, SCENES, SONG_ROWS, STEPS, SampleRef, Scene,
+    Step, TEMPO_RANGE, TRACK_NAME, Track, TrackKind, VERSION, check_param_value,
+    condition_is_valid, descriptor, topology_value,
 };
 pub use sync::{EngineOp, EngineState, diff};
 pub use topology::{

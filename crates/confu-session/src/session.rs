@@ -6,7 +6,7 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use confu_song::{Command, Song, SongError};
+use confu_song::{Command, Project, ProjectError};
 
 use crate::{Clip, Effect, History, Input, Select, Selection, Transport};
 
@@ -47,12 +47,12 @@ pub enum SessionError {
         rev: u64,
     },
     /// The command itself is invalid for this song.
-    Song(SongError),
+    Project(ProjectError),
 }
 
-impl From<SongError> for SessionError {
-    fn from(e: SongError) -> Self {
-        Self::Song(e)
+impl From<ProjectError> for SessionError {
+    fn from(e: ProjectError) -> Self {
+        Self::Project(e)
     }
 }
 
@@ -62,7 +62,7 @@ impl core::fmt::Display for SessionError {
             Self::Stale { base, rev } => {
                 write!(f, "stale: written against revision {base}, now {rev}")
             }
-            Self::Song(e) => e.fmt(f),
+            Self::Project(e) => e.fmt(f),
         }
     }
 }
@@ -72,7 +72,7 @@ impl core::fmt::Display for SessionError {
 /// change exactly once and the selection is fitted after each.
 #[derive(Clone, Debug)]
 pub struct Session {
-    song: Song,
+    project: Project,
     history: History,
     rev: u64,
     /// The newest changes, oldest first; revisions are consecutive and the
@@ -90,11 +90,11 @@ pub struct Session {
 
 impl Session {
     /// A session on `song`, at revision 0.
-    pub fn new(song: Song) -> Self {
+    pub fn new(project: Project) -> Self {
         Self {
-            selection: Selection::new(&song),
+            selection: Selection::new(&project),
             clipboard: None,
-            song,
+            project,
             history: History::new(),
             rev: 0,
             log: VecDeque::new(),
@@ -143,7 +143,9 @@ impl Session {
             return self.apply(actor, None, command, now_ms, false);
         };
         let logged = command.clone();
-        let changed = self.history.record(&mut self.song, command, take, now_ms)?;
+        let changed = self
+            .history
+            .record(&mut self.project, command, take, now_ms)?;
         if changed {
             self.append(actor, logged);
         }
@@ -157,13 +159,13 @@ impl Session {
 
     /// Changes the selection (see [`Selection::apply`]).
     pub fn select(&mut self, change: Select) -> bool {
-        self.selection.apply(&self.song, change)
+        self.selection.apply(&self.project, change)
     }
 
     /// Copies what the selection holds ([`Clip::copy`]) and returns it as
     /// JSON for the system clipboard.
     pub fn copy(&mut self) -> Option<String> {
-        let clip = Clip::copy(&self.song, &self.selection)?;
+        let clip = Clip::copy(&self.project, &self.selection)?;
         let json = clip.to_json();
         self.clipboard = Some(clip);
         Some(json)
@@ -179,8 +181,8 @@ impl Session {
         now_ms: f64,
     ) -> Result<bool, SessionError> {
         let command = match text {
-            Some(text) => Clip::from_json(text)?.paste(&self.song, &self.selection),
-            None => (self.clipboard.as_ref()).and_then(|c| c.paste(&self.song, &self.selection)),
+            Some(text) => Clip::from_json(text)?.paste(&self.project, &self.selection),
+            None => (self.clipboard.as_ref()).and_then(|c| c.paste(&self.project, &self.selection)),
         };
         match command {
             Some(command) => self.apply(actor, None, command, now_ms, false),
@@ -191,15 +193,15 @@ impl Session {
     /// Empties the picked steps, else the edited pattern of every track
     /// ([`crate::clear`]).
     pub fn clear(&mut self, actor: Actor, now_ms: f64) -> Result<bool, SessionError> {
-        match crate::clear(&self.song, &self.selection) {
+        match crate::clear(&self.project, &self.selection) {
             Some(command) => self.apply(actor, None, command, now_ms, false),
             None => Ok(false),
         }
     }
 
     /// The song as of [`Self::rev`].
-    pub fn song(&self) -> &Song {
-        &self.song
+    pub fn project(&self) -> &Project {
+        &self.project
     }
 
     /// The revision: how many changes the session has made.
@@ -238,7 +240,7 @@ impl Session {
         let logged = command.clone();
         let changed = self
             .history
-            .apply(&mut self.song, command, now_ms, coalesce)?;
+            .apply(&mut self.project, command, now_ms, coalesce)?;
         if changed {
             self.append(actor, logged);
         }
@@ -250,7 +252,7 @@ impl Session {
         let Some(applied) = self.history.next_undo().cloned() else {
             return Ok(false);
         };
-        self.history.undo(&mut self.song)?;
+        self.history.undo(&mut self.project)?;
         self.append(actor, applied);
         Ok(true)
     }
@@ -260,19 +262,19 @@ impl Session {
         let Some(applied) = self.history.next_redo().cloned() else {
             return Ok(false);
         };
-        self.history.redo(&mut self.song)?;
+        self.history.redo(&mut self.project)?;
         self.append(actor, applied);
         Ok(true)
     }
 
     /// Replaces the song (opening another one). Its history starts empty;
     /// the log carries on, so watchers see the new song as one change.
-    pub fn load(&mut self, actor: Actor, song: Song) {
+    pub fn load(&mut self, actor: Actor, project: Project) {
         self.history.clear();
         self.take = None;
-        self.song = song.clone();
-        self.selection = Selection::new(&self.song);
-        self.append(actor, Command::RestoreSong(Box::new(song)));
+        self.project = project.clone();
+        self.selection = Selection::new(&self.project);
+        self.append(actor, Command::RestoreProject(Box::new(project)));
     }
 
     /// The changes after revision `rev`, oldest first: replayed on the song
@@ -287,7 +289,7 @@ impl Session {
     }
 
     fn append(&mut self, actor: Actor, command: Command) {
-        self.selection.fit(&self.song);
+        self.selection.fit(&self.project);
         self.rev += 1;
         if self.log.len() == LOG_LIMIT {
             self.log.pop_front();
@@ -312,9 +314,9 @@ mod tests {
 
     #[test]
     fn the_log_keeps_its_newest_changes_and_says_when_a_watcher_is_too_far_behind() {
-        let mut session = Session::new(Song::factory());
+        let mut session = Session::new(Project::factory());
         assert_eq!(session.changes_since(0).unwrap().count(), 0);
-        let same = session.song().tempo();
+        let same = session.project().tempo();
         assert!(!tempo(&mut session, same), "no change, no revision");
         assert_eq!(session.rev(), 0);
 
@@ -335,7 +337,7 @@ mod tests {
 
     #[test]
     fn a_stale_write_is_refused_and_a_current_one_applies() {
-        let mut session = Session::new(Song::factory());
+        let mut session = Session::new(Project::factory());
         tempo(&mut session, 90.0);
         let stale = session.apply(
             Actor::Client(7),
@@ -345,7 +347,7 @@ mod tests {
             false,
         );
         assert_eq!(stale, Err(SessionError::Stale { base: 0, rev: 1 }));
-        assert_eq!(session.song().tempo(), 90.0);
+        assert_eq!(session.project().tempo(), 90.0);
         assert!(
             session
                 .apply(
@@ -364,8 +366,8 @@ mod tests {
 
     #[test]
     fn undo_logs_the_inverse_it_applied() {
-        let mut session = Session::new(Song::factory());
-        let before = session.song().tempo();
+        let mut session = Session::new(Project::factory());
+        let before = session.project().tempo();
         tempo(&mut session, 90.0);
         assert!(session.undo(Actor::User).unwrap());
         let undo = session.changes_since(1).unwrap().next().unwrap();
@@ -384,8 +386,8 @@ mod tests {
     fn pattern_c8_a_take_is_one_undo_step() {
         use crate::{Clock, Input};
         use confu_song::StepEdit;
-        let mut session = Session::new(Song::factory());
-        let original = session.song().clone();
+        let mut session = Session::new(Project::factory());
+        let original = session.project().clone();
         let track = original.tracks()[0].seq;
         let hit = |pattern, step| Command::EditStep {
             track,
@@ -406,7 +408,7 @@ mod tests {
         session.transport_step(Input::PlayPause);
         assert!(!session.transport().recording());
         assert!(session.record(Actor::User, hit(0, 1), 0.0).unwrap());
-        let counted = session.song().clone();
+        let counted = session.project().clone();
         play(&mut session, 1);
         assert!(session.transport().recording());
         for (n, (pattern, step)) in [(0, 2), (0, 3), (1, 0), (0, 5)].into_iter().enumerate() {
@@ -417,27 +419,27 @@ mod tests {
             );
         }
         assert!(!session.record(Actor::User, hit(0, 2), 9.0).unwrap());
-        let taken = session.song().clone();
+        let taken = session.project().clone();
         session.transport_step(Input::Stop);
         assert!(!session.transport().recording() && session.transport().armed());
         assert!(session.record(Actor::User, hit(0, 7), 10.0).unwrap());
         assert_eq!(session.rev(), 6, "the log keeps every note");
 
         session.undo(Actor::User).unwrap();
-        assert_eq!(session.song(), &taken);
+        assert_eq!(session.project(), &taken);
         session.undo(Actor::User).unwrap();
-        assert_eq!(session.song(), &counted, "the whole take at once");
+        assert_eq!(session.project(), &counted, "the whole take at once");
         session.undo(Actor::User).unwrap();
-        assert_eq!(session.song(), &original);
+        assert_eq!(session.project(), &original);
         assert!(!session.history().can_undo());
         session.redo(Actor::User).unwrap();
         session.redo(Actor::User).unwrap();
-        assert_eq!(session.song(), &taken);
+        assert_eq!(session.project(), &taken);
 
         session.transport_step(Input::PlayPause);
         play(&mut session, 2);
         session.record(Actor::User, hit(2, 0), 20.0).unwrap();
         session.undo(Actor::User).unwrap();
-        assert_eq!(session.song(), &taken, "a new take is a step of its own");
+        assert_eq!(session.project(), &taken, "a new take is a step of its own");
     }
 }

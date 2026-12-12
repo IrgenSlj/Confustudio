@@ -9,7 +9,7 @@ use core::fmt::{self, Write};
 use confu_sdk::Family;
 
 use super::{COMMANDS, DEFS, Def, Field, Key, MAX_DEPTH, Type, Undo, VERSION, shape_name, show};
-use crate::song::TRACK_COLOURS;
+use crate::project::TRACK_COLOURS;
 
 /// The reference: every command and shared shape, each field with its
 /// type, range and unit.

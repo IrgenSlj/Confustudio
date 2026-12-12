@@ -12,7 +12,7 @@ use confu_sdk::{
 };
 
 use crate::layout::Slot;
-use crate::song::{Track, descriptor};
+use crate::project::{Track, descriptor};
 
 /// Stable document identity. The compiler assigns engine slots separately.
 pub type BlockId = u32;

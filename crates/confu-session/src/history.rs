@@ -5,7 +5,7 @@ use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use confu_song::{BlockId, Command, Pattern, Song, SongError};
+use confu_song::{BlockId, Command, Pattern, Project, ProjectError};
 
 /// Most undo steps kept.
 pub const LIMIT: usize = 200;
@@ -50,18 +50,18 @@ impl History {
     /// Returns whether the song changed. On error nothing changes.
     pub fn apply(
         &mut self,
-        song: &mut Song,
+        project: &mut Project,
         command: Command,
         now_ms: f64,
         coalesce: bool,
-    ) -> Result<bool, SongError> {
+    ) -> Result<bool, ProjectError> {
         // A step exists exactly when the song changed: a setter assigning the
         // value already there, a batch of those, or a batch that cancels
         // itself records nothing. Patterns are shared, so the snapshot and
         // the comparison cost only the song's small parts.
-        let before = song.clone();
-        let undo = command.clone().admit(song)?;
-        if *song == before {
+        let before = project.clone();
+        let undo = command.clone().admit(project)?;
+        if *project == before {
             return Ok(false);
         }
         self.future.clear();
@@ -91,7 +91,7 @@ impl History {
                 });
             }
         }
-        checked(song);
+        checked(project);
         Ok(true)
     }
 
@@ -102,19 +102,19 @@ impl History {
     /// A command that is not a step edit is an ordinary one.
     pub fn record(
         &mut self,
-        song: &mut Song,
+        project: &mut Project,
         command: Command,
         take: u64,
         now_ms: f64,
-    ) -> Result<bool, SongError> {
+    ) -> Result<bool, ProjectError> {
         let (Command::SetStep { track, pattern, .. } | Command::EditStep { track, pattern, .. }) =
             command
         else {
-            return self.apply(song, command, now_ms, false);
+            return self.apply(project, command, now_ms, false);
         };
-        let before = pattern_of(song, track, pattern);
-        command.admit(song)?;
-        let (Some(before), Some(after)) = (before, pattern_of(song, track, pattern)) else {
+        let before = pattern_of(project, track, pattern);
+        command.admit(project)?;
+        let (Some(before), Some(after)) = (before, pattern_of(project, track, pattern)) else {
             unreachable!("an admitted step edit names a pattern");
         };
         if before == after {
@@ -154,7 +154,7 @@ impl History {
                 take: Some(take),
             }),
         }
-        checked(song);
+        checked(project);
         Ok(true)
     }
 
@@ -190,11 +190,11 @@ impl History {
     ///
     /// The redo is the inverse this undo returns, not the command first
     /// applied: redo restores exactly what undo took away.
-    pub fn undo(&mut self, song: &mut Song) -> Result<bool, SongError> {
+    pub fn undo(&mut self, project: &mut Project) -> Result<bool, ProjectError> {
         let Some(mut entry) = self.past.pop_back() else {
             return Ok(false);
         };
-        match entry.undo.clone().apply(song) {
+        match entry.undo.clone().apply(project) {
             Ok(redo) => entry.redo = redo,
             Err(e) => {
                 self.past.push_back(entry);
@@ -203,16 +203,16 @@ impl History {
         }
         self.future.push(entry);
         self.open = false;
-        checked(song);
+        checked(project);
         Ok(true)
     }
 
     /// Redoes the newest undone step. Returns whether there was one.
-    pub fn redo(&mut self, song: &mut Song) -> Result<bool, SongError> {
+    pub fn redo(&mut self, project: &mut Project) -> Result<bool, ProjectError> {
         let Some(mut entry) = self.future.pop() else {
             return Ok(false);
         };
-        match entry.redo.clone().apply(song) {
+        match entry.redo.clone().apply(project) {
             Ok(undo) => entry.undo = undo,
             Err(e) => {
                 self.future.push(entry);
@@ -221,7 +221,7 @@ impl History {
         }
         self.past.push_back(entry);
         self.open = false;
-        checked(song);
+        checked(project);
         Ok(true)
     }
 
@@ -231,16 +231,16 @@ impl History {
     }
 }
 
-fn pattern_of(song: &Song, track: BlockId, pattern: usize) -> Option<Pattern> {
-    let lane = song.tracks().iter().find(|t| t.seq == track)?;
+fn pattern_of(project: &Project, track: BlockId, pattern: usize) -> Option<Pattern> {
+    let lane = project.tracks().iter().find(|t| t.seq == track)?;
     lane.patterns.get(pattern).cloned()
 }
 
 /// Every transition leaves a valid song. Debug builds check it after each
 /// one; release builds trust the commands, which validate their own input.
-fn checked(song: &Song) {
+fn checked(project: &Project) {
     if cfg!(debug_assertions)
-        && let Err(e) = song.validate()
+        && let Err(e) = project.validate()
     {
         panic!("an edit left the song invalid: {e}");
     }
@@ -252,22 +252,22 @@ mod tests {
 
     #[test]
     fn a_drag_is_one_step_and_a_round_trip_drag_is_none() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let mut h = History::new();
         for (n, bpm) in [100.0, 110.0, 120.0].into_iter().enumerate() {
-            h.apply(&mut song, Command::SetTempo(bpm), n as f64 * 100.0, true)
+            h.apply(&mut project, Command::SetTempo(bpm), n as f64 * 100.0, true)
                 .unwrap();
         }
-        assert!(h.undo(&mut song).unwrap());
-        assert_eq!(song.tempo(), 122.0);
+        assert!(h.undo(&mut project).unwrap());
+        assert_eq!(project.tempo(), 122.0);
         assert!(!h.can_undo());
 
-        h.redo(&mut song).unwrap();
+        h.redo(&mut project).unwrap();
         h.clear();
         let t0 = 10_000.0;
-        h.apply(&mut song, Command::SetTempo(90.0), t0, true)
+        h.apply(&mut project, Command::SetTempo(90.0), t0, true)
             .unwrap();
-        h.apply(&mut song, Command::SetTempo(120.0), t0 + 50.0, true)
+        h.apply(&mut project, Command::SetTempo(120.0), t0 + 50.0, true)
             .unwrap();
         assert!(!h.can_undo(), "dragged back to the start: nothing to undo");
     }
@@ -275,9 +275,9 @@ mod tests {
     #[test]
     fn a_lock_dragged_across_picked_steps_is_one_undo_step() {
         use confu_song::StepEdit;
-        let mut song = Song::factory();
-        let kick = song.tracks()[0].seq;
-        let before = song.clone();
+        let mut project = Project::factory();
+        let kick = project.tracks()[0].seq;
+        let before = project.clone();
         let mut h = History::new();
         let batch = |velocity: f64, steps: &[usize]| {
             Command::Batch(
@@ -293,50 +293,61 @@ mod tests {
             )
         };
         for (n, velocity) in [0.5, 0.4, 0.3].into_iter().enumerate() {
-            h.apply(&mut song, batch(velocity, &[0, 4]), n as f64 * 100.0, true)
-                .unwrap();
+            h.apply(
+                &mut project,
+                batch(velocity, &[0, 4]),
+                n as f64 * 100.0,
+                true,
+            )
+            .unwrap();
         }
         // Other steps are another gesture.
-        h.apply(&mut song, batch(0.3, &[8]), 300.0, true).unwrap();
-        assert!(h.undo(&mut song).unwrap());
-        assert!(h.undo(&mut song).unwrap());
-        assert_eq!(song, before);
+        h.apply(&mut project, batch(0.3, &[8]), 300.0, true)
+            .unwrap();
+        assert!(h.undo(&mut project).unwrap());
+        assert!(h.undo(&mut project).unwrap());
+        assert_eq!(project, before);
         assert!(!h.can_undo());
     }
 
     #[test]
     fn edits_far_apart_or_after_undo_are_separate_steps() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let mut h = History::new();
-        h.apply(&mut song, Command::SetTempo(100.0), 0.0, true)
+        h.apply(&mut project, Command::SetTempo(100.0), 0.0, true)
             .unwrap();
-        h.apply(&mut song, Command::SetTempo(101.0), COALESCE_MS, true)
+        h.apply(&mut project, Command::SetTempo(101.0), COALESCE_MS, true)
             .unwrap();
-        h.undo(&mut song).unwrap();
-        h.apply(&mut song, Command::SetTempo(102.0), COALESCE_MS + 1.0, true)
-            .unwrap();
-        h.undo(&mut song).unwrap();
-        assert_eq!(song.tempo(), 100.0);
-        h.undo(&mut song).unwrap();
-        assert_eq!(song.tempo(), 122.0);
+        h.undo(&mut project).unwrap();
+        h.apply(
+            &mut project,
+            Command::SetTempo(102.0),
+            COALESCE_MS + 1.0,
+            true,
+        )
+        .unwrap();
+        h.undo(&mut project).unwrap();
+        assert_eq!(project.tempo(), 100.0);
+        h.undo(&mut project).unwrap();
+        assert_eq!(project.tempo(), 122.0);
     }
 
     #[test]
     fn no_op_edits_are_not_recorded_and_the_limit_holds() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let mut h = History::new();
         assert!(
-            !h.apply(&mut song, Command::SetTempo(122.0), 0.0, false)
+            !h.apply(&mut project, Command::SetTempo(122.0), 0.0, false)
                 .unwrap()
         );
         assert!(!h.can_undo());
         for n in 0..LIMIT + 10 {
             let bpm = 60.0 + (n % 2) as f64;
-            h.apply(&mut song, Command::SetTempo(bpm), 0.0, false)
+            h.apply(&mut project, Command::SetTempo(bpm), 0.0, false)
                 .unwrap();
         }
         let mut undone = 0;
-        while h.undo(&mut song).unwrap() {
+        while h.undo(&mut project).unwrap() {
             undone += 1;
         }
         assert_eq!(undone, LIMIT);
@@ -347,33 +358,33 @@ mod tests {
     #[test]
     fn a_take_splits_around_other_edits_and_undo() {
         use confu_song::StepEdit;
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let mut h = History::new();
-        let track = song.tracks()[0].seq;
+        let track = project.tracks()[0].seq;
         let hit = |step| Command::EditStep {
             track,
             pattern: 0,
             step,
             edit: StepEdit::Velocity(0.5),
         };
-        let original = song.clone();
+        let original = project.clone();
         for step in 0..3 {
-            assert!(h.record(&mut song, hit(step), 1, 0.0).unwrap());
+            assert!(h.record(&mut project, hit(step), 1, 0.0).unwrap());
         }
-        h.apply(&mut song, Command::SetTempo(90.0), 0.0, true)
+        h.apply(&mut project, Command::SetTempo(90.0), 0.0, true)
             .unwrap();
-        h.record(&mut song, hit(3), 1, 0.0).unwrap();
-        h.undo(&mut song).unwrap();
-        h.record(&mut song, hit(4), 1, 0.0).unwrap();
-        h.record(&mut song, hit(5), 1, 0.0).unwrap();
-        h.record(&mut song, Command::SetTempo(100.0), 1, 0.0)
+        h.record(&mut project, hit(3), 1, 0.0).unwrap();
+        h.undo(&mut project).unwrap();
+        h.record(&mut project, hit(4), 1, 0.0).unwrap();
+        h.record(&mut project, hit(5), 1, 0.0).unwrap();
+        h.record(&mut project, Command::SetTempo(100.0), 1, 0.0)
             .unwrap();
         let mut steps = 0;
-        while h.undo(&mut song).unwrap() {
+        while h.undo(&mut project).unwrap() {
             steps += 1;
         }
         assert_eq!(steps, 4, "take, tempo, take, tempo");
-        assert_eq!(song, original);
+        assert_eq!(project, original);
     }
 
     /// A take's step holds both directions exactly: its redo turns the song
@@ -382,10 +393,10 @@ mod tests {
     #[test]
     fn a_take_step_replays_both_ways() {
         use confu_song::StepEdit;
-        let mut song = Song::factory();
-        let original = song.clone();
+        let mut project = Project::factory();
+        let original = project.clone();
         let mut h = History::new();
-        let track = song.tracks()[0].seq;
+        let track = project.tracks()[0].seq;
         let hit = |pattern, step, velocity| Command::EditStep {
             track,
             pattern,
@@ -393,14 +404,14 @@ mod tests {
             edit: StepEdit::Velocity(velocity),
         };
         for (pattern, step, velocity) in [(0, 0, 0.5), (0, 1, 0.5), (1, 0, 0.5), (0, 0, 0.25)] {
-            h.record(&mut song, hit(pattern, step, velocity), 7, 0.0)
+            h.record(&mut project, hit(pattern, step, velocity), 7, 0.0)
                 .unwrap();
         }
         assert_eq!(h.past.len(), 1);
         let entry = h.past.back().unwrap();
         let mut replay = original.clone();
         entry.redo.clone().apply(&mut replay).unwrap();
-        assert_eq!(replay, song);
+        assert_eq!(replay, project);
         entry.undo.clone().apply(&mut replay).unwrap();
         assert_eq!(replay, original);
     }
@@ -410,29 +421,29 @@ mod tests {
     /// inverses unchecked, so a value the song already held comes back.
     #[test]
     fn pattern_d1_history_admits_edits_and_restores_what_it_took() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let mut h = History::new();
         let set = |v: f64| Command::SetParam {
             block: confu_song::Slot::DRUMS,
             id: "kick_tune".into(),
             value: Some(v),
         };
-        let before = song.clone();
-        assert!(h.apply(&mut song, set(500.0), 0.0, false).is_err());
-        assert_eq!(song, before);
+        let before = project.clone();
+        assert!(h.apply(&mut project, set(500.0), 0.0, false).is_err());
+        assert_eq!(project, before);
         assert!(!h.can_undo());
 
-        set(500.0).apply(&mut song).unwrap();
-        assert!(h.apply(&mut song, set(60.0), 0.0, false).unwrap());
-        h.undo(&mut song).unwrap();
+        set(500.0).apply(&mut project).unwrap();
+        assert!(h.apply(&mut project, set(60.0), 0.0, false).unwrap());
+        h.undo(&mut project).unwrap();
         assert_eq!(
-            song.param(confu_song::Slot::DRUMS, "kick_tune"),
+            project.param(confu_song::Slot::DRUMS, "kick_tune"),
             Some(500.0)
         );
-        h.redo(&mut song).unwrap();
-        h.undo(&mut song).unwrap();
+        h.redo(&mut project).unwrap();
+        h.undo(&mut project).unwrap();
         assert_eq!(
-            song.param(confu_song::Slot::DRUMS, "kick_tune"),
+            project.param(confu_song::Slot::DRUMS, "kick_tune"),
             Some(500.0)
         );
     }

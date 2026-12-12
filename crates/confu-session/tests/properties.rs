@@ -15,8 +15,8 @@
 use confu_engine::{Engine, Patch};
 use confu_session::{Actor, History, Session, SessionError};
 use confu_song::{
-    ArrangementRow, Command, EngineState, MAX_CHORD, MAX_LOCKS, PATTERNS, STEPS, Slot, Song, Step,
-    StepEdit, TopologyEdit, TrackKind, compile, condition_is_valid, diff,
+    ArrangementRow, Command, EngineState, MAX_CHORD, MAX_LOCKS, PATTERNS, Project, STEPS, Slot,
+    Step, StepEdit, TopologyEdit, TrackKind, compile, condition_is_valid, diff,
 };
 
 mod common;
@@ -43,8 +43,8 @@ impl Rng {
     }
 }
 
-fn random_step(r: &mut Rng, song: &Song, track: usize) -> Step {
-    let t = &song.tracks()[track];
+fn random_step(r: &mut Rng, project: &Project, track: usize) -> Step {
+    let t = &project.tracks()[track];
     let mut s = match &t.kind {
         TrackKind::Drum { .. } => Step::new(0.05 + 0.95 * r.unit()),
         TrackKind::Melodic { .. } => Step::on_note(r.unit(), r.below(25) as i32 - 12),
@@ -95,9 +95,9 @@ fn knob(
 }
 
 /// Group, regroup or ungroup tracks.
-fn random_group_edit(r: &mut Rng, song: &Song) -> TopologyEdit {
-    let routing = song.topology();
-    let track = song.tracks()[r.below(song.tracks().len())].seq;
+fn random_group_edit(r: &mut Rng, project: &Project) -> TopologyEdit {
+    let routing = project.topology();
+    let track = project.tracks()[r.below(project.tracks().len())].seq;
     if !routing.groups.is_empty() && r.chance(0.3) {
         let group = routing.groups[r.below(routing.groups.len())].strip.id;
         return TopologyEdit::Ungroup(group);
@@ -115,11 +115,11 @@ fn random_group_edit(r: &mut Rng, song: &Song) -> TopologyEdit {
     let fresh = routing
         .blocks()
         .map(|b| b.id)
-        .chain(song.tracks().iter().map(|t| t.seq))
+        .chain(project.tracks().iter().map(|t| t.seq))
         .max()
         .unwrap()
         + 1;
-    let other = song.tracks()[r.below(song.tracks().len())].seq;
+    let other = project.tracks()[r.below(project.tracks().len())].seq;
     TopologyEdit::GroupTracks {
         tracks: vec![track, other],
         strip: fresh,
@@ -128,25 +128,25 @@ fn random_group_edit(r: &mut Rng, song: &Song) -> TopologyEdit {
 }
 
 /// A valid edit, as a user might make, sometimes a graph edit (grouping).
-fn random_command(r: &mut Rng, song: &Song) -> Command {
+fn random_command(r: &mut Rng, project: &Project) -> Command {
     if r.chance(0.08) {
-        Command::Topology(random_group_edit(r, song))
+        Command::Topology(random_group_edit(r, project))
     } else {
-        random_edit(r, song)
+        random_edit(r, project)
     }
 }
 
 /// A valid edit that keeps the graph: what `diff` moves an engine through.
-fn random_edit(r: &mut Rng, song: &Song) -> Command {
-    let track = r.below(song.tracks().len());
+fn random_edit(r: &mut Rng, project: &Project) -> Command {
+    let track = r.below(project.tracks().len());
     let pattern = r.below(PATTERNS);
     let step = r.below(STEPS);
     match r.below(11) {
         0 | 1 => Command::SetStep {
-            track: song.tracks()[track].seq,
+            track: project.tracks()[track].seq,
             pattern,
             step,
-            value: r.chance(0.7).then(|| random_step(r, song, track)),
+            value: r.chance(0.7).then(|| random_step(r, project, track)),
         },
         2 => Command::SetTempo((60 + r.below(120)) as f64),
         3 => Command::SetSwing(r.unit()),
@@ -165,7 +165,7 @@ fn random_edit(r: &mut Rng, song: &Song) -> Command {
             }
         }
         5 => {
-            let mut rows = song.arrangement().to_vec();
+            let mut rows = project.arrangement().to_vec();
             if rows.is_empty() || (rows.len() < 64 && r.chance(0.6)) {
                 rows.push(ArrangementRow::new(
                     r.below(PATTERNS) as u32,
@@ -180,12 +180,12 @@ fn random_edit(r: &mut Rng, song: &Song) -> Command {
             // Paste (a copy of another pattern) or clear.
             let source = r.below(PATTERNS);
             let steps = if r.chance(0.5) {
-                Box::new(song.tracks()[track].patterns[source].clone())
+                Box::new(project.tracks()[track].patterns[source].clone())
             } else {
                 Box::default()
             };
             Command::SetPattern {
-                track: song.tracks()[track].seq,
+                track: project.tracks()[track].seq,
                 pattern,
                 steps,
             }
@@ -212,7 +212,7 @@ fn random_edit(r: &mut Rng, song: &Song) -> Command {
             }
         }
         9 => {
-            let lane = &song.tracks()[track];
+            let lane = &project.tracks()[track];
             let edit = match r.below(8) {
                 0 => StepEdit::Reset,
                 1 => StepEdit::Velocity(r.unit()),
@@ -231,10 +231,14 @@ fn random_edit(r: &mut Rng, song: &Song) -> Command {
             }
         }
         8 => Command::SetLength {
-            track: song.tracks()[track].seq,
+            track: project.tracks()[track].seq,
             length: 1 + r.below(STEPS) as u32,
         },
-        _ => Command::Batch((0..2 + r.below(3)).map(|_| random_edit(r, song)).collect()),
+        _ => Command::Batch(
+            (0..2 + r.below(3))
+                .map(|_| random_edit(r, project))
+                .collect(),
+        ),
     }
 }
 
@@ -242,38 +246,38 @@ fn random_edit(r: &mut Rng, song: &Song) -> Command {
 fn undo_and_redo_walk_every_state_exactly() {
     for seed in 1..=40 {
         let mut r = Rng(seed);
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let mut history = History::new();
-        let mut states = vec![song.clone()];
+        let mut states = vec![project.clone()];
         for n in 0..60 {
-            let c = random_command(&mut r, &song);
+            let c = random_command(&mut r, &project);
             // Far apart in time, never coalesced: one state per edit.
             if history
-                .apply(&mut song, c, n as f64 * 10_000.0, false)
+                .apply(&mut project, c, n as f64 * 10_000.0, false)
                 .unwrap()
             {
-                states.push(song.clone());
+                states.push(project.clone());
             }
         }
         for expected in states.iter().rev().skip(1) {
-            assert!(history.undo(&mut song).unwrap());
-            assert_eq!(&song, expected, "seed {seed}");
+            assert!(history.undo(&mut project).unwrap());
+            assert_eq!(&project, expected, "seed {seed}");
         }
-        assert!(!history.undo(&mut song).unwrap());
+        assert!(!history.undo(&mut project).unwrap());
         for expected in states.iter().skip(1) {
-            assert!(history.redo(&mut song).unwrap());
-            assert_eq!(&song, expected, "seed {seed}");
+            assert!(history.redo(&mut project).unwrap());
+            assert_eq!(&project, expected, "seed {seed}");
         }
-        assert!(!history.redo(&mut song).unwrap());
+        assert!(!history.redo(&mut project).unwrap());
     }
 }
 
 #[test]
 fn failed_commands_change_nothing() {
     let mut r = Rng(99);
-    let mut song = Song::factory();
+    let mut project = Project::factory();
     for _ in 0..200 {
-        let good = random_command(&mut r, &song);
+        let good = random_command(&mut r, &project);
         let bad = Command::SetStep {
             track: 0,
             pattern: 0,
@@ -283,14 +287,14 @@ fn failed_commands_change_nothing() {
                 ..Step::new(1.0)
             }),
         };
-        let before = song.clone();
+        let before = project.clone();
         assert!(
             Command::Batch(vec![good.clone(), bad])
-                .apply(&mut song)
+                .apply(&mut project)
                 .is_err()
         );
-        assert_eq!(song, before);
-        good.apply(&mut song).unwrap();
+        assert_eq!(project, before);
+        good.apply(&mut project).unwrap();
     }
 }
 
@@ -298,12 +302,18 @@ fn failed_commands_change_nothing() {
 fn every_reachable_song_round_trips_and_loads_in_the_engine() {
     for seed in 1..=20 {
         let mut r = Rng(seed);
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         for _ in 0..40 {
-            random_command(&mut r, &song).apply(&mut song).unwrap();
-            let text = song.to_json();
-            assert_eq!(Song::from_json(&text).as_ref(), Ok(&song), "seed {seed}");
-            let patch = compile(&song).to_json();
+            random_command(&mut r, &project)
+                .apply(&mut project)
+                .unwrap();
+            let text = project.to_json();
+            assert_eq!(
+                Project::from_json(&text).as_ref(),
+                Ok(&project),
+                "seed {seed}"
+            );
+            let patch = compile(&project).to_json();
             if let Err(e) = Patch::from_json(&patch, &confu_modules::MODULES) {
                 panic!("seed {seed}: engine refused the patch: {e}");
             }
@@ -315,7 +325,7 @@ fn every_reachable_song_round_trips_and_loads_in_the_engine() {
 fn diff_moves_the_model_exactly() {
     for seed in 1..=30 {
         let mut r = Rng(seed);
-        let mut a = Song::factory();
+        let mut a = Project::factory();
         for _ in 0..40 {
             let mut b = a.clone();
             for _ in 0..1 + r.below(3) {
@@ -348,7 +358,7 @@ fn diff_moves_a_real_engine_to_the_same_sound() {
     const RATE: f32 = 48_000.0;
     for seed in 1..=6 {
         let mut r = Rng(seed);
-        let mut a = Song::factory();
+        let mut a = Project::factory();
         for _ in 0..10 {
             random_command(&mut r, &a).apply(&mut a).unwrap();
         }
@@ -357,7 +367,7 @@ fn diff_moves_a_real_engine_to_the_same_sound() {
             random_edit(&mut r, &b).apply(&mut b).unwrap();
         }
         let load =
-            |s: &Song| Patch::from_json(&compile(s).to_json(), &confu_modules::MODULES).unwrap();
+            |s: &Project| Patch::from_json(&compile(s).to_json(), &confu_modules::MODULES).unwrap();
         let mut moved = Engine::with_patch(&confu_modules::MODULES, RATE, 128, &load(&a));
         let ops = diff(
             &EngineState::of(&compile(&a)),
@@ -385,7 +395,7 @@ fn diff_moves_a_real_engine_to_the_same_sound() {
 fn a_tape_stop_silences_the_whole_mix_and_release_brings_it_back() {
     const RATE: f32 = 48_000.0;
     let patch = Patch::from_json(
-        &compile(&Song::factory()).to_json(),
+        &compile(&Project::factory()).to_json(),
         &confu_modules::MODULES,
     )
     .unwrap();
@@ -424,7 +434,7 @@ fn a_short_track_loops_on_its_own_length() {
     const RATE: f32 = 48_000.0;
     // Kick alone. A 3-step track with one hit sounds exactly like a 16-step
     // track with hits every third step, until the 16-step one wraps.
-    let mut base = Song::factory();
+    let mut base = Project::factory();
     let tracks: Vec<_> = base.tracks().iter().map(|t| t.seq).collect();
     for &t in &tracks {
         Command::SetPattern {
@@ -455,7 +465,7 @@ fn a_short_track_loops_on_its_own_length() {
     for step in (0..16).step_by(3) {
         hit(step).apply(&mut long).unwrap();
     }
-    let load = |s: &Song| {
+    let load = |s: &Project| {
         Engine::with_patch(
             &confu_modules::MODULES,
             RATE,
@@ -506,9 +516,9 @@ fn drag(r: &mut Rng, values: usize) -> Vec<Command> {
 fn song_undo_audit() {
     for seed in 1..=40 {
         let mut r = Rng(seed);
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let mut history = History::new();
-        let mut states = vec![song.to_json()];
+        let mut states = vec![project.to_json()];
         let mut now = 0.0;
         for _ in 0..60 {
             // Far apart: separate actions never merge.
@@ -517,42 +527,45 @@ fn song_undo_audit() {
                 let values = 2 + r.below(6);
                 for (k, c) in drag(&mut r, values).into_iter().enumerate() {
                     history
-                        .apply(&mut song, c, now + k as f64 * 50.0, true)
+                        .apply(&mut project, c, now + k as f64 * 50.0, true)
                         .unwrap();
                 }
             } else {
-                let c = random_command(&mut r, &song);
-                history.apply(&mut song, c, now, false).unwrap();
+                let c = random_command(&mut r, &project);
+                history.apply(&mut project, c, now, false).unwrap();
             }
-            let bytes = song.to_json();
+            let bytes = project.to_json();
             if states.last() != Some(&bytes) {
                 states.push(bytes);
             }
         }
         for expected in states.iter().rev().skip(1) {
-            assert!(history.undo(&mut song).unwrap(), "seed {seed}");
-            assert_eq!(&song.to_json(), expected, "seed {seed}");
+            assert!(history.undo(&mut project).unwrap(), "seed {seed}");
+            assert_eq!(&project.to_json(), expected, "seed {seed}");
         }
-        assert!(!history.undo(&mut song).unwrap(), "seed {seed}: extra step");
+        assert!(
+            !history.undo(&mut project).unwrap(),
+            "seed {seed}: extra step"
+        );
         for expected in states.iter().skip(1) {
-            assert!(history.redo(&mut song).unwrap(), "seed {seed}");
-            assert_eq!(&song.to_json(), expected, "seed {seed}");
+            assert!(history.redo(&mut project).unwrap(), "seed {seed}");
+            assert_eq!(&project.to_json(), expected, "seed {seed}");
         }
-        assert!(!history.redo(&mut song).unwrap(), "seed {seed}");
+        assert!(!history.redo(&mut project).unwrap(), "seed {seed}");
     }
 }
 
 /// A copy of the song kept current from the session's log alone, as a
 /// protocol watch or another screen would.
 struct Watcher {
-    song: Song,
+    project: Project,
     rev: u64,
 }
 
 impl Watcher {
     fn new(session: &Session) -> Self {
         Self {
-            song: session.song().clone(),
+            project: session.project().clone(),
             rev: session.rev(),
         }
     }
@@ -564,14 +577,14 @@ impl Watcher {
             Some(changes) => {
                 for change in changes {
                     assert_eq!(change.rev, self.rev + 1, "revisions are consecutive");
-                    change.command.clone().apply(&mut self.song).unwrap();
+                    change.command.clone().apply(&mut self.project).unwrap();
                     self.rev = change.rev;
                 }
             }
             None => *self = Self::new(session),
         }
         assert_eq!(self.rev, session.rev());
-        assert_eq!(self.song.to_json(), session.song().to_json());
+        assert_eq!(self.project.to_json(), session.project().to_json());
     }
 }
 
@@ -585,7 +598,7 @@ fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
     let (mut accepted, mut refused) = (0, 0);
     for seed in 1..=20 {
         let mut r = Rng(seed);
-        let mut session = Session::new(Song::factory());
+        let mut session = Session::new(Project::factory());
         let mut watcher = Watcher::new(&session);
         // The client keeps its own copy and writes against its revision.
         let mut client = Watcher::new(&session);
@@ -593,14 +606,14 @@ fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
         for _ in 0..80 {
             now += 1_000.0;
             let rev = session.rev();
-            let bytes = session.song().to_json();
+            let bytes = session.project().to_json();
             let changed = match r.below(10) {
                 0..=3 => {
-                    let c = random_command(&mut r, session.song());
+                    let c = random_command(&mut r, session.project());
                     session.apply(Actor::User, None, c, now, false).unwrap()
                 }
                 4..=6 => {
-                    let c = random_command(&mut r, &client.song);
+                    let c = random_command(&mut r, &client.project);
                     match session.apply(Actor::Client(1), Some(client.rev), c, now, false) {
                         Ok(changed) => {
                             accepted += 1;
@@ -609,7 +622,7 @@ fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
                         }
                         Err(SessionError::Stale { base, rev: current }) => {
                             assert_eq!((base, current), (client.rev, rev), "seed {seed}");
-                            assert_eq!(session.song().to_json(), bytes, "seed {seed}");
+                            assert_eq!(session.project().to_json(), bytes, "seed {seed}");
                             client.sync(&session);
                             refused += 1;
                             false
@@ -621,7 +634,7 @@ fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
                 8 => session.redo(Actor::Client(1)).unwrap(),
                 _ => {
                     if r.chance(0.2) {
-                        session.load(Actor::User, Song::factory());
+                        session.load(Actor::User, Project::factory());
                         true
                     } else {
                         client.sync(&session);
@@ -631,7 +644,7 @@ fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
             };
             assert_eq!(session.rev(), rev + u64::from(changed), "seed {seed}");
             if !changed {
-                assert_eq!(session.song().to_json(), bytes, "seed {seed}");
+                assert_eq!(session.project().to_json(), bytes, "seed {seed}");
             }
             if r.chance(0.3) {
                 watcher.sync(&session);

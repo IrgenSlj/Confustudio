@@ -1,4 +1,4 @@
-//! Commands: the only way to change a [`Song`].
+//! Commands: the only way to change a [`Project`].
 //!
 //! Every command is an assignment ("this place now holds this value"), so
 //! applying one returns its exact inverse, the assignment of the old value,
@@ -12,10 +12,10 @@ use alloc::vec::Vec;
 
 use crate::automation::Automation;
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
-use crate::error::SongError;
-use crate::song::{
-    ArrangementRow, BAR_STEPS, BARS, MAX_LOCKS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene,
-    Song, Step, TEMPO_RANGE, Track, check_range,
+use crate::error::ProjectError;
+use crate::project::{
+    ArrangementRow, BAR_STEPS, BARS, MAX_LOCKS, PATTERNS, Pattern, Project, SCENES, SONG_ROWS,
+    STEPS, Scene, Step, TEMPO_RANGE, Track, check_range,
 };
 use crate::{BlockId, TopologyEdit};
 
@@ -27,7 +27,7 @@ pub enum Command {
         /// Stable instrument ID.
         block: BlockId,
         /// New sample or none.
-        sample: Option<crate::song::SampleRef>,
+        sample: Option<crate::project::SampleRef>,
     },
     /// Tempo in BPM, within [`TEMPO_RANGE`].
     SetTempo(f64),
@@ -144,7 +144,7 @@ pub enum Command {
     Topology(TopologyEdit),
     /// The exact inverse of a successful structural edit, used by history.
     #[doc(hidden)]
-    RestoreSong(Box<Song>),
+    RestoreProject(Box<Project>),
     /// Several commands applied as one: all or nothing, undone as one.
     Batch(Vec<Command>),
 }
@@ -275,7 +275,7 @@ impl Command {
             | Self::SetBar { .. }
             | Self::MoveNote { .. }
             | Self::Topology(_)
-            | Self::RestoreSong(_) => {
+            | Self::RestoreProject(_) => {
                 return None;
             }
         })
@@ -286,23 +286,23 @@ impl Command {
     /// brings must lie in the param's range, unless that value is already
     /// in its place: a song may hold values outside a range (narrowed since
     /// it was saved), and keeping one is not bringing it in.
-    pub fn admit(self, song: &mut Song) -> Result<Command, SongError> {
+    pub fn admit(self, project: &mut Project) -> Result<Command, ProjectError> {
         crate::registry::check(&self.to_value())?;
-        self.run(song, true)
+        self.run(project, true)
     }
 
     /// Applies the command and returns its inverse. On error the song is
     /// unchanged (a batch rolls back the commands it already applied).
-    pub fn apply(self, song: &mut Song) -> Result<Command, SongError> {
-        self.run(song, false)
+    pub fn apply(self, project: &mut Project) -> Result<Command, ProjectError> {
+        self.run(project, false)
     }
 
     /// [`Self::apply`]; for a `client`, with [`Self::admit`]'s ranges.
-    fn run(self, song: &mut Song, client: bool) -> Result<Command, SongError> {
+    fn run(self, project: &mut Project, client: bool) -> Result<Command, ProjectError> {
         match self {
             Self::SetSample { block, sample } => Ok(Self::SetSample {
                 block,
-                sample: song
+                sample: project
                     .set_sample(block, sample)
                     .map_err(|why| invalid(why.into()))?,
             }),
@@ -310,16 +310,19 @@ impl Command {
                 if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&bpm) {
                     return Err(invalid(format!("tempo {bpm} outside {TEMPO_RANGE:?}")));
                 }
-                Ok(Self::SetTempo(core::mem::replace(&mut song.tempo, bpm)))
+                Ok(Self::SetTempo(core::mem::replace(&mut project.tempo, bpm)))
             }
             Self::SetSwing(swing) => {
                 if !(0.0..=1.0).contains(&swing) {
                     return Err(invalid(format!("swing {swing} outside 0..=1")));
                 }
-                Ok(Self::SetSwing(core::mem::replace(&mut song.swing, swing)))
+                Ok(Self::SetSwing(core::mem::replace(
+                    &mut project.swing,
+                    swing,
+                )))
             }
             Self::SetTrackName { track, name } => {
-                let lane = song
+                let lane = project
                     .tracks
                     .iter_mut()
                     .find(|lane| lane.seq == track)
@@ -331,9 +334,9 @@ impl Command {
             }
             Self::SetTrackColour { track, colour } => {
                 if let Some(colour) = &colour {
-                    crate::song::check_colour(colour).map_err(invalid)?;
+                    crate::project::check_colour(colour).map_err(invalid)?;
                 }
-                let lane = song
+                let lane = project
                     .tracks
                     .iter_mut()
                     .find(|lane| lane.seq == track)
@@ -344,22 +347,27 @@ impl Command {
                 })
             }
             Self::SetParam { block, id, value } => {
-                song.check_param(block, &id, value.unwrap_or(0.0))
+                project
+                    .check_param(block, &id, value.unwrap_or(0.0))
                     .map_err(invalid)?;
                 if client
                     && let Some(v) = value
-                    && song.param(block, &id) != Some(v)
-                    && let Some(d) = song.block_descriptor(block)
+                    && project.param(block, &id) != Some(v)
+                    && let Some(d) = project.block_descriptor(block)
                 {
                     check_range(d, &id, v).map_err(invalid)?;
                 }
                 let old = match value {
-                    Some(v) => song.params.entry(block).or_default().insert(id.clone(), v),
+                    Some(v) => project
+                        .params
+                        .entry(block)
+                        .or_default()
+                        .insert(id.clone(), v),
                     None => {
-                        let map = song.params.get_mut(&block);
+                        let map = project.params.get_mut(&block);
                         let old = map.and_then(|m| m.remove(&id));
-                        if song.params.get(&block).is_some_and(|m| m.is_empty()) {
-                            song.params.remove(&block);
+                        if project.params.get(&block).is_some_and(|m| m.is_empty()) {
+                            project.params.remove(&block);
                         }
                         old
                     }
@@ -376,7 +384,7 @@ impl Command {
                 step,
                 value,
             } => {
-                let t = song
+                let t = project
                     .tracks
                     .iter_mut()
                     .find(|t| t.seq == track)
@@ -385,7 +393,7 @@ impl Command {
                     return Err(invalid(format!("no step {pattern}.{step}")));
                 }
                 if let Some(s) = &value {
-                    Song::check_step(t, s).map_err(invalid)?;
+                    Project::check_step(t, s).map_err(invalid)?;
                     if client {
                         check_locks(t, s, t.patterns[pattern][step].as_ref())?;
                     }
@@ -404,7 +412,7 @@ impl Command {
                 pattern,
                 mut steps,
             } => {
-                let t = song
+                let t = project
                     .tracks
                     .iter_mut()
                     .find(|t| t.seq == track)
@@ -414,7 +422,7 @@ impl Command {
                 }
                 for (i, s) in steps.iter().enumerate() {
                     if let Some(s) = s {
-                        Song::check_step(t, s).map_err(invalid)?;
+                        Project::check_step(t, s).map_err(invalid)?;
                         if client {
                             check_locks(t, s, t.patterns[pattern][i].as_ref())?;
                         }
@@ -433,7 +441,7 @@ impl Command {
                 bar,
                 mut steps,
             } => {
-                let t = song
+                let t = project
                     .tracks
                     .iter_mut()
                     .find(|t| t.seq == track)
@@ -447,7 +455,7 @@ impl Command {
                 let start = bar * BAR_STEPS;
                 for (i, s) in steps.iter().enumerate() {
                     if let Some(s) = s {
-                        Song::check_step(t, s).map_err(invalid)?;
+                        Project::check_step(t, s).map_err(invalid)?;
                         if client {
                             check_locks(t, s, t.patterns[pattern][start + i].as_ref())?;
                         }
@@ -468,7 +476,7 @@ impl Command {
                 to,
                 note,
             } => {
-                let lane = song
+                let lane = project
                     .tracks
                     .iter_mut()
                     .find(|lane| lane.seq == track)
@@ -490,7 +498,7 @@ impl Command {
                     note: Some(note),
                     ..original.clone()
                 };
-                Song::check_step(lane, &next).map_err(invalid)?;
+                Project::check_step(lane, &next).map_err(invalid)?;
                 let steps = &mut lane.patterns[pattern];
                 steps[from] = None;
                 steps[to] = Some(next);
@@ -520,7 +528,7 @@ impl Command {
                 step,
                 edit,
             } => {
-                let lane = song
+                let lane = project
                     .tracks
                     .iter()
                     .find(|t| t.seq == track)
@@ -583,9 +591,9 @@ impl Command {
                             .ok_or_else(|| invalid("this voice has no pitch to lock".into()))?;
                         let d = lane.target_descriptor();
                         let p = &d.params[d.param_index(id).expect("drum tune param")];
-                        let base = song
+                        let base = project
                             .param(lane.target, id)
-                            .unwrap_or_else(|| song.parameter_default(lane.target, p));
+                            .unwrap_or_else(|| project.parameter_default(lane.target, p));
                         let value = (semitones != 0.0).then(|| {
                             (base * libm::exp2(semitones / 12.0))
                                 .clamp(f64::from(p.min), f64::from(p.max))
@@ -610,13 +618,13 @@ impl Command {
                     step,
                     value: Some(next),
                 }
-                .run(song, client)
+                .run(project, client)
             }
             Self::SetLength { track, length } => {
                 if !(1..=STEPS as u32).contains(&length) {
                     return Err(invalid(format!("length {length} outside 1..={STEPS}")));
                 }
-                let lane = song
+                let lane = project
                     .tracks
                     .iter_mut()
                     .find(|lane| lane.seq == track)
@@ -627,7 +635,7 @@ impl Command {
                 })
             }
             Self::SetAutomation { track, automation } => {
-                let lane = song
+                let lane = project
                     .tracks
                     .iter_mut()
                     .find(|lane| lane.seq == track)
@@ -645,10 +653,10 @@ impl Command {
                     return Err(invalid(format!("more than {SONG_ROWS} arrangement rows")));
                 }
                 for r in &rows {
-                    r.check(&song.tracks).map_err(invalid)?;
+                    r.check(&project.tracks).map_err(invalid)?;
                 }
                 Ok(Self::SetArrangement(core::mem::replace(
-                    &mut song.arrangement,
+                    &mut project.arrangement,
                     rows,
                 )))
             }
@@ -657,8 +665,8 @@ impl Command {
                     return Err(invalid(format!("no scene {index}")));
                 }
                 // A missing pedal can't be captured: it keeps its values.
-                for id in song.topology.missing.keys() {
-                    match song.scenes[index].params.get(id) {
+                for id in project.topology.missing.keys() {
+                    match project.scenes[index].params.get(id) {
                         Some(kept) => scene.params.insert(*id, kept.clone()),
                         None => scene.params.remove(id),
                     };
@@ -666,46 +674,48 @@ impl Command {
                 for (slot, m) in scene
                     .params
                     .iter()
-                    .filter(|(slot, _)| !song.topology.missing.contains_key(slot))
+                    .filter(|(slot, _)| !project.topology.missing.contains_key(slot))
                 {
                     if m.is_empty() {
                         return Err(invalid(format!("scene {index}: empty slot {slot}")));
                     }
                     for (id, v) in m {
-                        song.check_param(*slot, id, *v).map_err(invalid)?;
-                        let stored = song.scenes[index].params.get(slot);
+                        project.check_param(*slot, id, *v).map_err(invalid)?;
+                        let stored = project.scenes[index].params.get(slot);
                         if client
-                            && song.param(*slot, id) != Some(*v)
+                            && project.param(*slot, id) != Some(*v)
                             && stored.and_then(|m| m.get(id)) != Some(v)
-                            && let Some(d) = song.block_descriptor(*slot)
+                            && let Some(d) = project.block_descriptor(*slot)
                         {
                             check_range(d, id, *v).map_err(invalid)?;
                         }
                     }
                 }
-                core::mem::swap(&mut song.scenes[index], &mut *scene);
+                core::mem::swap(&mut project.scenes[index], &mut *scene);
                 Ok(Self::SetScene { index, scene })
             }
             Self::Topology(edit) => {
-                let mut next = song.clone();
+                let mut next = project.clone();
                 edit.apply(&mut next)?;
-                if next == *song {
+                if next == *project {
                     return Ok(Self::Topology(edit));
                 }
-                Ok(Self::RestoreSong(Box::new(core::mem::replace(song, next))))
+                Ok(Self::RestoreProject(Box::new(core::mem::replace(
+                    project, next,
+                ))))
             }
-            Self::RestoreSong(next) => {
-                Ok(Self::RestoreSong(Box::new(core::mem::replace(song, *next))))
-            }
+            Self::RestoreProject(next) => Ok(Self::RestoreProject(Box::new(core::mem::replace(
+                project, *next,
+            )))),
             Self::Batch(commands) => {
                 let mut inverses = Vec::with_capacity(commands.len());
                 for c in commands {
-                    match c.run(song, client) {
+                    match c.run(project, client) {
                         Ok(inverse) => inverses.push(inverse),
                         Err(e) => {
                             for inverse in inverses.into_iter().rev() {
                                 inverse
-                                    .apply(song)
+                                    .apply(project)
                                     .expect("an inverse of an applied command applies");
                             }
                             return Err(e);
@@ -721,7 +731,7 @@ impl Command {
 
 /// A client's step: each lock in its param's range, unless the step it
 /// replaces holds the same value for that param.
-fn check_locks(track: &Track, step: &Step, old: Option<&Step>) -> Result<(), SongError> {
+fn check_locks(track: &Track, step: &Step, old: Option<&Step>) -> Result<(), ProjectError> {
     let d = track.target_descriptor();
     for (id, v) in &step.locks {
         let kept = old.is_some_and(|old| old.locks.iter().any(|(k, w)| k == id && w == v));
@@ -741,8 +751,8 @@ fn set_lock(step: &mut Step, id: &str, value: Option<f64>) {
     }
 }
 
-fn invalid(message: String) -> SongError {
-    SongError::Invalid(message)
+fn invalid(message: String) -> ProjectError {
+    ProjectError::Invalid(message)
 }
 
 #[cfg(test)]
@@ -756,8 +766,8 @@ mod tests {
 
     #[test]
     fn inverse_restores_the_song() {
-        let original = Song::factory();
-        let mut song = original.clone();
+        let original = Project::factory();
+        let mut project = original.clone();
         let commands = [
             Command::SetTempo(90.0),
             Command::SetSwing(0.0),
@@ -785,29 +795,29 @@ mod tests {
             Command::SetArrangement(vec![ArrangementRow::new(1, 8)]),
         ];
         for c in commands {
-            let inverse = c.clone().apply(&mut song).unwrap();
-            assert_ne!(song, original, "{c:?} changed nothing");
-            inverse.apply(&mut song).unwrap();
-            assert_eq!(song, original, "{c:?} was not undone exactly");
+            let inverse = c.clone().apply(&mut project).unwrap();
+            assert_ne!(project, original, "{c:?} changed nothing");
+            inverse.apply(&mut project).unwrap();
+            assert_eq!(project, original, "{c:?} was not undone exactly");
         }
     }
 
     #[test]
     fn a_bar_paste_changes_only_that_bar_and_undoes_exactly() {
-        let mut song = Song::factory();
-        let track = song.tracks[0].seq;
+        let mut project = Project::factory();
+        let track = project.tracks[0].seq;
         let mut bar: Box<[Option<Step>; BAR_STEPS]> = Box::new([const { None }; BAR_STEPS]);
         bar[3] = Some(Step::new(0.6));
-        let before = song.clone();
+        let before = project.clone();
         let inverse = Command::SetBar {
             track,
             pattern: 0,
             bar: 2,
             steps: bar.clone(),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let pattern = &song.tracks[0].patterns[0];
+        let pattern = &project.tracks[0].patterns[0];
         assert_eq!(pattern[2 * BAR_STEPS + 3], Some(Step::new(0.6)));
         for (i, (now, was)) in pattern
             .iter()
@@ -818,22 +828,22 @@ mod tests {
                 assert_eq!(now, was, "step {i} outside the bar changed");
             }
         }
-        inverse.apply(&mut song).unwrap();
-        assert_eq!(song, before);
+        inverse.apply(&mut project).unwrap();
+        assert_eq!(project, before);
         let past_end = Command::SetBar {
             track,
             pattern: 0,
             bar: BARS,
             steps: bar,
         };
-        assert!(past_end.apply(&mut song).is_err());
-        assert_eq!(song, before);
+        assert!(past_end.apply(&mut project).is_err());
+        assert_eq!(project, before);
     }
 
     #[test]
     fn a_failing_batch_changes_nothing() {
-        let original = Song::factory();
-        let mut song = original.clone();
+        let original = Project::factory();
+        let mut project = original.clone();
         let batch = Command::Batch(vec![
             Command::SetTempo(100.0),
             Command::SetStep {
@@ -852,8 +862,8 @@ mod tests {
                 }),
             },
         ]);
-        assert!(batch.apply(&mut song).is_err());
-        assert_eq!(song, original);
+        assert!(batch.apply(&mut project).is_err());
+        assert_eq!(project, original);
     }
 
     /// C3: a block's ID is all that names it. Adding a block, a return, a
@@ -864,7 +874,7 @@ mod tests {
     #[test]
     fn pattern_c3_a_removed_block_leaves_nothing_under_its_id() {
         use crate::{Block, Chain, Track, TrackKind, Voice};
-        let base = Song::factory();
+        let base = Project::factory();
         let mut fresh = base.fresh_ids();
         let (id, lane) = (fresh.next().unwrap(), fresh.next().unwrap());
         assert!(base.topology.blocks().all(|b| b.id != id));
@@ -935,9 +945,9 @@ mod tests {
             ),
         ];
         for (what, add, remove) in added {
-            let mut song = base.clone();
-            add.apply(&mut song).unwrap();
-            let d = song.block_descriptor(id).unwrap();
+            let mut project = base.clone();
+            add.apply(&mut project).unwrap();
+            let d = project.block_descriptor(id).unwrap();
             let p = &d.params[0];
             let value = f64::from(p.min + (p.max - p.min) * 0.37);
             Command::SetParam {
@@ -945,9 +955,9 @@ mod tests {
                 id: p.id.into(),
                 value: Some(value),
             }
-            .apply(&mut song)
+            .apply(&mut project)
             .unwrap();
-            let mut scene = song.scenes[3].clone();
+            let mut scene = project.scenes[3].clone();
             scene
                 .params
                 .entry(id)
@@ -957,18 +967,18 @@ mod tests {
                 index: 3,
                 scene: Box::new(scene),
             }
-            .apply(&mut song)
+            .apply(&mut project)
             .unwrap();
-            assert_ne!(song, base, "{what}");
-            remove.apply(&mut song).unwrap();
-            assert_eq!(song.to_json(), base.to_json(), "{what}");
+            assert_ne!(project, base, "{what}");
+            remove.apply(&mut project).unwrap();
+            assert_eq!(project.to_json(), base.to_json(), "{what}");
         }
     }
 
     #[test]
     fn pattern_c2_a_structural_undo_shares_every_pattern_and_an_edit_copies_one() {
         use crate::{Block, Chain};
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let inverse = Command::Topology(TopologyEdit::InsertBlock {
             chain: Chain::Master,
             index: 0,
@@ -980,12 +990,12 @@ mod tests {
                 key: None,
             },
         })
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let Command::RestoreSong(before) = &inverse else {
+        let Command::RestoreProject(before) = &inverse else {
             panic!("a structural edit undoes by snapshot: {inverse:?}");
         };
-        let shared = |a: &Song, b: &Song| {
+        let shared = |a: &Project, b: &Project| {
             a.tracks
                 .iter()
                 .zip(&b.tracks)
@@ -993,33 +1003,33 @@ mod tests {
                 .filter(|(a, b)| a.shares(b))
                 .count()
         };
-        let all = song.tracks.len() * PATTERNS;
-        assert_eq!(shared(&song, before), all);
+        let all = project.tracks.len() * PATTERNS;
+        assert_eq!(shared(&project, before), all);
 
         Command::EditStep {
-            track: song.tracks[0].seq,
+            track: project.tracks[0].seq,
             pattern: 0,
             step: 0,
             edit: StepEdit::Velocity(0.5),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        assert_eq!(shared(&song, before), all - 1);
+        assert_eq!(shared(&project, before), all - 1);
         assert_eq!(
             before.tracks[0].patterns[0],
-            Song::factory().tracks[0].patterns[0]
+            Project::factory().tracks[0].patterns[0]
         );
     }
 
     #[test]
     fn acid_accent_reserves_a_lock_slot_without_invalidating_old_songs() {
-        let mut song = Song::factory();
-        let (track, block) = (song.tracks[5].seq, song.tracks[5].target);
+        let mut project = Project::factory();
+        let (track, block) = (project.tracks[5].seq, project.tracks[5].target);
         Command::Topology(TopologyEdit::ReplaceInstrument {
             block,
             module: "confu.acid",
         })
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
         let edit = |edit| Command::EditStep {
             track,
@@ -1029,20 +1039,20 @@ mod tests {
         };
         for param in ["cutoff", "resonance", "decay", "tuning"] {
             edit(StepEdit::Lock(param.to_owned(), Some(1.0)))
-                .apply(&mut song)
+                .apply(&mut project)
                 .unwrap();
         }
-        let unaccented = song.clone();
-        assert!(edit(StepEdit::Accent(true)).apply(&mut song).is_err());
-        assert_eq!(song, unaccented);
+        let unaccented = project.clone();
+        assert!(edit(StepEdit::Accent(true)).apply(&mut project).is_err());
+        assert_eq!(project, unaccented);
 
         edit(StepEdit::Lock("tuning".to_owned(), None))
-            .apply(&mut song)
+            .apply(&mut project)
             .unwrap();
-        edit(StepEdit::Accent(true)).apply(&mut song).unwrap();
+        edit(StepEdit::Accent(true)).apply(&mut project).unwrap();
         assert!(
             edit(StepEdit::Lock("tuning".to_owned(), Some(1.0)))
-                .apply(&mut song)
+                .apply(&mut project)
                 .is_err()
         );
 
@@ -1055,21 +1065,21 @@ mod tests {
             step: 0,
             value: Some(legacy),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let before = song.clone();
+        let before = project.clone();
         let inverse = edit(StepEdit::Lock("tuning".to_owned(), None))
-            .apply(&mut song)
+            .apply(&mut project)
             .unwrap();
-        inverse.apply(&mut song).unwrap();
-        assert_eq!(song, before);
+        inverse.apply(&mut project).unwrap();
+        assert_eq!(project, before);
     }
 
     #[test]
     fn step_gestures_edit_one_property_and_undo_exactly() {
-        let mut song = Song::factory();
-        let (kick, bass) = (song.tracks[0].seq, song.tracks[5].seq);
-        let before = song.clone();
+        let mut project = Project::factory();
+        let (kick, bass) = (project.tracks[0].seq, project.tracks[5].seq);
+        let before = project.clone();
         // An empty step starts from the default and takes the edit.
         let undo = Command::EditStep {
             track: kick,
@@ -1077,14 +1087,14 @@ mod tests {
             step: 1,
             edit: StepEdit::Velocity(0.3),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
         assert_eq!(
-            song.tracks[0].patterns[0][1].as_ref().unwrap().velocity,
+            project.tracks[0].patterns[0][1].as_ref().unwrap().velocity,
             0.3
         );
-        undo.apply(&mut song).unwrap();
-        assert_eq!(song, before);
+        undo.apply(&mut project).unwrap();
+        assert_eq!(project, before);
         // A drum pitch drag locks the voice's tune an octave up.
         Command::EditStep {
             track: kick,
@@ -1092,9 +1102,9 @@ mod tests {
             step: 0,
             edit: StepEdit::Pitch(12.0),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let step = song.tracks[0].patterns[0][0].clone().unwrap();
+        let step = project.tracks[0].patterns[0][0].clone().unwrap();
         assert_eq!(step.locks, alloc::vec![("kick_tune".into(), 96.0)]);
         Command::EditStep {
             track: kick,
@@ -1102,10 +1112,10 @@ mod tests {
             step: 0,
             edit: StepEdit::Pitch(0.0),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
         assert!(
-            song.tracks[0].patterns[0][0]
+            project.tracks[0].patterns[0][0]
                 .as_ref()
                 .unwrap()
                 .locks
@@ -1118,12 +1128,12 @@ mod tests {
             step: 6,
             edit: StepEdit::Reset,
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let reset = song.tracks[5].patterns[0][6].clone().unwrap();
+        let reset = project.tracks[5].patterns[0][6].clone().unwrap();
         assert_eq!(
             (reset.note, reset.velocity),
-            (Some(0), crate::song::DEFAULT_VELOCITY)
+            (Some(0), crate::project::DEFAULT_VELOCITY)
         );
         // Out-of-range values are refused like any step.
         assert!(
@@ -1133,11 +1143,11 @@ mod tests {
                 step: 0,
                 edit: StepEdit::Micro(0.7)
             }
-            .apply(&mut song)
+            .apply(&mut project)
             .is_err()
         );
         // The clap has no pitch to lock.
-        let clap = song.tracks[2].seq;
+        let clap = project.tracks[2].seq;
         assert!(
             Command::EditStep {
                 track: clap,
@@ -1145,14 +1155,14 @@ mod tests {
                 step: 0,
                 edit: StepEdit::Pitch(3.0)
             }
-            .apply(&mut song)
+            .apply(&mut project)
             .is_err()
         );
     }
 
     #[test]
     fn invalid_commands_are_refused() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let drum_with_row = Command::SetStep {
             track: 0,
             pattern: 0,
@@ -1188,13 +1198,13 @@ mod tests {
             Command::SetArrangement(vec![ArrangementRow::new(0, 0)]),
         ];
         for c in bad {
-            assert!(c.clone().apply(&mut song).is_err(), "{c:?} should fail");
+            assert!(c.clone().apply(&mut project).is_err(), "{c:?} should fail");
         }
-        assert_eq!(song, Song::factory());
+        assert_eq!(project, Project::factory());
     }
 
-    fn refused(result: Result<Command, SongError>) -> bool {
-        matches!(result, Err(SongError::Invalid(why)) if why.contains("outside"))
+    fn refused(result: Result<Command, ProjectError>) -> bool {
+        matches!(result, Err(ProjectError::Invalid(why)) if why.contains("outside"))
     }
 
     /// D1: a client brings param values in their range; a value already in
@@ -1202,33 +1212,33 @@ mod tests {
     /// saved), and undo puts such a value back.
     #[test]
     fn pattern_d1_a_client_brings_values_in_range() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let set = |v: f64| Command::SetParam {
             block: Slot::DRUMS,
             id: "kick_tune".to_owned(),
             value: Some(v),
         };
-        set(120.0).admit(&mut song).unwrap();
-        let before = song.clone();
-        assert!(refused(set(120.5).admit(&mut song)));
-        assert!(refused(set(29.5).admit(&mut song)));
-        assert_eq!(song, before);
+        set(120.0).admit(&mut project).unwrap();
+        let before = project.clone();
+        assert!(refused(set(120.5).admit(&mut project)));
+        assert!(refused(set(29.5).admit(&mut project)));
+        assert_eq!(project, before);
 
-        set(500.0).apply(&mut song).unwrap();
-        set(500.0).admit(&mut song).unwrap();
-        let undo = set(60.0).admit(&mut song).unwrap();
+        set(500.0).apply(&mut project).unwrap();
+        set(500.0).admit(&mut project).unwrap();
+        let undo = set(60.0).admit(&mut project).unwrap();
         assert_eq!(undo, set(500.0));
-        undo.apply(&mut song).unwrap();
-        assert_eq!(song.param(Slot::DRUMS, "kick_tune"), Some(500.0));
+        undo.apply(&mut project).unwrap();
+        assert_eq!(project.param(Slot::DRUMS, "kick_tune"), Some(500.0));
     }
 
     /// D1: the same holds for step locks, by step: a lock may keep a value
     /// outside its range in place, never carry one to another step.
     #[test]
     fn pattern_d1_locks_keep_but_never_bring_values_outside_their_range() {
-        let mut song = Song::factory();
-        let track = song.tracks[0].seq;
-        assert_eq!(song.tracks[0].target, Slot::DRUMS);
+        let mut project = Project::factory();
+        let track = project.tracks[0].seq;
+        assert_eq!(project.tracks[0].target, Slot::DRUMS);
         let locked = |v: f64| {
             let mut step = Step::new(1.0);
             step.locks = vec![("kick_tune".to_owned(), v)];
@@ -1240,27 +1250,27 @@ mod tests {
             step,
             value: locked(v),
         };
-        at(0, 120.0).admit(&mut song).unwrap();
-        assert!(refused(at(0, 200.0).admit(&mut song)));
+        at(0, 120.0).admit(&mut project).unwrap();
+        assert!(refused(at(0, 200.0).admit(&mut project)));
         let lock = |v: Option<f64>| Command::EditStep {
             track,
             pattern: 0,
             step: 0,
             edit: StepEdit::Lock("kick_tune".to_owned(), v),
         };
-        assert!(refused(lock(Some(200.0)).admit(&mut song)));
-        lock(None).admit(&mut song).unwrap();
+        assert!(refused(lock(Some(200.0)).admit(&mut project)));
+        lock(None).admit(&mut project).unwrap();
 
-        at(0, 200.0).apply(&mut song).unwrap();
-        at(0, 200.0).admit(&mut song).unwrap();
-        let mut steps: Box<Pattern> = Box::new(song.tracks[0].patterns[0].clone());
+        at(0, 200.0).apply(&mut project).unwrap();
+        at(0, 200.0).admit(&mut project).unwrap();
+        let mut steps: Box<Pattern> = Box::new(project.tracks[0].patterns[0].clone());
         Command::EditStep {
             track,
             pattern: 0,
             step: 0,
             edit: StepEdit::Velocity(0.5),
         }
-        .admit(&mut song)
+        .admit(&mut project)
         .unwrap();
         steps[0] = locked(200.0);
         Command::SetPattern {
@@ -1268,7 +1278,7 @@ mod tests {
             pattern: 0,
             steps: steps.clone(),
         }
-        .admit(&mut song)
+        .admit(&mut project)
         .unwrap();
         steps.swap(0, 1);
         let moved = Command::SetPattern {
@@ -1276,20 +1286,20 @@ mod tests {
             pattern: 0,
             steps,
         };
-        assert!(refused(moved.admit(&mut song)));
+        assert!(refused(moved.admit(&mut project)));
     }
 
     /// D1: a scene captures live values, whatever their range, and keeps
     /// its own; a client brings no other value outside its range.
     #[test]
     fn pattern_d1_a_scene_takes_live_and_stored_values() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         Command::SetParam {
             block: Slot::DRUMS,
             id: "kick_tune".to_owned(),
             value: Some(500.0),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
         let scene = |v: f64| {
             let mut scene = Scene::default();
@@ -1300,35 +1310,35 @@ mod tests {
                 scene: Box::new(scene),
             }
         };
-        scene(500.0).admit(&mut song).unwrap();
-        scene(60.0).admit(&mut song).unwrap();
-        assert!(refused(scene(400.0).admit(&mut song)));
-        scene(400.0).apply(&mut song).unwrap();
-        scene(400.0).admit(&mut song).unwrap();
+        scene(500.0).admit(&mut project).unwrap();
+        scene(60.0).admit(&mut project).unwrap();
+        assert!(refused(scene(400.0).admit(&mut project)));
+        scene(400.0).apply(&mut project).unwrap();
+        scene(400.0).admit(&mut project).unwrap();
     }
 
     /// D1: an edit is checked against the registry, so a client cannot
     /// replace the song, and a batch with one bad value changes nothing.
     #[test]
     fn pattern_d1_a_client_edit_meets_the_registry() {
-        let mut song = Song::factory();
-        let before = song.clone();
-        let restore = Command::RestoreSong(Box::new(Song::factory()));
+        let mut project = Project::factory();
+        let before = project.clone();
+        let restore = Command::RestoreProject(Box::new(Project::factory()));
         assert!(matches!(
-            restore.admit(&mut song),
-            Err(SongError::Schema { message, .. }) if message == "unknown command type"
+            restore.admit(&mut project),
+            Err(ProjectError::Schema { message, .. }) if message == "unknown command type"
         ));
         let batch = Command::Batch(vec![
             Command::SetTempo(100.0),
             Command::SetTrackName {
-                track: song.tracks[0].seq,
+                track: project.tracks[0].seq,
                 name: "Nine char".to_owned(),
             },
         ]);
         assert!(matches!(
-            batch.admit(&mut song),
-            Err(SongError::Schema { .. })
+            batch.admit(&mut project),
+            Err(ProjectError::Schema { .. })
         ));
-        assert_eq!(song, before);
+        assert_eq!(project, before);
     }
 }

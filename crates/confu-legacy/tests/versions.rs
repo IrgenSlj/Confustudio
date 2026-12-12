@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use confu_json::Value;
-use confu_song::{Song, SongError, compile};
+use confu_song::{Project, ProjectError, compile};
 
 fn songs() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/legacy/songs")
@@ -43,12 +43,12 @@ fn version(v: u32) {
             .get("version")
             .and_then(Value::as_f64);
         assert_eq!(saved_as, Some(f64::from(v)), "{input}");
-        let song = confu_legacy::open(&text).unwrap_or_else(|e| panic!("{input}: {e}"));
-        let saved = song.to_json();
+        let project = confu_legacy::open(&text).unwrap_or_else(|e| panic!("{input}: {e}"));
+        let saved = project.to_json();
         assert_eq!(saved, read(&songs().join(&expected)), "{input}");
         // The result is current: it reads back on its own and compiles.
-        assert_eq!(Song::from_json(&saved).as_ref(), Ok(&song), "{input}");
-        assert!(!compile(&song).modules.is_empty(), "{input}");
+        assert_eq!(Project::from_json(&saved).as_ref(), Ok(&project), "{input}");
+        assert!(!compile(&project).modules.is_empty(), "{input}");
     }
 }
 
@@ -134,7 +134,7 @@ fn song_migrate_v14() {
     let v14 = v13.replacen("\"version\":13", "\"version\":14", 1);
     assert_eq!(
         confu_legacy::open(&v14),
-        Err(SongError::UnknownVersion("14".into()))
+        Err(ProjectError::UnknownVersion("14".into()))
     );
 }
 
@@ -159,7 +159,7 @@ fn song_migrate_v17() {
 fn sampler_sources_need_version_15() {
     let v4 = read(&songs().join("v4-rich.json"));
     let with_samples = v4.replacen('{', "{\"samples\":[],", 1);
-    let Err(SongError::Schema { message, .. }) = confu_legacy::open(&with_samples) else {
+    let Err(ProjectError::Schema { message, .. }) = confu_legacy::open(&with_samples) else {
         panic!("a v4 song with samples opened")
     };
     assert_eq!(message, "sampler sources require song version 15 or later");

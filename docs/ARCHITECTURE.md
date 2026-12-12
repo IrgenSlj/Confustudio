@@ -254,7 +254,7 @@ native equals WASM.
 stores and every command uses; nothing saved names a block by its
 position. Fixed banks (patterns, scenes, mixer channels, buses, sends) are
 addressed by position, which is their identity.
-- New IDs come from `Song::fresh_ids`, smallest first. A freed ID may
+- New IDs come from `Project::fresh_ids`, smallest first. A freed ID may
   return, because removing a block forgets everything stored under it.
 - Commands carry their base revision (C7), so no client acts on IDs from a
   song it has not seen.
@@ -283,7 +283,7 @@ frozen fixture per version.
   The clipboard is transient: a clip from another format is refused.
 
 **C6 Invariants.** One rule, the reader's: a song is valid when it reads
-back from its own save equal to itself. `Song::validate()` runs it on every
+back from its own save equal to itself. `Project::validate()` runs it on every
 load and after every transition in debug builds.
 - It checks ranges, references, unique block IDs and lengths. Routing is a
   tree by construction (voice, group, master), so no cycle can be written.

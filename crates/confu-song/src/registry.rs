@@ -15,9 +15,9 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_sdk::Family;
 
-use crate::SongError;
+use crate::ProjectError;
 use crate::automation::{LANES, LFOS, MAX_POINTS, RATE_RANGE};
-use crate::song::{
+use crate::project::{
     BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_RATCHET,
     MICRO_RANGE, NOTE_LENGTH, PATTERNS, Reader, SAMPLE_NAME, SCENES, SONG_ROWS, STEPS, TEMPO_RANGE,
     TRACK_NAME, check_colour, registered,
@@ -1112,11 +1112,11 @@ pub fn find(name: &str) -> Option<&'static Spec> {
 
 /// Checks a command against the registry: its type is known, every field
 /// is present and of its type and range, and it holds no other key.
-pub fn check(value: &Value) -> Result<&'static Spec, SongError> {
+pub fn check(value: &Value) -> Result<&'static Spec, ProjectError> {
     command(&Reader::root(value), 0)
 }
 
-fn command(r: &Reader<'_>, depth: usize) -> Result<&'static Spec, SongError> {
+fn command(r: &Reader<'_>, depth: usize) -> Result<&'static Spec, ProjectError> {
     let kind = r.field("type")?;
     let spec = find(kind.string()?).ok_or_else(|| kind.error("unknown command type"))?;
     if spec.undo == Undo::Batch && depth >= MAX_DEPTH {
@@ -1132,7 +1132,7 @@ fn object(
     fields: &[Field],
     tag: Option<&str>,
     depth: usize,
-) -> Result<(), SongError> {
+) -> Result<(), ProjectError> {
     let entries = r
         .value
         .as_object()
@@ -1176,7 +1176,7 @@ fn show(n: f64) -> String {
     Value::Number(n).to_string()
 }
 
-fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), SongError> {
+fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), ProjectError> {
     let whole = |r: &Reader<'_>| {
         let n = r.number()?;
         if n.fract() == 0.0 {
@@ -1355,8 +1355,8 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::project::TRACK_COLOURS;
     use crate::request::tests::SAMPLES;
-    use crate::song::TRACK_COLOURS;
     use crate::{Command, StepEdit};
 
     /// Values a type accepts, its bounds included, and values just past
@@ -1675,7 +1675,7 @@ pub(crate) mod tests {
         assert!(Command::from_value(&nested(MAX_DEPTH)).is_ok());
         let deep = Command::from_value(&nested(MAX_DEPTH + 1)).unwrap_err();
         assert!(
-            matches!(&deep, SongError::Schema { message, .. } if message == "batch commands nested too deeply"),
+            matches!(&deep, ProjectError::Schema { message, .. } if message == "batch commands nested too deeply"),
             "{deep:?}"
         );
     }

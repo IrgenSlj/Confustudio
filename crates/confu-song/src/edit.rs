@@ -2,12 +2,12 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
-use crate::song::{Song, Track, TrackKind, registered};
+use crate::project::{Project, Track, TrackKind, registered};
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::topology::Return;
-use crate::{Block, BlockId, Chain, Group, SongError, Voice};
+use crate::{Block, BlockId, Chain, Group, ProjectError, Voice};
 
 /// Structural edits. Each is validated against the resulting routing before
 /// the document changes. Move destinations are indices after removal.
@@ -163,20 +163,20 @@ pub enum TopologyEdit {
 }
 
 impl TopologyEdit {
-    pub(crate) fn apply(&self, song: &mut Song) -> Result<(), SongError> {
+    pub(crate) fn apply(&self, project: &mut Project) -> Result<(), ProjectError> {
         match self {
             Self::InsertBlock {
                 chain,
                 index,
                 block,
-            } => insert(song, *chain, *index, *block)?,
+            } => insert(project, *chain, *index, *block)?,
             Self::RemoveBlock(id) => {
-                take(song, *id)?;
-                forget_params(song, *id);
-                song.topology.missing.remove(id);
+                take(project, *id)?;
+                forget_params(project, *id);
+                project.topology.missing.remove(id);
             }
             Self::SetBypass { block, bypass } => {
-                let effect = song
+                let effect = project
                     .topology
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
@@ -185,7 +185,7 @@ impl TopologyEdit {
                 effect.bypass = *bypass;
             }
             Self::SetTrails { block, trails } => {
-                let effect = song
+                let effect = project
                     .topology
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
@@ -197,10 +197,10 @@ impl TopologyEdit {
                 effect.trails = *trails;
             }
             Self::SetKey { block, key } => {
-                if key.is_some_and(|key| !song.tracks.iter().any(|track| track.seq == key)) {
+                if key.is_some_and(|key| !project.tracks.iter().any(|track| track.seq == key)) {
                     return Err(invalid(format!("no track {}", key.unwrap_or_default())));
                 }
-                let effect = song
+                let effect = project
                     .topology
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
@@ -216,11 +216,11 @@ impl TopologyEdit {
                 chain,
                 index,
             } => {
-                let effect = take(song, *block)?;
-                insert(song, *chain, *index, effect)?;
+                let effect = take(project, *block)?;
+                insert(project, *chain, *index, effect)?;
             }
             Self::ReplaceInstrument { block, module } => {
-                let voice = song
+                let voice = project
                     .topology
                     .voices
                     .iter_mut()
@@ -231,8 +231,8 @@ impl TopologyEdit {
                         return Err(invalid(format!("unknown module {module}")));
                     }
                     voice.instrument.module = module;
-                    forget_params(song, *block);
-                    for track in song
+                    forget_params(project, *block);
+                    for track in project
                         .tracks
                         .iter_mut()
                         .filter(|track| track.target == *block)
@@ -254,20 +254,20 @@ impl TopologyEdit {
                 }
             }
             Self::ReplaceTrackMachine { track, kind } => {
-                let i = song
+                let i = project
                     .tracks
                     .iter()
                     .position(|lane| lane.seq == *track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?;
-                let block = song.tracks[i].target;
+                let block = project.tracks[i].target;
                 let (module, note, drum) = match kind {
                     TrackKind::Drum { .. } => ("confu.drums", None, true),
                     TrackKind::Melodic { .. } => ("confu.synth", Some(0), false),
                 };
-                let lane = &song.tracks[i];
+                let lane = &project.tracks[i];
                 let was_drum = matches!(lane.kind, TrackKind::Drum { .. });
                 if lane.target_type != module {
-                    if song
+                    if project
                         .tracks
                         .iter()
                         .filter(|lane| lane.target == block)
@@ -276,11 +276,11 @@ impl TopologyEdit {
                     {
                         return Err(invalid("the track shares its instrument".into()));
                     }
-                    Self::ReplaceInstrument { block, module }.apply(song)?;
+                    Self::ReplaceInstrument { block, module }.apply(project)?;
                 }
                 if was_drum != drum {
                     // Only patterns with steps are written (and so copied).
-                    for pattern in song.tracks[i]
+                    for pattern in project.tracks[i]
                         .patterns
                         .iter_mut()
                         .filter(|p| p.iter().any(Option::is_some))
@@ -290,8 +290,8 @@ impl TopologyEdit {
                         }
                     }
                 }
-                song.tracks[i].kind = kind.clone();
-                song.tracks[i].validate().map_err(invalid)?;
+                project.tracks[i].kind = kind.clone();
+                project.tracks[i].validate().map_err(invalid)?;
             }
             Self::InsertTrack {
                 index,
@@ -299,10 +299,10 @@ impl TopologyEdit {
                 voice,
             } => {
                 if let Some(voice) = voice {
-                    song.topology.voices.push(voice.clone());
+                    project.topology.voices.push(voice.clone());
                 }
                 let mut track = (**track).clone();
-                track.target_type = song
+                track.target_type = project
                     .topology
                     .voice(track.target)
                     .ok_or_else(|| invalid(format!("no instrument block {}", track.target)))?
@@ -312,12 +312,12 @@ impl TopologyEdit {
                     return Err(invalid(format!("unknown module {}", track.target_type)));
                 }
                 track.validate().map_err(invalid)?;
-                insert_track(song, *index, track)?;
+                insert_track(project, *index, track)?;
             }
             Self::RemoveTrack(id) => {
-                take_track(song, *id)?;
+                take_track(project, *id)?;
                 // A ducker keyed to the track goes back to the beat.
-                for effect in song
+                for effect in project
                     .topology
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
@@ -326,31 +326,31 @@ impl TopologyEdit {
                         effect.key = None;
                     }
                 }
-                for row in &mut song.arrangement {
+                for row in &mut project.arrangement {
                     row.lanes.remove(id);
                 }
             }
             Self::MoveTrack { track, index } => {
-                let track = take_track(song, *track)?;
-                insert_track(song, *index, track)?;
+                let track = take_track(project, *track)?;
+                insert_track(project, *index, track)?;
             }
             Self::RemoveVoice(id) => {
-                if song.tracks.iter().any(|track| track.target == *id) {
+                if project.tracks.iter().any(|track| track.target == *id) {
                     return Err(invalid(format!(
                         "instrument {id} still has sequencer lanes"
                     )));
                 }
-                let index = song
+                let index = project
                     .topology
                     .voices
                     .iter()
                     .position(|v| v.instrument.id == *id)
                     .ok_or_else(|| invalid(format!("no instrument block {id}")))?;
-                let voice = song.topology.voices.remove(index);
-                forget_channel(song, voice.channel);
-                forget_params(song, *id);
+                let voice = project.topology.voices.remove(index);
+                forget_channel(project, voice.channel);
+                forget_params(project, *id);
                 for effect in voice.effects {
-                    forget_params(song, effect.id);
+                    forget_params(project, effect.id);
                 }
             }
             Self::SplitTrack {
@@ -358,13 +358,13 @@ impl TopologyEdit {
                 instrument,
                 channel,
             } => {
-                let i = song
+                let i = project
                     .tracks
                     .iter()
                     .position(|lane| lane.seq == *track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?;
-                let shared = song.tracks[i].target;
-                if song
+                let shared = project.tracks[i].target;
+                if project
                     .tracks
                     .iter()
                     .filter(|lane| lane.target == shared)
@@ -373,22 +373,22 @@ impl TopologyEdit {
                 {
                     return Err(invalid(format!("track {track} has its own instrument")));
                 }
-                let from = song
+                let from = project
                     .topology
                     .voice(shared)
                     .ok_or_else(|| invalid(format!("no instrument block {shared}")))?;
                 let (module, from_channel, group) =
                     (from.instrument.module, from.channel, from.group);
-                song.topology.voices.push(Voice {
+                project.topology.voices.push(Voice {
                     channel: *channel,
                     instrument: Block::new(*instrument, module),
                     effects: alloc::vec::Vec::new(),
                     group,
                 });
-                song.topology.check(&song.tracks).map_err(invalid)?;
-                copy_params(song, shared, *instrument);
-                copy_channel(song, from_channel, *channel);
-                song.tracks[i].target = *instrument;
+                project.topology.check(&project.tracks).map_err(invalid)?;
+                copy_params(project, shared, *instrument);
+                copy_channel(project, from_channel, *channel);
+                project.tracks[i].target = *instrument;
             }
             Self::GroupTracks {
                 tracks,
@@ -400,54 +400,54 @@ impl TopologyEdit {
                 }
                 let mut voices = Vec::new();
                 for &id in tracks {
-                    let track = song
+                    let track = project
                         .tracks
                         .iter()
                         .find(|track| track.seq == id)
                         .ok_or_else(|| invalid(format!("no track {id}")))?;
                     voices.push(track.target);
                 }
-                song.topology.groups.push(Group {
+                project.topology.groups.push(Group {
                     strip: Block::new(*strip, confu_modules::group::DESCRIPTOR.id),
                     name: name.clone(),
                     effects: Vec::new(),
                 });
-                for voice in &mut song.topology.voices {
+                for voice in &mut project.topology.voices {
                     if voices.contains(&voice.instrument.id) {
                         voice.group = Some(*strip);
                     }
                 }
-                gather(song, *strip);
+                gather(project, *strip);
             }
             Self::Ungroup(strip) => {
-                let index = song
+                let index = project
                     .topology
                     .bus_of(*strip)
                     .ok_or_else(|| invalid(format!("no group {strip}")))?;
-                let group = song.topology.groups.remove(index);
-                for voice in &mut song.topology.voices {
+                let group = project.topology.groups.remove(index);
+                for voice in &mut project.topology.voices {
                     if voice.group == Some(*strip) {
                         voice.group = None;
                     }
                 }
-                forget_params(song, *strip);
+                forget_params(project, *strip);
                 for effect in group.effects {
-                    forget_params(song, effect.id);
+                    forget_params(project, effect.id);
                 }
             }
             Self::SetTrackGroup { track, group } => {
-                let target = song
+                let target = project
                     .tracks
                     .iter()
                     .find(|lane| lane.seq == *track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?
                     .target;
                 if let Some(group) = group
-                    && song.topology.group(*group).is_none()
+                    && project.topology.group(*group).is_none()
                 {
                     return Err(invalid(format!("no group {group}")));
                 }
-                let voice = song
+                let voice = project
                     .topology
                     .voices
                     .iter_mut()
@@ -456,46 +456,46 @@ impl TopologyEdit {
                 voice.group = *group;
             }
             Self::MoveGroup { group, step } => {
-                let (start, end) = run(song, *group)?;
+                let (start, end) = run(project, *group)?;
                 // The neighbour on that side: one track, or a whole group.
-                let unit = |at: usize| match group_of(song, at) {
-                    Some(g) => run(song, g),
+                let unit = |at: usize| match group_of(project, at) {
+                    Some(g) => run(project, g),
                     None => Ok((at, at + 1)),
                 };
                 let at = match *step {
                     -1 if start > 0 => unit(start - 1)?.0,
-                    1 if end < song.tracks.len() => unit(end)?.1 - (end - start),
+                    1 if end < project.tracks.len() => unit(end)?.1 - (end - start),
                     -1 | 1 => return Err(invalid(format!("group {group} is at the edge"))),
                     _ => return Err(invalid(format!("group step {step} is not -1 or 1"))),
                 };
-                let members: Vec<Track> = song.tracks.drain(start..end).collect();
-                song.tracks.splice(at..at, members);
+                let members: Vec<Track> = project.tracks.drain(start..end).collect();
+                project.tracks.splice(at..at, members);
             }
             Self::ResizeGroup { group, grow } => {
-                let (start, end) = run(song, *group)?;
+                let (start, end) = run(project, *group)?;
                 if *grow {
-                    let next = song
+                    let next = project
                         .tracks
                         .get(end)
                         .ok_or_else(|| invalid(format!("no track right of group {group}")))?;
-                    if group_of(song, end).is_some() {
+                    if group_of(project, end).is_some() {
                         return Err(invalid(format!("track {} is in another group", next.seq)));
                     }
-                    set_voice_group(song, next.target, Some(*group))?;
+                    set_voice_group(project, next.target, Some(*group))?;
                 } else {
                     if end - start < 2 {
                         return Err(invalid(format!("group {group} has one track left")));
                     }
-                    set_voice_group(song, song.tracks[end - 1].target, None)?;
+                    set_voice_group(project, project.tracks[end - 1].target, None)?;
                 }
-                gather(song, *group);
+                gather(project, *group);
             }
             Self::AddReturn { send, block } => {
-                if song.topology.return_on(*send).is_some() {
+                if project.topology.return_on(*send).is_some() {
                     return Err(invalid(format!("send {send} already has a return")));
                 }
-                let at = song.topology.returns.partition_point(|r| r.send < *send);
-                song.topology.returns.insert(
+                let at = project.topology.returns.partition_point(|r| r.send < *send);
+                project.topology.returns.insert(
                     at,
                     Return {
                         send: *send,
@@ -504,20 +504,21 @@ impl TopologyEdit {
                 );
             }
             Self::RemoveReturn(send) => {
-                let at = song
+                let at = project
                     .topology
                     .returns
                     .iter()
                     .position(|r| r.send == *send)
                     .ok_or_else(|| invalid(format!("no return on send {send}")))?;
-                for pedal in song.topology.returns.remove(at).effects {
-                    forget_params(song, pedal.id);
-                    song.topology.missing.remove(&pedal.id);
+                for pedal in project.topology.returns.remove(at).effects {
+                    forget_params(project, pedal.id);
+                    project.topology.missing.remove(&pedal.id);
                 }
-                forget_send(song, *send);
+                forget_send(project, *send);
             }
             Self::RenameGroup { group, name } => {
-                song.topology
+                project
+                    .topology
                     .groups
                     .iter_mut()
                     .find(|g| g.strip.id == *group)
@@ -526,55 +527,60 @@ impl TopologyEdit {
                     .clone_from(name);
             }
         }
-        song.topology.check(&song.tracks).map_err(invalid)
+        project.topology.check(&project.tracks).map_err(invalid)
     }
 }
 
 /// Moves every track of a group next to the first of them, keeping order.
-fn gather(song: &mut Song, strip: BlockId) {
-    let member = |song: &Song, track: &Track| {
-        song.topology
+fn gather(project: &mut Project, strip: BlockId) {
+    let member = |project: &Project, track: &Track| {
+        project
+            .topology
             .voice(track.target)
             .is_some_and(|voice| voice.group == Some(strip))
     };
-    let Some(first) = song.tracks.iter().position(|t| member(song, t)) else {
+    let Some(first) = project.tracks.iter().position(|t| member(project, t)) else {
         return;
     };
-    let (members, rest): (Vec<_>, Vec<_>) = core::mem::take(&mut song.tracks)
+    let (members, rest): (Vec<_>, Vec<_>) = core::mem::take(&mut project.tracks)
         .into_iter()
         .enumerate()
-        .partition(|(_, t)| member(song, t));
+        .partition(|(_, t)| member(project, t));
     let before = rest.iter().filter(|(i, _)| *i < first).count();
     let mut rest: Vec<Track> = rest.into_iter().map(|(_, t)| t).collect();
     rest.splice(before..before, members.into_iter().map(|(_, t)| t));
-    song.tracks = rest;
+    project.tracks = rest;
 }
 
 /// The group a track (by position) belongs to.
-fn group_of(song: &Song, at: usize) -> Option<BlockId> {
-    song.topology.voice(song.tracks.get(at)?.target)?.group
+fn group_of(project: &Project, at: usize) -> Option<BlockId> {
+    project
+        .topology
+        .voice(project.tracks.get(at)?.target)?
+        .group
 }
 
 /// A group's tracks as a range of positions; they are kept together.
-fn run(song: &Song, group: BlockId) -> Result<(usize, usize), SongError> {
-    if song.topology.group(group).is_none() {
+fn run(project: &Project, group: BlockId) -> Result<(usize, usize), ProjectError> {
+    if project.topology.group(group).is_none() {
         return Err(invalid(format!("no group {group}")));
     }
-    let start = (0..song.tracks.len())
-        .find(|&at| group_of(song, at) == Some(group))
+    let start = (0..project.tracks.len())
+        .find(|&at| group_of(project, at) == Some(group))
         .ok_or_else(|| invalid(format!("group {group} has no tracks")))?;
-    let end = (start..song.tracks.len())
-        .find(|&at| group_of(song, at) != Some(group))
-        .unwrap_or(song.tracks.len());
+    let end = (start..project.tracks.len())
+        .find(|&at| group_of(project, at) != Some(group))
+        .unwrap_or(project.tracks.len());
     Ok((start, end))
 }
 
 fn set_voice_group(
-    song: &mut Song,
+    project: &mut Project,
     target: BlockId,
     group: Option<BlockId>,
-) -> Result<(), SongError> {
-    song.topology
+) -> Result<(), ProjectError> {
+    project
+        .topology
         .voices
         .iter_mut()
         .find(|voice| voice.instrument.id == target)
@@ -583,12 +589,17 @@ fn set_voice_group(
     Ok(())
 }
 
-fn invalid(message: String) -> SongError {
-    SongError::Invalid(message)
+fn invalid(message: String) -> ProjectError {
+    ProjectError::Invalid(message)
 }
 
-fn insert(song: &mut Song, chain: Chain, index: usize, effect: Block) -> Result<(), SongError> {
-    let list = song
+fn insert(
+    project: &mut Project,
+    chain: Chain,
+    index: usize,
+    effect: Block,
+) -> Result<(), ProjectError> {
+    let list = project
         .topology
         .chain_mut(chain)
         .ok_or_else(|| invalid(format!("no chain {chain:?}")))?;
@@ -599,8 +610,8 @@ fn insert(song: &mut Song, chain: Chain, index: usize, effect: Block) -> Result<
     Ok(())
 }
 
-fn take(song: &mut Song, id: BlockId) -> Result<Block, SongError> {
-    for list in song.topology.chains_mut() {
+fn take(project: &mut Project, id: BlockId) -> Result<Block, ProjectError> {
+    for list in project.topology.chains_mut() {
         if let Some(index) = list.iter().position(|effect| effect.id == id) {
             return Ok(list.remove(index));
         }
@@ -608,17 +619,17 @@ fn take(song: &mut Song, id: BlockId) -> Result<Block, SongError> {
     Err(invalid(format!("block {id} is not an insert")))
 }
 
-fn forget_params(song: &mut Song, id: BlockId) {
-    song.samples.remove(&id);
-    song.params.remove(&id);
-    for scene in &mut song.scenes {
+fn forget_params(project: &mut Project, id: BlockId) {
+    project.samples.remove(&id);
+    project.params.remove(&id);
+    for scene in &mut project.scenes {
         scene.params.remove(&id);
     }
 }
 
-fn copy_params(song: &mut Song, from: BlockId, to: BlockId) {
-    for params in core::iter::once(&mut song.params)
-        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+fn copy_params(project: &mut Project, from: BlockId, to: BlockId) {
+    for params in core::iter::once(&mut project.params)
+        .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
     {
         if let Some(values) = params.get(&from).cloned() {
             params.insert(to, values);
@@ -626,12 +637,12 @@ fn copy_params(song: &mut Song, from: BlockId, to: BlockId) {
     }
 }
 
-fn copy_channel(song: &mut Song, from: usize, to: usize) {
-    forget_channel(song, to);
-    let mixer = song.topology.mixer;
+fn copy_channel(project: &mut Project, from: usize, to: usize) {
+    forget_channel(project, to);
+    let mixer = project.topology.mixer;
     let (source, target) = (format!("ch{}_", from + 1), format!("ch{}_", to + 1));
-    for params in core::iter::once(&mut song.params)
-        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+    for params in core::iter::once(&mut project.params)
+        .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
     {
         if let Some(overrides) = params.get_mut(&mixer) {
             let copies: alloc::vec::Vec<_> = overrides
@@ -645,17 +656,17 @@ fn copy_channel(song: &mut Song, from: usize, to: usize) {
 
 /// Clears every level on a send: each channel's and group's send and the
 /// return's level on the master, in the song and its scenes.
-fn forget_send(song: &mut Song, send: usize) {
+fn forget_send(project: &mut Project, send: usize) {
     let letter = confu_modules::mixer::SEND_LETTERS[send];
     let (channel, group, level) = (
         format!("_send_{letter}"),
         format!("send_{letter}"),
         format!("return_{letter}"),
     );
-    let (mixer, bus) = (song.topology.mixer, song.topology.bus);
-    let strips: Vec<BlockId> = song.topology.groups.iter().map(|g| g.strip.id).collect();
-    for params in core::iter::once(&mut song.params)
-        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+    let (mixer, bus) = (project.topology.mixer, project.topology.bus);
+    let strips: Vec<BlockId> = project.topology.groups.iter().map(|g| g.strip.id).collect();
+    for params in core::iter::once(&mut project.params)
+        .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
     {
         params.retain(|block, overrides| {
             if *block == mixer {
@@ -670,11 +681,11 @@ fn forget_send(song: &mut Song, send: usize) {
     }
 }
 
-fn forget_channel(song: &mut Song, channel: usize) {
-    let mixer = song.topology.mixer;
+fn forget_channel(project: &mut Project, channel: usize) {
+    let mixer = project.topology.mixer;
     let prefix = format!("ch{}_", channel + 1);
-    for params in core::iter::once(&mut song.params)
-        .chain(song.scenes.iter_mut().map(|scene| &mut scene.params))
+    for params in core::iter::once(&mut project.params)
+        .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
     {
         if let Some(overrides) = params.get_mut(&mixer) {
             overrides.retain(|id, _| !id.starts_with(&prefix));
@@ -685,19 +696,19 @@ fn forget_channel(song: &mut Song, channel: usize) {
     }
 }
 
-fn insert_track(song: &mut Song, index: usize, track: Track) -> Result<(), SongError> {
-    if index > song.tracks.len() {
+fn insert_track(project: &mut Project, index: usize, track: Track) -> Result<(), ProjectError> {
+    if index > project.tracks.len() {
         return Err(invalid(format!("no track position {index}")));
     }
-    song.tracks.insert(index, track);
+    project.tracks.insert(index, track);
     Ok(())
 }
 
-fn take_track(song: &mut Song, id: BlockId) -> Result<Track, SongError> {
-    let index = song
+fn take_track(project: &mut Project, id: BlockId) -> Result<Track, ProjectError> {
+    let index = project
         .tracks
         .iter()
         .position(|track| track.seq == id)
         .ok_or_else(|| invalid(format!("no track {id}")))?;
-    Ok(song.tracks.remove(index))
+    Ok(project.tracks.remove(index))
 }

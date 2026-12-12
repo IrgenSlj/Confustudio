@@ -7,11 +7,11 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 
+use crate::project::{BARS, Reader, registered};
 use crate::registry;
-use crate::song::{BARS, Reader, registered};
 use crate::write::{self, id, int, object};
 use crate::{
-    Block, Chain, Command, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, SongError, StepEdit,
+    Block, Chain, Command, MAX_BLOCKS, PATTERNS, ProjectError, SCENES, STEPS, Scene, StepEdit,
     TopologyEdit,
 };
 
@@ -20,14 +20,14 @@ impl Command {
     /// the decoder must read every key. What depends on the song (IDs that
     /// exist, a param's range) is checked on apply. The schema uses stable
     /// numeric block and track IDs throughout.
-    pub fn from_value(value: &Value) -> Result<Self, SongError> {
+    pub fn from_value(value: &Value) -> Result<Self, ProjectError> {
         registry::check(value)?;
         Reader::strict(value, read)
     }
 
     /// The command as JSON, in the form [`Command::from_value`] reads:
     /// decoding it gives this command back. History's internal song
-    /// restore is written as `restoreSong`, which no client may send.
+    /// restore is written as `restoreProject`, which no client may send.
     pub fn to_value(&self) -> Value {
         let (kind, fields) = fields(self);
         let mut all = vec![("type", Value::from(kind))];
@@ -168,7 +168,9 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             ],
         ),
         Command::Topology(edit) => topology_fields(edit),
-        Command::RestoreSong(song) => ("restoreSong", vec![("song", song.to_value())]),
+        Command::RestoreProject(project) => {
+            ("restoreProject", vec![("project", project.to_value())])
+        }
         Command::Batch(commands) => (
             "batch",
             vec![(
@@ -354,7 +356,7 @@ fn topology_fields(edit: &TopologyEdit) -> (&'static str, Vec<(&'static str, Val
     }
 }
 
-fn read(r: &Reader<'_>) -> Result<Command, SongError> {
+fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
     let kind = r.field("type")?;
     let id = |field| r.field(field)?.block_id();
     let track = || id("track");
@@ -629,9 +631,9 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     use super::*;
-    use crate::error::SongError;
+    use crate::error::ProjectError;
 
-    fn decode(text: &str) -> Result<Command, SongError> {
+    fn decode(text: &str) -> Result<Command, ProjectError> {
         Command::from_value(&confu_json::parse(text).unwrap())
     }
 
@@ -703,7 +705,7 @@ pub(crate) mod tests {
             assert!(Command::from_value(&clean).is_ok(), "{text}");
             assert_eq!(
                 Command::from_value(&with_stray_key(clean, path)),
-                Err(SongError::Schema {
+                Err(ProjectError::Schema {
                     path: path.into(),
                     message: "unexpected key".into()
                 }),

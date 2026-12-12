@@ -1,5 +1,5 @@
 //! Each saved version migrates to the next on the JSON value, ending at the
-//! current format, which only [`Song::from_value`] reads: there is exactly
+//! current format, which only [`Project::from_value`] reads: there is exactly
 //! one validating reader.
 
 use alloc::borrow::ToOwned;
@@ -10,13 +10,13 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_song::{
-    Reader, STEPS, Slot, Song, SongError, Step, TEMPO_RANGE, Topology, TrackKind, VERSION,
+    Project, ProjectError, Reader, STEPS, Slot, Step, TEMPO_RANGE, Topology, TrackKind, VERSION,
     check_param_value, descriptor, topology_value,
 };
 
 /// Brings a song value of any known version to the current format. The
-/// result still has to be read by [`Song::from_value`], which checks it.
-pub fn migrate(value: &Value) -> Result<Value, SongError> {
+/// result still has to be read by [`Project::from_value`], which checks it.
+pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     let version = Reader::root(value).field("version")?.number()?;
     match version {
         17.0 => Ok(value.clone()),
@@ -38,7 +38,7 @@ pub fn migrate(value: &Value) -> Result<Value, SongError> {
         2.0 => v4(&v3_to_v4(&v2_to_v3(value))),
         1.0 => v1(value),
         // v14 was never written.
-        other => Err(SongError::UnknownVersion(other.to_string())),
+        other => Err(ProjectError::UnknownVersion(other.to_string())),
     }
 }
 
@@ -49,7 +49,7 @@ fn rows_to_notes(value: &Value) -> Value {
     fn field<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
         fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
-    let Value::Object(song) = value else {
+    let Value::Object(project) = value else {
         return value.clone();
     };
     let track = |track: &Value| -> Value {
@@ -105,7 +105,8 @@ fn rows_to_notes(value: &Value) -> Value {
         )
     };
     Value::Object(
-        song.iter()
+        project
+            .iter()
             .map(|(k, v)| match (k.as_str(), v) {
                 ("tracks", Value::Array(tracks)) => {
                     (k.clone(), Value::Array(tracks.iter().map(track).collect()))
@@ -120,7 +121,7 @@ fn rows_to_notes(value: &Value) -> Value {
 /// stable block identities; compilation is free to remap them to slots.
 /// Its routing is the fixed one, which has no sampler, so it cannot have
 /// sampler sources either.
-fn v4(value: &Value) -> Result<Value, SongError> {
+fn v4(value: &Value) -> Result<Value, ProjectError> {
     let root = Reader::root(value);
     let convert = |track: &Value| {
         let r = Reader::root(track);
@@ -158,7 +159,7 @@ fn v4(value: &Value) -> Result<Value, SongError> {
         tracks
             .iter()
             .map(convert)
-            .collect::<Result<_, SongError>>()?,
+            .collect::<Result<_, ProjectError>>()?,
     );
     let mut fields = value
         .as_object()
@@ -486,7 +487,7 @@ fn v2_to_v3(value: &Value) -> Value {
 
 /// v1 had one pattern per track, as bare numbers: it becomes pattern 1 of
 /// the factory song's tracks, with the saved tempo, swing and params.
-fn v1(value: &Value) -> Result<Value, SongError> {
+fn v1(value: &Value) -> Result<Value, ProjectError> {
     let r = Reader::root(value);
     let tempo = r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?;
     let swing = r.field("swing")?.number_in(0.0, 1.0)?;
@@ -522,7 +523,7 @@ fn v1(value: &Value) -> Result<Value, SongError> {
     let bass = r.field("bass")?.field("steps")?.items()?;
     let lead = r.field("lead")?.field("steps")?.items()?;
 
-    let factory = Song::legacy_factory();
+    let factory = Project::legacy_factory();
     let mut first = Vec::new();
     for track in factory.tracks() {
         let mut steps = [const { None }; STEPS];
@@ -562,8 +563,8 @@ fn v1(value: &Value) -> Result<Value, SongError> {
         ));
     }
 
-    let mut song = factory.to_value();
-    let Value::Object(fields) = &mut song else {
+    let mut project = factory.to_value();
+    let Value::Object(fields) = &mut project else {
         unreachable!("a song is written as an object")
     };
     for (key, value) in fields.iter_mut() {
@@ -582,7 +583,7 @@ fn v1(value: &Value) -> Result<Value, SongError> {
             _ => {}
         }
     }
-    Ok(song)
+    Ok(project)
 }
 
 fn params_value(params: &BTreeMap<u32, BTreeMap<String, f64>>) -> Value {
@@ -626,20 +627,20 @@ mod tests {
             "bass":{"steps":[3,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},
             "lead":{"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},
             "params":{}}"#;
-        let song = crate::open(text).unwrap();
-        assert_eq!(song.tempo(), 99.0);
-        let kick = &song.tracks()[0].patterns;
+        let project = crate::open(text).unwrap();
+        assert_eq!(project.tempo(), 99.0);
+        let kick = &project.tracks()[0].patterns;
         assert_eq!(kick[0][0].as_ref().map(|s| s.velocity), Some(1.0));
         assert_eq!(kick[0][1], None);
         assert_eq!(kick[0][2].as_ref().map(|s| s.velocity), Some(0.4));
         assert!(kick[1].iter().all(Option::is_none));
-        let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap();
+        let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
         // Row 3 of the minor scale: 5 semitones above the root.
         assert_eq!(bass.patterns[0][0].as_ref().and_then(|s| s.note), Some(5));
         // A voice v1 did not save is cleared, not left with the factory groove.
-        let snare = song.tracks().iter().find(|t| t.name == "Snare").unwrap();
+        let snare = project.tracks().iter().find(|t| t.name == "Snare").unwrap();
         assert!(snare.patterns[0].iter().all(Option::is_none));
-        assert!(song.params().is_empty());
+        assert!(project.params().is_empty());
     }
 
     #[test]
@@ -653,8 +654,8 @@ mod tests {
         fields.retain(|(k, _)| k != "scenes");
         fields[0].1 = Value::Number(2.0);
         assert_eq!(
-            Song::from_value(&migrate(&v).unwrap()),
-            Ok(Song::legacy_factory())
+            Project::from_value(&migrate(&v).unwrap()),
+            Ok(Project::legacy_factory())
         );
     }
 
@@ -662,8 +663,8 @@ mod tests {
     fn a_v7_master_becomes_the_bus_and_its_ceiling_moves_to_a_new_limiter() {
         // The factory song as v7 wrote it: `limiter` named the confu.master
         // block, which held the ceiling (here also in scene 2).
-        let song = Song::factory();
-        let mut v = song.to_value();
+        let project = Project::factory();
+        let mut v = project.to_value();
         let Value::Object(fields) = &mut v else {
             unreachable!()
         };
@@ -701,12 +702,12 @@ mod tests {
         let migrated = crate::open(&text).unwrap();
         let routing = migrated.topology();
         assert_eq!(routing.bus, bus);
-        let max = song
+        let max = project
             .topology()
             .blocks()
             .filter(|b| b.module != "confu.limiter")
             .map(|b| b.id)
-            .chain(song.tracks().iter().map(|t| t.seq))
+            .chain(project.tracks().iter().map(|t| t.seq))
             .max()
             .unwrap();
         assert_eq!(routing.limiter, max + 1);
@@ -726,8 +727,13 @@ mod tests {
     #[test]
     fn a_melodic_step_holds_any_note_and_v11_rows_become_notes() {
         use confu_song::Command;
-        let mut song = Song::factory();
-        let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap().seq;
+        let mut project = Project::factory();
+        let bass = project
+            .tracks()
+            .iter()
+            .find(|t| t.name == "Bass")
+            .unwrap()
+            .seq;
         // C sharp is off the minor scale and two octaves up: both fine now.
         Command::SetStep {
             track: bass,
@@ -735,10 +741,10 @@ mod tests {
             step: 3,
             value: Some(Step::on_note(0.9, 25)),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let back = crate::open(&song.to_json()).unwrap();
-        assert_eq!(back, song);
+        let back = crate::open(&project.to_json()).unwrap();
+        assert_eq!(back, project);
         let lane = back.tracks().iter().find(|t| t.seq == bass).unwrap();
         let step = lane.patterns[0][3].as_ref().unwrap();
         let TrackKind::Melodic { root, .. } = lane.kind else {
@@ -753,11 +759,11 @@ mod tests {
                 step: 4,
                 value: Some(Step::on_note(0.9, 120))
             }
-            .apply(&mut song)
+            .apply(&mut project)
             .is_err()
         );
         // A v11 save: row 3 of the minor scale is 5 semitones up.
-        let v11 = song
+        let v11 = project
             .to_json()
             .replacen(&format!("\"version\":{}", VERSION), "\"version\":11", 1)
             .replace("\"note\":25", "\"row\":3");
@@ -768,7 +774,7 @@ mod tests {
 
     #[test]
     fn a_v15_eq_turns_its_inner_bands_off_in_params_and_scenes() {
-        let json = Song::factory().to_json();
+        let json = Project::factory().to_json();
         assert!(json.contains("\"effects\":[]"));
         let on: String = ["b1_on", "b2_on", "b4_on", "b5_on", "b6_on", "b7_on"]
             .iter()
@@ -812,7 +818,7 @@ mod tests {
     fn unknown_versions_are_refused() {
         assert_eq!(
             crate::open(r#"{"version":14}"#),
-            Err(SongError::UnknownVersion("14".to_owned()))
+            Err(ProjectError::UnknownVersion("14".to_owned()))
         );
         assert!(crate::open(r#"{"tempo":120}"#).is_err());
     }

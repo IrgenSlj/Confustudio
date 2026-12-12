@@ -12,10 +12,10 @@ mod migrate;
 
 pub use migrate::migrate;
 
-use confu_song::{Song, SongError};
+use confu_song::{Project, ProjectError};
 
 /// Reads a saved song of any known version.
-pub fn open(text: &str) -> Result<Song, SongError> {
-    let value = confu_json::parse(text).map_err(SongError::Json)?;
-    Song::from_value(&migrate(&value)?)
+pub fn open(text: &str) -> Result<Project, ProjectError> {
+    let value = confu_json::parse(text).map_err(ProjectError::Json)?;
+    Project::from_value(&migrate(&value)?)
 }

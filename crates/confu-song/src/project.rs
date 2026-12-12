@@ -16,7 +16,7 @@ use confu_modules::seq;
 use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
 use crate::automation::Automation;
-use crate::error::SongError;
+use crate::error::ProjectError;
 use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
 use crate::write;
@@ -361,7 +361,7 @@ impl Track {
             return Err(format!("invalid sequencer settings for track {}", self.seq));
         }
         for step in self.patterns.iter().flatten().flatten() {
-            Song::check_step(self, step)?;
+            Project::check_step(self, step)?;
         }
         Ok(())
     }
@@ -529,7 +529,7 @@ pub struct SampleRef {
 /// changes only through [`crate::Command`]s, which keep every invariant
 /// checked here.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Song {
+pub struct Project {
     pub(crate) tempo: f64,
     pub(crate) swing: f64,
     pub(crate) tracks: Vec<Track>,
@@ -545,7 +545,7 @@ pub struct Song {
     pub(crate) extensions: Option<Value>,
 }
 
-impl Song {
+impl Project {
     /// Beats per minute.
     pub fn tempo(&self) -> f64 {
         self.tempo
@@ -621,8 +621,8 @@ impl Song {
     /// The factory song: a groove that shows off the sequencer, every drum
     /// on its own mixer channel.
     pub fn factory() -> Self {
-        let mut song = Self::legacy_factory();
-        song.split_kit();
+        let mut project = Self::legacy_factory();
+        project.split_kit();
         // Gain staging follows common studio practice: channels peak around
         // -10 to -6 dBFS, the mix bus keeps ~6 dB of headroom, and the master
         // gain drives the final limiter only lightly (-1 dBTP ceiling).
@@ -642,18 +642,19 @@ impl Song {
             ("ch6_gain", -8.0), ("ch6_pan", 0.18), ("ch6_send_a", 0.05), ("ch6_send_b", 0.06),
             ("ch7_gain", -9.0), ("ch7_pan", -0.12), ("ch7_send_b", 0.08),
         ];
-        let mixer = song.params.entry(Slot::MIXER).or_default();
+        let mixer = project.params.entry(Slot::MIXER).or_default();
         mixer.retain(|id, _| !id.contains("_send_"));
         for (id, value) in balance {
             mixer.insert(id.to_owned(), value);
         }
         // The bus's 6 dB of headroom, made up before the limiter: about
         // -16 LUFS integrated, the level AES TD1008 suggests for delivery.
-        song.params
+        project
+            .params
             .entry(Slot::MASTER)
             .or_default()
             .insert("gain".to_owned(), 6.0);
-        song
+        project
     }
 
     /// The factory song as v1–v4 laid it out: one shared drum kit voice.
@@ -777,17 +778,18 @@ impl Song {
     /// so each drum has a strip, inserts and sends of its own. The factory
     /// song is the legacy layout after this.
     pub fn split_kit(&mut self) {
-        let next_id = |song: &Self| {
-            song.topology
+        let next_id = |project: &Self| {
+            project
+                .topology
                 .blocks()
                 .map(|b| b.id)
-                .chain(song.tracks.iter().map(|t| t.seq))
+                .chain(project.tracks.iter().map(|t| t.seq))
                 .max()
                 .map_or(0, |id| id + 1)
         };
-        let free_channel = |song: &Self| {
+        let free_channel = |project: &Self| {
             (0..confu_modules::mixer::CHANNELS)
-                .find(|c| song.topology.voices.iter().all(|v| v.channel != *c))
+                .find(|c| project.topology.voices.iter().all(|v| v.channel != *c))
         };
         loop {
             let Some(track) = self
@@ -815,18 +817,18 @@ impl Song {
 
     /// Reads a song saved in the current format ([`VERSION`]). Older
     /// formats open through `confu-legacy`, which brings them to this one.
-    pub fn from_json(text: &str) -> Result<Self, SongError> {
-        let value = confu_json::parse(text).map_err(SongError::Json)?;
+    pub fn from_json(text: &str) -> Result<Self, ProjectError> {
+        let value = confu_json::parse(text).map_err(ProjectError::Json)?;
         Self::from_value(&value)
     }
 
     /// Reads a song value in the current format ([`VERSION`]). Every key
     /// must be one this build reads; other tools keep their data under
     /// `extensions`.
-    pub fn from_value(v: &Value) -> Result<Self, SongError> {
+    pub fn from_value(v: &Value) -> Result<Self, ProjectError> {
         let version = Reader::root(v).field("version")?.number()?;
         if version != f64::from(VERSION) {
-            return Err(SongError::UnknownVersion(version.to_string()));
+            return Err(ProjectError::UnknownVersion(version.to_string()));
         }
         Reader::strict(v, Self::read)
     }
@@ -848,12 +850,12 @@ impl Song {
     /// routing without cycles, lengths) and that it saves losslessly: it
     /// must read back from its own save, equal to itself. One check, the
     /// reader's, so loading and editing can never disagree on what is valid.
-    pub fn validate(&self) -> Result<(), SongError> {
+    pub fn validate(&self) -> Result<(), ProjectError> {
         let read = Self::from_value(&self.to_value())?;
         if read == *self {
             Ok(())
         } else {
-            Err(SongError::Invalid(
+            Err(ProjectError::Invalid(
                 "the song does not read back equal to itself".into(),
             ))
         }
@@ -931,7 +933,7 @@ impl Song {
     }
 
     /// Reads a song value of the current version (no migration).
-    fn read(r: &Reader<'_>) -> Result<Self, SongError> {
+    fn read(r: &Reader<'_>) -> Result<Self, ProjectError> {
         let topology = r.field("routing")?.topology()?;
         let tracks = r
             .field("tracks")?
@@ -942,7 +944,7 @@ impl Song {
         topology
             .check(&tracks)
             .map_err(|m| r.field("routing").unwrap().error(&m))?;
-        let mut song = Self {
+        let mut project = Self {
             tempo: r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?,
             swing: r.field("swing")?.number_in(0.0, 1.0)?,
             tracks,
@@ -959,7 +961,7 @@ impl Song {
                 })
                 .transpose()?,
         };
-        let sampler = song
+        let sampler = project
             .topology
             .voices
             .iter()
@@ -974,40 +976,41 @@ impl Song {
                 .unwrap_or_default()
             {
                 let block = entry.field("block")?.block_id()?;
-                if song.samples.contains_key(&block) {
+                if project.samples.contains_key(&block) {
                     return Err(entry.error("duplicate sample assignment"));
                 }
                 let sample = entry.sample_ref()?;
-                song.set_sample(block, Some(sample))
+                project
+                    .set_sample(block, Some(sample))
                     .map_err(|why| entry.error(why))?;
             }
         } else if sampler || r.optional("samples").is_some() {
             return Err(r.error("sampler sources require song version 15 or later"));
         }
-        song.params = r
+        project.params = r
             .field("params")?
-            .params(|block, id, value| song.check_stored_param(block, id, value))?;
-        song.scenes = r
+            .params(|block, id, value| project.check_stored_param(block, id, value))?;
+        project.scenes = r
             .field("scenes")?
             .items()?
             .iter()
-            .map(|s| s.scene(&song))
+            .map(|s| s.scene(&project))
             .collect::<Result<_, _>>()?;
-        if song.scenes.len() != SCENES {
+        if project.scenes.len() != SCENES {
             return Err(r
                 .field("scenes")?
                 .error(&format!("expected {SCENES} scenes")));
         }
-        if song.arrangement.len() > SONG_ROWS {
+        if project.arrangement.len() > SONG_ROWS {
             return Err(r
                 .field("arrangement")?
                 .error(&format!("more than {SONG_ROWS} rows")));
         }
-        for row in &song.arrangement {
-            row.check(&song.tracks)
+        for row in &project.arrangement {
+            row.check(&project.tracks)
                 .map_err(|m| r.field("arrangement").unwrap().error(&m))?;
         }
-        Ok(song)
+        Ok(project)
     }
 
     pub(crate) fn set_sample(
@@ -1143,8 +1146,8 @@ impl Song {
     }
 }
 
-impl Song {
-    /// [`Song::check_param`] for a stored song: a missing pedal's params are
+impl Project {
+    /// [`Project::check_param`] for a stored song: a missing pedal's params are
     /// kept as they are, for the build that knows the pedal.
     fn check_stored_param(&self, block: BlockId, id: &str, value: f64) -> Result<(), String> {
         if !self.topology.missing.contains_key(&block) {
@@ -1258,8 +1261,8 @@ pub(crate) fn registered(id: &str) -> Option<&'static ModuleDescriptor> {
     confu_modules::REGISTRY.iter().copied().find(|d| d.id == id)
 }
 
-pub(crate) fn schema(path: String, message: &str) -> SongError {
-    SongError::Schema {
+pub(crate) fn schema(path: String, message: &str) -> ProjectError {
+    ProjectError::Schema {
         path,
         message: message.to_owned(),
     }
@@ -1303,7 +1306,7 @@ fn unread(value: &Value, seen: &[usize]) -> Option<Vec<String>> {
 
 impl<'a> Reader<'a> {
     /// A boolean.
-    pub fn boolean(&self) -> Result<bool, SongError> {
+    pub fn boolean(&self) -> Result<bool, ProjectError> {
         match self.value {
             Value::Bool(b) => Ok(*b),
             _ => Err(self.error("expected a boolean")),
@@ -1325,8 +1328,8 @@ impl<'a> Reader<'a> {
     /// the parser refuses it.
     pub fn strict<T>(
         value: &Value,
-        read: impl FnOnce(&Reader<'_>) -> Result<T, SongError>,
-    ) -> Result<T, SongError> {
+        read: impl FnOnce(&Reader<'_>) -> Result<T, ProjectError>,
+    ) -> Result<T, ProjectError> {
         let seen = RefCell::new(Vec::new());
         let out = read(&Reader {
             value,
@@ -1377,7 +1380,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A schema error at this path.
-    pub fn error(&self, message: &str) -> SongError {
+    pub fn error(&self, message: &str) -> ProjectError {
         let path = if self.path.is_empty() {
             "(root)".to_owned()
         } else {
@@ -1387,7 +1390,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A required field of an object.
-    pub fn field(&self, key: &str) -> Result<Self, SongError> {
+    pub fn field(&self, key: &str) -> Result<Self, ProjectError> {
         match self.value {
             Value::Object(_) => self
                 .value
@@ -1412,7 +1415,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The items of an array.
-    pub fn items(&self) -> Result<Vec<Self>, SongError> {
+    pub fn items(&self) -> Result<Vec<Self>, ProjectError> {
         let items = self
             .value
             .as_array()
@@ -1425,14 +1428,14 @@ impl<'a> Reader<'a> {
     }
 
     /// A number.
-    pub fn number(&self) -> Result<f64, SongError> {
+    pub fn number(&self) -> Result<f64, ProjectError> {
         self.value
             .as_f64()
             .ok_or_else(|| self.error("expected a number"))
     }
 
     /// A number within `min..=max`.
-    pub fn number_in(&self, min: f64, max: f64) -> Result<f64, SongError> {
+    pub fn number_in(&self, min: f64, max: f64) -> Result<f64, ProjectError> {
         let n = self.number()?;
         if (min..=max).contains(&n) {
             Ok(n)
@@ -1442,7 +1445,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A whole number of semitones, `-127..=127`.
-    pub fn semitones(&self) -> Result<i32, SongError> {
+    pub fn semitones(&self) -> Result<i32, ProjectError> {
         let n = self.number()?;
         if n.fract() == 0.0 && (-127.0..=127.0).contains(&n) {
             Ok(n as i32)
@@ -1452,7 +1455,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A whole number within `min..=max`.
-    pub fn integer_in(&self, min: u32, max: u32) -> Result<u32, SongError> {
+    pub fn integer_in(&self, min: u32, max: u32) -> Result<u32, ProjectError> {
         let n = self.number()?;
         if n.fract() == 0.0 && n >= f64::from(min) && n <= f64::from(max) {
             Ok(n as u32)
@@ -1462,20 +1465,20 @@ impl<'a> Reader<'a> {
     }
 
     /// An index below `len`.
-    pub fn index(&self, len: usize) -> Result<u32, SongError> {
+    pub fn index(&self, len: usize) -> Result<u32, ProjectError> {
         let max = u32::try_from(len).unwrap_or(u32::MAX).saturating_sub(1);
         self.integer_in(0, max)
     }
 
     /// A string.
-    pub fn string(&self) -> Result<&'a str, SongError> {
+    pub fn string(&self) -> Result<&'a str, ProjectError> {
         self.value
             .as_str()
             .ok_or_else(|| self.error("expected a string"))
     }
 
     /// A sample reference.
-    pub fn sample_ref(&self) -> Result<SampleRef, SongError> {
+    pub fn sample_ref(&self) -> Result<SampleRef, ProjectError> {
         Ok(SampleRef {
             hash: self.field("hash")?.string()?.to_owned(),
             name: self.field("name")?.string()?.to_owned(),
@@ -1484,12 +1487,12 @@ impl<'a> Reader<'a> {
     }
 
     /// A block ID.
-    pub fn block_id(&self) -> Result<BlockId, SongError> {
+    pub fn block_id(&self) -> Result<BlockId, ProjectError> {
         self.integer_in(0, u32::MAX)
     }
 
     /// A routing block.
-    pub fn block(&self) -> Result<Block, SongError> {
+    pub fn block(&self) -> Result<Block, ProjectError> {
         let module = self.field("module")?;
         let desc =
             registered(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
@@ -1498,7 +1501,7 @@ impl<'a> Reader<'a> {
 
     /// An insert in a stored song: a module this build doesn't know becomes
     /// a [`MISSING`] stand-in that remembers it.
-    fn insert(&self, missing: &RefCell<BTreeMap<BlockId, String>>) -> Result<Block, SongError> {
+    fn insert(&self, missing: &RefCell<BTreeMap<BlockId, String>>) -> Result<Block, ProjectError> {
         let module = self.field("module")?;
         let id = module.string()?;
         if registered(id).is_some() {
@@ -1512,7 +1515,7 @@ impl<'a> Reader<'a> {
         Ok(block)
     }
 
-    fn block_of(&self, module: &'static str) -> Result<Block, SongError> {
+    fn block_of(&self, module: &'static str) -> Result<Block, ProjectError> {
         let mut block = Block::new(self.field("id")?.block_id()?, module);
         if let Some(bypass) = self.optional("bypass") {
             block.bypass = bypass.boolean()?;
@@ -1524,7 +1527,7 @@ impl<'a> Reader<'a> {
         Ok(block)
     }
 
-    fn topology(&self) -> Result<Topology, SongError> {
+    fn topology(&self) -> Result<Topology, ProjectError> {
         let missing = RefCell::new(BTreeMap::new());
         let effects = |r: Self| {
             r.items()?
@@ -1542,7 +1545,7 @@ impl<'a> Reader<'a> {
                     effects: effects(r.field("effects")?)?,
                 })
             })
-            .collect::<Result<_, SongError>>()?;
+            .collect::<Result<_, ProjectError>>()?;
         let voices = self
             .field("voices")?
             .items()?
@@ -1568,13 +1571,13 @@ impl<'a> Reader<'a> {
                             effects: effects(g.field("effects")?)?,
                         })
                     })
-                    .collect::<Result<_, SongError>>()?,
+                    .collect::<Result<_, ProjectError>>()?,
             },
             missing: missing.into_inner(),
         })
     }
 
-    fn track(&self, topology: &Topology) -> Result<Track, SongError> {
+    fn track(&self, topology: &Topology) -> Result<Track, ProjectError> {
         let r = self;
         let instrument = r.field("instrument")?;
         let target = instrument.block_id()?;
@@ -1613,7 +1616,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A track without patterns.
-    pub fn empty_track(&self) -> Result<Track, SongError> {
+    pub fn empty_track(&self) -> Result<Track, ProjectError> {
         Ok(Track::empty(
             self.field("id")?.block_id()?,
             self.field("name")?.string()?.to_owned(),
@@ -1623,7 +1626,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A track kind.
-    pub fn track_kind(&self) -> Result<TrackKind, SongError> {
+    pub fn track_kind(&self) -> Result<TrackKind, ProjectError> {
         Ok(match self.field("kind")?.string()? {
             "drum" => TrackKind::Drum {
                 note: self.field("note")?.integer_in(0, 127)?,
@@ -1651,7 +1654,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A pattern, checked against `track` when given.
-    pub fn pattern(&self, track: Option<&Track>) -> Result<Pattern, SongError> {
+    pub fn pattern(&self, track: Option<&Track>) -> Result<Pattern, ProjectError> {
         let steps = self.items()?;
         if steps.is_empty() || steps.len() > STEPS {
             return Err(self.error(&format!("expected 1 to {STEPS} steps")));
@@ -1661,7 +1664,7 @@ impl<'a> Reader<'a> {
             if let Some(reader) = reader.non_null() {
                 let step = reader.step()?;
                 if let Some(track) = track {
-                    Song::check_step(track, &step).map_err(|m| reader.error(&m))?;
+                    Project::check_step(track, &step).map_err(|m| reader.error(&m))?;
                 }
                 *slot = Some(step);
             }
@@ -1671,7 +1674,7 @@ impl<'a> Reader<'a> {
 
     /// Exactly one bar of steps, `null` for empty, each checked against
     /// `track` when given.
-    pub fn bar(&self, track: Option<&Track>) -> Result<[Option<Step>; BAR_STEPS], SongError> {
+    pub fn bar(&self, track: Option<&Track>) -> Result<[Option<Step>; BAR_STEPS], ProjectError> {
         let steps = self.items()?;
         if steps.len() != BAR_STEPS {
             return Err(self.error(&format!("expected {BAR_STEPS} steps")));
@@ -1681,7 +1684,7 @@ impl<'a> Reader<'a> {
             if let Some(reader) = reader.non_null() {
                 let step = reader.step()?;
                 if let Some(track) = track {
-                    Song::check_step(track, &step).map_err(|m| reader.error(&m))?;
+                    Project::check_step(track, &step).map_err(|m| reader.error(&m))?;
                 }
                 *slot = Some(step);
             }
@@ -1690,7 +1693,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The arrangement.
-    pub fn arrangement(&self) -> Result<Vec<ArrangementRow>, SongError> {
+    pub fn arrangement(&self) -> Result<Vec<ArrangementRow>, ProjectError> {
         self.items()?
             .iter()
             .map(|row| {
@@ -1721,14 +1724,14 @@ impl<'a> Reader<'a> {
     }
 
     /// A voice chain.
-    pub fn voice(&self) -> Result<Voice, SongError> {
+    pub fn voice(&self) -> Result<Voice, ProjectError> {
         self.voice_with(Self::block)
     }
 
     fn voice_with(
         &self,
-        effect: impl Fn(&Self) -> Result<Block, SongError>,
-    ) -> Result<Voice, SongError> {
+        effect: impl Fn(&Self) -> Result<Block, ProjectError>,
+    ) -> Result<Voice, ProjectError> {
         Ok(Voice {
             channel: self
                 .field("channel")?
@@ -1752,7 +1755,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A step.
-    pub fn step(&self) -> Result<Step, SongError> {
+    pub fn step(&self) -> Result<Step, ProjectError> {
         let locks = self.field("locks")?;
         let fields = locks
             .value
@@ -1784,16 +1787,16 @@ impl<'a> Reader<'a> {
             locks: fields
                 .iter()
                 .map(|(k, v)| Ok((k.clone(), locks.child(k, v).number()?)))
-                .collect::<Result<_, SongError>>()?,
+                .collect::<Result<_, ProjectError>>()?,
         })
     }
 
     /// A scene of `song`.
-    pub fn scene(&self, song: &Song) -> Result<Scene, SongError> {
+    pub fn scene(&self, project: &Project) -> Result<Scene, ProjectError> {
         Ok(Scene {
             params: self
                 .field("params")?
-                .params(|block, id, value| song.check_stored_param(block, id, value))?,
+                .params(|block, id, value| project.check_stored_param(block, id, value))?,
         })
     }
 
@@ -1802,7 +1805,7 @@ impl<'a> Reader<'a> {
     pub fn params(
         &self,
         check: impl Fn(BlockId, &str, f64) -> Result<(), String>,
-    ) -> Result<BTreeMap<BlockId, BTreeMap<String, f64>>, SongError> {
+    ) -> Result<BTreeMap<BlockId, BTreeMap<String, f64>>, ProjectError> {
         let slots = self
             .value
             .as_object()
@@ -1840,7 +1843,7 @@ mod tests {
     #[test]
     fn pattern_c4_a_song_refuses_keys_no_reader_reads() {
         let rich = confu_json::parse(RICH).unwrap();
-        Song::from_value(&rich).unwrap();
+        Project::from_value(&rich).unwrap();
         for path in [
             "bpm",
             "arrangement.0.repeat",
@@ -1853,7 +1856,7 @@ mod tests {
             "scenes.0.name",
         ] {
             assert_eq!(
-                Song::from_value(&with_stray_key(rich.clone(), path)),
+                Project::from_value(&with_stray_key(rich.clone(), path)),
                 Err(schema(path.into(), "unexpected key")),
             );
         }
@@ -1868,14 +1871,14 @@ mod tests {
             confu_json::parse(&format!("{text},\"extensions\":{extensions}}}")).unwrap()
         };
         let kept = with(r#"{"other.tool":{"take":[1,{"b":null}],"z":"\u00e9"},"a":true}"#);
-        let song = Song::from_value(&kept).unwrap();
-        assert_eq!(song.to_value(), kept);
-        assert_eq!(Song::from_json(&song.to_json()), Ok(song));
-        let none = Song::from_value(&with("null")).unwrap();
+        let project = Project::from_value(&kept).unwrap();
+        assert_eq!(project.to_value(), kept);
+        assert_eq!(Project::from_json(&project.to_json()), Ok(project));
+        let none = Project::from_value(&with("null")).unwrap();
         assert_eq!(none.extensions, None);
-        assert_eq!(none, Song::from_json(RICH).unwrap());
+        assert_eq!(none, Project::from_json(RICH).unwrap());
         assert_eq!(
-            Song::from_value(&with("[1]")),
+            Project::from_value(&with("[1]")),
             Err(schema("extensions".into(), "expected an object"))
         );
     }
@@ -1885,9 +1888,9 @@ mod tests {
     /// load again.
     #[test]
     fn pattern_c6_validate_refuses_each_broken_invariant() {
-        let good = Song::factory();
+        let good = Project::factory();
         good.validate().unwrap();
-        type Break = fn(&mut Song);
+        type Break = fn(&mut Project);
         let broken: [(&str, Break); 11] = [
             ("tempo out of range", |s| s.tempo = 1000.0),
             ("swing out of range", |s| s.swing = 1.5),
@@ -1933,24 +1936,24 @@ mod tests {
             }),
         ];
         for (what, breaks) in broken {
-            let mut song = good.clone();
-            breaks(&mut song);
-            assert!(song.validate().is_err(), "accepted: {what}");
+            let mut project = good.clone();
+            breaks(&mut project);
+            assert!(project.validate().is_err(), "accepted: {what}");
         }
     }
 
     #[test]
     fn factory_song_reads_back_identically() {
-        let song = Song::factory();
-        assert_eq!(Song::from_json(&song.to_json()), Ok(song));
+        let project = Project::factory();
+        assert_eq!(Project::from_json(&project.to_json()), Ok(project));
     }
 
     #[test]
     fn a_fitted_step_passes_the_check_of_the_track_it_lands_on() {
-        let song = Song::factory();
-        let mut tracks = song.tracks().to_vec();
+        let project = Project::factory();
+        let mut tracks = project.tracks().to_vec();
         let melodic = |t: &&Track| matches!(t.kind, TrackKind::Melodic { .. });
-        let lead = song.tracks().iter().find(melodic).unwrap();
+        let lead = project.tracks().iter().find(melodic).unwrap();
         for low_or_high in [-5.0, 5.0] {
             let mut track = lead.clone();
             if let TrackKind::Melodic { root, .. } = &mut track.kind {
@@ -1982,13 +1985,13 @@ mod tests {
             let d = target.target_descriptor();
             for step in &steps {
                 let fitted = target.fit(step.clone());
-                if let Err(e) = Song::check_step(target, &fitted) {
+                if let Err(e) = Project::check_step(target, &fitted) {
                     panic!("{step:?} on {}: {e}", target.name);
                 }
                 for (id, v) in &fitted.locks {
                     check_range(d, id, *v).unwrap();
                 }
-                if Song::check_step(target, step).is_ok() {
+                if Project::check_step(target, step).is_ok() {
                     assert_eq!((fitted.note, &fitted.chord), (step.note, &step.chord));
                 }
             }
@@ -1998,9 +2001,13 @@ mod tests {
     #[test]
     fn chords_round_trip_and_only_canonical_melodic_chords_pass() {
         use crate::{Command, StepEdit};
-        let mut song = Song::factory();
-        let bass = song.tracks().iter().position(|t| t.name == "Bass").unwrap();
-        let id = song.tracks()[bass].seq;
+        let mut project = Project::factory();
+        let bass = project
+            .tracks()
+            .iter()
+            .position(|t| t.name == "Bass")
+            .unwrap();
+        let id = project.tracks()[bass].seq;
         let chord = |c: Vec<i32>| Command::SetStep {
             track: id,
             pattern: 0,
@@ -2011,13 +2018,13 @@ mod tests {
             }),
         };
         // Ascending, distinct, non-zero, within the span: accepted.
-        let before = song.clone();
-        let undo = chord(vec![-12, 3, 7, 10, 14]).apply(&mut song).unwrap();
-        let back = Song::from_json(&song.to_json()).unwrap();
-        assert_eq!(back, song);
-        assert!(song.to_json().contains("\"chord\":[-12,3,7,10,14]"));
-        undo.apply(&mut song).unwrap();
-        assert_eq!(song, before, "undo is exact");
+        let before = project.clone();
+        let undo = chord(vec![-12, 3, 7, 10, 14]).apply(&mut project).unwrap();
+        let back = Project::from_json(&project.to_json()).unwrap();
+        assert_eq!(back, project);
+        assert!(project.to_json().contains("\"chord\":[-12,3,7,10,14]"));
+        undo.apply(&mut project).unwrap();
+        assert_eq!(project, before, "undo is exact");
         // Not canonical, too many, out of span, out of MIDI, or on a drum.
         for bad in [
             vec![7, 3],
@@ -2027,10 +2034,10 @@ mod tests {
             vec![25],
             vec![-48],
         ] {
-            assert!(chord(bad.clone()).apply(&mut song).is_err(), "{bad:?}");
+            assert!(chord(bad.clone()).apply(&mut project).is_err(), "{bad:?}");
         }
         let kick = Command::SetStep {
-            track: song.tracks()[0].seq,
+            track: project.tracks()[0].seq,
             pattern: 0,
             step: 1,
             value: Some(Step {
@@ -2038,7 +2045,7 @@ mod tests {
                 ..Step::new(0.8)
             }),
         };
-        assert!(kick.apply(&mut song).is_err());
+        assert!(kick.apply(&mut project).is_err());
         // The step edit sets and clears it, with an exact inverse.
         let edit = |c: Vec<i32>| Command::EditStep {
             track: id,
@@ -2046,25 +2053,28 @@ mod tests {
             step: 0,
             edit: StepEdit::Chord(c),
         };
-        let before = song.clone();
-        let undo = edit(vec![4, 7]).apply(&mut song).unwrap();
+        let before = project.clone();
+        let undo = edit(vec![4, 7]).apply(&mut project).unwrap();
         assert_eq!(
-            song.tracks()[bass].patterns[0][0].as_ref().unwrap().chord,
+            project.tracks()[bass].patterns[0][0]
+                .as_ref()
+                .unwrap()
+                .chord,
             [4, 7]
         );
-        undo.apply(&mut song).unwrap();
-        assert_eq!(song, before);
+        undo.apply(&mut project).unwrap();
+        assert_eq!(project, before);
     }
 
     #[test]
     fn only_the_current_version_is_read() {
         let current = format!("\"version\":{VERSION}");
-        let v12 = Song::factory()
+        let v12 = Project::factory()
             .to_json()
             .replacen(&current, "\"version\":12", 1);
         assert_eq!(
-            Song::from_json(&v12),
-            Err(SongError::UnknownVersion("12".into()))
+            Project::from_json(&v12),
+            Err(ProjectError::UnknownVersion("12".into()))
         );
     }
 
@@ -2082,7 +2092,7 @@ mod tests {
 
     #[test]
     fn errors_name_the_path() {
-        let mut v = Song::factory().to_value();
+        let mut v = Project::factory().to_value();
         // tracks.0.patterns.0.0.ratchet = 12
         let Value::Object(root) = &mut v else {
             unreachable!()
@@ -2104,7 +2114,7 @@ mod tests {
             unreachable!()
         };
         step.iter_mut().find(|(k, _)| k == "ratchet").unwrap().1 = Value::Number(12.0);
-        let err = Song::from_json(&v.to_string()).unwrap_err();
+        let err = Project::from_json(&v.to_string()).unwrap_err();
         assert_eq!(
             err,
             schema(
@@ -2116,7 +2126,7 @@ mod tests {
 
     #[test]
     fn rejects_what_the_engine_cannot_load() {
-        let text = Song::factory().to_json();
+        let text = Project::factory().to_json();
         for (from, to) in [
             (r#""tempo":122"#, r#""tempo":1000"#),
             (r#""8":{"#, r#""8":{"nope":1,"#),
@@ -2126,7 +2136,7 @@ mod tests {
         ] {
             assert!(text.contains(from), "{from}");
             let bad = text.replacen(from, to, 1);
-            assert!(Song::from_json(&bad).is_err(), "{to} should fail");
+            assert!(Project::from_json(&bad).is_err(), "{to} should fail");
         }
     }
 }

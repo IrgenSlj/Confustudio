@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use confu_json::Value;
-use confu_song::{ArrangementRow, Command, EngineOp, Scene, Slot, Song, Step, compile, morph};
+use confu_song::{ArrangementRow, Command, EngineOp, Project, Scene, Slot, Step, compile, morph};
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/legacy/doc")
@@ -20,14 +20,14 @@ fn check(name: &str, actual: &str) {
     assert_eq!(read(name).trim_end(), actual, "{name} changed");
 }
 
-fn legacy(name: &str) -> Song {
+fn legacy(name: &str) -> Project {
     confu_legacy::open(&read(name)).unwrap()
 }
 
 /// The factory song with one of everything: locks, conditions, ratchets,
 /// micro-timing, a second pattern, an arrangement, param overrides.
-fn rich_song() -> Song {
-    let mut song = Song::legacy_factory();
+fn rich_song() -> Project {
+    let mut project = Project::legacy_factory();
     let commands = vec![
         Command::SetTempo(97.5),
         Command::SetStep {
@@ -85,20 +85,20 @@ fn rich_song() -> Song {
             ]),
         },
     ];
-    Command::Batch(commands).apply(&mut song).unwrap();
-    Command::Batch(scenes).apply(&mut song).unwrap();
-    song
+    Command::Batch(commands).apply(&mut project).unwrap();
+    Command::Batch(scenes).apply(&mut project).unwrap();
+    project
 }
 
 #[test]
 fn factory_song_and_patch() {
-    let song = Song::legacy_factory();
-    assert_eq!(legacy("factory-song.json"), song);
-    check("factory-patch.json", &compile(&song).to_json());
+    let project = Project::legacy_factory();
+    assert_eq!(legacy("factory-song.json"), project);
+    check("factory-patch.json", &compile(&project).to_json());
     // Today's factory song is that save with its kit split per drum.
-    let mut split = song;
+    let mut split = project;
     split.split_kit();
-    let factory = Song::factory();
+    let factory = Project::factory();
     assert_eq!(split.topology(), factory.topology());
     assert_eq!(split.tracks(), factory.tracks());
 }
@@ -108,8 +108,8 @@ fn a_saved_piano_without_a_bridge_setting_compiles_to_the_v1_sound() {
     use confu_engine::Patch;
     use confu_song::TopologyEdit;
 
-    let mut song = Song::factory();
-    let bass = song
+    let mut project = Project::factory();
+    let bass = project
         .tracks()
         .iter()
         .find(|track| track.name == "Bass")
@@ -118,11 +118,11 @@ fn a_saved_piano_without_a_bridge_setting_compiles_to_the_v1_sound() {
         block: bass.target,
         module: "confu.piano",
     })
-    .apply(&mut song)
+    .apply(&mut project)
     .unwrap();
-    let saved = song.to_json();
+    let saved = project.to_json();
     assert!(!saved.contains("bridge_coupling"));
-    let reloaded = Song::from_json(&saved).unwrap();
+    let reloaded = Project::from_json(&saved).unwrap();
     let patch = Patch::from_json(&compile(&reloaded).to_json(), &confu_modules::MODULES).unwrap();
     let piano = patch
         .modules
@@ -137,18 +137,18 @@ fn a_saved_piano_without_a_bridge_setting_compiles_to_the_v1_sound() {
 
 #[test]
 fn rich_song_and_patch() {
-    let song = rich_song();
-    assert_eq!(legacy("rich-song.json"), song);
-    check("rich-patch.json", &compile(&song).to_json());
+    let project = rich_song();
+    assert_eq!(legacy("rich-song.json"), project);
+    check("rich-patch.json", &compile(&project).to_json());
 }
 
 #[test]
 fn rich_song_morph() {
-    let song = rich_song();
+    let project = rich_song();
     let rows: Vec<Value> = [0.0, 0.25, 0.5, 1.0]
         .iter()
         .map(|&x| {
-            let ops = morph(&song, 0, 1, x)
+            let ops = morph(&project, 0, 1, x)
                 .into_iter()
                 .map(|op| match op {
                     EngineOp::Param { slot, index, value } => Value::Array(vec![

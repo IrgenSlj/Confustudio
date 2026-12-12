@@ -3,7 +3,7 @@ use core::fmt;
 
 /// Why a document could not be read or a command could not be applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SongError {
+pub enum ProjectError {
     /// The text is not JSON.
     Json(String),
     /// The JSON is not a song: what is wrong, and where (a dotted path).
@@ -20,7 +20,7 @@ pub enum SongError {
     Invalid(String),
 }
 
-impl fmt::Display for SongError {
+impl fmt::Display for ProjectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Json(m) => write!(f, "{m}"),
@@ -31,4 +31,4 @@ impl fmt::Display for SongError {
     }
 }
 
-impl core::error::Error for SongError {}
+impl core::error::Error for ProjectError {}

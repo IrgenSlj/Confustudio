@@ -3,7 +3,7 @@
 //! and never undone. After every change the session fits it to the song,
 //! so it never names a track, block or step that is gone.
 
-use confu_song::{BAR_STEPS, BlockId, PATTERNS, STEPS, Song, Track};
+use confu_song::{BAR_STEPS, BlockId, PATTERNS, Project, STEPS, Track};
 
 /// Picked steps of the focused track's pattern, one bit each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,9 +60,9 @@ pub struct Selection {
 
 impl Selection {
     /// The first track of `song`, its instrument, pattern 1, bar 1.
-    pub fn new(song: &Song) -> Self {
+    pub fn new(project: &Project) -> Self {
         let mut selection = Self::default();
-        selection.fit(song);
+        selection.fit(project);
         selection
     }
 
@@ -94,12 +94,12 @@ impl Selection {
 
     /// Applies `change`, if `song` has what it names. Returns whether the
     /// selection changed.
-    pub fn apply(&mut self, song: &Song, change: Select) -> bool {
+    pub fn apply(&mut self, project: &Project, change: Select) -> bool {
         let before = self.clone();
-        let track = self.track.and_then(|id| find(song, id).map(|(_, t)| t));
+        let track = self.track.and_then(|id| find(project, id).map(|(_, t)| t));
         match change {
             Select::Track(id) => {
-                if let Some((position, track)) = find(song, id)
+                if let Some((position, track)) = find(project, id)
                     && self.track != Some(id)
                 {
                     self.track = Some(id);
@@ -110,7 +110,7 @@ impl Selection {
                 }
             }
             Select::Block(id) => {
-                if song.topology().blocks().any(|block| block.id == id) {
+                if project.topology().blocks().any(|block| block.id == id) {
                     self.block = Some(id);
                 }
             }
@@ -143,9 +143,9 @@ impl Selection {
     /// Fits the selection to `song` after it changed: a removed track
     /// gives way to its neighbour, a removed block to the track's
     /// instrument, and picks and the bar stay within the track's length.
-    pub fn fit(&mut self, song: &Song) {
-        let tracks = song.tracks();
-        let found = self.track.and_then(|id| find(song, id));
+    pub fn fit(&mut self, project: &Project) {
+        let tracks = project.tracks();
+        let found = self.track.and_then(|id| find(project, id));
         let (position, track) = match found {
             Some(found) => found,
             None if tracks.is_empty() => {
@@ -166,7 +166,7 @@ impl Selection {
         self.position = position;
         if !self
             .block
-            .is_some_and(|id| song.topology().blocks().any(|block| block.id == id))
+            .is_some_and(|id| project.topology().blocks().any(|block| block.id == id))
         {
             self.block = Some(track.target);
         }
@@ -178,8 +178,9 @@ impl Selection {
     }
 }
 
-fn find(song: &Song, id: BlockId) -> Option<(usize, &Track)> {
-    song.tracks()
+fn find(project: &Project, id: BlockId) -> Option<(usize, &Track)> {
+    project
+        .tracks()
         .iter()
         .enumerate()
         .find(|(_, track)| track.seq == id)
@@ -217,24 +218,27 @@ mod tests {
 
     /// What must hold whenever the session is at rest.
     fn assert_fits(session: &Session) {
-        let song = session.song();
+        let project = session.project();
         let s = session.selection();
         assert!(s.pattern() < PATTERNS);
         let Some(id) = s.track() else {
-            assert!(song.tracks().is_empty(), "a song with tracks focuses one");
+            assert!(
+                project.tracks().is_empty(),
+                "a song with tracks focuses one"
+            );
             assert!(s.picks().is_empty());
             return;
         };
-        let (_, track) = find(song, id).expect("the focused track exists");
+        let (_, track) = find(project, id).expect("the focused track exists");
         let block = s.block().expect("a focused track shows a block");
         assert!(
-            song.topology().blocks().any(|b| b.id == block),
+            project.topology().blocks().any(|b| b.id == block),
             "block {block} is gone"
         );
         assert!(s.picks().iter().all(|step| step < track.length as usize));
         assert!(s.bar() < bars(track));
         let mut again = s.clone();
-        again.fit(song);
+        again.fit(project);
         assert_eq!(&again, s, "fitting twice changes nothing");
     }
 
@@ -242,13 +246,13 @@ mod tests {
     /// names only what the song has.
     #[test]
     fn pattern_c9_the_selection_never_names_what_is_gone() {
-        let mut session = Session::new(Song::factory());
+        let mut session = Session::new(Project::factory());
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let (mut lost_track, mut lost_block, mut lost_picks, mut emptied) = (0, 0, 0, 0);
         for n in 0..6000 {
-            let song = session.song();
-            let tracks: Vec<BlockId> = song.tracks().iter().map(|t| t.seq).collect();
-            let blocks: Vec<BlockId> = song.topology().blocks().map(|b| b.id).collect();
+            let project = session.project();
+            let tracks: Vec<BlockId> = project.tracks().iter().map(|t| t.seq).collect();
+            let blocks: Vec<BlockId> = project.topology().blocks().map(|b| b.id).collect();
             let before = session.selection().clone();
             let focused = before.track().unwrap_or(0);
             let now = f64::from(n) * 1000.0;
@@ -310,8 +314,8 @@ mod tests {
 
     #[test]
     fn pattern_c9_a_removed_track_gives_way_to_its_neighbour() {
-        let mut session = Session::new(Song::factory());
-        let ids: Vec<BlockId> = session.song().tracks().iter().map(|t| t.seq).collect();
+        let mut session = Session::new(Project::factory());
+        let ids: Vec<BlockId> = session.project().tracks().iter().map(|t| t.seq).collect();
         assert_eq!(session.selection().track(), Some(ids[0]));
         assert!(session.select(Select::Track(ids[2])));
         assert!(!session.select(Select::Track(ids[2])), "no change");
@@ -344,7 +348,7 @@ mod tests {
             .unwrap();
         let s = session.selection();
         assert_eq!(s.track(), Some(ids[3]), "the next track takes its place");
-        let target = session.song().tracks()[2].target;
+        let target = session.project().tracks()[2].target;
         assert_eq!(s.block(), Some(target));
         assert!(s.picks().is_empty());
     }

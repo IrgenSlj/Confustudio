@@ -10,8 +10,8 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_sdk::ModuleDescriptor;
 
-use crate::error::SongError;
-use crate::song::{Reader, STEPS};
+use crate::error::ProjectError;
+use crate::project::{Reader, STEPS};
 
 /// Most lanes on a track.
 pub const LANES: usize = 4;
@@ -215,8 +215,8 @@ impl Automation {
     }
 
     /// Reads automation JSON (shape only; [`Automation::check`] validates).
-    pub fn read(r: &Reader<'_>) -> Result<Self, SongError> {
-        let points = |r: Reader<'_>| -> Result<Vec<Breakpoint>, SongError> {
+    pub fn read(r: &Reader<'_>) -> Result<Self, ProjectError> {
+        let points = |r: Reader<'_>| -> Result<Vec<Breakpoint>, ProjectError> {
             r.items()?
                 .iter()
                 .map(|p| match p.items()?.as_slice() {
@@ -243,7 +243,7 @@ impl Automation {
                     points: points(lane.field("points")?)?,
                 })
             })
-            .collect::<Result<_, SongError>>()?;
+            .collect::<Result<_, ProjectError>>()?;
         let lfos = list("lfos")?
             .iter()
             .map(|lfo| {
@@ -264,7 +264,7 @@ impl Automation {
                     shape: points(lfo.field("shape")?)?,
                 })
             })
-            .collect::<Result<_, SongError>>()?;
+            .collect::<Result<_, ProjectError>>()?;
         Ok(Self { lanes, lfos })
     }
 }

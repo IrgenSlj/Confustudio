@@ -10,7 +10,7 @@ use confu_modules::{mixer, seq};
 
 pub use confu_graph::{Endpoint, Lfo, Modulation, Module, Patch, bypass_code, has_trails};
 
-use crate::song::{MAX_LOCKS, SONG_ROWS, Song, Step, Track, descriptor};
+use crate::project::{MAX_LOCKS, Project, SONG_ROWS, Step, Track, descriptor};
 use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
 
 /// Ticks per sequencer step at the default rate (sixteenths).
@@ -18,10 +18,10 @@ const STEP_TICKS: f64 = confu_sdk::PPQ / 4.0;
 
 /// Each track's automation as modulation of its instrument, by slot. A
 /// param automated by two tracks of a shared kit keeps the first track's.
-fn modulation(song: &Song, slots: &BTreeMap<BlockId, u32>) -> BTreeMap<u32, Vec<Modulation>> {
+fn modulation(project: &Project, slots: &BTreeMap<BlockId, u32>) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
     let point = |p: &crate::automation::Breakpoint, scale: f64| [p.at * scale, p.value, p.tension];
-    for t in &song.tracks {
+    for t in &project.tracks {
         let entries = out.entry(slots[&t.target]).or_default();
         let mut mine: Vec<Modulation> = Vec::new();
         /// This track's entry for `param`, unless another track owns it.
@@ -140,9 +140,9 @@ pub fn row_offset(r: usize) -> u32 {
 }
 
 /// Compiles a song into the patch the engine runs.
-pub fn compile(song: &Song) -> Patch {
-    let slots = slots(song);
-    let mut modules: Vec<Module> = song
+pub fn compile(project: &Project) -> Patch {
+    let slots = slots(project);
+    let mut modules: Vec<Module> = project
         .tracks
         .iter()
         .map(|t| {
@@ -151,7 +151,7 @@ pub fn compile(song: &Song) -> Patch {
                     s.as_ref().map(|s| (step_offset(p, i), encode_step(t, s)))
                 })
             });
-            let rows = song
+            let rows = project
                 .arrangement
                 .iter()
                 .take(SONG_ROWS)
@@ -164,7 +164,7 @@ pub fn compile(song: &Song) -> Patch {
                 slot: slots[&t.seq],
                 kind: "confu.seq",
                 params: BTreeMap::from([
-                    ("swing".to_owned(), song.swing),
+                    ("swing".to_owned(), project.swing),
                     ("length".to_owned(), f64::from(t.length)),
                 ]),
                 data: steps.chain(rows).collect(),
@@ -173,11 +173,11 @@ pub fn compile(song: &Song) -> Patch {
             }
         })
         .collect();
-    let routing = song.topology();
-    let mut modulated = modulation(song, &slots);
+    let routing = project.topology();
+    let mut modulated = modulation(project, &slots);
     // A missing pedal is a hole in its chain: no slot, no module.
     modules.extend(routing.blocks().filter(|b| !b.is_missing()).map(|block| {
-        let mut params = song.params.get(&block.id).cloned().unwrap_or_default();
+        let mut params = project.params.get(&block.id).cloned().unwrap_or_default();
         if block.id == routing.mixer {
             // Each channel's output switch follows its voice's group.
             for voice in &routing.voices {
@@ -188,7 +188,7 @@ pub fn compile(song: &Song) -> Patch {
         }
         let d = descriptor(block.module).expect("validated module");
         for p in d.params {
-            let default = song.parameter_default(block.id, p);
+            let default = project.parameter_default(block.id, p);
             if default != f64::from(p.default) {
                 params.entry(p.id.to_owned()).or_insert(default);
             }
@@ -197,15 +197,18 @@ pub fn compile(song: &Song) -> Patch {
             slot: slots[&block.id],
             kind: block.module,
             params,
-            data: song.samples.get(&block.id).map_or_else(Vec::new, |sample| {
-                let key = confu_assets::parse_key(&sample.hash).expect("validated sample hash");
-                vec![(
-                    0,
-                    key.chunks_exact(2)
-                        .map(|p| f64::from(u16::from_le_bytes([p[0], p[1]])))
-                        .collect(),
-                )]
-            }),
+            data: project
+                .samples
+                .get(&block.id)
+                .map_or_else(Vec::new, |sample| {
+                    let key = confu_assets::parse_key(&sample.hash).expect("validated sample hash");
+                    vec![(
+                        0,
+                        key.chunks_exact(2)
+                            .map(|p| f64::from(u16::from_le_bytes([p[0], p[1]])))
+                            .collect(),
+                    )]
+                }),
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
             // A return's pedal is bypassed in its wiring (see below): its
             // send is the input, so passing it through would add it dry.
@@ -216,9 +219,9 @@ pub fn compile(song: &Song) -> Patch {
             },
         }
     }));
-    modules[song.tracks.len()..].sort_by_key(|module| module.slot);
+    modules[project.tracks.len()..].sort_by_key(|module| module.slot);
 
-    let mut cables: Vec<_> = song
+    let mut cables: Vec<_> = project
         .tracks
         .iter()
         .map(|t| ((slots[&t.seq], "events"), (slots[&t.target], "events")))
@@ -318,12 +321,12 @@ pub fn compile(song: &Song) -> Patch {
     }
     let right = output.1.expect("master chain is always stereo");
     Patch {
-        assets: song
+        assets: project
             .samples
             .values()
             .map(|sample| (sample.hash.clone(), sample.bytes))
             .collect(),
-        tempo: song.tempo,
+        tempo: project.tempo,
         slots,
         modules,
         cables,
@@ -331,13 +334,13 @@ pub fn compile(song: &Song) -> Patch {
     }
 }
 
-pub(crate) fn slots(song: &Song) -> BTreeMap<BlockId, u32> {
-    let mut ids: Vec<_> = song
+pub(crate) fn slots(project: &Project) -> BTreeMap<BlockId, u32> {
+    let mut ids: Vec<_> = project
         .topology()
         .blocks()
         .filter(|block| !block.is_missing())
         .map(|block| block.id)
-        .chain(song.tracks().iter().map(|track| track.seq))
+        .chain(project.tracks().iter().map(|track| track.seq))
         .collect();
     ids.sort_unstable();
     ids.into_iter()
@@ -376,12 +379,12 @@ fn wire_chain(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Song;
+    use crate::Project;
 
     #[test]
     fn steps_encode_to_the_engine_record_layout() {
-        let song = Song::factory();
-        let kick = &song.tracks()[0];
+        let project = Project::factory();
+        let kick = &project.tracks()[0];
         let tune = kick.target_descriptor().param_index("kick_tune").unwrap() as f64;
         let step = Step {
             chance: 0.25,
@@ -397,7 +400,7 @@ mod tests {
                 0.0, 0.5, 0.25, 0.1, 0.5, 22.0, 3.0, tune, 60.0, -1.0, 0.0, -1.0, 0.0, -1.0, 0.0
             ]
         );
-        let bass = song.tracks().iter().find(|t| t.name == "Bass").unwrap();
+        let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
         assert_eq!(
             encode_step(bass, &Step::on_note(1.0, 12))[0],
             -2.25 + 12.0 / 12.0
@@ -413,7 +416,7 @@ mod tests {
 
     #[test]
     fn accent_round_trips_and_boosts_only_the_compiled_trigger() {
-        let mut song = Song::factory();
+        let mut project = Project::factory();
         let step = Step {
             accent: true,
             ..Step::new(0.6)
@@ -424,9 +427,9 @@ mod tests {
             step: 0,
             value: Some(step),
         }
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let reloaded = Song::from_json(&song.to_json()).unwrap();
+        let reloaded = Project::from_json(&project.to_json()).unwrap();
         let track = &reloaded.tracks()[0];
         let step = track.patterns[0][0].as_ref().unwrap();
         assert_eq!(step.velocity, 0.6);
@@ -436,15 +439,19 @@ mod tests {
 
     #[test]
     fn an_accent_circuit_receives_the_step_accent_as_its_first_lock() {
-        let mut song = Song::factory();
-        let bass = song.tracks().iter().position(|t| t.name == "Bass").unwrap();
+        let mut project = Project::factory();
+        let bass = project
+            .tracks()
+            .iter()
+            .position(|t| t.name == "Bass")
+            .unwrap();
         crate::Command::Topology(crate::TopologyEdit::ReplaceInstrument {
-            block: song.tracks()[bass].target,
+            block: project.tracks()[bass].target,
             module: "confu.acid",
         })
-        .apply(&mut song)
+        .apply(&mut project)
         .unwrap();
-        let track = &song.tracks()[bass];
+        let track = &project.tracks()[bass];
         let d = track.target_descriptor();
         let accented = d.param_index(ACCENT_PARAM).unwrap() as f64;
         let cutoff = d.param_index("cutoff").unwrap() as f64;
@@ -465,7 +472,7 @@ mod tests {
 
     #[test]
     fn only_steps_that_exist_are_written() {
-        let patch = compile(&Song::factory());
+        let patch = compile(&Project::factory());
         let kick = patch.modules.iter().find(|m| m.slot == 0).unwrap();
         let offsets: Vec<u32> = kick.data.iter().map(|(o, _)| *o).collect();
         assert_eq!(offsets, [0, 4, 8, 12, 15]);

@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use confu_modules::seq;
 
-use crate::song::Track;
+use crate::project::Track;
 
 /// How a step is conditional.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,26 +80,26 @@ pub fn step_lights(track: &Track, pattern: usize, lap: u64, fill: bool) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Command, Song, StepEdit};
+    use crate::{Command, Project, StepEdit};
 
     #[test]
     fn lights_follow_the_sequencer_conditions() {
-        let mut song = Song::factory();
-        let kick = song.tracks()[0].seq;
-        let edit = |song: &mut Song, step, edit| {
+        let mut project = Project::factory();
+        let kick = project.tracks()[0].seq;
+        let edit = |project: &mut Project, step, edit| {
             Command::EditStep {
                 track: kick,
                 pattern: 0,
                 step,
                 edit,
             }
-            .apply(song)
+            .apply(project)
             .unwrap();
         };
-        edit(&mut song, 1, StepEdit::Condition(1)); // fill
-        edit(&mut song, 2, StepEdit::Condition(42)); // 2nd of 4
-        edit(&mut song, 3, StepEdit::Chance(0.5));
-        let lights = |lap, fill| step_lights(&song.tracks()[0], 0, lap, fill);
+        edit(&mut project, 1, StepEdit::Condition(1)); // fill
+        edit(&mut project, 2, StepEdit::Condition(42)); // 2nd of 4
+        edit(&mut project, 3, StepEdit::Chance(0.5));
+        let lights = |lap, fill| step_lights(&project.tracks()[0], 0, lap, fill);
         let l = lights(0, false);
         assert_eq!(l.len(), 16);
         assert_eq!(
