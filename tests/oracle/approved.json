@@ -48,7 +48,7 @@
     "reason": "2026-12-12: projects with a pattern bank (C11). The v17 rows that gave tracks different patterns migrate to combination patterns (ids 3 to 5), so the patch carries their steps and every sequencer plays the same row list; every render stays bit-identical"
   },
   "factory-song": {
-    "sha256": "3c33049e55264260eebe268cec11092cabdbb42f88400c1256032f64489a5762",
-    "reason": "2026-12-12: saved as a version 18 project (C11): songs and a pattern bank replace the single arrangement; the factory's tracks, sound and steps are unchanged"
+    "sha256": "5b633af5e31ec17b58576d4a17fb26d0ec1f50a4c1fba73e8ec6301300af8542",
+    "reason": "2026-12-12: saved as a version 19 project, which names its minimum reader (C5): the header reads \"version\":19,\"minReader\":19 where version 18 read \"version\":18; the rest is byte-identical to the version 18 save (C11), whose songs and pattern bank replaced the single arrangement with the factory's tracks, sound and steps unchanged"
   }
 }
