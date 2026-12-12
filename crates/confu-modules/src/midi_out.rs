@@ -91,10 +91,10 @@ impl Module for MidiOut {
         &DESCRIPTOR
     }
 
+    /// Grows the encoder in place: a held key stays held, so it can still
+    /// be released.
     fn prepare(&mut self, ctx: &PrepareContext) {
-        let (port, channel) = (self.out.port(), self.out.channel());
-        self.out = Encoder::for_block(ctx.max_block);
-        self.out.set_target(0, port, channel);
+        self.out.reserve_for_block(ctx.max_block);
     }
 
     /// A fresh module holds no keys: release them, so none hangs.

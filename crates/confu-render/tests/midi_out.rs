@@ -1,6 +1,7 @@
 //! H2: an external instrument's notes leave for a host port on the frame
 //! they play, the same at every block size, and no key stays held: not
-//! after a stop, not when the instrument leaves the graph.
+//! after a stop, not when the instrument leaves the graph, not when the
+//! host falls behind.
 
 mod support;
 
@@ -149,6 +150,41 @@ fn pattern_h2_no_key_stays_held() {
     out.extend(e.drain_midi());
     assert_eq!(out.last(), Some(&off(at, 63)));
     assert_eq!(held(&out), []);
+}
+
+#[test]
+fn pattern_h2_a_host_that_falls_behind_loses_starts_never_a_release() {
+    let mut e = engine(SONG, 128);
+    let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+    let pitch = |k: usize| (k as f32 - 15.0) / 12.0;
+    // Thirty keys down and up, block after block, with nobody draining:
+    // far past the queue.
+    for _ in 0..100 {
+        for k in 0..30 {
+            e.note(1, true, pitch(k), 1.0);
+        }
+        e.process(&mut l, &mut r);
+        for k in 0..30 {
+            e.note(1, false, pitch(k), 0.0);
+        }
+        e.process(&mut l, &mut r);
+    }
+    // The last round's keys are down when the queue is long full.
+    for k in 0..30 {
+        e.note(1, true, pitch(k), 1.0);
+    }
+    e.process(&mut l, &mut r);
+    for k in 0..30 {
+        e.note(1, false, pitch(k), 0.0);
+    }
+    e.process(&mut l, &mut r);
+    assert!(e.dropped_midi() > 0);
+    let mut out: Vec<MidiEvent> = e.drain_midi().collect();
+    assert_eq!(out.len(), confu_engine::MIDI_QUEUE);
+    // The host catches up: the owed releases follow on the next block.
+    run(&mut e, 128, 128, &mut out);
+    assert_eq!(held(&out), []);
+    assert!(out.windows(2).all(|w| w[0].frame <= w[1].frame));
 }
 
 #[test]

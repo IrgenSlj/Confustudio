@@ -182,12 +182,7 @@ impl Engine {
         for slot in graph.slots.iter_mut().flatten() {
             if let Some(out) = slot.module.midi_out() {
                 out.release_all(0);
-                crate::take_midi(
-                    slot.module.as_mut(),
-                    self.frame,
-                    &mut self.midi,
-                    &mut self.dropped_midi,
-                );
+                self.midi.take(slot.module.as_mut(), self.frame);
             }
         }
         self.output = graph.output;

@@ -467,15 +467,17 @@ as they reach any instrument. Its encoder writes MIDI 1.0 channel messages
 and keeps one note per key per channel: a retrigger sends the off first;
 a stop, a target change, leaving the graph or `release_midi` releases
 every held key. The engine stamps each message with its absolute frame,
-merges a block's by frame (slot order at equal frames) into a queue of
-fixed capacity, and counts what a full queue drops; the host drains after
+merges a block's by frame (slot order at equal frames, O(n log n)) into
+a queue of fixed capacity. A full queue loses and counts starts, but owes
+a release: it goes out at the first block with room, before any newer
+start on its key, so no key stays held. The host drains after
 every block and install and converts frames to device time with a
 per-port offset (A1). Clock out (24 PPQN, start, stop, song position),
 then clock in with drift smoothing, come first after parity and need no
 engine change.
 - Check: three sequenced notes leave on their exact frames at block sizes
-  1 to 1000; stop, removal and release leave no key held; sending touches
-  no heap.
+  1 to 1000; stop, removal and release leave no key held, even past a
+  full queue; sending touches no heap.
 
 **H3 Audio files.** Our own RIFF writer in `confu-media` (M2): PCM 16 and
 24 bit, 32-bit float; the extensible format for PCM above 16 bits and above

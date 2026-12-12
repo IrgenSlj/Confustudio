@@ -10,7 +10,8 @@
 //! Pitch rounds to the nearest key (C4 is note 60); a velocity rounds to
 //! 1–127, since a note-on of 0 is a note-off. One key sounds once per
 //! channel: a note on a key already held releases the older note first,
-//! and that note's own release then sends nothing. Expression waits for
+//! and that note's own release then sends nothing. A note holds one key:
+//! a second start on the same id releases the first. Expression waits for
 //! MPE and MIDI 2.0.
 
 use alloc::vec::Vec;
@@ -18,10 +19,12 @@ use alloc::vec::Vec;
 use crate::{EventKind, NoteId};
 
 /// Keys on a channel.
-const KEYS: usize = 128;
+pub const KEYS: usize = 128;
+/// Host ports a module can name.
+pub const PORTS: usize = 16;
 /// Release velocity when there is none to send: the specification's
 /// default.
-const RELEASE_VELOCITY: u8 = 64;
+pub const RELEASE_VELOCITY: u8 = 64;
 
 /// One channel message for a host port.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,17 +81,24 @@ impl MidiOut {
         }
     }
 
-    /// Room for every message a block of `max_block` frames can make.
-    /// Allocates.
+    /// Room for every message a block of `max_block` frames can make, so
+    /// one cleared after each `process` call never drops. Allocates.
     pub fn for_block(max_block: usize) -> Self {
-        // As many events as `EventQueue::for_block` holds.
-        let events = max_block.saturating_mul(2).max(crate::EventQueue::CAPACITY);
-        Self::new(events.saturating_mul(2) + KEYS)
+        Self::new(block_capacity(max_block))
     }
 
-    /// Sends from `offset` on to `port` and `channel` (0–15), releasing
-    /// what the old target holds.
+    /// Grows the room to [`MidiOut::for_block`]'s, keeping the held keys
+    /// and the messages not yet taken. Allocates.
+    pub fn reserve_for_block(&mut self, max_block: usize) {
+        let capacity = block_capacity(max_block);
+        self.queue
+            .reserve_exact(capacity.saturating_sub(self.queue.len()));
+    }
+
+    /// Sends from `offset` on to `port` (below [`PORTS`]) and `channel`
+    /// (0–15), releasing what the old target holds.
     pub fn set_target(&mut self, offset: u32, port: u8, channel: u8) {
+        let port = port.min(PORTS as u8 - 1);
         let channel = channel.min(15);
         if (port, channel) != (self.port, self.channel) {
             self.release_all(offset);
@@ -117,6 +127,10 @@ impl MidiOut {
                 pitch,
                 velocity: v,
             } => {
+                if let Some(old) = self.held.iter().position(|&h| h == Some(id)) {
+                    self.held[old] = None;
+                    self.push(offset, 0x80, old as u8, RELEASE_VELOCITY);
+                }
                 let k = key(pitch);
                 if self.held[usize::from(k)].is_some() {
                     self.push(offset, 0x80, k, RELEASE_VELOCITY);
@@ -159,9 +173,9 @@ impl MidiOut {
         self.queue.clear();
     }
 
-    /// Messages lost to a full queue since creation.
-    pub fn dropped(&self) -> u64 {
-        self.dropped
+    /// Messages lost to a full queue since the last call.
+    pub fn take_dropped(&mut self) -> u64 {
+        core::mem::take(&mut self.dropped)
     }
 
     fn push(&mut self, offset: u32, status: u8, key: u8, value: u8) {
@@ -175,6 +189,14 @@ impl MidiOut {
             bytes: [status | self.channel, key, value],
         });
     }
+}
+
+/// Messages a block of `max_block` frames can make: three for each event
+/// [`crate::EventQueue::for_block`] holds (a start may release the note's
+/// old key and the key's old note), and a release of every key.
+fn block_capacity(max_block: usize) -> usize {
+    let events = max_block.saturating_mul(2).max(crate::EventQueue::CAPACITY);
+    events.saturating_mul(3).saturating_add(KEYS)
 }
 
 #[cfg(test)]
@@ -268,6 +290,36 @@ mod tests {
         }
         assert_eq!(m.messages().len(), capacity);
         assert_eq!(m.queue.capacity(), capacity);
-        assert!(m.dropped() > 0);
+        assert!(m.take_dropped() > 0);
+        assert_eq!(m.take_dropped(), 0);
+    }
+
+    #[test]
+    fn a_note_restarted_on_a_new_key_lets_go_of_the_old_one() {
+        let mut m = MidiOut::new(16);
+        m.send(0, &on(1, 0.0, 1.0));
+        m.send(4, &on(1, 1.0 / 12.0, 1.0));
+        m.send(8, &off(1));
+        assert_eq!(
+            bytes(&m),
+            [
+                [0x90, 60, 127],
+                [0x80, 60, 64],
+                [0x90, 61, 127],
+                [0x80, 61, 64]
+            ]
+        );
+        assert_eq!(m.held(), 0);
+    }
+
+    #[test]
+    fn growing_keeps_held_keys_and_untaken_messages() {
+        let mut m = MidiOut::new(0);
+        m.set_target(0, 200, 0);
+        assert_eq!(m.port(), PORTS as u8 - 1);
+        m.send(0, &on(1, 0.0, 1.0));
+        m.reserve_for_block(4096);
+        assert!(m.queue.capacity() >= block_capacity(4096));
+        assert_eq!((m.held(), m.messages().len()), (1, 1));
     }
 }

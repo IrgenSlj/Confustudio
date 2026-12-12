@@ -19,6 +19,7 @@ pub mod guard;
 pub mod heap_guard;
 pub mod load;
 pub mod metronome;
+pub mod midi;
 pub mod modulation;
 pub mod patch;
 pub mod protocol;
@@ -39,6 +40,7 @@ pub use bypass::Mode as BypassMode;
 use guard::Guard;
 pub use guard::RUNAWAY;
 pub use load::Step;
+pub use midi::{MIDI_QUEUE, MidiEvent};
 use modulation::Live;
 use repeat::NoteRepeat;
 
@@ -167,46 +169,7 @@ pub struct Engine {
     /// Hits ever logged; the newest is at `(repeat_logged - 1) % REPEAT_LOG`.
     repeat_logged: u64,
     /// MIDI for host ports until the host drains it, in frame order (H2).
-    /// Capacity [`MIDI_QUEUE`] is reserved up front.
-    midi: Vec<MidiEvent>,
-    /// MIDI messages lost to a full queue since the engine was created.
-    dropped_midi: u64,
-}
-
-/// MIDI messages the engine holds for the host between drains.
-pub const MIDI_QUEUE: usize = 4096;
-
-/// A MIDI 1.0 channel message for a host port, on the engine frame it
-/// plays at (H2). The host turns the frame into device time with the
-/// port's offset.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MidiEvent {
-    /// Engine frame.
-    pub frame: u64,
-    /// Host port, from 0.
-    pub port: u8,
-    /// Status and two data bytes.
-    pub bytes: [u8; 3],
-}
-
-/// Moves what `module` sent to a host port into `queue`, stamped from
-/// `frame` (the first frame of the call that made it).
-fn take_midi(module: &mut dyn Module, frame: u64, queue: &mut Vec<MidiEvent>, dropped: &mut u64) {
-    let Some(out) = module.midi_out() else {
-        return;
-    };
-    for m in out.messages() {
-        if queue.len() == queue.capacity() {
-            *dropped += 1;
-            continue;
-        }
-        queue.push(MidiEvent {
-            frame: frame + u64::from(m.offset),
-            port: m.port,
-            bytes: m.bytes,
-        });
-    }
-    out.clear();
+    midi: midi::MidiQueue,
 }
 
 /// Grid-line notes the engine remembers for recording.
@@ -270,8 +233,7 @@ impl Engine {
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
             repeat_log: Box::new([RepeatHit::default(); REPEAT_LOG]),
             repeat_logged: 0,
-            midi: Vec::with_capacity(MIDI_QUEUE),
-            dropped_midi: 0,
+            midi: midi::MidiQueue::new(),
         }
     }
 
@@ -810,9 +772,11 @@ impl Engine {
 
     /// Takes the MIDI for host ports, oldest first (H2). Hosts drain after
     /// every `process` call and after an install: past [`MIDI_QUEUE`]
-    /// undrained messages, new ones are lost. Does not allocate.
+    /// undrained messages, starts are lost and releases wait (see
+    /// [`midi`]). Dropping the iterator early still empties the queue.
+    /// Does not allocate.
     pub fn drain_midi(&mut self) -> impl Iterator<Item = MidiEvent> + '_ {
-        self.midi.drain(..)
+        self.midi.drain()
     }
 
     /// Releases every key held on every host port now, at the next block's
@@ -822,18 +786,14 @@ impl Engine {
             if let Some(out) = slot.module.midi_out() {
                 out.release_all(0);
             }
-            take_midi(
-                slot.module.as_mut(),
-                self.frame,
-                &mut self.midi,
-                &mut self.dropped_midi,
-            );
+            self.midi.take(slot.module.as_mut(), self.frame);
         }
     }
 
-    /// MIDI messages lost to a full queue since the engine was created.
+    /// MIDI messages that missed their frame to a full queue since the
+    /// engine was created: lost starts, and releases sent late.
     pub fn dropped_midi(&self) -> u64 {
-        self.dropped_midi
+        self.midi.dropped()
     }
 
     /// Times the guard has silenced a slot since the engine was created
@@ -920,6 +880,7 @@ impl Engine {
 
     fn process_block(&mut self, n: usize) {
         let midi_start = self.midi.len();
+        self.midi.pay(self.frame);
         self.transport.frame = self.frame;
         self.transport.restarted = core::mem::take(&mut self.pending_restart);
         let transport = self.transport;
@@ -993,12 +954,7 @@ impl Engine {
             };
             // MIDI sent between blocks (a reset) plays at the block's start,
             // whether or not the module runs.
-            take_midi(
-                slot.module.as_mut(),
-                self.frame,
-                &mut self.midi,
-                &mut self.dropped_midi,
-            );
+            self.midi.take(slot.module.as_mut(), self.frame);
 
             // Inputs: sum each port's sources. A source that has not run yet
             // this block (a cycle) still holds the previous block. A sum of
@@ -1212,12 +1168,7 @@ impl Engine {
                         inputs: &in_refs[..n_in],
                         outputs: &mut out_refs[..n_out],
                     });
-                    take_midi(
-                        module.as_mut(),
-                        piece.frame,
-                        &mut self.midi,
-                        &mut self.dropped_midi,
-                    );
+                    self.midi.take(module.as_mut(), piece.frame);
                 }
                 events_out.shift_marked(start as u32);
                 if end >= n {
@@ -1281,16 +1232,8 @@ impl Engine {
             self.slots[i] = Some(slot);
         }
         // Each module's messages are in order; merge the block's by frame,
-        // keeping slot order at equal frames. Insertion sort: in place and
-        // short.
-        let block = &mut self.midi[midi_start..];
-        for k in 1..block.len() {
-            let mut j = k;
-            while j > 0 && block[j - 1].frame > block[j].frame {
-                block.swap(j - 1, j);
-                j -= 1;
-            }
-        }
+        // keeping slot order at equal frames.
+        self.midi.sort_from(midi_start);
         self.frame += n as u64;
     }
 }
