@@ -2,24 +2,31 @@
 //! output and engine messages out. It owns the session; views only read it
 //! and return actions, which the frame applies after drawing. Fingers go
 //! through the gesture kernel (D2) to the controls the last frame drew.
+//!
+//! The device is laid out once, in points, and the stage scales it into
+//! the window through pixels per point. The page speaks in its own pixels:
+//! the kernel works in them, so a zoom under a finger never moves where
+//! the finger is, and egui's events turn into points at the scale of the
+//! frame they landed on.
 
 use confu_session::{Actor, Clock, Input, Session, State};
 use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
-use confu_surface::{Hold, Out, Point, Surface, Touch, Zone};
+use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::strings::Text;
 use confu_widgets::style;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use std::sync::Arc;
 
 use egui::{
-    ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, PlatformOutput,
-    RawInput, TextStyle, TexturesDelta,
+    ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, MouseWheelUnit,
+    PlatformOutput, Pos2, RawInput, Rect, TextStyle, TexturesDelta, Vec2, ViewportId, pos2, vec2,
 };
 
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
-use crate::view::{self, Asks};
+use crate::stage::{self, Stage};
+use crate::view::{self, Asks, Bench};
 
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +53,10 @@ pub enum Action {
     Home,
     /// Switch between the studio and stage looks.
     Look,
+    /// Zoom the device by this much about the window's centre.
+    Zoom(f32),
+    /// Show the whole device.
+    Fit,
 }
 
 /// What comes home with the device: each stopped and each playing
@@ -61,6 +72,12 @@ const _: () = assert!(
     1000.0 / (2.0 * BLINK_MS) < 3.0,
     "three flashes a second at most"
 );
+/// Two bench taps closer than this fit the device.
+const DOUBLE_TAP_MS: f64 = 300.0;
+/// How much a pixel of wheel with Ctrl or the command key zooms, as a
+/// power of e, and the pixels one line of wheel stands for.
+const WHEEL_ZOOM: f32 = 0.01;
+const WHEEL_LINE: f32 = 40.0;
 
 /// A greeting on show since `at` on the host's clock.
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +109,8 @@ pub struct Frame {
     /// The look the device switched to in this frame, for the page to
     /// keep for the next visit. A user setting, never song data.
     pub theme: Option<&'static str>,
+    /// A key ran a command: the page keeps it from its own shortcuts.
+    pub keyed: bool,
 }
 
 /// The open project, its interface and its engine link.
@@ -125,6 +144,17 @@ pub struct App {
     greeted: [usize; 2],
     /// A look switched to since the last frame.
     switched: Option<&'static str>,
+    /// Where the device sits on the bench.
+    stage: Stage,
+    /// The window and the pointer in the page's pixels.
+    window: Vec2,
+    pointer: Pos2,
+    /// The last finger to land alone on the bench: when, where, and which,
+    /// while it still might be a tap.
+    tapped: Option<(f64, Point, u64)>,
+    /// Pixels a point in the last frame drawn: what its events and
+    /// fingers landed on.
+    scale: f32,
 }
 
 /// A kernel hold on a control: the gesture it drives, and where the
@@ -145,6 +175,9 @@ impl App {
     pub fn new(project: Project) -> Self {
         let ctx = Context::default();
         ctx.enable_accesskit();
+        // The stage zooms the device whole; egui's own zoom would reflow
+        // it.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ctx.set_fonts(fonts());
         // The built-in sheets read in every theme: pattern_d5 proves it.
         let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
@@ -166,6 +199,11 @@ impl App {
             flash: None,
             greeted: [0; 2],
             switched: None,
+            stage: Stage::FIT,
+            window: Vec2::ZERO,
+            pointer: Pos2::ZERO,
+            tapped: None,
+            scale: 1.0,
         };
         app.sync();
         app
@@ -190,9 +228,25 @@ impl App {
 
     /// Runs one frame: lays out and draws the views from the session as it
     /// stands, then applies what they asked for and brings the engine to the
-    /// result. `input.time` is the host's display clock in seconds.
-    pub fn frame(&mut self, input: RawInput) -> Frame {
+    /// result. `input.time` is the host's display clock in seconds; sizes
+    /// and positions are the page's pixels.
+    pub fn frame(&mut self, mut input: RawInput) -> Frame {
         let now_ms = input.time.unwrap_or(0.0) * 1000.0;
+        if let Some(screen) = input.screen_rect {
+            self.window = screen.size();
+        }
+        self.land(&mut input.events);
+        // The device in points, scaled into the window.
+        let scale = self.stage.scale(self.window);
+        input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
+        let root = input.viewports.entry(ViewportId::ROOT).or_default();
+        root.native_pixels_per_point = Some(root.native_pixels_per_point.unwrap_or(1.0) * scale);
+        let bench = Bench {
+            device: self.stage.device(self.window) / scale,
+            scale,
+            fit: self.stage.zoom() > 1.0,
+            zoom_in: stage::narrow(self.window) && self.stage.zoom() < stage::MAX_ZOOM,
+        };
         // A resting finger still holds its control.
         for grip in &self.grips {
             self.session.hold(Actor::User, grip.gesture, now_ms);
@@ -207,7 +261,9 @@ impl App {
         // Keys go by what had the keyboard as the frame began.
         let typing = self.ctx.egui_wants_keyboard_input();
         let focused = self.ctx.memory(|m| m.focused().is_some());
+        let mut keyed = false;
         for command in self.keys.commands(&input.events, typing, focused) {
+            keyed = true;
             asks.actions.extend(self.keyed(command));
         }
         // A discarded pass runs on input already taken, so it adds no
@@ -217,11 +273,33 @@ impl App {
         let greeting = self.flash.map(|f| (f.text, f.lit(now_ms)));
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
-            view::show(ui, &self.session, &self.tokens, greeting, &mut asks);
+            asks.over.clear();
+            view::show(ui, &self.session, &self.tokens, bench, greeting, &mut asks);
         });
+        self.scale = scale;
+        // Every widget a finger can press keeps it off the bench, so a
+        // press on a key never pans; the controls lie over them, and the
+        // keys over the device over everything.
+        let plain = |rect: Rect| Zone {
+            owner: 0,
+            rect: confu_surface::Rect {
+                min: Point::new(rect.min.x * scale, rect.min.y * scale),
+                max: Point::new(rect.max.x * scale, rect.max.y * scale),
+            },
+            policy: Policy::First,
+        };
         self.zones.clear();
-        self.zones.extend(asks.controls.iter().map(Control::zone));
-        self.controls = asks.controls;
+        self.zones.extend(
+            self.ctx
+                .interactive_rects_last_pass()
+                .into_iter()
+                .map(plain),
+        );
+        self.controls.clear();
+        self.controls
+            .extend(asks.controls.into_iter().map(|c| c.scaled(scale)));
+        self.zones.extend(self.controls.iter().map(Control::zone));
+        self.zones.extend(asks.over.into_iter().map(plain));
         if self.act(asks.actions, now_ms) {
             self.ctx.request_repaint();
         }
@@ -243,6 +321,7 @@ impl App {
             pixels_per_point: output.pixels_per_point,
             again,
             theme: self.switched.take(),
+            keyed,
         }
     }
 
@@ -264,10 +343,39 @@ impl App {
         self.out.effects(&effects);
     }
 
-    /// A finger, a pen or the mouse with its button down, in points, at the
-    /// host's clock `now_ms`. It lands on what the last frame drew; the
-    /// song moves at once and the engine follows at the next frame.
+    /// A finger, a pen or the mouse with its button down, in the page's
+    /// pixels, at the host's clock `now_ms`. It lands on what the last
+    /// frame drew; the song moves at once and the engine follows at the
+    /// next frame. A finger tapped alone on the bench twice within a
+    /// double tap fits the device; one that moves as far as a click may
+    /// not is no tap.
     pub fn touch(&mut self, touch: Touch, now_ms: f64) {
+        let bench = !self.zones.iter().any(|z| z.rect.contains(touch.at));
+        match touch.phase {
+            Phase::Down if bench && self.surface.contacts() == 0 => {
+                if self
+                    .tapped
+                    .is_some_and(|(t, ..)| now_ms - t < DOUBLE_TAP_MS)
+                {
+                    self.tapped = None;
+                    if self.view(Stage::FIT) {
+                        self.ctx.request_repaint();
+                    }
+                } else {
+                    self.tapped = Some((now_ms, touch.at, touch.contact));
+                }
+            }
+            Phase::Move => {
+                let slop = self.ctx.options(|o| o.input_options.max_click_dist);
+                if let Some((_, at, contact)) = self.tapped
+                    && contact == touch.contact
+                    && at.distance(touch.at) > slop
+                {
+                    self.tapped = None;
+                }
+            }
+            _ => {}
+        }
         let mut out = Vec::new();
         self.surface.touch(touch, &self.zones, &mut out);
         if self.grip(out, now_ms) {
@@ -314,6 +422,9 @@ impl App {
             K::Arm => Action::Transport(Input::Arm(!self.session.transport().armed())),
             K::Undo => Action::Undo,
             K::Redo => Action::Redo,
+            K::ZoomIn => Action::Zoom(stage::STEP),
+            K::ZoomOut => Action::Zoom(1.0 / stage::STEP),
+            K::Fit => Action::Fit,
             _ => return None,
         })
     }
@@ -366,6 +477,13 @@ impl App {
                     self.switched = Some(next);
                     self.theme(next)
                 }
+                Action::Zoom(by) => {
+                    let mut stage = self.stage;
+                    let centre = (self.window / 2.0).to_pos2();
+                    stage.zoom_at(stage.zoom() * by, centre, self.window);
+                    self.view(stage)
+                }
+                Action::Fit => self.view(Stage::FIT),
             };
         }
         for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
@@ -377,10 +495,11 @@ impl App {
         changed
     }
 
-    /// Brings the device home at `now_ms`: the focus let go and a
+    /// Brings the device home at `now_ms`: fitted, the focus let go and a
     /// greeting on show, the next of its list. The song and the sound
     /// stay as they are.
     fn home(&mut self, now_ms: f64) -> bool {
+        self.view(Stage::FIT);
         let playing = !matches!(self.session.transport().state(), State::Stopped);
         let (list, said) = if playing {
             (&PLAYING, &mut self.greeted[1])
@@ -398,8 +517,8 @@ impl App {
         true
     }
 
-    /// Moves the controls as the kernel says. Returns whether the song
-    /// changed.
+    /// Moves the controls and the view as the kernel says. Returns whether
+    /// anything changed.
     fn grip(&mut self, out: Vec<Out>, now_ms: f64) -> bool {
         let mut changed = false;
         for record in out {
@@ -455,11 +574,74 @@ impl App {
                         changed |= self.session.cancel(Actor::User, g.gesture).unwrap_or(false);
                     }
                 }
-                // Panning and zooming wait for the device scene.
-                Out::View { .. } => {}
+                Out::View { pan, zoom, about } => {
+                    // Scaled about where the fingers were, then moved with
+                    // them: the same view as pan-then-scale, but a pan
+                    // that starts a pinch at fit, where nothing pans, is
+                    // not lost.
+                    let mut stage = self.stage;
+                    let pan = vec2(pan.x, pan.y);
+                    let was = pos2(about.x, about.y) - pan;
+                    stage.zoom_at(stage.zoom() * zoom, was, self.window);
+                    stage.pan_by(pan, self.window);
+                    changed |= self.view(stage);
+                }
             }
         }
         changed
+    }
+
+    /// Brings the page's `events` to points at the scale of the frame they
+    /// landed on, and takes the wheel turns that move the device: with
+    /// Ctrl or the command key they zoom it about the pointer, and
+    /// zoomed in, plain ones pan it.
+    fn land(&mut self, events: &mut Vec<Event>) {
+        let (s, window) = (self.scale, self.window);
+        let mut stage = self.stage;
+        events.retain_mut(|event| {
+            match event {
+                Event::PointerMoved(at) => {
+                    self.pointer = *at;
+                    *at = *at / s;
+                }
+                Event::PointerButton { pos, .. } | Event::Touch { pos, .. } => *pos = *pos / s,
+                Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } => {
+                    let px = *delta
+                        * match unit {
+                            MouseWheelUnit::Point => 1.0,
+                            MouseWheelUnit::Line => WHEEL_LINE,
+                            MouseWheelUnit::Page => window.y,
+                        };
+                    if modifiers.ctrl || modifiers.command || modifiers.mac_cmd {
+                        let zoom = stage.zoom() * (px.y * WHEEL_ZOOM).exp();
+                        stage.zoom_at(zoom, self.pointer, window);
+                        return false;
+                    }
+                    if stage.zoom() > 1.0 {
+                        stage.pan_by(px, window);
+                        return false;
+                    }
+                    if *unit == MouseWheelUnit::Point {
+                        *delta /= s;
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+        self.view(stage);
+    }
+
+    /// Moves the device to `stage`; whether it moved.
+    fn view(&mut self, stage: Stage) -> bool {
+        let moved = stage != self.stage;
+        self.stage = stage;
+        moved
     }
 
     fn release(&mut self, hold: Hold) -> Option<Grip> {

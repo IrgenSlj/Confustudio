@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio } from '../host.js';
-import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT } from '../ui.js';
+import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, modifiers } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 
 const site = process.env.CONFU_SITE;
@@ -43,9 +43,9 @@ class Painter {
   }
 }
 
-function open() {
+function open(canvas = { style: {} }) {
   const module = new Module(new WebAssembly.Instance(interfaceModule, {}).exports, song);
-  const ui = new Interface({ style: {} }, module, new Painter());
+  const ui = new Interface(canvas, module, new Painter());
   ui.records.push(IN.RESIZE, 12, (v, at) => {
     v.setFloat32(at, 800, true);
     v.setFloat32(at + 4, 600, true);
@@ -63,7 +63,11 @@ test('the interface opens the song, draws it, and sends the engine the patch the
   assert.deepEqual(log.find(([what]) => what === 'set')?.slice(2), [true], 'the font atlas, whole');
   const draws = log.find(([kind]) => kind === OUT.DRAWS);
   assert.ok(draws && draws[1] >= 32, 'it draws');
-  assert.deepEqual(log.at(-1), ['paint', 2]);
+  // The screen's two pixels a point, times the device's fit in a narrow
+  // 800 by 600 window: its height less the band below and the margins.
+  const [what, ppp] = log.at(-1);
+  assert.equal(what, 'paint');
+  assert.ok(Math.abs(ppp - (2 * (600 - 52 - 32)) / 1340) < 1e-4, `${ppp}`);
   assert.equal(loads.length, 1);
   assert.deepEqual(JSON.parse(loads[0]), JSON.parse(patch));
   assert.equal(ui.patch(), loads[0], 'a new engine starts from what was sent');
@@ -113,14 +117,40 @@ test('the look the device switches to reaches the page to keep', () => {
   assert.deepEqual(kept, ['stage', 'studio']);
 });
 
+test('a key the interface runs stays out of the page\'s own shortcuts', (t) => {
+  const listeners = new Map();
+  const canvas = { style: {}, addEventListener: (type, f) => listeners.set(type, f), focus() {} };
+  const was = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { observe() {} };
+  t.after(() => (globalThis.ResizeObserver = was));
+  const ui = open(canvas);
+  ui.listen();
+  ui.frame(0);
+  let time = 0;
+  // The command key on a Mac, Ctrl elsewhere.
+  const command = modifiers({ ctrlKey: true }) & 8 ? 'ctrlKey' : 'metaKey';
+  const key = (code, name, mod) => {
+    let kept = false;
+    const e = {
+      type: 'keydown', code, key: name, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+      [command]: mod, repeat: false, timeStamp: (time += 16), preventDefault: () => (kept = true),
+    };
+    listeners.get('keydown')(e);
+    listeners.get('keyup')({ ...e, type: 'keyup', timeStamp: (time += 16) });
+    return kept;
+  };
+  assert.equal(key('Equal', '=', true), true, 'zoom in is the device\'s');
+  assert.equal(key('KeyJ', 'j', false), false, 'a key it has no use for is the page\'s');
+});
+
 test('a texture freed in a frame stays until that frame is painted', () => {
-  const frame = new Uint8Array(28);
+  const frame = new Uint8Array(32);
   const v = new DataView(frame.buffer);
   v.setUint16(0, OUT.TEXTURE_FREE, true);
   v.setUint32(4, 4, true);
   v.setUint32(8, 5, true);
   v.setUint16(12, OUT.FRAME, true);
-  v.setUint32(16, 8, true);
+  v.setUint32(16, 12, true);
   v.setFloat32(20, 1, true);
   const ui = new Interface({ style: {} }, { frame: () => frame }, new Painter());
   ui.frame(0);

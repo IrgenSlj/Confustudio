@@ -47,6 +47,12 @@ pub enum Command {
     Show(View),
     /// Show which key does what.
     Hints,
+    /// Move in on the device.
+    ZoomIn,
+    /// Move out from the device.
+    ZoomOut,
+    /// Show the whole device.
+    Fit,
     /// Select the master.
     Master,
     /// Select a track, counted from 1.
@@ -184,6 +190,9 @@ pub const TABLE: &[Binding] = &[
         &["KeyI"],
     ),
     row(Command::Hints, Text::Hints, Text::Views, &["Shift+Slash"]),
+    row(Command::ZoomIn, Text::ZoomIn, Text::Views, &["Mod+Equal"]),
+    row(Command::ZoomOut, Text::ZoomOut, Text::Views, &["Mod+Minus"]),
+    row(Command::Fit, Text::Fit, Text::Views, &["Mod+Digit0"]),
     row(
         Command::Master,
         Text::SelectMaster,
@@ -462,6 +471,8 @@ impl Command {
                 | Command::NextStep
                 | Command::PreviousPattern
                 | Command::NextPattern
+                | Command::ZoomIn
+                | Command::ZoomOut
         )
     }
 }

@@ -1,18 +1,19 @@
 //! The views. They read the session each frame and return actions; they
-//! never write the song. Plain controls until the device scene lands: a
-//! transport bar with the wordmark, and one strip per track.
+//! never write the song. The device sits on the bench at the stage's
+//! scale; plain controls inside it until its faces land: a transport bar
+//! with the wordmark, and one strip per track.
 
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
-use confu_widgets::style::colour;
+use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::{self, ActionData};
 use egui::{
-    EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, pos2,
-    vec2,
+    EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use crate::app::Action;
@@ -21,6 +22,9 @@ use crate::control::{Control, Param};
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
 /// their letters.
 pub const WORDMARK: [&str; 2] = ["wordmark-bold", "wordmark"];
+
+/// How far the Zoom in key moves in.
+const ZOOM_IN: f32 = 1.5;
 
 /// How far one arrow key or assistive step moves a fader: a hundredth of
 /// its travel, half a dB near unity.
@@ -34,34 +38,108 @@ pub struct Asks {
     pub actions: Vec<Action>,
     /// The controls fingers can land on.
     pub controls: Vec<Control>,
+    /// Keys drawn over the device, in points: fingers there are theirs,
+    /// whatever lies under them.
+    pub over: Vec<Rect>,
 }
 
-/// Draws every view into `ui` and collects what they ask for. The
-/// controls sit on the device's body, as on the device.
-/// `greeting` is what the device says now, if anything, and whether it is
-/// lit.
+/// Where the device sits on the bench, and which bench keys show.
+#[derive(Clone, Copy, Debug)]
+pub struct Bench {
+    /// The device, in points.
+    pub device: Rect,
+    /// Pixels a point: the bench keys keep their size in pixels.
+    pub scale: f32,
+    /// Fit shows: the device is zoomed in.
+    pub fit: bool,
+    /// Zoom in shows: a narrow window, short of the closest zoom.
+    pub zoom_in: bool,
+}
+
+/// Draws the bench, the device on it and every view inside, and collects
+/// what they ask for. `greeting` is what the device says now, if
+/// anything, and whether it is lit.
 pub fn show(
     ui: &mut Ui,
     session: &Session,
     tokens: &Tokens,
+    bench: Bench,
     greeting: Option<(Text, bool)>,
     asks: &mut Asks,
 ) {
-    let body = egui::Frame::central_panel(ui.style()).fill(colour(tokens.colours.body));
-    egui::CentralPanel::default().frame(body).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            wordmark(ui, tokens, &mut asks.actions);
-            if let Some((text, lit)) = greeting {
-                say(ui, tokens, text, lit);
-            }
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    egui::CentralPanel::default()
+        .frame(egui::Frame::NONE.fill(colour(c.surface)))
+        .show(ui, |ui| {
+            let device = bench.device;
+            ui.painter()
+                .rect_filled(device, round(s.radius_edge), colour(c.body));
+            let inside = egui::UiBuilder::new()
+                .max_rect(device.shrink(s.space_6))
+                .layout(egui::Layout::top_down(egui::Align::Min));
+            ui.scope_builder(inside, |ui| {
+                ui.set_clip_rect(device.intersect(ui.clip_rect()));
+                ui.horizontal(|ui| {
+                    wordmark(ui, tokens, &mut asks.actions);
+                    if let Some((text, lit)) = greeting {
+                        say(ui, tokens, text, lit);
+                    }
+                });
+                transport(ui, session, &mut asks.actions);
+                ui.separator();
+                let project = session.project();
+                for track in project.tracks() {
+                    strip(ui, project, track, tokens, asks);
+                }
+            });
         });
-        transport(ui, session, &mut asks.actions);
-        ui.separator();
-        let project = session.project();
-        for track in project.tracks() {
-            strip(ui, project, track, tokens, asks);
-        }
-    });
+    bench_keys(ui, tokens, bench, asks);
+}
+
+/// Fit and Zoom in, at the bench's corner below the device, at their own
+/// size in pixels whatever the zoom.
+fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
+    let keys = [
+        (bench.zoom_in, Text::ZoomIn, Action::Zoom(ZOOM_IN)),
+        (bench.fit, Text::Fit, Action::Fit),
+    ];
+    if !keys.iter().any(|k| k.0) {
+        return;
+    }
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let point = 1.0 / bench.scale;
+    let label = &tokens.styles.label_11;
+    egui::Area::new(egui::Id::unique("bench keys"))
+        .order(egui::Order::Foreground)
+        .anchor(
+            egui::Align2::RIGHT_BOTTOM,
+            vec2(-s.space_4, -s.space_3) * point,
+        )
+        .show(ui.ctx(), |ui| {
+            ui.spacing_mut().item_spacing = vec2(s.space_2, 0.0) * point;
+            ui.spacing_mut().button_padding = vec2(s.space_4, 0.0) * point;
+            ui.horizontal(|ui| {
+                for (_, text, action) in keys.into_iter().filter(|k| k.0) {
+                    let word = egui::RichText::new(text.name().to_uppercase())
+                        .size(label.size * point)
+                        .extra_letter_spacing(label.tracking * label.size * point)
+                        .color(colour(c.milk_50));
+                    let key = egui::Button::new(word)
+                        .fill(colour(c.ink_900))
+                        .stroke(Stroke::NONE)
+                        .corner_radius(round(s.radius_round))
+                        .min_size(Vec2::splat(s.touch_min * point));
+                    let r = tip(ui.add(key), text);
+                    // Painted in capitals, read as written.
+                    ui.ctx()
+                        .accesskit_node_builder(r.id, |node| node.set_label(text.name()));
+                    asks.over.push(r.rect);
+                    if pressed(ui, &r) {
+                        asks.actions.push(action);
+                    }
+                }
+            });
+        });
 }
 
 /// The name, its two words two keys: CONFU brings the device home, studio

@@ -103,7 +103,9 @@ pub mod output {
     pub const ENGINE_LOAD: u16 = 8;
     /// Protocol records for the engine.
     pub const ENGINE_RECORDS: u16 = 9;
-    /// `pixels_per_point: f32, again: u32`: draw another frame soon.
+    /// `pixels_per_point: f32, again: u32, keyed: u32`: draw another
+    /// frame soon; a key ran a command, so the page's own shortcuts let
+    /// it be.
     pub const FRAME: u16 = 10;
     /// The name of the look the device switched to, for the page to keep.
     pub const THEME: u16 = 11;
@@ -213,7 +215,9 @@ impl Page {
                     1 => MouseWheelUnit::Line,
                     _ => MouseWheelUnit::Page,
                 };
-                let delta = vec2(f.f32()?, f.f32()?);
+                // The page reports where the view goes; egui, where the
+                // content goes.
+                let delta = -vec2(f.f32()?, f.f32()?);
                 events.push(Event::MouseWheel {
                     unit,
                     delta,
@@ -523,6 +527,7 @@ pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
     record(out, output::FRAME, |b| {
         b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
         b.extend_from_slice(&u32::from(frame.again).to_le_bytes());
+        b.extend_from_slice(&u32::from(frame.keyed).to_le_bytes());
     });
 }
 
@@ -786,6 +791,25 @@ mod tests {
         );
     }
 
+    /// A wheel turned to scroll down moves the content up.
+    #[test]
+    fn the_wheel_moves_the_content_the_other_way() {
+        let mut page = Page::default();
+        let mut r = Records::default();
+        let mut wheel = 0_u32.to_le_bytes().to_vec();
+        for f in [3.0_f32, 40.0] {
+            wheel.extend_from_slice(&f.to_le_bytes());
+        }
+        wheel.extend_from_slice(&0_u32.to_le_bytes());
+        r.push(input::WHEEL, &wheel);
+        let (input, _, malformed) = read(&mut page, &r);
+        assert_eq!(malformed, None);
+        assert!(matches!(
+            input.events[..],
+            [Event::MouseWheel { unit: MouseWheelUnit::Point, delta, .. }] if delta == vec2(-3.0, -40.0)
+        ));
+    }
+
     #[test]
     fn a_key_brings_its_place_on_the_keyboard() {
         let key = |code: &str, name: &str| {
@@ -906,6 +930,7 @@ mod tests {
             pixels_per_point: 2.0,
             again: true,
             theme: Some("stage"),
+            keyed: true,
         };
         let mut out = Vec::new();
         write(frame, &[Message::Records(vec![1, 2, 3, 4])], &mut out);
@@ -939,7 +964,12 @@ mod tests {
         assert_eq!(list[5].1, b"stage");
         assert_eq!(
             list[6].1,
-            [2.0_f32.to_le_bytes(), 1_u32.to_le_bytes()].concat()
+            [
+                2.0_f32.to_le_bytes(),
+                1_u32.to_le_bytes(),
+                1_u32.to_le_bytes()
+            ]
+            .concat()
         );
     }
 

@@ -51,6 +51,10 @@ pub fn apply(style: &mut Style, tokens: &Tokens) {
         state.expansion = 0.0;
     }
 
+    // A device's words are printed on it: no label selects, so a finger
+    // on one is on the bench.
+    style.interaction.selectable_labels = false;
+
     let sp = &mut style.spacing;
     sp.item_spacing = vec2(s.space_2, s.space_2);
     sp.button_padding = vec2(s.space_3, s.space_1);
@@ -73,7 +77,7 @@ pub fn apply(style: &mut Style, tokens: &Tokens) {
 }
 
 /// A radius in whole points, as egui keeps them.
-fn round(points: f32) -> u8 {
+pub fn round(points: f32) -> u8 {
     // Radii in the sheets are small and never negative.
     points.round().clamp(0.0, f32::from(u8::MAX)) as u8
 }

@@ -6,6 +6,7 @@ pub mod control;
 pub mod keys;
 pub mod link;
 pub mod page;
+pub mod stage;
 mod view;
 pub mod wire;
 

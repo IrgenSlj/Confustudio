@@ -82,6 +82,9 @@ strings! {
     ShowInstrument: "Instrument";
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";
+    ZoomIn: "Zoom in", "Move in on the device. Drag a plain area to look around.";
+    ZoomOut: "Zoom out";
+    Fit: "Fit", "Show the whole device.";
     SelectMaster: "Select the master";
     SelectTrack: "Select track {}";
     PreviousTrack: "Previous track";

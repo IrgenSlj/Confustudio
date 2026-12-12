@@ -345,6 +345,7 @@ export class Interface {
     this.onload = this.onrecords = this.onpress = this.ontheme = undefined;
     this.time = 0;
     this.again = true;
+    this.keyed = false;
     this.pending = 0;
   }
 
@@ -404,6 +405,7 @@ export class Interface {
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);
           this.again = v.getUint32(at + 4, true) !== 0;
+          this.keyed = v.getUint32(at + 8, true) !== 0;
           break;
       }
     });
@@ -476,9 +478,9 @@ export class Interface {
         this.records.bytes.set(name, at + 16 + code.length);
       });
       if (e.type === 'keydown' && [...e.key].length === 1 && !e.ctrlKey && !e.metaKey) this.records.text(IN.TEXT, e.key);
-      // Keys the interface uses stay out of the page's own shortcuts.
-      if (e.key === 'Tab' || e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
       this.pump(e);
+      // Keys the interface uses stay out of the page's own shortcuts.
+      if (this.keyed || e.key === 'Tab' || e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
     };
     c.addEventListener('keydown', key);
     c.addEventListener('keyup', key);

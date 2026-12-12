@@ -10,7 +10,10 @@ use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use egui::accesskit::{Action, ActionData, ActionRequest, Live, Node, NodeId, Role, TreeId};
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
+use egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
+    TouchPhase, Vec2, pos2, vec2,
+};
 
 /// The mouse's contact, as the page names it.
 const MOUSE: u64 = 1;
@@ -27,10 +30,17 @@ struct Driver {
     again: bool,
     /// The looks the page was told to keep, in order.
     themes: Vec<&'static str>,
+    /// The window, in the page's pixels.
+    window: Vec2,
 }
 
 impl Driver {
     fn new() -> Self {
+        Self::sized(vec2(1024.0, 768.0))
+    }
+
+    /// A driver whose window is `window` pixels.
+    fn sized(window: Vec2) -> Self {
         let mut d = Self {
             app: App::new(Project::legacy_factory()),
             engine: Engine::new(&confu_modules::MODULES, 48_000.0, 128),
@@ -39,6 +49,7 @@ impl Driver {
             focus: None,
             again: false,
             themes: Vec::new(),
+            window,
         };
         // The first frame lays out; presses hit what it laid out.
         d.frame(Vec::new());
@@ -58,7 +69,7 @@ impl Driver {
             self.app.touch(touch, self.time * 1000.0);
         }
         let mut frame = self.app.frame(RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 768.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.window)),
             time: Some(self.time),
             events,
             ..RawInput::default()
@@ -101,9 +112,17 @@ impl Driver {
         })
     }
 
+    /// Where the control named `label` shows, in the page's pixels.
     fn centre(&self, label: &str) -> Pos2 {
         let b = self.node(label).bounds().expect("a control has bounds");
-        pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+        pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32) * self.scale()
+    }
+
+    /// Pixels a point: the tree's root carries it, for a screen reader to
+    /// find the controls on the screen.
+    fn scale(&self) -> f32 {
+        let root = self.nodes.iter().find_map(|(_, n)| n.transform());
+        root.map_or(1.0, |t| t.as_coeffs()[0] as f32)
     }
 
     /// The mouse pressed at `at`: egui's pointer, and a finger for the
@@ -209,11 +228,15 @@ impl Driver {
 
     fn tap(&mut self, label: &str) {
         let at = self.centre(label);
+        self.tap_at(at);
+    }
+
+    fn tap_at(&mut self, at: Pos2) {
         self.down(at);
         self.up(at);
     }
 
-    /// Drags from a control's centre by `dx` points, in steps.
+    /// Drags from a control's centre by `dx` pixels, in steps.
     fn drag(&mut self, label: &str, dx: f32) {
         let from = self.centre(label);
         self.down(from);
@@ -577,4 +600,192 @@ fn home_lets_go_of_the_focus() {
     assert!(d.shows(Text::HelloFriend.name()), "the key pressed CONFU");
     d.key("Space", Modifiers::NONE);
     assert!(d.playing(), "Space is the device's again");
+}
+
+/// D4: the device fits the window. The zoom keys move in and out about
+/// its centre; Fit, the fit key and CONFU bring it back. The view is no
+/// edit.
+#[test]
+fn pattern_d4_the_device_zooms_and_comes_back_to_fit() {
+    let mut d = Driver::new();
+    let song = d.app.session().project().clone();
+    let fitted = d.scale();
+    let fit = Text::Fit.name();
+    assert!(!d.shows(fit), "no Fit at fit");
+    let play = d.centre(Text::Play.name());
+    d.key("Equal", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert!((d.scale() / fitted - 1.25).abs() < 1e-4, "{}", d.scale());
+    let centre = (d.window / 2.0).to_pos2();
+    let moved = d.centre(Text::Play.name()) - centre;
+    assert!(
+        (moved - (play - centre) * 1.25).length() < 0.5,
+        "about the centre"
+    );
+    assert!(d.shows(fit));
+    d.key("Minus", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert!((d.scale() - fitted).abs() < 1e-4);
+    assert!(!d.shows(fit));
+    for back in [0, 1, 2] {
+        d.key("Equal", Modifiers::COMMAND);
+        d.key("Equal", Modifiers::COMMAND);
+        d.frame(Vec::new());
+        assert!(d.scale() > fitted * 1.5);
+        match back {
+            0 => d.tap(fit),
+            1 => d.key("Digit0", Modifiers::COMMAND),
+            _ => {
+                // The wordmark is above the window: a plain wheel brings
+                // the device's top down to it.
+                d.frame(vec![Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: vec2(0.0, 1000.0),
+                    phase: TouchPhase::Move,
+                    source: MouseWheelSource::Unknown,
+                    modifiers: Modifiers::NONE,
+                }]);
+                assert!(d.centre(Text::Confu.name()).y > 0.0);
+                d.tap(Text::Confu.name());
+            }
+        }
+        d.frame(Vec::new());
+        assert!((d.scale() - fitted).abs() < 1e-4, "back {back}");
+        assert!((d.centre(Text::Play.name()) - play).length() < 0.01);
+        assert!(!d.shows(fit));
+    }
+    assert_eq!(*d.app.session().project(), song);
+    assert!(!d.can_undo(), "a view is no edit");
+}
+
+/// D4: zoomed in, a drag on the bench pans and a double tap there fits;
+/// a drag that starts on a key leaves the view alone, and a drag is no
+/// tap.
+#[test]
+fn pattern_d4_the_bench_pans_and_a_double_tap_fits() {
+    let mut d = Driver::new();
+    let fitted = d.scale();
+    d.key("Equal", Modifiers::COMMAND);
+    let play = d.centre(Text::Play.name());
+    // Left of the device, which reaches past the window's top and bottom.
+    let bench = pos2(40.0, d.window.y / 2.0);
+    d.down(bench);
+    for k in 1..=5 {
+        d.moved(bench + vec2(0.0, 10.0 * k as f32));
+    }
+    d.up(bench + vec2(0.0, 50.0));
+    d.frame(Vec::new());
+    let panned = d.centre(Text::Play.name());
+    assert!(
+        (panned - play - vec2(0.0, 50.0)).length() < 0.5,
+        "{panned:?} from {play:?}"
+    );
+    let undo = d.centre(Text::Undo.name());
+    assert!(undo.y > 0.0, "on screen");
+    d.down(undo);
+    d.moved(undo + vec2(30.0, 30.0));
+    d.up(undo + vec2(30.0, 30.0));
+    d.frame(Vec::new());
+    assert!(
+        (d.centre(Text::Play.name()) - panned).length() < 0.01,
+        "a key holds its finger"
+    );
+    d.down(bench);
+    d.moved(bench + vec2(0.0, 20.0));
+    d.up(bench + vec2(0.0, 20.0));
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "a drag then a tap is no double tap");
+    d.idle(400.0);
+    d.tap_at(bench);
+    d.idle(400.0);
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "taps apart are no double tap");
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!((d.scale() - fitted).abs() < 1e-4, "a double tap fits");
+}
+
+/// D4: two fingers on the bench pinch the device about them, the point
+/// between them staying put; Ctrl and the wheel zoom about the pointer.
+#[test]
+fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
+    let mut d = Driver::new();
+    let fitted = d.scale();
+    // On the device's plain lower half, about its middle.
+    let (a, b) = (pos2(512.0, 550.0), pos2(512.0, 650.0));
+    let pin = d.centre(Text::Play.name());
+    d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
+    for k in 1..=4 {
+        let spread = 20.0 * k as f32;
+        d.fingers(&[
+            (10, Phase::Move, a - vec2(0.0, spread)),
+            (11, Phase::Move, b + vec2(0.0, spread)),
+        ]);
+    }
+    d.fingers(&[
+        (10, Phase::Up, a - vec2(0.0, 80.0)),
+        (11, Phase::Up, b + vec2(0.0, 80.0)),
+    ]);
+    d.frame(Vec::new());
+    let zoom = d.scale() / fitted;
+    assert!((zoom - 260.0 / 100.0).abs() < 1e-3, "{zoom}");
+    let about = pos2(512.0, 600.0);
+    let moved = d.centre(Text::Play.name()) - about;
+    assert!(
+        (moved - (pin - about) * zoom).length() < 1.0,
+        "about the fingers"
+    );
+
+    // Off centre, though not so far that the device's edge would leave
+    // more bench than the margin.
+    let mut d = Driver::new();
+    let at = pos2(600.0, 300.0);
+    let pin = d.centre(Text::Play.name());
+    let wheel = |dy| Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::COMMAND,
+    };
+    d.frame(vec![Event::PointerMoved(at), wheel(100.0)]);
+    let zoom = d.scale() / fitted;
+    assert!((zoom - 1.0_f32.exp()).abs() < 1e-3, "{zoom}");
+    let moved = d.centre(Text::Play.name()) - at;
+    assert!(
+        (moved - (pin - at) * zoom).length() < 1.0,
+        "about the pointer"
+    );
+    d.frame(vec![wheel(-400.0)]);
+    assert!((d.scale() - fitted).abs() < 1e-4, "out past fit is fit");
+}
+
+/// D4: a narrow window keeps a band below the device for Zoom in, which
+/// moves in by half; Zoom in goes once the closest zoom is reached.
+#[test]
+fn pattern_d4_a_narrow_window_has_a_zoom_key() {
+    let mut d = Driver::sized(vec2(600.0, 900.0));
+    // A key's first frame only measures it.
+    d.frame(Vec::new());
+    let fitted = d.scale();
+    let zoom_in = Text::ZoomIn.name();
+    let key = d.centre(zoom_in);
+    assert!(key.y > d.window.y - 52.0, "{key:?} in the band");
+    let device = d.centre(Text::Confu.name());
+    assert!(device.y < key.y);
+    d.tap(zoom_in);
+    d.frame(Vec::new());
+    assert!((d.scale() / fitted - 1.5).abs() < 1e-4);
+    while d.shows(zoom_in) {
+        d.tap(zoom_in);
+        d.frame(Vec::new());
+    }
+    assert!(
+        (d.scale() / fitted - 4.0).abs() < 1e-4,
+        "{}",
+        d.scale() / fitted
+    );
+    assert!(!Driver::new().shows(zoom_in), "a wide window has the room");
 }

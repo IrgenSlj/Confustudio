@@ -38,7 +38,9 @@ impl Point {
         Self::new((self.x + other.x) / 2.0, (self.y + other.y) / 2.0)
     }
 
-    fn distance(self, other: Self) -> f32 {
+    /// How far `other` is.
+    #[must_use]
+    pub fn distance(self, other: Self) -> f32 {
         let (dx, dy) = (self.x - other.x, self.y - other.y);
         math::sqrt(dx * dx + dy * dy)
     }

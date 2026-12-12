@@ -16,8 +16,9 @@ pub struct Control {
     pub rect: Rect,
     /// What a second finger does.
     pub policy: Policy,
-    /// Travel gained per point a finger moves right, and down. A fader's
-    /// is its own length, so its thumb keeps pace with the finger.
+    /// Travel gained per point a finger moves right, and down: per pixel
+    /// once [`Control::scaled`]. A fader's is its own length, so its thumb
+    /// keeps pace with the finger.
     pub per_point: [f64; 2],
     /// What its travel moves.
     pub param: Param,
@@ -35,6 +36,15 @@ impl Control {
             },
             policy: self.policy,
         }
+    }
+
+    /// The control as it shows at `scale` pixels a point, in the page's
+    /// pixels: where the kernel meets the fingers, whatever the zoom.
+    #[must_use]
+    pub fn scaled(mut self, scale: f32) -> Self {
+        self.rect = Rect::from_min_max(self.rect.min * scale, self.rect.max * scale);
+        self.per_point = self.per_point.map(|p| p / f64::from(scale));
+        self
     }
 
     /// Its travel once the finger that took over at `start`, with the
