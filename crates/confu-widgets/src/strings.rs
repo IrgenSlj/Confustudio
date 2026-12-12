@@ -226,6 +226,9 @@ strings! {
     NextTrack: "Next track";
     MuteTrack: "Mute the track";
     SoloTrack: "Solo the track";
+    MuteSaid: "{} mute";
+    SoloSaid: "{} solo";
+    OnSaid: "{} on";
     AddTrack: "Add a track";
     RenameTrack: "Rename the track";
     Delete: "Delete the selection";

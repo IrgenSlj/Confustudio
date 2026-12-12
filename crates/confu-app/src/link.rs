@@ -6,10 +6,17 @@
 //! whose carried modules are bare entries, so they keep their state and the
 //! transport keeps playing. Undo, redo, scenes and song switches are edits
 //! like any other and take the same path.
+//!
+//! The player's mutes ride beside the song: the engine holds them, the song
+//! never does. A change goes out on its own, at the bar it is due, and
+//! every load carries them, so a module built afresh starts as the player
+//! left it.
+
+use std::collections::BTreeSet;
 
 use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
 use confu_session::Effect;
-use confu_song::{EngineOp, EngineState, Patch, diff};
+use confu_song::{BlockId, EngineOp, EngineState, Patch, descriptor, diff};
 
 use crate::play::Live;
 
@@ -130,10 +137,16 @@ fn wire(n: u32) -> u16 {
     u16::try_from(n).expect("a slot or param index beyond 16 bits")
 }
 
+/// The sequencer's param that silences its trigs, which the song never
+/// sets.
+const MUTE: &str = "mute";
+
 /// What the engine holds, as far as the link has told it.
 #[derive(Debug, Default)]
 pub struct Link {
     held: Option<(Patch, EngineState)>,
+    /// The sequencers the engine holds silent, by block.
+    silent: BTreeSet<BlockId>,
 }
 
 impl Link {
@@ -142,14 +155,16 @@ impl Link {
     /// patch and then the records that move the carried modules' values.
     pub fn sync(&mut self, next: Patch, out: &mut Outbox) {
         let target = EngineState::of(&next);
+        // A sequencer the song lost has no mute to keep.
+        self.silent.retain(|seq| next.slots.contains_key(seq));
         match self.held.take() {
-            None => out.load(next.to_json()),
+            None => out.load(self.performed(&next).to_json()),
             Some((held, state)) => {
                 let state = if held.same_graph(&next) {
                     state
                 } else {
                     let carry = held.carry(&next);
-                    out.load(next.to_live_value(&carry).to_string());
+                    out.load(self.performed(&next).to_live_value(&carry).to_string());
                     state.carried(&next, &carry)
                 };
                 out.ops(&diff(&state, &target));
@@ -163,8 +178,37 @@ impl Link {
     /// value a dropped edit left behind survives.
     pub fn resync(&mut self, out: &mut Outbox) {
         if let Some((held, _)) = &self.held {
-            out.load(held.to_live_value(&[]).to_string());
+            out.load(self.performed(held).to_live_value(&[]).to_string());
         }
+    }
+
+    /// Silences exactly the sequencers in `seqs`: from the transport's
+    /// `tick` when given, else at once. Sends only what changes.
+    pub fn silence(&mut self, seqs: &BTreeSet<BlockId>, tick: Option<f64>, out: &mut Outbox) {
+        let index = (descriptor("confu.seq").and_then(|d| d.param_index(MUTE)))
+            .expect("the sequencer has a mute");
+        let slots = self.held.as_ref().map(|(patch, _)| &patch.slots);
+        out.records(|e| {
+            for &seq in self.silent.symmetric_difference(seqs) {
+                let Some(&slot) = slots.and_then(|s| s.get(&seq)) else {
+                    continue;
+                };
+                let value = if seqs.contains(&seq) { 1.0 } else { 0.0 };
+                let (slot, index) = (wire(slot), wire(index as u32));
+                match tick {
+                    Some(tick) => e.set_param_at(slot, index, value, tick),
+                    None => e.set_param(slot, index, value),
+                };
+            }
+        });
+        self.silent.clone_from(seqs);
+    }
+
+    /// The song as a new engine starts from it, as patch JSON: as last
+    /// sent, the mutes with it.
+    pub fn fresh(&self) -> Option<String> {
+        let (held, _) = self.held.as_ref()?;
+        Some(self.performed(held).to_json())
     }
 
     /// Forgets the engine: the next [`sync`](Self::sync) loads fresh, as
@@ -176,5 +220,17 @@ impl Link {
     /// The patch the engine holds, if it holds one.
     pub fn patch(&self) -> Option<&Patch> {
         self.held.as_ref().map(|(patch, _)| patch)
+    }
+
+    /// `patch` with the silent sequencers muted.
+    fn performed(&self, patch: &Patch) -> Patch {
+        let mut patch = patch.clone();
+        for seq in &self.silent {
+            let slot = patch.slots.get(seq).copied();
+            if let Some(m) = patch.modules.iter_mut().find(|m| Some(m.slot) == slot) {
+                m.params.insert(MUTE.to_owned(), 1.0);
+            }
+        }
+        patch
     }
 }

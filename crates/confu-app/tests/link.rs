@@ -7,6 +7,9 @@
 //! - A graph change keeps the carried modules' sound: the tails the old
 //!   graph rang keep ringing.
 //! - A resync after dropped edits lands on the song, still playing.
+//! - The player's mutes land on their bar and ride every load.
+
+use std::collections::BTreeSet;
 
 use confu_app::{Link, Message, Outbox};
 use confu_engine::{Engine, Patch, protocol};
@@ -281,4 +284,69 @@ fn pattern_c12_a_resync_lands_on_the_song_while_playing() {
     let mut fresh = Engine::with_patch(&confu_modules::MODULES, RATE, BLOCK, &final_patch);
     let (a, b) = (from_the_top(&mut engine), from_the_top(&mut fresh));
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+}
+
+/// Whether the engine holds `seq`'s sequencer muted, where `link` last put
+/// it.
+fn muted(engine: &Engine, link: &Link, seq: u32) -> bool {
+    let slot = link.patch().expect("a patch").slots[&seq] as usize;
+    let mute = (confu_song::descriptor("confu.seq").and_then(|d| d.param_index("mute")))
+        .expect("the sequencer has a mute");
+    engine.params(slot).expect("the slot")[mute] == 1.0
+}
+
+#[test]
+fn the_mutes_land_on_their_bar_and_ride_every_load() {
+    let mut session = Session::new(Project::legacy_factory());
+    let (mut link, mut out) = (Link::default(), Outbox::default());
+    let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
+    let tracks = session.project().tracks();
+    let (seq, other) = (tracks[0].seq, tracks[1].seq);
+    let silent = BTreeSet::from([seq]);
+    link.silence(&silent, None, &mut out);
+    assert!(out.is_empty(), "no engine yet: nothing to tell");
+    link.sync(compile(session.project()), &mut out);
+    deliver(&mut engine, out.take());
+    assert!(muted(&engine, &link, seq), "the first load carries it");
+    assert!(!muted(&engine, &link, other));
+
+    engine.play();
+    render(&mut engine, 4_800);
+    let bar = 4.0 * confu_sdk::PPQ;
+    link.silence(&BTreeSet::new(), Some(bar), &mut out);
+    deliver(&mut engine, out.take());
+    assert!(muted(&engine, &link, seq), "it waits for the bar");
+    while engine.position() < bar {
+        render(&mut engine, BLOCK);
+    }
+    assert!(!muted(&engine, &link, seq), "and lands on it");
+    link.silence(&BTreeSet::new(), None, &mut out);
+    assert!(out.is_empty(), "what holds is not sent again");
+
+    link.silence(&silent, None, &mut out);
+    deliver(&mut engine, out.take());
+    assert!(muted(&engine, &link, seq), "at once");
+    let id = session.project().fresh_ids().next().unwrap();
+    let insert = Command::Topology(TopologyEdit::InsertBlock {
+        chain: Chain::Master,
+        index: 0,
+        block: effect(id, "confu.delay"),
+    });
+    assert!(session.apply(Actor::User, None, insert, 0.0).unwrap());
+    link.sync(compile(session.project()), &mut out);
+    let (loaded, live) = deliver(&mut engine, out.take());
+    assert!(
+        loaded && live && muted(&engine, &link, seq),
+        "a carried module keeps it"
+    );
+    link.resync(&mut out);
+    deliver(&mut engine, out.take());
+    assert!(
+        muted(&engine, &link, seq),
+        "a module built afresh starts with it"
+    );
+    let fresh = parse(&link.fresh().expect("a song"));
+    let fresh = Engine::with_patch(&confu_modules::MODULES, RATE, BLOCK, &fresh);
+    assert!(muted(&fresh, &link, seq), "and so does a new engine");
+    assert!(!muted(&fresh, &link, other));
 }

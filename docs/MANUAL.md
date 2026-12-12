@@ -167,7 +167,9 @@ the track, and hold and drag it to move it.
   kick and the hats get their own faders and pedals.
 - **Groups** gather tracks onto one fader. See [groups](#groups).
 - **Mutes and solos** wait for the next bar line, so they always land in
-  time.
+  time. Hold Shift as you double tap to mute at once; Shift M and Shift S
+  act at once too. They belong to the performance, not the song: saving
+  leaves them out.
 
 ### Pads and steps
 

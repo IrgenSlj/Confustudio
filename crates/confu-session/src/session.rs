@@ -6,9 +6,9 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use confu_song::{Command, Project, ProjectError, Target};
+use confu_song::{BlockId, Command, Project, ProjectError, Target};
 
-use crate::{Clip, Effect, History, Input, Select, Selection, Transport};
+use crate::{Clip, Effect, History, Input, Mutes, Select, Selection, Transport};
 
 /// Changes the log keeps. A watcher further behind re-reads the song.
 pub const LOG_LIMIT: usize = 1024;
@@ -118,6 +118,7 @@ pub struct Session {
     /// The last copy. It outlives a load, since pasting checks it against
     /// whatever song it lands in.
     clipboard: Option<Clip>,
+    mutes: Mutes,
     gestures: Vec<Gesture>,
 }
 
@@ -127,6 +128,7 @@ impl Session {
         Self {
             selection: Selection::new(&project),
             clipboard: None,
+            mutes: Mutes::default(),
             project,
             history: History::new(),
             rev: 0,
@@ -194,6 +196,23 @@ impl Session {
     /// Changes the selection (see [`Selection::apply`]).
     pub fn select(&mut self, change: Select) -> bool {
         self.selection.apply(&self.project, change)
+    }
+
+    /// The tracks the player silenced.
+    pub fn mutes(&self) -> &Mutes {
+        &self.mutes
+    }
+
+    /// Mutes the sequencers of `tracks`, or lets them play (see
+    /// [`Mutes::mute`]). A performance: no undo step, never saved.
+    pub fn mute(&mut self, tracks: &[BlockId]) {
+        self.mutes.mute(tracks);
+    }
+
+    /// Solos the sequencers of `tracks`, or takes them out of the solo
+    /// (see [`Mutes::solo`]).
+    pub fn solo(&mut self, tracks: &[BlockId]) {
+        self.mutes.solo(tracks);
     }
 
     /// Copies what the selection holds ([`Clip::copy`]) and returns it as
@@ -543,6 +562,7 @@ impl Session {
         self.take = None;
         self.project = project.clone();
         self.selection = Selection::new(&self.project);
+        self.mutes.clear();
         self.append(actor, Command::RestoreProject(Box::new(project)));
     }
 
@@ -559,6 +579,7 @@ impl Session {
 
     fn append(&mut self, actor: Actor, command: Command) {
         self.selection.fit(&self.project);
+        self.mutes.keep(&self.project);
         self.rev += 1;
         if self.log.len() == LOG_LIMIT {
             self.log.pop_front();

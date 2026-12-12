@@ -1,6 +1,7 @@
 //! One open song and what surrounds it but is never saved: the revisioned
 //! log of changes, the undo history, the transport and record state
-//! machine, the selection, the clipboard and the gestures under way.
+//! machine, the selection, the clipboard, the mutes and the gestures under
+//! way.
 //!
 //! `no_std` (with `alloc`): the host passes in its clock, so the session
 //! is a pure function of its inputs.
@@ -11,12 +12,14 @@ extern crate alloc;
 
 mod clipboard;
 mod history;
+mod mutes;
 mod selection;
 mod session;
 mod transport;
 
 pub use clipboard::{Clip, clear};
 pub use history::{History, LIMIT};
+pub use mutes::Mutes;
 pub use selection::{Picks, Select, Selection};
 pub use session::{Actor, Change, LEASE_MS, LOG_LIMIT, Session, SessionError};
 pub use transport::{

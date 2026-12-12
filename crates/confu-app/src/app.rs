@@ -9,9 +9,10 @@
 //! the finger is, and egui's events turn into points at the scale of the
 //! frame they landed on.
 
-use confu_engine::status::Status;
+use confu_engine::status::{PLAYING, Status};
+use confu_sdk::PPQ;
 use confu_session::{Actor, Clip, Clock, Input, Select, Session, State};
-use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Patch, Project, Step, TrackKind, compile};
+use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, Step, TrackKind, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
 use confu_widgets::strings::Text;
@@ -97,6 +98,21 @@ pub enum Action {
     Sheet(Option<Sheet>),
     /// Change the device's settings.
     Settings(Settings),
+    /// Mute the tracks, by their sequencers, or let them play: at the next
+    /// bar while the music plays, unless `now`.
+    Mute {
+        /// The tracks.
+        tracks: Vec<BlockId>,
+        /// At once.
+        now: bool,
+    },
+    /// Solo the tracks, or take them out of the solo, as [`Action::Mute`].
+    Solo {
+        /// The tracks.
+        tracks: Vec<BlockId>,
+        /// At once.
+        now: bool,
+    },
 }
 
 /// Two bench taps closer than this fit the device.
@@ -108,6 +124,8 @@ const WHEEL_LINE: f32 = 40.0;
 /// A host reports its engine many times a second: a status older than
 /// this is from an engine that stopped, and shows nothing.
 const STALE_MS: f64 = 1000.0;
+/// A bar on the transport: every song is in four.
+const BAR_TICKS: f64 = 4.0 * PPQ;
 
 /// One frame for the host to show.
 pub struct Frame {
@@ -532,15 +550,11 @@ impl App {
     /// The engine's transport at `frame` of `rate` a second: give it each
     /// status, stopped or not, so a count-in or a tape stop ends on time.
     pub fn clock(&mut self, frame: u64, rate: f64, playing: bool) {
-        let project = self.session.project();
         // The engine plays the tempo this app sent it.
-        let tempo = project
-            .song(Cue::first(project).song)
-            .map_or(DEFAULT_TEMPO, |s| s.tempo);
         let clock = Clock {
             frame,
             rate,
-            tempo,
+            tempo: self.tempo(),
             playing,
         };
         let effects = self.session.transport_step(Input::Clock(clock));
@@ -616,7 +630,7 @@ impl App {
     /// The song as the engine was last sent it, as patch JSON for a fresh
     /// load: what a new engine starts from.
     pub fn patch(&self) -> Option<String> {
-        self.link.patch().map(Patch::to_json)
+        self.link.fresh()
     }
 
     /// Takes the messages queued for the engine, in order.
@@ -651,6 +665,14 @@ impl App {
             K::Track(n) => {
                 let at = usize::from(n).checked_sub(1)?;
                 Action::Select(Select::Track(self.session.project().tracks().get(at)?.seq))
+            }
+            // From the keyboard at once, as the strip with Shift.
+            K::Mute | K::Solo => {
+                let tracks = vec![self.session.selection().track()?];
+                match command {
+                    K::Mute => Action::Mute { tracks, now: true },
+                    _ => Action::Solo { tracks, now: true },
+                }
             }
             K::PreviousTrack | K::NextTrack => {
                 let tracks = self.session.project().tracks();
@@ -746,6 +768,8 @@ impl App {
                     }
                     changed
                 }
+                Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
+                Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
             };
         }
         for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
@@ -902,6 +926,62 @@ impl App {
         changed
     }
 
+    /// Mutes `tracks`, or solos them, or lets them play (see
+    /// [`confu_session::Mutes`]): at the next bar while the music plays,
+    /// unless `now`. Says it for one track.
+    fn mute(&mut self, tracks: &[BlockId], solo: bool, now: bool, now_ms: f64) -> bool {
+        if tracks.is_empty() {
+            return false;
+        }
+        if solo {
+            self.session.solo(tracks);
+        } else {
+            self.session.mute(tracks);
+        }
+        let tick = if now { None } else { self.next_bar(now_ms) };
+        self.silence(tick);
+        let project = self.session.project();
+        if let [seq] = *tracks
+            && let Some(track) = project.tracks().iter().find(|t| t.seq == seq)
+        {
+            let mutes = self.session.mutes();
+            let said = match (solo, mutes.soloed(seq), mutes.muted(seq)) {
+                (true, true, _) => Text::SoloSaid,
+                (false, _, true) => Text::MuteSaid,
+                _ => Text::OnSaid,
+            };
+            self.speaker.say(&said.with(&track.name), now_ms);
+        }
+        true
+    }
+
+    /// Tells the engine which sequencers are silent, from `tick` when
+    /// given, else at once.
+    fn silence(&mut self, tick: Option<f64>) {
+        let mutes = self.session.mutes();
+        let silent = (self.session.project().tracks().iter())
+            .map(|t| t.seq)
+            .filter(|&seq| mutes.silenced(seq))
+            .collect();
+        self.link.silence(&silent, tick, &mut self.out);
+    }
+
+    /// Where the next bar starts on the engine's transport while it plays:
+    /// its last status brought to `now_ms` at the song's tempo.
+    fn next_bar(&self, now_ms: f64) -> Option<f64> {
+        let (status, at) = self
+            .engine
+            .filter(|&(s, at)| s.flags & PLAYING != 0 && now_ms - at < STALE_MS)?;
+        let ticks = status.ticks + (now_ms - at).max(0.0) / 60_000.0 * self.tempo() * PPQ;
+        Some(((ticks / BAR_TICKS).floor() + 1.0) * BAR_TICKS)
+    }
+
+    /// The song's tempo, as the engine plays it.
+    fn tempo(&self) -> f64 {
+        let project = self.session.project();
+        (project.song(Cue::first(project).song)).map_or(DEFAULT_TEMPO, |s| s.tempo)
+    }
+
     /// Copies into the device's clipboard, not the system's: the key on
     /// the device leaves what the person copied elsewhere alone. Says
     /// what it copied.
@@ -949,10 +1029,8 @@ impl App {
         let rolling = self.rolls();
         if rolling != self.rolling {
             self.rolling = rolling;
-            let project = self.session.project();
-            let tempo = (project.song(Cue::first(project).song)).map_or(DEFAULT_TEMPO, |s| s.tempo);
             let say = if rolling { Text::PlayAt } else { Text::StopAt };
-            self.speaker.say(&say.with(tempo.round()), now_ms);
+            self.speaker.say(&say.with(self.tempo().round()), now_ms);
         }
         self.speaker.tick(now_ms, !rolling);
     }
@@ -1283,6 +1361,9 @@ impl App {
         if self.synced == Some(rev) {
             return;
         }
+        // A track the edit took away takes its mute and solo with it, at
+        // once.
+        self.silence(None);
         let project = self.session.project();
         self.link
             .sync(compile(project, Cue::first(project)), &mut self.out);

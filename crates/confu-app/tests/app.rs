@@ -360,6 +360,16 @@ impl Driver {
         self.frame(Vec::new());
     }
 
+    /// Whether the engine holds track `n`'s sequencer, from 0, muted.
+    fn silent(&self, n: usize) -> bool {
+        let project = self.app.session().project();
+        let seq = project.tracks()[n].seq;
+        let slot = confu_song::slot_of(project, seq).expect("a slot") as usize;
+        let mute = (confu_song::descriptor("confu.seq").and_then(|d| d.param_index("mute")))
+            .expect("the sequencer has a mute");
+        self.engine.params(slot).expect("the slot")[mute] == 1.0
+    }
+
     /// Frames of the engine a sixteenth lasts.
     fn sixteenth(&self) -> usize {
         (48_000.0 * 60.0 / self.engine.tempo() / 4.0).round() as usize
@@ -1898,4 +1908,34 @@ fn hold_latches_keys_until_it_goes_off() {
         1,
         "a tap's length"
     );
+}
+
+#[test]
+fn the_keyboard_mutes_and_solos_the_focused_track_at_once() {
+    let mut d = Driver::new();
+    let (first, second) = {
+        let tracks = d.app.session().project().tracks();
+        (tracks[0].name.clone(), tracks[1].name.clone())
+    };
+    d.key("KeyM", Modifiers::SHIFT);
+    assert_eq!((d.silent(0), d.silent(1)), (true, false));
+    assert_eq!(d.said(), Some(Text::MuteSaid.with(&first)));
+    d.key("Digit2", Modifiers::NONE);
+    d.key("KeyS", Modifiers::SHIFT);
+    assert_eq!(d.said(), Some(Text::SoloSaid.with(&second)));
+    assert_eq!((d.silent(0), d.silent(1), d.silent(2)), (true, false, true));
+    d.key("KeyS", Modifiers::SHIFT);
+    assert_eq!(d.said(), Some(Text::OnSaid.with(&second)));
+    assert!(!d.silent(0), "a solo cleared the mute");
+    assert!(!d.silent(2), "and every track plays again");
+
+    // The engine plays on: a mute waits for no bar.
+    d.key("Space", Modifiers::NONE);
+    d.hear(4_800);
+    d.key("KeyM", Modifiers::SHIFT);
+    assert!(d.silent(1));
+    // A new engine starts as the player left the old one.
+    let patch = Patch::from_json(&d.app.patch().unwrap(), &confu_modules::MODULES).unwrap();
+    d.engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    assert!(d.silent(1) && !d.silent(0));
 }
