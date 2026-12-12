@@ -800,7 +800,7 @@ mod tests {
     }
 
     #[test]
-    fn a_structural_undo_step_shares_every_pattern_and_an_edit_copies_one() {
+    fn pattern_c2_a_structural_undo_shares_every_pattern_and_an_edit_copies_one() {
         use crate::{Block, Chain};
         let mut song = Song::factory();
         let inverse = Command::Topology(TopologyEdit::InsertBlock {

@@ -101,14 +101,30 @@ impl History {
         !self.future.is_empty()
     }
 
+    /// The command the next undo applies.
+    pub fn next_undo(&self) -> Option<&Command> {
+        self.past.back().map(|e| &e.undo)
+    }
+
+    /// The command the next redo applies.
+    pub fn next_redo(&self) -> Option<&Command> {
+        self.future.last().map(|e| &e.redo)
+    }
+
     /// Undoes the newest step. Returns whether there was one.
+    ///
+    /// The redo is the inverse this undo returns, not the command first
+    /// applied: redo restores exactly what undo took away.
     pub fn undo(&mut self, song: &mut Song) -> Result<bool, SongError> {
-        let Some(entry) = self.past.pop_back() else {
+        let Some(mut entry) = self.past.pop_back() else {
             return Ok(false);
         };
-        if let Err(e) = entry.undo.clone().apply(song) {
-            self.past.push_back(entry);
-            return Err(e);
+        match entry.undo.clone().apply(song) {
+            Ok(redo) => entry.redo = redo,
+            Err(e) => {
+                self.past.push_back(entry);
+                return Err(e);
+            }
         }
         self.future.push(entry);
         self.open = false;
@@ -118,12 +134,15 @@ impl History {
 
     /// Redoes the newest undone step. Returns whether there was one.
     pub fn redo(&mut self, song: &mut Song) -> Result<bool, SongError> {
-        let Some(entry) = self.future.pop() else {
+        let Some(mut entry) = self.future.pop() else {
             return Ok(false);
         };
-        if let Err(e) = entry.redo.clone().apply(song) {
-            self.future.push(entry);
-            return Err(e);
+        match entry.redo.clone().apply(song) {
+            Ok(undo) => entry.undo = undo,
+            Err(e) => {
+                self.future.push(entry);
+                return Err(e);
+            }
         }
         self.past.push_back(entry);
         self.open = false;

@@ -7,9 +7,13 @@
 //! - `diff(a, b)` moves an engine holding `a` to exactly `b`: in the model,
 //!   and in a real engine, which then renders bit-identically to one loaded
 //!   with `b` from scratch.
+//! - Undo restores the original bytes and redo the final ones, one step per
+//!   gesture (`song.undo-audit`).
+//! - A watcher replaying the session's log holds the same song, and a
+//!   client writing against a stale revision is refused (`pattern.C7`).
 
 use confu_engine::{Engine, Patch};
-use confu_session::History;
+use confu_session::{Actor, History, Session, SessionError};
 use confu_song::{
     ArrangementRow, Command, EngineState, MAX_CHORD, MAX_LOCKS, PATTERNS, STEPS, Slot, Song, Step,
     StepEdit, TopologyEdit, TrackKind, compile, condition_is_valid, diff,
@@ -536,4 +540,108 @@ fn song_undo_audit() {
         }
         assert!(!history.redo(&mut song).unwrap(), "seed {seed}");
     }
+}
+
+/// A copy of the song kept current from the session's log alone, as a
+/// protocol watch or another screen would.
+struct Watcher {
+    song: Song,
+    rev: u64,
+}
+
+impl Watcher {
+    fn new(session: &Session) -> Self {
+        Self {
+            song: session.song().clone(),
+            rev: session.rev(),
+        }
+    }
+
+    /// Replays what changed since the last sync, or re-reads the song when
+    /// the log no longer reaches back that far.
+    fn sync(&mut self, session: &Session) {
+        match session.changes_since(self.rev) {
+            Some(changes) => {
+                for change in changes {
+                    assert_eq!(change.rev, self.rev + 1, "revisions are consecutive");
+                    change.command.clone().apply(&mut self.song).unwrap();
+                    self.rev = change.rev;
+                }
+            }
+            None => *self = Self::new(session),
+        }
+        assert_eq!(self.rev, session.rev());
+        assert_eq!(self.song.to_json(), session.song().to_json());
+    }
+}
+
+/// `pattern.C7`: the user and a client edit, undo, redo and open songs in
+/// one session. Every change makes exactly one revision; a watcher that
+/// replays the log holds the session's song byte for byte; a client that
+/// writes against a revision it has not caught up with is refused and
+/// changes nothing.
+#[test]
+fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
+    let (mut accepted, mut refused) = (0, 0);
+    for seed in 1..=20 {
+        let mut r = Rng(seed);
+        let mut session = Session::new(Song::factory());
+        let mut watcher = Watcher::new(&session);
+        // The client keeps its own copy and writes against its revision.
+        let mut client = Watcher::new(&session);
+        let mut now = 0.0;
+        for _ in 0..80 {
+            now += 1_000.0;
+            let rev = session.rev();
+            let bytes = session.song().to_json();
+            let changed = match r.below(10) {
+                0..=3 => {
+                    let c = random_command(&mut r, session.song());
+                    session.apply(Actor::User, None, c, now, false).unwrap()
+                }
+                4..=6 => {
+                    let c = random_command(&mut r, &client.song);
+                    match session.apply(Actor::Client(1), Some(client.rev), c, now, false) {
+                        Ok(changed) => {
+                            accepted += 1;
+                            client.sync(&session);
+                            changed
+                        }
+                        Err(SessionError::Stale { base, rev: current }) => {
+                            assert_eq!((base, current), (client.rev, rev), "seed {seed}");
+                            assert_eq!(session.song().to_json(), bytes, "seed {seed}");
+                            client.sync(&session);
+                            refused += 1;
+                            false
+                        }
+                        Err(e) => panic!("seed {seed}: {e}"),
+                    }
+                }
+                7 => session.undo(Actor::User).unwrap(),
+                8 => session.redo(Actor::Client(1)).unwrap(),
+                _ => {
+                    if r.chance(0.2) {
+                        session.load(Actor::User, Song::factory());
+                        true
+                    } else {
+                        client.sync(&session);
+                        false
+                    }
+                }
+            };
+            assert_eq!(session.rev(), rev + u64::from(changed), "seed {seed}");
+            if !changed {
+                assert_eq!(session.song().to_json(), bytes, "seed {seed}");
+            }
+            if r.chance(0.3) {
+                watcher.sync(&session);
+            }
+        }
+        watcher.sync(&session);
+        client.sync(&session);
+    }
+    assert!(
+        accepted > 50 && refused > 50,
+        "{accepted} accepted, {refused} refused"
+    );
 }

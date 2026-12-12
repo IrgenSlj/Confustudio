@@ -238,12 +238,13 @@ native equals WASM.
   version's own build.
 
 **C2 Commands with inverses.** `apply(&mut Song) -> Result<Inverse>`.
-- Structural edits store copy-on-write shared data per track and per
-  pattern bank, never a whole-song copy. Today a structural undo costs
-  1.3 MB per step.
-- Undo captures redo at undo time.
-- A gesture lease merges into one undo step; `doc.batch` is all or
-  nothing.
+- Patterns are copy on write. A structural edit's undo snapshot shares
+  every pattern it did not write, so a step costs kilobytes, not the
+  song's patterns.
+- A step exists exactly when the saved song changed. Undo captures redo at
+  undo time, and redo captures undo.
+- Edits to one target within 800 ms merge into one step until gestures
+  carry leases (M5); `doc.batch` is all or nothing.
 - Check: state-machine property tests. Random command sequences, then undo
   everything, give the original bytes; redo everything gives the final
   bytes; `validate()` runs after every transition.
@@ -267,13 +268,24 @@ frozen fixture per version.
 - Persisted commands (journal, clipboard, scripts) are versioned and
   migrated too.
 
-**C6 Invariants.** `Song::validate()` checks ranges, references, an acyclic
-graph and lengths, on every load and after every command in debug builds.
+**C6 Invariants.** One rule, the reader's: a song is valid when it reads
+back from its own save equal to itself. `Song::validate()` runs it on every
+load and after every transition in debug builds.
+- It checks ranges, references, unique block IDs and lengths. Routing is a
+  tree by construction (voice, group, master), so no cycle can be written.
+- Stored param values need only be finite and known: the engine clamps,
+  so a song outlives a narrowed range. Commands check ranges (C4).
 
-**C7 One revisioned log.** Undo, the crash journal, `changes_since(rev)`,
-the protocol's watch and any future sync read one log of
-`(rev, actor, base digest, command)`. Views query the session per frame;
-there is no JSON snapshot per revision.
+**C7 One revisioned log.** Every change goes through the session, which
+logs `(rev, actor, command)`: undo and redo log the inverse they applied,
+opening a song logs the song. Watchers, the protocol and the crash journal
+replay `changes_since(rev)`; one further back than the newest 1024 changes
+re-reads the song. Views query the session per frame; there is no JSON
+snapshot per revision.
+- A command may name the revision it was written against. If the song has
+  moved on, it is refused and the sender re-reads: no client edits a song
+  it has not seen.
+- Digests belong to the journal's checkpoints (C10), not to each change.
 - Future collaboration would be server-authoritative, last writer wins per
   property. There is no CRDT now, and the log format already allows one
   later.

@@ -1731,6 +1731,65 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
 
+    /// C6: `validate` refuses a song that breaks any invariant the reader
+    /// holds, so an edit can never leave the song in a state that would not
+    /// load again.
+    #[test]
+    fn pattern_c6_validate_refuses_each_broken_invariant() {
+        let good = Song::factory();
+        good.validate().unwrap();
+        type Break = fn(&mut Song);
+        let broken: [(&str, Break); 11] = [
+            ("tempo out of range", |s| s.tempo = 1000.0),
+            ("swing out of range", |s| s.swing = 1.5),
+            ("track length zero", |s| s.tracks[0].length = 0),
+            ("velocity out of range", |s| {
+                s.tracks[0].patterns[0][0] = Some(Step::new(2.0));
+            }),
+            ("instrument that is not a block", |s| {
+                s.tracks[0].target = 9999
+            }),
+            ("missing scene", |s| {
+                s.scenes.pop();
+            }),
+            // Stored values need not lie in today's range (the engine clamps,
+            // so a song outlives a narrowed range); commands check ranges.
+            ("param the module does not have", |s| {
+                s.params
+                    .entry(Slot::MASTER)
+                    .or_default()
+                    .insert("nope".into(), 0.5);
+            }),
+            ("param no audio value can hold", |s| {
+                let p = registered("confu.master").unwrap().params[0].id;
+                s.params
+                    .entry(Slot::MASTER)
+                    .or_default()
+                    .insert(p.into(), 1e300);
+            }),
+            ("an empty param map", |s| {
+                s.params.insert(Slot::MASTER, BTreeMap::new());
+            }),
+            // Routing is a tree by construction (voice, group, master; groups
+            // do not nest), so a cycle cannot be written; its references can
+            // still dangle or collide.
+            ("a voice routed to a group that does not exist", |s| {
+                s.topology.voices[0].group = Some(9999);
+            }),
+            ("two blocks with one ID", |s| {
+                let instrument = s.topology.voices[0].instrument.id;
+                s.topology
+                    .master
+                    .push(Block::new(instrument, "confu.overdrive"));
+            }),
+        ];
+        for (what, breaks) in broken {
+            let mut song = good.clone();
+            breaks(&mut song);
+            assert!(song.validate().is_err(), "accepted: {what}");
+        }
+    }
+
     #[test]
     fn factory_song_reads_back_identically() {
         let song = Song::factory();
