@@ -194,7 +194,7 @@ test('audio-host.starts-audio-from-engine-bytes-when: the worklet compiles the b
 });
 
 for (const quantum of [128, 256]) {
-  test(`the song plays the native render's samples bit for bit in blocks of ${quantum}`, async (t) => {
+  test(`pattern.B13: the song plays the native render's samples bit for bit in blocks of ${quantum}`, async (t) => {
     const native = readWav(readFileSync(join(site, 'native.wav')));
     const { context, audio } = await start(t, { renderQuantumSize: quantum });
     await play(context, audio);

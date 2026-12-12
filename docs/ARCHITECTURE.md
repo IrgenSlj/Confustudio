@@ -237,9 +237,12 @@ threads for independent branches, with bus sums in a fixed order, come at
 M7 if the stress song exports under 10 times real time on a phone-class
 core.
 
-**B13 SIMD.** The engine is built with WASM SIMD128. Voices are laid out
-structure-of-arrays, four lanes, at one fixed width on every target, so
-native equals WASM.
+**B13 SIMD.** The engine is built with WASM SIMD128, and the hello says so
+(F5). Native and WASM render the same bits: the host's tests play the
+factory song against a native render in two block sizes. Voices laid out
+four lanes wide, structure of arrays, wait for a device budget that needs
+them (M9): the budgets hold without, and that rewrite puts every
+instrument's oracle renders at risk.
 
 ## C. Song and session
 
