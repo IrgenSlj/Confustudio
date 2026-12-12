@@ -5,7 +5,10 @@
 use std::path::PathBuf;
 
 use confu_json::Value;
-use confu_song::{ArrangementRow, Command, EngineOp, Project, Scene, Slot, Step, compile, morph};
+use confu_song::{
+    Command, Cue, EngineOp, Patch, PatternId, Project, Row, Scene, Slot, SongId, Step, compile,
+    morph,
+};
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/legacy/doc")
@@ -24,15 +27,30 @@ fn legacy(name: &str) -> Project {
     confu_legacy::open(&read(name)).unwrap()
 }
 
+/// The patch the project's first song compiles to.
+fn patch(project: &Project) -> Patch {
+    compile(project, Cue::first(project))
+}
+
 /// The factory song with one of everything: locks, conditions, ratchets,
 /// micro-timing, a second pattern, an arrangement, param overrides.
 fn rich_song() -> Project {
     let mut project = Project::legacy_factory();
+    let (p1, p2) = (PatternId(0), PatternId(1));
     let commands = vec![
-        Command::SetTempo(97.5),
+        Command::SetTempo {
+            song: SongId(0),
+            tempo: 97.5,
+        },
+        Command::AddPattern {
+            pattern: p2,
+            name: "P2".into(),
+            copy: None,
+            at: 1,
+        },
         Command::SetStep {
             track: 0,
-            pattern: 1,
+            pattern: p2,
             step: 3,
             value: Some(Step {
                 chance: 0.5,
@@ -45,7 +63,7 @@ fn rich_song() -> Project {
         },
         Command::SetStep {
             track: 5,
-            pattern: 0,
+            pattern: p1,
             step: 1,
             value: Some(Step {
                 locks: vec![("cutoff".into(), 900.0)],
@@ -62,7 +80,19 @@ fn rich_song() -> Project {
             id: "snare_snap".into(),
             value: Some(0.3),
         },
-        Command::SetArrangement(vec![ArrangementRow::new(0, 4), ArrangementRow::new(1, 2)]),
+        Command::SetRows {
+            song: SongId(0),
+            rows: vec![
+                Row {
+                    pattern: p1,
+                    bars: 4,
+                },
+                Row {
+                    pattern: p2,
+                    bars: 2,
+                },
+            ],
+        },
     ];
     let scene = |pairs: &[(u32, &str, f64)]| {
         let mut s = Scene::default();
@@ -94,7 +124,7 @@ fn rich_song() -> Project {
 fn factory_song_and_patch() {
     let project = Project::legacy_factory();
     assert_eq!(legacy("factory-song.json"), project);
-    check("factory-patch.json", &compile(&project).to_json());
+    check("factory-patch.json", &patch(&project).to_json());
     // Today's factory song is that save with its kit split per drum.
     let mut split = project;
     split.split_kit();
@@ -123,7 +153,7 @@ fn a_saved_piano_without_a_bridge_setting_compiles_to_the_v1_sound() {
     let saved = project.to_json();
     assert!(!saved.contains("bridge_coupling"));
     let reloaded = Project::from_json(&saved).unwrap();
-    let patch = Patch::from_json(&compile(&reloaded).to_json(), &confu_modules::MODULES).unwrap();
+    let patch = Patch::from_json(&patch(&reloaded).to_json(), &confu_modules::MODULES).unwrap();
     let piano = patch
         .modules
         .iter()
@@ -139,7 +169,7 @@ fn a_saved_piano_without_a_bridge_setting_compiles_to_the_v1_sound() {
 fn rich_song_and_patch() {
     let project = rich_song();
     assert_eq!(legacy("rich-song.json"), project);
-    check("rich-patch.json", &compile(&project).to_json());
+    check("rich-patch.json", &patch(&project).to_json());
 }
 
 #[test]

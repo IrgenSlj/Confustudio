@@ -42,5 +42,13 @@
   "render/performance-demo@48000": {
     "sha256": "419a403812491ef94ae19a31582c68e415a73920e5f631404e0f78304e24565b",
     "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): with the drums (its only 4x module) removed, the gestures render as legacy bit for bit"
+  },
+  "patch/gb1-demo": {
+    "sha256": "37dea464a93e4d67b6ab152eed57115d7d4125d7562e9b3e31929531b4fa44f5",
+    "reason": "2026-12-12: projects with a pattern bank (C11). The v17 rows that gave tracks different patterns migrate to combination patterns (ids 3 to 5), so the patch carries their steps and every sequencer plays the same row list; every render stays bit-identical"
+  },
+  "factory-song": {
+    "sha256": "3c33049e55264260eebe268cec11092cabdbb42f88400c1256032f64489a5762",
+    "reason": "2026-12-12: saved as a version 18 project (C11): songs and a pattern bank replace the single arrangement; the factory's tracks, sound and steps are unchanged"
   }
 }

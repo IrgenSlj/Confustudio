@@ -14,8 +14,8 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_song::{
-    BAR_STEPS, BlockId, Command, MAX_BLOCKS, Pattern, Project, ProjectError, Reader, STEPS, Step,
-    Track, VERSION,
+    BAR_STEPS, BlockId, Command, MAX_BLOCKS, PatternId, Project, ProjectError, Reader, STEPS,
+    Sequence, Step, Steps, Track, VERSION,
 };
 
 use crate::Selection;
@@ -32,13 +32,13 @@ pub enum Clip {
 
 impl Clip {
     /// What `selection` copies: the picked steps, else the shown bar of
-    /// every track. None when the song has no tracks.
+    /// every track, all from the pattern in focus. None when the project
+    /// has no tracks.
     pub fn copy(project: &Project, selection: &Selection) -> Option<Self> {
         let pattern = selection.pattern();
         let picks = selection.picks();
         if let Some(first) = picks.iter().next() {
-            let track = track(project, selection.track()?)?;
-            let steps = &track.patterns[pattern];
+            let steps = &sequence(project, selection.track()?, pattern)?.steps;
             return Some(Self::Steps(
                 picks
                     .iter()
@@ -48,12 +48,12 @@ impl Clip {
         }
         let from = selection.bar() * BAR_STEPS;
         let bars: Vec<_> = (project.tracks().iter())
-            .map(|track| {
-                let steps = &track.patterns[pattern];
-                (
+            .filter_map(|track| {
+                let steps = &sequence(project, track.seq, pattern)?.steps;
+                Some((
                     track.seq,
                     Box::new(core::array::from_fn(|i| steps[from + i].clone())),
-                )
+                ))
             })
             .collect();
         (!bars.is_empty()).then_some(Self::Bar(bars))
@@ -61,30 +61,31 @@ impl Clip {
 
     /// The edit that pastes the clip where `selection` points. Steps land
     /// from the first picked step, else from the shown bar's first; those
-    /// past the track's length are dropped. A bar lands on the shown bar
-    /// of each track it names that the song still has. None when nothing
-    /// would land.
+    /// past the length of the track's sequence are dropped. A bar lands on
+    /// the shown bar of each track it names that the project still has.
+    /// None when nothing would land.
     pub fn paste(&self, project: &Project, selection: &Selection) -> Option<Command> {
         let pattern = selection.pattern();
         match self {
             Self::Steps(steps) => {
                 let id = selection.track()?;
                 let track = track(project, id)?;
+                let sequence = sequence(project, id, pattern)?;
                 let anchor =
                     (selection.picks().iter().next()).unwrap_or(selection.bar() * BAR_STEPS);
-                let mut next = track.patterns[pattern].clone();
+                let mut next = sequence.steps.clone();
                 let mut landed = false;
                 for (offset, step) in steps {
                     let at = anchor + offset;
-                    if at < track.length as usize {
+                    if at < sequence.length as usize {
                         next[at] = step.clone().map(|step| track.fit(step));
                         landed = true;
                     }
                 }
-                landed.then(|| Command::SetPattern {
+                landed.then_some(Command::SetSteps {
                     track: id,
                     pattern,
-                    steps: Box::new(next),
+                    steps: next,
                 })
             }
             Self::Bar(bars) => {
@@ -203,28 +204,29 @@ impl Clip {
     }
 }
 
-/// The edit Clear makes: the picked steps emptied, else the whole pattern
-/// of every track. None when it would change nothing it could name.
+/// The edit Clear makes: the picked steps emptied, else the steps of every
+/// track in the pattern in focus. None when it would change nothing it
+/// could name.
 pub fn clear(project: &Project, selection: &Selection) -> Option<Command> {
     let pattern = selection.pattern();
     let picks = selection.picks();
     if !picks.is_empty() {
         let id = selection.track()?;
-        let mut steps = track(project, id)?.patterns[pattern].clone();
+        let mut steps = sequence(project, id, pattern)?.steps.clone();
         for i in picks.iter() {
             steps[i] = None;
         }
-        return Some(Command::SetPattern {
+        return Some(Command::SetSteps {
             track: id,
             pattern,
-            steps: Box::new(steps),
+            steps,
         });
     }
     let commands: Vec<_> = (project.tracks().iter())
-        .map(|track| Command::SetPattern {
+        .map(|track| Command::SetSteps {
             track: track.seq,
             pattern,
-            steps: Box::new(Pattern::default()),
+            steps: Steps::default(),
         })
         .collect();
     (!commands.is_empty()).then_some(Command::Batch(commands))
@@ -232,6 +234,10 @@ pub fn clear(project: &Project, selection: &Selection) -> Option<Command> {
 
 fn track(project: &Project, id: BlockId) -> Option<&Track> {
     project.tracks().iter().find(|track| track.seq == id)
+}
+
+fn sequence(project: &Project, track: BlockId, pattern: PatternId) -> Option<&Sequence> {
+    project.sequence(track, pattern)
 }
 
 #[cfg(test)]
@@ -245,8 +251,14 @@ mod tests {
         tracks.iter().find(|t| t.name == name).unwrap().seq
     }
 
-    fn pattern(session: &Session, id: BlockId, pattern: usize) -> Pattern {
-        track(session.project(), id).unwrap().patterns[pattern].clone()
+    const P1: PatternId = PatternId(0);
+    const P6: PatternId = PatternId(5);
+
+    fn pattern(session: &Session, id: BlockId, pattern: PatternId) -> Steps {
+        sequence(session.project(), id, pattern)
+            .unwrap()
+            .steps
+            .clone()
     }
 
     /// The factory song with a phrase on the lead: a chord with a lock at
@@ -273,7 +285,7 @@ mod tests {
         for (step, value) in notes.clone() {
             let set = Command::SetStep {
                 track: lead,
-                pattern: 0,
+                pattern: P1,
                 step,
                 value,
             };
@@ -346,6 +358,13 @@ mod tests {
     #[test]
     fn pattern_c9_paste_fits_each_track_and_is_one_undo_step() {
         let (mut session, lead) = phrase();
+        let add = Command::AddPattern {
+            pattern: P6,
+            name: "P6".into(),
+            copy: None,
+            at: 1,
+        };
+        session.apply(Actor::User, None, add, 0.0, false).unwrap();
         let steps = session.copy().unwrap();
         let kick = session.project().tracks()[0].seq;
         assert!(matches!(
@@ -358,8 +377,8 @@ mod tests {
         let rev = session.rev();
         assert!(session.paste(Actor::User, None, 1e6).unwrap());
         assert_eq!(session.rev(), rev + 1);
-        let landed = pattern(&session, kick, 0);
-        let source = pattern(&session, lead, 0);
+        let landed = pattern(&session, kick, P1);
+        let source = pattern(&session, lead, P1);
         let fitted = |step: &Option<Step>| {
             let mut step = step.clone().unwrap();
             (step.note, step.chord) = (None, vec![]);
@@ -377,38 +396,37 @@ mod tests {
         session.undo(Actor::User).unwrap();
         assert_eq!(session.project().to_json(), before);
 
-        // Steps past the track's length are dropped.
-        let length = track(session.project(), kick).unwrap().length as usize;
+        // Steps past the sequence's length are dropped.
+        let length = sequence(session.project(), kick, P1).unwrap().length as usize;
         session.select(Select::Unpick);
         session.select(Select::Pick(length - 1, true));
         assert!(session.paste(Actor::User, None, 3e6).unwrap());
-        let landed = pattern(&session, kick, 0);
+        let landed = pattern(&session, kick, P1);
         assert_eq!(landed[length - 1], fitted(&source[0]));
         let untouched = Project::from_json(&before).unwrap();
-        let untouched = &track(&untouched, kick).unwrap().patterns[0];
+        let untouched = &sequence(&untouched, kick, P1).unwrap().steps;
         assert_eq!(landed[length + 2], untouched[length + 2]);
         session.undo(Actor::User).unwrap();
 
         // A bar onto another pattern of every track, then cleared.
         session.select(Select::Unpick);
         session.copy().unwrap();
-        session.select(Select::Pattern(5));
+        session.select(Select::Pattern(P6));
         assert!(session.paste(Actor::User, None, 4e6).unwrap());
         for t in session.project().tracks() {
             assert_eq!(
-                t.patterns[5][..BAR_STEPS],
-                t.patterns[0][..BAR_STEPS],
+                pattern(&session, t.seq, P6)[..BAR_STEPS],
+                pattern(&session, t.seq, P1)[..BAR_STEPS],
                 "{}",
                 t.name
             );
         }
         assert!(session.clear(Actor::User, 5e6).unwrap());
+        let tracks = session.project().tracks();
         assert!(
-            session
-                .project()
-                .tracks()
+            tracks
                 .iter()
-                .all(|t| t.patterns[5] == Pattern::default())
+                .all(|t| pattern(&session, t.seq, P6).is_empty())
         );
         session.undo(Actor::User).unwrap();
         session.undo(Actor::User).unwrap();
@@ -419,7 +437,7 @@ mod tests {
             Box::new(core::array::from_fn(|i| source[i].clone()));
         let swapped = Clip::Bar(vec![(kick, lead_bar.clone())]).to_json();
         assert!(session.paste(Actor::User, Some(&swapped), 6e6).unwrap());
-        let landed = pattern(&session, kick, 5);
+        let landed = pattern(&session, kick, P6);
         assert_eq!(landed[0], fitted(&lead_bar[0]));
         session.undo(Actor::User).unwrap();
 
@@ -431,6 +449,7 @@ mod tests {
         // With nothing picked, steps land from the shown bar's first step.
         let lengthen = Command::SetLength {
             track: kick,
+            pattern: P6,
             length: 32,
         };
         session
@@ -438,7 +457,7 @@ mod tests {
             .unwrap();
         session.select(Select::Bar(1));
         assert!(session.paste(Actor::User, Some(&steps), 8e6).unwrap());
-        assert_eq!(pattern(&session, kick, 5)[BAR_STEPS], fitted(&source[0]));
+        assert_eq!(pattern(&session, kick, P6)[BAR_STEPS], fitted(&source[0]));
     }
 
     /// C9: any text pastes as a valid edit or is refused; the song stays

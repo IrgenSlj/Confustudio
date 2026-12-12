@@ -28,10 +28,15 @@ USAGE:
         presses.
 
     confu song
-        Print the factory song as JSON, e.g. to edit by hand and render.
+        Print the factory project as JSON, e.g. to edit by hand and render.
 
-    confu compile SONG.json
-        Open a saved song (any version) and print the patch it compiles to.
+    confu open FILE.json
+        Open a saved project (any version, migrating older ones) and print
+        it in the current format.
+
+    confu compile FILE.json
+        Open a saved project (any version) and print the patch its first
+        song compiles to.
 
     confu measure [--write-golden [PATH]]
         Print the module report (level, loudness, quality bar per module) and
@@ -58,6 +63,7 @@ fn main() -> ExitCode {
             println!("{}", confu_song::Project::factory().to_json());
             Ok(())
         }
+        Some("open") => open_project(&args[1..]),
         Some("compile") => compile_song(&args[1..]),
         Some("descriptors") => {
             println!("{}", json::descriptors(confu_modules::REGISTRY));
@@ -91,19 +97,31 @@ fn main() -> ExitCode {
     }
 }
 
-fn compile_song(args: &[String]) -> Result<(), String> {
+/// The one file argument of `confu <command> FILE.json`, read.
+fn read_file(command: &str, args: &[String]) -> Result<String, String> {
     let [path] = args else {
-        return Err("usage: confu compile SONG.json".to_owned());
+        return Err(format!("usage: confu {command} FILE.json"));
     };
-    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-    println!("{}", song_patch(&text)?);
+    std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))
+}
+
+fn open_project(args: &[String]) -> Result<(), String> {
+    let text = read_file("open", args)?;
+    let project = confu_legacy::open(&text).map_err(|e| e.to_string())?;
+    println!("{}", project.to_json());
     Ok(())
 }
 
-/// The patch a saved song of any version compiles to, as JSON.
+fn compile_song(args: &[String]) -> Result<(), String> {
+    println!("{}", song_patch(&read_file("compile", args)?)?);
+    Ok(())
+}
+
+/// The patch a saved project of any version compiles to, as JSON: its
+/// first song, cued at its first pattern.
 fn song_patch(text: &str) -> Result<String, String> {
     let project = confu_legacy::open(text).map_err(|e| e.to_string())?;
-    Ok(confu_song::compile(&project).to_json())
+    Ok(confu_song::compile(&project, confu_song::Cue::first(&project)).to_json())
 }
 
 /// The patch `confu render` uses without a patch file: one oscillator.
@@ -169,7 +187,8 @@ fn render(args: &[String]) -> Result<(), String> {
     }
 
     let patch = if performance_demo {
-        let factory = confu_song::compile(&confu_song::Project::factory()).to_json();
+        let project = confu_song::Project::factory();
+        let factory = confu_song::compile(&project, confu_song::Cue::first(&project)).to_json();
         Patch::from_json(&factory, &confu_modules::MODULES)?
     } else if let Some(path) = patch_path {
         let text =
@@ -347,7 +366,8 @@ mod tests {
 
     #[test]
     fn performance_demo_returns_to_the_dry_groove_after_each_gesture() {
-        let factory = confu_song::compile(&confu_song::Project::factory()).to_json();
+        let project = confu_song::Project::factory();
+        let factory = confu_song::compile(&project, confu_song::Cue::first(&project)).to_json();
         let patch = Patch::from_json(&factory, &confu_modules::MODULES).unwrap();
         let rate = 12_000.0_f32;
         let frame = |beat: f64| (beat * 60.0 * f64::from(rate) / patch.tempo).round() as usize;

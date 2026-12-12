@@ -1,6 +1,7 @@
-//! Per-track automation: drawn breakpoint lanes and LFOs on the track
-//! instrument's params, in musical units. [`crate::compile`] turns them
-//! into the engine's tick-based modulation (`confu_engine::modulation`).
+//! Automation on a track instrument's params, in musical units: drawn
+//! breakpoint lanes, which belong to a pattern's sequence, and LFOs, which
+//! belong to the track. [`crate::compile`] turns them into the engine's
+//! tick-based modulation (`confu_engine::modulation`).
 
 use alloc::format;
 use alloc::string::String;
@@ -12,8 +13,9 @@ use confu_sdk::ModuleDescriptor;
 
 use crate::error::ProjectError;
 use crate::project::{Reader, STEPS};
+use crate::write;
 
-/// Most lanes on a track.
+/// Most lanes in a sequence.
 pub const LANES: usize = 4;
 /// Most LFOs on a track.
 pub const LFOS: usize = 2;
@@ -34,7 +36,7 @@ pub struct Breakpoint {
     pub tension: f64,
 }
 
-/// A drawn curve that sets one param over the track's loop.
+/// A drawn curve that sets one param over the sequence's loop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lane {
     /// Param id on the track's instrument.
@@ -91,180 +93,162 @@ pub struct Lfo {
     pub shape: Vec<Breakpoint>,
 }
 
-/// A track's automation.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Automation {
-    /// At most [`LANES`], one per param.
-    pub lanes: Vec<Lane>,
-    /// At most [`LFOS`].
-    pub lfos: Vec<Lfo>,
+fn param(instrument: &ModuleDescriptor, id: &str) -> Result<(), String> {
+    instrument
+        .param_index(id)
+        .map(|_| ())
+        .ok_or_else(|| format!("{} has no param `{id}`", instrument.id))
 }
 
-impl Automation {
-    /// Nothing automated.
-    pub fn is_empty(&self) -> bool {
-        self.lanes.is_empty() && self.lfos.is_empty()
-    }
+/// 1 to [`MAX_POINTS`] points, strictly ascending in `0..end`, values in
+/// `lo..=1`, tensions in `-1..=1`.
+fn sorted(points: &[Breakpoint], end: f64, lo: f64) -> bool {
+    !points.is_empty()
+        && points.len() <= MAX_POINTS
+        && points.iter().all(|p| {
+            (0.0..end).contains(&p.at)
+                && (lo..=1.0).contains(&p.value)
+                && (-1.0..=1.0).contains(&p.tension)
+        })
+        && points.windows(2).all(|w| w[0].at < w[1].at)
+}
 
-    /// Checks counts, ranges, ordering and that every param exists on
-    /// `instrument`.
-    pub fn check(&self, instrument: &ModuleDescriptor) -> Result<(), String> {
-        if self.lanes.len() > LANES {
-            return Err(format!("a track has at most {LANES} automation lanes"));
-        }
-        if self.lfos.len() > LFOS {
-            return Err(format!("a track has at most {LFOS} LFOs"));
-        }
-        let param = |id: &str| {
-            instrument
-                .param_index(id)
-                .map(|_| ())
-                .ok_or_else(|| format!("{} has no param `{id}`", instrument.id))
-        };
-        let sorted = |points: &[Breakpoint], end: f64, lo: f64| {
-            !points.is_empty()
-                && points.len() <= MAX_POINTS
-                && points.iter().all(|p| {
-                    (0.0..end).contains(&p.at)
-                        && (lo..=1.0).contains(&p.value)
-                        && (-1.0..=1.0).contains(&p.tension)
-                })
-                && points.windows(2).all(|w| w[0].at < w[1].at)
-        };
-        for (i, lane) in self.lanes.iter().enumerate() {
-            param(&lane.param)?;
-            if self.lanes[..i]
-                .iter()
-                .any(|other| other.param == lane.param)
-            {
-                return Err(format!("`{}` has two lanes", lane.param));
-            }
-            if !sorted(&lane.points, STEPS as f64, 0.0) {
-                return Err(format!(
-                    "the `{}` lane needs 1 to {MAX_POINTS} sorted points in range",
-                    lane.param
-                ));
-            }
-        }
-        for lfo in &self.lfos {
-            param(&lfo.param)?;
-            if !(RATE_RANGE.0..=RATE_RANGE.1).contains(&lfo.rate)
-                || !(-1.0..=1.0).contains(&lfo.depth)
-                || !(0.0..1.0).contains(&lfo.phase)
-                || !sorted(&lfo.shape, 1.0, -1.0)
-            {
-                return Err(format!("the LFO on `{}` is out of range", lfo.param));
-            }
-        }
-        Ok(())
+/// Checks a sequence's lanes: at most [`LANES`], one per param, points in
+/// range and order, every param on `instrument`.
+pub fn check_lanes(lanes: &[Lane], instrument: &ModuleDescriptor) -> Result<(), String> {
+    if lanes.len() > LANES {
+        return Err(format!("a sequence has at most {LANES} automation lanes"));
     }
-
-    /// The automation as JSON.
-    pub fn to_value(&self) -> Value {
-        let object = |fields: Vec<(&str, Value)>| {
-            Value::Object(fields.into_iter().map(|(k, v)| (k.into(), v)).collect())
-        };
-        let points = |points: &[Breakpoint]| {
-            Value::Array(
-                points
-                    .iter()
-                    .map(|p| {
-                        Value::Array(vec![
-                            Value::Number(p.at),
-                            Value::Number(p.value),
-                            Value::Number(p.tension),
-                        ])
-                    })
-                    .collect(),
-            )
-        };
-        object(vec![
-            (
-                "lanes",
-                Value::Array(
-                    self.lanes
-                        .iter()
-                        .map(|lane| {
-                            object(vec![
-                                ("param", Value::from(lane.param.as_str())),
-                                ("points", points(&lane.points)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ),
-            (
-                "lfos",
-                Value::Array(
-                    self.lfos
-                        .iter()
-                        .map(|lfo| {
-                            object(vec![
-                                ("param", Value::from(lfo.param.as_str())),
-                                ("rate", Value::Number(lfo.rate)),
-                                ("depth", Value::Number(lfo.depth)),
-                                ("phase", Value::Number(lfo.phase)),
-                                ("retrigger", Value::from(lfo.retrigger.name())),
-                                ("shape", points(&lfo.shape)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ),
-        ])
+    for (i, lane) in lanes.iter().enumerate() {
+        param(instrument, &lane.param)?;
+        if lanes[..i].iter().any(|other| other.param == lane.param) {
+            return Err(format!("`{}` has two lanes", lane.param));
+        }
+        if !sorted(&lane.points, STEPS as f64, 0.0) {
+            return Err(format!(
+                "the `{}` lane needs 1 to {MAX_POINTS} sorted points in range",
+                lane.param
+            ));
+        }
     }
+    Ok(())
+}
 
-    /// Reads automation JSON (shape only; [`Automation::check`] validates).
-    pub fn read(r: &Reader<'_>) -> Result<Self, ProjectError> {
-        let points = |r: Reader<'_>| -> Result<Vec<Breakpoint>, ProjectError> {
-            r.items()?
-                .iter()
-                .map(|p| match p.items()?.as_slice() {
-                    [at, value, tension] => Ok(Breakpoint {
-                        at: at.number()?,
-                        value: value.number()?,
-                        tension: tension.number()?,
-                    }),
-                    _ => Err(p.error("expected [at, value, tension]")),
-                })
-                .collect()
-        };
-        let list = |key| {
-            r.optional(key)
-                .map(|list| list.items())
-                .transpose()
-                .map(Option::unwrap_or_default)
-        };
-        let lanes = list("lanes")?
+/// Checks a track's LFOs: at most [`LFOS`], each in range, every param on
+/// `instrument`.
+pub fn check_lfos(lfos: &[Lfo], instrument: &ModuleDescriptor) -> Result<(), String> {
+    if lfos.len() > LFOS {
+        return Err(format!("a track has at most {LFOS} LFOs"));
+    }
+    for lfo in lfos {
+        param(instrument, &lfo.param)?;
+        if !(RATE_RANGE.0..=RATE_RANGE.1).contains(&lfo.rate)
+            || !(-1.0..=1.0).contains(&lfo.depth)
+            || !(0.0..1.0).contains(&lfo.phase)
+            || !sorted(&lfo.shape, 1.0, -1.0)
+        {
+            return Err(format!("the LFO on `{}` is out of range", lfo.param));
+        }
+    }
+    Ok(())
+}
+
+fn points_value(points: &[Breakpoint]) -> Value {
+    Value::Array(
+        points
+            .iter()
+            .map(|p| {
+                Value::Array(vec![
+                    Value::Number(p.at),
+                    Value::Number(p.value),
+                    Value::Number(p.tension),
+                ])
+            })
+            .collect(),
+    )
+}
+
+/// Lanes as saved.
+pub fn lanes_value(lanes: &[Lane]) -> Value {
+    Value::Array(
+        lanes
             .iter()
             .map(|lane| {
-                Ok(Lane {
-                    param: lane.field("param")?.string()?.into(),
-                    points: points(lane.field("points")?)?,
-                })
+                write::object(vec![
+                    ("param", Value::from(lane.param.as_str())),
+                    ("points", points_value(&lane.points)),
+                ])
             })
-            .collect::<Result<_, ProjectError>>()?;
-        let lfos = list("lfos")?
-            .iter()
+            .collect(),
+    )
+}
+
+/// LFOs as saved.
+pub fn lfos_value(lfos: &[Lfo]) -> Value {
+    Value::Array(
+        lfos.iter()
             .map(|lfo| {
-                Ok(Lfo {
-                    param: lfo.field("param")?.string()?.into(),
-                    rate: lfo.field("rate")?.number()?,
-                    depth: lfo.field("depth")?.number()?,
-                    phase: lfo
-                        .optional("phase")
-                        .map(|phase| phase.number())
-                        .transpose()?
-                        .unwrap_or(0.0),
-                    retrigger: match lfo.optional("retrigger") {
-                        None => Retrigger::Free,
-                        Some(name) => Retrigger::parse(name.string()?)
-                            .ok_or_else(|| name.error("unknown retrigger"))?,
-                    },
-                    shape: points(lfo.field("shape")?)?,
-                })
+                write::object(vec![
+                    ("param", Value::from(lfo.param.as_str())),
+                    ("rate", Value::Number(lfo.rate)),
+                    ("depth", Value::Number(lfo.depth)),
+                    ("phase", Value::Number(lfo.phase)),
+                    ("retrigger", Value::from(lfo.retrigger.name())),
+                    ("shape", points_value(&lfo.shape)),
+                ])
             })
-            .collect::<Result<_, ProjectError>>()?;
-        Ok(Self { lanes, lfos })
-    }
+            .collect(),
+    )
+}
+
+fn read_points(r: Reader<'_>) -> Result<Vec<Breakpoint>, ProjectError> {
+    r.items()?
+        .iter()
+        .map(|p| match p.items()?.as_slice() {
+            [at, value, tension] => Ok(Breakpoint {
+                at: at.number()?,
+                value: value.number()?,
+                tension: tension.number()?,
+            }),
+            _ => Err(p.error("expected [at, value, tension]")),
+        })
+        .collect()
+}
+
+/// Reads an array of lanes (shape only; [`check_lanes`] validates).
+pub fn read_lanes(r: &Reader<'_>) -> Result<Vec<Lane>, ProjectError> {
+    r.items()?
+        .iter()
+        .map(|lane| {
+            Ok(Lane {
+                param: lane.field("param")?.string()?.into(),
+                points: read_points(lane.field("points")?)?,
+            })
+        })
+        .collect()
+}
+
+/// Reads an array of LFOs (shape only; [`check_lfos`] validates).
+pub fn read_lfos(r: &Reader<'_>) -> Result<Vec<Lfo>, ProjectError> {
+    r.items()?
+        .iter()
+        .map(|lfo| {
+            Ok(Lfo {
+                param: lfo.field("param")?.string()?.into(),
+                rate: lfo.field("rate")?.number()?,
+                depth: lfo.field("depth")?.number()?,
+                phase: lfo
+                    .optional("phase")
+                    .map(|phase| phase.number())
+                    .transpose()?
+                    .unwrap_or(0.0),
+                retrigger: match lfo.optional("retrigger") {
+                    None => Retrigger::Free,
+                    Some(name) => Retrigger::parse(name.string()?)
+                        .ok_or_else(|| name.error("unknown retrigger"))?,
+                },
+                shape: read_points(lfo.field("shape")?)?,
+            })
+        })
+        .collect()
 }

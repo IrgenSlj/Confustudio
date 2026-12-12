@@ -7,17 +7,18 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 
+use crate::automation;
 use crate::project::{BARS, Reader, registered};
 use crate::registry;
 use crate::write::{self, id, int, object};
 use crate::{
-    Block, Chain, Command, MAX_BLOCKS, PATTERNS, ProjectError, SCENES, STEPS, Scene, StepEdit,
-    TopologyEdit,
+    Block, Chain, Command, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, ProjectError, SCENES,
+    STEPS, Scene, SongId, StepEdit, TopologyEdit,
 };
 
 impl Command {
     /// Decode a JSON command: it must match its [`registry`] entry, and
-    /// the decoder must read every key. What depends on the song (IDs that
+    /// the decoder must read every key. What depends on the project (IDs that
     /// exist, a param's range) is checked on apply. The schema uses stable
     /// numeric block and track IDs throughout.
     pub fn from_value(value: &Value) -> Result<Self, ProjectError> {
@@ -41,10 +42,12 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
     let num = Value::Number;
     let index = |i: usize| int(i as u32);
     let nullable = |value: Option<Value>| value.unwrap_or(Value::Null);
-    let step = |track, pattern, step| {
+    let pattern = |p: PatternId| int(p.0);
+    let song = |s: SongId| int(s.0);
+    let step = |track, p, step| {
         vec![
             ("track", id(track)),
-            ("pattern", index(pattern)),
+            ("pattern", pattern(p)),
             ("step", index(step)),
         ]
     };
@@ -59,8 +62,12 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
                 ),
             ],
         ),
-        Command::SetTempo(bpm) => ("setTempo", vec![("value", num(*bpm))]),
-        Command::SetSwing(swing) => ("setSwing", vec![("value", num(*swing))]),
+        Command::SetTempo { song: s, tempo } => {
+            ("setTempo", vec![("song", song(*s)), ("tempo", num(*tempo))])
+        }
+        Command::SetSwing { song: s, swing } => {
+            ("setSwing", vec![("song", song(*s)), ("swing", num(*swing))])
+        }
         Command::SetTrackName { track, name } => (
             "setTrackName",
             vec![("track", id(*track)), ("name", Value::from(name.as_str()))],
@@ -96,7 +103,7 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         }
         Command::MoveNote {
             track,
-            pattern,
+            pattern: p,
             from,
             to,
             note,
@@ -104,7 +111,7 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             "moveNote",
             vec![
                 ("track", id(*track)),
-                ("pattern", index(*pattern)),
+                ("pattern", pattern(*p)),
                 ("from", index(*from)),
                 ("to", index(*to)),
                 ("note", int(*note)),
@@ -120,15 +127,15 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             fields.push(("edit", edit_value(edit)));
             ("editStep", fields)
         }
-        Command::SetPattern {
+        Command::SetSteps {
             track,
-            pattern,
+            pattern: p,
             steps,
         } => (
-            "setPattern",
+            "setSteps",
             vec![
                 ("track", id(*track)),
-                ("pattern", index(*pattern)),
+                ("pattern", pattern(*p)),
                 (
                     "steps",
                     write::steps(steps.iter().take(steps.stored_len(1))),
@@ -137,28 +144,97 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         ),
         Command::SetBar {
             track,
-            pattern,
+            pattern: p,
             bar,
             steps,
         } => (
             "setBar",
             vec![
                 ("track", id(*track)),
-                ("pattern", index(*pattern)),
+                ("pattern", pattern(*p)),
                 ("bar", index(*bar)),
                 ("steps", write::steps(steps.iter())),
             ],
         ),
-        Command::SetLength { track, length } => (
+        Command::SetLength {
+            track,
+            pattern: p,
+            length,
+        } => (
             "setLength",
-            vec![("track", id(*track)), ("length", int(*length))],
+            vec![
+                ("track", id(*track)),
+                ("pattern", pattern(*p)),
+                ("length", int(*length)),
+            ],
         ),
-        Command::SetAutomation { track, automation } => (
-            "setAutomation",
-            vec![("track", id(*track)), ("automation", automation.to_value())],
+        Command::SetLanes {
+            track,
+            pattern: p,
+            lanes,
+        } => (
+            "setLanes",
+            vec![
+                ("track", id(*track)),
+                ("pattern", pattern(*p)),
+                ("lanes", automation::lanes_value(lanes)),
+            ],
         ),
-        Command::SetArrangement(rows) => {
-            ("setArrangement", vec![("rows", write::arrangement(rows))])
+        Command::SetLfos { track, lfos } => (
+            "setLfos",
+            vec![
+                ("track", id(*track)),
+                ("lfos", automation::lfos_value(lfos)),
+            ],
+        ),
+        Command::SetRows { song: s, rows } => (
+            "setRows",
+            vec![("song", song(*s)), ("rows", write::rows(rows))],
+        ),
+        Command::AddPattern {
+            pattern: p,
+            name,
+            copy,
+            at,
+        } => {
+            let mut fields = vec![
+                ("pattern", pattern(*p)),
+                ("name", Value::from(name.as_str())),
+            ];
+            fields.extend(copy.map(|c| ("copy", pattern(c))));
+            fields.push(("at", index(*at)));
+            ("addPattern", fields)
+        }
+        Command::RemovePattern(p) => ("removePattern", vec![("pattern", pattern(*p))]),
+        Command::RenamePattern { pattern: p, name } => (
+            "renamePattern",
+            vec![
+                ("pattern", pattern(*p)),
+                ("name", Value::from(name.as_str())),
+            ],
+        ),
+        Command::MovePattern { pattern: p, at } => (
+            "movePattern",
+            vec![("pattern", pattern(*p)), ("at", index(*at))],
+        ),
+        Command::AddSong {
+            song: s,
+            name,
+            copy,
+            at,
+        } => {
+            let mut fields = vec![("song", song(*s)), ("name", Value::from(name.as_str()))];
+            fields.extend(copy.map(|c| ("copy", song(c))));
+            fields.push(("at", index(*at)));
+            ("addSong", fields)
+        }
+        Command::RemoveSong(s) => ("removeSong", vec![("song", song(*s))]),
+        Command::RenameSong { song: s, name } => (
+            "renameSong",
+            vec![("song", song(*s)), ("name", Value::from(name.as_str()))],
+        ),
+        Command::MoveSong { song: s, at } => {
+            ("moveSong", vec![("song", song(*s)), ("at", index(*at))])
         }
         Command::SetScene { index: at, scene } => (
             "setScene",
@@ -360,7 +436,11 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
     let kind = r.field("type")?;
     let id = |field| r.field(field)?.block_id();
     let track = || id("track");
-    let pattern = || Ok(r.field("pattern")?.index(PATTERNS)? as usize);
+    let pattern = || Ok(PatternId(r.field("pattern")?.index(MAX_PATTERNS)?));
+    let song = || Ok(SongId(r.field("song")?.index(MAX_SONGS)?));
+    let name = || Ok(r.field("name")?.string()?.to_owned());
+    let at = |len| Ok(r.field("at")?.index(len)? as usize);
+    let copy = |len| r.optional("copy").map(|c| c.index(len)).transpose();
     let index = || Ok(r.field("index")?.integer_in(0, MAX_BLOCKS as u32)? as usize);
     let chain = || {
         let r = r.field("chain")?;
@@ -384,8 +464,14 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
                 .map(|v| v.sample_ref())
                 .transpose()?,
         }),
-        "setTempo" => Ok(Command::SetTempo(r.field("value")?.number()?)),
-        "setSwing" => Ok(Command::SetSwing(r.field("value")?.number()?)),
+        "setTempo" => Ok(Command::SetTempo {
+            song: song()?,
+            tempo: r.field("tempo")?.number()?,
+        }),
+        "setSwing" => Ok(Command::SetSwing {
+            song: song()?,
+            swing: r.field("swing")?.number()?,
+        }),
         "setTrackName" => Ok(Command::SetTrackName {
             track: track()?,
             name: r.field("name")?.string()?.to_owned(),
@@ -420,10 +506,10 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             to: r.field("to")?.index(STEPS)? as usize,
             note: r.field("note")?.semitones()?,
         }),
-        "setPattern" => Ok(Command::SetPattern {
+        "setSteps" => Ok(Command::SetSteps {
             track: track()?,
             pattern: pattern()?,
-            steps: Box::new(r.field("steps")?.pattern(None)?),
+            steps: r.field("steps")?.steps(None)?,
         }),
         "editStep" => {
             let e = r.field("edit")?;
@@ -495,17 +581,52 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
         }),
         "setLength" => Ok(Command::SetLength {
             track: track()?,
+            pattern: pattern()?,
             length: r.field("length")?.integer_in(1, STEPS as u32)?,
         }),
-        "setAutomation" => {
-            let field = r.field("automation")?;
-            let automation = crate::Automation::read(&field)?;
-            Ok(Command::SetAutomation {
-                track: track()?,
-                automation: Box::new(automation),
-            })
-        }
-        "setArrangement" => Ok(Command::SetArrangement(r.field("rows")?.arrangement()?)),
+        "setLanes" => Ok(Command::SetLanes {
+            track: track()?,
+            pattern: pattern()?,
+            lanes: automation::read_lanes(&r.field("lanes")?)?,
+        }),
+        "setLfos" => Ok(Command::SetLfos {
+            track: track()?,
+            lfos: automation::read_lfos(&r.field("lfos")?)?,
+        }),
+        "setRows" => Ok(Command::SetRows {
+            song: song()?,
+            rows: r.field("rows")?.rows(None)?,
+        }),
+        "addPattern" => Ok(Command::AddPattern {
+            pattern: pattern()?,
+            name: name()?,
+            copy: copy(MAX_PATTERNS)?.map(PatternId),
+            at: at(MAX_PATTERNS)?,
+        }),
+        "removePattern" => Ok(Command::RemovePattern(pattern()?)),
+        "renamePattern" => Ok(Command::RenamePattern {
+            pattern: pattern()?,
+            name: name()?,
+        }),
+        "movePattern" => Ok(Command::MovePattern {
+            pattern: pattern()?,
+            at: at(MAX_PATTERNS)?,
+        }),
+        "addSong" => Ok(Command::AddSong {
+            song: song()?,
+            name: name()?,
+            copy: copy(MAX_SONGS)?.map(SongId),
+            at: at(MAX_SONGS)?,
+        }),
+        "removeSong" => Ok(Command::RemoveSong(song()?)),
+        "renameSong" => Ok(Command::RenameSong {
+            song: song()?,
+            name: name()?,
+        }),
+        "moveSong" => Ok(Command::MoveSong {
+            song: song()?,
+            at: at(MAX_SONGS)?,
+        }),
         "setScene" => Ok(Command::SetScene {
             index: r.field("index")?.index(SCENES)? as usize,
             scene: Box::new(Scene {
@@ -665,8 +786,8 @@ pub(crate) mod tests {
     #[test]
     fn pattern_c4_a_command_refuses_keys_no_decoder_reads() {
         let step = r#""type":"editStep","track":0,"pattern":0,"step":0"#;
-        let cases: [(String, &str); 7] = [
-            (r#"{"type":"setTempo","value":120}"#.into(), "ramp"),
+        let cases: [(String, &str); 9] = [
+            (r#"{"type":"setTempo","song":0,"tempo":120}"#.into(), "ramp"),
             (
                 format!(r#"{{{step},"edit":{{"velocity":0.5}}}}"#),
                 "edit.note",
@@ -688,16 +809,26 @@ pub(crate) mod tests {
                 "block.preset",
             ),
             (
-                r#"{"type":"batch","commands":[{"type":"setSwing","value":0.1},
-                    {"type":"batch","commands":[{"type":"setSwing","value":0}]}]}"#
+                r#"{"type":"batch","commands":[{"type":"setSwing","song":0,"swing":0.1},
+                    {"type":"batch","commands":[{"type":"setSwing","song":0,"swing":0}]}]}"#
                     .into(),
                 "commands.1.commands.0.ramp",
             ),
             (
-                r#"{"type":"setAutomation","track":0,"automation":{"lfos":[{
-                    "param":"cutoff","rate":1,"depth":0.5,"shape":[[0,1,0]]}]}}"#
+                r#"{"type":"setLfos","track":0,"lfos":[{
+                    "param":"cutoff","rate":1,"depth":0.5,"shape":[[0,1,0]]}]}"#
                     .into(),
-                "automation.lfos.0.sync",
+                "lfos.0.sync",
+            ),
+            (
+                r#"{"type":"setLanes","track":0,"pattern":0,"lanes":[{
+                    "param":"cutoff","points":[[0,1,0]]}]}"#
+                    .into(),
+                "lanes.0.shape",
+            ),
+            (
+                r#"{"type":"setRows","song":0,"rows":[{"pattern":0,"bars":4}]}"#.into(),
+                "rows.0.lanes",
             ),
         ];
         for (text, path) in cases {
@@ -718,8 +849,8 @@ pub(crate) mod tests {
     pub(crate) const SAMPLES: &[&str] = &[
         r#"{"type":"setSample","block":3,"sample":{"hash":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a","name":"kick.wav","bytes":4116}}"#,
         r#"{"type":"setSample","block":3,"sample":null}"#,
-        r#"{"type":"setTempo","value":128.5}"#,
-        r#"{"type":"setSwing","value":0.25}"#,
+        r#"{"type":"setTempo","song":1,"tempo":128.5}"#,
+        r#"{"type":"setSwing","song":0,"swing":0.25}"#,
         r#"{"type":"setTrackName","track":0,"name":"Kick"}"#,
         r##"{"type":"setTrackColour","track":0,"colour":"#a1b2c3"}"##,
         r#"{"type":"setTrackColour","track":0,"colour":null}"#,
@@ -743,12 +874,26 @@ pub(crate) mod tests {
         r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"pitch":-2.5}}"#,
         r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"lock":"cutoff","value":0.5}}"#,
         r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"lock":"cutoff","value":null}}"#,
-        r#"{"type":"setPattern","track":0,"pattern":2,"steps":[null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}"#,
-        r#"{"type":"setPattern","track":0,"pattern":2,"steps":[null]}"#,
+        r#"{"type":"setSteps","track":0,"pattern":2,"steps":[null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}"#,
+        r#"{"type":"setSteps","track":0,"pattern":2,"steps":[null]}"#,
         r#"{"type":"setBar","track":0,"pattern":2,"bar":1,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}"#,
-        r#"{"type":"setLength","track":0,"length":12}"#,
-        r#"{"type":"setAutomation","track":0,"automation":{"lanes":[{"param":"cutoff","points":[[0,0.25,0],[8,1,-0.5]]}],"lfos":[]}}"#,
-        r#"{"type":"setArrangement","rows":[{"pattern":0,"bars":4},{"pattern":1,"bars":2,"lanes":{"0":3}}]}"#,
+        r#"{"type":"setLength","track":0,"pattern":2,"length":12}"#,
+        r#"{"type":"setLanes","track":0,"pattern":2,"lanes":[{"param":"cutoff","points":[[0,0.25,0],[8,1,-0.5]]}]}"#,
+        r#"{"type":"setLanes","track":0,"pattern":2,"lanes":[]}"#,
+        r#"{"type":"setLfos","track":0,"lfos":[{"param":"cutoff","rate":32,"depth":-0.5,"phase":0.25,"retrigger":"note","shape":[[0,1,0],[0.5,-1,0.5]]}]}"#,
+        r#"{"type":"setLfos","track":0,"lfos":[]}"#,
+        r#"{"type":"setRows","song":0,"rows":[{"pattern":0,"bars":4},{"pattern":15,"bars":2}]}"#,
+        r#"{"type":"setRows","song":0,"rows":[]}"#,
+        r#"{"type":"addPattern","pattern":1,"name":"Break","copy":0,"at":1}"#,
+        r#"{"type":"addPattern","pattern":15,"name":"P16","at":0}"#,
+        r#"{"type":"removePattern","pattern":1}"#,
+        r#"{"type":"renamePattern","pattern":1,"name":"Chorus"}"#,
+        r#"{"type":"movePattern","pattern":1,"at":0}"#,
+        r#"{"type":"addSong","song":1,"name":"Encore","copy":0,"at":1}"#,
+        r#"{"type":"addSong","song":15,"name":"Live set","at":0}"#,
+        r#"{"type":"removeSong","song":1}"#,
+        r#"{"type":"renameSong","song":1,"name":"Opener"}"#,
+        r#"{"type":"moveSong","song":1,"at":0}"#,
         r#"{"type":"setScene","index":7,"params":{"3":{"cutoff":0.25}}}"#,
         r#"{"type":"insertBlock","chain":{"kind":"voice","instrument":3},"index":0,"block":{"id":40,"module":"confu.overdrive","bypass":true,"trails":true}}"#,
         r#"{"type":"insertBlock","chain":{"kind":"master"},"index":1,"block":{"id":41,"module":"confu.ducker","key":0}}"#,
@@ -777,7 +922,7 @@ pub(crate) mod tests {
         r#"{"type":"moveGroup","group":50,"step":-1}"#,
         r#"{"type":"resizeGroup","group":50,"grow":true}"#,
         r#"{"type":"renameGroup","group":50,"name":"Perc"}"#,
-        r#"{"type":"batch","commands":[{"type":"setSwing","value":0},{"type":"batch","commands":[]}]}"#,
+        r#"{"type":"batch","commands":[{"type":"setSwing","song":0,"swing":0},{"type":"batch","commands":[]}]}"#,
     ];
 
     /// D1: the writer writes what the decoder reads. Each sample decodes,
@@ -834,10 +979,12 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(
-            decode(r#"{"type":"setAutomation","track":0,"automation":{"lanes":null,"lfos":[]}}"#),
-            Ok(Command::SetAutomation {
-                track: 0,
-                automation: Box::default()
+            decode(r#"{"type":"addPattern","pattern":1,"name":"B","copy":null,"at":1}"#),
+            Ok(Command::AddPattern {
+                pattern: PatternId(1),
+                name: String::from("B"),
+                copy: None,
+                at: 1
             })
         );
     }

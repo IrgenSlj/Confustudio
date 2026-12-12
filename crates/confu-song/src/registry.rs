@@ -4,8 +4,8 @@
 //! [`crate::Command::from_value`] checks a command against its entry
 //! before decoding it, and the JSON Schema and the command reference are
 //! generated from this table, so the interface, scripts and the assistant
-//! meet one contract. Ranges bound what a client may bring in: a song may
-//! hold values outside them (a range narrowed since it was saved), and undo
+//! meet one contract. Ranges bound what a client may bring in: a project
+//! may hold values outside them (a range narrowed since it was saved), and undo
 //! and scene recall put those back.
 
 use alloc::format;
@@ -18,9 +18,9 @@ use confu_sdk::Family;
 use crate::ProjectError;
 use crate::automation::{LANES, LFOS, MAX_POINTS, RATE_RANGE};
 use crate::project::{
-    BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_RATCHET,
-    MICRO_RANGE, NOTE_LENGTH, PATTERNS, Reader, SAMPLE_NAME, SCENES, SONG_ROWS, STEPS, TEMPO_RANGE,
-    TRACK_NAME, check_colour, registered,
+    BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS,
+    MAX_RATCHET, MAX_SONGS, MICRO_RANGE, NOTE_LENGTH, PATTERN_NAME, Reader, SAMPLE_NAME, SCENES,
+    SONG_NAME, SONG_ROWS, STEPS, TEMPO_RANGE, TRACK_NAME, check_colour, registered,
 };
 use crate::topology::{GROUP_NAME, MAX_BLOCKS, MAX_RETURNS};
 
@@ -32,7 +32,7 @@ pub use schema::schema;
 
 /// Raised when a command or field changes meaning or goes away; adding
 /// one does not.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Deepest nesting of batches: a batch at this depth is refused.
 pub const MAX_DEPTH: usize = 8;
@@ -267,7 +267,8 @@ const fn index(len: usize) -> Type {
 const ANY: Type = number(f64::NEG_INFINITY, f64::INFINITY, "");
 const UNIT: Type = number(0.0, 1.0, "");
 const ID: Type = Type::Id;
-const PATTERN: Type = index(PATTERNS);
+const PATTERN: Type = index(MAX_PATTERNS);
+const SONG: Type = index(MAX_SONGS);
 const STEP: Type = index(STEPS);
 const SEND: Type = index(MAX_RETURNS);
 const SLOT: Type = integer(0, MAX_BLOCKS as i64, "");
@@ -511,74 +512,70 @@ pub const CHAIN_DEF: Def = Def {
     ]),
 };
 
-/// Automation of one track.
-pub const AUTOMATION_DEF: Def = Def {
-    name: "automation",
-    doc: "A track's automation: drawn lanes and LFOs on its instrument's params.",
-    ty: Type::Object(&[
-        optional(
-            "lanes",
-            Type::List {
-                item: &Type::Object(&[
-                    field("param", Type::Param, "The param, unique among lanes."),
-                    field(
-                        "points",
-                        Type::List {
-                            item: &Type::Tuple(&[
-                                below(0.0, STEPS as f64, "steps"),
-                                UNIT,
-                                number(-1.0, 1.0, ""),
-                            ]),
-                            min: 1,
-                            max: Some(MAX_POINTS),
-                        },
-                        "Breakpoints `[at, value, tension]`, ascending in `at`; \
-                         value is normalized, tension bends the segment after it.",
-                    ),
-                ]),
-                min: 0,
-                max: Some(LANES),
-            },
-            "Drawn lanes.",
-        ),
-        optional(
-            "lfos",
-            Type::List {
-                item: &Type::Object(&[
-                    field("param", Type::Param, "The param it moves."),
-                    field(
-                        "rate",
-                        number(RATE_RANGE.0, RATE_RANGE.1, "steps"),
-                        "One cycle.",
-                    ),
-                    field("depth", number(-1.0, 1.0, ""), "Normalized amount."),
-                    optional("phase", below(0.0, 1.0, ""), "Start phase; absent is 0."),
-                    optional(
-                        "retrigger",
-                        Type::Choice(&["free", "bar", "note"]),
-                        "What restarts it: nothing (from the song's start), each bar \
-                         or each note; absent is free.",
-                    ),
-                    field(
-                        "shape",
-                        Type::List {
-                            item: &Type::Tuple(&[
-                                below(0.0, 1.0, ""),
-                                number(-1.0, 1.0, ""),
-                                number(-1.0, 1.0, ""),
-                            ]),
-                            min: 1,
-                            max: Some(MAX_POINTS),
-                        },
-                        "One cycle as breakpoints `[at, value, tension]`, ascending in `at`.",
-                    ),
-                ]),
-                min: 0,
-                max: Some(LFOS),
-            },
-            "LFOs.",
-        ),
-    ]),
+/// A sequence's automation lanes.
+pub const LANES_DEF: Def = Def {
+    name: "lanes",
+    doc: "Lanes drawn on the track's instrument params, for one pattern.",
+    ty: Type::List {
+        item: &Type::Object(&[
+            field("param", Type::Param, "The param, unique among lanes."),
+            field(
+                "points",
+                Type::List {
+                    item: &Type::Tuple(&[
+                        below(0.0, STEPS as f64, "steps"),
+                        UNIT,
+                        number(-1.0, 1.0, ""),
+                    ]),
+                    min: 1,
+                    max: Some(MAX_POINTS),
+                },
+                "Breakpoints `[at, value, tension]`, ascending in `at`; \
+                 value is normalized, tension bends the segment after it.",
+            ),
+        ]),
+        min: 0,
+        max: Some(LANES),
+    },
+};
+
+/// A track's LFOs.
+pub const LFOS_DEF: Def = Def {
+    name: "lfos",
+    doc: "LFOs on the track's instrument params; they run in every pattern.",
+    ty: Type::List {
+        item: &Type::Object(&[
+            field("param", Type::Param, "The param it moves."),
+            field(
+                "rate",
+                number(RATE_RANGE.0, RATE_RANGE.1, "steps"),
+                "One cycle.",
+            ),
+            field("depth", number(-1.0, 1.0, ""), "Normalized amount."),
+            optional("phase", below(0.0, 1.0, ""), "Start phase; absent is 0."),
+            optional(
+                "retrigger",
+                Type::Choice(&["free", "bar", "note"]),
+                "What restarts it: nothing (from the song's start), each bar \
+                 or each note; absent is free.",
+            ),
+            field(
+                "shape",
+                Type::List {
+                    item: &Type::Tuple(&[
+                        below(0.0, 1.0, ""),
+                        number(-1.0, 1.0, ""),
+                        number(-1.0, 1.0, ""),
+                    ]),
+                    min: 1,
+                    max: Some(MAX_POINTS),
+                },
+                "One cycle as breakpoints `[at, value, tension]`, ascending in `at`.",
+            ),
+        ]),
+        min: 0,
+        max: Some(LFOS),
+    },
 };
 
 /// Param values by block.
@@ -596,27 +593,18 @@ pub const PARAMS_DEF: Def = Def {
     },
 };
 
-/// One section of the arrangement.
+/// One row of a song.
 pub const ROW_DEF: Def = Def {
     name: "row",
-    doc: "A section of the arrangement.",
+    doc: "A row of a song: a pattern played for some bars.",
     ty: Type::Object(&[
-        field("pattern", PATTERN, "The pattern every track plays."),
+        field("pattern", PATTERN, "The pattern, by ID."),
         field("bars", integer(1, MAX_BARS as i64, "bars"), "Length."),
-        optional(
-            "lanes",
-            Type::Map {
-                key: Key::Id,
-                value: &PATTERN,
-                max: None,
-            },
-            "Track ID → pattern, for tracks that play another one.",
-        ),
     ]),
 };
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 11] = [
+pub const DEFS: [&Def; 12] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -625,14 +613,32 @@ pub const DEFS: [&Def; 11] = [
     &VOICE_DEF,
     &CHAIN_DEF,
     &SAMPLE_DEF,
-    &AUTOMATION_DEF,
+    &LANES_DEF,
+    &LFOS_DEF,
     &PARAMS_DEF,
     &ROW_DEF,
 ];
 
 const TRACK: Field = field("track", ID, "The track, by ID.");
 const BLOCK: Field = field("block", ID, "The block, by ID.");
-const AT_PATTERN: Field = field("pattern", PATTERN, "Pattern, from 0.");
+const AT_PATTERN: Field = field("pattern", PATTERN, "The pattern, by ID.");
+const AT_SONG: Field = field("song", SONG, "The song, by ID.");
+const PATTERN_NAME_FIELD: Field = field(
+    "name",
+    Type::Text {
+        min: 1,
+        max: PATTERN_NAME,
+    },
+    "Its name.",
+);
+const SONG_NAME_FIELD: Field = field(
+    "name",
+    Type::Text {
+        min: 1,
+        max: SONG_NAME,
+    },
+    "Its name.",
+);
 const AT_STEP: Field = field("step", STEP, "Step, from 0.");
 const GROUP: Field = field("group", ID, "The group, by strip ID.");
 const GROUP_NAME_FIELD: Field = field(
@@ -670,19 +676,25 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setTempo",
-        "Set the tempo.",
+        "Set a song's tempo.",
         Undo::Merge,
-        &[field(
-            "value",
-            number(TEMPO_RANGE.0, TEMPO_RANGE.1, "BPM"),
-            "Tempo.",
-        )],
+        &[
+            AT_SONG,
+            field(
+                "tempo",
+                number(TEMPO_RANGE.0, TEMPO_RANGE.1, "BPM"),
+                "Tempo.",
+            ),
+        ],
     ),
     spec(
         "setSwing",
-        "Set the swing.",
+        "Set a song's swing.",
         Undo::Merge,
-        &[field("value", UNIT, "Swing: 0 straight, 1 the most.")],
+        &[
+            AT_SONG,
+            field("swing", UNIT, "Swing: 0 straight, 1 the most."),
+        ],
     ),
     spec(
         "setTrackName",
@@ -823,8 +835,8 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
-        "setPattern",
-        "Replace a whole pattern of one track (paste, clear).",
+        "setSteps",
+        "Replace all the steps of one track in a pattern (paste, clear).",
         Undo::Merge,
         &[
             TRACK,
@@ -842,7 +854,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setBar",
-        "Replace one bar of a pattern; the rest of it is kept.",
+        "Replace one bar of a track in a pattern; the rest is kept.",
         Undo::Step,
         &[
             TRACK,
@@ -861,35 +873,112 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setLength",
-        "Set how many steps a track plays; steps past it are kept.",
+        "Set how many steps a track plays in a pattern; steps past it are kept.",
         Undo::Merge,
         &[
             TRACK,
+            AT_PATTERN,
             field("length", integer(1, STEPS as i64, "steps"), "Length."),
         ],
     ),
     spec(
-        "setAutomation",
-        "Replace a track's automation.",
+        "setLanes",
+        "Replace a track's automation lanes in a pattern.",
         Undo::Merge,
         &[
             TRACK,
-            field("automation", Type::Def(&AUTOMATION_DEF), "The automation."),
+            AT_PATTERN,
+            field("lanes", Type::Def(&LANES_DEF), "The lanes."),
         ],
     ),
     spec(
-        "setArrangement",
-        "Replace the arrangement.",
+        "setLfos",
+        "Replace a track's LFOs.",
         Undo::Merge,
-        &[field(
-            "rows",
-            Type::List {
-                item: &Type::Def(&ROW_DEF),
-                min: 0,
-                max: Some(SONG_ROWS),
-            },
-            "Its sections in order; none loops the current pattern.",
-        )],
+        &[TRACK, field("lfos", Type::Def(&LFOS_DEF), "The LFOs.")],
+    ),
+    spec(
+        "setRows",
+        "Replace a song's rows.",
+        Undo::Merge,
+        &[
+            AT_SONG,
+            field(
+                "rows",
+                Type::List {
+                    item: &Type::Def(&ROW_DEF),
+                    min: 0,
+                    max: Some(SONG_ROWS),
+                },
+                "Its rows in order; none loops the current pattern.",
+            ),
+        ],
+    ),
+    spec(
+        "addPattern",
+        "Add a pattern to the bank: a copy of another, which then changes \
+         apart, or empty.",
+        Undo::Step,
+        &[
+            field("pattern", PATTERN, "Its ID, unused in the bank."),
+            PATTERN_NAME_FIELD,
+            optional("copy", PATTERN, "The pattern to copy; absent is empty."),
+            field("at", index(MAX_PATTERNS), "Its place in the bank, from 0."),
+        ],
+    ),
+    spec(
+        "removePattern",
+        "Remove a pattern and every song row that plays it; the bank keeps \
+         at least one.",
+        Undo::Step,
+        &[AT_PATTERN],
+    ),
+    spec(
+        "renamePattern",
+        "Rename a pattern.",
+        Undo::Merge,
+        &[AT_PATTERN, PATTERN_NAME_FIELD],
+    ),
+    spec(
+        "movePattern",
+        "Move a pattern in the bank.",
+        Undo::Step,
+        &[
+            AT_PATTERN,
+            field("at", index(MAX_PATTERNS), "Its new place, from 0."),
+        ],
+    ),
+    spec(
+        "addSong",
+        "Add a song: a copy of another's tempo, swing and rows, or empty.",
+        Undo::Step,
+        &[
+            field("song", SONG, "Its ID, unused in the project."),
+            SONG_NAME_FIELD,
+            optional("copy", SONG, "The song to copy; absent is empty."),
+            field("at", index(MAX_SONGS), "Its place among the songs, from 0."),
+        ],
+    ),
+    spec(
+        "removeSong",
+        "Remove a song; the project keeps at least one.",
+        Undo::Step,
+        &[AT_SONG],
+    ),
+    spec(
+        "renameSong",
+        "Rename a song.",
+        Undo::Merge,
+        &[AT_SONG, SONG_NAME_FIELD],
+    ),
+    spec(
+        "moveSong",
+        "Move a song among the songs.",
+        Undo::Step,
+        &[
+            AT_SONG,
+            field("at", index(MAX_SONGS), "Its new place, from 0."),
+        ],
     ),
     spec(
         "setScene",
@@ -1538,7 +1627,7 @@ pub(crate) mod tests {
             }
             Type::Def(def) => return cases(&def.ty),
             Type::Command => (
-                vec![confu_json::parse(r#"{"type":"setSwing","value":0}"#).unwrap()],
+                vec![confu_json::parse(r#"{"type":"setSwing","song":0,"swing":0}"#).unwrap()],
                 vec![confu_json::parse(r#"{"type":"setSwung","value":0}"#).unwrap()],
             ),
         };
@@ -1666,7 +1755,7 @@ pub(crate) mod tests {
     #[test]
     fn batches_nest_to_a_bound() {
         let nested = |depth: usize| {
-            let mut text = String::from(r#"{"type":"setSwing","value":0}"#);
+            let mut text = String::from(r#"{"type":"setSwing","song":0,"swing":0}"#);
             for _ in 0..depth {
                 text = format!(r#"{{"type":"batch","commands":[{text}]}}"#);
             }

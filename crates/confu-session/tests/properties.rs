@@ -15,12 +15,12 @@
 use confu_engine::{Engine, Patch};
 use confu_session::{Actor, History, Session, SessionError};
 use confu_song::{
-    ArrangementRow, Command, EngineState, MAX_CHORD, MAX_LOCKS, PATTERNS, Project, STEPS, Slot,
-    Step, StepEdit, TopologyEdit, TrackKind, compile, condition_is_valid, diff,
+    Command, EngineState, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot, SongId, Step,
+    StepEdit, Steps, TopologyEdit, TrackKind, condition_is_valid, diff,
 };
 
 mod common;
-use common::send;
+use common::{compile, send};
 
 /// xorshift64*: tiny, deterministic, good enough to pick edits.
 struct Rng(u64);
@@ -136,20 +136,41 @@ fn random_command(r: &mut Rng, project: &Project) -> Command {
     }
 }
 
+/// A pattern of the bank, at random.
+fn any_pattern(r: &mut Rng, project: &Project) -> PatternId {
+    project.patterns()[r.below(project.patterns().len())].id
+}
+
+/// A song of the project, at random.
+fn any_song(r: &mut Rng, project: &Project) -> SongId {
+    project.songs()[r.below(project.songs().len())].id
+}
+
 /// A valid edit that keeps the graph: what `diff` moves an engine through.
 fn random_edit(r: &mut Rng, project: &Project) -> Command {
+    edit_within(r, project, 2)
+}
+
+/// A random edit holding batches at most `depth` deep.
+fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
     let track = r.below(project.tracks().len());
-    let pattern = r.below(PATTERNS);
+    let pattern = any_pattern(r, project);
     let step = r.below(STEPS);
-    match r.below(11) {
+    match r.below(15) {
         0 | 1 => Command::SetStep {
             track: project.tracks()[track].seq,
             pattern,
             step,
             value: r.chance(0.7).then(|| random_step(r, project, track)),
         },
-        2 => Command::SetTempo((60 + r.below(120)) as f64),
-        3 => Command::SetSwing(r.unit()),
+        2 => Command::SetTempo {
+            song: any_song(r, project),
+            tempo: (60 + r.below(120)) as f64,
+        },
+        3 => Command::SetSwing {
+            song: any_song(r, project),
+            swing: r.unit(),
+        },
         4 => {
             let (slot, kind) = Slot::FIXED[r.below(Slot::FIXED.len())];
             let d = confu_modules::REGISTRY
@@ -165,30 +186,61 @@ fn random_edit(r: &mut Rng, project: &Project) -> Command {
             }
         }
         5 => {
-            let mut rows = project.arrangement().to_vec();
+            let song = any_song(r, project);
+            let mut rows = project.song(song).unwrap().rows.clone();
             if rows.is_empty() || (rows.len() < 64 && r.chance(0.6)) {
-                rows.push(ArrangementRow::new(
-                    r.below(PATTERNS) as u32,
-                    1 + r.below(8) as u32,
-                ));
+                rows.push(Row {
+                    pattern: any_pattern(r, project),
+                    bars: 1 + r.below(8) as u32,
+                });
             } else {
                 rows.remove(r.below(rows.len()));
             }
-            Command::SetArrangement(rows)
+            Command::SetRows { song, rows }
         }
         6 => {
             // Paste (a copy of another pattern) or clear.
-            let source = r.below(PATTERNS);
+            let id = project.tracks()[track].seq;
+            let source = any_pattern(r, project);
             let steps = if r.chance(0.5) {
-                Box::new(project.tracks()[track].patterns[source].clone())
+                project.sequence(id, source).unwrap().steps.clone()
             } else {
-                Box::default()
+                Steps::default()
             };
-            Command::SetPattern {
-                track: project.tracks()[track].seq,
+            Command::SetSteps {
+                track: id,
                 pattern,
                 steps,
             }
+        }
+        11 => match project.fresh_pattern_id() {
+            // A new pattern, empty or a copy, anywhere in the bank.
+            Some(id) => Command::AddPattern {
+                pattern: id,
+                name: "New".into(),
+                copy: r.chance(0.5).then(|| any_pattern(r, project)),
+                at: r.below(project.patterns().len() + 1),
+            },
+            None => Command::MovePattern {
+                pattern,
+                at: r.below(project.patterns().len()),
+            },
+        },
+        12 if project.patterns().len() > 1 && r.chance(0.3) => Command::RemovePattern(pattern),
+        13 => match project.fresh_song_id() {
+            Some(id) => Command::AddSong {
+                song: id,
+                name: "New".into(),
+                copy: r.chance(0.5).then(|| any_song(r, project)),
+                at: r.below(project.songs().len() + 1),
+            },
+            None => Command::MoveSong {
+                song: any_song(r, project),
+                at: r.below(project.songs().len()),
+            },
+        },
+        14 if project.songs().len() > 1 && r.chance(0.3) => {
+            Command::RemoveSong(any_song(r, project))
         }
         7 => {
             let mut scene = confu_song::Scene::default();
@@ -232,13 +284,23 @@ fn random_edit(r: &mut Rng, project: &Project) -> Command {
         }
         8 => Command::SetLength {
             track: project.tracks()[track].seq,
+            pattern,
             length: 1 + r.below(STEPS) as u32,
         },
-        _ => Command::Batch(
-            (0..2 + r.below(3))
-                .map(|_| random_edit(r, project))
-                .collect(),
-        ),
+        _ if depth > 0 => {
+            // Each edit valid on the song as the ones before it left it.
+            let mut scratch = project.clone();
+            Command::Batch(
+                (0..2 + r.below(3))
+                    .map(|_| {
+                        let edit = edit_within(r, &scratch, depth - 1);
+                        edit.clone().apply(&mut scratch).unwrap();
+                        edit
+                    })
+                    .collect(),
+            )
+        }
+        _ => edit_within(r, project, depth),
     }
 }
 
@@ -280,7 +342,7 @@ fn failed_commands_change_nothing() {
         let good = random_command(&mut r, &project);
         let bad = Command::SetStep {
             track: 0,
-            pattern: 0,
+            pattern: PatternId(0),
             step: 0,
             value: Some(Step {
                 velocity: 2.0,
@@ -437,19 +499,21 @@ fn a_short_track_loops_on_its_own_length() {
     let mut base = Project::factory();
     let tracks: Vec<_> = base.tracks().iter().map(|t| t.seq).collect();
     for &t in &tracks {
-        Command::SetPattern {
+        Command::SetSteps {
             track: t,
-            pattern: 0,
-            steps: Box::default(),
+            pattern: PatternId(0),
+            steps: Steps::default(),
         }
         .apply(&mut base)
         .unwrap();
     }
-    Command::SetSwing(0.0).apply(&mut base).unwrap();
+    let song = SongId(0);
+    let swing = Command::SetSwing { song, swing: 0.0 };
+    swing.apply(&mut base).unwrap();
     let kick = tracks[0];
     let hit = |step| Command::SetStep {
         track: kick,
-        pattern: 0,
+        pattern: PatternId(0),
         step,
         value: Some(Step::new(0.9)),
     };
@@ -457,6 +521,7 @@ fn a_short_track_loops_on_its_own_length() {
     hit(0).apply(&mut short).unwrap();
     Command::SetLength {
         track: kick,
+        pattern: PatternId(0),
         length: 3,
     }
     .apply(&mut short)
@@ -473,7 +538,7 @@ fn a_short_track_loops_on_its_own_length() {
             &Patch::from_json(&compile(s).to_json(), &confu_modules::MODULES).unwrap(),
         )
     };
-    let step = 60.0 / base.tempo() / 4.0;
+    let step = 60.0 / base.song(song).unwrap().tempo / 4.0;
     let wrap = (16.0 * step * f64::from(RATE)) as usize;
     let frames = wrap + (3.0 * step * f64::from(RATE)) as usize;
     let (a, b) = (

@@ -1,9 +1,10 @@
-//! What the person is working on (C9): the track and block in focus, the
-//! pattern and bar the pads show, and the picked steps. It is never saved
-//! and never undone. After every change the session fits it to the song,
-//! so it never names a track, block or step that is gone.
+//! What the person is working on (C9): the song and pattern in focus, the
+//! track and block in focus, the bar the pads show, and the picked steps.
+//! It is never saved and never undone. After every change the session fits
+//! it to the project, so it never names a song, pattern, track, block or
+//! step that is gone.
 
-use confu_song::{BAR_STEPS, BlockId, PATTERNS, Project, STEPS, Track};
+use confu_song::{BAR_STEPS, BlockId, PatternId, Project, STEPS, SongId, Track};
 
 /// Picked steps of the focused track's pattern, one bit each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,7 +37,9 @@ pub enum Select {
     /// Show a block's controls: an instrument, an insert or the master.
     Block(BlockId),
     /// Edit another pattern; the picks clear.
-    Pattern(usize),
+    Pattern(PatternId),
+    /// Arrange another song.
+    Song(SongId),
     /// Show another bar of the focused track.
     Bar(usize),
     /// Pick a step of the focused track, or let it go.
@@ -48,22 +51,65 @@ pub enum Select {
 /// The selection. See the module documentation.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
+    song: Focus<SongId>,
+    pattern: Focus<PatternId>,
     track: Option<BlockId>,
     /// Where the focused track was last seen, so removing it focuses its
     /// neighbour.
     position: usize,
     block: Option<BlockId>,
-    pattern: usize,
     bar: usize,
     picks: Picks,
 }
 
+/// A focused song or pattern, and where it was last seen in display order,
+/// so removing it focuses its neighbour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Focus<Id> {
+    id: Id,
+    position: usize,
+}
+
+impl<Id: Copy + PartialEq> Focus<Id> {
+    /// Keeps the focus if `ids` still holds it, else takes the neighbour.
+    /// Returns whether it moved.
+    fn fit(&mut self, ids: impl ExactSizeIterator<Item = Id>) -> bool {
+        let len = ids.len();
+        let mut fallback = None;
+        let at = self.position.min(len.saturating_sub(1));
+        for (position, id) in ids.enumerate() {
+            if id == self.id {
+                self.position = position;
+                return false;
+            }
+            if position == at {
+                fallback = Some(id);
+            }
+        }
+        match fallback {
+            Some(id) => {
+                *self = Self { id, position: at };
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 impl Selection {
-    /// The first track of `song`, its instrument, pattern 1, bar 1.
+    /// The first song, pattern and track of `project`, the track's
+    /// instrument, bar 1.
     pub fn new(project: &Project) -> Self {
         let mut selection = Self::default();
+        selection.song.id = project.songs()[0].id;
+        selection.pattern.id = project.patterns()[0].id;
         selection.fit(project);
         selection
+    }
+
+    /// The song being arranged.
+    pub fn song(&self) -> SongId {
+        self.song.id
     }
 
     /// The focused track; none only when the song has no tracks.
@@ -78,8 +124,8 @@ impl Selection {
     }
 
     /// The pattern being edited.
-    pub fn pattern(&self) -> usize {
-        self.pattern
+    pub fn pattern(&self) -> PatternId {
+        self.pattern.id
     }
 
     /// The bar the pads show, within the focused track's length.
@@ -92,11 +138,12 @@ impl Selection {
         self.picks
     }
 
-    /// Applies `change`, if `song` has what it names. Returns whether the
+    /// Applies `change`, if `project` has what it names. Returns whether the
     /// selection changed.
     pub fn apply(&mut self, project: &Project, change: Select) -> bool {
         let before = self.clone();
         let track = self.track.and_then(|id| find(project, id).map(|(_, t)| t));
+        let steps = track.map_or(0, |track| length(project, track, self.pattern.id));
         match change {
             Select::Track(id) => {
                 if let Some((position, track)) = find(project, id)
@@ -106,7 +153,9 @@ impl Selection {
                     self.position = position;
                     self.block = Some(track.target);
                     self.picks = Picks::default();
-                    self.bar = self.bar.min(bars(track) - 1);
+                    self.bar = self
+                        .bar
+                        .min(bars(length(project, track, self.pattern.id)) - 1);
                 }
             }
             Select::Block(id) => {
@@ -114,19 +163,29 @@ impl Selection {
                     self.block = Some(id);
                 }
             }
-            Select::Pattern(pattern) => {
-                if pattern < PATTERNS && pattern != self.pattern {
-                    self.pattern = pattern;
+            Select::Pattern(id) => {
+                let ids = project.patterns().iter().map(|p| p.id);
+                if let Some(position) = ids.clone().position(|p| p == id)
+                    && id != self.pattern.id
+                {
+                    self.pattern = Focus { id, position };
                     self.picks = Picks::default();
+                    self.fit(project);
+                }
+            }
+            Select::Song(id) => {
+                let ids = project.songs().iter().map(|s| s.id);
+                if let Some(position) = ids.clone().position(|s| s == id) {
+                    self.song = Focus { id, position };
                 }
             }
             Select::Bar(bar) => {
-                if track.is_some_and(|track| bar < bars(track)) {
+                if track.is_some() && bar < bars(steps) {
                     self.bar = bar;
                 }
             }
             Select::Pick(step, on) => {
-                if track.is_some_and(|track| step < track.length as usize) {
+                if step < steps {
                     let bit = 1 << step;
                     self.picks.0 = if on {
                         self.picks.0 | bit
@@ -140,16 +199,22 @@ impl Selection {
         *self != before
     }
 
-    /// Fits the selection to `song` after it changed: a removed track
-    /// gives way to its neighbour, a removed block to the track's
-    /// instrument, and picks and the bar stay within the track's length.
+    /// Fits the selection to `project` after it changed: a removed song,
+    /// pattern or track gives way to its neighbour, a removed block to the
+    /// track's instrument, and picks and the bar stay within the length of
+    /// the track's sequence.
     pub fn fit(&mut self, project: &Project) {
+        self.song.fit(project.songs().iter().map(|s| s.id));
+        if self.pattern.fit(project.patterns().iter().map(|p| p.id)) {
+            self.picks = Picks::default();
+        }
         let tracks = project.tracks();
         let found = self.track.and_then(|id| find(project, id));
         let (position, track) = match found {
             Some(found) => found,
             None if tracks.is_empty() => {
                 *self = Self {
+                    song: self.song,
                     pattern: self.pattern,
                     ..Self::default()
                 };
@@ -170,11 +235,11 @@ impl Selection {
         {
             self.block = Some(track.target);
         }
-        let length = track.length as usize;
+        let length = length(project, track, self.pattern.id);
         if length < STEPS {
             self.picks.0 &= (1 << length) - 1;
         }
-        self.bar = self.bar.min(bars(track) - 1);
+        self.bar = self.bar.min(bars(length) - 1);
     }
 }
 
@@ -186,9 +251,16 @@ fn find(project: &Project, id: BlockId) -> Option<(usize, &Track)> {
         .find(|(_, track)| track.seq == id)
 }
 
-/// Bars a track shows: at least one.
-fn bars(track: &Track) -> usize {
-    (track.length as usize).div_ceil(BAR_STEPS).max(1)
+/// Steps of `track`'s sequence in `pattern`.
+fn length(project: &Project, track: &Track, pattern: PatternId) -> usize {
+    project
+        .sequence(track.seq, pattern)
+        .map_or(0, |sequence| sequence.length as usize)
+}
+
+/// Bars a sequence of `length` steps shows: at least one.
+fn bars(length: usize) -> usize {
+    length.div_ceil(BAR_STEPS).max(1)
 }
 
 #[cfg(test)]
@@ -196,7 +268,7 @@ mod tests {
     use super::*;
     use crate::{Actor, Session};
     use alloc::vec::Vec;
-    use confu_song::{BARS, Command, TopologyEdit};
+    use confu_song::{BARS, Command, MAX_PATTERNS, TopologyEdit};
 
     struct Rng(u64);
 
@@ -220,7 +292,8 @@ mod tests {
     fn assert_fits(session: &Session) {
         let project = session.project();
         let s = session.selection();
-        assert!(s.pattern() < PATTERNS);
+        assert!(project.pattern(s.pattern()).is_some(), "the pattern exists");
+        assert!(project.song(s.song()).is_some(), "the song exists");
         let Some(id) = s.track() else {
             assert!(
                 project.tracks().is_empty(),
@@ -235,8 +308,9 @@ mod tests {
             project.topology().blocks().any(|b| b.id == block),
             "block {block} is gone"
         );
-        assert!(s.picks().iter().all(|step| step < track.length as usize));
-        assert!(s.bar() < bars(track));
+        let length = length(project, track, s.pattern());
+        assert!(s.picks().iter().all(|step| step < length));
+        assert!(s.bar() < bars(length));
         let mut again = s.clone();
         again.fit(project);
         assert_eq!(&again, s, "fitting twice changes nothing");
@@ -249,15 +323,17 @@ mod tests {
         let mut session = Session::new(Project::factory());
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let (mut lost_track, mut lost_block, mut lost_picks, mut emptied) = (0, 0, 0, 0);
+        let mut lost_pattern = 0;
         for n in 0..6000 {
             let project = session.project();
             let tracks: Vec<BlockId> = project.tracks().iter().map(|t| t.seq).collect();
             let blocks: Vec<BlockId> = project.topology().blocks().map(|b| b.id).collect();
             let before = session.selection().clone();
             let focused = before.track().unwrap_or(0);
+            let pattern = before.pattern();
             let now = f64::from(n) * 1000.0;
             let edit = |command| (Actor::User, None, command, now, false);
-            let (actor, base, command, now, coalesce) = match rng.below(12) {
+            let (actor, base, command, now, coalesce) = match rng.below(15) {
                 0 => {
                     session.select(Select::Track(rng.pick(&tracks)));
                     continue;
@@ -267,7 +343,8 @@ mod tests {
                     continue;
                 }
                 2 => {
-                    session.select(Select::Pattern(rng.below(PATTERNS + 2)));
+                    let id = PatternId(rng.below(MAX_PATTERNS + 2) as u32);
+                    session.select(Select::Pattern(id));
                     continue;
                 }
                 3 => {
@@ -280,8 +357,19 @@ mod tests {
                 }
                 6 => edit(Command::SetLength {
                     track: focused,
+                    pattern,
                     length: 1 + rng.below(STEPS) as u32,
                 }),
+                12 => match project.fresh_pattern_id() {
+                    Some(id) => edit(Command::AddPattern {
+                        pattern: id,
+                        name: "New".into(),
+                        copy: Some(pattern),
+                        at: rng.below(project.patterns().len() + 1),
+                    }),
+                    None => continue,
+                },
+                13 => edit(Command::RemovePattern(pattern)),
                 7 => edit(Command::Topology(TopologyEdit::RemoveTrack(focused))),
                 8 => edit(Command::Topology(TopologyEdit::RemoveBlock(
                     before.block().unwrap_or(0),
@@ -299,6 +387,7 @@ mod tests {
             };
             if session.apply(actor, base, command, now, coalesce).is_ok() {
                 let after = session.selection();
+                lost_pattern += usize::from(after.pattern() != before.pattern());
                 lost_track += usize::from(after.track() != before.track());
                 lost_block += usize::from(after.block() != before.block());
                 lost_picks += usize::from(after.picks() != before.picks());
@@ -307,8 +396,9 @@ mod tests {
             assert_fits(&session);
         }
         assert!(
-            lost_track > 0 && lost_block > 0 && lost_picks > 0 && emptied > 0,
-            "every fit was exercised: {lost_track} {lost_block} {lost_picks} {emptied}"
+            lost_track > 0 && lost_block > 0 && lost_picks > 0 && emptied > 0 && lost_pattern > 0,
+            "every fit was exercised: {lost_track} {lost_block} {lost_picks} {emptied} \
+             {lost_pattern}"
         );
     }
 
@@ -321,8 +411,10 @@ mod tests {
         assert!(!session.select(Select::Track(ids[2])), "no change");
         assert!(!session.select(Select::Track(999)), "no such track");
         assert!(!session.select(Select::Pick(30, true)), "past the length");
+        let pattern = session.selection().pattern();
         let lengthen = Command::SetLength {
             track: ids[2],
+            pattern,
             length: 32,
         };
         session
@@ -334,6 +426,7 @@ mod tests {
         assert!(session.select(Select::Bar(1)));
         let shorten = Command::SetLength {
             track: ids[2],
+            pattern,
             length: 8,
         };
         session
@@ -351,5 +444,70 @@ mod tests {
         let target = session.project().tracks()[2].target;
         assert_eq!(s.block(), Some(target));
         assert!(s.picks().is_empty());
+    }
+
+    /// C11: a removed pattern gives way to its neighbour in the bank, and
+    /// picks follow the length of the focused pattern's sequence.
+    #[test]
+    fn pattern_c11_a_removed_pattern_gives_way_to_its_neighbour() {
+        let mut session = Session::new(Project::factory());
+        let first = session.selection().pattern();
+        let track = session.selection().track().unwrap();
+        let (b, c) = (PatternId(1), PatternId(2));
+        for (id, at) in [(b, 1), (c, 2)] {
+            let add = Command::AddPattern {
+                pattern: id,
+                name: "New".into(),
+                copy: None,
+                at,
+            };
+            session.apply(Actor::User, None, add, 0.0, false).unwrap();
+        }
+        let short = Command::SetLength {
+            track,
+            pattern: c,
+            length: 4,
+        };
+        session.apply(Actor::User, None, short, 0.0, false).unwrap();
+        assert!(
+            !session.select(Select::Pattern(PatternId(9))),
+            "no such pattern"
+        );
+        assert!(session.select(Select::Pattern(b)));
+        assert!(session.select(Select::Pick(10, true)));
+        assert!(session.select(Select::Pattern(c)));
+        assert!(
+            session.selection().picks().is_empty(),
+            "picks belong to a pattern"
+        );
+        assert!(
+            !session.select(Select::Pick(10, true)),
+            "past this pattern's length"
+        );
+        assert!(session.select(Select::Pattern(b)));
+        let remove = Command::RemovePattern(b);
+        session
+            .apply(Actor::User, None, remove, 0.0, false)
+            .unwrap();
+        assert_eq!(
+            session.selection().pattern(),
+            c,
+            "the next pattern takes its place"
+        );
+        let remove = Command::RemovePattern(c);
+        session
+            .apply(Actor::User, None, remove, 0.0, false)
+            .unwrap();
+        assert_eq!(
+            session.selection().pattern(),
+            first,
+            "the last gives way to the one before"
+        );
+        session.undo(Actor::User).unwrap();
+        assert_eq!(
+            session.selection().pattern(),
+            first,
+            "undo does not move the focus"
+        );
     }
 }

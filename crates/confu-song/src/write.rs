@@ -1,5 +1,5 @@
-//! JSON writers shared by the song file and commands, so a step, block or
-//! track has one written form wherever it appears. Key order is the saved
+//! JSON writers shared by the project file and commands, so a step, block
+//! or track has one written form wherever it appears. Key order is the saved
 //! order: a fixed, readable order, not a sorted one.
 
 use alloc::borrow::ToOwned;
@@ -10,7 +10,8 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 
-use crate::project::{ArrangementRow, SampleRef, Step, Track, TrackKind};
+use crate::automation;
+use crate::project::{Pattern, Row, SampleRef, Sequence, Song, Step, Track, TrackKind};
 use crate::topology::{Block, BlockId, Voice};
 
 /// An object with these fields, in this order.
@@ -75,8 +76,8 @@ pub(crate) fn voice(voice: &Voice, block: impl Fn(&Block) -> Value) -> Value {
     object(fields)
 }
 
-/// What names a track and its machine, in saved order; the song adds
-/// length, patterns, automation and colour after it.
+/// What names a track and its machine, in saved order; the project adds
+/// LFOs and colour after it.
 pub(crate) fn track_head(track: &Track) -> Vec<(&'static str, Value)> {
     let mut machine = machine(&track.kind).into_iter();
     let kind = machine.next().expect("a machine starts with its kind");
@@ -112,27 +113,65 @@ pub(crate) fn machine(kind: &TrackKind) -> Vec<(&'static str, Value)> {
     }
 }
 
-/// Arrangement rows.
-pub(crate) fn arrangement(rows: &[ArrangementRow]) -> Value {
+/// Song rows.
+pub(crate) fn rows(rows: &[Row]) -> Value {
     Value::Array(
         rows.iter()
             .map(|row| {
-                let mut fields = vec![("pattern", int(row.pattern)), ("bars", int(row.bars))];
-                if !row.lanes.is_empty() {
-                    fields.push((
-                        "lanes",
-                        Value::Object(
-                            row.lanes
-                                .iter()
-                                .map(|(track, pattern)| (track.to_string(), int(*pattern)))
-                                .collect(),
-                        ),
-                    ));
-                }
-                object(fields)
+                object(vec![
+                    ("pattern", int(row.pattern.0)),
+                    ("bars", int(row.bars)),
+                ])
             })
             .collect(),
     )
+}
+
+/// A song.
+pub(crate) fn song(song: &Song) -> Value {
+    object(vec![
+        ("id", int(song.id.0)),
+        ("name", Value::from(song.name.as_str())),
+        ("tempo", Value::Number(song.tempo)),
+        ("swing", Value::Number(song.swing)),
+        ("rows", rows(&song.rows)),
+    ])
+}
+
+/// A sequence's own fields: length, the steps worth saving, and lanes if
+/// it has any.
+pub(crate) fn sequence(sequence: &Sequence) -> Vec<(&'static str, Value)> {
+    let s = sequence;
+    let mut fields = vec![
+        ("length", int(s.length)),
+        (
+            "steps",
+            steps(s.steps.iter().take(s.steps.stored_len(s.length))),
+        ),
+    ];
+    if !s.lanes.is_empty() {
+        fields.push(("lanes", automation::lanes_value(&s.lanes)));
+    }
+    fields
+}
+
+/// A pattern: only the sequences that differ from a new one, by track ID.
+pub(crate) fn pattern(pattern: &Pattern) -> Value {
+    let tracks = pattern
+        .tracks
+        .iter()
+        .filter(|(_, s)| !s.is_default())
+        .map(|(&track, s)| {
+            let mut fields = vec![("track", id(track))];
+            fields.extend(sequence(s));
+            object(fields)
+        })
+        .collect();
+    object(vec![
+        ("id", int(pattern.id.0)),
+        ("name", Value::from(pattern.name.as_str())),
+        ("tracks", Value::Array(tracks)),
+    ])
 }
 
 /// A param map, `block ID → param ID → value`.

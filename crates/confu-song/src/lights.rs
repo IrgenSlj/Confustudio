@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use confu_modules::seq;
 
-use crate::project::Track;
+use crate::project::Sequence;
 
 /// How a step is conditional.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,15 +46,10 @@ pub struct StepLight {
     pub plays: bool,
 }
 
-/// Lights for the first `track.length` steps of `pattern` on loop `lap`.
-pub fn step_lights(track: &Track, pattern: usize, lap: u64, fill: bool) -> Vec<StepLight> {
-    let steps = track
-        .patterns
-        .get(pattern)
-        .map(|p| &p[..track.length as usize]);
-    steps
-        .into_iter()
-        .flatten()
+/// Lights for the steps a sequence plays, on loop `lap`.
+pub fn step_lights(sequence: &Sequence, lap: u64, fill: bool) -> Vec<StepLight> {
+    sequence.steps[..sequence.length as usize]
+        .iter()
         .map(|step| match step {
             None => StepLight {
                 kind: TrigKind::Empty,
@@ -80,7 +75,7 @@ pub fn step_lights(track: &Track, pattern: usize, lap: u64, fill: bool) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Command, Project, StepEdit};
+    use crate::{Command, PatternId, Project, StepEdit};
 
     #[test]
     fn lights_follow_the_sequencer_conditions() {
@@ -89,7 +84,7 @@ mod tests {
         let edit = |project: &mut Project, step, edit| {
             Command::EditStep {
                 track: kick,
-                pattern: 0,
+                pattern: PatternId(0),
                 step,
                 edit,
             }
@@ -99,7 +94,10 @@ mod tests {
         edit(&mut project, 1, StepEdit::Condition(1)); // fill
         edit(&mut project, 2, StepEdit::Condition(42)); // 2nd of 4
         edit(&mut project, 3, StepEdit::Chance(0.5));
-        let lights = |lap, fill| step_lights(&project.tracks()[0], 0, lap, fill);
+        let lights = |lap, fill| {
+            let sequence = project.sequence(kick, PatternId(0)).unwrap();
+            step_lights(sequence, lap, fill)
+        };
         let l = lights(0, false);
         assert_eq!(l.len(), 16);
         assert_eq!(

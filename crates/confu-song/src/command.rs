@@ -2,7 +2,7 @@
 //!
 //! Every command is an assignment ("this place now holds this value"), so
 //! applying one returns its exact inverse, the assignment of the old value,
-//! taken from the song at apply time. No inverse is ever written by hand,
+//! taken from the project at apply time. No inverse is ever written by hand,
 //! which is what makes undo exact by construction.
 
 use alloc::boxed::Box;
@@ -10,16 +10,17 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::automation::Automation;
+use crate::automation::{Lane, Lfo, check_lanes, check_lfos};
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::error::ProjectError;
 use crate::project::{
-    ArrangementRow, BAR_STEPS, BARS, MAX_LOCKS, PATTERNS, Pattern, Project, SCENES, SONG_ROWS,
-    STEPS, Scene, Step, TEMPO_RANGE, Track, check_range,
+    BAR_STEPS, BARS, DEFAULT_TEMPO, MAX_BARS, MAX_LOCKS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME,
+    Pattern, PatternId, Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song,
+    SongId, Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
 };
 use crate::{BlockId, TopologyEdit};
 
-/// A change to a song.
+/// A change to a project.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// Bind one immutable PCM asset to a sampler.
@@ -29,10 +30,20 @@ pub enum Command {
         /// New sample or none.
         sample: Option<crate::project::SampleRef>,
     },
-    /// Tempo in BPM, within [`TEMPO_RANGE`].
-    SetTempo(f64),
-    /// Swing, `0..=1`.
-    SetSwing(f64),
+    /// A song's tempo in BPM, within [`TEMPO_RANGE`].
+    SetTempo {
+        /// The song.
+        song: SongId,
+        /// Beats per minute.
+        tempo: f64,
+    },
+    /// A song's swing, `0..=1`.
+    SetSwing {
+        /// The song.
+        song: SongId,
+        /// Swing.
+        swing: f64,
+    },
     /// Change the display name of a track without replacing its audio graph.
     SetTrackName {
         /// Stable track ID.
@@ -61,8 +72,8 @@ pub enum Command {
     SetStep {
         /// Stable track ID.
         track: BlockId,
-        /// Pattern index.
-        pattern: usize,
+        /// The pattern.
+        pattern: PatternId,
         /// Step index.
         step: usize,
         /// New step, or none.
@@ -72,8 +83,8 @@ pub enum Command {
     MoveNote {
         /// Stable track ID.
         track: BlockId,
-        /// Pattern index.
-        pattern: usize,
+        /// The pattern.
+        pattern: PatternId,
         /// Original step.
         from: usize,
         /// Destination step.
@@ -87,52 +98,125 @@ pub enum Command {
     EditStep {
         /// Stable track ID.
         track: BlockId,
-        /// Pattern index.
-        pattern: usize,
+        /// The pattern.
+        pattern: PatternId,
         /// Step index.
         step: usize,
         /// The change.
         edit: StepEdit,
     },
-    /// A whole pattern of one track (paste, clear).
-    SetPattern {
+    /// All the steps of one track's sequence in a pattern (paste, clear).
+    SetSteps {
         /// Stable track ID.
         track: BlockId,
-        /// Pattern index.
-        pattern: usize,
+        /// The pattern.
+        pattern: PatternId,
         /// The steps.
-        steps: Box<Pattern>,
+        steps: Steps,
     },
-    /// One bar of one track's pattern (bar paste). Only those
-    /// [`BAR_STEPS`] steps change; the rest of the pattern is kept.
+    /// One bar of one track's sequence (bar paste). Only those
+    /// [`BAR_STEPS`] steps change; the rest of the sequence is kept.
     SetBar {
         /// Stable track ID.
         track: BlockId,
-        /// Pattern index.
-        pattern: usize,
+        /// The pattern.
+        pattern: PatternId,
         /// Bar index, `< BARS`.
         bar: usize,
         /// The bar's steps.
         steps: Box<[Option<Step>; BAR_STEPS]>,
     },
-    /// How many steps a track plays, `1..=STEPS`. Steps past the length
-    /// are kept.
+    /// How many steps a track's sequence in a pattern plays, `1..=STEPS`.
+    /// Steps past the length are kept.
     SetLength {
         /// Stable track ID.
         track: BlockId,
+        /// The pattern.
+        pattern: PatternId,
         /// Steps.
         length: u32,
     },
-    /// A track's automation, whole (lanes and LFOs are small; drawing a
-    /// curve replaces it, and drags coalesce).
-    SetAutomation {
+    /// A sequence's automation lanes, whole (they are small; drawing a
+    /// curve replaces them, and drags coalesce).
+    SetLanes {
         /// Stable track ID.
         track: BlockId,
-        /// The new automation.
-        automation: Box<Automation>,
+        /// The pattern.
+        pattern: PatternId,
+        /// The lanes.
+        lanes: Vec<Lane>,
     },
-    /// The whole arrangement (it is a short list; edits replace it).
-    SetArrangement(Vec<ArrangementRow>),
+    /// A track's LFOs, whole; they run in every pattern.
+    SetLfos {
+        /// Stable track ID.
+        track: BlockId,
+        /// The LFOs.
+        lfos: Vec<Lfo>,
+    },
+    /// A song's rows, whole (a short list; edits replace it).
+    SetRows {
+        /// The song.
+        song: SongId,
+        /// The rows.
+        rows: Vec<Row>,
+    },
+    /// A new pattern in the bank: a copy of `copy`'s sequences (the two
+    /// then change apart), or every track's default sequence.
+    AddPattern {
+        /// Its ID, unused so far.
+        pattern: PatternId,
+        /// Its name.
+        name: String,
+        /// The pattern to copy, if any.
+        copy: Option<PatternId>,
+        /// Its place in the bank's display order.
+        at: usize,
+    },
+    /// Remove a pattern, and every song row that plays it. The bank keeps
+    /// at least one.
+    RemovePattern(PatternId),
+    /// Rename a pattern.
+    RenamePattern {
+        /// The pattern.
+        pattern: PatternId,
+        /// Its new name.
+        name: String,
+    },
+    /// Move a pattern in the bank's display order.
+    MovePattern {
+        /// The pattern.
+        pattern: PatternId,
+        /// Its new place.
+        at: usize,
+    },
+    /// A new song: a copy of `copy`'s tempo, swing and rows, or an empty
+    /// song at [`DEFAULT_TEMPO`].
+    AddSong {
+        /// Its ID, unused so far.
+        song: SongId,
+        /// Its name.
+        name: String,
+        /// The song to copy, if any.
+        copy: Option<SongId>,
+        /// Its place in display order.
+        at: usize,
+    },
+    /// Remove a song. The project keeps at least one.
+    RemoveSong(SongId),
+    /// Rename a song.
+    RenameSong {
+        /// The song.
+        song: SongId,
+        /// Its new name.
+        name: String,
+    },
+    /// Move a song in display order.
+    MoveSong {
+        /// The song.
+        song: SongId,
+        /// Its new place.
+        at: usize,
+    },
     /// One scene, whole (capture, clear).
     SetScene {
         /// Scene index, `< SCENES`.
@@ -189,7 +273,7 @@ pub enum StepEdit {
     Chord(Vec<i32>),
 }
 
-/// The target of a batch that only edits steps of one pattern.
+/// The target of a batch that only edits steps of one sequence.
 fn steps_target(commands: &[Command]) -> Option<Target> {
     let mut at = None;
     let mut steps = Vec::with_capacity(commands.len());
@@ -212,10 +296,10 @@ fn steps_target(commands: &[Command]) -> Option<Target> {
 /// each other, which is what lets [`crate::History`] coalesce a drag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// The tempo.
-    Tempo,
-    /// The swing.
-    Swing,
+    /// A song's tempo.
+    Tempo(SongId),
+    /// A song's swing.
+    Swing(SongId),
     /// The display name of a track.
     TrackName(BlockId),
     /// The colour of a track.
@@ -223,17 +307,23 @@ pub enum Target {
     /// One param override.
     Param(u32, String),
     /// One step.
-    Step(BlockId, usize, usize),
-    /// Several steps of one pattern, edited together (sorted).
-    Steps(BlockId, usize, Vec<usize>),
-    /// One pattern of one track.
-    Pattern(BlockId, usize),
-    /// A track's length.
-    Length(BlockId),
-    /// A track's automation.
-    Automation(BlockId),
-    /// The arrangement.
-    Arrangement,
+    Step(BlockId, PatternId, usize),
+    /// Several steps of one sequence, edited together (sorted).
+    Steps(BlockId, PatternId, Vec<usize>),
+    /// All the steps of one sequence.
+    Sequence(BlockId, PatternId),
+    /// A sequence's length.
+    Length(BlockId, PatternId),
+    /// A sequence's lanes.
+    Lanes(BlockId, PatternId),
+    /// A track's LFOs.
+    Lfos(BlockId),
+    /// A song's rows.
+    Rows(SongId),
+    /// A pattern's name.
+    PatternName(PatternId),
+    /// A song's name.
+    SongName(SongId),
     /// One scene.
     Scene(usize),
 }
@@ -242,8 +332,8 @@ impl Command {
     /// What this command assigns to; `None` for a batch.
     pub fn target(&self) -> Option<Target> {
         Some(match self {
-            Self::SetTempo(_) => Target::Tempo,
-            Self::SetSwing(_) => Target::Swing,
+            Self::SetTempo { song, .. } => Target::Tempo(*song),
+            Self::SetSwing { song, .. } => Target::Swing(*song),
             Self::SetTrackName { track, .. } => Target::TrackName(*track),
             Self::SetTrackColour { track, .. } => Target::TrackColour(*track),
             Self::SetParam { block, id, .. } => Target::Param(*block, id.clone()),
@@ -263,10 +353,13 @@ impl Command {
                 step,
                 ..
             } => Target::Step(*track, *pattern, *step),
-            Self::SetPattern { track, pattern, .. } => Target::Pattern(*track, *pattern),
-            Self::SetLength { track, .. } => Target::Length(*track),
-            Self::SetAutomation { track, .. } => Target::Automation(*track),
-            Self::SetArrangement(_) => Target::Arrangement,
+            Self::SetSteps { track, pattern, .. } => Target::Sequence(*track, *pattern),
+            Self::SetLength { track, pattern, .. } => Target::Length(*track, *pattern),
+            Self::SetLanes { track, pattern, .. } => Target::Lanes(*track, *pattern),
+            Self::SetLfos { track, .. } => Target::Lfos(*track),
+            Self::SetRows { song, .. } => Target::Rows(*song),
+            Self::RenamePattern { pattern, .. } => Target::PatternName(*pattern),
+            Self::RenameSong { song, .. } => Target::SongName(*song),
             Self::SetScene { index, .. } => Target::Scene(*index),
             // A lock dragged across picked steps: one batch per move, and the
             // moves coalesce while they touch the same steps.
@@ -274,6 +367,12 @@ impl Command {
             Self::SetSample { .. }
             | Self::SetBar { .. }
             | Self::MoveNote { .. }
+            | Self::AddPattern { .. }
+            | Self::RemovePattern(_)
+            | Self::MovePattern { .. }
+            | Self::AddSong { .. }
+            | Self::RemoveSong(_)
+            | Self::MoveSong { .. }
             | Self::Topology(_)
             | Self::RestoreProject(_) => {
                 return None;
@@ -284,14 +383,14 @@ impl Command {
     /// Applies a command a client sent and returns its inverse. It must
     /// match its [`crate::registry`] entry, and each param value or lock it
     /// brings must lie in the param's range, unless that value is already
-    /// in its place: a song may hold values outside a range (narrowed since
-    /// it was saved), and keeping one is not bringing it in.
+    /// in its place: a project may hold values outside a range (narrowed
+    /// since it was saved), and keeping one is not bringing it in.
     pub fn admit(self, project: &mut Project) -> Result<Command, ProjectError> {
         crate::registry::check(&self.to_value())?;
         self.run(project, true)
     }
 
-    /// Applies the command and returns its inverse. On error the song is
+    /// Applies the command and returns its inverse. On error the project is
     /// unchanged (a batch rolls back the commands it already applied).
     pub fn apply(self, project: &mut Project) -> Result<Command, ProjectError> {
         self.run(project, false)
@@ -306,20 +405,25 @@ impl Command {
                     .set_sample(block, sample)
                     .map_err(|why| invalid(why.into()))?,
             }),
-            Self::SetTempo(bpm) => {
-                if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&bpm) {
-                    return Err(invalid(format!("tempo {bpm} outside {TEMPO_RANGE:?}")));
+            Self::SetTempo { song, tempo } => {
+                if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {
+                    return Err(invalid(format!("tempo {tempo} outside {TEMPO_RANGE:?}")));
                 }
-                Ok(Self::SetTempo(core::mem::replace(&mut project.tempo, bpm)))
+                let s = song_mut(project, song)?;
+                Ok(Self::SetTempo {
+                    song,
+                    tempo: core::mem::replace(&mut s.tempo, tempo),
+                })
             }
-            Self::SetSwing(swing) => {
+            Self::SetSwing { song, swing } => {
                 if !(0.0..=1.0).contains(&swing) {
                     return Err(invalid(format!("swing {swing} outside 0..=1")));
                 }
-                Ok(Self::SetSwing(core::mem::replace(
-                    &mut project.swing,
-                    swing,
-                )))
+                let s = song_mut(project, song)?;
+                Ok(Self::SetSwing {
+                    song,
+                    swing: core::mem::replace(&mut s.swing, swing),
+                })
             }
             Self::SetTrackName { track, name } => {
                 let lane = project
@@ -384,22 +488,22 @@ impl Command {
                 step,
                 value,
             } => {
-                let t = project
-                    .tracks
-                    .iter_mut()
-                    .find(|t| t.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
-                if pattern >= PATTERNS || step >= STEPS {
-                    return Err(invalid(format!("no step {pattern}.{step}")));
+                if step >= STEPS {
+                    return Err(invalid(format!("no step {step}")));
                 }
+                let (t, sequence) = sequence_mut(project, track, pattern)?;
                 if let Some(s) = &value {
                     Project::check_step(t, s).map_err(invalid)?;
                     if client {
-                        check_locks(t, s, t.patterns[pattern][step].as_ref())?;
+                        check_locks(t, s, sequence.steps[step].as_ref())?;
                     }
                 }
-                let slot = &mut t.patterns[pattern][step];
-                let old = core::mem::replace(slot, value);
+                // Writing what is there keeps shared or empty steps as they are.
+                let old = if sequence.steps[step] == value {
+                    value
+                } else {
+                    core::mem::replace(&mut sequence.steps[step], value)
+                };
                 Ok(Self::SetStep {
                     track,
                     pattern,
@@ -407,29 +511,22 @@ impl Command {
                     value: old,
                 })
             }
-            Self::SetPattern {
+            Self::SetSteps {
                 track,
                 pattern,
                 mut steps,
             } => {
-                let t = project
-                    .tracks
-                    .iter_mut()
-                    .find(|t| t.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
-                if pattern >= PATTERNS {
-                    return Err(invalid(format!("no pattern {pattern}")));
-                }
+                let (t, sequence) = sequence_mut(project, track, pattern)?;
                 for (i, s) in steps.iter().enumerate() {
                     if let Some(s) = s {
                         Project::check_step(t, s).map_err(invalid)?;
                         if client {
-                            check_locks(t, s, t.patterns[pattern][i].as_ref())?;
+                            check_locks(t, s, sequence.steps[i].as_ref())?;
                         }
                     }
                 }
-                core::mem::swap(&mut t.patterns[pattern], &mut *steps);
-                Ok(Self::SetPattern {
+                core::mem::swap(&mut sequence.steps, &mut steps);
+                Ok(Self::SetSteps {
                     track,
                     pattern,
                     steps,
@@ -441,27 +538,20 @@ impl Command {
                 bar,
                 mut steps,
             } => {
-                let t = project
-                    .tracks
-                    .iter_mut()
-                    .find(|t| t.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
-                if pattern >= PATTERNS {
-                    return Err(invalid(format!("no pattern {pattern}")));
-                }
                 if bar >= BARS {
                     return Err(invalid(format!("no bar {bar}")));
                 }
+                let (t, sequence) = sequence_mut(project, track, pattern)?;
                 let start = bar * BAR_STEPS;
                 for (i, s) in steps.iter().enumerate() {
                     if let Some(s) = s {
                         Project::check_step(t, s).map_err(invalid)?;
                         if client {
-                            check_locks(t, s, t.patterns[pattern][start + i].as_ref())?;
+                            check_locks(t, s, sequence.steps[start + i].as_ref())?;
                         }
                     }
                 }
-                t.patterns[pattern][start..start + BAR_STEPS].swap_with_slice(&mut steps[..]);
+                sequence.steps[start..start + BAR_STEPS].swap_with_slice(&mut steps[..]);
                 Ok(Self::SetBar {
                     track,
                     pattern,
@@ -476,22 +566,17 @@ impl Command {
                 to,
                 note,
             } => {
-                let lane = project
-                    .tracks
-                    .iter_mut()
-                    .find(|lane| lane.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
-                if pattern >= PATTERNS || from >= STEPS || to >= STEPS {
-                    return Err(invalid("note move is outside the pattern".into()));
+                if from >= STEPS || to >= STEPS {
+                    return Err(invalid("note move is outside the sequence".into()));
                 }
+                let (lane, sequence) = sequence_mut(project, track, pattern)?;
                 if !matches!(lane.kind, crate::TrackKind::Melodic { .. }) {
                     return Err(invalid("only melodic tracks have notes".into()));
                 }
-                let steps = &lane.patterns[pattern];
-                if from != to && steps[to].is_some() {
+                if from != to && sequence.steps[to].is_some() {
                     return Err(invalid("that step already has a note".into()));
                 }
-                let original = steps[from]
+                let original = sequence.steps[from]
                     .clone()
                     .ok_or_else(|| invalid("no note at the original step".into()))?;
                 let next = Step {
@@ -499,7 +584,7 @@ impl Command {
                     ..original.clone()
                 };
                 Project::check_step(lane, &next).map_err(invalid)?;
-                let steps = &mut lane.patterns[pattern];
+                let steps = &mut sequence.steps;
                 steps[from] = None;
                 steps[to] = Some(next);
                 let restore = Self::SetStep {
@@ -528,15 +613,14 @@ impl Command {
                 step,
                 edit,
             } => {
-                let lane = project
-                    .tracks
-                    .iter()
-                    .find(|t| t.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
-                if pattern >= PATTERNS || step >= STEPS {
-                    return Err(invalid(format!("no step {pattern}.{step}")));
+                if step >= STEPS {
+                    return Err(invalid(format!("no step {step}")));
                 }
-                let current = &lane.patterns[pattern][step];
+                let lane = track_ref(project, track)?;
+                let sequence = project
+                    .sequence(track, pattern)
+                    .ok_or_else(|| invalid(format!("no pattern {pattern}")))?;
+                let current = &sequence.steps[step];
                 let mut next = current.clone().unwrap_or_else(|| lane.default_step());
                 let has_accent = accent_lock_index(lane, &next).is_some();
                 let lock_count = |step: &Step| {
@@ -555,8 +639,8 @@ impl Command {
                         chord,
                         velocity,
                     } => {
-                        if step >= lane.length as usize {
-                            return Err(invalid("recording is outside the track length".into()));
+                        if step >= sequence.length as usize {
+                            return Err(invalid("recording is outside the sequence length".into()));
                         }
                         if current.is_some()
                             && next.note == Some(note)
@@ -620,45 +704,209 @@ impl Command {
                 }
                 .run(project, client)
             }
-            Self::SetLength { track, length } => {
+            Self::SetLength {
+                track,
+                pattern,
+                length,
+            } => {
                 if !(1..=STEPS as u32).contains(&length) {
                     return Err(invalid(format!("length {length} outside 1..={STEPS}")));
                 }
-                let lane = project
-                    .tracks
-                    .iter_mut()
-                    .find(|lane| lane.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                let (_, sequence) = sequence_mut(project, track, pattern)?;
                 Ok(Self::SetLength {
                     track,
-                    length: core::mem::replace(&mut lane.length, length),
+                    pattern,
+                    length: core::mem::replace(&mut sequence.length, length),
                 })
             }
-            Self::SetAutomation { track, automation } => {
-                let lane = project
+            Self::SetLanes {
+                track,
+                pattern,
+                lanes,
+            } => {
+                let (t, sequence) = sequence_mut(project, track, pattern)?;
+                check_lanes(&lanes, t.target_descriptor()).map_err(invalid)?;
+                Ok(Self::SetLanes {
+                    track,
+                    pattern,
+                    lanes: core::mem::replace(&mut sequence.lanes, lanes),
+                })
+            }
+            Self::SetLfos { track, lfos } => {
+                let t = project
                     .tracks
                     .iter_mut()
-                    .find(|lane| lane.seq == track)
+                    .find(|t| t.seq == track)
                     .ok_or_else(|| invalid(format!("no track {track}")))?;
-                automation
-                    .check(lane.target_descriptor())
-                    .map_err(invalid)?;
-                Ok(Self::SetAutomation {
+                check_lfos(&lfos, t.target_descriptor()).map_err(invalid)?;
+                Ok(Self::SetLfos {
                     track,
-                    automation: Box::new(core::mem::replace(&mut lane.automation, *automation)),
+                    lfos: core::mem::replace(&mut t.lfos, lfos),
                 })
             }
-            Self::SetArrangement(rows) => {
+            Self::SetRows { song, rows } => {
                 if rows.len() > SONG_ROWS {
-                    return Err(invalid(format!("more than {SONG_ROWS} arrangement rows")));
+                    return Err(invalid(format!("more than {SONG_ROWS} rows")));
                 }
-                for r in &rows {
-                    r.check(&project.tracks).map_err(invalid)?;
+                for row in &rows {
+                    if project.pattern(row.pattern).is_none() {
+                        return Err(invalid(format!("no pattern {}", row.pattern)));
+                    }
+                    if !(1..=MAX_BARS).contains(&row.bars) {
+                        return Err(invalid(format!("{} bars outside 1..={MAX_BARS}", row.bars)));
+                    }
                 }
-                Ok(Self::SetArrangement(core::mem::replace(
-                    &mut project.arrangement,
+                let s = song_mut(project, song)?;
+                Ok(Self::SetRows {
+                    song,
+                    rows: core::mem::replace(&mut s.rows, rows),
+                })
+            }
+            Self::AddPattern {
+                pattern,
+                name,
+                copy,
+                at,
+            } => {
+                if pattern.0 as usize >= MAX_PATTERNS || project.pattern(pattern).is_some() {
+                    return Err(invalid(format!(
+                        "pattern {pattern} is taken or not below {MAX_PATTERNS}"
+                    )));
+                }
+                check_name(&name, PATTERN_NAME).map_err(invalid)?;
+                if at > project.patterns.len() {
+                    return Err(invalid(format!("no place {at} in the bank")));
+                }
+                let tracks = match copy {
+                    // The copy shares its steps until either side writes.
+                    Some(source) => project
+                        .pattern(source)
+                        .ok_or_else(|| invalid(format!("no pattern {source}")))?
+                        .tracks
+                        .clone(),
+                    None => project
+                        .tracks
+                        .iter()
+                        .map(|t| (t.seq, Sequence::default()))
+                        .collect(),
+                };
+                project.patterns.insert(
+                    at,
+                    Pattern {
+                        id: pattern,
+                        name,
+                        tracks,
+                    },
+                );
+                Ok(Self::RemovePattern(pattern))
+            }
+            Self::RemovePattern(pattern) => {
+                let index = pattern_index(project, pattern)?;
+                if project.patterns.len() == 1 {
+                    return Err(invalid("a project keeps at least one pattern".into()));
+                }
+                // Rows in any song may play it: the inverse is the whole
+                // project, which shares its steps with this one.
+                let before = project.clone();
+                project.patterns.remove(index);
+                for song in &mut project.songs {
+                    song.rows.retain(|row| row.pattern != pattern);
+                }
+                Ok(Self::RestoreProject(Box::new(before)))
+            }
+            Self::RenamePattern { pattern, name } => {
+                check_name(&name, PATTERN_NAME).map_err(invalid)?;
+                let index = pattern_index(project, pattern)?;
+                Ok(Self::RenamePattern {
+                    pattern,
+                    name: core::mem::replace(&mut project.patterns[index].name, name),
+                })
+            }
+            Self::MovePattern { pattern, at } => {
+                let index = pattern_index(project, pattern)?;
+                if at >= project.patterns.len() {
+                    return Err(invalid(format!("no place {at} in the bank")));
+                }
+                let moved = project.patterns.remove(index);
+                project.patterns.insert(at, moved);
+                Ok(Self::MovePattern { pattern, at: index })
+            }
+            Self::AddSong {
+                song,
+                name,
+                copy,
+                at,
+            } => {
+                if song.0 as usize >= MAX_SONGS || project.song(song).is_some() {
+                    return Err(invalid(format!(
+                        "song {song} is taken or not below {MAX_SONGS}"
+                    )));
+                }
+                check_name(&name, SONG_NAME).map_err(invalid)?;
+                if at > project.songs.len() {
+                    return Err(invalid(format!("no place {at} among the songs")));
+                }
+                let (tempo, swing, rows) = match copy {
+                    Some(source) => {
+                        let s = project
+                            .song(source)
+                            .ok_or_else(|| invalid(format!("no song {source}")))?;
+                        (s.tempo, s.swing, s.rows.clone())
+                    }
+                    None => (DEFAULT_TEMPO, 0.0, Vec::new()),
+                };
+                project.songs.insert(
+                    at,
+                    Song {
+                        id: song,
+                        name,
+                        tempo,
+                        swing,
+                        rows,
+                    },
+                );
+                Ok(Self::RemoveSong(song))
+            }
+            Self::RemoveSong(song) => {
+                let index = song_index(project, song)?;
+                if project.songs.len() == 1 {
+                    return Err(invalid("a project keeps at least one song".into()));
+                }
+                let Song {
+                    name,
+                    tempo,
+                    swing,
                     rows,
-                )))
+                    ..
+                } = project.songs.remove(index);
+                Ok(Self::Batch(alloc::vec![
+                    Self::AddSong {
+                        song,
+                        name,
+                        copy: None,
+                        at: index,
+                    },
+                    Self::SetTempo { song, tempo },
+                    Self::SetSwing { song, swing },
+                    Self::SetRows { song, rows },
+                ]))
+            }
+            Self::RenameSong { song, name } => {
+                check_name(&name, SONG_NAME).map_err(invalid)?;
+                let s = song_mut(project, song)?;
+                Ok(Self::RenameSong {
+                    song,
+                    name: core::mem::replace(&mut s.name, name),
+                })
+            }
+            Self::MoveSong { song, at } => {
+                let index = song_index(project, song)?;
+                if at >= project.songs.len() {
+                    return Err(invalid(format!("no place {at} among the songs")));
+                }
+                let moved = project.songs.remove(index);
+                project.songs.insert(at, moved);
+                Ok(Self::MoveSong { song, at: index })
             }
             Self::SetScene { index, mut scene } => {
                 if index >= SCENES {
@@ -729,6 +977,64 @@ impl Command {
     }
 }
 
+/// The track with this ID.
+fn track_ref(project: &Project, track: BlockId) -> Result<&Track, ProjectError> {
+    project
+        .tracks
+        .iter()
+        .find(|t| t.seq == track)
+        .ok_or_else(|| invalid(format!("no track {track}")))
+}
+
+/// `track`, and its sequence in `pattern` to edit.
+fn sequence_mut(
+    project: &mut Project,
+    track: BlockId,
+    pattern: PatternId,
+) -> Result<(&Track, &mut Sequence), ProjectError> {
+    let t = project
+        .tracks
+        .iter()
+        .find(|t| t.seq == track)
+        .ok_or_else(|| invalid(format!("no track {track}")))?;
+    let sequence = project
+        .patterns
+        .iter_mut()
+        .find(|p| p.id == pattern)
+        .ok_or_else(|| invalid(format!("no pattern {pattern}")))?
+        .tracks
+        .get_mut(&track)
+        .expect("every pattern has a sequence for every track");
+    Ok((t, sequence))
+}
+
+/// Where the pattern with this ID is in the bank.
+fn pattern_index(project: &Project, pattern: PatternId) -> Result<usize, ProjectError> {
+    project
+        .patterns
+        .iter()
+        .position(|p| p.id == pattern)
+        .ok_or_else(|| invalid(format!("no pattern {pattern}")))
+}
+
+/// Where the song with this ID is.
+fn song_index(project: &Project, song: SongId) -> Result<usize, ProjectError> {
+    project
+        .songs
+        .iter()
+        .position(|s| s.id == song)
+        .ok_or_else(|| invalid(format!("no song {song}")))
+}
+
+/// The song with this ID, to edit.
+fn song_mut(project: &mut Project, song: SongId) -> Result<&mut Song, ProjectError> {
+    project
+        .songs
+        .iter_mut()
+        .find(|s| s.id == song)
+        .ok_or_else(|| invalid(format!("no song {song}")))
+}
+
 /// A client's step: each lock in its param's range, unless the step it
 /// replaces holds the same value for that param.
 fn check_locks(track: &Track, step: &Step, old: Option<&Step>) -> Result<(), ProjectError> {
@@ -764,13 +1070,26 @@ mod tests {
 
     use crate::Slot;
 
+    const P0: PatternId = PatternId(0);
+    const S0: SongId = SongId(0);
+
+    fn steps(project: &Project, track: BlockId) -> &Steps {
+        &project.sequence(track, P0).unwrap().steps
+    }
+
     #[test]
-    fn inverse_restores_the_song() {
+    fn inverse_restores_the_project() {
         let original = Project::factory();
         let mut project = original.clone();
         let commands = [
-            Command::SetTempo(90.0),
-            Command::SetSwing(0.0),
+            Command::SetTempo {
+                song: S0,
+                tempo: 90.0,
+            },
+            Command::SetSwing {
+                song: S0,
+                swing: 0.0,
+            },
             Command::SetParam {
                 block: Slot::DELAY,
                 id: "time".to_owned(),
@@ -783,16 +1102,27 @@ mod tests {
             },
             Command::SetStep {
                 track: 0,
-                pattern: 3,
+                pattern: P0,
                 step: 2,
                 value: Some(Step::new(0.5)),
             },
-            Command::SetPattern {
+            Command::SetSteps {
                 track: 1,
-                pattern: 0,
-                steps: Box::default(),
+                pattern: P0,
+                steps: Steps::default(),
             },
-            Command::SetArrangement(vec![ArrangementRow::new(1, 8)]),
+            Command::SetLength {
+                track: 1,
+                pattern: P0,
+                length: 7,
+            },
+            Command::SetRows {
+                song: S0,
+                rows: vec![Row {
+                    pattern: P0,
+                    bars: 8,
+                }],
+            },
         ];
         for c in commands {
             let inverse = c.clone().apply(&mut project).unwrap();
@@ -811,19 +1141,15 @@ mod tests {
         let before = project.clone();
         let inverse = Command::SetBar {
             track,
-            pattern: 0,
+            pattern: P0,
             bar: 2,
             steps: bar.clone(),
         }
         .apply(&mut project)
         .unwrap();
-        let pattern = &project.tracks[0].patterns[0];
-        assert_eq!(pattern[2 * BAR_STEPS + 3], Some(Step::new(0.6)));
-        for (i, (now, was)) in pattern
-            .iter()
-            .zip(before.tracks[0].patterns[0].iter())
-            .enumerate()
-        {
+        let now = steps(&project, track);
+        assert_eq!(now[2 * BAR_STEPS + 3], Some(Step::new(0.6)));
+        for (i, (now, was)) in now.iter().zip(steps(&before, track).iter()).enumerate() {
             if !(2 * BAR_STEPS..3 * BAR_STEPS).contains(&i) {
                 assert_eq!(now, was, "step {i} outside the bar changed");
             }
@@ -832,7 +1158,7 @@ mod tests {
         assert_eq!(project, before);
         let past_end = Command::SetBar {
             track,
-            pattern: 0,
+            pattern: P0,
             bar: BARS,
             steps: bar,
         };
@@ -845,16 +1171,19 @@ mod tests {
         let original = Project::factory();
         let mut project = original.clone();
         let batch = Command::Batch(vec![
-            Command::SetTempo(100.0),
+            Command::SetTempo {
+                song: S0,
+                tempo: 100.0,
+            },
             Command::SetStep {
                 track: 0,
-                pattern: 0,
+                pattern: P0,
                 step: 1,
                 value: Some(Step::new(0.3)),
             },
             Command::SetStep {
                 track: 0,
-                pattern: 0,
+                pattern: P0,
                 step: 2,
                 value: Some(Step {
                     ratchet: 99,
@@ -868,9 +1197,9 @@ mod tests {
 
     /// C3: a block's ID is all that names it. Adding a block, a return, a
     /// group or a voice with its lane, setting its params and scene values
-    /// and removing it again
-    /// gives back the song exactly, so an ID freed by a removal can be
-    /// offered again without the new block inheriting anything.
+    /// and removing it again gives back the project exactly, so an ID freed
+    /// by a removal can be offered again without the new block inheriting
+    /// anything.
     #[test]
     fn pattern_c3_a_removed_block_leaves_nothing_under_its_id() {
         use crate::{Block, Chain, Track, TrackKind, Voice};
@@ -975,8 +1304,18 @@ mod tests {
         }
     }
 
+    /// Sequences whose steps `a` and `b` share, over every pattern.
+    fn shared(a: &Project, b: &Project) -> usize {
+        a.patterns
+            .iter()
+            .zip(&b.patterns)
+            .flat_map(|(a, b)| a.tracks.values().zip(b.tracks.values()))
+            .filter(|(a, b)| a.steps.shares(&b.steps))
+            .count()
+    }
+
     #[test]
-    fn pattern_c2_a_structural_undo_shares_every_pattern_and_an_edit_copies_one() {
+    fn pattern_c2_a_structural_undo_shares_every_sequence_and_an_edit_copies_one() {
         use crate::{Block, Chain};
         let mut project = Project::factory();
         let inverse = Command::Topology(TopologyEdit::InsertBlock {
@@ -995,34 +1334,24 @@ mod tests {
         let Command::RestoreProject(before) = &inverse else {
             panic!("a structural edit undoes by snapshot: {inverse:?}");
         };
-        let shared = |a: &Project, b: &Project| {
-            a.tracks
-                .iter()
-                .zip(&b.tracks)
-                .flat_map(|(a, b)| a.patterns.iter().zip(&b.patterns))
-                .filter(|(a, b)| a.shares(b))
-                .count()
-        };
-        let all = project.tracks.len() * PATTERNS;
+        let all = project.tracks.len() * project.patterns.len();
         assert_eq!(shared(&project, before), all);
 
         Command::EditStep {
             track: project.tracks[0].seq,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             edit: StepEdit::Velocity(0.5),
         }
         .apply(&mut project)
         .unwrap();
         assert_eq!(shared(&project, before), all - 1);
-        assert_eq!(
-            before.tracks[0].patterns[0],
-            Project::factory().tracks[0].patterns[0]
-        );
+        let kick = project.tracks[0].seq;
+        assert_eq!(steps(before, kick), steps(&Project::factory(), kick));
     }
 
     #[test]
-    fn acid_accent_reserves_a_lock_slot_without_invalidating_old_songs() {
+    fn acid_accent_reserves_a_lock_slot_without_invalidating_old_projects() {
         let mut project = Project::factory();
         let (track, block) = (project.tracks[5].seq, project.tracks[5].target);
         Command::Topology(TopologyEdit::ReplaceInstrument {
@@ -1033,7 +1362,7 @@ mod tests {
         .unwrap();
         let edit = |edit| Command::EditStep {
             track,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             edit,
         };
@@ -1057,11 +1386,11 @@ mod tests {
         );
 
         // Older files could store all four locks alongside their accent.
-        let mut legacy = unaccented.tracks[5].patterns[0][0].clone().unwrap();
+        let mut legacy = steps(&unaccented, track)[0].clone().unwrap();
         legacy.accent = true;
         Command::SetStep {
             track,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             value: Some(legacy),
         }
@@ -1083,54 +1412,45 @@ mod tests {
         // An empty step starts from the default and takes the edit.
         let undo = Command::EditStep {
             track: kick,
-            pattern: 0,
+            pattern: P0,
             step: 1,
             edit: StepEdit::Velocity(0.3),
         }
         .apply(&mut project)
         .unwrap();
-        assert_eq!(
-            project.tracks[0].patterns[0][1].as_ref().unwrap().velocity,
-            0.3
-        );
+        assert_eq!(steps(&project, kick)[1].as_ref().unwrap().velocity, 0.3);
         undo.apply(&mut project).unwrap();
         assert_eq!(project, before);
         // A drum pitch drag locks the voice's tune an octave up.
         Command::EditStep {
             track: kick,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             edit: StepEdit::Pitch(12.0),
         }
         .apply(&mut project)
         .unwrap();
-        let step = project.tracks[0].patterns[0][0].clone().unwrap();
+        let step = steps(&project, kick)[0].clone().unwrap();
         assert_eq!(step.locks, alloc::vec![("kick_tune".into(), 96.0)]);
         Command::EditStep {
             track: kick,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             edit: StepEdit::Pitch(0.0),
         }
         .apply(&mut project)
         .unwrap();
-        assert!(
-            project.tracks[0].patterns[0][0]
-                .as_ref()
-                .unwrap()
-                .locks
-                .is_empty()
-        );
+        assert!(steps(&project, kick)[0].as_ref().unwrap().locks.is_empty());
         // Reset goes back to the root note at normal velocity.
         Command::EditStep {
             track: bass,
-            pattern: 0,
+            pattern: P0,
             step: 6,
             edit: StepEdit::Reset,
         }
         .apply(&mut project)
         .unwrap();
-        let reset = project.tracks[5].patterns[0][6].clone().unwrap();
+        let reset = steps(&project, bass)[6].clone().unwrap();
         assert_eq!(
             (reset.note, reset.velocity),
             (Some(0), crate::project::DEFAULT_VELOCITY)
@@ -1139,7 +1459,7 @@ mod tests {
         assert!(
             Command::EditStep {
                 track: kick,
-                pattern: 0,
+                pattern: P0,
                 step: 0,
                 edit: StepEdit::Micro(0.7)
             }
@@ -1151,7 +1471,7 @@ mod tests {
         assert!(
             Command::EditStep {
                 track: clap,
-                pattern: 0,
+                pattern: P0,
                 step: 0,
                 edit: StepEdit::Pitch(3.0)
             }
@@ -1165,13 +1485,23 @@ mod tests {
         let mut project = Project::factory();
         let drum_with_row = Command::SetStep {
             track: 0,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             value: Some(Step::on_note(1.0, 2)),
         };
         let bad = [
-            Command::SetTempo(1000.0),
-            Command::SetSwing(-0.1),
+            Command::SetTempo {
+                song: S0,
+                tempo: 1000.0,
+            },
+            Command::SetSwing {
+                song: S0,
+                swing: -0.1,
+            },
+            Command::SetTempo {
+                song: SongId(9),
+                tempo: 100.0,
+            },
             Command::SetParam {
                 block: Slot::DRUMS,
                 id: "nope".to_owned(),
@@ -1184,18 +1514,37 @@ mod tests {
             },
             Command::SetStep {
                 track: 99,
-                pattern: 0,
+                pattern: P0,
                 step: 0,
                 value: None,
             },
             Command::SetStep {
                 track: 0,
-                pattern: 0,
+                pattern: P0,
                 step: STEPS,
                 value: None,
             },
+            Command::SetStep {
+                track: 0,
+                pattern: PatternId(9),
+                step: 0,
+                value: None,
+            },
             drum_with_row,
-            Command::SetArrangement(vec![ArrangementRow::new(0, 0)]),
+            Command::SetRows {
+                song: S0,
+                rows: vec![Row {
+                    pattern: P0,
+                    bars: 0,
+                }],
+            },
+            Command::SetRows {
+                song: S0,
+                rows: vec![Row {
+                    pattern: PatternId(9),
+                    bars: 1,
+                }],
+            },
         ];
         for c in bad {
             assert!(c.clone().apply(&mut project).is_err(), "{c:?} should fail");
@@ -1203,13 +1552,275 @@ mod tests {
         assert_eq!(project, Project::factory());
     }
 
+    /// C11: a copied pattern is a separate copy. It shares its steps with
+    /// the source until either is written, then they differ apart.
+    #[test]
+    fn pattern_c11_a_copied_pattern_changes_apart() {
+        let mut project = Project::factory();
+        let kick = project.tracks[0].seq;
+        let copy = project.fresh_pattern_id().unwrap();
+        Command::AddPattern {
+            pattern: copy,
+            name: "Copy".into(),
+            copy: Some(P0),
+            at: 1,
+        }
+        .apply(&mut project)
+        .unwrap();
+        let (a, b) = (&project.patterns[0], &project.patterns[1]);
+        assert!(
+            a.tracks
+                .values()
+                .zip(b.tracks.values())
+                .all(|(a, b)| a == b)
+        );
+        assert!(
+            a.tracks
+                .values()
+                .zip(b.tracks.values())
+                .all(|(a, b)| a.steps.shares(&b.steps)),
+            "a copy allocates no steps of its own"
+        );
+        Command::SetStep {
+            track: kick,
+            pattern: copy,
+            step: 3,
+            value: Some(Step::new(0.4)),
+        }
+        .apply(&mut project)
+        .unwrap();
+        assert_eq!(steps(&project, kick), steps(&Project::factory(), kick));
+        assert_eq!(
+            project.sequence(kick, copy).unwrap().steps[3],
+            Some(Step::new(0.4))
+        );
+    }
+
+    /// C11: every bank and song edit undoes exactly, removing a pattern
+    /// takes its rows with it, and undo brings them back.
+    #[test]
+    fn pattern_c11_bank_and_song_edits_undo_exactly() {
+        let base = Project::factory();
+        let mut project = base.clone();
+        let p1 = PatternId(1);
+        let s1 = SongId(1);
+        let row = |pattern, bars| Row { pattern, bars };
+        let setup = [
+            Command::AddPattern {
+                pattern: p1,
+                name: "B".into(),
+                copy: None,
+                at: 1,
+            },
+            Command::SetRows {
+                song: S0,
+                rows: vec![row(P0, 4), row(p1, 2), row(P0, 1)],
+            },
+            Command::AddSong {
+                song: s1,
+                name: "Second".into(),
+                copy: Some(S0),
+                at: 1,
+            },
+        ];
+        for c in setup {
+            c.apply(&mut project).unwrap();
+        }
+        assert_eq!(
+            project.song(s1).unwrap().rows,
+            project.song(S0).unwrap().rows
+        );
+
+        let edits = [
+            Command::RemovePattern(p1),
+            Command::RemovePattern(P0),
+            Command::RenamePattern {
+                pattern: p1,
+                name: "Chorus".into(),
+            },
+            Command::MovePattern { pattern: p1, at: 0 },
+            Command::AddPattern {
+                pattern: PatternId(15),
+                name: "Last".into(),
+                copy: Some(p1),
+                at: 0,
+            },
+            Command::RemoveSong(S0),
+            Command::RemoveSong(s1),
+            Command::RenameSong {
+                song: s1,
+                name: "Encore".into(),
+            },
+            Command::MoveSong { song: s1, at: 0 },
+            Command::SetLanes {
+                track: project.tracks[5].seq,
+                pattern: p1,
+                lanes: vec![crate::automation::Lane {
+                    param: "cutoff".into(),
+                    points: vec![crate::automation::Breakpoint {
+                        at: 0.0,
+                        value: 0.5,
+                        tension: 0.0,
+                    }],
+                }],
+            },
+        ];
+        for c in edits {
+            let before = project.clone();
+            let inverse = c.clone().apply(&mut project).unwrap();
+            assert_ne!(project, before, "{c:?} changed nothing");
+            if let Command::RemovePattern(gone) = c {
+                assert!(project.pattern(gone).is_none());
+                for song in project.songs() {
+                    assert!(song.rows.iter().all(|r| r.pattern != gone), "{c:?}");
+                }
+            }
+            inverse.apply(&mut project).unwrap();
+            assert_eq!(project, before, "{c:?} was not undone exactly");
+            assert_eq!(project.to_json(), before.to_json(), "{c:?}");
+        }
+    }
+
+    /// C11: a project keeps at least one pattern and one song; IDs are
+    /// unique and below their bound, names are bounded and places exist.
+    #[test]
+    fn pattern_c11_the_bank_refuses_what_breaks_it() {
+        let mut project = Project::factory();
+        let bad = [
+            Command::RemovePattern(P0),
+            Command::RemoveSong(S0),
+            Command::AddPattern {
+                pattern: P0,
+                name: "Twin".into(),
+                copy: None,
+                at: 0,
+            },
+            Command::AddPattern {
+                pattern: PatternId(MAX_PATTERNS as u32),
+                name: "Far".into(),
+                copy: None,
+                at: 0,
+            },
+            Command::AddPattern {
+                pattern: PatternId(1),
+                name: "Too long a name".into(),
+                copy: None,
+                at: 0,
+            },
+            Command::AddPattern {
+                pattern: PatternId(1),
+                name: String::new(),
+                copy: None,
+                at: 0,
+            },
+            Command::AddPattern {
+                pattern: PatternId(1),
+                name: "Gap".into(),
+                copy: None,
+                at: 2,
+            },
+            Command::AddPattern {
+                pattern: PatternId(1),
+                name: "Ghost".into(),
+                copy: Some(PatternId(7)),
+                at: 0,
+            },
+            Command::MovePattern { pattern: P0, at: 1 },
+            Command::RenamePattern {
+                pattern: PatternId(3),
+                name: "Who".into(),
+            },
+            Command::AddSong {
+                song: S0,
+                name: "Twin".into(),
+                copy: None,
+                at: 0,
+            },
+            Command::AddSong {
+                song: SongId(MAX_SONGS as u32),
+                name: "Far".into(),
+                copy: None,
+                at: 0,
+            },
+            Command::RenameSong {
+                song: S0,
+                name: "\n".into(),
+            },
+        ];
+        for c in bad {
+            assert!(c.clone().apply(&mut project).is_err(), "{c:?} should fail");
+        }
+        assert_eq!(project, Project::factory());
+    }
+
+    /// C11: every pattern holds a sequence for every track, through any
+    /// track edit and its undo.
+    #[test]
+    fn pattern_c11_every_pattern_holds_every_track() {
+        use crate::{Block, Track, TrackKind, Voice};
+        let dense = |p: &Project| {
+            p.patterns.iter().all(|pattern| {
+                pattern.tracks.len() == p.tracks.len()
+                    && p.tracks.iter().all(|t| pattern.tracks.contains_key(&t.seq))
+            })
+        };
+        let mut project = Project::factory();
+        Command::AddPattern {
+            pattern: PatternId(4),
+            name: "Four".into(),
+            copy: Some(P0),
+            at: 0,
+        }
+        .apply(&mut project)
+        .unwrap();
+        let mut fresh = project.fresh_ids();
+        let (id, lane) = (fresh.next().unwrap(), fresh.next().unwrap());
+        let channel = (0..)
+            .find(|c| project.topology.voices.iter().all(|v| v.channel != *c))
+            .unwrap();
+        let before = project.clone();
+        let undo = Command::Topology(TopologyEdit::InsertTrack {
+            index: 2,
+            track: Box::new(Track::empty(
+                lane,
+                "Lane".into(),
+                id,
+                TrackKind::Drum { note: 0 },
+            )),
+            voice: Some(Voice {
+                channel,
+                instrument: Block::new(id, "confu.synth"),
+                effects: Vec::new(),
+                group: None,
+            }),
+        })
+        .apply(&mut project)
+        .unwrap();
+        assert!(dense(&project));
+        let removed = project.tracks[0].seq;
+        let undo_removal = Command::Topology(TopologyEdit::RemoveTrack(removed))
+            .apply(&mut project)
+            .unwrap();
+        assert!(dense(&project));
+        assert!(
+            project
+                .patterns
+                .iter()
+                .all(|p| p.sequence(removed).is_none())
+        );
+        undo_removal.apply(&mut project).unwrap();
+        undo.apply(&mut project).unwrap();
+        assert!(dense(&project));
+        assert_eq!(project, before);
+    }
+
     fn refused(result: Result<Command, ProjectError>) -> bool {
         matches!(result, Err(ProjectError::Invalid(why)) if why.contains("outside"))
     }
 
     /// D1: a client brings param values in their range; a value already in
-    /// its place may lie outside it (the range narrowed since the song was
-    /// saved), and undo puts such a value back.
+    /// its place may lie outside it (the range narrowed since the project
+    /// was saved), and undo puts such a value back.
     #[test]
     fn pattern_d1_a_client_brings_values_in_range() {
         let mut project = Project::factory();
@@ -1246,7 +1857,7 @@ mod tests {
         };
         let at = |step: usize, v: f64| Command::SetStep {
             track,
-            pattern: 0,
+            pattern: P0,
             step,
             value: locked(v),
         };
@@ -1254,7 +1865,7 @@ mod tests {
         assert!(refused(at(0, 200.0).admit(&mut project)));
         let lock = |v: Option<f64>| Command::EditStep {
             track,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             edit: StepEdit::Lock("kick_tune".to_owned(), v),
         };
@@ -1263,28 +1874,28 @@ mod tests {
 
         at(0, 200.0).apply(&mut project).unwrap();
         at(0, 200.0).admit(&mut project).unwrap();
-        let mut steps: Box<Pattern> = Box::new(project.tracks[0].patterns[0].clone());
+        let mut kept = steps(&project, track).clone();
         Command::EditStep {
             track,
-            pattern: 0,
+            pattern: P0,
             step: 0,
             edit: StepEdit::Velocity(0.5),
         }
         .admit(&mut project)
         .unwrap();
-        steps[0] = locked(200.0);
-        Command::SetPattern {
+        kept[0] = locked(200.0);
+        Command::SetSteps {
             track,
-            pattern: 0,
-            steps: steps.clone(),
+            pattern: P0,
+            steps: kept.clone(),
         }
         .admit(&mut project)
         .unwrap();
-        steps.swap(0, 1);
-        let moved = Command::SetPattern {
+        kept.swap(0, 1);
+        let moved = Command::SetSteps {
             track,
-            pattern: 0,
-            steps,
+            pattern: P0,
+            steps: kept,
         };
         assert!(refused(moved.admit(&mut project)));
     }
@@ -1318,7 +1929,7 @@ mod tests {
     }
 
     /// D1: an edit is checked against the registry, so a client cannot
-    /// replace the song, and a batch with one bad value changes nothing.
+    /// replace the project, and a batch with one bad value changes nothing.
     #[test]
     fn pattern_d1_a_client_edit_meets_the_registry() {
         let mut project = Project::factory();
@@ -1329,7 +1940,10 @@ mod tests {
             Err(ProjectError::Schema { message, .. }) if message == "unknown command type"
         ));
         let batch = Command::Batch(vec![
-            Command::SetTempo(100.0),
+            Command::SetTempo {
+                song: S0,
+                tempo: 100.0,
+            },
             Command::SetTrackName {
                 track: project.tracks[0].seq,
                 name: "Nine char".to_owned(),

@@ -2,7 +2,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
-use crate::project::{Project, Track, TrackKind, registered};
+use crate::project::{Project, Sequence, Track, TrackKind, registered};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -77,7 +77,8 @@ pub enum TopologyEdit {
     InsertTrack {
         /// Display position.
         index: usize,
-        /// Sequencer settings and patterns, boxed to keep the enum small.
+        /// Sequencer settings, boxed to keep the enum small. Every pattern
+        /// gains a default sequence for it.
         track: Box<Track>,
         /// New voice, or none to use a shared instrument.
         voice: Option<Voice>,
@@ -232,24 +233,31 @@ impl TopologyEdit {
                     }
                     voice.instrument.module = module;
                     forget_params(project, *block);
+                    // Locks, lanes and LFOs address the old instrument's params.
+                    let mut played = Vec::new();
                     for track in project
                         .tracks
                         .iter_mut()
                         .filter(|track| track.target == *block)
                     {
                         track.target_type = module;
-                        // Only patterns with locks are written (and so copied).
-                        for pattern in track
-                            .patterns
-                            .iter_mut()
-                            .filter(|p| p.iter().flatten().any(|step| !step.locks.is_empty()))
-                        {
-                            for step in pattern.iter_mut().flatten() {
+                        track.lfos.clear();
+                        played.push(track.seq);
+                    }
+                    for sequence in project
+                        .patterns
+                        .iter_mut()
+                        .flat_map(|p| p.tracks.iter_mut())
+                        .filter(|(track, _)| played.contains(track))
+                        .map(|(_, sequence)| sequence)
+                    {
+                        sequence.lanes.clear();
+                        // Only steps with locks are rewritten (and so copied).
+                        if sequence.steps.iter().flatten().any(|s| !s.locks.is_empty()) {
+                            for step in sequence.steps.iter_mut().flatten() {
                                 step.locks.clear();
                             }
                         }
-                        // Automation addresses the old instrument's params.
-                        track.automation = Default::default();
                     }
                 }
             }
@@ -279,14 +287,16 @@ impl TopologyEdit {
                     Self::ReplaceInstrument { block, module }.apply(project)?;
                 }
                 if was_drum != drum {
-                    // Only patterns with steps are written (and so copied).
-                    for pattern in project.tracks[i]
+                    for sequence in project
                         .patterns
                         .iter_mut()
-                        .filter(|p| p.iter().any(Option::is_some))
+                        .filter_map(|p| p.tracks.get_mut(track))
                     {
-                        for step in pattern.iter_mut().flatten() {
-                            step.note = note;
+                        // Only steps that are set are rewritten (and so copied).
+                        if !sequence.steps.is_empty() {
+                            for step in sequence.steps.iter_mut().flatten() {
+                                step.note = note;
+                            }
                         }
                     }
                 }
@@ -312,7 +322,12 @@ impl TopologyEdit {
                     return Err(invalid(format!("unknown module {}", track.target_type)));
                 }
                 track.validate().map_err(invalid)?;
+                let id = track.seq;
                 insert_track(project, *index, track)?;
+                // Every pattern holds a sequence for every track.
+                for pattern in &mut project.patterns {
+                    pattern.tracks.insert(id, Sequence::default());
+                }
             }
             Self::RemoveTrack(id) => {
                 take_track(project, *id)?;
@@ -326,8 +341,8 @@ impl TopologyEdit {
                         effect.key = None;
                     }
                 }
-                for row in &mut project.arrangement {
-                    row.lanes.remove(id);
+                for pattern in &mut project.patterns {
+                    pattern.tracks.remove(id);
                 }
             }
             Self::MoveTrack { track, index } => {

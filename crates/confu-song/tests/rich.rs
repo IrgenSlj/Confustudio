@@ -1,0 +1,156 @@
+//! `tests/project/rich.json`: the factory project with one of everything a
+//! project can hold, written in the current format. Format tests read it,
+//! and a change to the saved shape shows here as a diff.
+//!
+//! After a deliberate format change, rewrite it with
+//! `CONFU_BLESS=1 cargo test -p confu-song --test rich`.
+
+use confu_song::automation::{Breakpoint, Lane, Lfo, Retrigger};
+use confu_song::{Command, PatternId, Project, Row, Scene, Slot, SongId, Step};
+
+const P1: PatternId = PatternId(0);
+const P2: PatternId = PatternId(1);
+const SONG: SongId = SongId(0);
+
+fn rich() -> Project {
+    let mut project = Project::factory();
+    let track = |name: &str| {
+        let tracks = project.tracks();
+        tracks.iter().find(|t| t.name == name).unwrap().seq
+    };
+    let (kick, bass, lead) = (track("Kick"), track("Bass"), track("Lead"));
+    let point = |at, value, tension| Breakpoint { at, value, tension };
+    let mut scene = Scene::default();
+    for (slot, id, value) in [(Slot::BASS, "cutoff", 2_400.0), (Slot::REVERB, "size", 1.0)] {
+        scene
+            .params
+            .entry(slot)
+            .or_default()
+            .insert(id.into(), value);
+    }
+    let commands = vec![
+        Command::SetTempo {
+            song: SONG,
+            tempo: 97.5,
+        },
+        Command::SetSwing {
+            song: SONG,
+            swing: 0.2,
+        },
+        Command::AddPattern {
+            pattern: P2,
+            name: "Break".into(),
+            copy: Some(P1),
+            at: 1,
+        },
+        Command::SetStep {
+            track: kick,
+            pattern: P2,
+            step: 3,
+            value: Some(Step {
+                chance: 0.5,
+                condition: 43,
+                ratchet: 4,
+                micro: -0.25,
+                locks: vec![("level".into(), 0.6)],
+                ..Step::new(0.9)
+            }),
+        },
+        Command::SetStep {
+            track: bass,
+            pattern: P1,
+            step: 1,
+            value: Some(Step {
+                accent: true,
+                length: Some(2.5),
+                chord: vec![7],
+                locks: vec![("cutoff".into(), 900.0)],
+                ..Step::on_note(0.7, 8)
+            }),
+        },
+        Command::SetLength {
+            track: lead,
+            pattern: P2,
+            length: 12,
+        },
+        Command::SetLanes {
+            track: bass,
+            pattern: P2,
+            lanes: vec![Lane {
+                param: "cutoff".into(),
+                points: vec![point(0.0, 0.2, 0.0), point(8.0, 0.8, -0.5)],
+            }],
+        },
+        Command::SetLfos {
+            track: lead,
+            lfos: vec![Lfo {
+                param: "cutoff".into(),
+                rate: 32.0,
+                depth: 0.3,
+                phase: 0.25,
+                retrigger: Retrigger::Bar,
+                shape: vec![point(0.0, 0.0, 0.0), point(0.5, 1.0, 0.3)],
+            }],
+        },
+        Command::SetRows {
+            song: SONG,
+            rows: vec![
+                Row {
+                    pattern: P1,
+                    bars: 4,
+                },
+                Row {
+                    pattern: P2,
+                    bars: 2,
+                },
+                Row {
+                    pattern: P1,
+                    bars: 1,
+                },
+            ],
+        },
+        Command::AddSong {
+            song: SongId(1),
+            name: "Encore".into(),
+            copy: None,
+            at: 1,
+        },
+        Command::SetRows {
+            song: SongId(1),
+            rows: vec![Row {
+                pattern: P2,
+                bars: 8,
+            }],
+        },
+        Command::SetTrackColour {
+            track: lead,
+            colour: Some("#d05a3c".into()),
+        },
+        Command::SetParam {
+            block: Slot::DELAY,
+            id: "feedback".into(),
+            value: Some(0.55),
+        },
+        Command::SetScene {
+            index: 1,
+            scene: Box::new(scene),
+        },
+    ];
+    Command::Batch(commands).apply(&mut project).unwrap();
+    project
+}
+
+#[test]
+fn pattern_c11_the_rich_project_is_the_checked_in_one() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/project/rich.json");
+    let text = rich().to_json() + "\n";
+    if std::env::var_os("CONFU_BLESS").is_some() {
+        std::fs::write(path, &text).unwrap();
+    }
+    let stored = std::fs::read_to_string(path).expect("tests/project/rich.json exists");
+    assert!(
+        stored == text,
+        "tests/project/rich.json is stale: rerun with CONFU_BLESS=1"
+    );
+    assert_eq!(Project::from_json(&stored), Ok(rich()));
+}

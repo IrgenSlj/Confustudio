@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Command",
-  "description": "A command a client sends to edit a song, registry version 1. Batches nest at most 8 deep. A param value or lock must also lie in the param's range unless it is the value already in place; params depend on the block, so applying the command checks this.",
+  "description": "A command a client sends to edit a song, registry version 2. Batches nest at most 8 deep. A param value or lock must also lie in the param's range unless it is the value already in place; params depend on the block, so applying the command checks this.",
   "oneOf": [
     {
       "$ref": "#/$defs/setSample"
@@ -31,7 +31,7 @@
       "$ref": "#/$defs/editStep"
     },
     {
-      "$ref": "#/$defs/setPattern"
+      "$ref": "#/$defs/setSteps"
     },
     {
       "$ref": "#/$defs/setBar"
@@ -40,10 +40,37 @@
       "$ref": "#/$defs/setLength"
     },
     {
-      "$ref": "#/$defs/setAutomation"
+      "$ref": "#/$defs/setLanes"
     },
     {
-      "$ref": "#/$defs/setArrangement"
+      "$ref": "#/$defs/setLfos"
+    },
+    {
+      "$ref": "#/$defs/setRows"
+    },
+    {
+      "$ref": "#/$defs/addPattern"
+    },
+    {
+      "$ref": "#/$defs/removePattern"
+    },
+    {
+      "$ref": "#/$defs/renamePattern"
+    },
+    {
+      "$ref": "#/$defs/movePattern"
+    },
+    {
+      "$ref": "#/$defs/addSong"
+    },
+    {
+      "$ref": "#/$defs/removeSong"
+    },
+    {
+      "$ref": "#/$defs/renameSong"
+    },
+    {
+      "$ref": "#/$defs/moveSong"
     },
     {
       "$ref": "#/$defs/setScene"
@@ -149,13 +176,19 @@
       "additionalProperties": false
     },
     "setTempo": {
-      "description": "Set the tempo.",
+      "description": "Set a song's tempo.",
       "type": "object",
       "properties": {
         "type": {
           "const": "setTempo"
         },
-        "value": {
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "tempo": {
           "description": "Tempo. In BPM.",
           "type": "number",
           "minimum": 20,
@@ -164,18 +197,25 @@
       },
       "required": [
         "type",
-        "value"
+        "song",
+        "tempo"
       ],
       "additionalProperties": false
     },
     "setSwing": {
-      "description": "Set the swing.",
+      "description": "Set a song's swing.",
       "type": "object",
       "properties": {
         "type": {
           "const": "setSwing"
         },
-        "value": {
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "swing": {
           "description": "Swing: 0 straight, 1 the most.",
           "type": "number",
           "minimum": 0,
@@ -184,7 +224,8 @@
       },
       "required": [
         "type",
-        "value"
+        "song",
+        "swing"
       ],
       "additionalProperties": false
     },
@@ -315,7 +356,7 @@
           "maximum": 4294967295
         },
         "pattern": {
-          "description": "Pattern, from 0.",
+          "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
           "maximum": 15
@@ -361,7 +402,7 @@
           "maximum": 4294967295
         },
         "pattern": {
-          "description": "Pattern, from 0.",
+          "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
           "maximum": 15
@@ -409,7 +450,7 @@
           "maximum": 4294967295
         },
         "pattern": {
-          "description": "Pattern, from 0.",
+          "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
           "maximum": 15
@@ -717,12 +758,12 @@
       ],
       "additionalProperties": false
     },
-    "setPattern": {
-      "description": "Replace a whole pattern of one track (paste, clear).",
+    "setSteps": {
+      "description": "Replace all the steps of one track in a pattern (paste, clear).",
       "type": "object",
       "properties": {
         "type": {
-          "const": "setPattern"
+          "const": "setSteps"
         },
         "track": {
           "description": "The track, by ID.",
@@ -731,7 +772,7 @@
           "maximum": 4294967295
         },
         "pattern": {
-          "description": "Pattern, from 0.",
+          "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
           "maximum": 15
@@ -762,7 +803,7 @@
       "additionalProperties": false
     },
     "setBar": {
-      "description": "Replace one bar of a pattern; the rest of it is kept.",
+      "description": "Replace one bar of a track in a pattern; the rest is kept.",
       "type": "object",
       "properties": {
         "type": {
@@ -775,7 +816,7 @@
           "maximum": 4294967295
         },
         "pattern": {
-          "description": "Pattern, from 0.",
+          "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
           "maximum": 15
@@ -813,7 +854,7 @@
       "additionalProperties": false
     },
     "setLength": {
-      "description": "Set how many steps a track plays; steps past it are kept.",
+      "description": "Set how many steps a track plays in a pattern; steps past it are kept.",
       "type": "object",
       "properties": {
         "type": {
@@ -825,6 +866,12 @@
           "minimum": 0,
           "maximum": 4294967295
         },
+        "pattern": {
+          "description": "The pattern, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
         "length": {
           "description": "Length. In steps.",
           "type": "integer",
@@ -835,16 +882,17 @@
       "required": [
         "type",
         "track",
+        "pattern",
         "length"
       ],
       "additionalProperties": false
     },
-    "setAutomation": {
-      "description": "Replace a track's automation.",
+    "setLanes": {
+      "description": "Replace a track's automation lanes in a pattern.",
       "type": "object",
       "properties": {
         "type": {
-          "const": "setAutomation"
+          "const": "setLanes"
         },
         "track": {
           "description": "The track, by ID.",
@@ -852,27 +900,65 @@
           "minimum": 0,
           "maximum": 4294967295
         },
-        "automation": {
-          "description": "The automation.",
-          "$ref": "#/$defs/automation"
+        "pattern": {
+          "description": "The pattern, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "lanes": {
+          "description": "The lanes.",
+          "$ref": "#/$defs/lanes"
         }
       },
       "required": [
         "type",
         "track",
-        "automation"
+        "pattern",
+        "lanes"
       ],
       "additionalProperties": false
     },
-    "setArrangement": {
-      "description": "Replace the arrangement.",
+    "setLfos": {
+      "description": "Replace a track's LFOs.",
       "type": "object",
       "properties": {
         "type": {
-          "const": "setArrangement"
+          "const": "setLfos"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "lfos": {
+          "description": "The LFOs.",
+          "$ref": "#/$defs/lfos"
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "lfos"
+      ],
+      "additionalProperties": false
+    },
+    "setRows": {
+      "description": "Replace a song's rows.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setRows"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
         },
         "rows": {
-          "description": "Its sections in order; none loops the current pattern.",
+          "description": "Its rows in order; none loops the current pattern.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/row"
@@ -882,7 +968,254 @@
       },
       "required": [
         "type",
+        "song",
         "rows"
+      ],
+      "additionalProperties": false
+    },
+    "addPattern": {
+      "description": "Add a pattern to the bank: a copy of another, which then changes apart, or empty.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "addPattern"
+        },
+        "pattern": {
+          "description": "Its ID, unused in the bank.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        },
+        "copy": {
+          "description": "The pattern to copy; absent is empty.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "description": "Its place in the bank, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "pattern",
+        "name",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "removePattern": {
+      "description": "Remove a pattern and every song row that plays it; the bank keeps at least one.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "removePattern"
+        },
+        "pattern": {
+          "description": "The pattern, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "pattern"
+      ],
+      "additionalProperties": false
+    },
+    "renamePattern": {
+      "description": "Rename a pattern.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "renamePattern"
+        },
+        "pattern": {
+          "description": "The pattern, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        }
+      },
+      "required": [
+        "type",
+        "pattern",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "movePattern": {
+      "description": "Move a pattern in the bank.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "movePattern"
+        },
+        "pattern": {
+          "description": "The pattern, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "at": {
+          "description": "Its new place, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "pattern",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "addSong": {
+      "description": "Add a song: a copy of another's tempo, swing and rows, or empty.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "addSong"
+        },
+        "song": {
+          "description": "Its ID, unused in the project.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        },
+        "copy": {
+          "description": "The song to copy; absent is empty.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "description": "Its place among the songs, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "song",
+        "name",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "removeSong": {
+      "description": "Remove a song; the project keeps at least one.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "removeSong"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "song"
+      ],
+      "additionalProperties": false
+    },
+    "renameSong": {
+      "description": "Rename a song.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "renameSong"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        }
+      },
+      "required": [
+        "type",
+        "song",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "moveSong": {
+      "description": "Move a song among the songs.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "moveSong"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "at": {
+          "description": "Its new place, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "song",
+        "at"
       ],
       "additionalProperties": false
     },
@@ -2088,165 +2421,144 @@
       ],
       "additionalProperties": false
     },
-    "automation": {
-      "description": "A track's automation: drawn lanes and LFOs on its instrument's params.",
-      "type": "object",
-      "properties": {
-        "lanes": {
-          "description": "Drawn lanes.",
-          "anyOf": [
-            {
+    "lanes": {
+      "description": "Lanes drawn on the track's instrument params, for one pattern.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "param": {
+            "description": "The param, unique among lanes.",
+            "type": "string",
+            "minLength": 1
+          },
+          "points": {
+            "description": "Breakpoints `[at, value, tension]`, ascending in `at`; value is normalized, tension bends the segment after it.",
+            "type": "array",
+            "items": {
               "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "param": {
-                    "description": "The param, unique among lanes.",
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "points": {
-                    "description": "Breakpoints `[at, value, tension]`, ascending in `at`; value is normalized, tension bends the segment after it.",
-                    "type": "array",
-                    "items": {
-                      "type": "array",
-                      "prefixItems": [
-                        {
-                          "description": "In steps.",
-                          "type": "number",
-                          "minimum": 0,
-                          "exclusiveMaximum": 64
-                        },
-                        {
-                          "type": "number",
-                          "minimum": 0,
-                          "maximum": 1
-                        },
-                        {
-                          "type": "number",
-                          "minimum": -1,
-                          "maximum": 1
-                        }
-                      ],
-                      "items": false,
-                      "minItems": 3
-                    },
-                    "minItems": 1,
-                    "maxItems": 32
-                  }
+              "prefixItems": [
+                {
+                  "description": "In steps.",
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 64
                 },
-                "required": [
-                  "param",
-                  "points"
-                ],
-                "additionalProperties": false
-              },
-              "maxItems": 4
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              ],
+              "items": false,
+              "minItems": 3
             },
-            {
-              "type": "null"
-            }
-          ]
+            "minItems": 1,
+            "maxItems": 32
+          }
         },
-        "lfos": {
-          "description": "LFOs.",
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "param": {
-                    "description": "The param it moves.",
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "rate": {
-                    "description": "One cycle. In steps.",
-                    "type": "number",
-                    "minimum": 0.25,
-                    "maximum": 256
-                  },
-                  "depth": {
-                    "description": "Normalized amount.",
-                    "type": "number",
-                    "minimum": -1,
-                    "maximum": 1
-                  },
-                  "phase": {
-                    "description": "Start phase; absent is 0.",
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "minimum": 0,
-                        "exclusiveMaximum": 1
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "retrigger": {
-                    "description": "What restarts it: nothing (from the song's start), each bar or each note; absent is free.",
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "free",
-                          "bar",
-                          "note"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "shape": {
-                    "description": "One cycle as breakpoints `[at, value, tension]`, ascending in `at`.",
-                    "type": "array",
-                    "items": {
-                      "type": "array",
-                      "prefixItems": [
-                        {
-                          "type": "number",
-                          "minimum": 0,
-                          "exclusiveMaximum": 1
-                        },
-                        {
-                          "type": "number",
-                          "minimum": -1,
-                          "maximum": 1
-                        },
-                        {
-                          "type": "number",
-                          "minimum": -1,
-                          "maximum": 1
-                        }
-                      ],
-                      "items": false,
-                      "minItems": 3
-                    },
-                    "minItems": 1,
-                    "maxItems": 32
-                  }
-                },
-                "required": [
-                  "param",
-                  "rate",
-                  "depth",
-                  "shape"
-                ],
-                "additionalProperties": false
-              },
-              "maxItems": 2
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
+        "required": [
+          "param",
+          "points"
+        ],
+        "additionalProperties": false
       },
-      "additionalProperties": false
+      "maxItems": 4
+    },
+    "lfos": {
+      "description": "LFOs on the track's instrument params; they run in every pattern.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "param": {
+            "description": "The param it moves.",
+            "type": "string",
+            "minLength": 1
+          },
+          "rate": {
+            "description": "One cycle. In steps.",
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 256
+          },
+          "depth": {
+            "description": "Normalized amount.",
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          },
+          "phase": {
+            "description": "Start phase; absent is 0.",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMaximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retrigger": {
+            "description": "What restarts it: nothing (from the song's start), each bar or each note; absent is free.",
+            "anyOf": [
+              {
+                "enum": [
+                  "free",
+                  "bar",
+                  "note"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shape": {
+            "description": "One cycle as breakpoints `[at, value, tension]`, ascending in `at`.",
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                },
+                {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              ],
+              "items": false,
+              "minItems": 3
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        },
+        "required": [
+          "param",
+          "rate",
+          "depth",
+          "shape"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 2
     },
     "params": {
       "description": "Param values: block ID → param ID → value in the param's range.",
@@ -2265,11 +2577,11 @@
       }
     },
     "row": {
-      "description": "A section of the arrangement.",
+      "description": "A row of a song: a pattern played for some bars.",
       "type": "object",
       "properties": {
         "pattern": {
-          "description": "The pattern every track plays.",
+          "description": "The pattern, by ID.",
           "type": "integer",
           "minimum": 0,
           "maximum": 15
@@ -2279,25 +2591,6 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 64
-        },
-        "lanes": {
-          "description": "Track ID → pattern, for tracks that play another one.",
-          "anyOf": [
-            {
-              "type": "object",
-              "propertyNames": {
-                "pattern": "^(0|[1-9][0-9]{0,8}|[1-3][0-9]{9}|4[0-1][0-9]{8}|42[0-8][0-9]{7}|429[0-3][0-9]{6}|4294[0-8][0-9]{5}|42949[0-5][0-9]{4}|429496[0-6][0-9]{3}|4294967[0-1][0-9]{2}|42949672[0-8][0-9]|429496729[0-4]|4294967295)$"
-              },
-              "additionalProperties": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 15
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
       "required": [

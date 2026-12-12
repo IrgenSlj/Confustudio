@@ -507,6 +507,19 @@ SIMD build and memory pages. Binary fixtures pin the protocol.
 - Autoplay waits for the first gesture.
 - Web MIDI is missing on some browsers, and the UI says so (F2).
 
+**F7 Extension seams.** Instruments, effects, sounds and faces from
+outside arrive as [packages](PLATFORM.md#community-extensions) after
+parity. Until then every layer keeps the door open:
+- Projects name modules by descriptor id and version, never by a closed
+  enum, and an unknown or missing module opens as a labelled bypass. The
+  B3 registry is a table, so WASM modules join it at load time (import-free,
+  memory and CPU capped) without a format change.
+- Presets, kits and scenes are data read by the C4 reader with C5
+  migrations; a preset names its module, so it loads on any track that
+  holds that module, including a second instance.
+- Widgets draw by role from D5 tokens and a face, never from art fixed in
+  code, so a face package swaps knobs, faders, pads and pedals whole.
+
 ## G. Quality and tooling
 
 **G1 Oracle.** `tests/oracle/manifest.json` pins the legacy renders,
@@ -611,7 +624,8 @@ permissive binding, then the system format on Apple platforms. Network
 tempo sync and the low-latency Windows driver interface stay out: their
 licences are not taken.
 
-**After parity:** MIDI clock out then in; native audio and MIDI; plugins
+**After parity:** community packages (faces, sounds, then modules, F7);
+MIDI clock out then in; native audio and MIDI; plugins
 in H7 order; open DAW project export, then import; MCP over HTTP and OSC;
 MIDI 2.0 I/O with capability inquiry, and network MIDI 2.0; control
 surfaces over MIDI; HID and gamepads; WHIP and HLS for going live. Not

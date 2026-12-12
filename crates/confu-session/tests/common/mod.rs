@@ -1,7 +1,12 @@
 //! Helpers shared by the integration tests.
 
 use confu_engine::Engine;
-use confu_song::EngineOp;
+use confu_song::{Cue, EngineOp, Project};
+
+/// The patch the first song and pattern play.
+pub fn compile(project: &Project) -> confu_song::Patch {
+    confu_song::compile(project, Cue::first(project))
+}
 
 /// Applies document ops to a real engine, as the browser host does with the
 /// binary records `confu-doc-web` encodes from them.

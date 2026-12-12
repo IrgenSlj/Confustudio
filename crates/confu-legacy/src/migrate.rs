@@ -4,20 +4,32 @@
 
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_song::{
-    Project, ProjectError, Reader, STEPS, Slot, Step, TEMPO_RANGE, Topology, TrackKind, VERSION,
-    check_param_value, descriptor, topology_value,
+    MAX_PATTERNS, Project, ProjectError, Reader, STEPS, Slot, Step, TEMPO_RANGE, Topology,
+    TrackKind, VERSION, check_param_value, descriptor, topology_value,
 };
 
-/// Brings a song value of any known version to the current format. The
-/// result still has to be read by [`Project::from_value`], which checks it.
+/// The legacy factory song as v17 saved it: v1 files fill it in.
+const FACTORY_V17: &str = include_str!("legacy-factory-v17.json");
+
+/// Brings a value of any known version to the current format. The result
+/// still has to be read by [`Project::from_value`], which checks it.
 pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     let version = Reader::root(value).field("version")?.number()?;
+    if version == f64::from(VERSION) {
+        return Ok(value.clone());
+    }
+    v17_to_v18(&to_v17(value, version)?)
+}
+
+/// Brings a single-song value of version 1 to 17 to version 17.
+fn to_v17(value: &Value, version: f64) -> Result<Value, ProjectError> {
     match version {
         17.0 => Ok(value.clone()),
         16.0 => Ok(return_channels(value)),
@@ -40,6 +52,191 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
         // v14 was never written.
         other => Err(ProjectError::UnknownVersion(other.to_string())),
     }
+}
+
+/// The last single-song format, which every older one migrates to first.
+const V17: u32 = 17;
+
+/// v17 saved one song: each track held 16 patterns, its length and its
+/// automation, and an arrangement row could send single tracks to other
+/// patterns. v18 saves a project: a bank of patterns, each holding every
+/// track's sequence, and songs whose rows each play one pattern.
+///
+/// - Patterns P1 up to the last one a step or a row uses stay, numbered as
+///   before; each takes every track's length and lanes, which v17 shared
+///   across patterns. LFOs stay on the track.
+/// - A row that sent tracks to other patterns plays a new pattern holding
+///   that combination, named after the row; equal combinations share one.
+///   The engine's bank holds [`MAX_PATTERNS`], so a song needing more is
+///   refused.
+/// - Tempo, swing and the rows become the project's one song.
+fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
+    struct Lane<'a> {
+        id: u32,
+        length: Value,
+        patterns: Vec<&'a Value>,
+        lanes: Option<Value>,
+    }
+    let root = Reader::root(value);
+    let tracks = root.field("tracks")?.items()?;
+    let mut lanes = Vec::with_capacity(tracks.len());
+    for t in &tracks {
+        let automation = t.optional("automation").and_then(|a| a.non_null());
+        let drawn = automation
+            .as_ref()
+            .and_then(|a| a.optional("lanes"))
+            .and_then(|l| l.non_null())
+            .filter(|l| l.value.as_array().is_some_and(|a| !a.is_empty()));
+        let patterns = match t.optional("patterns") {
+            Some(p) => p.items()?.into_iter().map(|p| p.value).collect(),
+            None => Vec::new(),
+        };
+        lanes.push(Lane {
+            id: t.field("id")?.block_id()?,
+            length: t
+                .optional("length")
+                .map_or(Value::Number(16.0), |l| l.value.clone()),
+            patterns,
+            lanes: drawn.map(|l| l.value.clone()),
+        });
+    }
+    lanes.sort_by_key(|l| l.id);
+
+    let arrangement = root.field("arrangement")?.items()?;
+    let bank = |r: &Reader<'_>| r.index(MAX_PATTERNS).map(|p| p as usize);
+    let mut used = 0;
+    let mut rows = Vec::with_capacity(arrangement.len());
+    for row in &arrangement {
+        let pattern = bank(&row.field("pattern")?)?;
+        // Each track's pattern in this row, in ascending track ID.
+        let mut combination = vec![pattern; lanes.len()];
+        if let Some(sent) = row.optional("lanes").and_then(|l| l.non_null()) {
+            let Value::Object(entries) = sent.value else {
+                return Err(sent.error("expected an object"));
+            };
+            for (key, _) in entries {
+                let p = bank(&sent.field(key)?)?;
+                let i = lanes
+                    .iter()
+                    .position(|l| key.parse() == Ok(l.id))
+                    .ok_or_else(|| sent.error("unknown track"))?;
+                combination[i] = p;
+            }
+        }
+        used = combination.iter().fold(used, |m, &p| m.max(p));
+        rows.push((combination, row.field("bars")?.value.clone()));
+    }
+    for lane in &lanes {
+        for (p, steps) in lane.patterns.iter().enumerate().take(MAX_PATTERNS) {
+            if steps
+                .as_array()
+                .is_some_and(|s| s.iter().any(|s| *s != Value::Null))
+            {
+                used = used.max(p);
+            }
+        }
+    }
+
+    let sequence = |lane: &Lane<'_>, p: usize| {
+        let steps = lane
+            .patterns
+            .get(p)
+            .filter(|s| s.as_array().is_some_and(|s| !s.is_empty()))
+            .map_or_else(|| Value::Array(vec![Value::Null]), |s| (*s).clone());
+        let mut fields = vec![
+            ("track".to_owned(), Value::Number(f64::from(lane.id))),
+            ("length".to_owned(), lane.length.clone()),
+            ("steps".to_owned(), steps),
+        ];
+        if let Some(drawn) = &lane.lanes {
+            fields.push(("lanes".to_owned(), drawn.clone()));
+        }
+        Value::Object(fields)
+    };
+    let pattern = |id: usize, name: String, of: &dyn Fn(usize) -> usize| {
+        let tracks = lanes.iter().enumerate().map(|(i, l)| sequence(l, of(i)));
+        Value::Object(vec![
+            ("id".to_owned(), Value::Number(id as f64)),
+            ("name".to_owned(), Value::String(name)),
+            ("tracks".to_owned(), Value::Array(tracks.collect())),
+        ])
+    };
+    let mut bank: Vec<Value> = (0..=used)
+        .map(|p| pattern(p, format!("P{}", p + 1), &|_| p))
+        .collect();
+    let mut combinations: Vec<(Vec<usize>, usize)> = Vec::new();
+    let mut song_rows = Vec::with_capacity(rows.len());
+    for (r, (combination, bars)) in rows.into_iter().enumerate() {
+        let id = if combination.iter().all(|&p| p == combination[0]) {
+            combination.first().copied().unwrap_or(0)
+        } else if let Some((_, id)) = combinations.iter().find(|(c, _)| *c == combination) {
+            *id
+        } else {
+            let id = bank.len();
+            if id >= MAX_PATTERNS {
+                return Err(arrangement[r].error(&format!(
+                    "its track combination needs more than {MAX_PATTERNS} patterns"
+                )));
+            }
+            bank.push(pattern(id, format!("Row {}", r + 1), &|i| combination[i]));
+            combinations.push((combination, id));
+            id
+        };
+        song_rows.push(Value::Object(vec![
+            ("pattern".to_owned(), Value::Number(id as f64)),
+            ("bars".to_owned(), bars),
+        ]));
+    }
+    let song = Value::Object(vec![
+        ("id".to_owned(), Value::Number(0.0)),
+        ("name".to_owned(), Value::String("Song 1".to_owned())),
+        ("tempo".to_owned(), root.field("tempo")?.value.clone()),
+        ("swing".to_owned(), root.field("swing")?.value.clone()),
+        ("rows".to_owned(), Value::Array(song_rows)),
+    ]);
+
+    let Value::Object(fields) = value else {
+        return Err(root.error("expected an object"));
+    };
+    let mut out = vec![
+        ("version".to_owned(), Value::Number(f64::from(VERSION))),
+        ("songs".to_owned(), Value::Array(vec![song])),
+        ("patterns".to_owned(), Value::Array(bank)),
+    ];
+    for (key, field) in fields {
+        match key.as_str() {
+            "version" | "tempo" | "swing" | "arrangement" => {}
+            "tracks" => {
+                let heads = tracks.iter().map(|t| track_head(t.value)).collect();
+                out.push((key.clone(), Value::Array(heads)));
+            }
+            _ => out.push((key.clone(), field.clone())),
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+/// A v17 track without what moved to the patterns; its LFOs stay.
+fn track_head(track: &Value) -> Value {
+    let Value::Object(fields) = track else {
+        return track.clone();
+    };
+    let mut out = Vec::with_capacity(fields.len());
+    for (key, value) in fields {
+        match key.as_str() {
+            "length" | "patterns" => {}
+            "automation" => {
+                if let Some(lfos) = value
+                    .get("lfos")
+                    .filter(|l| l.as_array().is_some_and(|a| !a.is_empty()))
+                {
+                    out.push(("lfos".to_owned(), lfos.clone()));
+                }
+            }
+            _ => out.push((key.clone(), value.clone())),
+        }
+    }
+    Value::Object(out)
 }
 
 /// v11 and older: a melodic step's `row` (an index into the track's
@@ -167,7 +364,7 @@ fn v4(value: &Value) -> Result<Value, ProjectError> {
         .iter()
         .filter_map(|(key, value)| {
             let value = match key.as_str() {
-                "version" => Value::Number(f64::from(VERSION)),
+                "version" => Value::Number(f64::from(V17)),
                 "tracks" => tracks.clone(),
                 "routing" => return None,
                 _ => value.clone(),
@@ -242,7 +439,7 @@ fn return_channels(value: &Value) -> Value {
     let mut out = fields.clone();
     for (key, routing) in out.iter_mut() {
         if key == "version" {
-            *routing = Value::Number(f64::from(VERSION));
+            *routing = Value::Number(f64::from(V17));
         }
         if key != "routing" {
             continue;
@@ -563,7 +760,7 @@ fn v1(value: &Value) -> Result<Value, ProjectError> {
         ));
     }
 
-    let mut project = factory.to_value();
+    let mut project = confu_json::parse(FACTORY_V17).expect("the frozen factory parses");
     let Value::Object(fields) = &mut project else {
         unreachable!("a song is written as an object")
     };
@@ -618,7 +815,16 @@ fn set_first_pattern(track: &mut Value, steps: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::format;
+    use confu_song::{PatternId, Steps};
+
+    /// Today's factory project as the last single-song format saved it.
+    const V17: &str = include_str!("../../../tests/legacy/songs/v17-factory.json");
+    const P1: PatternId = PatternId(0);
+
+    fn steps(project: &Project, name: &str) -> Steps {
+        let track = project.tracks().iter().find(|t| t.name == name).unwrap();
+        project.sequence(track.seq, P1).unwrap().steps.clone()
+    }
 
     #[test]
     fn a_v1_song_becomes_pattern_1() {
@@ -628,18 +834,17 @@ mod tests {
             "lead":{"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},
             "params":{}}"#;
         let project = crate::open(text).unwrap();
-        assert_eq!(project.tempo(), 99.0);
-        let kick = &project.tracks()[0].patterns;
-        assert_eq!(kick[0][0].as_ref().map(|s| s.velocity), Some(1.0));
-        assert_eq!(kick[0][1], None);
-        assert_eq!(kick[0][2].as_ref().map(|s| s.velocity), Some(0.4));
-        assert!(kick[1].iter().all(Option::is_none));
-        let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
+        assert_eq!(project.songs()[0].tempo, 99.0);
+        assert_eq!(project.patterns().len(), 1);
+        let kick = steps(&project, "Kick");
+        assert_eq!(kick[0].as_ref().map(|s| s.velocity), Some(1.0));
+        assert_eq!(kick[1], None);
+        assert_eq!(kick[2].as_ref().map(|s| s.velocity), Some(0.4));
         // Row 3 of the minor scale: 5 semitones above the root.
-        assert_eq!(bass.patterns[0][0].as_ref().and_then(|s| s.note), Some(5));
+        let bass = steps(&project, "Bass");
+        assert_eq!(bass[0].as_ref().and_then(|s| s.note), Some(5));
         // A voice v1 did not save is cleared, not left with the factory groove.
-        let snare = project.tracks().iter().find(|t| t.name == "Snare").unwrap();
-        assert!(snare.patterns[0].iter().all(Option::is_none));
+        assert!(steps(&project, "Snare").is_empty());
         assert!(project.params().is_empty());
     }
 
@@ -663,8 +868,8 @@ mod tests {
     fn a_v7_master_becomes_the_bus_and_its_ceiling_moves_to_a_new_limiter() {
         // The factory song as v7 wrote it: `limiter` named the confu.master
         // block, which held the ceiling (here also in scene 2).
-        let project = Project::factory();
-        let mut v = project.to_value();
+        let project = crate::open(V17).unwrap();
+        let mut v = confu_json::parse(V17).unwrap();
         let Value::Object(fields) = &mut v else {
             unreachable!()
         };
@@ -737,7 +942,7 @@ mod tests {
         // C sharp is off the minor scale and two octaves up: both fine now.
         Command::SetStep {
             track: bass,
-            pattern: 0,
+            pattern: P1,
             step: 3,
             value: Some(Step::on_note(0.9, 25)),
         }
@@ -746,7 +951,8 @@ mod tests {
         let back = crate::open(&project.to_json()).unwrap();
         assert_eq!(back, project);
         let lane = back.tracks().iter().find(|t| t.seq == bass).unwrap();
-        let step = lane.patterns[0][3].as_ref().unwrap();
+        let played = steps(&back, "Bass");
+        let step = played[3].as_ref().unwrap();
         let TrackKind::Melodic { root, .. } = lane.kind else {
             unreachable!()
         };
@@ -755,26 +961,25 @@ mod tests {
         assert!(
             Command::SetStep {
                 track: bass,
-                pattern: 0,
+                pattern: P1,
                 step: 4,
                 value: Some(Step::on_note(0.9, 120))
             }
             .apply(&mut project)
             .is_err()
         );
-        // A v11 save: row 3 of the minor scale is 5 semitones up.
-        let v11 = project
-            .to_json()
-            .replacen(&format!("\"version\":{}", VERSION), "\"version\":11", 1)
-            .replace("\"note\":25", "\"row\":3");
+        // A v11 save: row 3 of the minor scale is 5 semitones up. The first
+        // step holding a note is the bass's first.
+        let v11 = V17
+            .replacen("\"version\":17", "\"version\":11", 1)
+            .replacen("\"locks\":{},\"note\":0}", "\"locks\":{},\"row\":3}", 1);
         let old = crate::open(&v11).unwrap();
-        let lane = old.tracks().iter().find(|t| t.seq == bass).unwrap();
-        assert_eq!(lane.patterns[0][3].as_ref().unwrap().note, Some(5));
+        assert_eq!(steps(&old, "Bass")[0].as_ref().unwrap().note, Some(5));
     }
 
     #[test]
     fn a_v15_eq_turns_its_inner_bands_off_in_params_and_scenes() {
-        let json = Project::factory().to_json();
+        let json = V17;
         assert!(json.contains("\"effects\":[]"));
         let on: String = ["b1_on", "b2_on", "b4_on", "b5_on", "b6_on", "b7_on"]
             .iter()
@@ -782,7 +987,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         let v15 = json
-            .replacen(&format!("\"version\":{}", VERSION), "\"version\":15", 1)
+            .replacen("\"version\":17", "\"version\":15", 1)
             .replacen(
                 "\"effects\":[]",
                 "\"effects\":[{\"id\":900,\"module\":\"confu.eq\"}]",
@@ -812,6 +1017,79 @@ mod tests {
                 .to_json()
                 .contains("\"b2_on\":1")
         );
+    }
+
+    /// V17 with `arrangement` as its rows, and the bass given a lane and
+    /// an LFO.
+    fn v17(arrangement: &str) -> String {
+        let mut text = V17.replacen("\"arrangement\":[]", arrangement, 1);
+        let bass = text.find("\"name\":\"Bass\"").unwrap();
+        let at = bass + text[bass..].find("\"length\":16,").unwrap();
+        text.insert_str(
+            at,
+            r#""automation":{"lanes":[{"param":"cutoff","points":[[0,0.5,0]]}],
+                "lfos":[{"param":"cutoff","rate":16,"depth":0.5,"shape":[[0,1,0]]}]},"#,
+        );
+        text
+    }
+
+    /// C11: a v17 song becomes a project of one song. Patterns keep their
+    /// numbers, each takes every track's length and lanes, and a row that
+    /// sent tracks to other patterns plays a pattern of that combination.
+    #[test]
+    fn pattern_c11_a_v17_song_becomes_a_project() {
+        let text = v17(r#""arrangement":[{"pattern":0,"bars":4},
+                {"pattern":1,"bars":2,"lanes":{"5":0}},
+                {"pattern":1,"bars":1,"lanes":{"5":0,"6":1}},
+                {"pattern":0,"bars":2,"lanes":{"5":0}}]"#);
+        let project = crate::open(&text).unwrap();
+        let names: Vec<_> = project.patterns().iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["P1", "P2", "Row 2"]);
+        let song = &project.songs()[0];
+        assert_eq!(
+            (song.name.as_str(), song.tempo, song.swing),
+            ("Song 1", 122.0, 0.2)
+        );
+        let rows: Vec<_> = song.rows.iter().map(|r| (r.pattern.0, r.bars)).collect();
+        assert_eq!(rows, [(0, 4), (2, 2), (2, 1), (0, 2)]);
+
+        let row = PatternId(2);
+        for track in project.tracks() {
+            let from = if track.name == "Bass" {
+                P1
+            } else {
+                PatternId(1)
+            };
+            let played = project.sequence(track.seq, row).unwrap();
+            assert_eq!(*played, *project.sequence(track.seq, from).unwrap());
+        }
+        let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
+        for pattern in project.patterns() {
+            let sequence = project.sequence(bass.seq, pattern.id).unwrap();
+            assert_eq!(sequence.lanes.len(), 1, "{}", pattern.name);
+        }
+        assert_eq!(bass.lfos.len(), 1);
+        assert_eq!(crate::open(&project.to_json()), Ok(project));
+    }
+
+    /// C11: a row naming a track the song does not have, or a song whose
+    /// combinations need more patterns than the bank holds, is refused.
+    #[test]
+    fn pattern_c11_a_v17_song_the_bank_cannot_hold_is_refused() {
+        let unknown = v17(r#""arrangement":[{"pattern":1,"bars":2,"lanes":{"9":0}}]"#);
+        assert!(crate::open(&unknown).is_err());
+        let full = v17(
+            r#""arrangement":[{"pattern":15,"bars":2},{"pattern":1,"bars":2,"lanes":{"5":0}}]"#,
+        );
+        assert!(crate::open(&full).is_err());
+        let fits = v17(r#""arrangement":[{"pattern":15,"bars":2},{"pattern":1,"bars":2}]"#);
+        assert_eq!(crate::open(&fits).unwrap().patterns().len(), 16);
+    }
+
+    /// The frozen v17 factory that v1 saves fill in is the legacy factory.
+    #[test]
+    fn the_frozen_factory_is_the_legacy_factory() {
+        assert_eq!(crate::open(FACTORY_V17), Ok(Project::legacy_factory()));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 Generated from the command registry by `confu commands docs`: do not edit. [commands.schema.json](../tests/protocol/commands.schema.json) states the same rules as JSON Schema.
 
-A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 1.
+A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 2.
 
 - An optional field may be absent or `null`.
 - Ranges bound what a client sends. A song may hold values outside them, and undo and scene recall restore those.
@@ -20,19 +20,28 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | Command | Undo | What it does |
 |---|---|---|
 | [`setSample`](#setsample) | step | Load a sample into a sampler, or empty it. |
-| [`setTempo`](#settempo) | merge | Set the tempo. |
-| [`setSwing`](#setswing) | merge | Set the swing. |
+| [`setTempo`](#settempo) | merge | Set a song's tempo. |
+| [`setSwing`](#setswing) | merge | Set a song's swing. |
 | [`setTrackName`](#settrackname) | merge | Rename a track. |
 | [`setTrackColour`](#settrackcolour) | merge | Colour a track. |
 | [`setParam`](#setparam) | merge | Set a block's param, or return it to its default. |
 | [`setStep`](#setstep) | merge | Set or clear one step. |
 | [`moveNote`](#movenote) | step | Move a melodic note to an empty step, or change its pitch in place. |
 | [`editStep`](#editstep) | merge | Change one thing about a step, as a gesture on its pad does. An empty step starts from the track's default step. |
-| [`setPattern`](#setpattern) | merge | Replace a whole pattern of one track (paste, clear). |
-| [`setBar`](#setbar) | step | Replace one bar of a pattern; the rest of it is kept. |
-| [`setLength`](#setlength) | merge | Set how many steps a track plays; steps past it are kept. |
-| [`setAutomation`](#setautomation) | merge | Replace a track's automation. |
-| [`setArrangement`](#setarrangement) | merge | Replace the arrangement. |
+| [`setSteps`](#setsteps) | merge | Replace all the steps of one track in a pattern (paste, clear). |
+| [`setBar`](#setbar) | step | Replace one bar of a track in a pattern; the rest is kept. |
+| [`setLength`](#setlength) | merge | Set how many steps a track plays in a pattern; steps past it are kept. |
+| [`setLanes`](#setlanes) | merge | Replace a track's automation lanes in a pattern. |
+| [`setLfos`](#setlfos) | merge | Replace a track's LFOs. |
+| [`setRows`](#setrows) | merge | Replace a song's rows. |
+| [`addPattern`](#addpattern) | step | Add a pattern to the bank: a copy of another, which then changes apart, or empty. |
+| [`removePattern`](#removepattern) | step | Remove a pattern and every song row that plays it; the bank keeps at least one. |
+| [`renamePattern`](#renamepattern) | merge | Rename a pattern. |
+| [`movePattern`](#movepattern) | step | Move a pattern in the bank. |
+| [`addSong`](#addsong) | step | Add a song: a copy of another's tempo, swing and rows, or empty. |
+| [`removeSong`](#removesong) | step | Remove a song; the project keeps at least one. |
+| [`renameSong`](#renamesong) | merge | Rename a song. |
+| [`moveSong`](#movesong) | step | Move a song among the songs. |
 | [`setScene`](#setscene) | merge | Replace a scene (capture, clear). |
 | [`insertBlock`](#insertblock) | structural | Insert an effect into a chain. |
 | [`removeBlock`](#removeblock) | structural | Remove an effect from its chain. |
@@ -68,19 +77,21 @@ Load a sample into a sampler, or empty it. Undo: step.
 
 ## `setTempo`
 
-Set the tempo. Undo: merge.
+Set a song's tempo. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `value` | number in [20, 400] BPM | Tempo. |
+| `song` | integer in [0, 15] | The song, by ID. |
+| `tempo` | number in [20, 400] BPM | Tempo. |
 
 ## `setSwing`
 
-Set the swing. Undo: merge.
+Set a song's swing. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `value` | number in [0, 1] | Swing: 0 straight, 1 the most. |
+| `song` | integer in [0, 15] | The song, by ID. |
+| `swing` | number in [0, 1] | Swing: 0 straight, 1 the most. |
 
 ## `setTrackName`
 
@@ -117,7 +128,7 @@ Set or clear one step. Undo: merge.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | Pattern, from 0. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
 | `step` | integer in [0, 63] | Step, from 0. |
 | `value` | [step](#step) or `null` | The step; `null` clears it. |
 
@@ -128,7 +139,7 @@ Move a melodic note to an empty step, or change its pitch in place. Undo: step.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | Pattern, from 0. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
 | `from` | integer in [0, 63] | Its step. |
 | `to` | integer in [0, 63] | The step it moves to; the same step changes only its pitch. |
 | `note` | integer in [-127, 127] semitones | Its note there, above the track's root. |
@@ -140,7 +151,7 @@ Change one thing about a step, as a gesture on its pad does. An empty step start
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | Pattern, from 0. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
 | `step` | integer in [0, 63] | Step, from 0. |
 | `edit` | object with one of: `reset` · `velocity` · `note` · `played` · `micro` · `chance` · `condition` · `ratchet` · `length` · `accent` · `chord` · `pitch` · `lock` and `value` | The change, named by its one key. |
 | `edit.reset` | `true` | Back to the track's default step. |
@@ -161,52 +172,138 @@ Change one thing about a step, as a gesture on its pad does. An empty step start
 | `edit.lock` | param ID | Lock this param of the track's instrument. |
 | `edit.value` | number or `null` | A value in the param's range; `null` unlocks it. |
 
-## `setPattern`
+## `setSteps`
 
-Replace a whole pattern of one track (paste, clear). Undo: merge.
+Replace all the steps of one track in a pattern (paste, clear). Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | Pattern, from 0. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
 | `steps` | list: 1 to 64 × [step](#step) or `null` | Its steps from the first; the rest are empty. |
 
 ## `setBar`
 
-Replace one bar of a pattern; the rest of it is kept. Undo: step.
+Replace one bar of a track in a pattern; the rest is kept. Undo: step.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `pattern` | integer in [0, 15] | Pattern, from 0. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
 | `bar` | integer in [0, 3] | Bar, from 0. |
 | `steps` | list: exactly 16 × [step](#step) or `null` | Its steps. |
 
 ## `setLength`
 
-Set how many steps a track plays; steps past it are kept. Undo: merge.
+Set how many steps a track plays in a pattern; steps past it are kept. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
 | `length` | integer in [1, 64] steps | Length. |
 
-## `setAutomation`
+## `setLanes`
 
-Replace a track's automation. Undo: merge.
+Replace a track's automation lanes in a pattern. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `automation` | [automation](#automation) | The automation. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `lanes` | [lanes](#lanes) | The lanes. |
 
-## `setArrangement`
+## `setLfos`
 
-Replace the arrangement. Undo: merge.
+Replace a track's LFOs. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `rows` | list: at most 64 × [row](#row) | Its sections in order; none loops the current pattern. |
+| `track` | ID | The track, by ID. |
+| `lfos` | [lfos](#lfos) | The LFOs. |
+
+## `setRows`
+
+Replace a song's rows. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 15] | The song, by ID. |
+| `rows` | list: at most 64 × [row](#row) | Its rows in order; none loops the current pattern. |
+
+## `addPattern`
+
+Add a pattern to the bank: a copy of another, which then changes apart, or empty. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pattern` | integer in [0, 15] | Its ID, unused in the bank. |
+| `name` | text of 1 to 8 characters | Its name. |
+| `copy` | integer in [0, 15] (optional) | The pattern to copy; absent is empty. |
+| `at` | integer in [0, 15] | Its place in the bank, from 0. |
+
+## `removePattern`
+
+Remove a pattern and every song row that plays it; the bank keeps at least one. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
+
+## `renamePattern`
+
+Rename a pattern. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `name` | text of 1 to 8 characters | Its name. |
+
+## `movePattern`
+
+Move a pattern in the bank. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
+| `at` | integer in [0, 15] | Its new place, from 0. |
+
+## `addSong`
+
+Add a song: a copy of another's tempo, swing and rows, or empty. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 15] | Its ID, unused in the project. |
+| `name` | text of 1 to 32 characters | Its name. |
+| `copy` | integer in [0, 15] (optional) | The song to copy; absent is empty. |
+| `at` | integer in [0, 15] | Its place among the songs, from 0. |
+
+## `removeSong`
+
+Remove a song; the project keeps at least one. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 15] | The song, by ID. |
+
+## `renameSong`
+
+Rename a song. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 15] | The song, by ID. |
+| `name` | text of 1 to 32 characters | Its name. |
+
+## `moveSong`
+
+Move a song among the songs. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 15] | The song, by ID. |
+| `at` | integer in [0, 15] | Its new place, from 0. |
 
 ## `setScene`
 
@@ -543,22 +640,17 @@ A sample file in the song's media, by content hash.
 | `name` | text of 1 to 120 characters | File name to show. |
 | `bytes` | integer in [20, 8388624] bytes, a multiple of 4 | Size of the canonical file, header included. |
 
-### automation
+### lanes
 
-A track's automation: drawn lanes and LFOs on its instrument's params.
+Lanes drawn on the track's instrument params, for one pattern.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `lanes` | list: at most 4 × object (optional) | Drawn lanes. |
-| `lanes[].param` | param ID | The param, unique among lanes. |
-| `lanes[].points` | list: 1 to 32 × tuple (number in [0, 64) steps; number in [0, 1]; number in [-1, 1]) | Breakpoints `[at, value, tension]`, ascending in `at`; value is normalized, tension bends the segment after it. |
-| `lfos` | list: at most 2 × object (optional) | LFOs. |
-| `lfos[].param` | param ID | The param it moves. |
-| `lfos[].rate` | number in [0.25, 256] steps | One cycle. |
-| `lfos[].depth` | number in [-1, 1] | Normalized amount. |
-| `lfos[].phase` | number in [0, 1) (optional) | Start phase; absent is 0. |
-| `lfos[].retrigger` | `"free"`, `"bar"` or `"note"` (optional) | What restarts it: nothing (from the song's start), each bar or each note; absent is free. |
-| `lfos[].shape` | list: 1 to 32 × tuple (number in [0, 1); number in [-1, 1]; number in [-1, 1]) | One cycle as breakpoints `[at, value, tension]`, ascending in `at`. |
+Type: list: at most 4 × object.
+
+### lfos
+
+LFOs on the track's instrument params; they run in every pattern.
+
+Type: list: at most 2 × object.
 
 ### params
 
@@ -568,13 +660,12 @@ Type: map: ID → map: param ID → number.
 
 ### row
 
-A section of the arrangement.
+A row of a song: a pattern played for some bars.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pattern` | integer in [0, 15] | The pattern every track plays. |
+| `pattern` | integer in [0, 15] | The pattern, by ID. |
 | `bars` | integer in [1, 64] bars | Length. |
-| `lanes` | map: ID → integer in [0, 15] (optional) | Track ID → pattern, for tracks that play another one. |
 
 ## Modules
 

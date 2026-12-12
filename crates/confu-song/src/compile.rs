@@ -1,4 +1,4 @@
-//! Song → [`Patch`]: what the engine runs.
+//! Project → [`Patch`]: what the engine runs.
 
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
@@ -10,18 +10,56 @@ use confu_modules::{mixer, seq};
 
 pub use confu_graph::{Endpoint, Lfo, Modulation, Module, Patch, bypass_code, has_trails};
 
-use crate::project::{MAX_LOCKS, Project, SONG_ROWS, Step, Track, descriptor};
+use crate::project::{
+    MAX_LOCKS, Pattern, PatternId, Project, SONG_ROWS, Song, SongId, Step, Track, descriptor,
+};
 use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
 
 /// Ticks per sequencer step at the default rate (sixteenths).
 const STEP_TICKS: f64 = confu_sdk::PPQ / 4.0;
 
-/// Each track's automation as modulation of its instrument, by slot. A
-/// param automated by two tracks of a shared kit keeps the first track's.
-fn modulation(project: &Project, slots: &BTreeMap<BlockId, u32>) -> BTreeMap<u32, Vec<Modulation>> {
+/// What the engine plays: a song's tempo, swing and rows, and a pattern's
+/// lengths and lanes. Transport state, never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cue {
+    /// The song.
+    pub song: SongId,
+    /// The pattern.
+    pub pattern: PatternId,
+}
+
+impl Cue {
+    /// The first song and the first pattern, in display order.
+    pub fn first(project: &Project) -> Self {
+        Self {
+            song: project.songs()[0].id,
+            pattern: project.patterns()[0].id,
+        }
+    }
+
+    /// The song and the pattern's sequences; a song or pattern no longer in
+    /// the project falls back to the first.
+    fn resolve(self, project: &Project) -> (&Song, &Pattern) {
+        let song = project.song(self.song).unwrap_or(&project.songs()[0]);
+        let pattern = project
+            .pattern(self.pattern)
+            .unwrap_or(&project.patterns()[0]);
+        (song, pattern)
+    }
+}
+
+/// Each track's automation as modulation of its instrument, by slot: the
+/// cue pattern's lanes and the track's LFOs. A param automated by two
+/// tracks of a shared kit keeps the first track's.
+fn modulation(
+    project: &Project,
+    cue: &Pattern,
+    slots: &BTreeMap<BlockId, u32>,
+) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
     let point = |p: &crate::automation::Breakpoint, scale: f64| [p.at * scale, p.value, p.tension];
     for t in &project.tracks {
+        let sequence = &cue.tracks[&t.seq];
         let entries = out.entry(slots[&t.target]).or_default();
         let mut mine: Vec<Modulation> = Vec::new();
         /// This track's entry for `param`, unless another track owns it.
@@ -41,20 +79,21 @@ fn modulation(project: &Project, slots: &BTreeMap<BlockId, u32>) -> BTreeMap<u32
                 }
             })
         }
-        let span = f64::from(t.length) * STEP_TICKS;
-        for lane in &t.automation.lanes {
-            // Points past the track's length never play.
+        let length = f64::from(sequence.length);
+        let span = length * STEP_TICKS;
+        for lane in &sequence.lanes {
+            // Points past the sequence's length never play.
             let points: Vec<_> = lane
                 .points
                 .iter()
-                .filter(|p| p.at < f64::from(t.length))
+                .filter(|p| p.at < length)
                 .map(|p| point(p, STEP_TICKS))
                 .collect();
             if let (false, Some(i)) = (points.is_empty(), entry(entries, &mut mine, &lane.param)) {
                 mine[i].lane = Some((span, points));
             }
         }
-        for lfo in &t.automation.lfos {
+        for lfo in &t.lfos {
             if let Some(i) = entry(entries, &mut mine, &lfo.param) {
                 let shape = lfo.shape.iter().map(|p| point(p, 1.0)).collect();
                 mine[i].lfos.push(Lfo {
@@ -129,44 +168,59 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
     out
 }
 
-/// Sequencer data offset of step `i` of `pattern`.
-pub fn step_offset(pattern: usize, i: usize) -> u32 {
-    (pattern * seq::STEPS + i) as u32
+/// Sequencer data offset of step `i` of `pattern`. A pattern's ID is its
+/// sequencer slot.
+pub fn step_offset(pattern: PatternId, i: usize) -> u32 {
+    (pattern.0 as usize * seq::STEPS + i) as u32
 }
 
-/// Sequencer data offset of arrangement row `r`.
+/// Sequencer data offset of song row `r`.
 pub fn row_offset(r: usize) -> u32 {
     (seq::SONG_BASE + r) as u32
 }
 
-/// Compiles a song into the patch the engine runs.
-pub fn compile(project: &Project) -> Patch {
+/// Compiles a project into the patch the engine runs, playing `cue`.
+pub fn compile(project: &Project, cue: Cue) -> Patch {
+    let (song, cued) = cue.resolve(project);
     let slots = slots(project);
+    // Sequencer data in slot order, whatever the bank's display order.
+    let mut bank: Vec<_> = project.patterns.iter().collect();
+    bank.sort_unstable_by_key(|p| p.id);
     let mut modules: Vec<Module> = project
         .tracks
         .iter()
         .map(|t| {
-            let steps = t.patterns.iter().enumerate().flat_map(|(p, steps)| {
-                steps.iter().enumerate().filter_map(move |(i, s)| {
-                    s.as_ref().map(|s| (step_offset(p, i), encode_step(t, s)))
-                })
+            let steps = bank.iter().flat_map(|p| {
+                p.tracks[&t.seq]
+                    .steps
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(i, s)| {
+                        s.as_ref()
+                            .map(|s| (step_offset(p.id, i), encode_step(t, s)))
+                    })
             });
-            let rows = project
-                .arrangement
+            let rows = song
+                .rows
                 .iter()
                 .take(SONG_ROWS)
                 .enumerate()
                 .map(|(r, row)| {
-                    let values = vec![f64::from(row.pattern_for(t.seq)), f64::from(row.bars)];
+                    let values = vec![f64::from(row.pattern.0), f64::from(row.bars)];
                     (row_offset(r), values)
                 });
+            let mut params = BTreeMap::from([
+                ("swing".to_owned(), song.swing),
+                ("length".to_owned(), f64::from(cued.tracks[&t.seq].length)),
+            ]);
+            // Pattern 0 is the sequencer's default: leave it unsaid.
+            if cued.id.0 != 0 {
+                params.insert("pattern".to_owned(), f64::from(cued.id.0));
+            }
             Module {
                 slot: slots[&t.seq],
                 kind: "confu.seq",
-                params: BTreeMap::from([
-                    ("swing".to_owned(), project.swing),
-                    ("length".to_owned(), f64::from(t.length)),
-                ]),
+                params,
                 data: steps.chain(rows).collect(),
                 modulation: Vec::new(),
                 bypass: 0,
@@ -174,7 +228,7 @@ pub fn compile(project: &Project) -> Patch {
         })
         .collect();
     let routing = project.topology();
-    let mut modulated = modulation(project, &slots);
+    let mut modulated = modulation(project, cued, &slots);
     // A missing pedal is a hole in its chain: no slot, no module.
     modules.extend(routing.blocks().filter(|b| !b.is_missing()).map(|block| {
         let mut params = project.params.get(&block.id).cloned().unwrap_or_default();
@@ -326,7 +380,7 @@ pub fn compile(project: &Project) -> Patch {
             .values()
             .map(|sample| (sample.hash.clone(), sample.bytes))
             .collect(),
-        tempo: project.tempo,
+        tempo: song.tempo,
         slots,
         modules,
         cables,
@@ -411,7 +465,7 @@ mod tests {
             ..Step::on_note(1.0, 12)
         };
         assert_eq!(encode_step(bass, &minor)[15..], [3.0, 7.0, 0.0, 0.0, 0.0]);
-        assert_eq!(step_offset(2, 5), 133);
+        assert_eq!(step_offset(PatternId(2), 5), 133);
     }
 
     #[test]
@@ -423,7 +477,7 @@ mod tests {
         };
         crate::Command::SetStep {
             track: 0,
-            pattern: 0,
+            pattern: PatternId(0),
             step: 0,
             value: Some(step),
         }
@@ -431,7 +485,8 @@ mod tests {
         .unwrap();
         let reloaded = Project::from_json(&project.to_json()).unwrap();
         let track = &reloaded.tracks()[0];
-        let step = track.patterns[0][0].as_ref().unwrap();
+        let steps = &reloaded.sequence(track.seq, PatternId(0)).unwrap().steps;
+        let step = steps[0].as_ref().unwrap();
         assert_eq!(step.velocity, 0.6);
         assert!(step.accent);
         assert_eq!(encode_step(track, step)[1], 0.75);
@@ -472,7 +527,8 @@ mod tests {
 
     #[test]
     fn only_steps_that_exist_are_written() {
-        let patch = compile(&Project::factory());
+        let project = Project::factory();
+        let patch = compile(&project, Cue::first(&project));
         let kick = patch.modules.iter().find(|m| m.slot == 0).unwrap();
         let offsets: Vec<u32> = kick.data.iter().map(|(o, _)| *o).collect();
         assert_eq!(offsets, [0, 4, 8, 12, 15]);

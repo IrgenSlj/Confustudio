@@ -305,10 +305,20 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_song::{PatternId, SongId};
 
     fn tempo(session: &mut Session, bpm: f64) -> bool {
         session
-            .apply(Actor::User, None, Command::SetTempo(bpm), 0.0, false)
+            .apply(
+                Actor::User,
+                None,
+                Command::SetTempo {
+                    song: SongId(0),
+                    tempo: bpm,
+                },
+                0.0,
+                false,
+            )
             .unwrap()
     }
 
@@ -316,7 +326,7 @@ mod tests {
     fn the_log_keeps_its_newest_changes_and_says_when_a_watcher_is_too_far_behind() {
         let mut session = Session::new(Project::factory());
         assert_eq!(session.changes_since(0).unwrap().count(), 0);
-        let same = session.project().tempo();
+        let same = session.project().songs()[0].tempo;
         assert!(!tempo(&mut session, same), "no change, no revision");
         assert_eq!(session.rev(), 0);
 
@@ -342,18 +352,24 @@ mod tests {
         let stale = session.apply(
             Actor::Client(7),
             Some(0),
-            Command::SetTempo(100.0),
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 100.0,
+            },
             0.0,
             false,
         );
         assert_eq!(stale, Err(SessionError::Stale { base: 0, rev: 1 }));
-        assert_eq!(session.project().tempo(), 90.0);
+        assert_eq!(session.project().songs()[0].tempo, 90.0);
         assert!(
             session
                 .apply(
                     Actor::Client(7),
                     Some(1),
-                    Command::SetTempo(100.0),
+                    Command::SetTempo {
+                        song: SongId(0),
+                        tempo: 100.0
+                    },
                     0.0,
                     false
                 )
@@ -361,20 +377,38 @@ mod tests {
         );
         let last = session.changes_since(1).unwrap().next().unwrap();
         assert_eq!(last.actor, Actor::Client(7));
-        assert_eq!(last.command, Command::SetTempo(100.0));
+        assert_eq!(
+            last.command,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 100.0
+            }
+        );
     }
 
     #[test]
     fn undo_logs_the_inverse_it_applied() {
         let mut session = Session::new(Project::factory());
-        let before = session.project().tempo();
+        let before = session.project().songs()[0].tempo;
         tempo(&mut session, 90.0);
         assert!(session.undo(Actor::User).unwrap());
         let undo = session.changes_since(1).unwrap().next().unwrap();
-        assert_eq!(undo.command, Command::SetTempo(before));
+        assert_eq!(
+            undo.command,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: before
+            }
+        );
         assert!(session.redo(Actor::User).unwrap());
         let redo = session.changes_since(2).unwrap().next().unwrap();
-        assert_eq!(redo.command, Command::SetTempo(90.0));
+        assert_eq!(
+            redo.command,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 90.0
+            }
+        );
         assert!(!session.redo(Actor::User).unwrap());
         assert_eq!(session.rev(), 3);
     }
@@ -386,12 +420,22 @@ mod tests {
     fn pattern_c8_a_take_is_one_undo_step() {
         use crate::{Clock, Input};
         use confu_song::StepEdit;
-        let mut session = Session::new(Project::factory());
+        let mut project = Project::factory();
+        for id in 1..3 {
+            let add = Command::AddPattern {
+                pattern: PatternId(id),
+                name: "New".into(),
+                copy: None,
+                at: id as usize,
+            };
+            add.apply(&mut project).unwrap();
+        }
+        let mut session = Session::new(project);
         let original = session.project().clone();
         let track = original.tracks()[0].seq;
         let hit = |pattern, step| Command::EditStep {
             track,
-            pattern,
+            pattern: PatternId(pattern),
             step,
             edit: StepEdit::Velocity(0.5),
         };

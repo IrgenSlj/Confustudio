@@ -3,11 +3,22 @@
 use confu_engine::{Engine, Patch};
 use confu_session::History;
 use confu_song::{
-    Block, Chain, Command, Project, Slot, Step, TopologyEdit, Track, TrackKind, Voice, compile,
+    Block, BlockId, Chain, Command, PatternId, Project, Row, Slot, SongId, Step, Steps,
+    TopologyEdit, Track, TrackKind, Voice,
 };
 
 mod common;
-use common::send;
+use common::{compile, send};
+
+/// `track`'s steps in the first pattern.
+fn steps(project: &Project, track: BlockId) -> &Steps {
+    &project.sequence(track, PatternId(0)).unwrap().steps
+}
+
+/// `track`'s steps in every pattern.
+fn every_step(project: &Project, track: BlockId) -> impl Iterator<Item = &Option<Step>> {
+    (project.patterns().iter()).flat_map(move |p| p.tracks[&track].steps.iter())
+}
 
 fn edit(project: &mut Project, edit: TopologyEdit) -> Command {
     Command::Topology(edit).apply(project).unwrap()
@@ -189,7 +200,7 @@ fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
     );
     Command::SetStep {
         track: id,
-        pattern: 0,
+        pattern: PatternId(0),
         step: 0,
         value: Some(Step {
             locks: vec![("cutoff".into(), 300.0)],
@@ -213,13 +224,13 @@ fn track_edits_resolve_by_id_and_instrument_changes_keep_notes() {
             module: "confu.drums",
         },
     );
-    let step = project.tracks()[4].patterns[0][0].as_ref().unwrap();
+    let step = steps(&project, id)[0].as_ref().unwrap();
     assert_eq!(step.velocity, 0.5);
     assert!(step.locks.is_empty());
     assert_eq!(project.param(Slot::BASS, "cutoff"), None);
     undo.apply(&mut project).unwrap();
     assert_eq!(
-        project.tracks()[4].patterns[0][0].as_ref().unwrap().locks[0].0,
+        steps(&project, id)[0].as_ref().unwrap().locks[0].0,
         "cutoff"
     );
 
@@ -307,7 +318,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
 
     let move_note = |to| Command::MoveNote {
         track: bass,
-        pattern: 0,
+        pattern: PatternId(0),
         from: 0,
         to,
         note: 2,
@@ -318,13 +329,8 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
     );
     assert_eq!(project, original);
     let restore_note = move_note(1).apply(&mut project).unwrap();
-    let lane = project
-        .tracks()
-        .iter()
-        .find(|lane| lane.seq == bass)
-        .unwrap();
-    assert!(lane.patterns[0][0].is_none());
-    assert_eq!(lane.patterns[0][1].as_ref().unwrap().note, Some(2));
+    assert!(steps(&project, bass)[0].is_none());
+    assert_eq!(steps(&project, bass)[1].as_ref().unwrap().note, Some(2));
     restore_note.apply(&mut project).unwrap();
     assert_eq!(project, original);
 
@@ -361,12 +367,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
         .find(|lane| lane.seq == bass)
         .unwrap();
     assert_eq!(drum.target, old.target);
-    for (new, old) in drum
-        .patterns
-        .iter()
-        .flatten()
-        .zip(old.patterns.iter().flatten())
-    {
+    for (new, old) in every_step(&project, bass).zip(every_step(&original, bass)) {
         assert_eq!(
             new.as_ref().map(|s| s.velocity),
             old.as_ref().map(|s| s.velocity)
@@ -390,14 +391,7 @@ fn studio_track_commands_keep_routing_and_history_authoritative() {
         },
     );
     assert!(
-        project
-            .tracks()
-            .iter()
-            .find(|lane| lane.seq == bass)
-            .unwrap()
-            .patterns
-            .iter()
-            .flatten()
+        every_step(&project, bass)
             .flatten()
             .all(|step| step.note == Some(0))
     );
@@ -440,7 +434,10 @@ fn from_the_top(engine: &mut Engine) -> Vec<f32> {
 #[test]
 fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
     use confu_song::{EngineState, diff};
-    let tempo = Command::SetTempo(140.0);
+    let tempo = Command::SetTempo {
+        song: SongId(0),
+        tempo: 140.0,
+    };
     let level = |value| Command::SetParam {
         block: Slot::DRUMS,
         id: "level".into(),
@@ -632,53 +629,68 @@ fn a_split_lane_takes_its_sound_and_channel_with_it_and_undoes_exactly() {
     );
 }
 
+/// C11: every pattern holds every track's sequence, every sequencer
+/// plays the song's rows, and a removed track leaves every pattern.
 #[test]
-fn a_section_gives_each_track_its_own_pattern_and_forgets_removed_tracks() {
-    use confu_song::ArrangementRow;
+fn pattern_c11_every_pattern_holds_every_track_and_a_removed_track_leaves_them_all() {
     let mut project = Project::factory();
     let bass = Slot::BASS_SEQ;
-    let mut row = ArrangementRow::new(0, 4);
-    row.lanes.insert(bass, 3);
-    let undo = Command::SetArrangement(vec![row.clone()])
-        .apply(&mut project)
-        .unwrap();
-    // Each sequencer's first song row carries its own pattern.
+    let (p1, p2) = (PatternId(0), PatternId(1));
+    let row = |pattern, bars| Row { pattern, bars };
+    let undo = Command::Batch(vec![
+        Command::AddPattern {
+            pattern: p2,
+            name: "Break".into(),
+            copy: Some(p1),
+            at: 1,
+        },
+        Command::SetRows {
+            song: SongId(0),
+            rows: vec![row(p2, 4), row(p1, 2)],
+        },
+    ])
+    .apply(&mut project)
+    .unwrap();
     let compiled = compile(&project);
     for track in project.tracks() {
         let slot = compiled.slots[&track.seq];
         let module = compiled.modules.iter().find(|m| m.slot == slot).unwrap();
-        let (_, values) = module
-            .data
-            .iter()
-            .find(|(offset, _)| *offset == confu_song::row_offset(0))
-            .unwrap();
-        let want = if track.seq == bass { 3.0 } else { 0.0 };
-        assert_eq!(values, &vec![want, 4.0], "track {}", track.name);
+        for (r, want) in [[1.0, 4.0], [0.0, 2.0]].into_iter().enumerate() {
+            let offset = confu_song::row_offset(r);
+            let (_, values) = module.data.iter().find(|(at, _)| *at == offset).unwrap();
+            assert_eq!(values, &want.to_vec(), "track {} row {r}", track.name);
+        }
     }
     assert_eq!(Project::from_json(&project.to_json()).unwrap(), project);
 
-    let mut stray = row.clone();
-    stray.lanes.insert(9_999, 1);
+    let stray = Command::SetRows {
+        song: SongId(0),
+        rows: vec![row(PatternId(9), 1)],
+    };
     assert!(
-        Command::SetArrangement(vec![stray])
-            .apply(&mut project.clone())
-            .is_err()
+        stray.apply(&mut project.clone()).is_err(),
+        "no such pattern"
     );
 
     let before = project.clone();
     let restore = Command::Topology(TopologyEdit::RemoveTrack(bass))
         .apply(&mut project)
         .unwrap();
-    assert!(project.arrangement()[0].lanes.is_empty());
+    assert!(
+        project
+            .patterns()
+            .iter()
+            .all(|p| p.sequence(bass).is_none())
+    );
     restore.apply(&mut project).unwrap();
     assert_eq!(project, before);
     undo.apply(&mut project).unwrap();
-    assert!(project.arrangement().is_empty());
+    assert_eq!(project, Project::factory());
 }
 
 #[test]
 fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
-    use confu_song::automation::{Automation, Breakpoint, Lane, Lfo, Retrigger};
+    use confu_song::automation::{Breakpoint, Lane, Lfo, Retrigger};
     let mut project = Project::factory();
     let bass = project
         .tracks()
@@ -687,25 +699,33 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         .unwrap()
         .seq;
     let point = |at, value, tension| Breakpoint { at, value, tension };
-    let automation = Automation {
-        lanes: vec![Lane {
-            param: "cutoff".into(),
+    let lanes = |param: &str| {
+        vec![Lane {
+            param: param.into(),
             points: vec![point(0.0, 0.1, 0.0), point(8.0, 0.8, 0.5)],
-        }],
-        lfos: vec![Lfo {
-            param: "resonance".into(),
+        }]
+    };
+    let lfos = |param: &str| {
+        vec![Lfo {
+            param: param.into(),
             rate: 4.0,
             depth: 0.3,
             phase: 0.0,
             retrigger: Retrigger::Note,
             shape: vec![point(0.0, -1.0, 0.0), point(0.5, 1.0, 0.0)],
-        }],
+        }]
     };
-    let before = project.clone();
-    let undo = Command::SetAutomation {
+    let set_lanes = |lanes| Command::SetLanes {
         track: bass,
-        automation: Box::new(automation.clone()),
-    }
+        pattern: PatternId(0),
+        lanes,
+    };
+    let set_lfos = |lfos| Command::SetLfos { track: bass, lfos };
+    let before = project.clone();
+    let undo = Command::Batch(vec![
+        set_lanes(lanes("cutoff")),
+        set_lfos(lfos("resonance")),
+    ])
     .apply(&mut project)
     .unwrap();
     // Saved and read back unchanged.
@@ -731,21 +751,9 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
     undo.apply(&mut project).unwrap();
     assert_eq!(project, before);
     // A param the instrument lacks is refused.
-    let bad = Automation {
-        lanes: vec![Lane {
-            param: "kick_tune".into(),
-            points: vec![point(0.0, 0.5, 0.0)],
-        }],
-        lfos: vec![],
-    };
-    assert!(
-        Command::SetAutomation {
-            track: bass,
-            automation: Box::new(bad)
-        }
-        .apply(&mut project)
-        .is_err()
-    );
+    assert!(set_lanes(lanes("kick_tune")).apply(&mut project).is_err());
+    assert!(set_lfos(lfos("kick_tune")).apply(&mut project).is_err());
+    assert_eq!(project, before);
 }
 
 #[test]
@@ -836,11 +844,11 @@ fn a_note_keeps_its_own_length_through_save_undo_and_compile() {
         .unwrap()
         .clone();
     let step = (0..16)
-        .find(|&i| bass.patterns[0][i].is_some())
+        .find(|&i| steps(&project, bass.seq)[i].is_some())
         .expect("the factory bass plays");
     let length = |edit| Command::EditStep {
         track: bass.seq,
-        pattern: 0,
+        pattern: PatternId(0),
         step,
         edit,
     };
@@ -849,7 +857,7 @@ fn a_note_keeps_its_own_length_through_save_undo_and_compile() {
         .apply(&mut project)
         .unwrap();
     let lane = project.tracks().iter().find(|t| t.seq == bass.seq).unwrap();
-    let note = lane.patterns[0][step].as_ref().unwrap();
+    let note = steps(&project, bass.seq)[step].as_ref().unwrap();
     assert_eq!(note.length, Some(3.0));
     assert_eq!(
         encode_step(lane, note)[4],
@@ -1323,7 +1331,7 @@ fn a_stereo_instrument_reaches_its_mixer_channel_on_both_sides() {
     let track = project.tracks()[bass].seq;
     Command::SetStep {
         track,
-        pattern: 0,
+        pattern: PatternId(0),
         step: 0,
         value: Some(Step {
             chord: vec![3, 7],

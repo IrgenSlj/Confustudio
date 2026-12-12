@@ -1,11 +1,10 @@
 //! Undo and redo over command/inverse pairs.
 
-use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use confu_song::{BlockId, Command, Pattern, Project, ProjectError};
+use confu_song::{BlockId, Command, PatternId, Project, ProjectError, Steps};
 
 /// Most undo steps kept.
 pub const LIMIT: usize = 200;
@@ -121,10 +120,10 @@ impl History {
             return Ok(false);
         }
         self.future.clear();
-        let whole = |steps| Command::SetPattern {
+        let whole = |steps| Command::SetSteps {
             track,
             pattern,
-            steps: Box::new(steps),
+            steps,
         };
         let open = self.open;
         match self.past.back_mut() {
@@ -135,7 +134,7 @@ impl History {
                 take: Some(last),
             }) if open && *last == take => {
                 let same = |c: &Command| {
-                    matches!(c, Command::SetPattern { track: t, pattern: p, .. }
+                    matches!(c, Command::SetSteps { track: t, pattern: p, .. }
                         if *t == track && *p == pattern)
                 };
                 match redo.iter_mut().find(|c| same(c)) {
@@ -231,9 +230,8 @@ impl History {
     }
 }
 
-fn pattern_of(project: &Project, track: BlockId, pattern: usize) -> Option<Pattern> {
-    let lane = project.tracks().iter().find(|t| t.seq == track)?;
-    lane.patterns.get(pattern).cloned()
+fn pattern_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Steps> {
+    Some(project.sequence(track, pattern)?.steps.clone())
 }
 
 /// Every transition leaves a valid song. Debug builds check it after each
@@ -249,26 +247,51 @@ fn checked(project: &Project) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_song::SongId;
 
     #[test]
     fn a_drag_is_one_step_and_a_round_trip_drag_is_none() {
         let mut project = Project::factory();
         let mut h = History::new();
         for (n, bpm) in [100.0, 110.0, 120.0].into_iter().enumerate() {
-            h.apply(&mut project, Command::SetTempo(bpm), n as f64 * 100.0, true)
-                .unwrap();
+            h.apply(
+                &mut project,
+                Command::SetTempo {
+                    song: SongId(0),
+                    tempo: bpm,
+                },
+                n as f64 * 100.0,
+                true,
+            )
+            .unwrap();
         }
         assert!(h.undo(&mut project).unwrap());
-        assert_eq!(project.tempo(), 122.0);
+        assert_eq!(project.songs()[0].tempo, 122.0);
         assert!(!h.can_undo());
 
         h.redo(&mut project).unwrap();
         h.clear();
         let t0 = 10_000.0;
-        h.apply(&mut project, Command::SetTempo(90.0), t0, true)
-            .unwrap();
-        h.apply(&mut project, Command::SetTempo(120.0), t0 + 50.0, true)
-            .unwrap();
+        h.apply(
+            &mut project,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 90.0,
+            },
+            t0,
+            true,
+        )
+        .unwrap();
+        h.apply(
+            &mut project,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 120.0,
+            },
+            t0 + 50.0,
+            true,
+        )
+        .unwrap();
         assert!(!h.can_undo(), "dragged back to the start: nothing to undo");
     }
 
@@ -285,7 +308,7 @@ mod tests {
                     .iter()
                     .map(|&step| Command::EditStep {
                         track: kick,
-                        pattern: 0,
+                        pattern: PatternId(0),
                         step,
                         edit: StepEdit::Velocity(velocity),
                     })
@@ -314,22 +337,41 @@ mod tests {
     fn edits_far_apart_or_after_undo_are_separate_steps() {
         let mut project = Project::factory();
         let mut h = History::new();
-        h.apply(&mut project, Command::SetTempo(100.0), 0.0, true)
-            .unwrap();
-        h.apply(&mut project, Command::SetTempo(101.0), COALESCE_MS, true)
-            .unwrap();
+        h.apply(
+            &mut project,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 100.0,
+            },
+            0.0,
+            true,
+        )
+        .unwrap();
+        h.apply(
+            &mut project,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 101.0,
+            },
+            COALESCE_MS,
+            true,
+        )
+        .unwrap();
         h.undo(&mut project).unwrap();
         h.apply(
             &mut project,
-            Command::SetTempo(102.0),
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 102.0,
+            },
             COALESCE_MS + 1.0,
             true,
         )
         .unwrap();
         h.undo(&mut project).unwrap();
-        assert_eq!(project.tempo(), 100.0);
+        assert_eq!(project.songs()[0].tempo, 100.0);
         h.undo(&mut project).unwrap();
-        assert_eq!(project.tempo(), 122.0);
+        assert_eq!(project.songs()[0].tempo, 122.0);
     }
 
     #[test]
@@ -337,14 +379,30 @@ mod tests {
         let mut project = Project::factory();
         let mut h = History::new();
         assert!(
-            !h.apply(&mut project, Command::SetTempo(122.0), 0.0, false)
-                .unwrap()
+            !h.apply(
+                &mut project,
+                Command::SetTempo {
+                    song: SongId(0),
+                    tempo: 122.0
+                },
+                0.0,
+                false
+            )
+            .unwrap()
         );
         assert!(!h.can_undo());
         for n in 0..LIMIT + 10 {
             let bpm = 60.0 + (n % 2) as f64;
-            h.apply(&mut project, Command::SetTempo(bpm), 0.0, false)
-                .unwrap();
+            h.apply(
+                &mut project,
+                Command::SetTempo {
+                    song: SongId(0),
+                    tempo: bpm,
+                },
+                0.0,
+                false,
+            )
+            .unwrap();
         }
         let mut undone = 0;
         while h.undo(&mut project).unwrap() {
@@ -363,7 +421,7 @@ mod tests {
         let track = project.tracks()[0].seq;
         let hit = |step| Command::EditStep {
             track,
-            pattern: 0,
+            pattern: PatternId(0),
             step,
             edit: StepEdit::Velocity(0.5),
         };
@@ -371,14 +429,30 @@ mod tests {
         for step in 0..3 {
             assert!(h.record(&mut project, hit(step), 1, 0.0).unwrap());
         }
-        h.apply(&mut project, Command::SetTempo(90.0), 0.0, true)
-            .unwrap();
+        h.apply(
+            &mut project,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 90.0,
+            },
+            0.0,
+            true,
+        )
+        .unwrap();
         h.record(&mut project, hit(3), 1, 0.0).unwrap();
         h.undo(&mut project).unwrap();
         h.record(&mut project, hit(4), 1, 0.0).unwrap();
         h.record(&mut project, hit(5), 1, 0.0).unwrap();
-        h.record(&mut project, Command::SetTempo(100.0), 1, 0.0)
-            .unwrap();
+        h.record(
+            &mut project,
+            Command::SetTempo {
+                song: SongId(0),
+                tempo: 100.0,
+            },
+            1,
+            0.0,
+        )
+        .unwrap();
         let mut steps = 0;
         while h.undo(&mut project).unwrap() {
             steps += 1;
@@ -394,12 +468,19 @@ mod tests {
     fn a_take_step_replays_both_ways() {
         use confu_song::StepEdit;
         let mut project = Project::factory();
+        let add = Command::AddPattern {
+            pattern: PatternId(1),
+            name: "P2".into(),
+            copy: None,
+            at: 1,
+        };
+        add.apply(&mut project).unwrap();
         let original = project.clone();
         let mut h = History::new();
         let track = project.tracks()[0].seq;
         let hit = |pattern, step, velocity| Command::EditStep {
             track,
-            pattern,
+            pattern: PatternId(pattern),
             step,
             edit: StepEdit::Velocity(velocity),
         };

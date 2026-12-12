@@ -1,4 +1,4 @@
-//! The song document (format [`VERSION`]) and its JSON form.
+//! The project document (format [`VERSION`]) and its JSON form.
 //! Reading validates everything the engine and the commands rely on, and
 //! names the offending path on failure.
 
@@ -10,12 +10,13 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::fmt;
 
 use confu_json::Value;
 use confu_modules::seq;
 use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
-use crate::automation::Automation;
+use crate::automation::{self, Lane, Lfo};
 use crate::error::ProjectError;
 use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
@@ -26,11 +27,12 @@ pub const SAMPLER_VERSION: u32 = 15;
 
 /// Current document version. v16 leaves the eight-band EQ's inner bands
 /// (2, 4, 5 and 7) off; v17 turns the two fixed returns into return
-/// channels A–H that each hold one pedal; see `migrate`.
-pub const VERSION: u32 = 17;
-/// Scenes per song.
+/// channels A–H that each hold one pedal; v18 makes the document a project
+/// of songs and a pattern bank; see `migrate`.
+pub const VERSION: u32 = 18;
+/// Scenes per project.
 pub const SCENES: usize = 8;
-/// Steps a pattern holds; a track plays the first [`Track::length`].
+/// Steps a sequence holds; a track plays the first [`Sequence::length`].
 pub const STEPS: usize = seq::STEPS;
 /// Steps in one bar of a pattern (sixteenth notes in 4/4).
 pub const BAR_STEPS: usize = 16;
@@ -38,10 +40,16 @@ pub const BAR_STEPS: usize = 16;
 pub const BARS: usize = STEPS / BAR_STEPS;
 /// Velocity of a fresh or reset step.
 pub const DEFAULT_VELOCITY: f64 = 0.8;
-/// Track length of a new track and of songs saved before v6, in steps.
+/// Length of a new sequence and of songs saved before v6, in steps.
 pub const DEFAULT_LENGTH: u32 = 16;
-/// Patterns per track.
-pub const PATTERNS: usize = seq::PATTERNS;
+/// Most patterns in a project: one sequencer slot each.
+pub const MAX_PATTERNS: usize = seq::PATTERNS;
+/// Most songs in a project.
+pub const MAX_SONGS: usize = 16;
+/// Longest pattern name, in characters: what a pad label shows.
+pub const PATTERN_NAME: usize = 8;
+/// Longest song name, in characters.
+pub const SONG_NAME: usize = 32;
 /// Locks per step.
 pub const MAX_LOCKS: usize = seq::LOCKS;
 /// Range of a note's own gate, in steps (the sequencer's `length` field).
@@ -49,16 +57,18 @@ pub const NOTE_LENGTH: (f64, f64) = (0.05, 64.0);
 
 /// Most hits in a ratcheted step.
 pub const MAX_RATCHET: u32 = seq::MAX_RATCHET;
-/// Arrangement rows.
+/// Rows in a song.
 pub const SONG_ROWS: usize = seq::SONG_ROWS;
 /// Most extra notes a step stacks on its own note (a six-note chord).
 pub const MAX_CHORD: usize = seq::CHORD;
 /// Widest chord interval, in semitones either side of the step's note.
 pub const CHORD_SPAN: i32 = 24;
-/// Longest arrangement row, in bars.
+/// Longest song row, in bars.
 pub const MAX_BARS: u32 = 64;
 /// Tempo range a song may have (the transport's).
 pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
+/// The tempo of a new, empty song.
+pub const DEFAULT_TEMPO: f64 = 120.0;
 /// Longest track name a client may give, in characters: what a pad
 /// label shows.
 pub const TRACK_NAME: usize = 8;
@@ -90,7 +100,7 @@ pub const CONDITIONS: [u32; 40] = {
     codes
 };
 
-/// One step that plays. An empty step is `None` in its pattern.
+/// One step that plays. An empty step is `None` in its sequence.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     /// `0..=1`.
@@ -210,76 +220,187 @@ pub enum TrackKind {
     },
 }
 
-/// One pattern: [`STEPS`] steps. Steps past the track's length are kept
-/// (shortening a track hides them, lengthening brings them back).
+/// A pattern's identity, `< MAX_PATTERNS`: kept through reordering and
+/// renaming, and the sequencer slot the engine plays the pattern from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PatternId(pub u32);
+
+/// A song's identity, `< MAX_SONGS`: kept through reordering and renaming.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SongId(pub u32);
+
+impl fmt::Display for PatternId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl fmt::Display for SongId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// The [`STEPS`] steps of one sequence. Steps past the length are kept
+/// (shortening hides them, lengthening brings them back).
 ///
 /// Copy on write: clones share the steps until one side writes, so an undo
-/// snapshot of the whole song holds no pattern data of its own.
-#[derive(Clone, Debug)]
-pub struct Pattern(Arc<[Option<Step>; STEPS]>);
+/// snapshot of the whole project holds no step data of its own. An empty
+/// sequence allocates nothing until a step is written.
+#[derive(Clone, Debug, Default)]
+pub struct Steps(Option<Arc<[Option<Step>; STEPS]>>);
 
-impl PartialEq for Pattern {
+/// What an empty [`Steps`] reads as.
+static NO_STEPS: [Option<Step>; STEPS] = [const { None }; STEPS];
+
+impl PartialEq for Steps {
     fn eq(&self, other: &Self) -> bool {
         // Shared steps are equal without looking: comparing two snapshots
-        // costs only the patterns that were written.
-        self.shares(other) || self.0 == other.0
+        // costs only the sequences that were written.
+        self.shares(other) || **self == **other
     }
 }
 
-impl Default for Pattern {
-    fn default() -> Self {
-        Self(Arc::new([const { None }; STEPS]))
-    }
-}
-
-impl Pattern {
+impl Steps {
     /// Whether `self` and `other` share their steps (a clone neither has
-    /// written since).
+    /// written since, or both empty without storage).
     pub fn shares(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    /// Whether no step is set.
+    pub fn is_empty(&self) -> bool {
+        self.iter().all(Option::is_none)
+    }
+
+    /// Steps worth saving: up to the last set step, and at least `length`.
+    pub fn stored_len(&self, length: u32) -> usize {
+        let last = self.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
+        last.max(length as usize).min(STEPS)
     }
 }
 
-impl core::ops::Deref for Pattern {
+impl core::ops::Deref for Steps {
     type Target = [Option<Step>; STEPS];
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.as_deref().unwrap_or(&NO_STEPS)
     }
 }
 
-impl core::ops::DerefMut for Pattern {
+impl core::ops::DerefMut for Steps {
     /// Copies the steps first if another clone still shares them.
     fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(&mut self.0)
+        Arc::make_mut(
+            self.0
+                .get_or_insert_with(|| Arc::new([const { None }; STEPS])),
+        )
     }
 }
 
-impl<'a> IntoIterator for &'a Pattern {
+impl<'a> IntoIterator for &'a Steps {
     type Item = &'a Option<Step>;
     type IntoIter = core::slice::Iter<'a, Option<Step>>;
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        self.iter()
     }
 }
 
-impl<'a> IntoIterator for &'a mut Pattern {
+impl<'a> IntoIterator for &'a mut Steps {
     type Item = &'a mut Option<Step>;
     type IntoIter = core::slice::IterMut<'a, Option<Step>>;
     fn into_iter(self) -> Self::IntoIter {
-        Arc::make_mut(&mut self.0).iter_mut()
+        self.iter_mut()
     }
 }
 
-impl Pattern {
-    /// Steps worth saving: up to the last set step, and at least `length`.
-    pub fn stored_len(&self, length: u32) -> usize {
-        let last = self
-            .0
-            .iter()
-            .rposition(Option::is_some)
-            .map_or(0, |i| i + 1);
-        last.max(length as usize).min(STEPS)
+/// What one track plays in one pattern.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sequence {
+    /// Steps played before the sequence loops, `1..=STEPS`. Sequences of
+    /// different lengths run as polymeters.
+    pub length: u32,
+    /// The steps, [`STEPS`] of them.
+    pub steps: Steps,
+    /// Drawn automation of the track instrument's params over the loop.
+    pub lanes: Vec<Lane>,
+}
+
+impl Default for Sequence {
+    fn default() -> Self {
+        Self {
+            length: DEFAULT_LENGTH,
+            steps: Steps::default(),
+            lanes: Vec::new(),
+        }
     }
+}
+
+impl Sequence {
+    /// Whether this is what a new track or pattern starts with (and what
+    /// a save leaves out).
+    pub fn is_default(&self) -> bool {
+        self.length == DEFAULT_LENGTH && self.lanes.is_empty() && self.steps.is_empty()
+    }
+}
+
+/// A pattern: one sequence for every track of the project. The tracks'
+/// sound (instrument, routing, params) is the project's; a pattern varies
+/// it only through step locks and lanes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pattern {
+    /// Identity.
+    pub id: PatternId,
+    /// Display name, 1 to [`PATTERN_NAME`] characters.
+    pub name: String,
+    /// Track ID → its sequence; every track of the project has one.
+    pub tracks: BTreeMap<BlockId, Sequence>,
+}
+
+impl Pattern {
+    /// `track`'s sequence.
+    pub fn sequence(&self, track: BlockId) -> Option<&Sequence> {
+        self.tracks.get(&track)
+    }
+}
+
+/// A song: patterns in order, each played for some bars, at one tempo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Song {
+    /// Identity.
+    pub id: SongId,
+    /// Display name, 1 to [`SONG_NAME`] characters.
+    pub name: String,
+    /// Beats per minute, within [`TEMPO_RANGE`].
+    pub tempo: f64,
+    /// Swing, `0..=1`, shared by every sequencer.
+    pub swing: f64,
+    /// At most [`SONG_ROWS`]. Empty: the song loops the cued pattern.
+    pub rows: Vec<Row>,
+}
+
+/// A song row: a pattern played for some bars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// The pattern every track plays.
+    pub pattern: PatternId,
+    /// Length in 4/4 bars, `1..=MAX_BARS`.
+    pub bars: u32,
+}
+
+/// Checks a pattern or song name: 1 to `max` characters, none of them a
+/// control character.
+pub(crate) fn check_name(name: &str, max: usize) -> Result<(), String> {
+    let count = name.chars().count();
+    if count == 0 || count > max || name.chars().any(char::is_control) {
+        return Err(format!(
+            "a name has 1 to {max} characters and no control characters"
+        ));
+    }
+    Ok(())
 }
 
 /// A sequencer track.
@@ -295,13 +416,9 @@ pub struct Track {
     pub(crate) target_type: &'static str,
     /// Drum or melodic.
     pub kind: TrackKind,
-    /// Steps the track plays before it loops, `1..=STEPS`. Tracks of
-    /// different lengths run as polymeters.
-    pub length: u32,
-    /// Exactly [`PATTERNS`] patterns.
-    pub patterns: Vec<Pattern>,
-    /// Lanes and LFOs on the instrument's params (v9).
-    pub automation: Automation,
+    /// LFOs on the instrument's params, at most [`automation::LFOS`]: they
+    /// run in every pattern.
+    pub lfos: Vec<Lfo>,
     /// The owner's colour for the track: a palette name from
     /// [`TRACK_COLOURS`] or `#rrggbb`. `None` takes the colour of the
     /// track's role (drums, bass or lead). Optional, so older songs read.
@@ -337,9 +454,7 @@ impl Track {
             target,
             kind,
             target_type: "confu.synth",
-            length: DEFAULT_LENGTH,
-            patterns: vec![Pattern::default(); PATTERNS],
-            automation: Automation::default(),
+            lfos: Vec::new(),
             colour: None,
         }
     }
@@ -354,14 +469,8 @@ impl Track {
                     && (0.05..=64.0).contains(gate)
             }
         };
-        if !valid_kind
-            || self.patterns.len() != PATTERNS
-            || !(1..=STEPS as u32).contains(&self.length)
-        {
+        if !valid_kind {
             return Err(format!("invalid sequencer settings for track {}", self.seq));
-        }
-        for step in self.patterns.iter().flatten().flatten() {
-            Project::check_step(self, step)?;
         }
         Ok(())
     }
@@ -463,47 +572,6 @@ impl Track {
     }
 }
 
-/// Song mode: a section, played for some bars. Every track plays `pattern`
-/// unless `lanes` gives it its own, so a section can pair the drums' fill
-/// with the bass's verse.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ArrangementRow {
-    /// Pattern index, `< PATTERNS`.
-    pub pattern: u32,
-    /// Length in 4/4 bars, `1..=MAX_BARS`.
-    pub bars: u32,
-    /// Track ID → pattern index, for tracks that differ from `pattern`.
-    pub lanes: BTreeMap<BlockId, u32>,
-}
-
-impl ArrangementRow {
-    /// A section where every track plays `pattern`.
-    pub fn new(pattern: u32, bars: u32) -> Self {
-        Self {
-            pattern,
-            bars,
-            lanes: BTreeMap::new(),
-        }
-    }
-
-    /// The pattern `track` plays in this section.
-    pub fn pattern_for(&self, track: BlockId) -> u32 {
-        self.lanes.get(&track).copied().unwrap_or(self.pattern)
-    }
-
-    pub(crate) fn check(&self, tracks: &[Track]) -> Result<(), String> {
-        if self.pattern as usize >= PATTERNS || !(1..=MAX_BARS).contains(&self.bars) {
-            return Err(format!("bad arrangement row {self:?}"));
-        }
-        for (&track, &pattern) in &self.lanes {
-            if pattern as usize >= PATTERNS || !tracks.iter().any(|t| t.seq == track) {
-                return Err(format!("bad pattern {pattern} for track {track}"));
-            }
-        }
-        Ok(())
-    }
-}
-
 /// A scene: param values for some blocks (block ID → param ID →
 /// value). Morphing between two scenes moves exactly the params either one
 /// holds; the rest keep their song value.
@@ -513,7 +581,6 @@ pub struct Scene {
     pub params: BTreeMap<u32, BTreeMap<String, f64>>,
 }
 
-/// The document. Read it through the accessors; change it only with
 /// A stored sample assignment. PCM lives in the project's asset store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SampleRef {
@@ -525,45 +592,71 @@ pub struct SampleRef {
     pub bytes: usize,
 }
 
-/// A song: tracks and their patterns, routing, params and scenes. It
-/// changes only through [`crate::Command`]s, which keep every invariant
+/// A project: songs, the pattern bank they arrange, and the one sound
+/// every pattern plays through (tracks, routing, params, samples, scenes).
+/// It changes only through [`crate::Command`]s, which keep every invariant
 /// checked here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
-    pub(crate) tempo: f64,
-    pub(crate) swing: f64,
+    /// 1 to [`MAX_SONGS`], in display order.
+    pub(crate) songs: Vec<Song>,
+    /// 1 to [`MAX_PATTERNS`], in display order.
+    pub(crate) patterns: Vec<Pattern>,
     pub(crate) tracks: Vec<Track>,
-    pub(crate) arrangement: Vec<ArrangementRow>,
     pub(crate) topology: Topology,
     /// Param overrides: block ID → param ID → value. Never holds an empty map.
     pub(crate) params: BTreeMap<u32, BTreeMap<String, f64>>,
     pub(crate) samples: BTreeMap<BlockId, SampleRef>,
     /// Exactly [`SCENES`] scenes.
     pub(crate) scenes: Vec<Scene>,
-    /// Data other tools keep in the song, an object this build never
+    /// Data other tools keep in the project, an object this build never
     /// reads: kept as it is, so a save does not lose it.
     pub(crate) extensions: Option<Value>,
 }
 
 impl Project {
-    /// Beats per minute.
-    pub fn tempo(&self) -> f64 {
-        self.tempo
+    /// The songs, in display order.
+    pub fn songs(&self) -> &[Song] {
+        &self.songs
     }
 
-    /// Swing, `0..=1`, shared by every sequencer.
-    pub fn swing(&self) -> f64 {
-        self.swing
+    /// The song with this ID.
+    pub fn song(&self, id: SongId) -> Option<&Song> {
+        self.songs.iter().find(|s| s.id == id)
+    }
+
+    /// The pattern bank, in display order.
+    pub fn patterns(&self) -> &[Pattern] {
+        &self.patterns
+    }
+
+    /// The pattern with this ID.
+    pub fn pattern(&self, id: PatternId) -> Option<&Pattern> {
+        self.patterns.iter().find(|p| p.id == id)
+    }
+
+    /// What `track` plays in `pattern`.
+    pub fn sequence(&self, track: BlockId, pattern: PatternId) -> Option<&Sequence> {
+        self.pattern(pattern)?.sequence(track)
+    }
+
+    /// The smallest pattern ID no pattern uses, if the bank has room.
+    pub fn fresh_pattern_id(&self) -> Option<PatternId> {
+        (0..MAX_PATTERNS as u32)
+            .map(PatternId)
+            .find(|&id| self.pattern(id).is_none())
+    }
+
+    /// The smallest song ID no song uses, if there is room for a song.
+    pub fn fresh_song_id(&self) -> Option<SongId> {
+        (0..MAX_SONGS as u32)
+            .map(SongId)
+            .find(|&id| self.song(id).is_none())
     }
 
     /// The tracks, in display order.
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
-    }
-
-    /// Song mode rows, in order. Empty: no arrangement.
-    pub fn arrangement(&self) -> &[ArrangementRow] {
-        &self.arrangement
     }
 
     /// The editable audio routing.
@@ -618,8 +711,8 @@ impl Project {
         }
     }
 
-    /// The factory song: a groove that shows off the sequencer, every drum
-    /// on its own mixer channel.
+    /// The factory project: a groove that shows off the sequencer, every
+    /// drum on its own mixer channel.
     pub fn factory() -> Self {
         let mut project = Self::legacy_factory();
         project.split_kit();
@@ -657,34 +750,28 @@ impl Project {
         project
     }
 
-    /// The factory song as v1–v4 laid it out: one shared drum kit voice.
+    /// The factory project as v1–v4 laid it out: one shared drum kit voice.
     /// Migration builds older saves on it.
     pub fn legacy_factory() -> Self {
         const MINOR: [f64; 8] = [0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0, 12.0];
-        let empty = || vec![Pattern::default(); PATTERNS];
         let drum = |name: &str, note: u32, k: usize, hits: &dyn Fn(usize) -> f64| {
-            let mut patterns = empty();
-            for (i, step) in patterns[0]
-                .iter_mut()
-                .take(DEFAULT_LENGTH as usize)
-                .enumerate()
-            {
+            let mut steps = Steps::default();
+            for (i, step) in steps.iter_mut().take(DEFAULT_LENGTH as usize).enumerate() {
                 let v = hits(i);
                 if v > 0.0 {
                     *step = Some(Step::new(v));
                 }
             }
-            Track {
+            let track = Track {
                 name: name.to_owned(),
                 seq: Slot::DRUM_SEQS[k],
                 target: Slot::DRUMS,
                 target_type: "confu.drums",
                 kind: TrackKind::Drum { note },
-                length: DEFAULT_LENGTH,
-                patterns,
-                automation: Automation::default(),
+                lfos: Vec::new(),
                 colour: None,
-            }
+            };
+            (track, steps)
         };
         let at = |hits: &'static [usize]| move |i| if hits.contains(&i) { 0.85 } else { 0.0 };
         let melodic = |name: &str,
@@ -693,11 +780,11 @@ impl Project {
                        root,
                        gate,
                        rows: [Option<u32>; DEFAULT_LENGTH as usize]| {
-            let mut patterns = empty();
-            for (step, row) in patterns[0].iter_mut().zip(rows) {
+            let mut steps = Steps::default();
+            for (step, row) in steps.iter_mut().zip(rows) {
                 *step = row.map(|r| Step::on_note(0.85, MINOR[r as usize] as i32));
             }
-            Track {
+            let track = Track {
                 name: name.to_owned(),
                 seq: seq_slot,
                 target,
@@ -707,16 +794,15 @@ impl Project {
                     rows: MINOR.to_vec(),
                     gate,
                 },
-                length: DEFAULT_LENGTH,
-                patterns,
-                automation: Automation::default(),
+                lfos: Vec::new(),
                 colour: None,
-            }
+            };
+            (track, steps)
         };
 
         let mut kick = drum("Kick", 0, 0, &at(&[0, 4, 8, 12]));
         // A ratchet into the downbeat on the last step, every second loop.
-        kick.patterns[0][15] = Some(Step {
+        kick.1[15] = Some(Step {
             ratchet: 3,
             condition: 22,
             ..Step::new(0.6)
@@ -727,7 +813,7 @@ impl Project {
             _ => 0.45,
         });
         for i in [1, 5, 9, 13] {
-            if let Some(s) = &mut hat.patterns[0][i] {
+            if let Some(s) = &mut hat.1[i] {
                 s.chance = 0.75;
             }
         }
@@ -738,7 +824,7 @@ impl Project {
         #[rustfmt::skip]
         let lead = melodic("Lead", Slot::LEAD_SEQ, Slot::LEAD, 0.75, 0.4,
             [x(0), n, n, x(4), n, n, x(2), n, x(6), n, x(0), n, n, x(2), x(4), n]);
-        let tracks = vec![
+        let (tracks, steps): (Vec<Track>, Vec<Steps>) = [
             kick,
             drum("Snare", 1, 1, &at(&[4, 12])),
             drum("Clap", 4, 2, &at(&[12])),
@@ -746,7 +832,24 @@ impl Project {
             drum("Open", 3, 4, &at(&[10])),
             bass,
             lead,
-        ];
+        ]
+        .into_iter()
+        .unzip();
+        let pattern = Pattern {
+            id: PatternId(0),
+            name: "P1".to_owned(),
+            tracks: tracks
+                .iter()
+                .zip(steps)
+                .map(|(track, steps)| {
+                    let sequence = Sequence {
+                        steps,
+                        ..Sequence::default()
+                    };
+                    (track.seq, sequence)
+                })
+                .collect(),
+        };
 
         let map = |pairs: &[(&str, f64)]| -> BTreeMap<String, f64> {
             pairs.iter().map(|&(k, v)| (k.to_owned(), v)).collect()
@@ -762,11 +865,16 @@ impl Project {
         ]);
 
         Self {
-            tempo: 122.0,
-            swing: 0.2,
+            songs: vec![Song {
+                id: SongId(0),
+                name: "Song 1".to_owned(),
+                tempo: 122.0,
+                swing: 0.2,
+                rows: Vec::new(),
+            }],
+            patterns: vec![pattern],
             tracks,
             topology: Topology::legacy(),
-            arrangement: Vec::new(),
             params,
             samples: BTreeMap::new(),
             scenes: vec![Scene::default(); SCENES],
@@ -866,19 +974,12 @@ impl Project {
         self.to_value().to_string()
     }
 
-    /// The song as a JSON value.
+    /// The project as a JSON value.
     pub fn to_value(&self) -> Value {
         let track = |t: &Track| {
-            let patterns = t
-                .patterns
-                .iter()
-                .map(|p| write::steps(p.iter().take(p.stored_len(t.length))))
-                .collect();
             let mut f = write::track_head(t);
-            f.push(("length", write::int(t.length)));
-            f.push(("patterns", Value::Array(patterns)));
-            if !t.automation.is_empty() {
-                f.push(("automation", t.automation.to_value()));
+            if !t.lfos.is_empty() {
+                f.push(("lfos", automation::lfos_value(&t.lfos)));
             }
             if let Some(colour) = &t.colour {
                 f.push(("colour", Value::from(colour.as_str())));
@@ -892,9 +993,14 @@ impl Project {
             .any(|voice| voice.instrument.module == "confu.sampler");
         let mut fields = vec![
             ("version", write::int(VERSION)),
-            ("tempo", Value::Number(self.tempo)),
-            ("swing", Value::Number(self.swing)),
-            ("arrangement", write::arrangement(&self.arrangement)),
+            (
+                "songs",
+                Value::Array(self.songs.iter().map(write::song).collect()),
+            ),
+            (
+                "patterns",
+                Value::Array(self.patterns.iter().map(write::pattern).collect()),
+            ),
             (
                 "tracks",
                 Value::Array(self.tracks.iter().map(track).collect()),
@@ -944,12 +1050,13 @@ impl Project {
         topology
             .check(&tracks)
             .map_err(|m| r.field("routing").unwrap().error(&m))?;
+        let patterns = r.field("patterns")?.patterns(&tracks)?;
+        let songs = r.field("songs")?.songs(&patterns)?;
         let mut project = Self {
-            tempo: r.field("tempo")?.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)?,
-            swing: r.field("swing")?.number_in(0.0, 1.0)?,
+            songs,
+            patterns,
             tracks,
             topology,
-            arrangement: r.field("arrangement")?.arrangement()?,
             params: BTreeMap::new(),
             samples: BTreeMap::new(),
             scenes: Vec::new(),
@@ -1000,15 +1107,6 @@ impl Project {
             return Err(r
                 .field("scenes")?
                 .error(&format!("expected {SCENES} scenes")));
-        }
-        if project.arrangement.len() > SONG_ROWS {
-            return Err(r
-                .field("arrangement")?
-                .error(&format!("more than {SONG_ROWS} rows")));
-        }
-        for row in &project.arrangement {
-            row.check(&project.tracks)
-                .map_err(|m| r.field("arrangement").unwrap().error(&m))?;
         }
         Ok(project)
     }
@@ -1588,34 +1686,20 @@ impl<'a> Reader<'a> {
             .module;
         let mut track = r.empty_track()?;
         track.target_type = target_type;
-        if let Some(automation) = r.optional("automation") {
-            let parsed = Automation::read(&automation)?;
-            parsed
-                .check(track.target_descriptor())
-                .map_err(|m| automation.error(&m))?;
-            track.automation = parsed;
-        }
-        if let Some(length) = r.optional("length") {
-            track.length = length.integer_in(1, STEPS as u32)?;
+        if let Some(lfos) = r.optional("lfos") {
+            track.lfos = automation::read_lfos(&lfos)?;
+            automation::check_lfos(&track.lfos, track.target_descriptor())
+                .map_err(|m| lfos.error(&m))?;
         }
         if let Some(colour) = r.optional("colour") {
             let named = colour.string()?;
             check_colour(named).map_err(|m| colour.error(&m))?;
             track.colour = Some(named.to_owned());
         }
-        let patterns = r.field("patterns")?;
-        let list = patterns.items()?;
-        if list.len() != PATTERNS {
-            return Err(patterns.error(&format!("expected {PATTERNS} patterns")));
-        }
-        track.patterns = list
-            .iter()
-            .map(|p| p.pattern(Some(&track)))
-            .collect::<Result<_, _>>()?;
         Ok(track)
     }
 
-    /// A track without patterns.
+    /// A track as a command brings it: no LFOs, no colour.
     pub fn empty_track(&self) -> Result<Track, ProjectError> {
         Ok(Track::empty(
             self.field("id")?.block_id()?,
@@ -1653,23 +1737,144 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// A pattern, checked against `track` when given.
-    pub fn pattern(&self, track: Option<&Track>) -> Result<Pattern, ProjectError> {
-        let steps = self.items()?;
-        if steps.is_empty() || steps.len() > STEPS {
+    /// 1 to [`STEPS`] steps, `null` for empty, each checked against
+    /// `track` when given. All `null` allocates nothing.
+    pub fn steps(&self, track: Option<&Track>) -> Result<Steps, ProjectError> {
+        let items = self.items()?;
+        if items.is_empty() || items.len() > STEPS {
             return Err(self.error(&format!("expected 1 to {STEPS} steps")));
         }
-        let mut pattern = Pattern::default();
-        for (slot, reader) in pattern.iter_mut().zip(&steps) {
+        let mut steps = Steps::default();
+        for (i, reader) in items.iter().enumerate() {
             if let Some(reader) = reader.non_null() {
                 let step = reader.step()?;
                 if let Some(track) = track {
                     Project::check_step(track, &step).map_err(|m| reader.error(&m))?;
                 }
-                *slot = Some(step);
+                steps[i] = Some(step);
             }
         }
-        Ok(pattern)
+        Ok(steps)
+    }
+
+    /// A display name of 1 to `max` characters.
+    pub fn name(&self, max: usize) -> Result<String, ProjectError> {
+        let name = self.string()?;
+        check_name(name, max).map_err(|m| self.error(&m))?;
+        Ok(name.to_owned())
+    }
+
+    /// One track's sequence: its steps checked against `track`, its lanes
+    /// against the track's instrument.
+    pub fn sequence(&self, track: &Track) -> Result<Sequence, ProjectError> {
+        let lanes = match self.optional("lanes") {
+            None => Vec::new(),
+            Some(r) => {
+                let lanes = automation::read_lanes(&r)?;
+                automation::check_lanes(&lanes, track.target_descriptor())
+                    .map_err(|m| r.error(&m))?;
+                lanes
+            }
+        };
+        Ok(Sequence {
+            length: self.field("length")?.integer_in(1, STEPS as u32)?,
+            steps: self.field("steps")?.steps(Some(track))?,
+            lanes,
+        })
+    }
+
+    /// The pattern bank: 1 to [`MAX_PATTERNS`] patterns with unique IDs,
+    /// each holding a sequence for every one of `tracks` (a track the save
+    /// leaves out plays the default).
+    fn patterns(&self, tracks: &[Track]) -> Result<Vec<Pattern>, ProjectError> {
+        let items = self.items()?;
+        if items.is_empty() || items.len() > MAX_PATTERNS {
+            return Err(self.error(&format!("expected 1 to {MAX_PATTERNS} patterns")));
+        }
+        let mut patterns: Vec<Pattern> = Vec::with_capacity(items.len());
+        for p in &items {
+            let id = p.field("id")?;
+            let pattern_id = PatternId(id.index(MAX_PATTERNS)?);
+            if patterns.iter().any(|other| other.id == pattern_id) {
+                return Err(id.error("duplicate pattern ID"));
+            }
+            let mut sequences = BTreeMap::new();
+            for entry in p.field("tracks")?.items()? {
+                let key = entry.field("track")?;
+                let seq = key.block_id()?;
+                let track = tracks
+                    .iter()
+                    .find(|t| t.seq == seq)
+                    .ok_or_else(|| key.error("unknown track"))?;
+                if sequences
+                    .last_key_value()
+                    .is_some_and(|(&last, _)| last >= seq)
+                {
+                    return Err(key.error("tracks must be unique and in ascending ID order"));
+                }
+                sequences.insert(seq, entry.sequence(track)?);
+            }
+            for track in tracks {
+                sequences.entry(track.seq).or_default();
+            }
+            patterns.push(Pattern {
+                id: pattern_id,
+                name: p.field("name")?.name(PATTERN_NAME)?,
+                tracks: sequences,
+            });
+        }
+        Ok(patterns)
+    }
+
+    /// Song rows, each naming one of `patterns`.
+    pub fn rows(&self, patterns: Option<&[Pattern]>) -> Result<Vec<Row>, ProjectError> {
+        let items = self.items()?;
+        if items.len() > SONG_ROWS {
+            return Err(self.error(&format!("more than {SONG_ROWS} rows")));
+        }
+        items
+            .iter()
+            .map(|row| {
+                let pattern = row.field("pattern")?;
+                let id = PatternId(pattern.index(MAX_PATTERNS)?);
+                if patterns.is_some_and(|all| all.iter().all(|p| p.id != id)) {
+                    return Err(pattern.error("unknown pattern"));
+                }
+                Ok(Row {
+                    pattern: id,
+                    bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The songs: 1 to [`MAX_SONGS`] with unique IDs.
+    fn songs(&self, patterns: &[Pattern]) -> Result<Vec<Song>, ProjectError> {
+        let items = self.items()?;
+        if items.is_empty() || items.len() > MAX_SONGS {
+            return Err(self.error(&format!("expected 1 to {MAX_SONGS} songs")));
+        }
+        let mut songs: Vec<Song> = Vec::with_capacity(items.len());
+        for s in &items {
+            let id = s.field("id")?;
+            let song_id = SongId(id.index(MAX_SONGS)?);
+            if songs.iter().any(|other| other.id == song_id) {
+                return Err(id.error("duplicate song ID"));
+            }
+            songs.push(Song {
+                id: song_id,
+                name: s.field("name")?.name(SONG_NAME)?,
+                tempo: s.field("tempo")?.tempo()?,
+                swing: s.field("swing")?.number_in(0.0, 1.0)?,
+                rows: s.field("rows")?.rows(Some(patterns))?,
+            });
+        }
+        Ok(songs)
+    }
+
+    /// A tempo within [`TEMPO_RANGE`].
+    pub fn tempo(&self) -> Result<f64, ProjectError> {
+        self.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)
     }
 
     /// Exactly one bar of steps, `null` for empty, each checked against
@@ -1690,37 +1895,6 @@ impl<'a> Reader<'a> {
             }
         }
         Ok(bar)
-    }
-
-    /// The arrangement.
-    pub fn arrangement(&self) -> Result<Vec<ArrangementRow>, ProjectError> {
-        self.items()?
-            .iter()
-            .map(|row| {
-                let mut lanes = BTreeMap::new();
-                if let Some(map) = row.optional("lanes") {
-                    let fields = map
-                        .value
-                        .as_object()
-                        .ok_or_else(|| map.error("expected an object"))?;
-                    for (key, v) in fields {
-                        let r = map.child(key, v);
-                        let track: BlockId =
-                            key.parse().map_err(|_| r.error("keys must be track IDs"))?;
-                        if key != &track.to_string()
-                            || lanes.insert(track, r.index(PATTERNS)?).is_some()
-                        {
-                            return Err(r.error("expected a unique, canonical track ID"));
-                        }
-                    }
-                }
-                Ok(ArrangementRow {
-                    pattern: row.field("pattern")?.index(PATTERNS)?,
-                    bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
-                    lanes,
-                })
-            })
-            .collect()
     }
 
     /// A voice chain.
@@ -1836,9 +2010,9 @@ mod tests {
     use super::*;
     use crate::request::tests::with_stray_key;
 
-    const RICH: &str = include_str!("../../../tests/legacy/songs/v17-rich.json");
+    const RICH: &str = include_str!("../../../tests/project/rich.json");
 
-    /// C4: a song holding a key no reader reads is refused, the error
+    /// C4: a project holding a key no reader reads is refused, the error
     /// naming that key, so a save never loses data without saying so.
     #[test]
     fn pattern_c4_a_song_refuses_keys_no_reader_reads() {
@@ -1846,9 +2020,14 @@ mod tests {
         Project::from_value(&rich).unwrap();
         for path in [
             "bpm",
-            "arrangement.0.repeat",
+            "songs.0.key",
+            "songs.0.rows.0.repeat",
+            "patterns.0.colour",
+            "patterns.1.tracks.5.mute",
+            "patterns.1.tracks.5.lanes.0.shape",
+            "patterns.1.tracks.0.steps.3.probability",
             "tracks.0.mute",
-            "tracks.0.patterns.0.0.probability",
+            "tracks.6.lfos.0.sync",
             "routing.sends",
             "routing.voices.0.instrument.preset",
             "routing.returns.0.level",
@@ -1883,20 +2062,51 @@ mod tests {
         );
     }
 
-    /// C6: `validate` refuses a song that breaks any invariant the reader
-    /// holds, so an edit can never leave the song in a state that would not
+    /// C6: `validate` refuses a project that breaks any invariant the
+    /// reader holds, so an edit can never leave it in a state that would not
     /// load again.
     #[test]
     fn pattern_c6_validate_refuses_each_broken_invariant() {
-        let good = Project::factory();
+        let good = Project::from_json(RICH).unwrap();
         good.validate().unwrap();
+        fn sequence(s: &mut Project) -> &mut Sequence {
+            let track = s.tracks[0].seq;
+            s.patterns[0].tracks.get_mut(&track).unwrap()
+        }
         type Break = fn(&mut Project);
-        let broken: [(&str, Break); 11] = [
-            ("tempo out of range", |s| s.tempo = 1000.0),
-            ("swing out of range", |s| s.swing = 1.5),
-            ("track length zero", |s| s.tracks[0].length = 0),
+        let broken: [(&str, Break); 22] = [
+            ("tempo out of range", |s| s.songs[0].tempo = 1000.0),
+            ("swing out of range", |s| s.songs[0].swing = 1.5),
+            ("sequence length zero", |s| sequence(s).length = 0),
             ("velocity out of range", |s| {
-                s.tracks[0].patterns[0][0] = Some(Step::new(2.0));
+                sequence(s).steps[0] = Some(Step::new(2.0));
+            }),
+            ("no pattern", |s| s.patterns.clear()),
+            ("no song", |s| s.songs.clear()),
+            ("two patterns with one ID", |s| {
+                s.patterns[1].id = PatternId(0)
+            }),
+            ("two songs with one ID", |s| s.songs[1].id = SongId(0)),
+            ("a pattern ID past the bank", |s| {
+                s.patterns[1].id = PatternId(MAX_PATTERNS as u32);
+            }),
+            ("a pattern without a track's sequence", |s| {
+                let track = s.tracks[0].seq;
+                s.patterns[0].tracks.remove(&track);
+            }),
+            ("a sequence for a track that does not exist", |s| {
+                let sequence = Sequence::default();
+                s.patterns[0].tracks.insert(9999, sequence);
+            }),
+            ("a row playing a missing pattern", |s| {
+                s.songs[0].rows[0].pattern = PatternId(9);
+            }),
+            ("a row of no bars", |s| s.songs[0].rows[0].bars = 0),
+            ("an empty pattern name", |s| s.patterns[0].name.clear()),
+            ("a lane on a param the instrument lacks", |s| {
+                let bass = s.tracks[5].seq;
+                let sequence = s.patterns[1].tracks.get_mut(&bass).unwrap();
+                sequence.lanes[0].param = "nope".into();
             }),
             ("instrument that is not a block", |s| {
                 s.tracks[0].target = 9999
@@ -2008,9 +2218,10 @@ mod tests {
             .position(|t| t.name == "Bass")
             .unwrap();
         let id = project.tracks()[bass].seq;
+        let p1 = PatternId(0);
         let chord = |c: Vec<i32>| Command::SetStep {
             track: id,
-            pattern: 0,
+            pattern: p1,
             step: 2,
             value: Some(Step {
                 chord: c,
@@ -2038,7 +2249,7 @@ mod tests {
         }
         let kick = Command::SetStep {
             track: project.tracks()[0].seq,
-            pattern: 0,
+            pattern: p1,
             step: 1,
             value: Some(Step {
                 chord: vec![4],
@@ -2049,19 +2260,14 @@ mod tests {
         // The step edit sets and clears it, with an exact inverse.
         let edit = |c: Vec<i32>| Command::EditStep {
             track: id,
-            pattern: 0,
+            pattern: p1,
             step: 0,
             edit: StepEdit::Chord(c),
         };
         let before = project.clone();
         let undo = edit(vec![4, 7]).apply(&mut project).unwrap();
-        assert_eq!(
-            project.tracks()[bass].patterns[0][0]
-                .as_ref()
-                .unwrap()
-                .chord,
-            [4, 7]
-        );
+        let steps = &project.sequence(id, p1).unwrap().steps;
+        assert_eq!(steps[0].as_ref().unwrap().chord, [4, 7]);
         undo.apply(&mut project).unwrap();
         assert_eq!(project, before);
     }
@@ -2093,32 +2299,20 @@ mod tests {
     #[test]
     fn errors_name_the_path() {
         let mut v = Project::factory().to_value();
-        // tracks.0.patterns.0.0.ratchet = 12
-        let Value::Object(root) = &mut v else {
-            unreachable!()
-        };
-        let tracks = &mut root.iter_mut().find(|(k, _)| k == "tracks").unwrap().1;
-        let Value::Array(tracks) = tracks else {
-            unreachable!()
-        };
-        let Value::Object(kick) = &mut tracks[0] else {
-            unreachable!()
-        };
-        let Value::Array(patterns) = &mut kick.last_mut().unwrap().1 else {
-            unreachable!()
-        };
-        let Value::Array(p0) = &mut patterns[0] else {
-            unreachable!()
-        };
-        let Value::Object(step) = &mut p0[0] else {
-            unreachable!()
-        };
-        step.iter_mut().find(|(k, _)| k == "ratchet").unwrap().1 = Value::Number(12.0);
+        let mut at = &mut v;
+        for key in ["patterns", "0", "tracks", "0", "steps", "0", "ratchet"] {
+            at = match at {
+                Value::Object(fields) => &mut fields.iter_mut().find(|(k, _)| k == key).unwrap().1,
+                Value::Array(items) => &mut items[key.parse::<usize>().unwrap()],
+                _ => unreachable!(),
+            };
+        }
+        *at = Value::Number(12.0);
         let err = Project::from_json(&v.to_string()).unwrap_err();
         assert_eq!(
             err,
             schema(
-                "tracks.0.patterns.0.0".to_owned(),
+                "patterns.0.tracks.0.steps.0".to_owned(),
                 "ratchet 12 outside 1..=8"
             )
         );
@@ -2129,6 +2323,8 @@ mod tests {
         let text = Project::factory().to_json();
         for (from, to) in [
             (r#""tempo":122"#, r#""tempo":1000"#),
+            (r#""id":0,"name":"P1""#, r#""id":16,"name":"P1""#),
+            (r#""length":16"#, r#""length":65"#),
             (r#""8":{"#, r#""8":{"nope":1,"#),
             (r#""module":"confu.drums""#, r#""module":"confu.nope""#),
             (r#""id":1,"#, r#""id":0,"#),

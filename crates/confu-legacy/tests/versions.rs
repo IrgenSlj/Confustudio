@@ -1,11 +1,12 @@
 //! Every saved version opens as the first version opened it: each input in
 //! `tests/legacy/songs` was written by that version's own build, and its
-//! expected current-format text by the last build of the first version.
+//! expected text (version 17) by the last build of the first version. Both
+//! open to the same project.
 
 use std::path::PathBuf;
 
 use confu_json::Value;
-use confu_song::{Project, ProjectError, compile};
+use confu_song::{Cue, Project, ProjectError, compile};
 
 fn songs() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/legacy/songs")
@@ -28,7 +29,7 @@ fn cases() -> Vec<(String, String)> {
 }
 
 /// Opens every input saved as version `v` and compares it with the text
-/// the first version wrote after migrating it.
+/// the first version wrote after migrating it, opened in turn.
 fn version(v: u32) {
     let prefix = format!("v{v}-");
     let cases: Vec<_> = cases()
@@ -44,11 +45,13 @@ fn version(v: u32) {
             .and_then(Value::as_f64);
         assert_eq!(saved_as, Some(f64::from(v)), "{input}");
         let project = confu_legacy::open(&text).unwrap_or_else(|e| panic!("{input}: {e}"));
-        let saved = project.to_json();
-        assert_eq!(saved, read(&songs().join(&expected)), "{input}");
+        let first = confu_legacy::open(&read(&songs().join(&expected)));
+        assert_eq!(first.as_ref(), Ok(&project), "{input}");
         // The result is current: it reads back on its own and compiles.
+        let saved = project.to_json();
         assert_eq!(Project::from_json(&saved).as_ref(), Ok(&project), "{input}");
-        assert!(!compile(&project).modules.is_empty(), "{input}");
+        let patch = compile(&project, Cue::first(&project));
+        assert!(!patch.modules.is_empty(), "{input}");
     }
 }
 

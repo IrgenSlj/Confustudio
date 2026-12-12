@@ -33,10 +33,9 @@ mod sync;
 mod topology;
 mod write;
 
-pub use automation::Automation;
 pub use command::{Command, StepEdit, Target};
 pub use compile::{
-    ACCENT_PARAM, Endpoint, Lfo, Modulation, Module, Patch, bypass_code, compile, encode_step,
+    ACCENT_PARAM, Cue, Endpoint, Lfo, Modulation, Module, Patch, bypass_code, compile, encode_step,
     has_trails, module_descriptor, row_offset, step_offset,
 };
 pub use edit::TopologyEdit;
@@ -45,11 +44,12 @@ pub use layout::Slot;
 pub use lights::{StepLight, TrigKind, step_lights};
 pub use morph::morph;
 pub use project::{
-    ArrangementRow, BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_VELOCITY,
-    MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_RATCHET, MICRO_RANGE, NOTE_LENGTH, PATTERNS, Pattern,
-    Project, Reader, SAMPLE_NAME, SAMPLER_VERSION, SCENES, SONG_ROWS, STEPS, SampleRef, Scene,
-    Step, TEMPO_RANGE, TRACK_NAME, Track, TrackKind, VERSION, check_param_value,
-    condition_is_valid, descriptor, topology_value,
+    BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_TEMPO, DEFAULT_VELOCITY,
+    MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS, MAX_RATCHET, MAX_SONGS, MICRO_RANGE, NOTE_LENGTH,
+    PATTERN_NAME, Pattern, PatternId, Project, Reader, Row, SAMPLE_NAME, SAMPLER_VERSION, SCENES,
+    SONG_NAME, SONG_ROWS, STEPS, SampleRef, Scene, Sequence, Song, SongId, Step, Steps,
+    TEMPO_RANGE, TRACK_NAME, Track, TrackKind, VERSION, check_param_value, condition_is_valid,
+    descriptor, topology_value,
 };
 pub use sync::{EngineOp, EngineState, diff};
 pub use topology::{
