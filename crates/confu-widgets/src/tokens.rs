@@ -622,6 +622,17 @@ groups! {
         ease_decay: Curve = "ease-decay",
     }
 
+    /// The speaker: its housing's face, its holes' bore, lip and lit rim,
+    /// and its LEDs' lens and hot core.
+    Speaker {
+        face: Colour = "speaker-face",
+        hole: Colour = "speaker-hole",
+        lip: Colour = "speaker-lip",
+        rim: Colour = "speaker-rim",
+        led: Colour = "speaker-led",
+        core: Colour = "speaker-core",
+    }
+
     /// The four faces by role.
     Faces {
         ui: Fonts = "font-ui",
@@ -751,6 +762,8 @@ pub struct Tokens {
     pub faces: Faces,
     /// Pedals.
     pub pedal: Pedal,
+    /// The speaker.
+    pub speaker: Speaker,
     /// Type styles.
     pub styles: Styles,
 }
@@ -786,6 +799,7 @@ impl Tokens {
             motion: Motion::read(&values)?,
             faces: Faces::read(&values)?,
             pedal: Pedal::read(&values)?,
+            speaker: Speaker::read(&values)?,
             styles: Styles::read(&values)?,
         };
         let mut notes = values.unread();
@@ -967,6 +981,7 @@ impl Values {
             Motion::NAMES,
             Faces::NAMES,
             Pedal::NAMES,
+            Speaker::NAMES,
         ];
         let tokens = (self.tokens.iter())
             .filter(|(name, _)| !known.iter().any(|names| names.contains(&name.as_str())))

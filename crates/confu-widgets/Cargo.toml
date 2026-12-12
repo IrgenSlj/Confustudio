@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+confu-json.workspace = true
 egui.workspace = true
 
 [lints]
