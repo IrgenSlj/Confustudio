@@ -101,8 +101,8 @@ impl Modulation {
                 && points.windows(2).all(|w| w[0].at < w[1].at)
         };
         if let Some(lane) = &self.lane {
+            // A span of zero or less has no room for a point.
             let valid = lane.span.is_finite()
-                && lane.span > 0.0
                 && !lane.points.is_empty()
                 && sorted(&lane.points, lane.span, 0.0);
             if !valid {
@@ -188,11 +188,9 @@ impl Lfo {
         } else {
             (shape[next - 1], shape[next], shape[next].at)
         };
-        let width = span_end - from.at;
-        if width <= 0.0 {
-            return from.value;
-        }
-        segment(from, to.value, (p - from.at) / width)
+        // Checked points are strictly sorted in `0..1`, so even the wrap
+        // segments are wider than zero.
+        segment(from, to.value, (p - from.at) / (span_end - from.at))
     }
 
     /// Phase at `tick`, given the tick of the last note the slot received.
@@ -276,6 +274,116 @@ mod tests {
     }
 
     #[test]
+    fn wrap_stays_below_its_modulus() {
+        // A tiny negative tick rounds up to the modulus itself.
+        for (x, m) in [
+            (-1e-300, 3840.0),
+            (-1e-17, 1.0),
+            (7680.0, 3840.0),
+            (-0.25, 1.0),
+        ] {
+            let r = wrap(x, m);
+            assert!((0.0..m).contains(&r), "{x} mod {m} = {r}");
+        }
+        assert_eq!(wrap(-0.25, 1.0), 0.75);
+    }
+
+    #[test]
+    fn the_check_takes_every_edge_and_refuses_one_step_past() {
+        use confu_sdk::ModuleFactory;
+        let descriptor = confu_modules::MODULES
+            .descriptors()
+            .iter()
+            .find(|d| !d.params.is_empty())
+            .unwrap();
+        // Every count, range and order at its limit.
+        let points = |end: f64, lo: f32| -> Vec<Point> {
+            (0..MAX_POINTS)
+                .map(|i| {
+                    let u = i as f32 / (MAX_POINTS - 1) as f32;
+                    let at = end * i as f64 / MAX_POINTS as f64;
+                    point(at, lo + (1.0 - lo) * u, 2.0 * u - 1.0)
+                })
+                .collect()
+        };
+        let lfo = |depth: f32| Lfo {
+            period: 96.0,
+            depth,
+            phase: 0.0,
+            retrigger: Retrigger::Free,
+            shape: points(1.0, -1.0),
+        };
+        let edge = Modulation {
+            param: descriptor.params.len() - 1,
+            lane: Some(Lane {
+                span: 3840.0,
+                points: points(3840.0, 0.0),
+            }),
+            lfos: vec![lfo(-1.0), lfo(1.0), lfo(0.0), lfo(1.0)],
+        };
+        assert_eq!(edge.lfos.len(), MAX_LFOS);
+        assert_eq!(edge.check(descriptor), Ok(()));
+        type Break = (&'static str, fn(&mut Modulation));
+        let past: [Break; 26] = [
+            ("param", |m| m.param += 1),
+            ("span zero", |m| m.lane.as_mut().unwrap().span = 0.0),
+            ("span infinite", |m| {
+                m.lane.as_mut().unwrap().span = f64::INFINITY
+            }),
+            ("no points", |m| m.lane.as_mut().unwrap().points.clear()),
+            ("a point too many", |m| {
+                let points = &mut m.lane.as_mut().unwrap().points;
+                points.push(point(3839.5, 1.0, 0.0));
+            }),
+            ("at the end", |m| {
+                m.lane.as_mut().unwrap().points[63].at = 3840.0
+            }),
+            ("before the start", |m| {
+                m.lane.as_mut().unwrap().points[0].at = -1.0
+            }),
+            ("at NaN", |m| {
+                m.lane.as_mut().unwrap().points[0].at = f64::NAN
+            }),
+            ("value below", |m| {
+                m.lane.as_mut().unwrap().points[0].value = -0.01
+            }),
+            ("value above", |m| {
+                m.lane.as_mut().unwrap().points[63].value = 1.01
+            }),
+            ("tension below", |m| {
+                m.lane.as_mut().unwrap().points[0].tension = -1.01
+            }),
+            ("tension above", |m| {
+                m.lane.as_mut().unwrap().points[63].tension = 1.01
+            }),
+            ("two at once", |m| {
+                let points = &mut m.lane.as_mut().unwrap().points;
+                points[1].at = points[0].at;
+            }),
+            ("an LFO too many", |m| m.lfos.push(m.lfos[0].clone())),
+            ("period zero", |m| m.lfos[0].period = 0.0),
+            ("period infinite", |m| m.lfos[0].period = f64::INFINITY),
+            ("depth below", |m| m.lfos[0].depth = -1.01),
+            ("depth above", |m| m.lfos[1].depth = 1.01),
+            ("phase a cycle", |m| m.lfos[0].phase = 1.0),
+            ("phase below", |m| m.lfos[0].phase = -0.01),
+            ("no shape", |m| m.lfos[0].shape.clear()),
+            ("shape below", |m| m.lfos[0].shape[0].value = -1.01),
+            ("shape above", |m| m.lfos[0].shape[63].value = 1.01),
+            ("shape at a cycle", |m| m.lfos[0].shape[63].at = 1.0),
+            ("shape out of order", |m| m.lfos[0].shape.swap(0, 1)),
+            ("a shape point too many", |m| {
+                m.lfos[0].shape.push(point(0.999, 0.0, 0.0))
+            }),
+        ];
+        for (name, break_it) in past {
+            let mut m = edge.clone();
+            break_it(&mut m);
+            assert!(m.check(descriptor).is_err(), "{name}");
+        }
+    }
+
+    #[test]
     fn a_lane_interpolates_holds_and_loops() {
         let lane = Lane {
             span: 3840.0,
@@ -285,6 +393,17 @@ mod tests {
         assert_eq!(lane.at(1440.0), 0.5);
         assert_eq!(lane.at(3000.0), 0.8, "holds the last value after it");
         assert_eq!(lane.at(3840.0 + 1440.0), 0.5, "loops over its span");
+        // On a point's tick the lane reads the point itself, not the end of
+        // the segment before it, which can round a step away.
+        let lane = Lane {
+            span: 3840.0,
+            points: vec![
+                point(0.0, 0.15, 0.0),
+                point(960.0, 0.7, 0.0),
+                point(1920.0, 0.15, 0.0),
+            ],
+        };
+        assert_eq!(lane.at(960.0), 0.7);
     }
 
     #[test]
@@ -295,6 +414,42 @@ mod tests {
         }
         assert!(bend(0.5, 0.8) < 0.5, "positive tension rises late");
         assert!(bend(0.5, -0.8) > 0.5, "negative tension rises early");
+        // The bias curve passes through its bias at the midpoint.
+        for t in [-1.0, -0.25, 0.25, 1.0] {
+            assert!((bend(0.5, t) - (0.5 - 0.48 * t)).abs() < 1e-6, "{t}");
+        }
+    }
+
+    #[test]
+    fn lfos_add_to_the_value_and_nothing_else_touches_it() {
+        use confu_sdk::ModuleFactory;
+        let osc = confu_modules::MODULES
+            .descriptors()
+            .iter()
+            .find(|d| d.id == "confu.osc")
+            .unwrap();
+        let freq = &osc.params[0];
+        let mut live = Live::new(Modulation {
+            param: 0,
+            lane: None,
+            lfos: vec![Lfo {
+                period: 3840.0,
+                depth: 0.5,
+                phase: 0.0,
+                retrigger: Retrigger::Free,
+                shape: vec![point(0.0, 0.5, 0.0)],
+            }],
+        });
+        // Unmodulated, a value that a trip through the normalized range
+        // would move keeps every bit.
+        let base = 317.162_87;
+        assert_ne!(freq.from_normalized(freq.to_normalized(base)), base);
+        assert_eq!(live.apply(osc, base, false), base);
+        // A quarter of the range up from the middle.
+        live.evaluate(0.0, 0.0);
+        let middle = freq.from_normalized(0.5);
+        let want = freq.from_normalized(0.75);
+        assert!((live.apply(osc, middle, false) - want).abs() < 1e-3 * want);
     }
 
     #[test]
@@ -320,6 +475,35 @@ mod tests {
             "wraps from the last point to the first"
         );
         assert_eq!(free.phase_at(960.0, 0.0), 0.25);
+        // Before a first point past phase 0, the wrap segment runs on.
+        let late = Lfo {
+            shape: vec![point(0.25, 1.0, 0.0), point(0.75, -1.0, 0.0)],
+            ..lfo(Retrigger::Free)
+        };
+        assert_eq!(late.shape_at(0.0), 0.0);
+        assert_eq!(late.shape_at(0.125), 0.5);
+        // On a point the shape reads the point, not a rounded segment end.
+        let step = Lfo {
+            shape: vec![point(0.0, 0.15, 0.0), point(0.5, 0.7, 0.0)],
+            ..lfo(Retrigger::Free)
+        };
+        assert_eq!(step.shape_at(0.5), 0.7);
+        let ahead = Lfo {
+            phase: 0.25,
+            ..lfo(Retrigger::Free)
+        };
+        assert_eq!(ahead.phase_at(0.0, 0.0), 0.25, "the phase offset leads");
+        // Depth scales the shape: half depth where the shape is at half.
+        let mut live = Live::new(Modulation {
+            param: 0,
+            lane: None,
+            lfos: vec![Lfo {
+                depth: 0.5,
+                ..lfo(Retrigger::Free)
+            }],
+        });
+        live.evaluate(480.0, 0.0);
+        assert_eq!(live.lfo, 0.25);
         let note = lfo(Retrigger::Note);
         assert_eq!(note.phase_at(1000.0, 1000.0), 0.0, "a note restarts it");
         let bar = lfo(Retrigger::Bar);

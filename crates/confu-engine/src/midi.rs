@@ -264,7 +264,88 @@ mod tests {
         q.pay(5);
         let got: Vec<(u64, [u8; 3])> = q.drain().map(|e| (e.frame, e.bytes)).collect();
         assert_eq!(got, [(5, [0x80, 64, RELEASE_VELOCITY])]);
+        assert!(!q.owing, "and stops looking");
         q.pay(6);
         assert_eq!(q.len(), 0, "paid once");
+    }
+
+    #[test]
+    fn each_key_owes_its_own_release() {
+        // Port 5, channel 3: a release is rebuilt from where it was owed.
+        let note = |frame, status: u8, key, velocity| MidiEvent {
+            frame,
+            port: 5,
+            bytes: [status | 3, key, velocity],
+        };
+        let owed = |frame, key| note(frame, 0x80, key, RELEASE_VELOCITY);
+        let fill = |q: &mut MidiQueue, room: usize| {
+            while q.room() > room {
+                q.push(ev(0, 0xB0, 1));
+            }
+        };
+        let mut q = MidiQueue::new();
+        fill(&mut q, 0);
+        q.push(note(1, 0x80, 60, 0));
+        q.push(note(1, 0x80, 64, 0));
+        q.drain().for_each(drop);
+        // Paying one key's release leaves the other owed.
+        q.push(note(2, 0x80, 60, 0));
+        q.pay(2);
+        let got: Vec<MidiEvent> = q.drain().collect();
+        assert_eq!(got, [note(2, 0x80, 60, 0), owed(2, 64)]);
+        // A restart needs room for its release too, and just fits.
+        fill(&mut q, 0);
+        q.push(note(3, 0x80, 62, 0));
+        q.drain().for_each(drop);
+        fill(&mut q, 2);
+        q.push(note(4, 0x90, 62, 100));
+        assert_eq!((q.room(), q.dropped()), (0, 3));
+        let last: Vec<MidiEvent> = q.drain().skip(MIDI_QUEUE - 2).collect();
+        assert_eq!(last, [owed(4, 62), note(4, 0x90, 62, 100)]);
+        // Without that room the start is lost, and the release stays owed.
+        fill(&mut q, 0);
+        q.push(note(5, 0x80, 65, 0));
+        q.drain().for_each(drop);
+        fill(&mut q, 1);
+        q.push(note(6, 0x90, 65, 100));
+        assert_eq!((q.room(), q.dropped()), (1, 5));
+        q.drain().for_each(drop);
+        q.pay(7);
+        let got: Vec<MidiEvent> = q.drain().collect();
+        assert_eq!(got, [owed(7, 65)]);
+    }
+
+    #[test]
+    fn what_a_module_could_not_send_counts_as_dropped() {
+        use confu_sdk::{EventKind, ModuleFactory, NoteId};
+        let flood = |module: &mut dyn Module| {
+            let out = module.midi_out().unwrap();
+            for k in 0..4 * MIDI_QUEUE as u32 {
+                let (pitch, velocity) = ((k % 128) as f32 / 12.0 - 5.0, 1.0);
+                out.send(
+                    0,
+                    &EventKind::NoteOn {
+                        id: NoteId(k),
+                        pitch,
+                        velocity,
+                    },
+                );
+            }
+        };
+        let create = || confu_modules::MODULES.create("confu.midi_out").unwrap();
+        let (mut module, mut twin) = (create(), create());
+        let mut q = MidiQueue::new();
+        let mut lost = 0;
+        for _ in 0..2 {
+            flood(&mut *twin);
+            let out = twin.midi_out().unwrap();
+            lost += out.take_dropped();
+            out.clear();
+            flood(&mut *module);
+            q.take(&mut *module, 0);
+        }
+        assert!(q.len() < MIDI_QUEUE, "the engine's queue lost nothing");
+        assert!(lost > 0);
+        assert_eq!(q.dropped(), lost);
     }
 }

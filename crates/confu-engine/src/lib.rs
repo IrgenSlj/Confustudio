@@ -5,9 +5,10 @@
 //!   cable that closes a cycle reads the previous block (one block of delay).
 //! - **Events.** Sequencers write events into their output queue; event
 //!   cables deliver them to instruments in the same block (sequencers run
-//!   first). Host notes arrive at the start of the next block. Every queue is
-//!   sorted by offset, and instruments split their rendering at offsets, so
-//!   timing is sample-accurate.
+//!   first). Live notes carry the engine frame they belong to and wait for
+//!   the block that holds it ([`Engine::live`]). Every queue is sorted by
+//!   offset, and instruments split their rendering at offsets, so timing is
+//!   sample-accurate.
 //! - **Transport.** Tempo, play state and an anchored tick clock
 //!   ([`Transport`]), so musical timing never depends on block slicing.
 //! - **Realtime.** [`Engine::process`], [`Engine::install`] and every
@@ -17,12 +18,14 @@
 pub mod bypass;
 pub mod guard;
 pub mod heap_guard;
+mod live;
 pub mod load;
 pub mod metronome;
 pub mod midi;
 pub mod modulation;
 pub mod patch;
 pub mod protocol;
+mod receive;
 pub mod repeat;
 mod stage;
 
@@ -39,6 +42,7 @@ use bypass::Bypass;
 pub use bypass::Mode as BypassMode;
 use guard::Guard;
 pub use guard::RUNAWAY;
+pub use live::LIVE_EVENTS;
 pub use load::Step;
 pub use midi::{MIDI_QUEUE, MidiEvent};
 use modulation::Live;
@@ -47,6 +51,7 @@ use repeat::NoteRepeat;
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
 pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput, PreparedPatch};
+pub use receive::{MIDI_HELD, MIDI_INPUTS, Route};
 pub use stage::{Graph, Refused, Stager, Staging};
 
 /// Default largest block, matching the Web Audio render quantum.
@@ -170,6 +175,10 @@ pub struct Engine {
     repeat_logged: u64,
     /// MIDI for host ports until the host drains it, in frame order (H2).
     midi: midi::MidiQueue,
+    /// Live notes waiting for their frame.
+    live: live::LiveQueue,
+    /// Which tracks MIDI in plays, and where its held notes went.
+    receive: receive::Receive,
 }
 
 /// Grid-line notes the engine remembers for recording.
@@ -234,6 +243,8 @@ impl Engine {
             repeat_log: Box::new([RepeatHit::default(); REPEAT_LOG]),
             repeat_logged: 0,
             midi: midi::MidiQueue::new(),
+            live: live::LiveQueue::new(),
+            receive: receive::Receive::new(),
         }
     }
 
@@ -435,32 +446,98 @@ impl Engine {
         true
     }
 
-    /// Plays or releases a note on `slot` at the start of the next block.
+    /// Plays or releases a note on `slot` on the next block's first frame,
+    /// under the pitch's live id (see [`Engine::live`]).
     pub fn note(&mut self, slot: usize, on: bool, pitch: f32, velocity: f32) -> bool {
-        let now = self.position();
-        let playing = self.transport.playing;
-        if let Some(s) = self.slot_mut(slot) {
-            s.repeat
-                .note(on, pitch, velocity.clamp(0.0, 1.0), now, playing);
-        }
         let id = NoteId::live(pitch);
         let kind = if on {
             EventKind::NoteOn {
                 id,
                 pitch,
-                velocity: velocity.clamp(0.0, 1.0),
+                velocity,
             }
         } else {
             EventKind::NoteOff { id, pitch }
         };
-        match self.slot_mut(slot) {
-            Some(s) => s.host_events.push(Event {
-                offset: 0,
-                kind,
-                flags: Flags::LIVE,
-            }),
-            None => false,
-        }
+        self.live(slot, self.frame, kind)
+    }
+
+    /// Plays a live note event (a start, release, choke or expression) on
+    /// `slot` at engine `frame` (see [`Engine::frame`]): a frame already
+    /// rendered plays at the next block's start and counts in
+    /// [`Engine::late_events`]. A live note lasts at least one frame: a
+    /// release stamped on or before its waiting start moves just past it.
+    /// Note repeat follows live notes on their frames.
+    ///
+    /// At most [`LIVE_EVENTS`] events wait at once. A full store loses
+    /// starts and expression, never a release: one whose start still waits
+    /// takes the start with it, any other plays at the next block's start.
+    ///
+    /// Returns `false` for an empty slot, another kind of event, a start
+    /// with a pitch or velocity that is not finite, or an event the full
+    /// store lost. Velocity is clamped to `0..=1`. Never allocates.
+    pub fn live(&mut self, slot: usize, frame: u64, kind: EventKind) -> bool {
+        let now = self.frame;
+        deliver(
+            &mut self.slots,
+            &mut self.live,
+            &self.transport,
+            now,
+            slot,
+            frame,
+            kind,
+        )
+    }
+
+    /// Plays one MIDI 1.0 channel message from input `port` (from 0, below
+    /// [`MIDI_INPUTS`]) due at engine `frame`, on the tracks the patch's
+    /// routes, the selection and the port's settings pick (see
+    /// [`receive`]). Its notes play as live notes ([`Engine::live`]);
+    /// controllers, program changes and system messages are left for later.
+    /// Never allocates.
+    pub fn receive_midi(&mut self, port: u8, frame: u64, message: &[u8]) {
+        let Self {
+            slots,
+            live,
+            transport,
+            frame: now,
+            receive,
+            ..
+        } = self;
+        receive.receive(port, frame, message, &mut |slot, at, kind| {
+            deliver(slots, live, transport, *now, slot, at, kind)
+        });
+    }
+
+    /// Names the selected track, a MIDI route's `track`: MIDI on a channel
+    /// no track claims plays it. `None` selects nothing.
+    pub fn select_track(&mut self, track: Option<u32>) {
+        self.receive.select(track);
+    }
+
+    /// Sets whether MIDI input `port` plays notes and its auto channel
+    /// (0–15; `None` is omni, the default, as is playing notes). Turning a
+    /// port off ends the notes it holds on the next block's first frame: a
+    /// host does it when the port's device goes. Returns false for a port
+    /// or channel out of range.
+    pub fn set_midi_input(&mut self, port: u8, notes: bool, auto: Option<u8>) -> bool {
+        let Self {
+            slots,
+            live,
+            transport,
+            frame: now,
+            receive,
+            ..
+        } = self;
+        receive.set_input(port, notes, auto, *now, &mut |slot, at, kind| {
+            deliver(slots, live, transport, *now, slot, at, kind)
+        })
+    }
+
+    /// MIDI starts lost since the engine was created: more than
+    /// [`MIDI_HELD`] held at once, or a full live store.
+    pub fn midi_lost(&self) -> u64 {
+        self.receive.lost()
     }
 
     /// Retriggers the live notes held on `slot` every `interval` ticks on
@@ -557,7 +634,9 @@ impl Engine {
         if !t.playing {
             // Stopped, the anchor tick is the position.
             t.anchor_frame = self.frame;
-        } else if t.anchor_frame < self.frame && !self.pending_restart {
+        } else if !self.pending_restart {
+            // Taking the restart renders at least one frame of the segment.
+            debug_assert!(t.anchor_frame < self.frame);
             let last = self.frame - 1;
             t.anchor_tick = t.tick_at(last);
             t.anchor_frame = last;
@@ -763,6 +842,12 @@ impl Engine {
         n
     }
 
+    /// Live events that played after their frame since the engine was
+    /// created (G3): the host stamped a frame already rendered.
+    pub fn late_events(&self) -> u64 {
+        self.live.late()
+    }
+
     /// Events lost to full per-block queues since the engine was created.
     /// Releases displace starts and locks when a queue is full (see
     /// [`EventQueue::push`]), so a loss here costs notes, never hangs one.
@@ -834,6 +919,8 @@ impl Engine {
     /// Clears every module's state and jumps to current params unsmoothed.
     pub fn reset(&mut self) {
         self.scheduled.clear();
+        self.live.clear();
+        self.receive.forget();
         for s in self.slots.iter_mut().flatten() {
             s.locks.fill(None);
             s.repeat.forget();
@@ -914,13 +1001,24 @@ impl Engine {
                 .is_none_or(|slot| slot.host_events.push(event))
         }) {}
 
+        // Live notes due in this block, which note repeat follows.
+        let slots = &mut self.slots;
+        self.live
+            .take(frame, frame + n as u64, |slot, offset, kind| {
+                if let Some(s) = slots.get_mut(slot).and_then(Option::as_mut) {
+                    s.repeat.note(&transport, frame, offset, &kind);
+                    s.host_events.push(Event {
+                        offset,
+                        kind,
+                        flags: Flags::LIVE,
+                    });
+                }
+            });
+
         // Note repeat retriggers join the host notes of this block; their
         // starts are logged, so recording writes what was heard.
         for (index, slot) in self.slots.iter_mut().enumerate() {
             let Some(slot) = slot else { continue };
-            if slot.repeat.interval() <= 0.0 {
-                continue;
-            }
             let before = slot.host_events.as_slice().len();
             if !slot
                 .repeat
@@ -1223,10 +1321,11 @@ impl Engine {
             for (p, l) in peak.iter_mut().zip(level) {
                 *p = p.max(l);
             }
+            // A piece's events are a subset of `events_in`, and their queue
+            // is as large, so only these can overflow.
             self.dropped_events += u64::from(
                 slot.host_events.take_dropped()
                     + events_in.take_dropped()
-                    + module_events.take_dropped()
                     + slot.events_out.take_dropped(),
             );
             self.slots[i] = Some(slot);
@@ -1271,16 +1370,15 @@ impl Slot {
     }
 }
 
-/// The transport only moved on: no seek, restart, tempo or play change.
+/// The transport only moved on: nothing restarted and every field but the
+/// frame is as it was, so a field added later counts as a change.
 fn steady(last: &Transport, now: &Transport) -> bool {
-    !now.restarted
-        && now.ramp == 0.0
-        && last.ramp == 0.0
-        && now.playing == last.playing
-        && now.tempo.to_bits() == last.tempo.to_bits()
-        && now.sample_rate.to_bits() == last.sample_rate.to_bits()
-        && now.anchor_frame == last.anchor_frame
-        && now.anchor_tick.to_bits() == last.anchor_tick.to_bits()
+    let moved_on = Transport {
+        frame: last.frame,
+        restarted: last.restarted,
+        ..*now
+    };
+    !now.restarted && moved_on == *last
 }
 
 fn slot_span(patch: &Patch) -> usize {
@@ -1328,6 +1426,46 @@ fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> boo
     order
 }
 
+/// [`Engine::live`] on the engine's parts, for callers that hold others.
+fn deliver(
+    slots: &mut [Option<Slot>],
+    live: &mut live::LiveQueue,
+    transport: &Transport,
+    now: u64,
+    slot: usize,
+    frame: u64,
+    mut kind: EventKind,
+) -> bool {
+    match &mut kind {
+        EventKind::NoteOn {
+            pitch, velocity, ..
+        } => {
+            if !(pitch.is_finite() && velocity.is_finite()) {
+                return false;
+            }
+            *velocity = velocity.clamp(0.0, 1.0);
+        }
+        EventKind::NoteOff { .. } | EventKind::NoteChoke { .. } | EventKind::NoteExpr { .. } => {}
+        _ => return false,
+    }
+    if slots.get(slot).is_none_or(Option::is_none) {
+        return false;
+    }
+    match live.push(slot, frame, kind) {
+        live::Push::Queued | live::Push::Cancelled => true,
+        live::Push::Refused => false,
+        live::Push::Now => {
+            let s = slots[slot].as_mut().expect("checked above");
+            s.repeat.note(transport, now, 0, &kind);
+            s.host_events.push(Event {
+                offset: 0,
+                kind,
+                flags: Flags::LIVE,
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1364,6 +1502,206 @@ mod tests {
                 out[k] = bad;
             }
         }
+    }
+
+    /// Wraps a real module: plays 0.5 on every output while `loud` is set,
+    /// and is at rest otherwise, as a tail that ends inside a block is.
+    struct Burst {
+        inner: Box<dyn Module>,
+        loud: Arc<AtomicU32>,
+    }
+
+    impl Module for Burst {
+        fn descriptor(&self) -> &'static confu_sdk::ModuleDescriptor {
+            self.inner.descriptor()
+        }
+        fn prepare(&mut self, ctx: &confu_sdk::PrepareContext) {
+            self.inner.prepare(ctx);
+        }
+        fn reset(&mut self, params: &[f32]) {
+            self.inner.reset(params);
+        }
+        fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
+            self.inner.process(ctx);
+            if self.loud.load(Ordering::Relaxed) == 1 {
+                ctx.outputs.iter_mut().for_each(|o| o.fill(0.5));
+            }
+        }
+        fn at_rest(&self) -> bool {
+            self.loud.load(Ordering::Relaxed) == 0
+        }
+    }
+
+    /// Records the transport of every block it processes.
+    struct Listener {
+        inner: Box<dyn Module>,
+        heard: Arc<std::sync::Mutex<Vec<Transport>>>,
+    }
+
+    impl Module for Listener {
+        fn descriptor(&self) -> &'static confu_sdk::ModuleDescriptor {
+            self.inner.descriptor()
+        }
+        fn prepare(&mut self, ctx: &confu_sdk::PrepareContext) {
+            self.inner.prepare(ctx);
+        }
+        fn reset(&mut self, params: &[f32]) {
+            self.inner.reset(params);
+        }
+        fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
+            self.heard.lock().unwrap().push(*ctx.transport);
+            self.inner.process(ctx);
+        }
+        fn at_rest(&self) -> bool {
+            self.inner.at_rest()
+        }
+    }
+
+    #[test]
+    fn a_sleeping_slot_wakes_to_hear_every_transport_change() {
+        let patch = Patch::from_json(
+            r#"{"modules": [{"slot": 0, "type": "confu.overdrive"}], "output": [0, "l", "r"]}"#,
+            &confu_modules::MODULES,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&confu_modules::MODULES, 48_000.0, 128);
+        engine.load(&patch);
+        engine.set_sleeping(true);
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s = engine.slot_mut(0).unwrap();
+        let inner = core::mem::replace(
+            &mut s.module,
+            confu_modules::create("confu.overdrive").unwrap(),
+        );
+        s.module = Box::new(Listener {
+            inner,
+            heard: heard.clone(),
+        });
+        let (mut l, mut r) = (vec![0.0; 128], vec![0.0; 128]);
+        let mut block = |engine: &mut Engine| engine.process(&mut l, &mut r);
+        // On the first block a seek to where the transport already is
+        // changes nothing but the restart.
+        engine.seek(0.0);
+        block(&mut engine);
+        assert!(heard.lock().unwrap().last().unwrap().restarted);
+        block(&mut engine);
+        assert_eq!(engine.activity(0), Some(Activity::Asleep));
+
+        type Change = (&'static str, fn(&mut Engine));
+        let changes: [Change; 4] = [
+            ("tempo", |e| e.set_tempo(140.0)),
+            ("play", Engine::play),
+            ("seek", |e| e.seek(1920.0)),
+            ("stop", Engine::stop),
+        ];
+        for (name, change) in changes {
+            change(&mut engine);
+            let now = engine.transport;
+            heard.lock().unwrap().clear();
+            block(&mut engine);
+            let heard_now = heard.lock().unwrap().first().copied();
+            assert_eq!(
+                heard_now.map(|t| (t.playing, t.tempo, t.anchor_tick)),
+                Some((now.playing, now.tempo, now.anchor_tick)),
+                "{name}: the slot hears the change"
+            );
+            block(&mut engine);
+            assert_eq!(
+                engine.activity(0),
+                Some(Activity::Asleep),
+                "{name}: then sleeps"
+            );
+        }
+    }
+
+    #[test]
+    fn a_slot_is_silent_from_its_first_sleeping_block() {
+        let patch = Patch::from_json(
+            r#"{"modules": [{"slot": 0, "type": "confu.overdrive"}], "output": [0, "l", "r"]}"#,
+            &confu_modules::MODULES,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&confu_modules::MODULES, 48_000.0, 128);
+        engine.load(&patch);
+        engine.set_sleeping(true);
+        let loud = Arc::new(AtomicU32::new(1));
+        let s = engine.slot_mut(0).unwrap();
+        let inner = core::mem::replace(
+            &mut s.module,
+            confu_modules::create("confu.overdrive").unwrap(),
+        );
+        s.module = Box::new(Burst {
+            inner,
+            loud: loud.clone(),
+        });
+        let (l, _) = block(&mut engine);
+        assert!(l.iter().all(|&x| x == 0.5));
+        loud.store(0, Ordering::Relaxed);
+        let (l, r) = block(&mut engine);
+        assert_eq!(engine.activity(0), Some(Activity::Asleep));
+        assert!(
+            l.iter().chain(&r).all(|&x| x == 0.0),
+            "the last block repeats"
+        );
+    }
+
+    /// Wraps a real module and emits `count` notes in every block.
+    struct Flood {
+        inner: Box<dyn Module>,
+        count: Arc<AtomicU32>,
+    }
+
+    impl Module for Flood {
+        fn descriptor(&self) -> &'static confu_sdk::ModuleDescriptor {
+            self.inner.descriptor()
+        }
+        fn prepare(&mut self, ctx: &confu_sdk::PrepareContext) {
+            self.inner.prepare(ctx);
+        }
+        fn reset(&mut self, params: &[f32]) {
+            self.inner.reset(params);
+        }
+        fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
+            self.inner.process(ctx);
+            for k in 0..self.count.load(Ordering::Relaxed) {
+                let kind = EventKind::NoteOn {
+                    id: NoteId(k),
+                    pitch: 0.0,
+                    velocity: 1.0,
+                };
+                ctx.events_out.push(Event::new(0, kind));
+            }
+        }
+    }
+
+    #[test]
+    fn events_beyond_a_full_queue_count_as_dropped() {
+        // A sequencer, wrapped to flood, into a synth. Queues hold 256.
+        let patch = Patch::from_json(
+            r#"{"modules": [{"slot": 0, "type": "confu.seq"}, {"slot": 1, "type": "confu.synth"}],
+            "cables": [{"from": [0, "events"], "to": [1, "events"]}],
+            "output": [1, "out"]}"#,
+            &confu_modules::MODULES,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&confu_modules::MODULES, 48_000.0, 128);
+        engine.load(&patch);
+        let count = Arc::new(AtomicU32::new(300));
+        let s = engine.slot_mut(0).unwrap();
+        let inner = core::mem::replace(&mut s.module, confu_modules::create("confu.seq").unwrap());
+        s.module = Box::new(Flood {
+            inner,
+            count: count.clone(),
+        });
+        block(&mut engine);
+        assert_eq!(engine.dropped_events(), 44, "the source's own queue");
+        // 100 host notes and the source's 200 overflow the synth's input.
+        count.store(200, Ordering::Relaxed);
+        for k in 0..100 {
+            assert!(engine.note(1, true, k as f32 / 12.0, 1.0));
+        }
+        block(&mut engine);
+        assert_eq!(engine.dropped_events(), 88, "the synth's input");
     }
 
     /// An oscillator into an overdrive, with the slot `poisoned` wrapped.
@@ -1474,12 +1812,54 @@ mod tests {
         }
         let (l, _) = block(&mut engine);
         assert!(source(&engine).iter().any(|&x| x != 0.0) && l.iter().all(|x| x.is_finite()));
+        // The hold did not run the module: it starts again from its reset.
+        let (mut fresh, _) = guarded(0);
+        block(&mut fresh);
+        assert_eq!(
+            source(&engine),
+            source(&fresh),
+            "resumes from its reset state"
+        );
         assert_eq!(engine.trips(), 1);
         // A second fault within 2 s of waking falls back to the defaults.
         mode.store(3, Ordering::Relaxed);
         block(&mut engine);
         let default = engine.slot(0).unwrap().module.descriptor().params[level].default;
         assert_eq!(engine.slot(0).unwrap().params[level], default);
+    }
+
+    #[test]
+    fn a_fault_within_two_seconds_of_waking_falls_back_to_the_defaults() {
+        // Faults `after` frames past the first block that runs after a hold.
+        let level_after_fault = |after: u64| {
+            let (mut engine, mode) = guarded(0);
+            let level = engine.descriptor(0).unwrap().param_index("level").unwrap();
+            // 2.1 s at the patch's 0.3 make it clean; then a fault holds.
+            for _ in 0..788 {
+                block(&mut engine);
+            }
+            mode.store(3, Ordering::Relaxed);
+            block(&mut engine);
+            mode.store(0, Ordering::Relaxed);
+            for _ in 0..188 {
+                block(&mut engine);
+            }
+            let woke = engine.frame();
+            while engine.frame() < woke + after {
+                block(&mut engine);
+            }
+            mode.store(3, Ordering::Relaxed);
+            block(&mut engine);
+            (
+                engine.slot(0).unwrap().params[level],
+                engine.descriptor(0).unwrap().params[level].default,
+            )
+        };
+        // 2 s are 96000 frames: the last block inside starts 128 before.
+        let (inside, default) = level_after_fault(96_000 - 128);
+        assert_eq!(inside, default);
+        let (outside, default) = level_after_fault(96_000);
+        assert!(outside == 0.3 && default != 0.3, "the clean params");
     }
 
     #[test]
@@ -1554,8 +1934,8 @@ mod tests {
             engine.process(&mut l, &mut r);
         }
         // An eighth at 120 BPM is 12000 frames.
-        assert_eq!(engine.record_target(0, 96_000 - 11_000), Some((0, 0)));
-        assert_eq!(engine.record_target(0, 96_000 - 13_000), None);
+        assert_eq!(engine.record_target(0, 96_000 - 12_000), Some((0, 0)));
+        assert_eq!(engine.record_target(0, 96_000 - 12_001), None);
         assert_eq!(engine.record_target(0, 96_000 + 100), Some((0, 0)));
     }
 
@@ -1593,6 +1973,55 @@ mod tests {
         }
         assert_eq!(found.len(), 21);
         assert!(found.chunks(3).all(|c| c[0] == c[1] && c[1] == c[2]));
+        // A buffer that fills on a chord boundary is handed back whole.
+        let mut out = [RecordedHit::default(); 6];
+        let (mut last, mut counts) = (since, Vec::new());
+        loop {
+            let n = engine.repeat_hits(1, 0, last, &mut out);
+            if n == 0 {
+                break;
+            }
+            last = out[n - 1].hit.frame;
+            counts.push(n);
+        }
+        assert_eq!(counts, [6, 6, 6, 3]);
+    }
+
+    #[test]
+    fn repeat_hits_wait_half_a_second_for_an_undecided_step() {
+        // Repeats played while stopped fall before the sequencer's first
+        // step: none records. Within half a second of the newest frame a
+        // hit without a step may still get one, so the list stops there.
+        let patch = Patch::from_json(
+            r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"},
+                {"slot":1,"type":"confu.osc"}],"cables":[]}"#,
+            &confu_modules::MODULES,
+        )
+        .unwrap();
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+        assert!(engine.set_repeat(1, (confu_sdk::PPQ / 4.0) as f32, repeat::Pattern::Repeat));
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        engine.note(1, true, 0.5, 0.8);
+        while engine.repeat_logged < 3 {
+            engine.process(&mut l, &mut r);
+        }
+        let stopped = engine.repeat_log[2].frame;
+        engine.play();
+        let mut buffer = vec![0.0; 128];
+        let mut until = |engine: &mut Engine, frame: u64| {
+            while engine.frame() < frame {
+                let n = (frame - engine.frame()).min(128) as usize;
+                let mut right = buffer.clone();
+                engine.process(&mut buffer[..n], &mut right[..n]);
+            }
+        };
+        let mut out = [RecordedHit::default(); 8];
+        until(&mut engine, stopped + 24_000);
+        assert_eq!(engine.repeat_hits(1, 0, 0, &mut out), 0);
+        until(&mut engine, stopped + 24_001);
+        let n = engine.repeat_hits(1, 0, 0, &mut out);
+        assert!(n > 0 && out[0].hit.frame > stopped, "{n}");
+        assert_eq!(out[0].step, 0);
     }
 
     #[test]

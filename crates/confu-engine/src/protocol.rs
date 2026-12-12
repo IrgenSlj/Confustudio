@@ -20,6 +20,9 @@
 //! | 10   | `Click`     | `u16 on, u16 0`                                  |
 //! | 11   | `CountIn`   | `u16 beats, u16 0`                               |
 //! | 12   | `Repeat`    | `u16 slot, u16 pattern, f32 interval ticks` (0 off) |
+//! | 13   | `Midi`      | `u8 port, u8 status, u8 data1, u8 data2, u64 frame` |
+//! | 14   | `Select`    | `u16 some, u16 0, u32 track`                     |
+//! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 0` |
 //!
 //! [`Encoder`] is the reference encoder; the web host's TypeScript encoder
 //! mirrors it.
@@ -101,6 +104,31 @@ pub enum Op<'a> {
         /// [`crate::repeat::Pattern`] code: 0 repeats every held note.
         pattern: u16,
     },
+    /// A MIDI 1.0 channel message from an input port
+    /// ([`Engine::receive_midi`]).
+    Midi {
+        /// Input port, from 0.
+        port: u8,
+        /// Engine frame it is due on.
+        frame: u64,
+        /// Status and data bytes: two for program change and channel
+        /// pressure, three otherwise.
+        message: &'a [u8],
+    },
+    /// The selected track ([`Engine::select_track`]).
+    Select {
+        /// A MIDI route's track; `None` selects nothing.
+        track: Option<u32>,
+    },
+    /// A MIDI input port's settings ([`Engine::set_midi_input`]).
+    MidiInput {
+        /// Input port, from 0.
+        port: u8,
+        /// Whether it plays notes.
+        notes: bool,
+        /// Auto channel, 0–15; `None` is omni.
+        auto: Option<u8>,
+    },
     /// Write module data.
     WriteData {
         /// Slot.
@@ -138,6 +166,12 @@ pub mod code {
     pub const COUNT_IN: u16 = 11;
     /// `Repeat`.
     pub const REPEAT: u16 = 12;
+    /// `Midi`.
+    pub const MIDI: u16 = 13;
+    /// `Select`.
+    pub const SELECT: u16 = 14;
+    /// `MidiInput`.
+    pub const MIDI_INPUT: u16 = 15;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -152,10 +186,14 @@ fn f32_at(b: &[u8], at: usize) -> f32 {
     f32::from_bits(u32_at(b, at))
 }
 
-fn f64_at(b: &[u8], at: usize) -> f64 {
+fn u64_at(b: &[u8], at: usize) -> u64 {
     let mut a = [0; 8];
     a.copy_from_slice(&b[at..at + 8]);
-    f64::from_le_bytes(a)
+    u64::from_le_bytes(a)
+}
+
+fn f64_at(b: &[u8], at: usize) -> f64 {
+    f64::from_bits(u64_at(b, at))
 }
 
 /// Iterates the records in `bytes`. Stops at the first truncated or
@@ -226,7 +264,24 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     pattern: u16_at(p, 2),
                     interval: f32_at(p, 4),
                 },
-                (code::SET_PARAM..=code::REPEAT, _) => {
+                (code::MIDI, 12) => Op::Midi {
+                    port: p[0],
+                    frame: u64_at(p, 4),
+                    message: &p[1..if matches!(p[1] & 0xF0, 0xC0 | 0xD0) {
+                        3
+                    } else {
+                        4
+                    }],
+                },
+                (code::SELECT, 8) => Op::Select {
+                    track: (u16_at(p, 0) != 0).then(|| u32_at(p, 4)),
+                },
+                (code::MIDI_INPUT, 4) => Op::MidiInput {
+                    port: p[0],
+                    notes: p[1] != 0,
+                    auto: p[2].checked_sub(1),
+                },
+                (code::SET_PARAM..=code::MIDI_INPUT, _) => {
                     failed = true;
                     return Some(Err(start));
                 }
@@ -287,6 +342,16 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                     interval,
                     crate::repeat::Pattern::from_code(pattern),
                 );
+            }
+            Op::Midi {
+                port,
+                frame,
+                message,
+            } => engine.receive_midi(port, frame, message),
+            Op::Select { track } => engine.select_track(track),
+            Op::MidiInput { port, notes, auto } => {
+                // Out of range (a newer host's port): ignored.
+                engine.set_midi_input(port, notes, auto);
             }
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
@@ -378,6 +443,38 @@ impl Encoder {
         self
     }
 
+    /// Appends a `Midi` record: `message` is one MIDI 1.0 channel message,
+    /// two or three bytes.
+    pub fn midi(&mut self, port: u8, frame: u64, message: &[u8]) -> &mut Self {
+        assert!((2..=3).contains(&message.len()), "a channel message");
+        self.header(code::MIDI, 12);
+        let mut bytes = [port, 0, 0, 0];
+        bytes[1..=message.len()].copy_from_slice(message);
+        self.bytes.extend_from_slice(&bytes);
+        self.bytes.extend_from_slice(&frame.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Select`.
+    pub fn select(&mut self, track: Option<u32>) -> &mut Self {
+        self.header(code::SELECT, 8);
+        self.bytes
+            .extend_from_slice(&u16::from(track.is_some()).to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
+        self.bytes
+            .extend_from_slice(&track.unwrap_or(0).to_le_bytes());
+        self
+    }
+
+    /// Appends a `MidiInput` (`auto` 0–15, `None` omni).
+    pub fn midi_input(&mut self, port: u8, notes: bool, auto: Option<u8>) -> &mut Self {
+        self.header(code::MIDI_INPUT, 4);
+        let auto = auto.map_or(0, |c| c.saturating_add(1));
+        self.bytes
+            .extend_from_slice(&[port, u8::from(notes), auto, 0]);
+        self
+    }
+
     /// Appends a `Repeat` (pattern code 0 repeats every held note).
     pub fn repeat(&mut self, slot: u16, interval: f32, pattern: u16) -> &mut Self {
         self.header(code::REPEAT, 8);
@@ -444,9 +541,42 @@ mod tests {
             .bypass(6, 2)
             .click(true)
             .count_in(4)
-            .repeat(7, 240.0, 0);
+            .repeat(7, 240.0, 0)
+            .midi(1, 48_000, &[0x90, 60, 100])
+            .midi(2, 1 << 40, &[0xC3, 5])
+            .select(Some(7))
+            .select(None)
+            .midi_input(2, true, Some(9))
+            .midi_input(0, false, None);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 12);
+        assert_eq!(ops.len(), 18);
+        assert_eq!(
+            ops[12..],
+            [
+                Op::Midi {
+                    port: 1,
+                    frame: 48_000,
+                    message: &[0x90, 60, 100]
+                },
+                Op::Midi {
+                    port: 2,
+                    frame: 1 << 40,
+                    message: &[0xC3, 5]
+                },
+                Op::Select { track: Some(7) },
+                Op::Select { track: None },
+                Op::MidiInput {
+                    port: 2,
+                    notes: true,
+                    auto: Some(9)
+                },
+                Op::MidiInput {
+                    port: 0,
+                    notes: false,
+                    auto: None
+                },
+            ]
+        );
         assert_eq!(
             ops[11],
             Op::Repeat {
@@ -513,7 +643,10 @@ mod tests {
             .bypass(6, 2)
             .click(true)
             .count_in(4)
-            .repeat(7, 240.0, 0);
+            .repeat(7, 240.0, 0)
+            .midi(1, 48_000, &[0x90, 60, 100])
+            .select(Some(7))
+            .midi_input(2, true, Some(9));
         e
     }
 

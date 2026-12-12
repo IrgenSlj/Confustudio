@@ -77,3 +77,40 @@ fn gate_release_and_tail_are_independent_of_render_block_size() {
     };
     assert_eq!(render(64), render(257));
 }
+
+#[test]
+fn an_asset_is_published_once_per_key_within_the_project_budget() {
+    let patch = Patch::from_json(SOURCE, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 64, &patch);
+    let sample = || Sample::from_canonical(&source(&[0.5; 8], &[0.5; 8])).unwrap();
+    let bytes = sample().header().pcm_bytes();
+    let (a, b) = ([1; 32], [2; 32]);
+    assert!(!engine.has_sample(&a));
+    assert!(engine.install_sample(a, sample()));
+    assert!(engine.has_sample(&a) && !engine.has_sample(&b));
+    // The same key again is already resident and costs nothing more.
+    assert!(engine.install_sample(a, sample()));
+    let room = confu_assets::MAX_PROJECT_BYTES - bytes;
+    assert!(engine.can_install_sample(room));
+    assert!(!engine.can_install_sample(room + 1));
+    assert!(engine.install_sample(b, sample()));
+    assert!(engine.has_sample(&b));
+    assert!(!engine.can_install_sample(room - bytes + 1));
+}
+
+#[test]
+fn the_engine_holds_one_asset_per_slot_at_most() {
+    let patch = Patch::from_json(SOURCE, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 64, &patch);
+    let sample = || Sample::from_canonical(&source(&[0.5; 8], &[0.5; 8])).unwrap();
+    for k in 0..confu_engine::MAX_SLOTS {
+        assert!(engine.install_sample([k as u8; 32], sample()), "asset {k}");
+    }
+    let mut another = [0; 32];
+    another[31] = 1;
+    assert!(!engine.install_sample(another, sample()));
+    assert!(
+        engine.can_install_sample(1),
+        "the budget is not what refused"
+    );
+}

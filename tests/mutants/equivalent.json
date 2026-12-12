@@ -10,5 +10,53 @@
     "line": "probe += s * 0.0;",
     "change": "+= → -=",
     "reason": "s * 0.0 is a signed zero or NaN, so adding or subtracting it leaves the probe NaN exactly when some sample was NaN or infinite."
+  },
+  {
+    "file": "crates/confu-engine/src/lib.rs",
+    "line": "Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {",
+    "change": "< → <=",
+    "reason": "A note struck exactly on the downbeat frame records there through either arm."
+  },
+  {
+    "file": "crates/confu-engine/src/lib.rs",
+    "line": "if capacity > 1 {",
+    "change": "> → >=",
+    "reason": "At one voice both branches cap at one (half of one rounds up), and a cap at the capacity lifts it."
+  },
+  {
+    "file": "crates/confu-engine/src/metronome.rs",
+    "line": "if self.phase >= 1.0 {",
+    "change": ">= → >",
+    "reason": "Only a phase of exactly 1.0 differs, and sin(2π) equals sin(0) to within 2e-7: the wrap keeps the phase small, not the wave."
+  },
+  {
+    "file": "crates/confu-engine/src/metronome.rs",
+    "line": "if at >= end {",
+    "change": ">= → >",
+    "reason": "A beat on frame `end` belongs to the next block: render triggers only beats at or before its last frame, so returning it or None plays the same."
+  },
+  {
+    "file": "crates/confu-engine/src/midi.rs",
+    "line": "let port = usize::from(self.port).min(PORTS - 1);",
+    "change": "- → +",
+    "reason": "MidiOut::set_target already clamps the port below PORTS, the only way a port reaches the queue; the clamp keeps the owed-release index in bounds should another source appear."
+  },
+  {
+    "file": "crates/confu-engine/src/midi.rs",
+    "line": "if items.windows(2).all(|w| w[0].frame <= w[1].frame) {",
+    "change": "<= → <",
+    "reason": "Sorted messages with shared frames then take the merge, which is stable, so they come out in the same order: the check only saves the work."
+  },
+  {
+    "file": "crates/confu-engine/src/midi.rs",
+    "line": "while width < n {",
+    "change": "< → <=",
+    "reason": "A pass as wide as the whole run has one run to merge and copies it unchanged, so the result is the same: the bound only saves that copy."
+  },
+  {
+    "file": "crates/confu-engine/src/modulation.rs",
+    "line": "if r >= m || r < 0.0 { 0.0 } else { r }",
+    "change": "< → <=",
+    "reason": "The two differ only at a remainder of zero, which returns zero either way: the remainder is never negative zero, since a difference of equal values rounds to positive zero."
   }
 ]

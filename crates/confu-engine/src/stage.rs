@@ -53,6 +53,8 @@ pub struct Graph {
     tempo: f64,
     /// Keeps the transport running (the patch had `carry`).
     live: bool,
+    /// The patch's MIDI routes; the old ones after the install.
+    routes: Vec<Route>,
     /// Room for the samples no module uses any more.
     samples: Vec<(Key, Arc<Sample>)>,
 }
@@ -213,7 +215,10 @@ impl Engine {
                 graph.samples.push(self.samples.swap_remove(i));
             }
         }
+        core::mem::swap(self.receive.routes(), &mut graph.routes);
         if graph.live {
+            self.live.remap(&graph.new_for_old);
+            self.receive.remap(&graph.new_for_old);
             self.scheduled.retain_mut(|s| {
                 let Some(new) = graph.new_for_old.get(s.slot).copied().flatten() else {
                     return false;
@@ -226,6 +231,8 @@ impl Engine {
             }
         } else {
             self.scheduled.clear();
+            self.live.clear();
+            self.receive.forget();
             self.transport.playing = false;
             self.transport.tempo = graph.tempo;
             self.transport.anchor_frame = self.frame;
@@ -257,7 +264,7 @@ impl Stager {
         self.begin(patch).finish()
     }
 
-    fn begin_ordered(&mut self, patch: Patch, order: Option<Vec<usize>>) -> Staging {
+    fn begin_ordered(&mut self, mut patch: Patch, order: Option<Vec<usize>>) -> Staging {
         let len = slot_span(&patch);
         let mut kinds = vec![None; len];
         let mut ports = vec![0; len];
@@ -337,6 +344,7 @@ impl Stager {
                 output: patch.output,
                 tempo: patch.tempo,
                 live: patch.carry.is_some(),
+                routes: core::mem::take(&mut patch.midi),
                 samples: Vec::with_capacity(MAX_SLOTS),
             }),
             patch,

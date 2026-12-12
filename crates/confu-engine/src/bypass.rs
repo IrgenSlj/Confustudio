@@ -303,3 +303,199 @@ impl Bypass {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `b` over `frames` with a varied dry input (peak 0.5 in every
+    /// block) and a module that writes `wet` whenever it runs. Returns the
+    /// first output and the input peak the module heard in each block it ran.
+    fn run(b: &mut Bypass, frames: core::ops::Range<u64>, wet: f32) -> (Vec<f32>, Vec<f32>) {
+        let d = confu_modules::create("confu.distortion")
+            .unwrap()
+            .descriptor();
+        let mut inputs = vec![vec![0.0; 128]; d.inputs.len()];
+        let mut outputs = vec![vec![0.0; 128]; d.outputs.len()];
+        let (mut out, mut heard) = (Vec::new(), Vec::new());
+        for frame in frames.step_by(128) {
+            for i in &mut inputs {
+                for (k, x) in i.iter_mut().enumerate() {
+                    *x = ((frame + k as u64) % 97) as f32 / 97.0 - 0.5;
+                }
+            }
+            b.before(&mut inputs, 128);
+            if b.runs() {
+                heard.push(inputs.iter().flatten().fold(0.0_f32, |m, x| m.max(x.abs())));
+                outputs.iter_mut().for_each(|o| o.fill(wet));
+            }
+            b.after(&inputs, &mut outputs, 128, frame);
+            out.extend_from_slice(&outputs[0]);
+        }
+        (out, heard)
+    }
+
+    fn bypass(mode: Mode) -> Bypass {
+        let d = confu_modules::create("confu.distortion")
+            .unwrap()
+            .descriptor();
+        Bypass::new(d, mode, 48_000.0, 128).unwrap()
+    }
+
+    #[test]
+    fn how_a_pedal_reached_its_mode_does_not_change_its_next_fade() {
+        // Trails until the tail stopped, then on again and settled…
+        let mut travelled = bypass(Mode::Active);
+        travelled.set(Mode::Trails);
+        run(&mut travelled, 0..4_096, 0.0);
+        assert!(!travelled.runs());
+        assert!(travelled.set(Mode::Active));
+        run(&mut travelled, 4_096..6_144, 0.25);
+        // …cuts like a pedal that was always on.
+        let mut fresh = bypass(Mode::Active);
+        run(&mut fresh, 0..6_144, 0.25);
+        travelled.set(Mode::Cut);
+        fresh.set(Mode::Cut);
+        assert_eq!(
+            run(&mut travelled, 6_144..8_192, 0.25),
+            run(&mut fresh, 6_144..8_192, 0.25)
+        );
+
+        // A stopped pedal moved from trails to cut wakes as a cut one.
+        let mut moved = bypass(Mode::Trails);
+        moved.set(Mode::Cut);
+        let mut cut = bypass(Mode::Cut);
+        assert!(moved.set(Mode::Active) && cut.set(Mode::Active));
+        assert_eq!(
+            run(&mut moved, 0..2_048, 0.25),
+            run(&mut cut, 0..2_048, 0.25)
+        );
+    }
+
+    #[test]
+    fn cutting_a_ringing_tail_keeps_the_effect_input_closed() {
+        let mut b = bypass(Mode::Active);
+        b.set(Mode::Trails);
+        run(&mut b, 0..1_024, 0.25);
+        b.set(Mode::Cut);
+        let (_, heard) = run(&mut b, 1_024..2_048, 0.25);
+        assert!(heard.iter().all(|&h| h == 0.0), "{heard:?}");
+        assert!(!b.runs());
+    }
+
+    #[test]
+    fn cut_keeps_the_effect_input_open_unless_a_tail_was_ringing() {
+        // Cut while fading in from a cut bypass, and again mid-fade: the
+        // effect hears its whole input until it stops.
+        let mut b = bypass(Mode::Cut);
+        assert!(b.set(Mode::Active));
+        run(&mut b, 0..256, 0.25);
+        b.set(Mode::Cut);
+        let (_, first) = run(&mut b, 256..384, 0.25);
+        assert!(b.runs());
+        b.set(Mode::Cut);
+        let (_, rest) = run(&mut b, 384..1_024, 0.25);
+        assert!(!b.runs());
+        assert!(
+            first.iter().chain(&rest).all(|&h| h == 0.5),
+            "{first:?} {rest:?}"
+        );
+
+        // Cut while fading in from a trails bypass: nothing rang, so the
+        // input reopens as the blend from trails ends.
+        let mut b = bypass(Mode::Trails);
+        assert!(b.set(Mode::Active));
+        run(&mut b, 0..128, 0.25);
+        b.set(Mode::Cut);
+        let (_, heard) = run(&mut b, 128..1_024, 0.25);
+        assert!(!b.runs());
+        assert!(heard.last().is_some_and(|&h| h > 0.35), "{heard:?}");
+    }
+
+    #[test]
+    fn every_footswitch_sequence_is_click_free() {
+        // Left: the effect writes 1, the dry input is 0, so the output is
+        // the effect gain. Right: the reverse, so the output is the dry gain
+        // and the input the effect hears is its input gain.
+        let d = confu_modules::create("confu.distortion")
+            .unwrap()
+            .descriptor();
+        let len = (48_000.0 * FADE_MS / 1000.0).round();
+        let step = 2.0 / len + 1e-6;
+        let modes = [Mode::Active, Mode::Cut, Mode::Trails];
+        let mut seed = 0x2545_f491_u32;
+        let mut next = |n: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % n
+        };
+        for _ in 0..400 {
+            let mut b = Bypass::new(d, modes[next(3) as usize], 48_000.0, 64).unwrap();
+            let mut inputs = vec![vec![0.0; 64]; 2];
+            let mut outputs = vec![vec![0.0; 64]; 2];
+            let mut last: Option<(f32, f32, Option<f32>)> = None;
+            for frame in (0..4_096).step_by(64) {
+                if next(5) == 0 && b.set(modes[next(3) as usize]) {
+                    // A woken module starts from silence: no step to check.
+                    last = None;
+                }
+                inputs[0].fill(0.0);
+                inputs[1].fill(1.0);
+                b.before(&mut inputs, 64);
+                let ran = b.runs();
+                if ran {
+                    outputs[0].fill(1.0);
+                    outputs[1].fill(0.0);
+                }
+                b.after(&inputs, &mut outputs, 64, frame);
+                for k in 0..64 {
+                    let heard = ran.then_some(inputs[1][k]);
+                    let now = (outputs[0][k], outputs[1][k], heard);
+                    if let Some((wet, dry, was)) = last {
+                        assert!(
+                            (now.0 - wet).abs() <= step,
+                            "effect gain jumps at {frame}+{k}"
+                        );
+                        assert!((now.1 - dry).abs() <= step, "dry gain jumps at {frame}+{k}");
+                        if let (Some(a), Some(b)) = (was, heard) {
+                            assert!((b - a).abs() <= step, "input gain jumps at {frame}+{k}");
+                        }
+                    }
+                    last = Some(now);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_trailing_tail_stops_after_fifty_silent_milliseconds_on_the_grid() {
+        let d = confu_modules::create("confu.distortion")
+            .unwrap()
+            .descriptor();
+        let mut b = Bypass::new(d, Mode::Active, 48_000.0, 128).unwrap();
+        b.set(Mode::Trails);
+        // The tail sounds, pauses for 30 ms, sounds again until frame 9_888,
+        // then falls silent: exactly 50 ms later the grid frame ends at
+        // 12_288. Sound at the threshold counts; anything below is silence.
+        let sounds = |f: u64| f < 4_800 || (6_240..9_888).contains(&f);
+        let mut inputs = vec![vec![0.0; 128]; d.inputs.len()];
+        let mut outputs = vec![vec![0.0; 128]; d.outputs.len()];
+        for frame in (0..12_288).step_by(128) {
+            assert!(b.runs(), "stopped before frame {frame}");
+            inputs.iter_mut().for_each(|i| i.fill(0.0));
+            b.before(&mut inputs, 128);
+            for out in &mut outputs {
+                for (k, x) in out.iter_mut().enumerate() {
+                    *x = if sounds(frame + k as u64) {
+                        QUIET
+                    } else {
+                        0.5 * QUIET
+                    };
+                }
+            }
+            b.after(&inputs, &mut outputs, 128, frame);
+        }
+        assert!(!b.runs(), "still running at frame 12_288");
+    }
+}

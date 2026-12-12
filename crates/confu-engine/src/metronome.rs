@@ -162,12 +162,12 @@ impl Metronome {
         }
     }
 
-    /// The first beat at or after `from` and before `end`, with its accent.
+    /// The first beat at or after `from`, with its accent; `None` when
+    /// there is none before `end` (a count-in may return a later one).
     fn next_beat(&self, from: u64, end: u64, transport: &Transport) -> Option<(u64, bool)> {
         if let Some(c) = self.count_in {
             let beat = (0..c.beats).find(|&b| c.beat_frame(b) >= from)?;
-            let at = c.beat_frame(beat);
-            return (at < end).then_some((at, beat % BEATS_PER_BAR == 0));
+            return Some((c.beat_frame(beat), beat % BEATS_PER_BAR == 0));
         }
         if !self.enabled || !transport.playing {
             return None;
@@ -273,6 +273,74 @@ mod tests {
         assert!(!m.finish(96_999));
         assert!(m.finish(97_000));
         assert!(!m.counting());
+    }
+
+    #[test]
+    fn a_count_in_of_no_beats_is_none() {
+        let mut m = Metronome::new(48_000.0, 128);
+        m.count_in(1_000, 0, 120.0);
+        assert!(!m.counting());
+        assert_eq!(m.frames_left(1_000), None);
+        assert!(!m.finish(1_000));
+    }
+
+    #[test]
+    fn the_downbeat_clicks_higher_than_the_other_beats() {
+        // Rising zero crossings in the first 10 ms of each click count its
+        // cycles: 17.6 for the downbeat, 13.2 for the others.
+        let mut m = Metronome::new(48_000.0, 480);
+        m.count_in(0, 2, 120.0);
+        let t = Transport::default();
+        let mut cycles = Vec::new();
+        for start in [0, 24_000] {
+            m.render(start, 480, 0, &t);
+            let b = m.buffer();
+            cycles.push(b.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count());
+        }
+        assert_eq!(cycles, [18, 14]);
+    }
+
+    #[test]
+    fn a_block_that_just_fits_renders_where_asked() {
+        let mut m = Metronome::new(48_000.0, 128);
+        m.count_in(0, 1, 120.0);
+        let t = Transport::default();
+        m.render(0, 64, 64, &t);
+        assert!(m.buffer()[..64].iter().all(|&x| x == 0.0));
+        assert!(m.buffer()[65] > 0.0);
+        // One frame more would not fit: it wraps to the start.
+        m.count_in(0, 1, 120.0);
+        m.buffer.fill(0.0);
+        m.render(0, 65, 64, &t);
+        assert!(m.buffer()[1] > 0.0);
+    }
+
+    #[test]
+    fn a_click_starts_at_its_level_and_decays() {
+        let mut m = Metronome::new(48_000.0, 480);
+        m.count_in(0, 1, 120.0);
+        let peak = |b: &[f32]| b.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+        let t = Transport::default();
+        m.render(0, 480, 0, &t);
+        let first = peak(m.buffer());
+        m.render(480, 480, 0, &t);
+        let second = peak(m.buffer());
+        // The phase wraps, keeping its precision.
+        assert!((0.0..1.0).contains(&m.phase));
+        // 12 ms decay: 10 ms later the click is down by e^(-10/12).
+        assert!(first <= LEVEL && first > 0.9 * LEVEL, "{first}");
+        assert!(
+            (second / first - (-10.0f32 / 12.0).exp()).abs() < 0.05,
+            "{second}"
+        );
+    }
+
+    #[test]
+    fn a_click_ends_at_its_floor() {
+        let mut m = Metronome::new(48_000.0, 128);
+        m.envelope = FLOOR;
+        m.render(0, 1, 0, &Transport::default());
+        assert_eq!((m.buffer()[0], m.envelope), (0.0, 0.0));
     }
 
     #[test]

@@ -36,6 +36,22 @@ pub struct Patch {
     pub cables: Vec<(Endpoint, Endpoint)>,
     /// Output slot and its left and right ports.
     pub output: (u32, &'static str, &'static str),
+    /// The tracks MIDI input plays, in track order.
+    pub midi: Vec<Route>,
+}
+
+/// A track MIDI input can play: its notes reach the track's instrument.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Route {
+    /// The track's identity, its sequencer's document id: what a host
+    /// selects.
+    pub track: u32,
+    /// The instrument's slot.
+    pub slot: u32,
+    /// The channel, 1–16, the track claims; `None` follows the selection.
+    pub channel: Option<u8>,
+    /// A fixed pitch in octaves from C4, a drum voice: every key plays it.
+    pub pitch: Option<f64>,
 }
 
 /// One module of a [`Patch`].
@@ -124,11 +140,13 @@ impl Patch {
     }
 
     /// Whether a running engine can take this patch as param and data
-    /// changes alone, without installing a new graph.
+    /// changes alone, without installing a new graph. MIDI routes travel
+    /// with the graph.
     pub fn same_graph(&self, other: &Self) -> bool {
         self.slots == other.slots
             && self.cables == other.cables
             && self.output == other.output
+            && self.midi == other.midi
             && self
                 .modules
                 .iter()
@@ -227,6 +245,19 @@ impl Patch {
                         .collect(),
                 ),
             ));
+        }
+        if !self.midi.is_empty() {
+            let routes = self.midi.iter().map(|route| {
+                let mut fields = vec![("track", n(route.track)), ("slot", n(route.slot))];
+                if let Some(channel) = route.channel {
+                    fields.push(("channel", Value::Number(f64::from(channel))));
+                }
+                if let Some(pitch) = route.pitch {
+                    fields.push(("pitch", Value::Number(pitch)));
+                }
+                object(fields)
+            });
+            fields.push(("midi", Value::Array(routes.collect())));
         }
         if !carry.is_empty() {
             let pairs = carry

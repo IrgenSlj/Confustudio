@@ -95,6 +95,31 @@ fn the_footswitch_crossfades_without_a_click_and_settles_on_the_dry_signal() {
 }
 
 #[test]
+fn a_pedal_saved_bypassed_switches_on_as_one_bypassed_while_playing() {
+    for (name, mode) in [("cut", BypassMode::Cut), ("trails", BypassMode::Trails)] {
+        let params = r#"{"dist": 1, "level": 0.5}"#;
+        let saved = insert("confu.distortion", params, name);
+        let mut loaded = Engine::with_patch(&confu_modules::MODULES, SR, 128, &saved);
+        let playing = insert("confu.distortion", params, "");
+        let mut pressed = Engine::with_patch(&confu_modules::MODULES, SR, 128, &playing);
+        assert!(pressed.set_bypass(1, mode));
+        // Long enough for the pressed pedal to fade and its tail to stop.
+        let (a, b) = (
+            render(&mut loaded, 24_000, 128),
+            render(&mut pressed, 24_000, 128),
+        );
+        assert_eq!(a[12_000..], b[12_000..], "{name}: both pass the dry signal");
+        assert!(loaded.set_bypass(1, BypassMode::Active));
+        assert!(pressed.set_bypass(1, BypassMode::Active));
+        let (a, b) = (
+            render(&mut loaded, 4_800, 128),
+            render(&mut pressed, 4_800, 128),
+        );
+        assert_eq!(a, b, "{name}: both fade the effect in the same way");
+    }
+}
+
+#[test]
 fn trails_ring_out_then_the_slot_passes_through_exactly() {
     let patch = insert(
         "confu.delay",

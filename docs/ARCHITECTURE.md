@@ -42,7 +42,9 @@ interface is egui, drawn with the existing art, fonts and layout.
   frame-stamped events into their own SPSC ring; the engine merges them with
   sequencer, repeat and arpeggiator output. Capacity is per frame (the block
   size is not fixed); overflow and late events are counted, never allocated,
-  and note-offs are never dropped.
+  and note-offs are never dropped. A live note lasts at least one frame:
+  releases sort first, so a release due on its start's frame moves one
+  frame later.
 - Check: a recorded input log renders the same hash every run; soak ends
   with overflow and late counters at zero.
 
@@ -134,9 +136,12 @@ taps, N inputs and MIDI out; the host maps ports to devices.
   sight and kept in host settings; logical routing in the song (a track's
   MIDI channel and audio input, a MIDI out by number). No song names a
   device, and no device setup reaches a save.
-- MIDI receive runs at the host edge, before H1's mapping: a claimed
-  channel plays the tracks that claim it, any other channel the selected
-  track when it matches the auto channel.
+- MIDI receive runs in the engine, between blocks, on H1's notes: a
+  claimed channel plays the tracks that claim it, any other channel the
+  selected track when it matches the port's auto channel. The routes swap
+  with the graph. Each start remembers the tracks it played, so its end
+  and expression follow it through a selection change or a live edit; a
+  port that goes ends its notes.
 - Browser: output by sink ID where the browser supports it, otherwise
   through a media element (latency measured) or the default device; input
   with echo cancellation, noise suppression and gain control off; the audio

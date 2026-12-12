@@ -38,12 +38,17 @@
 //!   Without `carry`, loading starts fresh and stops the transport.
 //! - Optional `bypass` on an effect: `"cut"` or `"trails"` (see
 //!   [`crate::bypass`]). The slot stays wired; the engine crossfades.
+//! - Optional `midi`, `[{ "track": id, "slot": n, "channel": 1..16, "pitch":
+//!   octaves }, ...]`: the tracks MIDI in plays, in track order (see
+//!   [`crate::receive`]). `track` is the host's name for the track, unique;
+//!   `channel` and `pitch` are optional.
 
 use confu_sdk::{ModuleDescriptor, ModuleFactory};
 
 use crate::BypassMode;
 use crate::json::{self, Value};
 use crate::modulation::{Lane, Lfo, MAX_LFOS, MAX_POINTS, Modulation, Point, Retrigger};
+use crate::receive::Route;
 
 mod prepared;
 
@@ -116,6 +121,8 @@ pub struct Patch {
     /// Live edit: `(old slot, new slot)` of modules that keep running.
     /// `None` loads fresh and stops the transport.
     pub carry: Option<Vec<(usize, usize)>>,
+    /// The tracks MIDI in plays, in track order.
+    pub midi: Vec<Route>,
 }
 
 /// A validated runtime graph with routing order computed by its producer.
@@ -239,12 +246,59 @@ impl Patch {
             }
         };
 
+        let mut midi = Vec::new();
+        for r in root
+            .get("midi")
+            .map(|v| v.as_array().ok_or("`midi` must be an array"))
+            .transpose()?
+            .unwrap_or(&[])
+        {
+            if midi.len() == MAX_SLOTS {
+                return Err(format!("`midi` has more than {MAX_SLOTS} routes"));
+            }
+            let track =
+                r.get("track")
+                    .and_then(Value::as_f64)
+                    .filter(|n| n.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(n))
+                    .ok_or("`midi` track must be an integer in 0..2^32")? as u32;
+            if midi.iter().any(|m: &Route| m.track == track) {
+                return Err(format!("`midi` repeats track {track}"));
+            }
+            let slot = slot_number(r.get("slot"))?;
+            find(slot)?;
+            let channel = match r.get("channel") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    v.as_f64()
+                        .filter(|n| n.fract() == 0.0 && (1.0..=16.0).contains(n))
+                        .ok_or("`midi` channel must be an integer in 1..=16")?
+                        as u8
+                        - 1,
+                ),
+            };
+            let pitch = match r.get("pitch") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    v.as_f64()
+                        .filter(|n| n.is_finite())
+                        .ok_or("`midi` pitch must be a number")? as f32,
+                ),
+            };
+            midi.push(Route {
+                track,
+                slot,
+                channel,
+                pitch,
+            });
+        }
+
         Ok(Self {
             tempo,
             modules,
             cables,
             output,
             carry,
+            midi,
         })
     }
 }

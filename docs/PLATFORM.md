@@ -180,7 +180,8 @@ Plug in and play; wire by hand only when wanted.
   2.0 input lands (H1).
 - **Three layers.**
   1. *Engine ports*, fixed: program, cue and record outputs; inputs 1–32;
-     MIDI in tagged with port and channel; MIDI outs 1–16.
+     MIDI inputs 1–16, each message tagged with its port and channel;
+     MIDI outs 1–16.
   2. *Device setup*, one per device in the host's settings, never in a
      song: the device channels program and cue play on, the device channel
      behind each input and its name, which MIDI ports play notes, send or
@@ -198,8 +199,9 @@ Plug in and play; wire by hand only when wanted.
 - **MIDI receive.** A track follows the selection or claims a channel
   1–16. A note on a claimed channel plays every track that claims it; any
   other note plays the selected track when its channel matches the auto
-  channel (omni by default). One keyboard plays whatever is selected; two
-  keyboards on channels 1 and 2 play two tracks.
+  channel (omni by default). A note ends on the tracks it started on,
+  whatever is selected by then. One keyboard plays whatever is selected;
+  two keyboards on channels 1 and 2 play two tracks.
 - **Settings › I/O** is the advanced view: device channels against ports
   and MIDI ports against roles, with a meter per input, a test tone per
   output pair and the round trip measured by loopback.

@@ -1,6 +1,12 @@
 //! The first version's frozen song and patch fixtures (`tests/legacy/doc`):
 //! its saves open to the songs it built, those compile to its patches, and
 //! scene morphs send its values.
+//!
+//! The saves never change. The patches carry what the engine has since
+//! grown (MIDI routes, the pattern bank's layout); after a deliberate change
+//! to the patch, rewrite them with
+//! `CONFU_BLESS=1 cargo test -p confu-legacy --test fixtures` and check the
+//! diff touches nothing the first version played.
 
 use std::path::PathBuf;
 
@@ -20,6 +26,9 @@ fn read(name: &str) -> String {
 }
 
 fn check(name: &str, actual: &str) {
+    if std::env::var_os("CONFU_BLESS").is_some() {
+        std::fs::write(dir().join(name), format!("{actual}\n")).unwrap();
+    }
     assert_eq!(read(name).trim_end(), actual, "{name} changed");
 }
 

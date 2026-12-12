@@ -166,6 +166,14 @@ impl Patch {
                 w.word(new)?;
             }
         }
+        w.word(self.midi.len())?;
+        for route in &self.midi {
+            w.word(route.track as usize)?;
+            w.word(route.slot)?;
+            w.word(route.channel.map_or(NONE, usize::from))?;
+            w.word(usize::from(route.pitch.is_some()))?;
+            w.float(route.pitch.unwrap_or(0.0));
+        }
         let mut occupied = [false; MAX_SLOTS];
         let mut span = 0;
         for m in &self.modules {
@@ -329,6 +337,31 @@ impl Patch {
             })?)
         };
         let count = r.word()?;
+        let midi = r.list(count, MAX_SLOTS, 20, |r| {
+            let (track, slot, channel) = (r.word()? as u32, r.word()?, r.word()?);
+            descriptor(slot)?;
+            let channel = match channel {
+                NONE => None,
+                0..16 => Some(channel as u8),
+                _ => return Err(BAD),
+            };
+            let (fixed, pitch) = (r.word()?, r.float()?);
+            let pitch = match fixed {
+                0 => None,
+                1 if pitch.is_finite() => Some(pitch),
+                _ => return Err(BAD),
+            };
+            Ok(Route {
+                track,
+                slot,
+                channel,
+                pitch,
+            })
+        })?;
+        if (1..midi.len()).any(|i| midi[..i].iter().any(|m| m.track == midi[i].track)) {
+            return Err(BAD);
+        }
+        let count = r.word()?;
         if count != modules.len() {
             return Err(BAD);
         }
@@ -351,6 +384,7 @@ impl Patch {
                 cables,
                 output,
                 carry,
+                midi,
             },
             order,
         })
@@ -382,5 +416,45 @@ mod tests {
         let mut bad = bytes;
         bad[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(Patch::from_prepared(&bad, &confu_modules::MODULES).is_err());
+    }
+
+    #[test]
+    fn prepared_graph_keeps_midi_routes_and_rejects_bad_ones() {
+        let json = r#"{"modules":[{"slot":0,"type":"confu.drums"},{"slot":2,"type":"confu.poly"}],
+            "midi":[{"track":4000000000,"slot":0,"channel":10,"pitch":0.25},{"track":3,"slot":2}]}"#;
+        let patch = Patch::from_json(json, &confu_modules::MODULES).unwrap();
+        let route = |track, slot, channel, pitch| Route {
+            track,
+            slot,
+            channel,
+            pitch,
+        };
+        assert_eq!(
+            patch.midi,
+            [
+                route(4_000_000_000, 0, Some(9), Some(0.25)),
+                route(3, 2, None, None)
+            ]
+        );
+        let decoded = Patch::from_prepared(
+            &patch.to_prepared(&confu_modules::MODULES).unwrap(),
+            &confu_modules::MODULES,
+        )
+        .unwrap();
+        assert_eq!(decoded.patch.midi, patch.midi);
+        for bad in [
+            route(5, 1, None, None),
+            route(5, 0, Some(16), None),
+            route(5, 0, None, Some(f32::NAN)),
+            route(3, 0, None, None),
+        ] {
+            let mut p = patch.clone();
+            p.midi.push(bad);
+            let bytes = p.to_prepared(&confu_modules::MODULES).unwrap();
+            assert!(
+                Patch::from_prepared(&bytes, &confu_modules::MODULES).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 }

@@ -60,12 +60,32 @@ pub struct NoteId(pub u32);
 impl NoteId {
     /// The bit set on every id the host mints for live input.
     pub const LIVE: Self = Self(1 << 31);
+    /// Set beside [`NoteId::LIVE`] on the ids of MIDI input notes.
+    const MIDI: u32 = 1 << 30;
 
-    /// The id of a live note addressed by pitch alone (pads, keys and MIDI
-    /// 1 without per-note addressing): the same pitch always gets the same
-    /// id, so its release finds it.
+    /// The id of a live note addressed by pitch alone (pads and keys): the
+    /// same pitch always gets the same id, so its release finds it.
     pub const fn live(pitch: f32) -> Self {
-        Self(Self::LIVE.0 | (pitch.to_bits() >> 1))
+        Self(Self::LIVE.0 | (pitch.to_bits() >> 2))
+    }
+
+    /// The id of a MIDI 1.0 note: its input port, channel (0–15) and key
+    /// (0–127). Two keyboards, two channels and a pad never share one.
+    pub const fn midi(port: u8, channel: u8, key: u8) -> Self {
+        Self(
+            Self::LIVE.0
+                | Self::MIDI
+                | (port as u32) << 11
+                | ((channel & 15) as u32) << 7
+                | (key & 127) as u32,
+        )
+    }
+
+    /// Copy `n` (below 2048) of a [`NoteId::midi`] note that plays on
+    /// several tracks, so each copy ends and changes on its own. Copy 0 is
+    /// the note itself.
+    pub const fn copy(self, n: u16) -> Self {
+        Self(self.0 | ((n & 0x7FF) as u32) << 19)
     }
 }
 
@@ -419,7 +439,40 @@ pub fn segments<'e>(frames: usize, events: &'e [Event], mut f: impl FnMut(Segmen
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
     use std::vec::Vec;
+
+    #[test]
+    fn pad_and_midi_ids_never_meet() {
+        let pitches = [0.0, -0.0, 1.0, -1.0, 0.5 / 12.0, f32::MAX, f32::MIN];
+        for p in pitches
+            .into_iter()
+            .chain([f32::INFINITY, -f32::INFINITY, f32::NAN])
+        {
+            let id = NoteId::live(p).0;
+            assert_eq!(id & (NoteId::LIVE.0 | NoteId::MIDI), NoteId::LIVE.0, "{p}");
+        }
+        let mut seen = BTreeSet::new();
+        for port in [0, 1, 255] {
+            for channel in 0..16 {
+                for key in 0..128 {
+                    let id = NoteId::midi(port, channel, key).0;
+                    assert_eq!(id >> 30, 0b11);
+                    assert!(seen.insert(id), "{port} {channel} {key}");
+                }
+            }
+        }
+        // Copies of every note stay apart from every other note and copy.
+        let notes: Vec<_> = seen.iter().copied().collect();
+        for n in [1, 2, 1000, 2047] {
+            for &id in &notes {
+                let copy = NoteId(id).copy(n).0;
+                assert_eq!(copy >> 30, 0b11);
+                assert!(seen.insert(copy), "{id:#x} copy {n}");
+            }
+        }
+        assert_eq!(NoteId(7).copy(0), NoteId(7));
+    }
 
     fn on(offset: u32) -> Event {
         Event::new(

@@ -298,11 +298,16 @@ fn pattern_b11_idle_slots_sleep_in_a_song() {
             );
             if !playing && k + 1 == blocks {
                 // The delay's feedback tail keeps the master awake.
+                let asleep = |e: &Engine, s| e.activity(s) == Some(Activity::Asleep);
                 let e = &engines[0];
                 mixer_slept = (0..e.slot_count()).any(|s| {
-                    e.descriptor(s).is_some_and(|d| d.id == "confu.mixer")
-                        && e.activity(s) == Some(Activity::Asleep)
+                    e.descriptor(s).is_some_and(|d| d.id == "confu.mixer") && asleep(e, s)
                 });
+                let e = &engines[1];
+                assert!(
+                    !(0..e.slot_count()).any(|s| asleep(e, s)),
+                    "with sleep off every slot runs"
+                );
             }
         }
     }

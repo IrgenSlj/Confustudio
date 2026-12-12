@@ -1,11 +1,16 @@
 //! Note repeat: live held notes retriggered on the engine clock.
 //!
 //! A slot with a repeat interval keeps the live notes the host holds on it
-//! (pads, keys, MIDI). The press itself sounds at once, as any live note
-//! does. From then on every grid line of the interval retriggers each held
-//! note sample-accurately: the release and the restart share one offset,
-//! and releases sort first, so the note retriggers. While the transport is
-//! stopped the grid runs on its own clock from the press, at the tempo.
+//! (pads, keys, MIDI), each under its own note id. The press itself sounds
+//! on its frame, as any live note does. From then on every grid line of the
+//! interval retriggers each held note sample-accurately: the release and
+//! the restart share one offset and the note's id, and releases sort
+//! first, so the note retriggers. While the transport is stopped the grid
+//! runs on its own clock from the press frame, at the tempo.
+//!
+//! A block's live notes reach the repeat before its grid lines: a line
+//! earlier in the block than a release does not retrigger the note it
+//! releases, which would only sound until the release.
 //!
 //! A grid line that falls within [`GUARD`] of an interval after a press is
 //! skipped, so a press just before a line does not flam. The guard moves
@@ -29,8 +34,34 @@ fn live(offset: u32, kind: EventKind) -> Event {
     }
 }
 
+const fn restart(h: &Held) -> EventKind {
+    EventKind::NoteOn {
+        id: h.id,
+        pitch: h.pitch,
+        velocity: h.velocity,
+    }
+}
+
+const fn release(h: &Held) -> EventKind {
+    EventKind::NoteOff {
+        id: h.id,
+        pitch: h.pitch,
+    }
+}
+
 /// Most notes one slot repeats at once (a chord on the pads).
 pub const MAX_HELD: usize = 16;
+
+/// A live note the repeat holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Held {
+    /// The id its press and release carry.
+    pub id: NoteId,
+    /// Pitch in octaves.
+    pub pitch: f32,
+    /// Velocity 0–1.
+    pub velocity: f32,
+}
 /// Fraction of an interval after a press in which no grid line retriggers.
 pub const GUARD: f64 = 0.3;
 
@@ -72,8 +103,8 @@ impl Pattern {
 pub struct NoteRepeat {
     /// Grid in ticks; 0 is off.
     interval: f64,
-    /// Held notes: `(pitch, velocity)`.
-    held: [(f32, f32); MAX_HELD],
+    /// Held notes, in press order.
+    held: [Held; MAX_HELD],
     count: usize,
     /// The repeat clock, in ticks: the transport's while it plays, its own
     /// while it is stopped.
@@ -84,7 +115,7 @@ pub struct NoteRepeat {
     /// Arpeggio lines played since the chord began.
     step: usize,
     /// The sounding arpeggio note, released at the next line.
-    last: Option<f32>,
+    last: Option<Held>,
     /// Xorshift state for [`Pattern::Random`]; never zero.
     seed: u32,
 }
@@ -93,7 +124,7 @@ impl Default for NoteRepeat {
     fn default() -> Self {
         Self {
             interval: 0.0,
-            held: [(0.0, 0.0); MAX_HELD],
+            held: [Held::default(); MAX_HELD],
             count: 0,
             clock: 0.0,
             quiet_until: 0.0,
@@ -130,48 +161,65 @@ impl NoteRepeat {
         self.pattern = pattern;
     }
 
-    /// The grid in ticks, 0 when off.
-    pub fn interval(&self) -> f64 {
-        self.interval
-    }
-
     /// Notes currently repeating.
-    pub fn held(&self) -> &[(f32, f32)] {
+    pub fn held(&self) -> &[Held] {
         &self.held[..self.count]
     }
 
-    /// Follows a live note at musical position `now` (the transport's tick
-    /// while playing, ignored while stopped).
-    pub fn note(&mut self, on: bool, pitch: f32, velocity: f32, now: f64, playing: bool) {
+    /// Follows a live note (a start, a release or a choke; anything else is
+    /// ignored) on `offset` of the block about to render from engine frame
+    /// `frame` under `transport`. Call it for the block's live notes in
+    /// order, then [`NoteRepeat::render`].
+    pub fn note(&mut self, transport: &Transport, frame: u64, offset: u32, kind: &EventKind) {
+        let (id, press) = match *kind {
+            EventKind::NoteOn {
+                id,
+                pitch,
+                velocity,
+            } => (id, Some((pitch, velocity))),
+            EventKind::NoteOff { id, .. } | EventKind::NoteChoke { id } => (id, None),
+            _ => return,
+        };
         if self.interval <= 0.0 {
             return;
         }
-        let found = self.held().iter().position(|&(p, _)| p == pitch);
-        if on {
+        let found = self.held().iter().position(|h| h.id == id);
+        let Some((pitch, velocity)) = press else {
+            if let Some(i) = found {
+                self.held.copy_within(i + 1..self.count, i);
+                self.count -= 1;
+            }
+            return;
+        };
+        let at = if transport.playing {
+            // The block's start, as render sees it: no jump to carry the
+            // guard over.
+            self.clock = transport.tick_at(frame.saturating_sub(1));
+            transport.tick_at(frame + u64::from(offset))
+        } else {
+            let into = f64::from(offset) * transport.ticks_per_frame();
             if self.count == 0 {
-                self.step = 0;
-                if !playing {
-                    // A free-running grid starts at the first press.
-                    self.clock = 0.0;
-                }
+                // A free-running grid starts on the first press's frame.
+                self.clock = -into;
             }
-            if playing {
-                // The next block starts at `now`: no jump to carry the guard over.
-                self.clock = now;
+            self.clock + into
+        };
+        if self.count == 0 {
+            self.step = 0;
+        }
+        self.quiet_until = at + GUARD * self.interval;
+        let held = Held {
+            id,
+            pitch,
+            velocity,
+        };
+        match found {
+            Some(i) => self.held[i] = held,
+            None if self.count < MAX_HELD => {
+                self.held[self.count] = held;
+                self.count += 1;
             }
-            let at = self.clock;
-            self.quiet_until = at + GUARD * self.interval;
-            match found {
-                Some(i) => self.held[i].1 = velocity,
-                None if self.count < MAX_HELD => {
-                    self.held[self.count] = (pitch, velocity);
-                    self.count += 1;
-                }
-                None => {}
-            }
-        } else if let Some(i) = found {
-            self.held.copy_within(i + 1..self.count, i);
-            self.count -= 1;
+            None => {}
         }
     }
 
@@ -204,15 +252,16 @@ impl NoteRepeat {
         // A jump in the clock carries the guard with it.
         self.quiet_until += start - self.clock;
         self.clock = end;
-        if self.interval <= 0.0
-            || self.count == 0
-            || step.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater)
-        {
+        // Off holds nothing (`set_interval` and `note` keep it so), so the
+        // grid below always steps forward.
+        if self.count == 0 || step.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater) {
             return true;
         }
         let mut line = (start / self.interval).ceil() * self.interval;
-        if line < start || (playing && line <= start && frame > 0) {
-            // The last block played it (or rounding put it there).
+        if line < start || (playing && line <= start) {
+            // The last block played it (or rounding put it there). At frame
+            // 0 there was no last block, but a line there is inside the
+            // guard of the press that started it.
             line += self.interval;
         }
         let mut fits = true;
@@ -225,47 +274,17 @@ impl NoteRepeat {
                 }
                 .min(frames as u64 - 1) as u32;
                 if self.pattern == Pattern::Repeat {
-                    for &(pitch, velocity) in self.held() {
-                        fits &= out.push(live(
-                            offset,
-                            EventKind::NoteOff {
-                                id: NoteId::live(pitch),
-                                pitch,
-                            },
-                        ));
-                        fits &= out.push(live(
-                            offset,
-                            EventKind::NoteOn {
-                                id: NoteId::live(pitch),
-                                pitch,
-                                velocity,
-                            },
-                        ));
+                    for h in self.held() {
+                        fits &= out.push(live(offset, release(h)));
+                        fits &= out.push(live(offset, restart(h)));
                     }
                 } else {
-                    let (pitch, velocity) = self.next_arp();
-                    for p in self.held[..self.count]
-                        .iter()
-                        .map(|&(p, _)| p)
-                        .chain(self.last)
-                    {
-                        fits &= out.push(live(
-                            offset,
-                            EventKind::NoteOff {
-                                id: NoteId::live(p),
-                                pitch: p,
-                            },
-                        ));
+                    let next = self.next_arp();
+                    for h in self.held[..self.count].iter().chain(&self.last) {
+                        fits &= out.push(live(offset, release(h)));
                     }
-                    fits &= out.push(live(
-                        offset,
-                        EventKind::NoteOn {
-                            id: NoteId::live(pitch),
-                            pitch,
-                            velocity,
-                        },
-                    ));
-                    self.last = Some(pitch);
+                    fits &= out.push(live(offset, restart(&next)));
+                    self.last = Some(next);
                 }
             }
             line += self.interval;
@@ -274,10 +293,10 @@ impl NoteRepeat {
     }
 
     /// The next arpeggio note of the held ones (at least one is held).
-    fn next_arp(&mut self) -> (f32, f32) {
+    fn next_arp(&mut self) -> Held {
         let n = self.count;
         let mut sorted = self.held;
-        sorted[..n].sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        sorted[..n].sort_unstable_by(|a, b| a.pitch.total_cmp(&b.pitch));
         let s = self.step;
         self.step = self.step.wrapping_add(1);
         let index = match self.pattern {
@@ -297,7 +316,7 @@ impl NoteRepeat {
                     x ^= x >> 17;
                     x ^= x << 5;
                     pick = x as usize % n;
-                    if n == 1 || Some(sorted[pick].0) != self.last {
+                    if n == 1 || Some(sorted[pick].pitch) != self.last.map(|h| h.pitch) {
                         break;
                     }
                 }
@@ -323,20 +342,47 @@ mod tests {
         }
     }
 
+    fn on(pitch: f32) -> EventKind {
+        EventKind::NoteOn {
+            id: NoteId::live(pitch),
+            pitch,
+            velocity: 0.8,
+        }
+    }
+
     /// Note-on offsets (absolute frames) over `blocks` blocks of 128.
     fn hits(repeat: &mut NoteRepeat, t: &Transport, from: u64, blocks: u64) -> Vec<u64> {
+        hits_in(repeat, t, (0..blocks).map(|b| (from + b * 128, 128)))
+    }
+
+    /// Note-on offsets (absolute frames) over `(frame, frames)` blocks; every
+    /// event lands inside its block.
+    fn hits_in(
+        repeat: &mut NoteRepeat,
+        t: &Transport,
+        blocks: impl Iterator<Item = (u64, usize)>,
+    ) -> Vec<u64> {
         let mut found = Vec::new();
-        for b in 0..blocks {
-            let frame = from + b * 128;
+        for (frame, frames) in blocks {
             let mut q = EventQueue::new();
-            assert!(repeat.render(t, frame, 128, &mut q));
+            assert!(repeat.render(t, frame, frames, &mut q));
             for e in q.as_slice() {
+                assert!((e.offset as usize) < frames, "{e:?} past {frames}");
                 if matches!(e.kind, EventKind::NoteOn { .. }) {
                     found.push(frame + u64::from(e.offset));
                 }
             }
         }
         found
+    }
+
+    /// 187.5 BPM: a frame is exactly 1/16 tick, so a 1/16 line (240 ticks)
+    /// falls on frame 3840 exactly.
+    fn exact(playing: bool) -> Transport {
+        Transport {
+            tempo: 187.5,
+            ..transport(playing)
+        }
     }
 
     #[test]
@@ -347,11 +393,16 @@ mod tests {
         r.set_interval((PPQ / 4.0) as f32);
         // Pressed at tick 100 (frame 2500): the line at 240 is beyond the
         // guard (100 + 72), so it retriggers.
-        r.note(true, 0.0, 0.8, 100.0, true);
-        let found = hits(&mut r, &t, 2560, 150);
+        r.note(&t, 2432, 68, &on(0.0));
+        let found = hits(&mut r, &t, 2432, 150);
         assert_eq!(&found[..3], &[6000, 12_000, 18_000]);
-        r.note(false, 0.0, 0.0, 0.0, true);
-        assert!(hits(&mut r, &t, 2560 + 150 * 128, 100).is_empty());
+        let later = 2432 + 150 * 128;
+        let off = EventKind::NoteOff {
+            id: NoteId::live(0.0),
+            pitch: 0.0,
+        };
+        r.note(&t, later, 0, &off);
+        assert!(hits(&mut r, &t, later, 100).is_empty());
     }
 
     #[test]
@@ -360,7 +411,7 @@ mod tests {
         let mut r = NoteRepeat::default();
         r.set_interval(240.0);
         // Held at tick 9600 (frame 240 000), then the song restarts at 0.
-        r.note(true, 0.0, 0.8, 9600.0, true);
+        r.note(&t, 240_000, 0, &on(0.0));
         assert_eq!(hits(&mut r, &t, 240_000, 47)[0], 246_000);
         t.anchor_frame = 300_000;
         t.anchor_tick = 0.0;
@@ -372,9 +423,10 @@ mod tests {
         let t = transport(true);
         let mut r = NoteRepeat::default();
         r.set_interval(240.0);
-        for n in 0..MAX_HELD {
-            r.note(true, n as f32, 0.8, 0.0, true);
+        for n in 0..=MAX_HELD {
+            r.note(&t, 0, 0, &on(n as f32));
         }
+        assert_eq!(r.held().len(), MAX_HELD, "one past the limit is not held");
         assert_eq!(hits(&mut r, &t, 0, 47).len(), MAX_HELD);
     }
 
@@ -383,9 +435,54 @@ mod tests {
         let t = transport(true);
         let mut r = NoteRepeat::default();
         r.set_interval(240.0);
-        r.note(true, 0.0, 0.8, 200.0, true);
-        let found = hits(&mut r, &t, 5120, 100);
+        // Tick 200 is frame 5000: the line at 240 falls in the guard.
+        r.note(&t, 4992, 8, &on(0.0));
+        let found = hits(&mut r, &t, 4992, 100);
         assert_eq!(found[0], 12_000);
+        // Tick 170 is frame 4250, 26 frames into its block: the guard runs
+        // to tick 242, just past the line.
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        r.note(&t, 4224, 26, &on(0.0));
+        assert_eq!(hits(&mut r, &t, 4224, 100)[0], 12_000);
+    }
+
+    #[test]
+    fn a_line_where_the_guard_ends_retriggers() {
+        let t = exact(true);
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        // Tick 168: the guard (72 ticks) ends on the line at 240.
+        r.note(&t, 2688, 0, &on(0.0));
+        assert_eq!(hits(&mut r, &t, 2688, 100)[0], 3840);
+    }
+
+    #[test]
+    fn a_line_on_a_block_edge_retriggers_once() {
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        // Playing: after a one-frame block, lines land on the last frame of
+        // a block, which the next block shares as its start.
+        let t = exact(true);
+        r.note(&t, 0, 0, &on(0.0));
+        let blocks = core::iter::once((0, 1)).chain((0..95).map(|b| (1 + b * 128, 128)));
+        assert_eq!(hits_in(&mut r, &t, blocks), [3840, 7680, 11_520]);
+        // Stopped: the free grid's lines land on a block's first frame.
+        let t = exact(false);
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        r.note(&t, 0, 0, &on(0.0));
+        assert_eq!(hits(&mut r, &t, 0, 95), [3840, 7680, 11_520]);
+    }
+
+    #[test]
+    fn a_free_line_inside_the_last_frame_plays_in_its_block() {
+        let t = exact(false);
+        let mut r = NoteRepeat::default();
+        // The line falls half way through frame 3839.
+        r.set_interval(239.968_75);
+        r.note(&t, 0, 0, &on(0.0));
+        assert_eq!(hits(&mut r, &t, 0, 31), [3839]);
     }
 
     #[test]
@@ -393,9 +490,22 @@ mod tests {
         let t = transport(false);
         let mut r = NoteRepeat::default();
         r.set_interval(240.0);
-        r.note(true, 0.25, 0.5, 0.0, false);
-        let found = hits(&mut r, &t, 0, 100);
-        assert_eq!(&found[..2], &[6000, 12_000]);
+        // Pressed 77 frames into the block at 128: lines every 6000 from 205.
+        r.note(&t, 128, 77, &on(0.25));
+        let found = hits(&mut r, &t, 128, 100);
+        assert_eq!(&found[..2], &[6205, 12_205]);
+        // A second press keeps the grid, guarded from its own frame.
+        r.note(&t, 12_928, 30, &on(0.5));
+        let found = hits(&mut r, &t, 12_928, 100);
+        assert_eq!(&found[..4], &[18_205, 18_205, 24_205, 24_205]);
+        // Pressed late in a block just before a line (tick 652 of the grid,
+        // the line at 720): its guard skips that line for both notes.
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        r.note(&t, 128, 77, &on(0.25));
+        hits(&mut r, &t, 128, 127);
+        r.note(&t, 16_384, 127, &on(0.5));
+        assert_eq!(&hits(&mut r, &t, 16_384, 100)[..2], &[24_205, 24_205]);
     }
 
     #[test]
@@ -403,10 +513,30 @@ mod tests {
         let t = transport(true);
         let mut r = NoteRepeat::default();
         r.set_interval(240.0);
-        r.note(true, 0.0, 0.8, 0.0, true);
+        r.note(&t, 0, 0, &on(0.0));
         r.set_interval(0.0);
         assert!(r.held().is_empty());
         assert!(hits(&mut r, &t, 0, 100).is_empty());
+        // Off, a press is not held.
+        r.note(&t, 12_800, 0, &on(0.5));
+        assert!(r.held().is_empty());
+    }
+
+    #[test]
+    fn a_release_keeps_the_others_in_press_order() {
+        let t = transport(true);
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        for pitch in [0.5, 0.0, 0.25] {
+            r.note(&t, 0, 0, &on(pitch));
+        }
+        let off = EventKind::NoteOff {
+            id: NoteId::live(0.0),
+            pitch: 0.0,
+        };
+        r.note(&t, 0, 0, &off);
+        let pitches: Vec<f32> = r.held().iter().map(|h| h.pitch).collect();
+        assert_eq!(pitches, [0.5, 0.25]);
     }
 
     /// Pitches of the note-ons over `blocks` blocks.
@@ -431,9 +561,58 @@ mod tests {
         r.set_pattern(pattern);
         // Pressed out of order: the middle, the top, then the root.
         for pitch in [0.25, 0.5, 0.0] {
-            r.note(true, pitch, 0.8, 0.0, true);
+            r.note(&transport(true), 0, 0, &on(pitch));
         }
         r
+    }
+
+    #[test]
+    fn each_note_repeats_under_its_own_id() {
+        let t = transport(true);
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        // Two keys on one pitch (two channels, say), and one ignored event.
+        let ids = [NoteId(NoteId::LIVE.0 | 1), NoteId(NoteId::LIVE.0 | 2)];
+        for (id, velocity) in ids.into_iter().zip([0.5, 0.9]) {
+            let kind = EventKind::NoteOn {
+                id,
+                pitch: 0.5,
+                velocity,
+            };
+            r.note(&t, 0, 0, &kind);
+        }
+        r.note(&t, 0, 0, &EventKind::AllNotesOff);
+        // The first line from `from`: its frame and what it played.
+        let line = |r: &mut NoteRepeat, from: u64| {
+            (from..)
+                .step_by(128)
+                .find_map(|frame| {
+                    let mut q = EventQueue::new();
+                    assert!(r.render(&t, frame, 128, &mut q));
+                    let kinds: Vec<EventKind> = q.as_slice().iter().map(|e| e.kind).collect();
+                    let first = q.as_slice().first()?;
+                    Some((frame + u64::from(first.offset), kinds))
+                })
+                .unwrap()
+        };
+        let both: Vec<EventKind> = ids
+            .into_iter()
+            .zip([0.5, 0.9])
+            .flat_map(|(id, velocity)| {
+                [
+                    EventKind::NoteOff { id, pitch: 0.5 },
+                    EventKind::NoteOn {
+                        id,
+                        pitch: 0.5,
+                        velocity,
+                    },
+                ]
+            })
+            .collect();
+        assert_eq!(line(&mut r, 0), (6000, both.clone()));
+        // A choke releases its own id only.
+        r.note(&t, 6016, 0, &EventKind::NoteChoke { id: ids[0] });
+        assert_eq!(line(&mut r, 6016), (12_000, both[2..].to_vec()));
     }
 
     #[test]
@@ -454,9 +633,49 @@ mod tests {
             arp(&mut chord(Pattern::Played), 300)[..4],
             [0.25, 0.5, 0.0, 0.25]
         );
+        // One held note: up-down has no turn, so it repeats.
+        let mut one = NoteRepeat::default();
+        one.set_interval(240.0);
+        one.set_pattern(Pattern::UpDown);
+        one.note(&transport(true), 0, 0, &on(0.5));
+        assert_eq!(arp(&mut one, 150)[..3], [0.5; 3]);
         let random = arp(&mut chord(Pattern::Random), 300);
         assert!(random.len() >= 6);
         assert!(random.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    #[test]
+    fn a_note_joining_an_arpeggio_takes_its_place_without_restarting_it() {
+        let t = transport(true);
+        let mut r = NoteRepeat::default();
+        r.set_interval(240.0);
+        r.set_pattern(Pattern::Up);
+        r.note(&t, 0, 0, &on(0.0));
+        r.note(&t, 0, 0, &on(0.5));
+        let mut played = arp(&mut r, 50); // the line at 6000
+        r.note(&t, 6400, 0, &on(0.25));
+        let mut q = EventQueue::new();
+        for b in 50..100 {
+            r.render(&t, b * 128, 128, &mut q);
+        }
+        played.extend(q.as_slice().iter().filter_map(|e| match e.kind {
+            EventKind::NoteOn { pitch, .. } => Some(pitch),
+            _ => None,
+        }));
+        assert_eq!(played, [0.0, 0.25]);
+    }
+
+    #[test]
+    fn a_released_arpeggio_falls_silent() {
+        let mut r = chord(Pattern::Up);
+        for pitch in [0.0, 0.25, 0.5] {
+            let off = EventKind::NoteOff {
+                id: NoteId::live(pitch),
+                pitch,
+            };
+            r.note(&transport(true), 0, 0, &off);
+        }
+        assert!(arp(&mut r, 100).is_empty());
     }
 
     #[test]

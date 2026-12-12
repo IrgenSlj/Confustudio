@@ -1,4 +1,4 @@
-//! MIDI 1.0 out for host ports (H2).
+//! MIDI 1.0 for host ports: in ([`MidiIn`], H1) and out (H2).
 //!
 //! A module that plays an external instrument owns a [`MidiOut`]: it turns
 //! the note events it receives into channel messages and remembers which
@@ -17,6 +17,10 @@
 use alloc::vec::Vec;
 
 use crate::{EventKind, NoteId};
+
+mod input;
+
+pub use input::{MidiIn, MidiInput, bipolar14, unit7};
 
 /// Keys on a channel.
 pub const KEYS: usize = 128;

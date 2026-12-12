@@ -1,7 +1,7 @@
 //! `cargo xtask check`: exactly what CI runs.
 
 use crate::json::{self, Fields, Value};
-use crate::{Result, layers, ledger, manual, output, realtime, root, run};
+use crate::{Result, layers, ledger, manual, mutants, output, realtime, root, run};
 use std::process::Command;
 
 /// Licences a dependency may use (one alternative of an `OR` is enough).
@@ -53,6 +53,7 @@ pub fn all(fast: bool) -> Result {
     step("wall clock", no_wall_clock)?;
     step("deterministic DSP", deterministic_dsp)?;
     step("real-time crates", realtime::check)?;
+    step("mutants", mutants::check)?;
     step("portable core", portable)?;
     if fast {
         step("build", || {

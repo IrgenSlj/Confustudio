@@ -37,9 +37,11 @@ const CORE: &[&str] = &[
     "crates/confu-engine/src/lib.rs",
     "crates/confu-engine/src/bypass.rs",
     "crates/confu-engine/src/guard.rs",
+    "crates/confu-engine/src/live.rs",
     "crates/confu-engine/src/metronome.rs",
     "crates/confu-engine/src/midi.rs",
     "crates/confu-engine/src/modulation.rs",
+    "crates/confu-engine/src/receive.rs",
     "crates/confu-engine/src/repeat.rs",
 ];
 
@@ -183,28 +185,14 @@ pub fn cli(args: &[&str]) -> Result {
             ),
         }
     }
+    if check {
+        return self::check();
+    }
     if files.is_empty() {
         files = CORE.to_vec();
     }
-    let mut core = Vec::new();
-    for file in CORE {
-        let text =
-            std::fs::read_to_string(root().join(file)).map_err(|e| format!("{file}: {e}"))?;
-        core.extend(generate(file, &text));
-    }
+    let core = core()?;
     let record = read_record()?;
-    if check {
-        let mut problems = compare(&units(&core), &record);
-        problems.extend(unknown(&read_equivalents()?, &core));
-        return if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(format!(
-                "the engine core changed since its mutants ran (G2): run `cargo xtask mutants`\n{}",
-                problems.join("\n")
-            ))
-        };
-    }
     let recorded = |m: &Mutant| record.get(m.file).is_some_and(|r| r.contains(&m.unit));
     if list {
         let listed: Vec<&Mutant> = core.iter().filter(|m| files.contains(&m.file)).collect();
@@ -220,6 +208,32 @@ pub fn cli(args: &[&str]) -> Result {
         return Ok(());
     }
     run(core, record, &files, all, jobs)
+}
+
+/// Fails unless the record holds exactly the core's units and every listed
+/// equivalent still names a mutant. Runs nothing.
+pub fn check() -> Result {
+    let core = core()?;
+    let mut problems = compare(&units(&core), &read_record()?);
+    problems.extend(unknown(&read_equivalents()?, &core));
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the engine core changed since its mutants ran (G2): run `cargo xtask mutants`\n{}",
+            problems.join("\n")
+        ))
+    }
+}
+
+fn core() -> Result<Vec<Mutant>> {
+    let mut core = Vec::new();
+    for file in CORE {
+        let text =
+            std::fs::read_to_string(root().join(file)).map_err(|e| format!("{file}: {e}"))?;
+        core.extend(generate(file, &text));
+    }
+    Ok(core)
 }
 
 /// Runs the mutants of `files` not yet recorded (`all`: every one),

@@ -579,8 +579,17 @@ impl Track {
     /// Engine pitch of a step, in octaves relative to C4.
     pub fn pitch(&self, step: &Step) -> f64 {
         match &self.kind {
-            TrackKind::Drum { note } => f64::from(*note) / 12.0,
+            TrackKind::Drum { .. } => self.voice().expect("a drum track has a voice"),
             TrackKind::Melodic { root, .. } => root + f64::from(step.note.unwrap_or(0)) / 12.0,
+        }
+    }
+
+    /// The fixed pitch of a drum track's voice, in octaves relative to C4;
+    /// `None` for a melodic track.
+    pub fn voice(&self) -> Option<f64> {
+        match self.kind {
+            TrackKind::Drum { note } => Some(f64::from(note) / 12.0),
+            TrackKind::Melodic { .. } => None,
         }
     }
 

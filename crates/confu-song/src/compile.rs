@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use confu_modules::{mixer, seq};
 
-pub use confu_graph::{Endpoint, Lfo, Modulation, Module, Patch, bypass_code, has_trails};
+pub use confu_graph::{Endpoint, Lfo, Modulation, Module, Patch, Route, bypass_code, has_trails};
 
 use crate::project::{
     MAX_LOCKS, Pattern, PatternId, Project, SONG_ROWS, Song, SongId, Step, Track, descriptor,
@@ -374,6 +374,7 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
         mixer.data.push((0, origin[..=last].to_vec()));
     }
     let right = output.1.expect("master chain is always stereo");
+    let midi = project.tracks.iter().map(|t| route(t, &slots)).collect();
     Patch {
         assets: project
             .samples
@@ -385,6 +386,18 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
         modules,
         cables,
         output: (output.0.0, output.0.1, right.1),
+        midi,
+    }
+}
+
+/// How MIDI input plays `track`: on its instrument, from the channel it
+/// claims, a drum track as its own voice on every key.
+fn route(track: &Track, slots: &BTreeMap<BlockId, u32>) -> Route {
+    Route {
+        track: track.seq,
+        slot: slots[&track.target],
+        channel: track.midi_channel,
+        pitch: track.voice(),
     }
 }
 
