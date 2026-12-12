@@ -772,18 +772,11 @@ impl Command {
                     StepEdit::Accent(a) => next.accent = a,
                     StepEdit::Chord(c) => next.chord = c,
                     StepEdit::Pitch(semitones) => {
-                        let id = lane
-                            .pitch_param()
+                        let (id, base, (min, max)) = project
+                            .pitch_base(lane)
                             .ok_or_else(|| invalid("this voice has no pitch to lock".into()))?;
-                        let d = lane.target_descriptor();
-                        let p = &d.params[d.param_index(id).expect("drum tune param")];
-                        let base = project
-                            .param(lane.target, id)
-                            .unwrap_or_else(|| project.parameter_default(lane.target, p));
-                        let value = (semitones != 0.0).then(|| {
-                            (base * libm::exp2(semitones / 12.0))
-                                .clamp(f64::from(p.min), f64::from(p.max))
-                        });
+                        let value = (semitones != 0.0)
+                            .then(|| (base * libm::exp2(semitones / 12.0)).clamp(min, max));
                         set_lock(&mut next, id, value);
                     }
                     StepEdit::Lock(id, value) => set_lock(&mut next, &id, value),

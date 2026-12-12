@@ -10,6 +10,7 @@
 //! them sounding after it lifts, until Hold goes off.
 
 use confu_song::{Step, Track, TrackKind};
+use core::ops::RangeInclusive;
 
 /// The keyboard's reach either way from the root, in semitones.
 pub const REACH: i32 = 24;
@@ -20,7 +21,7 @@ pub const PLAYED: f64 = 0.8;
 /// A key pressed from the keyboard sounds this long: no release comes.
 pub const TAP_MS: f64 = 160.0;
 /// The notes a key can play: the MIDI range.
-const NOTES: core::ops::RangeInclusive<i32> = 0..=127;
+const NOTES: RangeInclusive<i32> = 0..=127;
 /// MIDI's C4, where the engine's pitch is 0.
 const C4: f64 = 60.0;
 /// Chords take the major scale when the track's has not seven notes.
@@ -180,6 +181,27 @@ pub fn chord(track: &Track, semis: i32) -> Vec<i32> {
 fn midi(track: &Track, semis: i32) -> Option<i32> {
     let (root, _) = scale(track)?;
     Some((C4 + root * 12.0).round() as i32 + semis)
+}
+
+/// The notes, in semitones from the root, a melodic step of `track`
+/// reaches: MIDI's range. None for a drum track.
+pub fn reach(track: &Track) -> Option<RangeInclusive<i32>> {
+    let root = midi(track, 0)?;
+    Some(NOTES.start() - root..=NOTES.end() - root)
+}
+
+/// `from` moved `by` notes along the track's scale, from the scale note
+/// nearest it, within reach. A walk of none stays put.
+pub fn walk(track: &Track, from: i32, by: i32) -> Option<i32> {
+    if by == 0 {
+        return Some(from);
+    }
+    let notes: Vec<i32> = reach(track)?.filter(|&n| on_scale(track, n)).collect();
+    let nearest = (0..notes.len()).min_by_key(|&i| (notes[i] - from).abs())?;
+    let at = nearest
+        .saturating_add_signed(by as isize)
+        .min(notes.len() - 1);
+    Some(notes[at])
 }
 
 /// The note `semis` from the track's root, named as C4 is middle C.

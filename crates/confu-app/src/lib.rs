@@ -8,6 +8,7 @@ pub mod control;
 mod functions;
 pub mod keys;
 pub mod link;
+mod locks;
 mod pads;
 pub mod page;
 pub mod play;

@@ -174,7 +174,8 @@ the track, and hold and drag it to move it.
 The sixteen pads are sixteen steps of the selected track. Tap a pad to
 light it, tap again to clear it. Slide across pads to paint: starting from
 a dark pad paints, starting from a lit one erases. Hold a pad to edit its
-step: drag up and down for how hard it plays, sideways for its note.
+step: drag up and down for how hard it plays, sideways for its note along
+the scale (on drums its tuning, or its timing on a drum without one).
 
 <!-- more -->
 
@@ -201,6 +202,11 @@ the knobs under the screen edit its step:
 - **Pick several steps**: hold one pad and tap others. They stay picked
   after you let go, and every edit reaches all of them: a note change
   moves each by the same interval. Double tap any pad to end the pick.
+- **The step boxes.** While steps are picked, the bar over the pads shows
+  the held step's **Note** (**Pitch** on drums), **Velo**, **Micro** and
+  **Cond**. Drag a box up or down, scroll over it, or use the arrow keys
+  (with Shift, an octave or ten) to turn every picked step that plays. A
+  note box moves a semitone at a time; a picked phrase keeps its shape.
 - **COPY** copies the picked steps or, with none picked, the bar on show
   of every track. **PASTE** puts copied steps from the first picked step,
   and a copied bar on the bar on show. **CLEAR** empties the picked steps
@@ -251,7 +257,7 @@ every few loops.
 | Not fill | Only while FILL is not held. |
 | First | Only on the first loop after Play or a pattern change. |
 | Not first | On every loop but the first. |
-| 2 of 4, and the others | On loop 2 of every 4: the 2nd, 6th, 10th… Cycles of 2, 3, 4 and 8 loops. |
+| 2 of 4, and the others | On loop 2 of every 4: the 2nd, 6th, 10th… Cycles of 2 to 8 loops. |
 
 A condition is checked first, then chance. The track's **Seed** sets the
 dice: the same seed gives the same "random" every time you press Play, so a

@@ -1173,6 +1173,110 @@ fn a_held_pad_picks_and_a_double_tap_ends_the_pick() {
     assert!(*d.app.session().project() == song, "the song stays");
 }
 
+/// Holds pad `n` with finger 1 until it picks, drags it `by` points in
+/// steps, and lifts it.
+fn hold_and_drag(d: &mut Driver, n: usize, by: Vec2) {
+    let (at, scale) = (d.pad(n), d.scale());
+    d.fingers(&[(1, Phase::Down, at)]);
+    d.idle(400.0);
+    for k in 1..=4 {
+        d.fingers(&[(1, Phase::Move, at + by * scale * k as f32 / 4.0)]);
+    }
+    d.fingers(&[(1, Phase::Up, at + by * scale)]);
+}
+
+/// The focused track's step `n`'s pitch lock, in semitones.
+fn pitch_lock(d: &Driver, n: usize) -> Option<i32> {
+    let project = d.app.session().project();
+    let track = &project.tracks()[d.track("Kick")];
+    project.pitch_lock(track, &d.step_at(n)?)
+}
+
+/// S1: a held lit pad's drag edits its step, one undo step a drag: up and
+/// down its velocity; sideways a melodic step's note along the scale, a
+/// tuned drum's pitch, or else its timing.
+#[test]
+fn a_held_pads_drag_edits_its_step() {
+    let mut d = Driver::new();
+    d.focus_track("Kick");
+    let before = d.step_at(0).expect("a lit kick");
+    hold_and_drag(&mut d, 0, vec2(0.0, -16.0));
+    assert_eq!(
+        d.step_at(0).map(|s| s.velocity),
+        Some(0.95),
+        "1.6 points a point"
+    );
+    assert_eq!(d.said(), Some(Text::VelocitySaid.with(95)));
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.step_at(0), Some(before), "one undo step");
+
+    hold_and_drag(&mut d, 4, vec2(36.0, 0.0));
+    assert_eq!(pitch_lock(&d, 4), Some(2), "a semitone every 18 points");
+    assert_eq!(pitch_lock(&d, 0), None, "the held pad's step only");
+
+    d.focus_track("Clap");
+    hold_and_drag(&mut d, 12, vec2(-8.0, 0.0));
+    assert_eq!(
+        d.step_at(12).map(|s| s.micro),
+        Some(-0.02),
+        "untuned: the timing"
+    );
+
+    d.focus_track("Bass");
+    hold_and_drag(&mut d, 0, vec2(52.0, 0.0));
+    // From A along A minor: B, then C.
+    assert_eq!(d.step_at(0).and_then(|s| s.note), Some(3));
+    assert_eq!(d.said(), Some(Text::NoteSaid.with("C2")));
+}
+
+/// S1: while steps are picked the bar shows the held step's locks in
+/// boxes in the length's place; a box turns every picked step that plays,
+/// a note by one interval, and the length comes back when the pick ends.
+#[test]
+fn the_lock_boxes_turn_every_picked_step() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    assert!(d.shows(Text::Steps.name()) && !d.shows(Text::StepNote.name()));
+    let held = d.pad(0);
+    d.fingers(&[(1, Phase::Down, held)]);
+    d.idle(400.0);
+    for n in [3, 6, 1] {
+        let at = d.pad(n);
+        d.fingers(&[(2, Phase::Down, at)]);
+        d.fingers(&[(2, Phase::Up, at)]);
+    }
+    d.fingers(&[(1, Phase::Up, held)]);
+    assert_eq!(d.picks(), [0, 1, 3, 6]);
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::Steps.name()));
+    assert_eq!(
+        d.node(Text::StepNote.name()).value(),
+        Some("A1"),
+        "the held step's"
+    );
+
+    d.assist(Text::StepNote.name(), Action::Increment, None);
+    let notes = [0, 3, 6].map(|n| d.step_at(n).and_then(|s| s.note));
+    assert_eq!(notes, [Some(1), Some(1), Some(13)], "a semitone each");
+    assert!(!d.lit(1), "a dark picked step stays dark");
+    let set = Some(ActionData::NumericValue(40.0));
+    d.assist(Text::StepVelocity.name(), Action::SetValue, set);
+    let velocities = [0, 3, 6].map(|n| d.step_at(n).map(|s| s.velocity));
+    assert_eq!(velocities, [Some(0.4); 3]);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(
+        d.step_at(3).map(|s| s.velocity),
+        Some(0.85),
+        "one undo step"
+    );
+
+    d.tap_at(held);
+    d.tap_at(held);
+    assert!(d.picks().is_empty());
+    d.frame(Vec::new());
+    assert!(d.shows(Text::Steps.name()) && !d.shows(Text::StepNote.name()));
+}
+
 /// D3, S1: a focused pad takes Enter and Space, and the arrows move along
 /// and across the pads.
 #[test]
@@ -1357,6 +1461,15 @@ fn the_tools_copy_paste_and_clear_in_one_step_each() {
     d.fingers(&[(1, Phase::Up, held)]);
     d.tap(Text::Copy.name());
     assert_eq!(d.said(), Some(Text::StepCopied.name().to_owned()));
+    // And paste from the first picked step.
+    assert!(d.lit(0) && !d.lit(2));
+    d.later(400.0);
+    d.tap(&Text::Pad.with(3));
+    d.later(400.0);
+    d.tap(&Text::Pad.with(1));
+    assert_eq!(d.picks(), [2]);
+    d.tap(Text::Paste.name());
+    assert_eq!(d.step_at(2), d.step_at(0));
 }
 
 /// S1: a track lengthened shows its later bars; shortened, the steps past

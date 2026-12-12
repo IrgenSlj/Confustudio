@@ -360,6 +360,8 @@ pub struct Seq<'a> {
     /// The function keys' modes, and the keys sounding.
     pub modes: &'a Modes,
     pub sounding: &'a Sounding,
+    /// The step the lock boxes show, while steps are picked.
+    pub held: Option<usize>,
 }
 
 /// Draws the sequencer in `middle`.
@@ -384,7 +386,7 @@ pub fn show(
     tray(ui, grid.functions, c.recess);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
-    bar::show(ui, &grid, session, lit, tokens, asks);
+    bar::show(ui, &grid, session, (lit, seq.held), tokens, asks);
     let Some(focus) = focus else {
         return;
     };

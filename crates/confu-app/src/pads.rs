@@ -11,6 +11,7 @@
 //! taps add or drop pads until a double tap ends the pick. Every finger is
 //! its own press.
 
+use crate::locks::Axis;
 use egui::{Pos2, Rect, pos2, vec2};
 
 /// Pads a page: one bar of steps.
@@ -32,6 +33,8 @@ const GAP: f32 = 10.0;
 pub const HOLD_MS: f64 = 360.0;
 /// Two taps closer than this are a double tap.
 const DOUBLE_MS: f64 = 300.0;
+/// Points a held pad's drag goes before it picks its axis.
+const SLOP: f32 = 8.0;
 
 /// A painted step's velocity from the slide's speed, in points a
 /// millisecond: `BASE + SPEED · speed`, within `LEAST..=1`, to the
@@ -87,7 +90,9 @@ pub enum Ask {
     Toggle(usize),
     /// Give the step the track's plain step.
     Reset(usize),
-    /// Add the step to the pick.
+    /// A press rested on the step: add it to the pick, and show its locks.
+    Hold(usize),
+    /// Another finger landed on the step while one holds: add it.
     Pick(usize),
     /// Add the step to the pick or drop it.
     Flip(usize),
@@ -105,10 +110,23 @@ pub enum Ask {
         /// How hard a lit step plays.
         velocity: f64,
     },
-    /// The slide by `hold` ended: what it painted is one undo step.
-    Painted(u64),
-    /// The slide by `hold` was called off: what it painted comes back.
-    Unpainted(u64),
+    /// The held pad under `hold` dragged `by` points along `axis`, up or
+    /// right, since it landed: its step takes the edit the drag makes.
+    Drag {
+        /// The drag.
+        hold: u64,
+        /// The step.
+        step: usize,
+        /// Which way.
+        axis: Axis,
+        /// How far.
+        by: f32,
+    },
+    /// The slide or drag by `hold` ended: what it changed is one undo step.
+    Done(u64),
+    /// The slide or drag by `hold` was called off: what it changed comes
+    /// back.
+    Undone(u64),
 }
 
 /// What a press is doing.
@@ -122,6 +140,8 @@ enum State {
     Joined,
     /// It slid off its pad: it paints, `painted` the steps so far.
     Paint { erase: bool, painted: u64 },
+    /// It held a lit pad and dragged: it edits the step along `Axis`.
+    Drag(Axis),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -130,6 +150,8 @@ struct Press {
     step: usize,
     /// The step was lit when the press landed.
     lit: bool,
+    /// Where and when it landed.
+    origin: Pos2,
     landed: f64,
     /// The last place and time the slide's speed was taken from.
     last: (Pos2, f64),
@@ -160,6 +182,7 @@ impl Pads {
             hold,
             step,
             lit,
+            origin: at,
             landed: now_ms,
             last: (at, now_ms),
             state: if joins { State::Joined } else { State::Tap },
@@ -172,13 +195,15 @@ impl Pads {
         for p in &mut self.presses {
             if p.state == State::Tap && now_ms - p.landed >= HOLD_MS {
                 p.state = State::Held;
-                asks.push(Ask::Pick(p.step));
+                asks.push(Ask::Hold(p.step));
             }
         }
     }
 
     /// `hold` moved to `at` at `now_ms`, over the pad of `over` if any:
-    /// its step and whether it is lit.
+    /// its step and whether it is lit. Before the hold a slide paints;
+    /// after it, a drag past [`SLOP`] edits a lit pad's step, up and down
+    /// or sideways, whichever it went further first.
     pub fn moved(
         &mut self,
         hold: u64,
@@ -194,6 +219,27 @@ impl Pads {
             State::Paint { erase, painted } => (erase, painted),
             // A slide starts on another pad, before the press holds.
             State::Tap if over.is_some_and(|(step, _)| step != p.step) => (p.lit, 1 << p.step),
+            State::Held | State::Drag(_) if p.lit => {
+                let d = at - p.origin;
+                let axis = match p.state {
+                    State::Drag(axis) => axis,
+                    _ if d.x.abs().max(d.y.abs()) < SLOP => return,
+                    _ if d.x.abs() > d.y.abs() => Axis::Across,
+                    _ => Axis::Up,
+                };
+                p.state = State::Drag(axis);
+                let by = match axis {
+                    Axis::Across => d.x,
+                    Axis::Up => -d.y,
+                };
+                asks.push(Ask::Drag {
+                    hold,
+                    step: p.step,
+                    axis,
+                    by,
+                });
+                return;
+            }
             _ => return,
         };
         let (from, then) = p.last;
@@ -229,7 +275,7 @@ impl Pads {
     pub fn up(&mut self, hold: u64, now_ms: f64, picking: bool) -> Option<Ask> {
         let p = self.remove(hold)?;
         match p.state {
-            State::Paint { .. } => Some(Ask::Painted(hold)),
+            State::Paint { .. } | State::Drag(_) => Some(Ask::Done(hold)),
             State::Held | State::Joined => None,
             State::Tap => {
                 let double = self.tapped.take();
@@ -251,11 +297,11 @@ impl Pads {
         }
     }
 
-    /// `hold` was called off: it changes nothing, and what it painted
-    /// comes back.
+    /// `hold` was called off: it changes nothing, and what it painted or
+    /// dragged comes back.
     pub fn cancel(&mut self, hold: u64) -> Option<Ask> {
         let p = self.remove(hold)?;
-        matches!(p.state, State::Paint { .. }).then_some(Ask::Unpainted(hold))
+        matches!(p.state, State::Paint { .. } | State::Drag(_)).then_some(Ask::Undone(hold))
     }
 
     /// Whether `hold` is a press on a pad.
@@ -272,7 +318,7 @@ impl Pads {
     pub fn pressed(&self, step: usize) -> Option<bool> {
         let on = || self.presses.iter().filter(move |p| p.step == step);
         on().next()?;
-        Some(on().any(|p| matches!(p.state, State::Held | State::Joined)))
+        Some(on().any(|p| matches!(p.state, State::Held | State::Joined | State::Drag(_))))
     }
 
     fn remove(&mut self, hold: u64) -> Option<Press> {
@@ -284,6 +330,49 @@ impl Pads {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_lit_pad_drags_along_the_way_it_went_first() {
+        let mut pads = Pads::default();
+        let mut asks = Vec::new();
+        pads.down(1, 3, true, AT, 0.0);
+        pads.tick(400.0, &mut asks);
+        assert_eq!(asks, [Ask::Hold(3)]);
+        asks.clear();
+        pads.moved(1, Some((3, true)), pos2(5.0, -5.0), 410.0, &mut asks);
+        assert!(asks.is_empty(), "within the slop");
+        pads.moved(1, Some((3, true)), pos2(3.0, -9.0), 420.0, &mut asks);
+        pads.moved(1, Some((7, false)), pos2(40.0, -20.0), 430.0, &mut asks);
+        let drag = |by| Ask::Drag {
+            hold: 1,
+            step: 3,
+            axis: Axis::Up,
+            by,
+        };
+        assert_eq!(asks, [drag(9.0), drag(20.0)], "up stays up, over any pad");
+        assert_eq!(pads.pressed(3), Some(true));
+        assert_eq!(pads.up(1, 500.0, true), Some(Ask::Done(1)));
+
+        // A dark pad held does not drag; one held sideways goes across.
+        pads.down(2, 4, false, AT, 1000.0);
+        pads.tick(1400.0, &mut asks);
+        asks.clear();
+        pads.moved(2, Some((5, false)), pos2(30.0, 0.0), 1410.0, &mut asks);
+        assert!(asks.is_empty());
+        assert_eq!(pads.cancel(2), None);
+        pads.down(3, 4, true, AT, 2000.0);
+        pads.tick(2400.0, &mut asks);
+        asks.clear();
+        pads.moved(3, None, pos2(-12.0, 4.0), 2410.0, &mut asks);
+        let across = Ask::Drag {
+            hold: 3,
+            step: 4,
+            axis: Axis::Across,
+            by: -12.0,
+        };
+        assert_eq!(asks, [across]);
+        assert_eq!(pads.cancel(3), Some(Ask::Undone(3)));
+    }
 
     fn middle() -> Rect {
         // The middle of the device at its laid out size.
@@ -337,7 +426,7 @@ mod tests {
         assert!(asks.is_empty());
         assert_eq!(pads.pressed(2), Some(false));
         pads.tick(HOLD_MS, &mut asks);
-        assert_eq!(asks, [Ask::Pick(2)]);
+        assert_eq!(asks, [Ask::Hold(2)]);
         assert_eq!(pads.pressed(2), Some(true));
         // A second finger joins the pick as it lands, and lifts quietly.
         assert_eq!(pads.down(2, 7, false, AT, 400.0), Some(Ask::Pick(7)));
@@ -391,7 +480,7 @@ mod tests {
         // The hold timer no longer runs, and the lift ends the stroke.
         pads.tick(5000.0, &mut asks);
         assert_eq!(asks.len(), 1);
-        assert_eq!(pads.up(1, 5000.0, false), Some(Ask::Painted(1)));
+        assert_eq!(pads.up(1, 5000.0, false), Some(Ask::Done(1)));
     }
 
     #[test]
@@ -407,7 +496,7 @@ mod tests {
             velocity: BASE,
         };
         assert_eq!(asks, [erase(5), erase(6)]);
-        assert_eq!(pads.cancel(1), Some(Ask::Unpainted(1)));
+        assert_eq!(pads.cancel(1), Some(Ask::Undone(1)));
         assert!(pads.idle());
         // A cancelled tap does nothing.
         pads.down(2, 5, true, AT, 0.0);
@@ -421,7 +510,7 @@ mod tests {
         pads.down(1, 0, false, AT, 0.0);
         pads.tick(HOLD_MS, &mut asks);
         pads.moved(1, Some((1, false)), AT, 400.0, &mut asks);
-        assert_eq!(asks, [Ask::Pick(0)]);
+        assert_eq!(asks, [Ask::Hold(0)]);
         assert_eq!(pads.up(1, 500.0, true), None);
     }
 

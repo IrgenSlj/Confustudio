@@ -8,6 +8,10 @@
 //! go, one edit, and the arrow and page keys step it. The dots are the
 //! track's bars: a finger on them, or the wheel over them, shows another
 //! on the pads. Which bar shows is the selection's, not the song's.
+//!
+//! While steps are picked, lock boxes take the length's place: each shows
+//! a lock of the step held or picked last and turns it on every picked
+//! step that plays, as a slider like the steps screen.
 
 use confu_session::Session;
 use confu_song::{BAR_STEPS, Command, STEPS};
@@ -25,6 +29,7 @@ use egui::{
 use std::time::Duration;
 
 use crate::app::Action;
+use crate::locks::{self, Lock};
 use crate::pads::{COLUMNS, Grid};
 use crate::seq::{Focus, layer, mix};
 use crate::view::{self, Asks};
@@ -39,6 +44,12 @@ const HOLD_S: f64 = 0.5;
 /// Points of drag a step on the steps screen, and of wheel a bar.
 const DRAG_STEP: f32 = 8.0;
 const WHEEL_BAR: f32 = 40.0;
+
+/// Points of wheel a lock box turns a unit; the height of its caption,
+/// and the caption's size.
+const WHEEL_UNIT: f32 = 30.0;
+const BOX_CAPTION: f32 = 13.0;
+const BOX_CAPTION_SIZE: f32 = 10.0;
 
 /// Inside the bar, at the sides and above and below; between its parts.
 const INSIDE: Vec2 = vec2(5.0, 4.0);
@@ -180,12 +191,12 @@ struct Look<'a> {
 }
 
 /// Draws the bar, its keys for `focus` if a track is focused, and asks for
-/// what they do.
+/// what they do; the lock boxes for `held` while steps are picked.
 pub fn show(
     ui: &Ui,
     grid: &Grid,
     session: &Session,
-    focus: Option<(&Focus<'_>, Rgba)>,
+    (focus, held): (Option<(&Focus<'_>, Rgba)>, Option<usize>),
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
@@ -198,7 +209,13 @@ pub fn show(
     };
     let look = Look { tokens, led };
     let label = &tokens.styles.label_11;
-    let caption = Text::Length.name().to_uppercase();
+    let picks = session.selection().picks();
+    let caption = match (held, picks.iter().count()) {
+        (None, _) | (_, 0) => Text::Length.name().to_owned(),
+        (Some(step), 1) => Text::StepPicked.with(step + 1),
+        (Some(_), n) => Text::StepsPicked.with(n),
+    };
+    let caption = caption.to_uppercase();
     let ink = colour(c.dark_key_ink);
     let painter = ui.painter();
     let job = word(
@@ -215,39 +232,10 @@ pub fn show(
     );
     painter.galley(at, galley, ink);
 
-    let length = focus.length() as u32;
-    let shift = ui.input(|i| i.modifiers.shift);
-    let id = Id::unique("length");
-    let (less, more) = presets(length);
-    let presets = [
-        (layout.less, Text::LengthShorter, "‹ BAR", less),
-        (layout.more, Text::LengthLonger, "BAR ›", more),
-    ];
-    for (rect, text, face, to) in presets {
-        if let Some(every) = preset(ui, (rect, id.with(text)), (text, face), to.is_some(), &look)
-            && let Some(to) = to
-        {
-            asks.actions.push(Action::Length {
-                length: to,
-                every: every || shift,
-            });
-        }
+    match held.filter(|_| !picks.is_empty()) {
+        Some(held) => boxes(ui, &layout, session, (focus, held), &look, asks),
+        None => length(ui, &layout, focus, &look, asks),
     }
-    let steps = [
-        (layout.shorter, Text::StepShorter, "−", -1),
-        (layout.longer, Text::StepLonger, "+", 1),
-    ];
-    for (rect, text, face, by) in steps {
-        let to = moved(length, by);
-        let r = key(ui, (rect, id.with(text)), (text, face), to != length, &look);
-        if r.clicked() {
-            asks.actions.push(Action::Length {
-                length: to,
-                every: shift,
-            });
-        }
-    }
-    screen(ui, layout.screen, id.with(Text::Steps), length, &look, asks);
     dots(ui, &layout, session, focus, &look, asks);
 
     let tools = [
@@ -268,6 +256,205 @@ pub fn show(
             asks.actions.push(action);
         }
     }
+}
+
+/// The length's keys round the steps screen.
+fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &mut Asks) {
+    let length = focus.length() as u32;
+    let shift = ui.input(|i| i.modifiers.shift);
+    let id = Id::unique("length");
+    let (less, more) = presets(length);
+    let presets = [
+        (layout.less, Text::LengthShorter, "‹ BAR", less),
+        (layout.more, Text::LengthLonger, "BAR ›", more),
+    ];
+    for (rect, text, face, to) in presets {
+        if let Some(every) = preset(ui, (rect, id.with(text)), (text, face), to.is_some(), look)
+            && let Some(to) = to
+        {
+            asks.actions.push(Action::Length {
+                length: to,
+                every: every || shift,
+            });
+        }
+    }
+    let steps = [
+        (layout.shorter, Text::StepShorter, "−", -1),
+        (layout.longer, Text::StepLonger, "+", 1),
+    ];
+    for (rect, text, face, by) in steps {
+        let to = moved(length, by);
+        let r = key(ui, (rect, id.with(text)), (text, face), to != length, look);
+        if r.clicked() {
+            asks.actions.push(Action::Length {
+                length: to,
+                every: shift,
+            });
+        }
+    }
+    screen(ui, layout.screen, id.with(Text::Steps), length, look, asks);
+}
+
+/// The lock boxes over the length's place, one for each lock the track's
+/// steps take, showing `held`'s.
+fn boxes(
+    ui: &Ui,
+    layout: &Layout,
+    session: &Session,
+    (focus, held): (&Focus<'_>, usize),
+    look: &Look<'_>,
+    asks: &mut Asks,
+) {
+    let locks = Lock::of(session.project(), focus.track);
+    let (left, right) = (layout.less.left(), layout.more.right());
+    let n = locks.len() as f32;
+    let width = (right - left - GAP * (n - 1.0)) / n;
+    let id = Id::unique("locks");
+    for (i, &lock) in locks.iter().enumerate() {
+        let x = left + i as f32 * (width + GAP);
+        let rect = Rect::from_x_y_ranges(x..=x + width, layout.screen.y_range());
+        let at = (rect, id.with(lock));
+        lock_box(ui, at, session, (focus, held), lock, look, asks);
+    }
+}
+
+/// Points of drag on a lock box that turn it a unit.
+fn drag_unit(lock: Lock) -> f32 {
+    match lock {
+        Lock::Note | Lock::Pitch => 8.0,
+        Lock::Velocity => 2.0,
+        Lock::Micro => 3.0,
+        Lock::Condition => 14.0,
+    }
+}
+
+/// A lock box: the held step's lock on a screen under its caption, and a
+/// slider. Dragged up or down it turns the picked steps live, one
+/// gesture; the wheel, the arrows (with Shift, by a stride) and assistive
+/// tools turn them an edit at a time. Faded, showing dashes, while the
+/// held step is dark.
+fn lock_box(
+    ui: &Ui,
+    (rect, id): (Rect, Id),
+    session: &Session,
+    (focus, held): (&Focus<'_>, usize),
+    lock: Lock,
+    look: &Look<'_>,
+    asks: &mut Asks,
+) {
+    let (project, track) = (session.project(), focus.track);
+    let step = focus.step(held);
+    let value = step.map(|s| lock.value(project, track, s));
+    let (name, caption) = lock.text();
+    let sense = if value.is_some() {
+        Sense::drag()
+    } else {
+        Sense::hover()
+    };
+    let r = view::tip(ui.interact(rect, id, sense), name);
+    let range = lock.range(track);
+    let within = |v: i32| v.clamp(*range.start(), *range.end());
+    if let (Some(step), Some(value)) = (step, value) {
+        let turn = |to: i32| {
+            let picks = session.selection().picks();
+            let at = (track, focus.pattern);
+            locks::turn(project, at, (step, picks.iter()), lock, to)
+        };
+        if r.drag_started() {
+            ui.data_mut(|d| d.insert_temp(id, value));
+        }
+        if r.dragged() {
+            let from: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(value);
+            let by = -r.total_drag_delta().map_or(0.0, |d| d.y) / drag_unit(lock);
+            asks.actions.push(Action::Gesture {
+                id: r.id.value(),
+                command: turn(within(from + by.round() as i32)),
+            });
+        }
+        let mut by = 0;
+        if r.hovered() {
+            let wheel = id.with("wheel");
+            let turned = ui.data(|d| d.get_temp::<f32>(wheel)).unwrap_or(0.0)
+                + ui.input(|i| i.smooth_scroll_delta().y);
+            let units = (turned / WHEEL_UNIT).trunc();
+            ui.data_mut(|d| d.insert_temp(wheel, turned - units * WHEEL_UNIT));
+            by += units as i32;
+        }
+        if r.has_focus() {
+            let filter = EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..EventFilter::default()
+            };
+            ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+            // Shift first: a plain key takes Shift with it.
+            by += ui.input_mut(|i| {
+                arrows(i, Modifiers::SHIFT) * lock.stride() + arrows(i, Modifiers::NONE)
+            });
+        }
+        let set = ui.input(|i| {
+            let asked = |action| i.num_accesskit_action_requests(r.id, action);
+            by += view::count(
+                asked(accesskit::Action::Increment),
+                asked(accesskit::Action::Decrement),
+            );
+            (i.accesskit_action_requests(r.id, accesskit::Action::SetValue))
+                .filter_map(|request| match request.data {
+                    Some(ActionData::NumericValue(v)) => Some(v.round() as i32),
+                    _ => None,
+                })
+                .last()
+        });
+        let to = set.or((by != 0).then_some(value + by)).map(within);
+        if let Some(command) = to.and_then(turn) {
+            asks.actions.push(Action::Edit(command));
+        }
+    }
+
+    let shown = value.map(|v| lock.shown(track, v));
+    let info = f64::from(value.unwrap_or(0));
+    r.widget_info(|| WidgetInfo::slider(value.is_some(), info, name.name()));
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_min_numeric_value(f64::from(*range.start()));
+        node.set_max_numeric_value(f64::from(*range.end()));
+        node.set_numeric_value_step(1.0);
+        if let (Some(value), Some((_, spoken))) = (value, &shown) {
+            node.set_value(spoken.as_str());
+            node.add_action(accesskit::Action::SetValue);
+            if value < *range.end() {
+                node.add_action(accesskit::Action::Increment);
+            }
+            if value > *range.start() {
+                node.add_action(accesskit::Action::Decrement);
+            }
+        }
+    });
+
+    let (c, s) = (&look.tokens.colours, &look.tokens.sizes);
+    let corners = screen_corners(s.radius_edge as u8, s.radius_step as u8);
+    let mut painter = ui.painter().clone();
+    if value.is_none() {
+        painter.multiply_opacity(IDLE);
+    }
+    paint::rounded_box(
+        &painter,
+        rect,
+        corners,
+        c.screen,
+        &look.tokens.shadows.screen,
+    );
+    let family = FontFamily::Name(view::DISPLAY.into());
+    let display = &look.tokens.styles.display_28;
+    let ink = colour(c.screen_ink);
+    let top = rect.top() + INSIDE.y;
+    let band = Rect::from_x_y_ranges(rect.x_range(), top..=top + BOX_CAPTION);
+    let words = caption.name().to_uppercase();
+    let job = word(&words, family, BOX_CAPTION_SIZE, display.tracking, ink);
+    centred(&painter, band, job, ink);
+    let figure = Rect::from_x_y_ranges(rect.x_range(), band.bottom()..=rect.bottom());
+    let text = shown.map_or_else(|| "--".to_owned(), |(text, _)| text);
+    figures(&painter, figure.shrink2(vec2(INSIDE.x, 0.0)), &text, look);
+    ring(ui, &r, corners, look);
 }
 
 /// `text` set in `family` at `size`, spaced by `tracking` of it.
@@ -449,13 +636,7 @@ fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut 
     });
 
     let (c, s) = (&look.tokens.colours, &look.tokens.sizes);
-    let (edge, step) = (s.radius_edge as u8, s.radius_step as u8);
-    let corners = CornerRadius {
-        nw: edge,
-        ne: edge,
-        sw: edge,
-        se: step,
-    };
+    let corners = screen_corners(s.radius_edge as u8, s.radius_step as u8);
     let painter = ui.painter();
     paint::rounded_box(
         painter,
@@ -464,9 +645,36 @@ fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut 
         c.screen,
         &look.tokens.shadows.screen,
     );
+    figures(painter, rect, &shown.to_string(), look);
+    ring(ui, &r, corners, look);
+}
+
+/// A screen's corners: rounded like the device, most at the lower right.
+fn screen_corners(edge: u8, step: u8) -> CornerRadius {
+    CornerRadius {
+        nw: edge,
+        ne: edge,
+        sw: edge,
+        se: step,
+    }
+}
+
+/// `text` in the display face, glowing in the LED, centred in `rect`:
+/// smaller than its size if it would not fit across.
+fn figures(painter: &Painter, rect: Rect, text: &str, look: &Look<'_>) {
     let display = &look.tokens.styles.display_28;
     let family = FontFamily::Name(view::DISPLAY.into());
-    let figures = shown.to_string();
+    let ink = colour(look.tokens.colours.screen_ink);
+    let wide = (painter.layout_job(word(
+        text,
+        family.clone(),
+        display.size,
+        display.tracking,
+        ink,
+    )))
+    .size()
+    .x;
+    let size = display.size * (rect.width() / wide).min(1.0);
     let glow = colour(look.led).gamma_multiply(GLOW_OPACITY);
     for d in [
         vec2(-GLOW, 0.0),
@@ -474,33 +682,32 @@ fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut 
         vec2(0.0, -GLOW),
         vec2(0.0, GLOW),
     ] {
-        let job = word(
-            &figures,
-            family.clone(),
-            display.size,
-            display.tracking,
-            glow,
-        );
+        let job = word(text, family.clone(), size, display.tracking, glow);
         centred(painter, rect.translate(d), job, glow);
     }
-    let ink = colour(c.screen_ink);
     centred(
         painter,
         rect,
-        word(&figures, family, display.size, display.tracking, ink),
+        word(text, family, size, display.tracking, ink),
         ink,
     );
-    ring(ui, &r, corners, look);
 }
 
 /// Steps the focused screen's keys move the length with `modifiers`: the
 /// arrows one, the page keys a bar.
 fn keyed(i: &mut InputState, modifiers: Modifiers) -> i32 {
     let mut n = |key| i32::try_from(i.count_and_consume_key(modifiers, key)).unwrap_or(0);
+    let pages = n(Key::PageUp) - n(Key::PageDown);
+    arrows(i, modifiers) + pages * BAR_STEPS as i32
+}
+
+/// Units the arrows with `modifiers` turn a focused slider: up and right
+/// one more, down and left one less.
+fn arrows(i: &mut InputState, modifiers: Modifiers) -> i32 {
+    let mut n = |key| i32::try_from(i.count_and_consume_key(modifiers, key)).unwrap_or(0);
     let up = n(Key::ArrowUp) + n(Key::ArrowRight);
     let down = n(Key::ArrowDown) + n(Key::ArrowLeft);
-    let pages = n(Key::PageUp) - n(Key::PageDown);
-    up - down + pages * BAR_STEPS as i32
+    up - down
 }
 
 /// The bars' dots. A press on them, and each place it slides to, shows

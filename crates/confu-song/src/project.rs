@@ -774,6 +774,26 @@ impl Project {
         self.params.get(&block)?.get(id).copied()
     }
 
+    /// Where a step's pitch lock on `track` moves from: the param it
+    /// locks, the value that plays without a lock, and the param's range.
+    /// None when the voice has no pitch to lock.
+    pub fn pitch_base(&self, track: &Track) -> Option<(&'static str, f64, (f64, f64))> {
+        let id = track.pitch_param()?;
+        let d = track.target_descriptor();
+        let p = &d.params[d.param_index(id)?];
+        let base = (self.param(track.target, id))
+            .unwrap_or_else(|| self.parameter_default(track.target, p));
+        Some((id, base, (f64::from(p.min), f64::from(p.max))))
+    }
+
+    /// `step`'s pitch lock on `track` in whole semitones from where the
+    /// voice plays without one. None without a lock.
+    pub fn pitch_lock(&self, track: &Track, step: &Step) -> Option<i32> {
+        let (id, base, _) = self.pitch_base(track)?;
+        let (_, locked) = step.locks.iter().find(|(k, _)| k == id)?;
+        (base > 0.0 && *locked > 0.0).then(|| (12.0 * (locked / base).log2()).round() as i32)
+    }
+
     /// The default in this routing context. Inserts keep a dry path; a
     /// return channel's pedal is wet only (the dry signal is already in the
     /// mix). A space pedal built for returns (its dry rests at zero) starts

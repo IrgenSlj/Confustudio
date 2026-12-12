@@ -130,6 +130,38 @@ strings! {
     ChordsOn: "Chords on";
     ChordsOff: "Chords off";
 
+    // The boxes on the bar while steps are picked.
+    StepPicked: "Step {}";
+    StepsPicked: "{} steps";
+    StepNote: "Step note", "The picked steps' note. Several picked move by the same interval. Drag up or down, scroll or use the arrow keys.";
+    StepPitch: "Step pitch", "The picked steps' pitch in semitones. Drag up or down, scroll or use the arrow keys.";
+    StepVelocity: "Step velocity", "How hard the picked steps play. Drag up or down, scroll or use the arrow keys.";
+    StepTiming: "Step timing", "How early or late the picked steps play, in hundredths of a step. Drag up or down, scroll or use the arrow keys.";
+    StepCondition: "Step condition", "On which loops the picked steps play. Drag up or down, scroll or use the arrow keys. [More](#chance-and-conditions)";
+    NoteBox: "Note";
+    PitchBox: "Pitch";
+    VelocityBox: "Velo";
+    MicroBox: "Micro";
+    ConditionBox: "Cond";
+    Semitones: "{} semitones";
+    Percent: "{}%";
+    OfAStep: "{}% of a step";
+    Always: "Always";
+    AlwaysShort: "Alw";
+    First: "First";
+    FirstShort: "1st";
+    NotFirst: "Not first";
+    NotFirstShort: "!1st";
+    Fill: "Fill";
+    FillShort: "Fill";
+    NotFill: "Not fill";
+    NotFillShort: "!Fill";
+    OfLoops: "Loop {}";
+    PitchSaid: "Pitch {}";
+    VelocitySaid: "Velo {}%";
+    MicroSaid: "Micro {}%";
+    PlaysSaid: "Plays {}";
+
     // Key command groups.
     Transport: "Transport";
     Views: "Views";
