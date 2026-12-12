@@ -45,6 +45,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.poly", 16.5),      // 3.28, six voices, OTA, chorus, all sources (2026-12-05)
     ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
     ("confu.acid", 3.0),       // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
+    ("confu.midi_out", 0.25),  // encodes events only
 ];
 
 /// Params that put a module under its worst load where the defaults do not

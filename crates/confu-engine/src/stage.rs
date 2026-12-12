@@ -178,6 +178,18 @@ impl Engine {
         }
         core::mem::swap(&mut self.slots, &mut graph.slots);
         core::mem::swap(&mut self.order, &mut graph.order);
+        // An external instrument that leaves lets go of its keys.
+        for slot in graph.slots.iter_mut().flatten() {
+            if let Some(out) = slot.module.midi_out() {
+                out.release_all(0);
+                crate::take_midi(
+                    slot.module.as_mut(),
+                    self.frame,
+                    &mut self.midi,
+                    &mut self.dropped_midi,
+                );
+            }
+        }
         self.output = graph.output;
         for &i in &graph.fresh {
             let Some(slot) = self.slots[i].as_mut() else {

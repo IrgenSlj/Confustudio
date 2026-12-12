@@ -1,0 +1,273 @@
+//! MIDI 1.0 out for host ports (H2).
+//!
+//! A module that plays an external instrument owns a [`MidiOut`]: it turns
+//! the note events it receives into channel messages and remembers which
+//! notes it holds, so a stop, a channel change or the module's removal
+//! releases every one of them. The engine stamps each message with the
+//! frame it belongs to and hands it to the host, which converts frames to
+//! device time with a per-port offset.
+//!
+//! Pitch rounds to the nearest key (C4 is note 60); a velocity rounds to
+//! 1–127, since a note-on of 0 is a note-off. One key sounds once per
+//! channel: a note on a key already held releases the older note first,
+//! and that note's own release then sends nothing. Expression waits for
+//! MPE and MIDI 2.0.
+
+use alloc::vec::Vec;
+
+use crate::{EventKind, NoteId};
+
+/// Keys on a channel.
+const KEYS: usize = 128;
+/// Release velocity when there is none to send: the specification's
+/// default.
+const RELEASE_VELOCITY: u8 = 64;
+
+/// One channel message for a host port.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MidiMessage {
+    /// Frame within the block.
+    pub offset: u32,
+    /// Host port, from 0.
+    pub port: u8,
+    /// Status and two data bytes.
+    pub bytes: [u8; 3],
+}
+
+/// The key a pitch plays: octaves from C4, rounded, clamped to 0–127.
+pub fn key(pitch: f32) -> u8 {
+    let key = libm::roundf(60.0 + 12.0 * pitch);
+    if key.is_nan() {
+        60
+    } else {
+        key.clamp(0.0, 127.0) as u8
+    }
+}
+
+/// A note-on velocity: 0–1 to 1–127.
+pub fn velocity(velocity: f32) -> u8 {
+    let v = libm::roundf(velocity * 127.0);
+    if v.is_nan() {
+        1
+    } else {
+        v.clamp(1.0, 127.0) as u8
+    }
+}
+
+/// Note events to MIDI 1.0 messages for one port and channel.
+#[derive(Clone, Debug)]
+pub struct MidiOut {
+    port: u8,
+    channel: u8,
+    /// The note each key holds, if any.
+    held: [Option<NoteId>; KEYS],
+    queue: Vec<MidiMessage>,
+    dropped: u64,
+}
+
+impl MidiOut {
+    /// Room for `capacity` messages between drains: twice the events a
+    /// block can carry, plus a release of every key. Allocates.
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            port: 0,
+            channel: 0,
+            held: [None; KEYS],
+            queue: Vec::with_capacity(capacity.max(KEYS)),
+            dropped: 0,
+        }
+    }
+
+    /// Room for every message a block of `max_block` frames can make.
+    /// Allocates.
+    pub fn for_block(max_block: usize) -> Self {
+        // As many events as `EventQueue::for_block` holds.
+        let events = max_block.saturating_mul(2).max(crate::EventQueue::CAPACITY);
+        Self::new(events.saturating_mul(2) + KEYS)
+    }
+
+    /// Sends from `offset` on to `port` and `channel` (0–15), releasing
+    /// what the old target holds.
+    pub fn set_target(&mut self, offset: u32, port: u8, channel: u8) {
+        let channel = channel.min(15);
+        if (port, channel) != (self.port, self.channel) {
+            self.release_all(offset);
+            self.port = port;
+            self.channel = channel;
+        }
+    }
+
+    /// The host port.
+    pub fn port(&self) -> u8 {
+        self.port
+    }
+
+    /// The channel, 0–15.
+    pub fn channel(&self) -> u8 {
+        self.channel
+    }
+
+    /// Plays one event at `offset`: notes start and end; a choke ends its
+    /// note (MIDI cannot skip a release); all-notes-off releases every key.
+    /// Everything else stays inside.
+    pub fn send(&mut self, offset: u32, event: &EventKind) {
+        match *event {
+            EventKind::NoteOn {
+                id,
+                pitch,
+                velocity: v,
+            } => {
+                let k = key(pitch);
+                if self.held[usize::from(k)].is_some() {
+                    self.push(offset, 0x80, k, RELEASE_VELOCITY);
+                }
+                self.held[usize::from(k)] = Some(id);
+                self.push(offset, 0x90, k, velocity(v));
+            }
+            EventKind::NoteOff { id, .. } | EventKind::NoteChoke { id } => {
+                if let Some(k) = self.held.iter().position(|&h| h == Some(id)) {
+                    self.held[k] = None;
+                    self.push(offset, 0x80, k as u8, RELEASE_VELOCITY);
+                }
+            }
+            EventKind::AllNotesOff => self.release_all(offset),
+            _ => {}
+        }
+    }
+
+    /// Releases every held key at `offset`, lowest first.
+    pub fn release_all(&mut self, offset: u32) {
+        for k in 0..KEYS {
+            if self.held[k].take().is_some() {
+                self.push(offset, 0x80, k as u8, RELEASE_VELOCITY);
+            }
+        }
+    }
+
+    /// Keys held now.
+    pub fn held(&self) -> usize {
+        self.held.iter().flatten().count()
+    }
+
+    /// The messages since the last [`MidiOut::clear`], in order.
+    pub fn messages(&self) -> &[MidiMessage] {
+        &self.queue
+    }
+
+    /// Forgets the messages (the engine has taken them).
+    pub fn clear(&mut self) {
+        self.queue.clear();
+    }
+
+    /// Messages lost to a full queue since creation.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    fn push(&mut self, offset: u32, status: u8, key: u8, value: u8) {
+        if self.queue.len() == self.queue.capacity() {
+            self.dropped += 1;
+            return;
+        }
+        self.queue.push(MidiMessage {
+            offset,
+            port: self.port,
+            bytes: [status | self.channel, key, value],
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn on(id: u32, pitch: f32, v: f32) -> EventKind {
+        EventKind::NoteOn {
+            id: NoteId(id),
+            pitch,
+            velocity: v,
+        }
+    }
+
+    fn off(id: u32) -> EventKind {
+        EventKind::NoteOff {
+            id: NoteId(id),
+            pitch: 0.0,
+        }
+    }
+
+    fn bytes(m: &MidiOut) -> Vec<[u8; 3]> {
+        m.messages().iter().map(|m| m.bytes).collect()
+    }
+
+    #[test]
+    fn keys_and_velocities_round_and_clamp() {
+        assert_eq!(key(0.0), 60);
+        assert_eq!(key(1.0 / 12.0), 61);
+        assert_eq!(key(-0.4 / 12.0), 60);
+        assert_eq!(key(-10.0), 0);
+        assert_eq!(key(10.0), 127);
+        assert_eq!(key(f32::NAN), 60);
+        assert_eq!(velocity(1.0), 127);
+        assert_eq!(velocity(0.5), 64);
+        assert_eq!(velocity(0.0), 1, "a note-on of 0 would be a note-off");
+    }
+
+    #[test]
+    fn a_note_starts_and_ends_on_its_key_and_channel() {
+        let mut m = MidiOut::new(16);
+        m.set_target(0, 2, 9);
+        m.send(3, &on(1, 0.0, 1.0));
+        // The pitch a release carries never matters: the id finds the key.
+        m.send(9, &off(1));
+        m.send(10, &off(1));
+        assert_eq!(bytes(&m), [[0x99, 60, 127], [0x89, 60, 64]]);
+        assert_eq!(m.messages()[0].offset, 3);
+        assert_eq!(m.messages()[1].port, 2);
+        assert_eq!(m.held(), 0);
+    }
+
+    #[test]
+    fn a_held_key_retriggers_and_the_older_release_is_silent() {
+        let mut m = MidiOut::new(16);
+        m.send(0, &on(1, 0.0, 1.0));
+        m.send(4, &on(2, 0.0, 0.5));
+        m.send(8, &off(1));
+        m.send(12, &off(2));
+        assert_eq!(
+            bytes(&m),
+            [
+                [0x90, 60, 127],
+                [0x80, 60, 64],
+                [0x90, 60, 64],
+                [0x80, 60, 64]
+            ]
+        );
+    }
+
+    #[test]
+    fn stopping_or_moving_releases_every_held_key() {
+        let mut m = MidiOut::new(16);
+        m.send(0, &on(1, 0.0, 1.0));
+        m.send(0, &on(2, 0.25, 1.0));
+        m.set_target(5, 0, 3);
+        assert_eq!(&bytes(&m)[2..], [[0x80, 60, 64], [0x80, 63, 64]]);
+        assert_eq!(m.messages()[2].offset, 5);
+        m.clear();
+        m.send(0, &on(3, 0.0, 1.0));
+        m.send(1, &EventKind::AllNotesOff);
+        assert_eq!(bytes(&m), [[0x93, 60, 127], [0x83, 60, 64]]);
+    }
+
+    #[test]
+    fn a_full_queue_counts_what_it_drops_and_never_grows() {
+        let mut m = MidiOut::new(0);
+        let capacity = m.queue.capacity();
+        for k in 0..2 * capacity {
+            m.send(0, &on(k as u32, 0.0, 1.0));
+        }
+        assert_eq!(m.messages().len(), capacity);
+        assert_eq!(m.queue.capacity(), capacity);
+        assert!(m.dropped() > 0);
+    }
+}

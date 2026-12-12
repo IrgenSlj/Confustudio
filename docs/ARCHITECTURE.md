@@ -455,10 +455,22 @@ becomes a `NoteId`; 7-, 14- and 32-bit values normalise to `f32`; MPE
 member channels become `NoteExpr`. MIDI input at M4 (parity, no SysEx);
 MPE input at M6.
 
-**H2 MIDI out ports.** The engine has frame-stamped MIDI out host ports
-from M2; a host converts frames to device time with a per-port offset
-(A1). Clock out (24 PPQN, start, stop, song position), then clock in with
-drift smoothing, come first after parity and need no engine change.
+**H2 MIDI out ports.** An external instrument is the `confu.midi_out`
+module (port and channel params, no audio) standing where a track's
+instrument would, so live notes, note repeat and sequencer cables reach it
+as they reach any instrument. Its encoder writes MIDI 1.0 channel messages
+and keeps one note per key per channel: a retrigger sends the off first;
+a stop, a target change, leaving the graph or `release_midi` releases
+every held key. The engine stamps each message with its absolute frame,
+merges a block's by frame (slot order at equal frames) into a queue of
+fixed capacity, and counts what a full queue drops; the host drains after
+every block and install and converts frames to device time with a
+per-port offset (A1). Clock out (24 PPQN, start, stop, song position),
+then clock in with drift smoothing, come first after parity and need no
+engine change.
+- Check: three sequenced notes leave on their exact frames at block sizes
+  1 to 1000; stop, removal and release leave no key held; sending touches
+  no heap.
 
 **H3 Audio files.** Our own RIFF writer in `confu-media` (M2): PCM 16 and
 24 bit, 32-bit float; the extensible format for PCM above 16 bits and above

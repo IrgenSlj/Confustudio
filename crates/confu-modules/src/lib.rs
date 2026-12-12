@@ -19,6 +19,7 @@ pub mod fuzz;
 pub mod group;
 pub mod limiter;
 pub mod master;
+pub mod midi_out;
 pub mod mixer;
 pub mod mono;
 pub mod osc;
@@ -83,6 +84,7 @@ modules! {
     "poly" poly => poly::Poly::new();
     "piano" piano => piano::Piano::new();
     "sampler" sampler => sampler::Sampler::default();
+    "midi_out" midi_out => midi_out::MidiOut::new();
 }
 
 /// The first-party modules as a [`ModuleFactory`], for the engine.

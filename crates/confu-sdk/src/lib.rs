@@ -18,6 +18,7 @@ use alloc::sync::Arc;
 use confu_assets::{Key, Sample};
 
 mod descriptor;
+pub mod midi;
 
 pub use confu_dsp::smooth::SmoothingKind as Smoothing;
 pub use descriptor::{
@@ -219,5 +220,13 @@ pub trait Module: Send {
     /// blocks; must not allocate.
     fn set_quality(&mut self, quality: Quality) {
         let _ = quality;
+    }
+
+    /// The MIDI this module sends to a host port (H2), if it plays an
+    /// external instrument. The engine takes the messages after each
+    /// `process` call, and releases every held key when the module leaves
+    /// the graph. Must not allocate.
+    fn midi_out(&mut self) -> Option<&mut midi::MidiOut> {
+        None
     }
 }
