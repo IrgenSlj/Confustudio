@@ -26,8 +26,8 @@ struct Driver {
     time: f64,
     nodes: Vec<(NodeId, Node)>,
     focus: Option<NodeId>,
-    /// Whether the last frame asked for another.
-    again: bool,
+    /// When the last frame asked for another, in milliseconds.
+    again: Option<f64>,
     /// The looks the page was told to keep, in order.
     themes: Vec<&'static str>,
     /// The window, in the page's pixels.
@@ -47,7 +47,7 @@ impl Driver {
             time: 0.0,
             nodes: Vec::new(),
             focus: None,
-            again: false,
+            again: None,
             themes: Vec::new(),
             window,
         };
@@ -572,10 +572,10 @@ fn home_greets_and_keeps_the_sound() {
         d.shows(Text::HelloFriend.name()),
         "one status while it blinks"
     );
-    assert!(d.again, "frames come while it flashes");
+    assert_eq!(d.again, Some(0.0), "frames come while it flashes");
     d.idle(1500.0);
     assert!(!d.shows(Text::HelloFriend.name()), "gone after its time");
-    assert!(!d.again, "and frames stop");
+    assert_eq!(d.again, None, "and frames stop");
 
     d.tap(Text::Confu.name());
     assert!(d.shows(Text::LetsCook.name()));

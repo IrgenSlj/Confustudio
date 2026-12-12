@@ -17,6 +17,7 @@ use confu_widgets::style;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use confu_widgets::vector::Icons;
 use std::sync::Arc;
+use std::time::Duration;
 
 use egui::{
     ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, MouseWheelUnit,
@@ -105,8 +106,9 @@ pub struct Frame {
     pub platform: PlatformOutput,
     /// Physical pixels per point.
     pub pixels_per_point: f32,
-    /// Draw another frame soon: something is still moving.
-    pub again: bool,
+    /// How long until another frame is wanted, in milliseconds: zero for
+    /// the next display frame, none while nothing moves or waits.
+    pub again: Option<f64>,
     /// The look the device switched to in this frame, for the page to
     /// keep for the next visit. A user setting, never song data.
     pub theme: Option<&'static str>,
@@ -311,20 +313,24 @@ impl App {
             .extend(asks.controls.into_iter().map(|c| c.scaled(scale)));
         self.zones.extend(self.controls.iter().map(Control::zone));
         self.zones.extend(asks.over.into_iter().map(plain));
-        if self.act(asks.actions, now_ms) {
+        let acted = self.act(asks.actions, now_ms);
+        if acted {
             self.ctx.request_repaint();
         }
         self.sync();
         // A resting finger still holds its gesture: frames keep coming
         // while one is down, so its lease never runs out under it.
-        let again = output
-            .viewport_output
-            .values()
-            .any(|v| v.repaint_delay.is_zero())
-            || self.ctx.has_requested_repaint()
-            || !self.pressing.is_empty()
-            || !self.grips.is_empty()
-            || self.flash.is_some();
+        let wait = (output.viewport_output.values())
+            .map(|v| v.repaint_delay)
+            .min()
+            .unwrap_or(Duration::MAX);
+        let again =
+            if acted || !self.pressing.is_empty() || !self.grips.is_empty() || self.flash.is_some()
+            {
+                Some(0.0)
+            } else {
+                (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0)
+            };
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
             textures: output.textures_delta,

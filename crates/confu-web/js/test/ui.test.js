@@ -187,6 +187,45 @@ test('a texture freed in a frame stays until that frame is painted', () => {
   assert.deepEqual(ui.painter.log, [['paint', 1], ['free', 5]]);
 });
 
+test('the page paints again when the frame asks: next, after its wait, or not until something happens', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const raf = globalThis.requestAnimationFrame;
+  let next;
+  let asked = 0;
+  globalThis.requestAnimationFrame = (f) => {
+    asked++;
+    next = f;
+    return 1;
+  };
+  t.after(() => (globalThis.requestAnimationFrame = raf));
+  let wait = 0;
+  const frame = () => {
+    const bytes = new Uint8Array(20);
+    const v = new DataView(bytes.buffer);
+    v.setUint16(0, OUT.FRAME, true);
+    v.setUint32(4, 12, true);
+    v.setFloat32(8, 1, true);
+    v.setFloat32(12, wait, true);
+    return bytes;
+  };
+  const ui = new Interface({ style: {} }, { frame }, new Painter());
+  ui.request();
+  assert.equal(asked, 1);
+  next(0);
+  assert.equal(asked, 2, 'the next display frame');
+  wait = 50;
+  next(16);
+  assert.equal(asked, 2);
+  t.mock.timers.tick(49);
+  assert.equal(asked, 2);
+  t.mock.timers.tick(1);
+  assert.equal(asked, 3, 'after its wait');
+  wait = Infinity;
+  next(66);
+  t.mock.timers.tick(10_000);
+  assert.equal(asked, 3, 'none until something happens');
+});
+
 test('play and stop from the interface start and stop the engine', async (t) => {
   const ui = open();
   const context = new FakeAudioContext();

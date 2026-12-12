@@ -103,9 +103,10 @@ pub mod output {
     pub const ENGINE_LOAD: u16 = 8;
     /// Protocol records for the engine.
     pub const ENGINE_RECORDS: u16 = 9;
-    /// `pixels_per_point: f32, again: u32, keyed: u32`: draw another
-    /// frame soon; a key ran a command, so the page's own shortcuts let
-    /// it be.
+    /// `pixels_per_point: f32, wait: f32, keyed: u32`: the milliseconds
+    /// until another frame is wanted, zero for the next display frame and
+    /// infinity for none; a key ran a command, so the page's own
+    /// shortcuts let it be.
     pub const FRAME: u16 = 10;
     /// The name of the look the device switched to, for the page to keep.
     pub const THEME: u16 = 11;
@@ -526,7 +527,8 @@ pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
     }
     record(out, output::FRAME, |b| {
         b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
-        b.extend_from_slice(&u32::from(frame.again).to_le_bytes());
+        let wait = frame.again.map_or(f32::INFINITY, |ms| ms as f32);
+        b.extend_from_slice(&wait.to_le_bytes());
         b.extend_from_slice(&u32::from(frame.keyed).to_le_bytes());
     });
 }
@@ -928,7 +930,7 @@ mod tests {
             textures: TexturesDelta::default(),
             platform: PlatformOutput::default(),
             pixels_per_point: 2.0,
-            again: true,
+            again: Some(41.5),
             theme: Some("stage"),
             keyed: true,
         };
@@ -966,7 +968,7 @@ mod tests {
             list[6].1,
             [
                 2.0_f32.to_le_bytes(),
-                1_u32.to_le_bytes(),
+                41.5_f32.to_le_bytes(),
                 1_u32.to_le_bytes()
             ]
             .concat()

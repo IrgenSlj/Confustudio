@@ -349,9 +349,11 @@ export class Interface {
     this.records = new Records();
     this.onload = this.onrecords = this.onpress = this.ontheme = undefined;
     this.time = 0;
-    this.again = true;
+    // Milliseconds until the last frame wants another: zero for the next
+    // display frame, infinity for none.
+    this.wait = 0;
     this.keyed = false;
-    this.pending = 0;
+    this.pending = this.timer = 0;
   }
 
   /** The engine's transport, from its status: every status, so a count-in
@@ -409,7 +411,7 @@ export class Interface {
         case OUT.THEME: this.ontheme?.(text()); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);
-          this.again = v.getUint32(at + 4, true) !== 0;
+          this.wait = v.getFloat32(at + 4, true);
           this.keyed = v.getUint32(at + 8, true) !== 0;
           break;
       }
@@ -419,20 +421,29 @@ export class Interface {
     return sent;
   }
 
-  /** Paints on the next display frame, and on while something moves. */
+  /** Paints on the next display frame, and on as the frames ask. */
   request() {
     this.pending ||= requestAnimationFrame((t) => {
       this.pending = 0;
       this.frame(t);
-      if (this.again) this.request();
+      this.follow();
     });
+  }
+
+  /** Asks for the frame the last one wanted: on the next display frame,
+   * after its wait, or none until something happens. */
+  follow() {
+    clearTimeout(this.timer);
+    this.timer = 0;
+    if (this.wait <= 0) this.request();
+    else if (Number.isFinite(this.wait)) this.timer = setTimeout(() => this.request(), this.wait);
   }
 
   /** Runs a frame now, for an event that can sound: waiting for the next
    * display frame would add up to a frame's time to the press. */
   pump(e) {
     if (this.frame(e.timeStamp) && e.type.endsWith('down')) this.onpress?.(e.timeStamp);
-    if (this.again) this.request();
+    this.follow();
   }
 
   listen() {
