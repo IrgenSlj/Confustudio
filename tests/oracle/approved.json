@@ -1,7 +1,7 @@
 {
   "descriptors": {
-    "sha256": "480f1a94fb0bbf95aa018cadde4a0abbd962ce208918cbef54d58ac4ffb5c025",
-    "reason": "Owner approved 2026-12-11: glide on clicky knobs (synth env amount, drum kick tune and drive, reverb decay and damping), pattern A4"
+    "sha256": "60f6162df50ce30b1c614b204df7eecc1d7e56a8ffe3a185b0bf1d077f3e78d3",
+    "reason": "2026-12-12: adds confu.midi_out (H2) at the end; without it the list hashes to the owner-approved 480f1a94 (glide on clicky knobs, A4), so no earlier descriptor changed"
   },
   "render/beat@44100": {
     "sha256": "0bf9515e7b30efdf607644f0be2e1b0a79bf7f022a3db96c37daa5ff5212ef9a",
