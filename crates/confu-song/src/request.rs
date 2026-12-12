@@ -2,12 +2,16 @@
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use confu_json::Value;
 
 use crate::song::{BARS, Reader, registered};
+use crate::write::{self, id, int, object};
 use crate::{
-    Chain, Command, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, SongError, StepEdit, TopologyEdit,
+    Block, Chain, Command, MAX_BLOCKS, PATTERNS, SCENES, STEPS, Scene, SongError, StepEdit,
+    TopologyEdit,
 };
 
 impl Command {
@@ -16,6 +20,334 @@ impl Command {
     /// stable numeric block and track IDs throughout.
     pub fn from_value(value: &Value) -> Result<Self, SongError> {
         Reader::strict(value, |r| read(r, 0))
+    }
+
+    /// The command as JSON, in the form [`Command::from_value`] reads:
+    /// decoding it gives this command back. History's internal song
+    /// restore is written as `restoreSong`, which no client may send.
+    pub fn to_value(&self) -> Value {
+        let (kind, fields) = fields(self);
+        let mut all = vec![("type", Value::from(kind))];
+        all.extend(fields);
+        object(all)
+    }
+}
+
+/// A command's type name and its fields, in written order.
+fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
+    let num = Value::Number;
+    let index = |i: usize| int(i as u32);
+    let nullable = |value: Option<Value>| value.unwrap_or(Value::Null);
+    let step = |track, pattern, step| {
+        vec![
+            ("track", id(track)),
+            ("pattern", index(pattern)),
+            ("step", index(step)),
+        ]
+    };
+    match command {
+        Command::SetSample { block, sample } => (
+            "setSample",
+            vec![
+                ("block", id(*block)),
+                (
+                    "sample",
+                    nullable(sample.as_ref().map(|s| object(write::sample(s)))),
+                ),
+            ],
+        ),
+        Command::SetTempo(bpm) => ("setTempo", vec![("value", num(*bpm))]),
+        Command::SetSwing(swing) => ("setSwing", vec![("value", num(*swing))]),
+        Command::SetTrackName { track, name } => (
+            "setTrackName",
+            vec![("track", id(*track)), ("name", Value::from(name.as_str()))],
+        ),
+        Command::SetTrackColour { track, colour } => (
+            "setTrackColour",
+            vec![
+                ("track", id(*track)),
+                ("colour", nullable(colour.as_deref().map(Value::from))),
+            ],
+        ),
+        Command::SetParam {
+            block,
+            id: param,
+            value,
+        } => (
+            "setParam",
+            vec![
+                ("block", id(*block)),
+                ("param", Value::from(param.as_str())),
+                ("value", nullable(value.map(num))),
+            ],
+        ),
+        Command::SetStep {
+            track,
+            pattern,
+            step: at,
+            value,
+        } => {
+            let mut fields = step(*track, *pattern, *at);
+            fields.push(("value", nullable(value.as_ref().map(crate::Step::to_value))));
+            ("setStep", fields)
+        }
+        Command::MoveNote {
+            track,
+            pattern,
+            from,
+            to,
+            note,
+        } => (
+            "moveNote",
+            vec![
+                ("track", id(*track)),
+                ("pattern", index(*pattern)),
+                ("from", index(*from)),
+                ("to", index(*to)),
+                ("note", int(*note)),
+            ],
+        ),
+        Command::EditStep {
+            track,
+            pattern,
+            step: at,
+            edit,
+        } => {
+            let mut fields = step(*track, *pattern, *at);
+            fields.push(("edit", edit_value(edit)));
+            ("editStep", fields)
+        }
+        Command::SetPattern {
+            track,
+            pattern,
+            steps,
+        } => (
+            "setPattern",
+            vec![
+                ("track", id(*track)),
+                ("pattern", index(*pattern)),
+                (
+                    "steps",
+                    write::steps(steps.iter().take(steps.stored_len(1))),
+                ),
+            ],
+        ),
+        Command::SetBar {
+            track,
+            pattern,
+            bar,
+            steps,
+        } => (
+            "setBar",
+            vec![
+                ("track", id(*track)),
+                ("pattern", index(*pattern)),
+                ("bar", index(*bar)),
+                ("steps", write::steps(steps.iter())),
+            ],
+        ),
+        Command::SetLength { track, length } => (
+            "setLength",
+            vec![("track", id(*track)), ("length", int(*length))],
+        ),
+        Command::SetAutomation { track, automation } => (
+            "setAutomation",
+            vec![("track", id(*track)), ("automation", automation.to_value())],
+        ),
+        Command::SetArrangement(rows) => {
+            ("setArrangement", vec![("rows", write::arrangement(rows))])
+        }
+        Command::SetScene { index: at, scene } => (
+            "setScene",
+            vec![
+                ("index", index(*at)),
+                ("params", write::params(&scene.params)),
+            ],
+        ),
+        Command::Topology(edit) => topology_fields(edit),
+        Command::RestoreSong(song) => ("restoreSong", vec![("song", song.to_value())]),
+        Command::Batch(commands) => (
+            "batch",
+            vec![(
+                "commands",
+                Value::Array(commands.iter().map(Command::to_value).collect()),
+            )],
+        ),
+    }
+}
+
+/// A step edit: one key names it.
+fn edit_value(edit: &StepEdit) -> Value {
+    let num = Value::Number;
+    let notes = |notes: &[i32]| Value::Array(notes.iter().map(|&n| int(n)).collect());
+    let fields = match edit {
+        StepEdit::Reset => vec![("reset", Value::Bool(true))],
+        StepEdit::Velocity(v) => vec![("velocity", num(*v))],
+        StepEdit::Note(n) => vec![("note", int(*n))],
+        StepEdit::Played {
+            note,
+            chord,
+            velocity,
+        } => vec![(
+            "played",
+            object(vec![
+                ("note", int(*note)),
+                ("chord", notes(chord)),
+                ("velocity", num(*velocity)),
+            ]),
+        )],
+        StepEdit::Micro(v) => vec![("micro", num(*v))],
+        StepEdit::Chance(v) => vec![("chance", num(*v))],
+        StepEdit::Condition(code) => vec![("condition", int(*code))],
+        StepEdit::Ratchet(hits) => vec![("ratchet", int(*hits))],
+        StepEdit::Length(length) => vec![("length", length.map_or(Value::Null, num))],
+        StepEdit::Accent(on) => vec![("accent", Value::Bool(*on))],
+        StepEdit::Chord(chord) => vec![("chord", notes(chord))],
+        StepEdit::Pitch(semitones) => vec![("pitch", num(*semitones))],
+        StepEdit::Lock(param, value) => vec![
+            ("lock", Value::from(param.as_str())),
+            ("value", value.map_or(Value::Null, num)),
+        ],
+    };
+    object(fields)
+}
+
+/// A chain address.
+fn chain_value(chain: &Chain) -> Value {
+    object(match *chain {
+        Chain::Voice(instrument) => vec![
+            ("kind", Value::from("voice")),
+            ("instrument", id(instrument)),
+        ],
+        Chain::Master => vec![("kind", Value::from("master"))],
+        Chain::Group(group) => vec![("kind", Value::from("group")), ("group", id(group))],
+        Chain::Return(send) => vec![("kind", Value::from("return")), ("send", int(send as u32))],
+    })
+}
+
+/// A topology edit's type name and its fields.
+fn topology_fields(edit: &TopologyEdit) -> (&'static str, Vec<(&'static str, Value)>) {
+    let block = |block: &Block| write::block(block, block.module);
+    let nullable = |value: Option<u32>| value.map_or(Value::Null, id);
+    let at = |i: usize| int(i as u32);
+    match edit {
+        TopologyEdit::InsertBlock {
+            chain,
+            index,
+            block: b,
+        } => (
+            "insertBlock",
+            vec![
+                ("chain", chain_value(chain)),
+                ("index", at(*index)),
+                ("block", block(b)),
+            ],
+        ),
+        TopologyEdit::RemoveBlock(b) => ("removeBlock", vec![("block", id(*b))]),
+        TopologyEdit::AddReturn { send, block: b } => {
+            ("addReturn", vec![("send", at(*send)), ("block", block(b))])
+        }
+        TopologyEdit::RemoveReturn(send) => ("removeReturn", vec![("send", at(*send))]),
+        TopologyEdit::SetBypass { block: b, bypass } => (
+            "setBypass",
+            vec![("block", id(*b)), ("bypass", Value::Bool(*bypass))],
+        ),
+        TopologyEdit::SetTrails { block: b, trails } => (
+            "setTrails",
+            vec![("block", id(*b)), ("trails", Value::Bool(*trails))],
+        ),
+        TopologyEdit::SetKey { block: b, key } => {
+            ("setKey", vec![("block", id(*b)), ("key", nullable(*key))])
+        }
+        TopologyEdit::MoveBlock {
+            block: b,
+            chain,
+            index,
+        } => (
+            "moveBlock",
+            vec![
+                ("block", id(*b)),
+                ("chain", chain_value(chain)),
+                ("index", at(*index)),
+            ],
+        ),
+        TopologyEdit::ReplaceInstrument { block: b, module } => (
+            "replaceInstrument",
+            vec![("block", id(*b)), ("module", Value::from(*module))],
+        ),
+        TopologyEdit::ReplaceTrackMachine { track, kind } => (
+            "replaceTrackMachine",
+            vec![
+                ("track", id(*track)),
+                ("machine", object(write::machine(kind))),
+            ],
+        ),
+        TopologyEdit::InsertTrack {
+            index,
+            track,
+            voice,
+        } => {
+            let mut fields = vec![
+                ("index", at(*index)),
+                ("track", object(write::track_head(track))),
+            ];
+            if let Some(voice) = voice {
+                fields.push(("voice", write::voice(voice, block)));
+            }
+            ("insertTrack", fields)
+        }
+        TopologyEdit::RemoveTrack(track) => ("removeTrack", vec![("track", id(*track))]),
+        TopologyEdit::MoveTrack { track, index } => (
+            "moveTrack",
+            vec![("track", id(*track)), ("index", at(*index))],
+        ),
+        TopologyEdit::RemoveVoice(instrument) => {
+            ("removeVoice", vec![("instrument", id(*instrument))])
+        }
+        TopologyEdit::SplitTrack {
+            track,
+            instrument,
+            channel,
+        } => (
+            "splitTrack",
+            vec![
+                ("track", id(*track)),
+                ("instrument", id(*instrument)),
+                ("channel", at(*channel)),
+            ],
+        ),
+        TopologyEdit::GroupTracks {
+            tracks,
+            strip,
+            name,
+        } => (
+            "groupTracks",
+            vec![
+                (
+                    "tracks",
+                    Value::Array(tracks.iter().map(|&t| id(t)).collect()),
+                ),
+                ("strip", id(*strip)),
+                ("name", Value::from(name.as_str())),
+            ],
+        ),
+        TopologyEdit::Ungroup(group) => ("ungroup", vec![("group", id(*group))]),
+        TopologyEdit::SetTrackGroup { track, group } => (
+            "setTrackGroup",
+            vec![("track", id(*track)), ("group", nullable(*group))],
+        ),
+        TopologyEdit::MoveGroup { group, step } => (
+            "moveGroup",
+            vec![("group", id(*group)), ("step", int(*step))],
+        ),
+        TopologyEdit::ResizeGroup { group, grow } => (
+            "resizeGroup",
+            vec![("group", id(*group)), ("grow", Value::Bool(*grow))],
+        ),
+        TopologyEdit::RenameGroup { group, name } => (
+            "renameGroup",
+            vec![("group", id(*group)), ("name", Value::from(name.as_str()))],
+        ),
     }
 }
 
@@ -56,7 +388,8 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
         "setTrackColour" => Ok(Command::SetTrackColour {
             track: track()?,
             colour: r
-                .optional("colour")
+                .field("colour")?
+                .non_null()
                 .map(|c| c.string().map(str::to_owned))
                 .transpose()?,
         }),
@@ -258,7 +591,14 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
         }),
         "moveGroup" => topology(TopologyEdit::MoveGroup {
             group: id("group")?,
-            step: r.field("step")?.number()? as i32,
+            step: {
+                let step = r.field("step")?;
+                match step.number()? {
+                    -1.0 => -1,
+                    1.0 => 1,
+                    _ => return Err(step.error("expected -1 or 1")),
+                }
+            },
         }),
         "resizeGroup" => topology(TopologyEdit::ResizeGroup {
             group: id("group")?,
@@ -283,7 +623,7 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use alloc::format;
-    use alloc::string::String;
+    use alloc::string::{String, ToString};
     use alloc::vec::Vec;
 
     use super::*;
@@ -365,6 +705,97 @@ pub(crate) mod tests {
                     path: path.into(),
                     message: "unexpected key".into()
                 }),
+            );
+        }
+    }
+
+    /// One command of every type and every step edit, each in the form the
+    /// writer gives: key order included.
+    pub(crate) const SAMPLES: &[&str] = &[
+        r#"{"type":"setSample","block":3,"sample":{"hash":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a","name":"kick.wav","bytes":4116}}"#,
+        r#"{"type":"setSample","block":3,"sample":null}"#,
+        r#"{"type":"setTempo","value":128.5}"#,
+        r#"{"type":"setSwing","value":0.25}"#,
+        r#"{"type":"setTrackName","track":0,"name":"Kick"}"#,
+        r##"{"type":"setTrackColour","track":0,"colour":"#a1b2c3"}"##,
+        r#"{"type":"setTrackColour","track":0,"colour":null}"#,
+        r#"{"type":"setParam","block":3,"param":"cutoff","value":0.5}"#,
+        r#"{"type":"setParam","block":3,"param":"cutoff","value":null}"#,
+        r#"{"type":"setStep","track":0,"pattern":1,"step":2,"value":{"velocity":0.8,"chance":0.5,"condition":21,"ratchet":2,"micro":-0.25,"locks":{"cutoff":0.3},"accent":true,"note":7,"length":1.5,"chord":[4,7]}}"#,
+        r#"{"type":"setStep","track":0,"pattern":1,"step":2,"value":null}"#,
+        r#"{"type":"moveNote","track":0,"pattern":1,"from":2,"to":5,"note":-3}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"reset":true}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"velocity":0.5}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"note":12}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"played":{"note":0,"chord":[3,7],"velocity":0.9}}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"micro":0.125}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"chance":0.75}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"condition":3}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"ratchet":4}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"length":2}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"length":null}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"accent":false}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"chord":[]}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"pitch":-2.5}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"lock":"cutoff","value":0.5}}"#,
+        r#"{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"lock":"cutoff","value":null}}"#,
+        r#"{"type":"setPattern","track":0,"pattern":2,"steps":[null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}"#,
+        r#"{"type":"setPattern","track":0,"pattern":2,"steps":[null]}"#,
+        r#"{"type":"setBar","track":0,"pattern":2,"bar":1,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}"#,
+        r#"{"type":"setLength","track":0,"length":12}"#,
+        r#"{"type":"setAutomation","track":0,"automation":{"lanes":[{"param":"cutoff","points":[[0,0.25,0],[8,1,-0.5]]}],"lfos":[]}}"#,
+        r#"{"type":"setArrangement","rows":[{"pattern":0,"bars":4},{"pattern":1,"bars":2,"lanes":{"0":3}}]}"#,
+        r#"{"type":"setScene","index":7,"params":{"3":{"cutoff":0.25}}}"#,
+        r#"{"type":"insertBlock","chain":{"kind":"voice","instrument":3},"index":0,"block":{"id":40,"module":"confu.overdrive","bypass":true,"trails":true}}"#,
+        r#"{"type":"insertBlock","chain":{"kind":"master"},"index":1,"block":{"id":41,"module":"confu.ducker","key":0}}"#,
+        r#"{"type":"removeBlock","block":40}"#,
+        r#"{"type":"addReturn","send":1,"block":{"id":42,"module":"confu.reverb"}}"#,
+        r#"{"type":"removeReturn","send":1}"#,
+        r#"{"type":"setBypass","block":40,"bypass":true}"#,
+        r#"{"type":"setTrails","block":40,"trails":false}"#,
+        r#"{"type":"setKey","block":41,"key":2}"#,
+        r#"{"type":"setKey","block":41,"key":null}"#,
+        r#"{"type":"moveBlock","block":40,"chain":{"kind":"group","group":50},"index":0}"#,
+        r#"{"type":"moveBlock","block":40,"chain":{"kind":"return","send":0},"index":0}"#,
+        r#"{"type":"replaceInstrument","block":3,"module":"confu.poly"}"#,
+        r#"{"type":"replaceTrackMachine","track":0,"machine":{"kind":"drum","note":36}}"#,
+        r#"{"type":"replaceTrackMachine","track":0,"machine":{"kind":"melodic","root":-2,"rows":[0,2,4,5,7],"gate":0.5}}"#,
+        r#"{"type":"insertTrack","index":2,"track":{"kind":"drum","name":"Clap","note":39,"id":60,"instrument":3}}"#,
+        r#"{"type":"insertTrack","index":2,"track":{"kind":"melodic","name":"Bass","id":61,"instrument":62,"root":0,"rows":[0,12],"gate":1},"voice":{"channel":5,"instrument":{"id":62,"module":"confu.acid"},"effects":[{"id":63,"module":"confu.delay"}],"group":50}}"#,
+        r#"{"type":"removeTrack","track":60}"#,
+        r#"{"type":"moveTrack","track":60,"index":0}"#,
+        r#"{"type":"removeVoice","instrument":62}"#,
+        r#"{"type":"splitTrack","track":60,"instrument":64,"channel":6}"#,
+        r#"{"type":"groupTracks","tracks":[0,1],"strip":50,"name":"Drums"}"#,
+        r#"{"type":"ungroup","group":50}"#,
+        r#"{"type":"setTrackGroup","track":0,"group":50}"#,
+        r#"{"type":"setTrackGroup","track":0,"group":null}"#,
+        r#"{"type":"moveGroup","group":50,"step":-1}"#,
+        r#"{"type":"resizeGroup","group":50,"grow":true}"#,
+        r#"{"type":"renameGroup","group":50,"name":"Perc"}"#,
+        r#"{"type":"batch","commands":[{"type":"setSwing","value":0},{"type":"batch","commands":[]}]}"#,
+    ];
+
+    /// D1: the writer writes what the decoder reads. Each sample decodes,
+    /// and writes back to the same JSON, key order included.
+    #[test]
+    fn pattern_d1_every_command_round_trips() {
+        for text in SAMPLES {
+            let value = confu_json::parse(text).unwrap();
+            let command = Command::from_value(&value).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            assert_eq!(command.to_value().to_string(), *text);
+        }
+    }
+
+    /// The group step is a direction, not a distance.
+    #[test]
+    fn a_group_moves_one_place() {
+        for step in ["0", "2", "0.5", "-1.5"] {
+            assert!(
+                decode(&format!(
+                    r#"{{"type":"moveGroup","group":50,"step":{step}}}"#
+                ))
+                .is_err()
             );
         }
     }

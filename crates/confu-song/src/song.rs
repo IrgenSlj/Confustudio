@@ -19,6 +19,7 @@ use crate::automation::Automation;
 use crate::error::SongError;
 use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
+use crate::write;
 
 /// First document version that may carry sampler sources.
 pub const SAMPLER_VERSION: u32 = 15;
@@ -58,6 +59,31 @@ pub const CHORD_SPAN: i32 = 24;
 pub const MAX_BARS: u32 = 64;
 /// Tempo range a song may have (the transport's).
 pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
+/// Range of a step's timing offset, in steps.
+pub const MICRO_RANGE: (f64, f64) = (-0.5, 0.5);
+/// Every trig condition code the sequencer knows, ascending: 0 always,
+/// 1 fill, 2 not fill, 3 first, 4 not first, and `10·b + a` for "the a-th
+/// of every b loops" with `2 ≤ b ≤ 8` and `1 ≤ a ≤ b`.
+pub const CONDITIONS: [u32; 40] = {
+    let mut codes = [0; 40];
+    let mut n = 0;
+    while n < 5 {
+        codes[n] = n as u32;
+        n += 1;
+    }
+    let mut b = 2;
+    while b <= 8 {
+        let mut a = 1;
+        while a <= b {
+            codes[n] = 10 * b + a;
+            n += 1;
+            a += 1;
+        }
+        b += 1;
+    }
+    assert!(n == codes.len());
+    codes
+};
 
 /// One step that plays. An empty step is `None` in its pattern.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,8 +153,9 @@ impl Step {
                 ),
             ));
         }
-        Value::Object(f.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+        write::object(f)
     }
+
     /// A plain step.
     pub fn new(velocity: f64) -> Self {
         Self {
@@ -154,12 +181,9 @@ impl Step {
     }
 }
 
-/// Whether `code` is a trig condition the sequencer knows: 0 always,
-/// 1 fill, 2 not fill, 3 first, 4 not first, or `10·b + a` for "the a-th of
-/// every b loops" with `2 ≤ b ≤ 8` and `1 ≤ a ≤ b`.
+/// Whether `code` is a trig condition the sequencer knows ([`CONDITIONS`]).
 pub fn condition_is_valid(code: u32) -> bool {
-    let (b, a) = (code / 10, code % 10);
-    code <= 4 || ((2..=8).contains(&b) && (1..=b).contains(&a))
+    CONDITIONS.binary_search(&code).is_ok()
 }
 
 /// What a track plays.
@@ -444,18 +468,9 @@ pub struct SampleRef {
     pub bytes: usize,
 }
 
-impl SampleRef {
-    fn value(&self, block: BlockId) -> Value {
-        Value::Object(vec![
-            ("block".to_owned(), Value::Number(f64::from(block))),
-            ("hash".to_owned(), Value::from(self.hash.as_str())),
-            ("name".to_owned(), Value::from(self.name.as_str())),
-            ("bytes".to_owned(), Value::Number(self.bytes as f64)),
-        ])
-    }
-}
-
-/// [`crate::Command`]s, which keep every invariant checked here.
+/// A song: tracks and their patterns, routing, params and scenes. It
+/// changes only through [`crate::Command`]s, which keep every invariant
+/// checked here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Song {
     pub(crate) tempo: f64,
@@ -794,62 +809,22 @@ impl Song {
 
     /// The song as a JSON value.
     pub fn to_value(&self) -> Value {
-        let obj = |fields: Vec<(&str, Value)>| {
-            Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
-        };
-        let num = |n: f64| Value::Number(n);
-        let int = |n: u32| Value::Number(f64::from(n));
         let track = |t: &Track| {
-            let patterns = Value::Array(
-                t.patterns
-                    .iter()
-                    .map(|p| {
-                        Value::Array(
-                            p.iter()
-                                .take(p.stored_len(t.length))
-                                .map(|s| s.as_ref().map_or(Value::Null, Step::to_value))
-                                .collect(),
-                        )
-                    })
-                    .collect(),
-            );
-            let common = [("id", int(t.seq)), ("instrument", int(t.target))];
-            let mut f = Vec::new();
-            match &t.kind {
-                TrackKind::Drum { note } => {
-                    f.push(("kind", Value::from("drum")));
-                    f.push(("name", Value::from(t.name.as_str())));
-                    f.push(("note", int(*note)));
-                    f.extend(common);
-                }
-                TrackKind::Melodic { root, rows, gate } => {
-                    f.push(("kind", Value::from("melodic")));
-                    f.push(("name", Value::from(t.name.as_str())));
-                    f.extend(common);
-                    f.push(("root", num(*root)));
-                    f.push(("rows", Value::Array(rows.iter().map(|&r| num(r)).collect())));
-                    f.push(("gate", num(*gate)));
-                }
-            }
-            f.push(("length", int(t.length)));
-            f.push(("patterns", patterns));
+            let patterns = t
+                .patterns
+                .iter()
+                .map(|p| write::steps(p.iter().take(p.stored_len(t.length))))
+                .collect();
+            let mut f = write::track_head(t);
+            f.push(("length", write::int(t.length)));
+            f.push(("patterns", Value::Array(patterns)));
             if !t.automation.is_empty() {
                 f.push(("automation", t.automation.to_value()));
             }
             if let Some(colour) = &t.colour {
                 f.push(("colour", Value::from(colour.as_str())));
             }
-            obj(f)
-        };
-        let param_map = |m: &BTreeMap<u32, BTreeMap<String, f64>>| {
-            Value::Object(
-                m.iter()
-                    .map(|(slot, inner)| {
-                        let inner = inner.iter().map(|(k, v)| (k.clone(), num(*v))).collect();
-                        (slot.to_string(), Value::Object(inner))
-                    })
-                    .collect(),
-            )
+            write::object(f)
         };
         let sampler = self
             .topology
@@ -857,45 +832,22 @@ impl Song {
             .iter()
             .any(|voice| voice.instrument.module == "confu.sampler");
         let mut fields = vec![
-            ("version", int(VERSION)),
-            ("tempo", num(self.tempo)),
-            ("swing", num(self.swing)),
-            (
-                "arrangement",
-                Value::Array(
-                    self.arrangement
-                        .iter()
-                        .map(|r| {
-                            let mut fields =
-                                vec![("pattern", int(r.pattern)), ("bars", int(r.bars))];
-                            if !r.lanes.is_empty() {
-                                fields.push((
-                                    "lanes",
-                                    Value::Object(
-                                        r.lanes
-                                            .iter()
-                                            .map(|(t, p)| (t.to_string(), int(*p)))
-                                            .collect(),
-                                    ),
-                                ));
-                            }
-                            obj(fields)
-                        })
-                        .collect(),
-                ),
-            ),
+            ("version", write::int(VERSION)),
+            ("tempo", Value::Number(self.tempo)),
+            ("swing", Value::Number(self.swing)),
+            ("arrangement", write::arrangement(&self.arrangement)),
             (
                 "tracks",
                 Value::Array(self.tracks.iter().map(track).collect()),
             ),
             ("routing", topology_value(&self.topology)),
-            ("params", param_map(&self.params)),
+            ("params", write::params(&self.params)),
             (
                 "scenes",
                 Value::Array(
                     self.scenes
                         .iter()
-                        .map(|s| obj(vec![("params", param_map(&s.params))]))
+                        .map(|s| write::object(vec![("params", write::params(&s.params))]))
                         .collect(),
                 ),
             ),
@@ -906,7 +858,11 @@ impl Song {
                 Value::Array(
                     self.samples
                         .iter()
-                        .map(|(&block, sample)| sample.value(block))
+                        .map(|(&block, sample)| {
+                            let mut fields = vec![("block", write::id(block))];
+                            fields.extend(write::sample(sample));
+                            write::object(fields)
+                        })
                         .collect(),
                 ),
             ));
@@ -914,7 +870,7 @@ impl Song {
         if let Some(extensions) = &self.extensions {
             fields.push(("extensions", extensions.clone()));
         }
-        obj(fields)
+        write::object(fields)
     }
 
     /// Reads a song value of the current version (no migration).
@@ -1051,8 +1007,8 @@ impl Song {
         if !unit(s.chance) {
             return Err(format!("chance {} outside 0..=1", s.chance));
         }
-        if !(-0.5..=0.5).contains(&s.micro) {
-            return Err(format!("micro {} outside -0.5..=0.5", s.micro));
+        if !(MICRO_RANGE.0..=MICRO_RANGE.1).contains(&s.micro) {
+            return Err(format!("micro {} outside {MICRO_RANGE:?}", s.micro));
         }
         if let Some(length) = s.length
             && !(NOTE_LENGTH.0..=NOTE_LENGTH.1).contains(&length)
@@ -1160,31 +1116,12 @@ pub fn check_param_value(d: &ModuleDescriptor, id: &str, value: f64) -> Result<(
 
 /// The routing as saved.
 pub fn topology_value(topology: &Topology) -> Value {
-    let object = |fields: Vec<(&str, Value)>| {
-        Value::Object(
-            fields
-                .into_iter()
-                .map(|(key, value)| (key.to_owned(), value))
-                .collect(),
-        )
-    };
-    let id = |id: BlockId| Value::Number(f64::from(id));
     let block = |block: &Block| {
         let module = topology
             .missing
             .get(&block.id)
             .map_or(block.module, String::as_str);
-        let mut fields = vec![("id", id(block.id)), ("module", Value::from(module))];
-        if block.bypass {
-            fields.push(("bypass", Value::Bool(true)));
-        }
-        if block.trails {
-            fields.push(("trails", Value::Bool(true)));
-        }
-        if let Some(key) = block.key {
-            fields.push(("key", id(key)));
-        }
-        object(fields)
+        write::block(block, module)
     };
     let chain = |effects: &[Block]| Value::Array(effects.iter().map(block).collect());
     let mut fields = vec![
@@ -1194,21 +1131,11 @@ pub fn topology_value(topology: &Topology) -> Value {
                 topology
                     .voices
                     .iter()
-                    .map(|voice| {
-                        let mut fields = vec![
-                            ("channel", id(voice.channel as u32)),
-                            ("instrument", block(&voice.instrument)),
-                            ("effects", chain(&voice.effects)),
-                        ];
-                        if let Some(group) = voice.group {
-                            fields.push(("group", id(group)));
-                        }
-                        object(fields)
-                    })
+                    .map(|voice| write::voice(voice, block))
                     .collect(),
             ),
         ),
-        ("mixer", id(topology.mixer)),
+        ("mixer", write::id(topology.mixer)),
         (
             "returns",
             Value::Array(
@@ -1216,16 +1143,16 @@ pub fn topology_value(topology: &Topology) -> Value {
                     .returns
                     .iter()
                     .map(|r| {
-                        object(vec![
-                            ("send", id(r.send as u32)),
+                        write::object(vec![
+                            ("send", write::int(r.send as u32)),
                             ("effects", chain(&r.effects)),
                         ])
                     })
                     .collect(),
             ),
         ),
-        ("bus", id(topology.bus)),
-        ("limiter", id(topology.limiter)),
+        ("bus", write::id(topology.bus)),
+        ("limiter", write::id(topology.limiter)),
         ("master", chain(&topology.master)),
     ];
     if !topology.groups.is_empty() {
@@ -1236,7 +1163,7 @@ pub fn topology_value(topology: &Topology) -> Value {
                     .groups
                     .iter()
                     .map(|group| {
-                        object(vec![
+                        write::object(vec![
                             ("strip", block(&group.strip)),
                             ("name", Value::from(group.name.as_str())),
                             ("effects", chain(&group.effects)),
@@ -1246,7 +1173,7 @@ pub fn topology_value(topology: &Topology) -> Value {
             ),
         ));
     }
-    object(fields)
+    write::object(fields)
 }
 
 /// A block's descriptor: a registered module or the [`MISSING`] stand-in.
@@ -1443,7 +1370,6 @@ impl<'a> Reader<'a> {
     }
 
     /// A whole number of semitones, `-127..=127`.
-    /// A whole number of semitones.
     pub fn semitones(&self) -> Result<i32, SongError> {
         let n = self.number()?;
         if n.fract() == 0.0 && (-127.0..=127.0).contains(&n) {
@@ -1644,7 +1570,9 @@ impl<'a> Reader<'a> {
                     }
                     rows
                 },
-                gate: self.field("gate")?.number_in(0.05, 64.0)?,
+                gate: self
+                    .field("gate")?
+                    .number_in(NOTE_LENGTH.0, NOTE_LENGTH.1)?,
             },
             _ => return Err(self.field("kind")?.error("expected drum or melodic")),
         })
@@ -1670,8 +1598,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Exactly one bar of steps, `null` for empty, each checked against
-    /// the track.
-    /// One bar of steps, checked against `track` when given.
+    /// `track` when given.
     pub fn bar(&self, track: Option<&Track>) -> Result<[Option<Step>; BAR_STEPS], SongError> {
         let steps = self.items()?;
         if steps.len() != BAR_STEPS {
