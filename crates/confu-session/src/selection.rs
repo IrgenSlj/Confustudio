@@ -332,8 +332,7 @@ mod tests {
             let focused = before.track().unwrap_or(0);
             let pattern = before.pattern();
             let now = f64::from(n) * 1000.0;
-            let edit = |command| (Actor::User, None, command, now, false);
-            let (actor, base, command, now, coalesce) = match rng.below(15) {
+            let command = match rng.below(15) {
                 0 => {
                     session.select(Select::Track(rng.pick(&tracks)));
                     continue;
@@ -355,25 +354,23 @@ mod tests {
                     session.select(Select::Pick(rng.below(STEPS + 4), rng.below(4) > 0));
                     continue;
                 }
-                6 => edit(Command::SetLength {
+                6 => Command::SetLength {
                     track: focused,
                     pattern,
                     length: 1 + rng.below(STEPS) as u32,
-                }),
+                },
                 12 => match project.fresh_pattern_id() {
-                    Some(id) => edit(Command::AddPattern {
+                    Some(id) => Command::AddPattern {
                         pattern: id,
                         name: "New".into(),
                         copy: Some(pattern),
                         at: rng.below(project.patterns().len() + 1),
-                    }),
+                    },
                     None => continue,
                 },
-                13 => edit(Command::RemovePattern(pattern)),
-                7 => edit(Command::Topology(TopologyEdit::RemoveTrack(focused))),
-                8 => edit(Command::Topology(TopologyEdit::RemoveBlock(
-                    before.block().unwrap_or(0),
-                ))),
+                13 => Command::RemovePattern(pattern),
+                7 => Command::Topology(TopologyEdit::RemoveTrack(focused)),
+                8 => Command::Topology(TopologyEdit::RemoveBlock(before.block().unwrap_or(0))),
                 9 | 10 => {
                     session.undo(Actor::User).unwrap();
                     assert_fits(&session);
@@ -385,7 +382,7 @@ mod tests {
                     continue;
                 }
             };
-            if session.apply(actor, base, command, now, coalesce).is_ok() {
+            if session.apply(Actor::User, None, command, now).is_ok() {
                 let after = session.selection();
                 lost_pattern += usize::from(after.pattern() != before.pattern());
                 lost_track += usize::from(after.track() != before.track());
@@ -417,9 +414,7 @@ mod tests {
             pattern,
             length: 32,
         };
-        session
-            .apply(Actor::User, None, lengthen, 0.0, false)
-            .unwrap();
+        session.apply(Actor::User, None, lengthen, 0.0).unwrap();
         for step in [1, 9, 30] {
             assert!(session.select(Select::Pick(step, true)));
         }
@@ -429,16 +424,12 @@ mod tests {
             pattern,
             length: 8,
         };
-        session
-            .apply(Actor::User, None, shorten, 0.0, false)
-            .unwrap();
+        session.apply(Actor::User, None, shorten, 0.0).unwrap();
         let s = session.selection();
         assert_eq!(s.picks().iter().collect::<Vec<_>>(), [1]);
         assert_eq!(s.bar(), 0);
         let remove = Command::Topology(TopologyEdit::RemoveTrack(ids[2]));
-        session
-            .apply(Actor::User, None, remove, 0.0, false)
-            .unwrap();
+        session.apply(Actor::User, None, remove, 0.0).unwrap();
         let s = session.selection();
         assert_eq!(s.track(), Some(ids[3]), "the next track takes its place");
         let target = session.project().tracks()[2].target;
@@ -461,14 +452,14 @@ mod tests {
                 copy: None,
                 at,
             };
-            session.apply(Actor::User, None, add, 0.0, false).unwrap();
+            session.apply(Actor::User, None, add, 0.0).unwrap();
         }
         let short = Command::SetLength {
             track,
             pattern: c,
             length: 4,
         };
-        session.apply(Actor::User, None, short, 0.0, false).unwrap();
+        session.apply(Actor::User, None, short, 0.0).unwrap();
         assert!(
             !session.select(Select::Pattern(PatternId(9))),
             "no such pattern"
@@ -486,18 +477,14 @@ mod tests {
         );
         assert!(session.select(Select::Pattern(b)));
         let remove = Command::RemovePattern(b);
-        session
-            .apply(Actor::User, None, remove, 0.0, false)
-            .unwrap();
+        session.apply(Actor::User, None, remove, 0.0).unwrap();
         assert_eq!(
             session.selection().pattern(),
             c,
             "the next pattern takes its place"
         );
         let remove = Command::RemovePattern(c);
-        session
-            .apply(Actor::User, None, remove, 0.0, false)
-            .unwrap();
+        session.apply(Actor::User, None, remove, 0.0).unwrap();
         assert_eq!(
             session.selection().pattern(),
             first,

@@ -112,12 +112,7 @@ fn inserts_move_between_chains_with_scene_and_param_ids_intact() {
     };
     let baseline = compile(&project);
     history
-        .apply(
-            &mut project,
-            Command::Batch(vec![insert, param, scene]),
-            1.0,
-            false,
-        )
+        .apply(&mut project, Command::Batch(vec![insert, param, scene]))
         .unwrap();
     let compiled = compile(&project);
     assert!(!baseline.same_graph(&compiled));
@@ -143,7 +138,7 @@ fn inserts_move_between_chains_with_scene_and_param_ids_intact() {
         index: 0,
     };
     history
-        .apply(&mut project, Command::Topology(moved), 2.0, false)
+        .apply(&mut project, Command::Topology(moved))
         .unwrap();
     assert_eq!(project.param(9_000, "feedback"), Some(0.6));
     assert_eq!(project.scenes()[2].params[&9_000]["feedback"], 0.4);
@@ -157,7 +152,7 @@ fn inserts_move_between_chains_with_scene_and_param_ids_intact() {
     let before = project.clone();
     assert!(
         history
-            .apply(&mut project, Command::Topology(invalid), 3.0, false)
+            .apply(&mut project, Command::Topology(invalid))
             .is_err()
     );
     assert_eq!(project, before);

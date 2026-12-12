@@ -11,9 +11,12 @@
 //!   gesture (`song.undo-audit`).
 //! - A watcher replaying the session's log holds the same song, and a
 //!   client writing against a stale revision is refused (`pattern.C7`).
+//! - Gestures of two callers interleaved with edits, undo and leases keep
+//!   undo exact; a cancelled one leaves the song as if never made
+//!   (`pattern.D2`).
 
 use confu_engine::{Engine, Patch};
-use confu_session::{Actor, History, Session, SessionError};
+use confu_session::{Actor, History, LEASE_MS, Session, SessionError};
 use confu_song::{
     Command, EngineState, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot, SongId, Step,
     StepEdit, Steps, TopologyEdit, TrackKind, condition_is_valid, diff,
@@ -311,13 +314,9 @@ fn undo_and_redo_walk_every_state_exactly() {
         let mut project = Project::factory();
         let mut history = History::new();
         let mut states = vec![project.clone()];
-        for n in 0..60 {
+        for _ in 0..60 {
             let c = random_command(&mut r, &project);
-            // Far apart in time, never coalesced: one state per edit.
-            if history
-                .apply(&mut project, c, n as f64 * 10_000.0, false)
-                .unwrap()
-            {
+            if history.apply(&mut project, c).unwrap() {
                 states.push(project.clone());
             }
         }
@@ -555,7 +554,7 @@ fn a_short_track_loops_on_its_own_length() {
     assert_ne!(a[wrap..], b[wrap..], "the 3-step track keeps its own loop");
 }
 
-/// One knob dragged through `values` as a gesture: edits 50 ms apart.
+/// The values of one knob dragged through `values` places.
 fn drag(r: &mut Rng, values: usize) -> Vec<Command> {
     let (slot, kind) = Slot::FIXED[r.below(Slot::FIXED.len())];
     let d = confu_modules::REGISTRY
@@ -581,42 +580,43 @@ fn drag(r: &mut Rng, values: usize) -> Vec<Command> {
 fn song_undo_audit() {
     for seed in 1..=40 {
         let mut r = Rng(seed);
-        let mut project = Project::factory();
-        let mut history = History::new();
-        let mut states = vec![project.to_json()];
+        let mut session = Session::new(Project::factory());
+        let mut states = vec![session.project().to_json()];
         let mut now = 0.0;
-        for _ in 0..60 {
-            // Far apart: separate actions never merge.
-            now += 10_000.0;
+        for n in 0..60 {
+            now += 10.0;
             if r.chance(0.3) {
                 let values = 2 + r.below(6);
                 for (k, c) in drag(&mut r, values).into_iter().enumerate() {
-                    history
-                        .apply(&mut project, c, now + k as f64 * 50.0, true)
-                        .unwrap();
+                    if k == 0 {
+                        session.begin(Actor::User, n, None, c, now).unwrap();
+                    } else {
+                        session.update(Actor::User, n, c, now).unwrap();
+                    }
                 }
+                session.end(Actor::User, n);
             } else {
-                let c = random_command(&mut r, &project);
-                history.apply(&mut project, c, now, false).unwrap();
+                let c = random_command(&mut r, session.project());
+                session.apply(Actor::User, None, c, now).unwrap();
             }
-            let bytes = project.to_json();
+            let bytes = session.project().to_json();
             if states.last() != Some(&bytes) {
                 states.push(bytes);
             }
         }
         for expected in states.iter().rev().skip(1) {
-            assert!(history.undo(&mut project).unwrap(), "seed {seed}");
-            assert_eq!(&project.to_json(), expected, "seed {seed}");
+            assert!(session.undo(Actor::User).unwrap(), "seed {seed}");
+            assert_eq!(&session.project().to_json(), expected, "seed {seed}");
         }
         assert!(
-            !history.undo(&mut project).unwrap(),
+            !session.undo(Actor::User).unwrap(),
             "seed {seed}: extra step"
         );
         for expected in states.iter().skip(1) {
-            assert!(history.redo(&mut project).unwrap(), "seed {seed}");
-            assert_eq!(&project.to_json(), expected, "seed {seed}");
+            assert!(session.redo(Actor::User).unwrap(), "seed {seed}");
+            assert_eq!(&session.project().to_json(), expected, "seed {seed}");
         }
-        assert!(!history.redo(&mut project).unwrap(), "seed {seed}");
+        assert!(!session.redo(Actor::User).unwrap(), "seed {seed}");
     }
 }
 
@@ -675,11 +675,11 @@ fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
             let changed = match r.below(10) {
                 0..=3 => {
                     let c = random_command(&mut r, session.project());
-                    session.apply(Actor::User, None, c, now, false).unwrap()
+                    session.apply(Actor::User, None, c, now).unwrap()
                 }
                 4..=6 => {
                     let c = random_command(&mut r, &client.project);
-                    match session.apply(Actor::Client(1), Some(client.rev), c, now, false) {
+                    match session.apply(Actor::Client(1), Some(client.rev), c, now) {
                         Ok(changed) => {
                             accepted += 1;
                             client.sync(&session);
@@ -722,4 +722,253 @@ fn pattern_c7_watchers_replay_the_log_and_stale_writes_are_refused() {
         accepted > 50 && refused > 50,
         "{accepted} accepted, {refused} refused"
     );
+}
+
+/// What a gesture turns: one target, many values.
+#[derive(Clone, Copy, Debug)]
+enum Turn {
+    Tempo(SongId),
+    Swing(SongId),
+    Knob(u32, &'static confu_sdk::ParamDescriptor),
+    Step(usize, PatternId, usize),
+}
+
+impl Turn {
+    fn any(r: &mut Rng, project: &Project) -> Self {
+        match r.below(4) {
+            0 => Self::Tempo(any_song(r, project)),
+            1 => Self::Swing(any_song(r, project)),
+            2 => {
+                let (slot, kind) = Slot::FIXED[r.below(Slot::FIXED.len())];
+                let d = confu_modules::REGISTRY
+                    .iter()
+                    .find(|d| d.id == kind)
+                    .unwrap();
+                Self::Knob(slot, knob(r, d))
+            }
+            _ => Self::Step(
+                r.below(project.tracks().len()),
+                any_pattern(r, project),
+                r.below(STEPS),
+            ),
+        }
+    }
+
+    fn value(self, r: &mut Rng, project: &Project) -> Command {
+        match self {
+            Self::Tempo(song) => Command::SetTempo {
+                song,
+                tempo: 60.0 + r.unit() * 120.0,
+            },
+            Self::Swing(song) => Command::SetSwing {
+                song,
+                swing: r.unit(),
+            },
+            Self::Knob(block, p) => Command::SetParam {
+                block,
+                id: p.id.to_owned(),
+                value: Some(f64::from(p.min) + r.unit() * f64::from(p.max - p.min)),
+            },
+            Self::Step(track, pattern, step) => Command::SetStep {
+                track: project.tracks()[track].seq,
+                pattern,
+                step,
+                value: r.chance(0.8).then(|| random_step(r, project, track)),
+            },
+        }
+    }
+}
+
+/// `pattern.D2`: two callers drive gestures that interleave with each
+/// other, with plain edits, undo, redo and lapsing leases. A refusal
+/// changes nothing; held targets never overlap; every change is one
+/// revision a watcher replays; and once all gestures end, undo walks back
+/// to the original bytes and redo forward to the final ones.
+#[test]
+fn pattern_d2_interleaved_gestures_keep_undo_exact() {
+    let (mut held, mut gestures) = (0, 0);
+    for seed in 1..=40 {
+        let mut r = Rng(seed);
+        let mut session = Session::new(Project::factory());
+        let mut watcher = Watcher::new(&session);
+        let original = session.project().to_json();
+        let mut open: Vec<(Actor, u64, Turn)> = Vec::new();
+        let mut now = 0.0;
+        for id in 0..150 {
+            now += 100.0;
+            let actor = if r.chance(0.5) {
+                Actor::User
+            } else {
+                Actor::Client(1)
+            };
+            let (rev, bytes) = (session.rev(), session.project().to_json());
+            let pick = r.below(open.len().max(1));
+            let result = match r.below(13) {
+                0..=2 => {
+                    let turn = Turn::any(&mut r, session.project());
+                    let value = turn.value(&mut r, session.project());
+                    let result = session.begin(actor, id, Some(rev), value, now);
+                    if result.is_ok() {
+                        open.push((actor, id, turn));
+                        gestures += 1;
+                    }
+                    result
+                }
+                3..=5 if !open.is_empty() => {
+                    let (actor, id, turn) = open[pick];
+                    let value = turn.value(&mut r, session.project());
+                    session.update(actor, id, value, now)
+                }
+                6 if !open.is_empty() => {
+                    let (actor, id, _) = open.swap_remove(pick);
+                    session.end(actor, id);
+                    Ok(false)
+                }
+                7 if !open.is_empty() => {
+                    let (actor, id, _) = open.swap_remove(pick);
+                    session.cancel(actor, id)
+                }
+                8 | 9 => {
+                    let c = random_command(&mut r, session.project());
+                    session.apply(actor, None, c, now)
+                }
+                10 => session.undo(actor),
+                11 => session.redo(actor),
+                _ => {
+                    now += LEASE_MS;
+                    session.expire(now);
+                    Ok(false)
+                }
+            };
+            match result {
+                Ok(changed) => {
+                    assert_eq!(session.rev(), rev + u64::from(changed), "seed {seed}");
+                    if !changed {
+                        assert_eq!(session.project().to_json(), bytes, "seed {seed}");
+                    }
+                }
+                Err(e) => {
+                    if matches!(e, SessionError::Held { .. }) {
+                        held += 1;
+                    }
+                    assert_eq!(
+                        (session.rev(), session.project().to_json()),
+                        (rev, bytes),
+                        "seed {seed}: {e}"
+                    );
+                }
+            }
+            let targets: Vec<_> = session.held().map(|(_, _, t)| t.clone()).collect();
+            for (n, a) in targets.iter().enumerate() {
+                for b in &targets[n + 1..] {
+                    assert!(!a.overlaps(b), "seed {seed}: {a:?} and {b:?} both held");
+                }
+            }
+            if r.chance(0.3) {
+                watcher.sync(&session);
+            }
+        }
+        session.expire(now + LEASE_MS);
+        assert!(session.held().next().is_none());
+        while session.redo(Actor::User).unwrap() {}
+        watcher.sync(&session);
+        let last = session.project().to_json();
+        while session.undo(Actor::User).unwrap() {}
+        assert_eq!(session.project().to_json(), original, "seed {seed}");
+        while session.redo(Actor::User).unwrap() {}
+        assert_eq!(session.project().to_json(), last, "seed {seed}");
+        watcher.sync(&session);
+    }
+    assert!(
+        held > 20 && gestures > 1_000,
+        "{held} held, {gestures} gestures"
+    );
+}
+
+/// `pattern.D2`: a gesture cancelled amid the other caller's gestures and
+/// edits on other targets leaves the song exactly as a twin session that
+/// never saw it, and one that ends where it began leaves no step.
+#[test]
+fn pattern_d2_a_cancelled_gesture_leaves_no_trace() {
+    for seed in 1..=60 {
+        let mut r = Rng(seed);
+        let mut project = Project::factory();
+        for _ in 0..10 {
+            let c = random_edit(&mut r, &project);
+            let _ = c.apply(&mut project);
+        }
+        let (mut with, mut without) = (Session::new(project.clone()), Session::new(project));
+        let (user, client) = (Actor::User, Actor::Client(1));
+        let turn = Turn::any(&mut r, with.project());
+        let first = turn.value(&mut r, with.project());
+        let target = first.target().unwrap();
+        let Ok(_) = with.begin(user, 0, None, first.clone(), 0.0) else {
+            continue;
+        };
+        let mut now = 0.0;
+        for id in 1..40 {
+            now += 50.0;
+            let value = turn.value(&mut r, with.project());
+            with.update(user, 0, value, now).unwrap();
+            let c = random_edit(&mut r, with.project());
+            match c.places() {
+                // Structural: it would seal the step, and the twins part.
+                None => continue,
+                Some(p) if p.iter().any(|p| p.overlaps(&target)) => {
+                    let bytes = with.project().to_json();
+                    assert_eq!(
+                        with.apply(client, None, c, now),
+                        Err(SessionError::Held { holder: user }),
+                        "seed {seed}"
+                    );
+                    assert_eq!(with.project().to_json(), bytes);
+                    continue;
+                }
+                Some(_) => {}
+            }
+            let ours = if r.chance(0.5) {
+                with.apply(client, None, c.clone(), now)
+                    .map(|_| without.apply(client, None, c, now))
+            } else {
+                with.begin(client, id, None, c.clone(), now)
+                    .map(|_| without.begin(client, id, None, c, now))
+            };
+            if let Ok(theirs) = ours {
+                theirs.unwrap();
+            }
+        }
+        assert!(with.cancel(user, 0).unwrap() || with.project() == without.project());
+        assert_eq!(
+            with.project().to_json(),
+            without.project().to_json(),
+            "seed {seed}"
+        );
+
+        // Back where it began: no step.
+        let steps = |s: &Session| {
+            let mut s = s.clone();
+            let mut n = 0;
+            while s.undo(user).unwrap() {
+                n += 1;
+            }
+            n
+        };
+        with.expire(now + LEASE_MS);
+        let before = steps(&with);
+        let song = &with.project().songs()[0];
+        let (away, back) = (
+            Command::SetTempo {
+                song: song.id,
+                tempo: 61.0,
+            },
+            Command::SetTempo {
+                song: song.id,
+                tempo: song.tempo,
+            },
+        );
+        with.begin(user, 99, None, away, now).unwrap();
+        with.update(user, 99, back, now).unwrap();
+        with.end(user, 99);
+        assert_eq!(steps(&with), before, "seed {seed}");
+    }
 }

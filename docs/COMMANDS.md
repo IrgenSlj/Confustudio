@@ -12,10 +12,10 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 
 | Undo | How history undoes it |
 |---|---|
-| merge | It assigns one place; repeats to the same place within the coalescing window are one undo step, as a drag is. |
+| merge | It assigns one place, which a gesture may hold: all of one gesture's values are one undo step, as a drag is. |
 | step | It assigns; one undo step each time. |
-| structural | It changes routing or tracks; one undo step, never merged. |
-| batch | Its commands are one undo step; repeats merge while they all edit steps of one pattern. |
+| structural | It changes routing or tracks; one undo step, never part of a gesture. |
+| batch | Its commands are one undo step; a gesture may hold it while they all edit steps of one pattern. |
 
 | Command | Undo | What it does |
 |---|---|---|

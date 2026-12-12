@@ -289,7 +289,7 @@ mod tests {
                 step,
                 value,
             };
-            session.apply(Actor::User, None, set, 0.0, false).unwrap();
+            session.apply(Actor::User, None, set, 0.0).unwrap();
             session.select(Select::Track(lead));
             session.select(Select::Pick(step, true));
         }
@@ -364,7 +364,7 @@ mod tests {
             copy: None,
             at: 1,
         };
-        session.apply(Actor::User, None, add, 0.0, false).unwrap();
+        session.apply(Actor::User, None, add, 0.0).unwrap();
         let steps = session.copy().unwrap();
         let kick = session.project().tracks()[0].seq;
         assert!(matches!(
@@ -452,9 +452,7 @@ mod tests {
             pattern: P6,
             length: 32,
         };
-        session
-            .apply(Actor::User, None, lengthen, 7e6, false)
-            .unwrap();
+        session.apply(Actor::User, None, lengthen, 7e6).unwrap();
         session.select(Select::Bar(1));
         assert!(session.paste(Actor::User, Some(&steps), 8e6).unwrap());
         assert_eq!(pattern(&session, kick, P6)[BAR_STEPS], fitted(&source[0]));

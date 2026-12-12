@@ -17,13 +17,16 @@ use crate::view;
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// A song edit. `gesture` joins it to the edit before it on the same
-    /// target, so a drag is one undo step.
-    Edit {
-        /// The edit.
-        command: Command,
-        /// Part of a gesture already under way.
-        gesture: bool,
+    /// A song edit: one undo step.
+    Edit(Command),
+    /// A press on a control in this frame, with its new value if it moved
+    /// one. Each press is a gesture (D2): one undo step, holding its target
+    /// while it lasts; it ends on the first frame that no longer reports it.
+    Gesture {
+        /// The press, the same in every frame it lasts.
+        id: u64,
+        /// Its value this frame, if it changed.
+        command: Option<Command>,
     },
     /// A transport key.
     Transport(Input),
@@ -55,6 +58,8 @@ pub struct App {
     out: Outbox,
     /// The session revision the engine was last brought to.
     synced: Option<u64>,
+    /// The presses under way, as of the last frame.
+    pressing: Vec<u64>,
 }
 
 impl App {
@@ -71,6 +76,7 @@ impl App {
             link: Link::default(),
             out: Outbox::default(),
             synced: None,
+            pressing: Vec::new(),
         };
         app.sync();
         app
@@ -91,11 +97,14 @@ impl App {
             self.ctx.request_repaint();
         }
         self.sync();
+        // A resting finger still holds its gesture: frames keep coming
+        // while one is down, so its lease never runs out under it.
         let again = output
             .viewport_output
             .values()
             .any(|v| v.repaint_delay.is_zero())
-            || self.ctx.has_requested_repaint();
+            || self.ctx.has_requested_repaint()
+            || !self.pressing.is_empty();
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
             textures: output.textures_delta,
@@ -152,17 +161,32 @@ impl App {
         &self.session
     }
 
-    /// Applies the views' actions. Returns whether anything changed.
+    /// Applies the views' actions, then ends the presses the frame no
+    /// longer reports. Returns whether anything changed.
     fn act(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
         let mut changed = false;
+        let mut pressing = Vec::new();
         for action in actions {
+            // A refused edit changes nothing: the view drew a state the song
+            // does not allow, and the next frame redraws it.
             changed |= match action {
-                // A refused edit changes nothing: the view drew a state
-                // the song does not allow, and the next frame redraws it.
-                Action::Edit { command, gesture } => self
+                Action::Edit(command) => self
                     .session
-                    .apply(Actor::User, None, command, now_ms, gesture)
+                    .apply(Actor::User, None, command, now_ms)
                     .unwrap_or(false),
+                Action::Gesture { id, command } => {
+                    pressing.push(id);
+                    match command {
+                        Some(command) => self
+                            .session
+                            .update(Actor::User, id, command, now_ms)
+                            .unwrap_or(false),
+                        None => {
+                            self.session.hold(Actor::User, id, now_ms);
+                            false
+                        }
+                    }
+                }
                 Action::Transport(input) => {
                     let effects = self.session.transport_step(input);
                     self.out.effects(&effects);
@@ -172,6 +196,12 @@ impl App {
                 Action::Redo => self.session.redo(Actor::User).unwrap_or(false),
             };
         }
+        for id in core::mem::replace(&mut self.pressing, pressing) {
+            if !self.pressing.contains(&id) {
+                self.session.end(Actor::User, id);
+            }
+        }
+        self.session.expire(now_ms);
         changed
     }
 

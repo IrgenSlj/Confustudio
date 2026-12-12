@@ -151,18 +151,22 @@ morph.
   `Command::target`).
 - `update` carries the gesture ID instead of a fresh revision check: the
   lease guarantees nobody else changed the target. Each update still
-  advances the revision and reaches the engine at once.
-- `end` closes the undo step. A gesture that ends at its starting value
-  leaves no step.
+  advances the revision and reaches the engine at once. An `update` for
+  an ID with no open gesture begins one.
+- `end` closes the undo step, after applying its `command` if it carries
+  one. A gesture that ends at its starting value leaves no step.
+- A gesture keeps one target; a command for another one is refused, and
+  so is a command without a target (routing, adding tracks).
 - `cancel` restores the starting value and leaves no step.
 - A lease expires **2 s** after the last update (a lost finger, a closed
   tab). Expiry behaves as `end`.
-- Another caller's edit to a leased target gets `target_held`. Edits to
-  other targets go through. So an agent can work on the drums while a
+- Another caller's edit to a leased target gets `target_held`, with the
+  holder's name in `details.holder`. Edits to other targets go through.
+  The caller's own plain edit, or any undo or redo, closes the step, so
+  the gesture's next value starts a new one. So an agent can work on the drums while a
   finger rides the bass filter, and neither overwrites the other.
 - Callers without a natural end (a MIDI controller knob) send `update` and
-  let the lease expire. This replaces today's 800 ms same-target heuristic
-  (`COALESCE_MS`), which stays only as that expiry for MIDI input.
+  let the lease expire.
 - Transport and performance gestures (play, note repeat, arpeggiator,
   crossfader in live use) are not document edits. They take no revision
   and leave no undo step.
@@ -432,8 +436,8 @@ Each slice ships to main with its conformance files.
    `expectedRevision`, and unknown keys rejected in `Command::from_value`.
 2. **Registry listing.** Declarations with generated rows, names and
    aliases. `commands` and `methods`.
-3. **Gestures and leases.** Replace `coalesce` in the app's calls with
-   gesture phases. Scene A/B hold first.
+3. **Gestures and leases.** Gesture phases on `doc.execute` and in the
+   app's calls. Scene A/B hold next.
 4. **Batch, preview, request keys, log.**
 5. **Jobs.** Render and stems through `confu-render`.
 6. **Watch.**

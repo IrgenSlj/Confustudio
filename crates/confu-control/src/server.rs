@@ -10,6 +10,8 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_session::{Actor, LOG_LIMIT, Session};
+
+use crate::error::join;
 use confu_song::registry::{self, COMMANDS, Spec, Undo};
 use confu_song::{Command, Cue, PatternId, Project, SongId};
 
@@ -84,7 +86,10 @@ const METHODS: [Method; 14] = [
         "doc.execute",
         Scopes::EDIT,
         true,
-        "Applies `command` to the project at `expectedRevision`.",
+        "Applies `command` to the project at `expectedRevision`. With `gesture` \
+         (`id`, `phase`: begin, update, end or cancel), a run of values is one undo step \
+         that holds its target until it ends or 2 s pass without a value; only `begin` \
+         checks the revision.",
     ),
     method(
         "doc.batch",
@@ -161,6 +166,10 @@ pub struct Server {
     names: Vec<(u32, String)>,
     /// The label of each batch that changed the project, by revision.
     labels: VecDeque<(u64, String)>,
+    /// Each caller's gesture names, and the session's number for each.
+    gestures: Vec<(Actor, String, u64)>,
+    /// The number of the next gesture.
+    gesture: u64,
 }
 
 impl Server {
@@ -177,6 +186,8 @@ impl Server {
             jobs: Jobs::default(),
             ids,
             names: Vec::new(),
+            gestures: Vec::new(),
+            gesture: 0,
             labels: VecDeque::new(),
         }
     }
@@ -384,14 +395,59 @@ impl Server {
         params: &[(String, Value)],
         now_ms: f64,
     ) -> Result<Value, Error> {
-        let p = Params::new(params, &["expectedRevision", "command"])?;
-        let base = p.revision()?;
-        let command = command_at(Params::need("command", p.get("command"))?, "command")?;
-        let changed = self
-            .session
-            .apply(actor, Some(base), command, now_ms, false)
-            .map_err(|e| Error::session(e, "command"))?;
-        Ok(self.applied(changed))
+        let p = Params::new(params, &["expectedRevision", "command", "gesture"])?;
+        let command =
+            |p: &Params<'_>| command_at(Params::need("command", p.get("command"))?, "command");
+        let Some(gesture) = p.get("gesture") else {
+            let base = p.revision()?;
+            let command = command(&p)?;
+            let changed = self
+                .session
+                .apply(actor, Some(base), command, now_ms)
+                .map_err(|e| Error::session(e, "command", |a| self.caller_name(a)))?;
+            return Ok(self.applied(changed));
+        };
+        let (name, phase) = gesture_at(gesture)?;
+        // Only `begin` reads the revision; the lease guards the rest.
+        let base = match phase {
+            Phase::Begin => Some(p.revision()?),
+            _ => None,
+        };
+        let value = match (phase, p.get("command")) {
+            (Phase::Cancel, Some(_)) => {
+                return Err(Error::params("command", "a cancel carries no value"));
+            }
+            (Phase::Begin | Phase::Update, _) | (Phase::End, Some(_)) => Some(command(&p)?),
+            _ => None,
+        };
+        let id = self.gesture_id(actor, name);
+        let s = &mut self.session;
+        let changed = match (phase, value) {
+            (Phase::Begin, Some(value)) => s.begin(actor, id, base, value, now_ms),
+            (Phase::Cancel, _) => s.cancel(actor, id),
+            (_, Some(value)) => s.update(actor, id, value, now_ms),
+            (_, None) => Ok(false),
+        };
+        if phase == Phase::End && changed.is_ok() {
+            s.end(actor, id);
+        }
+        let changed = changed.map_err(|e| Error::session(e, "command", |a| self.caller_name(a)));
+        // Forget the names of gestures that ended, by any route.
+        let held: Vec<(Actor, u64)> = self.session.held().map(|(a, id, _)| (a, id)).collect();
+        self.gestures.retain(|(a, _, id)| held.contains(&(*a, *id)));
+        Ok(self.applied(changed?))
+    }
+
+    /// The session's number for `actor`'s gesture `name`: the open one's,
+    /// or a new one.
+    fn gesture_id(&mut self, actor: Actor, name: String) -> u64 {
+        if let Some((_, _, id)) = (self.gestures.iter()).find(|(a, n, _)| *a == actor && *n == name)
+        {
+            return *id;
+        }
+        self.gesture += 1;
+        self.gestures.push((actor, name, self.gesture));
+        self.gesture
     }
 
     fn batch(
@@ -405,12 +461,12 @@ impl Server {
         let label = p.string("label")?;
         let commands = commands_at(&p)?;
         let batch = Command::Batch(commands.clone());
-        let changed = match self.session.apply(actor, Some(base), batch, now_ms, false) {
+        let changed = match self.session.apply(actor, Some(base), batch, now_ms) {
             Ok(changed) => changed,
             Err(confu_session::SessionError::Project(e)) => {
                 return Err(failed_step(self.session.project(), &commands, e));
             }
-            Err(e) => return Err(Error::session(e, "")),
+            Err(e) => return Err(Error::session(e, "", |a| self.caller_name(a))),
         };
         if changed && let Some(label) = label {
             if self.labels.len() == LOG_LIMIT {
@@ -438,7 +494,7 @@ impl Server {
         } else {
             self.session.redo(actor)
         }
-        .map_err(|e| Error::session(e, ""))?;
+        .map_err(|e| Error::session(e, "", |a| self.caller_name(a)))?;
         Ok(self.applied(changed))
     }
 
@@ -693,6 +749,57 @@ fn command_at(value: &Value, at: &str) -> Result<Command, Error> {
         );
     }
     Command::from_value(value).map_err(|e| Error::project(e, at))
+}
+
+/// Where in its gesture an edit falls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Begin,
+    Update,
+    End,
+    Cancel,
+}
+
+/// The longest gesture name.
+const MAX_GESTURE_ID: usize = 64;
+
+/// `gesture`: the caller's name for it and the phase.
+fn gesture_at(value: &Value) -> Result<(String, Phase), Error> {
+    let Value::Object(fields) = value else {
+        return Err(Error::params("gesture", "an object with `id` and `phase`"));
+    };
+    let p = Params::new(fields, &["id", "phase"]).map_err(|e| Error {
+        path: join("gesture", &e.path),
+        ..e
+    })?;
+    let id = match p.get("id") {
+        Some(Value::String(id))
+            if !id.is_empty()
+                && id.len() <= MAX_GESTURE_ID
+                && !id.chars().any(char::is_control) =>
+        {
+            id.clone()
+        }
+        _ => {
+            return Err(Error::params(
+                "gesture.id",
+                format!("text of 1 to {MAX_GESTURE_ID} bytes"),
+            ));
+        }
+    };
+    let phase = match p.get("phase").and_then(Value::as_str) {
+        Some("begin") => Phase::Begin,
+        Some("update") => Phase::Update,
+        Some("end") => Phase::End,
+        Some("cancel") => Phase::Cancel,
+        _ => {
+            return Err(Error::params(
+                "gesture.phase",
+                "begin, update, end or cancel",
+            ));
+        }
+    };
+    Ok((id, phase))
 }
 
 /// The `commands` of a batch, each checked.

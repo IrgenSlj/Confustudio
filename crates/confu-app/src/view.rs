@@ -44,9 +44,7 @@ fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
                         .suffix(" BPM"),
                 )
                 .labelled_by(label.id);
-            if r.changed() {
-                actions.push(edit(&r, Command::SetTempo { song, tempo }));
-            }
+            actions.extend(edit(&r, || Command::SetTempo { song, tempo }));
         }
         if ui.button("Undo").clicked() {
             actions.push(Action::Undo);
@@ -74,9 +72,7 @@ fn strip(ui: &mut Ui, project: &Project, track: &Track, actions: &mut Vec<Action
                         .fixed_decimals(1),
                 )
                 .accessible_name(format!("{} level", track.name));
-            if r.changed() {
-                actions.push(edit(&r, set(mixer, gain, db)));
-            }
+            actions.extend(edit(&r, || set(mixer, gain, db)));
         }
         let mute = format!("ch{}_mute", channel + 1);
         if let Some((value, _, _)) = param(project, mixer, &mute) {
@@ -85,7 +81,11 @@ fn strip(ui: &mut Ui, project: &Project, track: &Track, actions: &mut Vec<Action
                 .toggle_value(&mut muted, "Mute")
                 .accessible_name(format!("{} mute", track.name));
             if r.changed() {
-                actions.push(edit(&r, set(mixer, mute, if muted { 1.0 } else { 0.0 })));
+                actions.push(Action::Edit(set(
+                    mixer,
+                    mute,
+                    if muted { 1.0 } else { 0.0 },
+                )));
             }
         }
     });
@@ -109,11 +109,18 @@ fn set(block: BlockId, id: String, value: f64) -> Command {
     }
 }
 
-/// An edit from `r`: past a drag's first frame it joins the drag's step.
-fn edit(r: &Response, command: Command) -> Action {
-    Action::Edit {
-        command,
-        gesture: r.dragged() && !r.drag_started(),
+/// What a control's response asks: while pressed, its gesture, one undo
+/// step however long the drag; otherwise an edit when its value changed
+/// (a key, an assistive action).
+fn edit(r: &Response, command: impl FnOnce() -> Command) -> Option<Action> {
+    let command = r.changed().then(command);
+    if r.is_pointer_button_down_on() {
+        Some(Action::Gesture {
+            id: r.id.value(),
+            command,
+        })
+    } else {
+        command.map(Action::Edit)
     }
 }
 

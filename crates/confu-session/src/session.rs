@@ -6,12 +6,15 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use confu_song::{Command, Project, ProjectError};
+use confu_song::{Command, Project, ProjectError, Target};
 
 use crate::{Clip, Effect, History, Input, Select, Selection, Transport};
 
 /// Changes the log keeps. A watcher further behind re-reads the song.
 pub const LOG_LIMIT: usize = 1024;
+/// How long a gesture holds its target after its last value or hold: a
+/// lost finger or a closed connection lets go by itself.
+pub const LEASE_MS: f64 = 2000.0;
 
 /// Who made a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +51,15 @@ pub enum SessionError {
     },
     /// The command itself is invalid for this song.
     Project(ProjectError),
+    /// Another gesture holds a place this edit writes.
+    Held {
+        /// Who drives that gesture.
+        holder: Actor,
+    },
+    /// A gesture's value names no single target to hold.
+    Untargeted,
+    /// A gesture's value names another target than its first one.
+    Retargeted,
 }
 
 impl From<ProjectError> for SessionError {
@@ -63,8 +75,28 @@ impl core::fmt::Display for SessionError {
                 write!(f, "stale: written against revision {base}, now {rev}")
             }
             Self::Project(e) => e.fmt(f),
+            Self::Held { holder } => write!(f, "a gesture of {holder:?} holds this target"),
+            Self::Untargeted => {
+                f.write_str("a gesture edits one target, and this command names none")
+            }
+            Self::Retargeted => f.write_str("a gesture keeps to the target it began on"),
         }
     }
+}
+
+/// A gesture under way (D2): a run of values one caller experiences as
+/// one action, such as a fader drag.
+#[derive(Clone, Debug)]
+struct Gesture {
+    actor: Actor,
+    id: u64,
+    /// What it holds: nobody else edits this while the lease runs.
+    target: Target,
+    /// Host time of its last value or hold, in ms.
+    last: f64,
+    /// The undo step it writes: none until it changes the song, and none
+    /// again after an edit it does not commute with sealed the step.
+    step: Option<u64>,
 }
 
 /// The song being edited, its history, its log, its transport and its
@@ -86,6 +118,7 @@ pub struct Session {
     /// The last copy. It outlives a load, since pasting checks it against
     /// whatever song it lands in.
     clipboard: Option<Clip>,
+    gestures: Vec<Gesture>,
 }
 
 impl Session {
@@ -101,6 +134,7 @@ impl Session {
             transport: Transport::new(),
             take: None,
             takes: 0,
+            gestures: Vec::new(),
         }
     }
 
@@ -140,13 +174,13 @@ impl Session {
         now_ms: f64,
     ) -> Result<bool, SessionError> {
         let Some(take) = self.take else {
-            return self.apply(actor, None, command, now_ms, false);
+            return self.apply(actor, None, command, now_ms);
         };
+        let places = self.admit(actor, &command, now_ms)?;
         let logged = command.clone();
-        let changed = self
-            .history
-            .record(&mut self.project, command, take, now_ms)?;
+        let changed = self.history.record(&mut self.project, command, take)?;
         if changed {
+            self.seal(places.as_deref());
             self.append(actor, logged);
         }
         Ok(changed)
@@ -185,7 +219,7 @@ impl Session {
             None => (self.clipboard.as_ref()).and_then(|c| c.paste(&self.project, &self.selection)),
         };
         match command {
-            Some(command) => self.apply(actor, None, command, now_ms, false),
+            Some(command) => self.apply(actor, None, command, now_ms),
             None => Ok(false),
         }
     }
@@ -194,7 +228,7 @@ impl Session {
     /// ([`crate::clear`]).
     pub fn clear(&mut self, actor: Actor, now_ms: f64) -> Result<bool, SessionError> {
         match crate::clear(&self.project, &self.selection) {
-            Some(command) => self.apply(actor, None, command, now_ms, false),
+            Some(command) => self.apply(actor, None, command, now_ms),
             None => Ok(false),
         }
     }
@@ -214,10 +248,11 @@ impl Session {
         &self.history
     }
 
-    /// Applies `command` for `actor` and records it for undo (see
-    /// [`History::apply`] for `now_ms` and `coalesce`). With `base`, the
+    /// Applies `command` for `actor` as one undo step. With `base`, the
     /// command is refused unless the song is still at that revision: a
-    /// client never edits a song it has not seen.
+    /// client never edits a song it has not seen. An edit to a target
+    /// another caller's gesture holds is refused. `now_ms` is the host's
+    /// clock (this crate cannot read one).
     ///
     /// Returns whether the song changed; an edit that changes nothing makes
     /// no revision.
@@ -227,31 +262,120 @@ impl Session {
         base: Option<u64>,
         command: Command,
         now_ms: f64,
-        coalesce: bool,
     ) -> Result<bool, SessionError> {
-        if let Some(base) = base
-            && base != self.rev
-        {
-            return Err(SessionError::Stale {
-                base,
-                rev: self.rev,
-            });
-        }
+        self.check(base)?;
+        let places = self.admit(actor, &command, now_ms)?;
         let logged = command.clone();
-        let changed = self
-            .history
-            .apply(&mut self.project, command, now_ms, coalesce)?;
+        let changed = self.history.apply(&mut self.project, command)?;
         if changed {
+            self.seal(places.as_deref());
             self.append(actor, logged);
         }
         Ok(changed)
     }
 
-    /// Undoes the newest step. Returns whether there was one.
+    /// Starts gesture `id` of `actor` with its first value: however many
+    /// values follow, the gesture is one undo step, and it holds the
+    /// command's target until it ends or its lease runs out ([`LEASE_MS`]).
+    /// `base` is checked as in [`Self::apply`]; a gesture already open
+    /// under `id` ends first. Returns whether the song changed.
+    pub fn begin(
+        &mut self,
+        actor: Actor,
+        id: u64,
+        base: Option<u64>,
+        command: Command,
+        now_ms: f64,
+    ) -> Result<bool, SessionError> {
+        self.check(base)?;
+        self.expire(now_ms);
+        self.end(actor, id);
+        self.drive(actor, id, command, now_ms)
+    }
+
+    /// The next value of gesture `id`, on the target it began on. A gesture
+    /// not open begins here, so a caller with no natural begin (a MIDI
+    /// knob) only sends values and lets the lease end it.
+    pub fn update(
+        &mut self,
+        actor: Actor,
+        id: u64,
+        command: Command,
+        now_ms: f64,
+    ) -> Result<bool, SessionError> {
+        self.expire(now_ms);
+        self.drive(actor, id, command, now_ms)
+    }
+
+    /// Ends gesture `id`: one that ends where it started leaves no step.
+    /// Returns whether it was open.
+    pub fn end(&mut self, actor: Actor, id: u64) -> bool {
+        match self.find(actor, id) {
+            Some(at) => {
+                self.close(at);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Cancels gesture `id`: its target goes back to where the gesture's
+    /// step began and no step remains. (An edit that sealed the step keeps
+    /// what came before it.) Returns whether the song changed.
+    pub fn cancel(&mut self, actor: Actor, id: u64) -> Result<bool, SessionError> {
+        let Some(at) = self.find(actor, id) else {
+            return Ok(false);
+        };
+        let gesture = self.gestures.remove(at);
+        let Some(step) = gesture.step else {
+            return Ok(false);
+        };
+        match self.history.discard(&mut self.project, step)? {
+            Some(undo) => {
+                self.append(actor, undo);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Renews gesture `id`'s lease while its finger rests. Returns whether
+    /// it is still open.
+    pub fn hold(&mut self, actor: Actor, id: u64, now_ms: f64) -> bool {
+        self.expire(now_ms);
+        match self.find(actor, id) {
+            Some(at) => {
+                self.gestures[at].last = now_ms;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Ends every gesture whose lease ran out by `now_ms`, as [`Self::end`].
+    pub fn expire(&mut self, now_ms: f64) {
+        let mut at = 0;
+        while at < self.gestures.len() {
+            if now_ms - self.gestures[at].last >= LEASE_MS {
+                self.close(at);
+            } else {
+                at += 1;
+            }
+        }
+    }
+
+    /// The gestures under way: who drives each and what it holds.
+    pub fn held(&self) -> impl Iterator<Item = (Actor, u64, &Target)> {
+        self.gestures.iter().map(|g| (g.actor, g.id, &g.target))
+    }
+
+    /// Undoes the newest step. Returns whether there was one. Open
+    /// gestures go on, each in a new step.
     pub fn undo(&mut self, actor: Actor) -> Result<bool, SessionError> {
         let Some(applied) = self.history.next_undo().cloned() else {
             return Ok(false);
         };
+        self.seal(None);
         self.history.undo(&mut self.project)?;
         self.append(actor, applied);
         Ok(true)
@@ -262,15 +386,129 @@ impl Session {
         let Some(applied) = self.history.next_redo().cloned() else {
             return Ok(false);
         };
+        self.seal(None);
         self.history.redo(&mut self.project)?;
         self.append(actor, applied);
         Ok(true)
+    }
+
+    fn check(&self, base: Option<u64>) -> Result<(), SessionError> {
+        match base {
+            Some(base) if base != self.rev => Err(SessionError::Stale {
+                base,
+                rev: self.rev,
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Lets the leases that ran out go, then refuses `command` if it writes
+    /// a place another caller's gesture holds. Returns its places.
+    fn admit(
+        &mut self,
+        actor: Actor,
+        command: &Command,
+        now_ms: f64,
+    ) -> Result<Option<Vec<Target>>, SessionError> {
+        self.expire(now_ms);
+        let places = command.places();
+        if let Some(places) = &places
+            && let Some(g) = self
+                .gestures
+                .iter()
+                .find(|g| g.actor != actor && places.iter().any(|p| p.overlaps(&g.target)))
+        {
+            return Err(SessionError::Held { holder: g.actor });
+        }
+        Ok(places)
+    }
+
+    /// After an edit to `places` (`None`: the song's structure), the
+    /// gestures whose targets it reaches start a new step with their next
+    /// value. A gesture extends its step in place, which is exact only
+    /// while every later step commutes with it.
+    fn seal(&mut self, places: Option<&[Target]>) {
+        for g in &mut self.gestures {
+            if places.is_none_or(|p| p.iter().any(|p| p.overlaps(&g.target))) {
+                g.step = None;
+            }
+        }
+    }
+
+    fn find(&self, actor: Actor, id: u64) -> Option<usize> {
+        self.gestures
+            .iter()
+            .position(|g| g.actor == actor && g.id == id)
+    }
+
+    fn close(&mut self, at: usize) {
+        if let Some(step) = self.gestures.remove(at).step {
+            self.history.close(&self.project, step);
+        }
+    }
+
+    fn drive(
+        &mut self,
+        actor: Actor,
+        id: u64,
+        command: Command,
+        now_ms: f64,
+    ) -> Result<bool, SessionError> {
+        let target = command.target().ok_or(SessionError::Untargeted)?;
+        let at = self.find(actor, id);
+        if let Some(at) = at
+            && self.gestures[at].target != target
+        {
+            return Err(SessionError::Retargeted);
+        }
+        // One gesture per place, whoever drives it: their steps interleave,
+        // so they must commute.
+        if let Some(g) = (self.gestures.iter().enumerate())
+            .find(|&(n, g)| Some(n) != at && g.target.overlaps(&target))
+        {
+            return Err(SessionError::Held { holder: g.1.actor });
+        }
+        let logged = command.clone();
+        let open = at.and_then(|at| self.gestures[at].step);
+        let extended = match open {
+            Some(step) => self
+                .history
+                .extend(&mut self.project, step, command.clone())?,
+            None => None,
+        };
+        let (changed, step) = match extended {
+            Some(changed) => (changed, open),
+            // New, sealed, or dropped by the history's limit.
+            None => {
+                let step = self.history.step(&mut self.project, command)?;
+                (step.is_some(), step)
+            }
+        };
+        match at {
+            Some(at) => {
+                let g = &mut self.gestures[at];
+                g.last = now_ms;
+                g.step = step;
+            }
+            None => self.gestures.push(Gesture {
+                actor,
+                id,
+                target,
+                last: now_ms,
+                step,
+            }),
+        }
+        if changed {
+            self.append(actor, logged);
+        }
+        Ok(changed)
     }
 
     /// Replaces the song (opening another one). Its history starts empty;
     /// the log carries on, so watchers see the new song as one change.
     pub fn load(&mut self, actor: Actor, project: Project) {
         self.history.clear();
+        self.gestures.clear();
         self.take = None;
         self.project = project.clone();
         self.selection = Selection::new(&self.project);
@@ -317,7 +555,6 @@ mod tests {
                     tempo: bpm,
                 },
                 0.0,
-                false,
             )
             .unwrap()
     }
@@ -357,7 +594,6 @@ mod tests {
                 tempo: 100.0,
             },
             0.0,
-            false,
         );
         assert_eq!(stale, Err(SessionError::Stale { base: 0, rev: 1 }));
         assert_eq!(session.project().songs()[0].tempo, 90.0);
@@ -370,8 +606,7 @@ mod tests {
                         song: SongId(0),
                         tempo: 100.0
                     },
-                    0.0,
-                    false
+                    0.0
                 )
                 .unwrap()
         );
@@ -411,6 +646,93 @@ mod tests {
         );
         assert!(!session.redo(Actor::User).unwrap());
         assert_eq!(session.rev(), 3);
+    }
+
+    fn set_tempo(bpm: f64) -> Command {
+        Command::SetTempo {
+            song: SongId(0),
+            tempo: bpm,
+        }
+    }
+
+    fn set_swing(amount: f64) -> Command {
+        Command::SetSwing {
+            song: SongId(0),
+            swing: amount,
+        }
+    }
+
+    /// D2: a gesture is one step and holds its target; the other caller is
+    /// refused until it ends, or until its lease runs out unrenewed.
+    #[test]
+    fn a_gesture_holds_its_target_for_one_step() {
+        let mut s = Session::new(Project::factory());
+        let start = s.project().clone();
+        let (user, client) = (Actor::User, Actor::Client(1));
+        assert!(s.begin(user, 1, Some(0), set_tempo(100.0), 0.0).unwrap());
+        assert!(s.update(user, 1, set_tempo(101.0), 50.0).unwrap());
+        let rev = s.rev();
+        assert_eq!(
+            s.apply(client, None, set_tempo(90.0), 60.0),
+            Err(SessionError::Held { holder: user })
+        );
+        assert_eq!(
+            s.begin(client, 1, None, set_tempo(90.0), 60.0),
+            Err(SessionError::Held { holder: user })
+        );
+        assert_eq!(s.rev(), rev, "a refusal changes nothing");
+        assert!(s.apply(client, None, set_swing(0.3), 60.0).unwrap());
+        assert_eq!(
+            s.update(user, 1, set_swing(0.1), 70.0),
+            Err(SessionError::Retargeted)
+        );
+        assert_eq!(
+            s.begin(user, 2, None, Command::RemoveSong(SongId(0)), 70.0),
+            Err(SessionError::Untargeted)
+        );
+
+        // A still finger renews the lease; a lost one lets go by itself.
+        assert!(s.hold(user, 1, 1_500.0));
+        assert!(s.apply(client, None, set_tempo(90.0), 3_000.0).is_err());
+        assert!(s.apply(client, None, set_tempo(90.0), 3_500.0).unwrap());
+        assert!(!s.end(user, 1), "the lease ended it");
+        s.undo(client).unwrap();
+        s.undo(client).unwrap();
+        assert_eq!(s.project().songs()[0].tempo, 101.0);
+        s.undo(client).unwrap();
+        assert_eq!(s.project(), &start, "the drag was one step");
+        assert!(!s.history().can_undo());
+    }
+
+    /// Edits the gesture's step does not commute with seal it: the values
+    /// after go to a new step, so undo stays exact. Values alone (a MIDI
+    /// knob) begin a gesture by themselves.
+    #[test]
+    fn an_edit_in_the_way_seals_the_gestures_step() {
+        let mut s = Session::new(Project::factory());
+        let user = Actor::User;
+        s.update(user, 7, set_tempo(100.0), 0.0).unwrap();
+        s.update(user, 7, set_tempo(110.0), 10.0).unwrap();
+        tempo(&mut s, 90.0);
+        s.update(user, 7, set_tempo(95.0), 20.0).unwrap();
+        s.undo(user).unwrap();
+        assert_eq!(s.project().songs()[0].tempo, 90.0);
+        s.redo(user).unwrap();
+
+        // Undo seals too: the next value is a step of its own.
+        s.update(user, 7, set_tempo(96.0), 30.0).unwrap();
+        s.undo(user).unwrap();
+        assert_eq!(s.project().songs()[0].tempo, 95.0);
+        s.update(user, 7, set_tempo(97.0), 40.0).unwrap();
+        s.undo(user).unwrap();
+        assert_eq!(s.project().songs()[0].tempo, 95.0);
+
+        // Cancel takes back only what the gesture wrote since its seal.
+        s.update(user, 7, set_tempo(140.0), 50.0).unwrap();
+        assert!(s.cancel(user, 7).unwrap());
+        assert_eq!(s.project().songs()[0].tempo, 95.0);
+        assert!(!s.cancel(user, 7).unwrap());
+        assert!(s.held().next().is_none());
     }
 
     /// C8: a live take is one undo step, however many notes and patterns

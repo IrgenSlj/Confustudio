@@ -82,14 +82,16 @@ impl Undo {
     pub const fn doc(self) -> &'static str {
         match self {
             Self::Merge => {
-                "It assigns one place; repeats to the same place within the coalescing \
-                 window are one undo step, as a drag is."
+                "It assigns one place, which a gesture may hold: all of one gesture's \
+                 values are one undo step, as a drag is."
             }
             Self::Step => "It assigns; one undo step each time.",
-            Self::Structural => "It changes routing or tracks; one undo step, never merged.",
+            Self::Structural => {
+                "It changes routing or tracks; one undo step, never part of a gesture."
+            }
             Self::Batch => {
-                "Its commands are one undo step; repeats merge while they all edit steps \
-                 of one pattern."
+                "Its commands are one undo step; a gesture may hold it while they all \
+                 edit steps of one pattern."
             }
         }
     }

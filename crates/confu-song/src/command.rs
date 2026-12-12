@@ -8,6 +8,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::automation::{Lane, Lfo, check_lanes, check_lfos};
@@ -153,7 +154,7 @@ pub enum Command {
         length: u32,
     },
     /// A sequence's automation lanes, whole (they are small; drawing a
-    /// curve replaces them, and drags coalesce).
+    /// curve replaces them, and a drag is one gesture).
     SetLanes {
         /// Stable track ID.
         track: BlockId,
@@ -309,7 +310,8 @@ fn steps_target(commands: &[Command]) -> Option<Target> {
 }
 
 /// What a command assigns to. Two commands with the same target overwrite
-/// each other, which is what lets [`crate::History`] coalesce a drag.
+/// each other, which is what lets a gesture hold it and keep its values
+/// as one undo step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// A song's tempo.
@@ -348,7 +350,61 @@ pub enum Target {
     Scene(usize),
 }
 
+impl Target {
+    /// Whether an edit to `self` can change what an edit to `other` reads
+    /// or writes. Two commands whose targets do not overlap commute, so
+    /// their undo steps may interleave. Step edits restore the whole step,
+    /// and a sequence's length and lanes reach every step, so the parts of
+    /// one sequence overlap by step.
+    pub fn overlaps(&self, other: &Target) -> bool {
+        use Target::{Lanes, Length, Sequence, Step, Steps};
+        fn steps(t: &Target) -> Option<(BlockId, PatternId, Option<&[usize]>)> {
+            match t {
+                Step(track, pattern, step) => {
+                    Some((*track, *pattern, Some(core::slice::from_ref(step))))
+                }
+                Steps(track, pattern, steps) => Some((*track, *pattern, Some(steps))),
+                Sequence(track, pattern) | Length(track, pattern) | Lanes(track, pattern) => {
+                    Some((*track, *pattern, None))
+                }
+                _ => None,
+            }
+        }
+        match (steps(self), steps(other)) {
+            (Some((t, p, a)), Some((u, q, b))) => {
+                (t, p) == (u, q)
+                    && match (a, b) {
+                        (Some(a), Some(b)) => a.iter().any(|s| b.contains(s)),
+                        _ => true,
+                    }
+            }
+            _ => self == other,
+        }
+    }
+}
+
 impl Command {
+    /// Every place this command assigns to, a batch's included; `None`
+    /// when it changes the song's structure, which no target names.
+    pub fn places(&self) -> Option<Vec<Target>> {
+        match self {
+            Self::Batch(commands) => {
+                let mut places = Vec::with_capacity(commands.len());
+                for command in commands {
+                    places.extend(command.places()?);
+                }
+                Some(places)
+            }
+            Self::EditStep {
+                track,
+                pattern,
+                step,
+                edit: StepEdit::Played { .. },
+            } => Some(vec![Target::Step(*track, *pattern, *step)]),
+            _ => Some(vec![self.target()?]),
+        }
+    }
+
     /// What this command assigns to; `None` for a batch.
     pub fn target(&self) -> Option<Target> {
         Some(match self {
@@ -383,8 +439,8 @@ impl Command {
             Self::RenamePattern { pattern, .. } => Target::PatternName(*pattern),
             Self::RenameSong { song, .. } => Target::SongName(*song),
             Self::SetScene { index, .. } => Target::Scene(*index),
-            // A lock dragged across picked steps: one batch per move, and the
-            // moves coalesce while they touch the same steps.
+            // A lock dragged across picked steps: one batch per move, all
+            // one gesture while they touch the same steps.
             Self::Batch(commands) => return steps_target(commands),
             Self::SetSample { .. }
             | Self::SetBar { .. }
@@ -1134,12 +1190,58 @@ mod tests {
     use super::*;
     use alloc::borrow::ToOwned;
     use alloc::collections::BTreeMap;
-    use alloc::vec;
 
     use crate::Slot;
 
     const P0: PatternId = PatternId(0);
     const S0: SongId = SongId(0);
+
+    /// Targets overlap where their edits do not commute: by step within
+    /// one sequence, by equality elsewhere.
+    #[test]
+    fn targets_overlap_by_step_within_a_sequence() {
+        use Target::*;
+        let (t, u, p, q) = (3, 4, P0, PatternId(1));
+        let cases = [
+            (Step(t, p, 2), Step(t, p, 2), true),
+            (Step(t, p, 2), Step(t, p, 3), false),
+            (Step(t, p, 2), Step(u, p, 2), false),
+            (Step(t, p, 2), Step(t, q, 2), false),
+            (Step(t, p, 2), Steps(t, p, vec![1, 2]), true),
+            (Steps(t, p, vec![0, 4]), Steps(t, p, vec![1, 2]), false),
+            (Sequence(t, p), Step(t, p, 9), true),
+            (Length(t, p), Steps(t, p, vec![15]), true),
+            (Lanes(t, p), Length(t, p), true),
+            (Length(t, p), Length(t, q), false),
+            (Param(3, "cutoff".into()), Param(3, "cutoff".into()), true),
+            (Param(3, "cutoff".into()), Param(3, "q".into()), false),
+            (Param(3, "cutoff".into()), Step(t, p, 0), false),
+            (Tempo(S0), Swing(S0), false),
+        ];
+        for (a, b, overlap) in cases {
+            assert_eq!(a.overlaps(&b), overlap, "{a:?} and {b:?}");
+            assert_eq!(b.overlaps(&a), overlap, "{b:?} and {a:?}");
+        }
+        let batch = Command::Batch(vec![
+            Command::SetTempo {
+                song: S0,
+                tempo: 90.0,
+            },
+            Command::EditStep {
+                track: t,
+                pattern: p,
+                step: 1,
+                edit: StepEdit::Played {
+                    note: 0,
+                    chord: vec![],
+                    velocity: 1.0,
+                },
+            },
+        ]);
+        assert_eq!(batch.places(), Some(vec![Tempo(S0), Step(t, p, 1)]));
+        let structural = Command::Batch(vec![batch, Command::RemovePattern(q)]);
+        assert_eq!(structural.places(), None);
+    }
 
     fn steps(project: &Project, track: BlockId) -> &Steps {
         &project.sequence(track, P0).unwrap().steps

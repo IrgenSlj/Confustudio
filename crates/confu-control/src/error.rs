@@ -7,7 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
-use confu_session::SessionError;
+use confu_session::{Actor, SessionError};
 use confu_song::ProjectError;
 
 /// What a caller may do after an error.
@@ -55,6 +55,9 @@ pub enum Code {
     /// `expectedRevision` is not the current revision, which
     /// `details.currentRevision` gives.
     StaleRevision,
+    /// Another caller's gesture holds the target; `details.holder` names
+    /// the holder.
+    TargetHeld,
     /// A queue is full and nothing ran; `details.retryAfterMs` says when to
     /// try again.
     Busy,
@@ -66,7 +69,7 @@ pub enum Code {
 
 impl Code {
     /// Every code.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::ParseError,
         Self::TooLarge,
         Self::UnknownMethod,
@@ -76,6 +79,7 @@ impl Code {
         Self::NotFound,
         Self::Disabled,
         Self::StaleRevision,
+        Self::TargetHeld,
         Self::Busy,
         Self::Unauthenticated,
         Self::Forbidden,
@@ -93,6 +97,7 @@ impl Code {
             Self::NotFound => "not_found",
             Self::Disabled => "disabled",
             Self::StaleRevision => "stale_revision",
+            Self::TargetHeld => "target_held",
             Self::Busy => "busy",
             Self::Unauthenticated => "unauthenticated",
             Self::Forbidden => "forbidden",
@@ -103,7 +108,9 @@ impl Code {
     pub const fn retry(self) -> Retry {
         match self {
             Self::Busy => Retry::Safe,
-            Self::NotFound | Self::Disabled | Self::StaleRevision => Retry::Inspect,
+            Self::NotFound | Self::Disabled | Self::StaleRevision | Self::TargetHeld => {
+                Retry::Inspect
+            }
             Self::ParseError
             | Self::TooLarge
             | Self::UnknownMethod
@@ -176,11 +183,21 @@ impl Error {
         }
     }
 
-    /// The session refused a command at `at`.
-    pub(crate) fn session(e: SessionError, at: &str) -> Self {
+    /// The session refused a command at `at`; `name` names a caller as
+    /// the change log does.
+    pub(crate) fn session(e: SessionError, at: &str, name: impl Fn(Actor) -> String) -> Self {
         match e {
             SessionError::Stale { rev, .. } => Self::stale(rev),
             SessionError::Project(e) => Self::project(e, at),
+            SessionError::Held { holder } => Self::new(
+                Code::TargetHeld,
+                "another caller's gesture holds this target: wait for it to end",
+            )
+            .at(at)
+            .detail("holder", name(holder)),
+            SessionError::Untargeted | SessionError::Retargeted => {
+                Self::new(Code::InvalidParams, e.to_string()).at(at)
+            }
         }
     }
 

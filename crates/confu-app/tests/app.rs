@@ -162,6 +162,26 @@ fn a_fader_drag_reaches_the_engine_and_undoes_in_one_step() {
     assert_eq!(d.mixer("ch1_gain").to_bits(), after.to_bits());
 }
 
+/// A finger resting on a fader longer than a lease still holds its drag:
+/// the frames go on while it is down, so the whole drag is one step.
+#[test]
+fn a_drag_that_rests_midway_is_still_one_step() {
+    let mut d = Driver::new();
+    let label = format!("{} level", d.app.session().project().tracks()[0].name);
+    let before = d.mixer("ch1_gain");
+    let from = d.centre(&label);
+    d.down(from);
+    d.frame(vec![Event::PointerMoved(from + vec2(-40.0, 0.0))]);
+    for _ in 0..180 {
+        d.frame(Vec::new());
+    }
+    d.frame(vec![Event::PointerMoved(from + vec2(-80.0, 0.0))]);
+    d.up(from + vec2(-80.0, 0.0));
+    assert!(d.mixer("ch1_gain") < before - 1.0);
+    d.tap("Undo");
+    assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
+}
+
 #[test]
 fn mute_and_tempo_reach_the_engine() {
     let mut d = Driver::new();

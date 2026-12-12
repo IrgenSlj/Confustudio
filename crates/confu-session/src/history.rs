@@ -8,16 +8,13 @@ use confu_song::{BlockId, Command, PatternId, Project, ProjectError, Steps};
 
 /// Most undo steps kept.
 pub const LIMIT: usize = 200;
-/// Edits to the same target closer together than this (a slider drag)
-/// become one undo step.
-pub const COALESCE_MS: f64 = 800.0;
 
 #[derive(Clone, Debug)]
 struct Entry {
+    /// Names the step while a gesture extends it.
+    serial: u64,
     redo: Command,
     undo: Command,
-    /// Host time of the last edit merged into this entry, in ms.
-    at: f64,
     /// The live take this entry records, if any: then `undo` and `redo`
     /// are batches of whole patterns, one per pattern the take wrote.
     take: Option<u64>,
@@ -29,9 +26,12 @@ struct Entry {
 pub struct History {
     past: VecDeque<Entry>,
     future: Vec<Entry>,
-    /// Whether the newest past entry may absorb the next edit (false right
-    /// after an undo or redo, so an edit after undo starts a new step).
+    /// Whether the newest past entry may absorb the next note of its take
+    /// (false right after an undo or redo, so a note after undo starts a
+    /// new step).
     open: bool,
+    /// The serial of the next step.
+    next: u64,
 }
 
 impl History {
@@ -40,58 +40,97 @@ impl History {
         Self::default()
     }
 
-    /// Admits `command` to `song` (see [`Command::admit`]: a new edit is
-    /// a client's) and records it. With `coalesce`, an edit
-    /// to the same target as the previous one within [`COALESCE_MS`] joins
-    /// its undo step; a drag that ends where it started leaves no step at
-    /// all. `now_ms` is the host's clock (this crate cannot read one).
+    /// Admits `command` to `project` (see [`Command::admit`]: a new edit
+    /// is a client's) and records it as one step.
     ///
     /// Returns whether the song changed. On error nothing changes.
-    pub fn apply(
+    pub fn apply(&mut self, project: &mut Project, command: Command) -> Result<bool, ProjectError> {
+        Ok(self.step(project, command)?.is_some())
+    }
+
+    /// As [`Self::apply`], and returns the new step's serial for a gesture
+    /// to [`extend`](Self::extend). A step exists exactly when the song
+    /// changed: a setter assigning the value already there, a batch of
+    /// those, or a batch that cancels itself records nothing.
+    pub(crate) fn step(
         &mut self,
         project: &mut Project,
         command: Command,
-        now_ms: f64,
-        coalesce: bool,
-    ) -> Result<bool, ProjectError> {
-        // A step exists exactly when the song changed: a setter assigning the
-        // value already there, a batch of those, or a batch that cancels
-        // itself records nothing. Patterns are shared, so the snapshot and
-        // the comparison cost only the song's small parts.
+    ) -> Result<Option<u64>, ProjectError> {
+        // Patterns are shared, so the snapshot and the comparison cost only
+        // the song's small parts.
         let before = project.clone();
         let undo = command.clone().admit(project)?;
         if *project == before {
-            return Ok(false);
+            return Ok(None);
         }
         self.future.clear();
-        let target = command.target();
-        match self.past.back_mut() {
-            Some(last)
-                if coalesce
-                    && self.open
-                    && last.take.is_none()
-                    && target.is_some()
-                    && last.redo.target() == target
-                    && now_ms - last.at < COALESCE_MS =>
-            {
-                last.redo = command;
-                last.at = now_ms;
-                if last.redo == last.undo {
-                    self.past.pop_back();
-                    self.open = false;
-                }
-            }
-            _ => {
-                self.push(Entry {
-                    redo: command,
-                    undo,
-                    at: now_ms,
-                    take: None,
-                });
-            }
-        }
+        let serial = self.push(Entry {
+            serial: 0,
+            redo: command,
+            undo,
+            take: None,
+        });
         checked(project);
-        Ok(true)
+        Ok(Some(serial))
+    }
+
+    /// Admits `command`, a gesture's next value, into step `serial`, which
+    /// the gesture's first value opened: the step's undo already restores
+    /// what this one assigns, since a gesture keeps to one target. Returns
+    /// whether the song changed, or `None`, changing nothing, when the
+    /// step is no longer kept.
+    pub(crate) fn extend(
+        &mut self,
+        project: &mut Project,
+        serial: u64,
+        command: Command,
+    ) -> Result<Option<bool>, ProjectError> {
+        let Some(at) = self.find(serial) else {
+            return Ok(None);
+        };
+        let before = project.clone();
+        command.clone().admit(project)?;
+        if *project == before {
+            return Ok(Some(false));
+        }
+        self.future.clear();
+        self.past[at].redo = command;
+        checked(project);
+        Ok(Some(true))
+    }
+
+    /// Ends the gesture writing step `serial`: a gesture that ends where it
+    /// started leaves no step.
+    pub(crate) fn close(&mut self, project: &Project, serial: u64) {
+        let Some(at) = self.find(serial) else {
+            return;
+        };
+        let mut probe = project.clone();
+        if self.past[at].undo.clone().apply(&mut probe).is_ok() && probe == *project {
+            self.past.remove(at);
+        }
+    }
+
+    /// Takes back step `serial` as if it never happened, and returns the
+    /// command that did so, or `None` when the step is no longer kept.
+    pub(crate) fn discard(
+        &mut self,
+        project: &mut Project,
+        serial: u64,
+    ) -> Result<Option<Command>, ProjectError> {
+        let Some(at) = self.find(serial) else {
+            return Ok(None);
+        };
+        let undo = self.past[at].undo.clone();
+        undo.clone().apply(project)?;
+        self.past.remove(at);
+        checked(project);
+        Ok(Some(undo))
+    }
+
+    fn find(&self, serial: u64) -> Option<usize> {
+        self.past.iter().rposition(|e| e.serial == serial)
     }
 
     /// Records `command`, a step written by live take `take`: everything one
@@ -104,12 +143,11 @@ impl History {
         project: &mut Project,
         command: Command,
         take: u64,
-        now_ms: f64,
     ) -> Result<bool, ProjectError> {
         let (Command::SetStep { track, pattern, .. } | Command::EditStep { track, pattern, .. }) =
             command
         else {
-            return self.apply(project, command, now_ms, false);
+            return self.apply(project, command);
         };
         let before = pattern_of(project, track, pattern);
         command.admit(project)?;
@@ -130,8 +168,8 @@ impl History {
             Some(Entry {
                 undo: Command::Batch(undo),
                 redo: Command::Batch(redo),
-                at,
                 take: Some(last),
+                ..
             }) if open && *last == take => {
                 let same = |c: &Command| {
                     matches!(c, Command::SetSteps { track: t, pattern: p, .. }
@@ -144,25 +182,30 @@ impl History {
                         redo.push(whole(after));
                     }
                 }
-                *at = now_ms;
             }
-            _ => self.push(Entry {
-                redo: Command::Batch(vec![whole(after)]),
-                undo: Command::Batch(vec![whole(before)]),
-                at: now_ms,
-                take: Some(take),
-            }),
+            _ => {
+                self.push(Entry {
+                    serial: 0,
+                    redo: Command::Batch(vec![whole(after)]),
+                    undo: Command::Batch(vec![whole(before)]),
+                    take: Some(take),
+                });
+            }
         }
         checked(project);
         Ok(true)
     }
 
-    fn push(&mut self, entry: Entry) {
+    /// Keeps `entry` as the newest step and returns its serial.
+    fn push(&mut self, mut entry: Entry) -> u64 {
+        entry.serial = self.next;
+        self.next += 1;
         self.past.push_back(entry);
         if self.past.len() > LIMIT {
             self.past.pop_front();
         }
         self.open = true;
+        self.next - 1
     }
 
     /// Whether there is something to undo.
@@ -249,50 +292,86 @@ mod tests {
     use super::*;
     use confu_song::SongId;
 
-    #[test]
-    fn a_drag_is_one_step_and_a_round_trip_drag_is_none() {
-        let mut project = Project::factory();
-        let mut h = History::new();
-        for (n, bpm) in [100.0, 110.0, 120.0].into_iter().enumerate() {
-            h.apply(
-                &mut project,
-                Command::SetTempo {
-                    song: SongId(0),
-                    tempo: bpm,
-                },
-                n as f64 * 100.0,
-                true,
-            )
-            .unwrap();
+    fn tempo(bpm: f64) -> Command {
+        Command::SetTempo {
+            song: SongId(0),
+            tempo: bpm,
         }
+    }
+
+    fn swing(amount: f64) -> Command {
+        Command::SetSwing {
+            song: SongId(0),
+            swing: amount,
+        }
+    }
+
+    /// A gesture's values extend its one step; one that ends where it
+    /// started leaves none, and a discarded one puts its start back.
+    #[test]
+    fn a_gesture_step_extends_closes_and_discards() {
+        let mut project = Project::factory();
+        let start = project.clone();
+        let mut h = History::new();
+        let s = h.step(&mut project, tempo(100.0)).unwrap().unwrap();
+        for bpm in [110.0, 120.0] {
+            assert_eq!(h.extend(&mut project, s, tempo(bpm)).unwrap(), Some(true));
+        }
+        assert_eq!(
+            h.extend(&mut project, s, tempo(120.0)).unwrap(),
+            Some(false)
+        );
+        h.close(&project, s);
         assert!(h.undo(&mut project).unwrap());
-        assert_eq!(project.songs()[0].tempo, 122.0);
+        assert_eq!(project, start);
         assert!(!h.can_undo());
 
+        let s = h.step(&mut project, tempo(90.0)).unwrap().unwrap();
+        assert!(!h.can_redo(), "a new step drops the undone ones");
+        h.extend(&mut project, s, tempo(122.0)).unwrap();
+        h.close(&project, s);
+        assert!(!h.can_undo(), "back where it started: no step");
+        assert_eq!(h.extend(&mut project, s, tempo(80.0)).unwrap(), None);
+
+        let s = h.step(&mut project, tempo(90.0)).unwrap().unwrap();
+        h.extend(&mut project, s, tempo(95.0)).unwrap();
+        assert_eq!(h.discard(&mut project, s).unwrap(), Some(tempo(122.0)));
+        assert_eq!(project, start);
+        assert!(!h.can_undo());
+    }
+
+    /// Two gestures on separate targets at once (a finger on each) are a
+    /// step each, however their values interleave.
+    #[test]
+    fn interleaved_gestures_keep_a_step_each() {
+        let mut project = Project::factory();
+        let start = project.clone();
+        let mut h = History::new();
+        let t = h.step(&mut project, tempo(100.0)).unwrap().unwrap();
+        let w = h.step(&mut project, swing(0.05)).unwrap().unwrap();
+        for n in 1..5 {
+            h.extend(&mut project, t, tempo(100.0 + f64::from(n)))
+                .unwrap();
+            h.extend(&mut project, w, swing(0.05 + f64::from(n) / 10.0))
+                .unwrap();
+        }
+        let end = project.clone();
+        assert!(h.undo(&mut project).unwrap());
+        assert_eq!(project.songs()[0].tempo, 104.0, "the swing step alone");
+        assert!(h.undo(&mut project).unwrap());
+        assert_eq!(project, start);
+        assert!(!h.can_undo());
         h.redo(&mut project).unwrap();
-        h.clear();
-        let t0 = 10_000.0;
-        h.apply(
-            &mut project,
-            Command::SetTempo {
-                song: SongId(0),
-                tempo: 90.0,
-            },
-            t0,
-            true,
-        )
-        .unwrap();
-        h.apply(
-            &mut project,
-            Command::SetTempo {
-                song: SongId(0),
-                tempo: 120.0,
-            },
-            t0 + 50.0,
-            true,
-        )
-        .unwrap();
-        assert!(!h.can_undo(), "dragged back to the start: nothing to undo");
+        h.redo(&mut project).unwrap();
+        assert_eq!(project, end);
+
+        // Discarding the older step leaves the newer one exact.
+        let t = h.step(&mut project, tempo(60.0)).unwrap().unwrap();
+        let w = h.step(&mut project, swing(0.0)).unwrap().unwrap();
+        h.discard(&mut project, t).unwrap();
+        h.close(&project, w);
+        h.undo(&mut project).unwrap();
+        assert_eq!(project, end);
     }
 
     #[test]
@@ -315,63 +394,30 @@ mod tests {
                     .collect(),
             )
         };
-        for (n, velocity) in [0.5, 0.4, 0.3].into_iter().enumerate() {
-            h.apply(
-                &mut project,
-                batch(velocity, &[0, 4]),
-                n as f64 * 100.0,
-                true,
-            )
-            .unwrap();
+        let s = h.step(&mut project, batch(0.5, &[0, 4])).unwrap().unwrap();
+        for velocity in [0.4, 0.3] {
+            h.extend(&mut project, s, batch(velocity, &[0, 4])).unwrap();
         }
-        // Other steps are another gesture.
-        h.apply(&mut project, batch(0.3, &[8]), 300.0, true)
-            .unwrap();
+        h.close(&project, s);
+        h.apply(&mut project, batch(0.3, &[8])).unwrap();
         assert!(h.undo(&mut project).unwrap());
         assert!(h.undo(&mut project).unwrap());
         assert_eq!(project, before);
         assert!(!h.can_undo());
     }
 
+    /// A step the limit dropped can no longer be extended: the gesture's
+    /// next value starts a step of its own.
     #[test]
-    fn edits_far_apart_or_after_undo_are_separate_steps() {
+    fn a_step_past_the_limit_is_gone() {
         let mut project = Project::factory();
         let mut h = History::new();
-        h.apply(
-            &mut project,
-            Command::SetTempo {
-                song: SongId(0),
-                tempo: 100.0,
-            },
-            0.0,
-            true,
-        )
-        .unwrap();
-        h.apply(
-            &mut project,
-            Command::SetTempo {
-                song: SongId(0),
-                tempo: 101.0,
-            },
-            COALESCE_MS,
-            true,
-        )
-        .unwrap();
-        h.undo(&mut project).unwrap();
-        h.apply(
-            &mut project,
-            Command::SetTempo {
-                song: SongId(0),
-                tempo: 102.0,
-            },
-            COALESCE_MS + 1.0,
-            true,
-        )
-        .unwrap();
-        h.undo(&mut project).unwrap();
-        assert_eq!(project.songs()[0].tempo, 100.0);
-        h.undo(&mut project).unwrap();
-        assert_eq!(project.songs()[0].tempo, 122.0);
+        let s = h.step(&mut project, swing(0.5)).unwrap().unwrap();
+        for n in 0..LIMIT {
+            h.apply(&mut project, tempo(60.0 + (n % 2) as f64)).unwrap();
+        }
+        assert_eq!(h.extend(&mut project, s, swing(0.1)).unwrap(), None);
+        assert_eq!(project.songs()[0].swing, 0.5, "nothing changed");
     }
 
     #[test]
@@ -385,8 +431,6 @@ mod tests {
                     song: SongId(0),
                     tempo: 122.0
                 },
-                0.0,
-                false
             )
             .unwrap()
         );
@@ -399,8 +443,6 @@ mod tests {
                     song: SongId(0),
                     tempo: bpm,
                 },
-                0.0,
-                false,
             )
             .unwrap();
         }
@@ -427,7 +469,7 @@ mod tests {
         };
         let original = project.clone();
         for step in 0..3 {
-            assert!(h.record(&mut project, hit(step), 1, 0.0).unwrap());
+            assert!(h.record(&mut project, hit(step), 1).unwrap());
         }
         h.apply(
             &mut project,
@@ -435,14 +477,12 @@ mod tests {
                 song: SongId(0),
                 tempo: 90.0,
             },
-            0.0,
-            true,
         )
         .unwrap();
-        h.record(&mut project, hit(3), 1, 0.0).unwrap();
+        h.record(&mut project, hit(3), 1).unwrap();
         h.undo(&mut project).unwrap();
-        h.record(&mut project, hit(4), 1, 0.0).unwrap();
-        h.record(&mut project, hit(5), 1, 0.0).unwrap();
+        h.record(&mut project, hit(4), 1).unwrap();
+        h.record(&mut project, hit(5), 1).unwrap();
         h.record(
             &mut project,
             Command::SetTempo {
@@ -450,7 +490,6 @@ mod tests {
                 tempo: 100.0,
             },
             1,
-            0.0,
         )
         .unwrap();
         let mut steps = 0;
@@ -485,7 +524,7 @@ mod tests {
             edit: StepEdit::Velocity(velocity),
         };
         for (pattern, step, velocity) in [(0, 0, 0.5), (0, 1, 0.5), (1, 0, 0.5), (0, 0, 0.25)] {
-            h.record(&mut project, hit(pattern, step, velocity), 7, 0.0)
+            h.record(&mut project, hit(pattern, step, velocity), 7)
                 .unwrap();
         }
         assert_eq!(h.past.len(), 1);
@@ -510,12 +549,12 @@ mod tests {
             value: Some(v),
         };
         let before = project.clone();
-        assert!(h.apply(&mut project, set(500.0), 0.0, false).is_err());
+        assert!(h.apply(&mut project, set(500.0)).is_err());
         assert_eq!(project, before);
         assert!(!h.can_undo());
 
         set(500.0).apply(&mut project).unwrap();
-        assert!(h.apply(&mut project, set(60.0), 0.0, false).unwrap());
+        assert!(h.apply(&mut project, set(60.0)).unwrap());
         h.undo(&mut project).unwrap();
         assert_eq!(
             project.param(confu_song::Slot::DRUMS, "kick_tune"),

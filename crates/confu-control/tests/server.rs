@@ -130,6 +130,66 @@ fn edits_name_the_revision_they_saw() {
     );
 }
 
+/// A gesture of one connection: tempo `value` at `phase`, at `now_ms`.
+fn gesture(s: &mut Server, c: &mut Connection, phase: &str, value: Option<f64>, now: f64) -> Value {
+    let rev = s.session().rev();
+    let command = value.map_or(String::new(), |v| {
+        format!(
+            r#","command":{{"type":"setTempo","song":{},"tempo":{v}}}"#,
+            song(s)
+        )
+    });
+    let params = format!(
+        r#"{{"expectedRevision":{rev}{command},"gesture":{{"id":"g","phase":"{phase}"}}}}"#
+    );
+    let line = format!(r#"{{"id":1,"method":"doc.execute","params":{params}}}"#);
+    confu_json::parse(&s.handle(c, &line, now)).expect("a reply is JSON")
+}
+
+/// A drag over the protocol is one undo step that holds its target: the
+/// other caller gets `target_held`, naming the holder, until it ends or
+/// its lease runs out. A cancel puts the start back.
+#[test]
+fn a_gesture_holds_its_target_until_it_ends() {
+    let mut s = server();
+    let mut a = open(&mut s);
+    let mut b = Connection::new(Caller {
+        actor: Actor::Client(8),
+        name: "client 8".to_string(),
+        scopes: Scopes::ALL,
+    });
+    ask(&mut s, &mut b, "session.hello", r#"{"client":"other"}"#);
+    let start = s.session().project().songs()[0].tempo;
+    for (n, phase) in ["begin", "update", "update"].into_iter().enumerate() {
+        result(&gesture(&mut s, &mut a, phase, Some(100.0 + n as f64), 0.0));
+    }
+    let held = error(&gesture(&mut s, &mut b, "begin", Some(90.0), 10.0)).clone();
+    assert_eq!(text(&held, &["code"]), "target_held");
+    assert_eq!(text(&held, &["retry"]), "inspect");
+    assert_eq!(text(&held, &["details", "holder"]), "tests");
+    result(&gesture(&mut s, &mut a, "end", Some(110.0), 20.0));
+    let rev = s.session().rev();
+    let undone = ask(
+        &mut s,
+        &mut b,
+        "doc.undo",
+        &format!(r#"{{"expectedRevision":{rev}}}"#),
+    );
+    result(&undone);
+    assert_eq!(s.session().project().songs()[0].tempo, start, "one step");
+
+    // A lost caller lets go after the lease; a cancel restores.
+    result(&gesture(&mut s, &mut a, "begin", Some(80.0), 100.0));
+    error(&gesture(&mut s, &mut b, "begin", Some(70.0), 2_000.0));
+    result(&gesture(&mut s, &mut b, "begin", Some(70.0), 2_100.0));
+    result(&gesture(&mut s, &mut b, "update", Some(75.0), 2_200.0));
+    let cancelled = gesture(&mut s, &mut b, "cancel", None, 2_300.0);
+    assert_eq!(result(&cancelled).get("changed"), Some(&Value::Bool(true)));
+    assert_eq!(s.session().project().songs()[0].tempo, 80.0);
+    let bad = gesture(&mut s, &mut b, "cancel", Some(1.0), 2_400.0);
+    assert_eq!(text(error(&bad), &["path"]), "command");
+}
+
 #[test]
 fn a_batch_applies_whole_or_names_the_step_that_failed() {
     let mut s = server();
@@ -314,16 +374,21 @@ fn any_request() -> impl Strategy<Value = (String, String)> {
             "doc.execute".to_string(),
             format!(r#"{{"expectedRevision":{b},"command":{{"type":"setTempo","song":SONG,"tempo":{t}}}}}"#)
         )),
-        (base.clone(), tempo.clone(), tempo).prop_map(|(b, t, u)| (
+        (base.clone(), tempo.clone(), tempo.clone()).prop_map(|(b, t, u)| (
             "doc.batch".to_string(),
             format!(r#"{{"expectedRevision":{b},"commands":[{{"type":"setTempo","song":SONG,"tempo":{t}}},{{"type":"setSwing","song":SONG,"swing":{u}}}]}}"#)
         )),
         base.clone().prop_map(|b| ("doc.undo".to_string(), format!(r#"{{"expectedRevision":{b}}}"#))),
         base.clone().prop_map(|b| ("doc.redo".to_string(), format!(r#"{{"expectedRevision":{b}}}"#))),
-        base.prop_map(|b| (
+        base.clone().prop_map(|b| (
             "doc.execute".to_string(),
             format!(r#"{{"expectedRevision":{b},"command":{{"type":"setTempo","song":SONG}}}}"#)
         )),
+        (base, tempo, prop_oneof![Just("begin"), Just("update"), Just("end"), Just("cancel"), Just("hold")])
+            .prop_map(|(b, t, phase)| (
+                "doc.execute".to_string(),
+                format!(r#"{{"expectedRevision":{b},"command":{{"type":"setTempo","song":SONG,"tempo":{t}}},"gesture":{{"id":"g","phase":"{phase}"}}}}"#)
+            )),
     ]
 }
 

@@ -184,7 +184,7 @@ fn pattern_c12_live_edits_leave_the_engine_where_the_final_song_puts_it() {
                     let command = random_command(&mut r, session.project());
                     // An edit the song refuses changes nothing; that too
                     // the link must follow.
-                    let _ = session.apply(Actor::User, None, command, now, false);
+                    let _ = session.apply(Actor::User, None, command, now);
                 }
             }
             now += 100.0;
@@ -241,11 +241,7 @@ fn pattern_c12_a_graph_change_keeps_the_tails_the_old_graph_rang() {
         index: 0,
         block: effect(id, "confu.delay"),
     });
-    assert!(
-        session
-            .apply(Actor::User, None, insert, 0.0, false)
-            .unwrap()
-    );
+    assert!(session.apply(Actor::User, None, insert, 0.0).unwrap());
     let next = compile(session.project());
     assert!(!link.patch().unwrap().same_graph(&next), "a graph change");
     link.sync(next, &mut out);
@@ -272,7 +268,7 @@ fn pattern_c12_a_resync_lands_on_the_song_while_playing() {
     let mut r = Rng(7);
     for _ in 0..20 {
         let command = random_command(&mut r, session.project());
-        let _ = session.apply(Actor::User, None, command, 0.0, false);
+        let _ = session.apply(Actor::User, None, command, 0.0);
         link.sync(compile(session.project()), &mut out);
         out.take();
     }

@@ -272,8 +272,9 @@ instrument's oracle renders at risk.
   project's patterns.
 - A step exists exactly when the saved song changed. Undo captures redo at
   undo time, and redo captures undo.
-- Edits to one target within 800 ms merge into one step until gestures
-  carry leases (M5); `doc.batch` is all or nothing.
+- A gesture's values are one step; the session holds its target with a
+  2 s lease ([protocol](CONTROL-PROTOCOL.md#gestures-and-leases)).
+  `doc.batch` is all or nothing.
 - Check: state-machine property tests. Random command sequences, then undo
   everything, give the original bytes; redo everything gives the final
   bytes; `validate()` runs after every transition.
