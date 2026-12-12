@@ -1,0 +1,438 @@
+//! The sequencer's pads (S1): where they lie in the middle, and what the
+//! fingers on them mean. Pure: geometry in points, presses by the kernel's
+//! holds at the host's clock.
+//!
+//! A tap lights a dark pad or clears a lit one, and a second tap within a
+//! double tap gives it the track's plain step. A finger that slides off
+//! its pad onto another paints: from a dark pad it lights every dark pad
+//! it crosses, from a lit one it clears every lit one, the first pad
+//! included, all in one undo step. A finger that rests holds its pad and
+//! picks it; while it is held, other fingers pick theirs, and afterwards
+//! taps add or drop pads until a double tap ends the pick. Every finger is
+//! its own press.
+
+use egui::{Pos2, Rect, pos2, vec2};
+
+/// Pads a page: one bar of steps.
+pub const PAGE: usize = confu_song::BAR_STEPS;
+/// The pads' columns, the function keys' beside them, and the rows.
+pub const COLUMNS: usize = 4;
+const ROWS: usize = 4;
+
+/// Inside the middle: the sides, and above and below.
+const INSET: [f32; 2] = [14.0, 5.0];
+/// The bar of keys over the pads, and the gap under it.
+const BAR: f32 = 52.0;
+const BAR_GAP: f32 = 8.0;
+/// Around the pads in their well, and between them.
+const WELL_PAD: f32 = 5.0;
+const GAP: f32 = 10.0;
+
+/// A press resting this long holds its pad.
+pub const HOLD_MS: f64 = 360.0;
+/// Two taps closer than this are a double tap.
+const DOUBLE_MS: f64 = 300.0;
+
+/// A painted step's velocity from the slide's speed, in points a
+/// millisecond: `BASE + SPEED · speed`, within `LEAST..=1`, to the
+/// hundredth.
+const BASE: f64 = 0.5;
+const SPEED: f64 = 0.3;
+const LEAST: f64 = 0.3;
+
+/// Where the sequencer's parts lie in the middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grid {
+    /// The bar of keys over the pads.
+    pub bar: Rect,
+    /// The well the pads sit in.
+    pub well: Rect,
+    /// The pads, row by row from the top left.
+    pub pads: [Rect; PAGE],
+    /// The function keys' column at the pads' right.
+    pub functions: Rect,
+}
+
+impl Grid {
+    /// The parts in the middle at `middle`.
+    pub fn of(middle: Rect) -> Self {
+        let inner = middle.shrink2(vec2(INSET[0], INSET[1]));
+        let bar = Rect::from_min_size(inner.min, vec2(inner.width(), BAR));
+        let well = Rect::from_min_max(pos2(inner.left(), bar.bottom() + BAR_GAP), inner.max);
+        let room = well.shrink(WELL_PAD);
+        let n = (COLUMNS + 1) as f32;
+        let size = vec2(
+            (room.width() - (n - 1.0) * GAP) / n,
+            (room.height() - (ROWS as f32 - 1.0) * GAP) / ROWS as f32,
+        );
+        let at = |col: usize, row: usize| {
+            room.min + vec2(col as f32 * (size.x + GAP), row as f32 * (size.y + GAP))
+        };
+        let pads =
+            core::array::from_fn(|i| Rect::from_min_size(at(i % COLUMNS, i / COLUMNS), size));
+        let functions = Rect::from_min_max(at(COLUMNS, 0), room.max);
+        Self {
+            bar,
+            well,
+            pads,
+            functions,
+        }
+    }
+}
+
+/// What the pads ask of the song and the selection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ask {
+    /// Light the step or clear it.
+    Toggle(usize),
+    /// Give the step the track's plain step.
+    Reset(usize),
+    /// Add the step to the pick.
+    Pick(usize),
+    /// Add the step to the pick or drop it.
+    Flip(usize),
+    /// End the pick.
+    Unpick,
+    /// The slide by `hold` lights `step` at `velocity` if it is dark, or
+    /// clears it when it erases.
+    Paint {
+        /// The slide.
+        hold: u64,
+        /// The step.
+        step: usize,
+        /// Clears instead.
+        erase: bool,
+        /// How hard a lit step plays.
+        velocity: f64,
+    },
+    /// The slide by `hold` ended: what it painted is one undo step.
+    Painted(u64),
+    /// The slide by `hold` was called off: what it painted comes back.
+    Unpainted(u64),
+}
+
+/// What a press is doing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum State {
+    /// It may still be a tap.
+    Tap,
+    /// It rested: its pad is held and picked.
+    Held,
+    /// It landed while another was held and picked its pad.
+    Joined,
+    /// It slid off its pad: it paints, `painted` the steps so far.
+    Paint { erase: bool, painted: u64 },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    hold: u64,
+    step: usize,
+    /// The step was lit when the press landed.
+    lit: bool,
+    landed: f64,
+    /// The last place and time the slide's speed was taken from.
+    last: (Pos2, f64),
+    state: State,
+}
+
+/// The presses on the pads.
+#[derive(Debug, Default)]
+pub struct Pads {
+    presses: Vec<Press>,
+    /// The last tap: its step and when.
+    tapped: Option<(usize, f64)>,
+}
+
+impl Pads {
+    /// The kernel's `hold` landed on `step` at `at`, in points, at
+    /// `now_ms`; `lit` says whether the step is on.
+    pub fn down(
+        &mut self,
+        hold: u64,
+        step: usize,
+        lit: bool,
+        at: Pos2,
+        now_ms: f64,
+    ) -> Option<Ask> {
+        let joins = self.presses.iter().any(|p| p.state == State::Held);
+        self.presses.push(Press {
+            hold,
+            step,
+            lit,
+            landed: now_ms,
+            last: (at, now_ms),
+            state: if joins { State::Joined } else { State::Tap },
+        });
+        joins.then_some(Ask::Pick(step))
+    }
+
+    /// Holds each press that rested since it landed, as of `now_ms`.
+    pub fn tick(&mut self, now_ms: f64, asks: &mut Vec<Ask>) {
+        for p in &mut self.presses {
+            if p.state == State::Tap && now_ms - p.landed >= HOLD_MS {
+                p.state = State::Held;
+                asks.push(Ask::Pick(p.step));
+            }
+        }
+    }
+
+    /// `hold` moved to `at` at `now_ms`, over the pad of `over` if any:
+    /// its step and whether it is lit.
+    pub fn moved(
+        &mut self,
+        hold: u64,
+        over: Option<(usize, bool)>,
+        at: Pos2,
+        now_ms: f64,
+        asks: &mut Vec<Ask>,
+    ) {
+        let Some(p) = self.presses.iter_mut().find(|p| p.hold == hold) else {
+            return;
+        };
+        let (erase, mut painted) = match p.state {
+            State::Paint { erase, painted } => (erase, painted),
+            // A slide starts on another pad, before the press holds.
+            State::Tap if over.is_some_and(|(step, _)| step != p.step) => (p.lit, 1 << p.step),
+            _ => return,
+        };
+        let (from, then) = p.last;
+        let speed = f64::from(from.distance(at)) / (now_ms - then).max(1.0);
+        p.last = (at, now_ms);
+        let velocity = ((BASE + SPEED * speed).clamp(LEAST, 1.0) * 100.0).round() / 100.0;
+        // The first pad decides: only pads in its state join the slide.
+        if let Some((step, lit)) = over
+            && lit == erase
+            && painted & (1 << step) == 0
+        {
+            // The first pad goes with the first one the slide adds.
+            if painted == 1 << p.step {
+                asks.push(Ask::Paint {
+                    hold,
+                    step: p.step,
+                    erase,
+                    velocity,
+                });
+            }
+            painted |= 1 << step;
+            asks.push(Ask::Paint {
+                hold,
+                step,
+                erase,
+                velocity,
+            });
+        }
+        p.state = State::Paint { erase, painted };
+    }
+
+    /// `hold` lifted at `now_ms`; `picking` says whether a pick is open.
+    pub fn up(&mut self, hold: u64, now_ms: f64, picking: bool) -> Option<Ask> {
+        let p = self.remove(hold)?;
+        match p.state {
+            State::Paint { .. } => Some(Ask::Painted(hold)),
+            State::Held | State::Joined => None,
+            State::Tap => {
+                let double = self.tapped.take();
+                let tap = Some((p.step, now_ms));
+                if picking {
+                    // During a pick a double tap on any pad ends it.
+                    if double.is_some_and(|(_, t)| now_ms - t < DOUBLE_MS) {
+                        return Some(Ask::Unpick);
+                    }
+                    self.tapped = tap;
+                    return Some(Ask::Flip(p.step));
+                }
+                if double.is_some_and(|(step, t)| step == p.step && now_ms - t < DOUBLE_MS) {
+                    return Some(Ask::Reset(p.step));
+                }
+                self.tapped = tap;
+                Some(Ask::Toggle(p.step))
+            }
+        }
+    }
+
+    /// `hold` was called off: it changes nothing, and what it painted
+    /// comes back.
+    pub fn cancel(&mut self, hold: u64) -> Option<Ask> {
+        let p = self.remove(hold)?;
+        matches!(p.state, State::Paint { .. }).then_some(Ask::Unpainted(hold))
+    }
+
+    /// Whether `hold` is a press on a pad.
+    pub fn has(&self, hold: u64) -> bool {
+        self.presses.iter().any(|p| p.hold == hold)
+    }
+
+    /// Whether no finger is on a pad.
+    pub fn idle(&self) -> bool {
+        self.presses.is_empty()
+    }
+
+    /// Whether a finger is down on `step`'s pad, and whether it holds it.
+    pub fn pressed(&self, step: usize) -> Option<bool> {
+        let on = || self.presses.iter().filter(move |p| p.step == step);
+        on().next()?;
+        Some(on().any(|p| matches!(p.state, State::Held | State::Joined)))
+    }
+
+    fn remove(&mut self, hold: u64) -> Option<Press> {
+        let at = self.presses.iter().position(|p| p.hold == hold)?;
+        Some(self.presses.remove(at))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn middle() -> Rect {
+        // The middle of the device at its laid out size.
+        Rect::from_min_size(pos2(26.0, 612.0), vec2(928.0, 602.0))
+    }
+
+    #[test]
+    fn the_pads_tile_the_well_four_by_four_beside_the_function_keys() {
+        let g = Grid::of(middle());
+        assert_eq!(g.bar.width(), 900.0);
+        assert_eq!(g.bar.top(), 617.0);
+        assert_eq!(g.well.top(), g.bar.bottom() + BAR_GAP);
+        assert_eq!(g.well.bottom(), middle().bottom() - INSET[1]);
+        assert_eq!(g.pads[0].size(), vec2(170.0, 123.0));
+        assert_eq!(g.pads[0].min, g.well.min + vec2(WELL_PAD, WELL_PAD));
+        assert_eq!(g.pads[5].min, g.pads[0].min + vec2(180.0, 133.0));
+        assert_eq!(
+            g.pads[PAGE - 1].max,
+            pos2(g.functions.left() - GAP, g.functions.bottom())
+        );
+        assert_eq!(g.functions.width(), 170.0);
+        assert_eq!(g.functions.max, g.well.max - vec2(WELL_PAD, WELL_PAD));
+    }
+
+    const AT: Pos2 = pos2(0.0, 0.0);
+
+    #[test]
+    fn a_tap_toggles_and_a_second_on_the_same_pad_resets() {
+        let mut pads = Pads::default();
+        assert_eq!(pads.down(1, 3, false, AT, 0.0), None);
+        assert_eq!(pads.up(1, 80.0, false), Some(Ask::Toggle(3)));
+        pads.down(2, 3, true, AT, 150.0);
+        assert_eq!(pads.up(2, 200.0, false), Some(Ask::Reset(3)));
+        // The double tap is spent: a third toggles again.
+        pads.down(3, 3, false, AT, 250.0);
+        assert_eq!(pads.up(3, 300.0, false), Some(Ask::Toggle(3)));
+        // Another pad, or too late, is a tap of its own.
+        pads.down(4, 4, false, AT, 350.0);
+        assert_eq!(pads.up(4, 360.0, false), Some(Ask::Toggle(4)));
+        pads.down(5, 4, true, AT, 700.0);
+        assert_eq!(pads.up(5, 710.0, false), Some(Ask::Toggle(4)));
+        assert!(pads.idle());
+    }
+
+    #[test]
+    fn a_resting_press_holds_and_picks_and_others_join_it() {
+        let mut pads = Pads::default();
+        let mut asks = Vec::new();
+        pads.down(1, 2, true, AT, 0.0);
+        pads.tick(HOLD_MS - 1.0, &mut asks);
+        assert!(asks.is_empty());
+        assert_eq!(pads.pressed(2), Some(false));
+        pads.tick(HOLD_MS, &mut asks);
+        assert_eq!(asks, [Ask::Pick(2)]);
+        assert_eq!(pads.pressed(2), Some(true));
+        // A second finger joins the pick as it lands, and lifts quietly.
+        assert_eq!(pads.down(2, 7, false, AT, 400.0), Some(Ask::Pick(7)));
+        pads.tick(2000.0, &mut asks);
+        assert_eq!(asks.len(), 1, "a joined press never holds again");
+        assert_eq!(pads.up(2, 2000.0, true), None);
+        assert_eq!(pads.up(1, 2000.0, true), None);
+        assert_eq!(pads.pressed(2), None);
+    }
+
+    #[test]
+    fn during_a_pick_taps_flip_pads_and_a_double_tap_anywhere_ends_it() {
+        let mut pads = Pads::default();
+        pads.down(1, 4, false, AT, 0.0);
+        assert_eq!(pads.up(1, 50.0, true), Some(Ask::Flip(4)));
+        pads.down(2, 9, false, AT, 100.0);
+        assert_eq!(pads.up(2, 150.0, true), Some(Ask::Unpick));
+        pads.down(3, 9, false, AT, 200.0);
+        assert_eq!(pads.up(3, 250.0, true), Some(Ask::Flip(9)));
+    }
+
+    #[test]
+    fn a_slide_from_a_dark_pad_lights_the_dark_pads_it_crosses() {
+        let mut pads = Pads::default();
+        let mut asks = Vec::new();
+        pads.down(1, 0, false, pos2(0.0, 0.0), 0.0);
+        // Moving inside its own pad is still a tap.
+        pads.moved(1, Some((0, false)), pos2(5.0, 0.0), 10.0, &mut asks);
+        assert!(asks.is_empty());
+        // A lit pad first: the slide starts, and paints nothing yet.
+        pads.moved(1, Some((1, true)), pos2(100.0, 0.0), 100.0, &mut asks);
+        assert!(asks.is_empty());
+        // A dark one: it and the first pad light, at the slide's speed.
+        pads.moved(1, Some((2, false)), pos2(200.0, 0.0), 200.0, &mut asks);
+        let paint = |step, velocity| Ask::Paint {
+            hold: 1,
+            step,
+            erase: false,
+            velocity,
+        };
+        assert_eq!(asks, [paint(0, 0.8), paint(2, 0.8)]);
+        asks.clear();
+        // Once each; fast slides play hard, slow ones soft.
+        pads.moved(1, Some((2, false)), pos2(210.0, 0.0), 210.0, &mut asks);
+        pads.moved(1, None, pos2(400.0, 0.0), 220.0, &mut asks);
+        pads.moved(1, Some((3, false)), pos2(401.0, 0.0), 320.0, &mut asks);
+        assert_eq!(asks, [paint(3, BASE)]);
+        asks.clear();
+        pads.moved(1, Some((4, false)), pos2(1000.0, 0.0), 321.0, &mut asks);
+        assert_eq!(asks, [paint(4, 1.0)]);
+        // The hold timer no longer runs, and the lift ends the stroke.
+        pads.tick(5000.0, &mut asks);
+        assert_eq!(asks.len(), 1);
+        assert_eq!(pads.up(1, 5000.0, false), Some(Ask::Painted(1)));
+    }
+
+    #[test]
+    fn a_slide_from_a_lit_pad_clears_the_lit_pads_and_a_cancel_restores() {
+        let mut pads = Pads::default();
+        let mut asks = Vec::new();
+        pads.down(1, 5, true, AT, 0.0);
+        pads.moved(1, Some((6, true)), AT, 100.0, &mut asks);
+        let erase = |step| Ask::Paint {
+            hold: 1,
+            step,
+            erase: true,
+            velocity: BASE,
+        };
+        assert_eq!(asks, [erase(5), erase(6)]);
+        assert_eq!(pads.cancel(1), Some(Ask::Unpainted(1)));
+        assert!(pads.idle());
+        // A cancelled tap does nothing.
+        pads.down(2, 5, true, AT, 0.0);
+        assert_eq!(pads.cancel(2), None);
+    }
+
+    #[test]
+    fn a_held_press_never_paints() {
+        let mut pads = Pads::default();
+        let mut asks = Vec::new();
+        pads.down(1, 0, false, AT, 0.0);
+        pads.tick(HOLD_MS, &mut asks);
+        pads.moved(1, Some((1, false)), AT, 400.0, &mut asks);
+        assert_eq!(asks, [Ask::Pick(0)]);
+        assert_eq!(pads.up(1, 500.0, true), None);
+    }
+
+    #[test]
+    fn every_finger_is_its_own_press() {
+        let mut pads = Pads::default();
+        pads.down(1, 0, false, AT, 0.0);
+        pads.down(2, 1, true, AT, 10.0);
+        assert!(pads.has(1) && pads.has(2));
+        assert_eq!(pads.up(2, 50.0, false), Some(Ask::Toggle(1)));
+        assert_eq!(pads.up(1, 60.0, false), Some(Ask::Toggle(0)));
+        assert!(!pads.has(1));
+    }
+}

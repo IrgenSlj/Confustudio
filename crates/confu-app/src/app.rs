@@ -9,7 +9,7 @@
 //! the finger is, and egui's events turn into points at the scale of the
 //! frame they landed on.
 
-use confu_session::{Actor, Clock, Input, Session, State};
+use confu_session::{Actor, Clock, Input, Select, Session, State};
 use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
@@ -28,9 +28,11 @@ use egui::{
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
+use crate::pads::{Ask, Pads};
+use crate::seq::{Faces, Focus, Seq};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
-use crate::view::{self, Asks, Bench, Voice};
+use crate::view::{self, Area, Asks, Bench, Middle, Voice};
 
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +63,10 @@ pub enum Action {
     Zoom(f32),
     /// Show the whole device.
     Fit,
+    /// Show this view in the middle.
+    Area(Area),
+    /// Change what the person works on.
+    Select(Select),
 }
 
 /// Two bench taps closer than this fit the device.
@@ -136,6 +142,23 @@ pub struct App {
     /// Pixels a point in the last frame drawn: what its events and
     /// fingers landed on.
     scale: f32,
+    /// The view in the middle.
+    area: Area,
+    /// The fingers on the pads, the pads the last frame drew (each one's
+    /// owner, where it lies in points, and its step), and their faces.
+    pads: Pads,
+    pad_zones: Vec<(u64, Rect, usize)>,
+    faces: Faces,
+    /// The slide painting the pads, if one is: every finger painting at
+    /// once paints one gesture, so the slides are one undo step.
+    paint: Option<Paint>,
+}
+
+/// A slide across the pads: its gesture, and the kernel's holds painting.
+#[derive(Debug)]
+struct Paint {
+    gesture: u64,
+    holds: Vec<u64>,
 }
 
 /// A kernel hold on a control: the gesture it drives, and where the
@@ -193,6 +216,11 @@ impl App {
             pointer: Pos2::ZERO,
             tapped: None,
             scale: 1.0,
+            area: Area::default(),
+            pads: Pads::default(),
+            pad_zones: Vec::new(),
+            faces: Faces::default(),
+            paint: None,
         };
         app.sync();
         app
@@ -236,10 +264,16 @@ impl App {
             fit: self.stage.zoom() > 1.0,
             zoom_in: stage::narrow(self.window) && self.stage.zoom() < stage::MAX_ZOOM,
         };
-        // A resting finger still holds its control.
+        // A resting finger still holds its control, and its pad.
         for grip in &self.grips {
             self.session.hold(Actor::User, grip.gesture, now_ms);
         }
+        if let Some(paint) = &self.paint {
+            self.session.hold(Actor::User, paint.gesture, now_ms);
+        }
+        let mut held = Vec::new();
+        self.pads.tick(now_ms, &mut held);
+        let picked = self.ask(held, now_ms);
         // Losing the focus takes the fingers away: each hold cancels.
         if (input.events.iter()).any(|e| matches!(e, Event::WindowFocused(false))) {
             let mut out = Vec::new();
@@ -264,6 +298,7 @@ impl App {
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
+            asks.pads.clear();
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
                 ui.ctx()
@@ -274,13 +309,20 @@ impl App {
                 dots,
                 status,
             };
+            let middle = Middle {
+                area: self.area,
+                seq: Seq {
+                    pads: &self.pads,
+                    faces: &mut self.faces,
+                },
+            };
             view::show(
                 ui,
                 &self.session,
                 &self.tokens,
                 &self.icons,
                 bench,
-                voice,
+                (voice, middle),
                 &mut asks,
             );
         });
@@ -307,8 +349,16 @@ impl App {
         self.controls
             .extend(asks.controls.into_iter().map(|c| c.scaled(scale)));
         self.zones.extend(self.controls.iter().map(Control::zone));
+        // Every finger on the pads is its own.
+        self.zones
+            .extend(asks.pads.iter().map(|&(owner, rect, _)| Zone {
+                owner,
+                policy: Policy::EachFinger,
+                ..plain(rect)
+            }));
+        self.pad_zones = asks.pads;
         self.zones.extend(asks.over.into_iter().map(plain));
-        let acted = self.act(asks.actions, now_ms);
+        let acted = self.act(asks.actions, now_ms) || picked;
         if acted {
             self.ctx.request_repaint();
         }
@@ -319,7 +369,8 @@ impl App {
             .map(|v| v.repaint_delay)
             .min()
             .unwrap_or(Duration::MAX);
-        let again = if acted || !self.pressing.is_empty() || !self.grips.is_empty() {
+        let resting = !self.pressing.is_empty() || !self.grips.is_empty() || !self.pads.idle();
+        let again = if acted || resting {
             Some(0.0)
         } else {
             (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0)
@@ -435,6 +486,22 @@ impl App {
             K::ZoomIn => Action::Zoom(stage::STEP),
             K::ZoomOut => Action::Zoom(1.0 / stage::STEP),
             K::Fit => Action::Fit,
+            K::Show(keys::View::Sequencer) => Action::Area(Area::Sequencer),
+            K::Show(keys::View::Mixer) => Action::Area(Area::Mixer),
+            K::Track(n) => {
+                let at = usize::from(n).checked_sub(1)?;
+                Action::Select(Select::Track(self.session.project().tracks().get(at)?.seq))
+            }
+            K::PreviousTrack | K::NextTrack => {
+                let tracks = self.session.project().tracks();
+                let focused = self.session.selection().track();
+                let at = tracks.iter().position(|t| Some(t.seq) == focused)?;
+                let to = match command {
+                    K::NextTrack => at + 1,
+                    _ => at.checked_sub(1)?,
+                };
+                Action::Select(Select::Track(tracks.get(to)?.seq))
+            }
             _ => return None,
         })
     }
@@ -494,6 +561,8 @@ impl App {
                     self.view(stage)
                 }
                 Action::Fit => self.view(Stage::FIT),
+                Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
+                Action::Select(change) => self.session.select(change),
             };
         }
         for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
@@ -510,6 +579,7 @@ impl App {
     /// and the sound stay as they are.
     fn home(&mut self, now_ms: f64) -> bool {
         self.view(Stage::FIT);
+        self.area = Area::default();
         let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
         self.speaker.say(text.name(), now_ms);
         self.ctx.memory_mut(|m| {
@@ -550,6 +620,13 @@ impl App {
         for record in out {
             match record {
                 Out::Begin { hold, owner, at } => {
+                    if let Some(&(.., step)) = self.pad_zones.iter().find(|p| p.0 == owner) {
+                        let lit = Focus::of(&self.session).is_some_and(|f| f.step(step).is_some());
+                        let at = pos2(at.x, at.y) / self.scale;
+                        let ask = self.pads.down(hold.0, step, lit, at, now_ms);
+                        changed |= self.ask(ask, now_ms);
+                        continue;
+                    }
                     let Some(control) = self.controls.iter().find(|c| c.owner == owner) else {
                         continue;
                     };
@@ -581,6 +658,17 @@ impl App {
                         g.start = at;
                     }
                 }
+                Out::Move { hold, at } if self.pads.has(hold.0) => {
+                    let at = pos2(at.x, at.y) / self.scale;
+                    let focus = Focus::of(&self.session);
+                    let over =
+                        (self.pad_zones.iter().find(|p| p.1.contains(at))).map(|&(.., step)| {
+                            (step, focus.as_ref().is_some_and(|f| f.step(step).is_some()))
+                        });
+                    let mut asks = Vec::new();
+                    self.pads.moved(hold.0, over, at, now_ms, &mut asks);
+                    changed |= self.ask(asks, now_ms);
+                }
                 Out::Move { hold, at } => {
                     if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
                         let to = g.control.travel(g.from, g.start, at);
@@ -589,6 +677,15 @@ impl App {
                             .update(Actor::User, g.gesture, g.control.param.to(to), now_ms)
                             .unwrap_or(false);
                     }
+                }
+                Out::End { hold } if self.pads.has(hold.0) => {
+                    let picking = !self.session.selection().picks().is_empty();
+                    let ask = self.pads.up(hold.0, now_ms, picking);
+                    changed |= self.ask(ask, now_ms);
+                }
+                Out::Cancel { hold } if self.pads.has(hold.0) => {
+                    let ask = self.pads.cancel(hold.0);
+                    changed |= self.ask(ask, now_ms);
                 }
                 Out::End { hold } => {
                     if let Some(g) = self.release(hold) {
@@ -668,6 +765,79 @@ impl App {
         let moved = stage != self.stage;
         self.stage = stage;
         moved
+    }
+
+    /// Does what the pads ask: an edit to the focused track's steps, a
+    /// change to the pick, or a slide's paint. Returns whether anything
+    /// changed.
+    fn ask(&mut self, asks: impl IntoIterator<Item = Ask>, now_ms: f64) -> bool {
+        let mut changed = false;
+        for ask in asks {
+            let edit = |f: Focus<'_>| match ask {
+                Ask::Toggle(step) => Some(f.toggle(step)),
+                Ask::Reset(step) => Some(f.reset(step)),
+                Ask::Paint {
+                    step,
+                    erase,
+                    velocity,
+                    ..
+                } => Some(f.paint(step, erase, velocity)),
+                _ => None,
+            };
+            let command = Focus::of(&self.session).and_then(edit);
+            changed |= match (ask, command) {
+                (Ask::Paint { hold, .. }, Some(command)) => {
+                    let gesture = match &mut self.paint {
+                        Some(paint) => {
+                            if !paint.holds.contains(&hold) {
+                                paint.holds.push(hold);
+                            }
+                            paint.gesture
+                        }
+                        None => {
+                            let gesture = self.next_gesture();
+                            let holds = vec![hold];
+                            self.paint = Some(Paint { gesture, holds });
+                            gesture
+                        }
+                    };
+                    (self.session)
+                        .update(Actor::User, gesture, command, now_ms)
+                        .unwrap_or(false)
+                }
+                (_, Some(command)) => (self.session)
+                    .apply(Actor::User, None, command, now_ms)
+                    .unwrap_or(false),
+                (Ask::Pick(step), _) => self.session.select(Select::Pick(step, true)),
+                (Ask::Flip(step), _) => {
+                    let on = !self.session.selection().picks().contains(step);
+                    self.session.select(Select::Pick(step, on))
+                }
+                (Ask::Unpick, _) => self.session.select(Select::Unpick),
+                (Ask::Painted(hold), _) => {
+                    if let Some(paint) = &mut self.paint {
+                        paint.holds.retain(|&h| h != hold);
+                        if paint.holds.is_empty() {
+                            self.session.end(Actor::User, paint.gesture);
+                            self.paint = None;
+                        }
+                    }
+                    false
+                }
+                // Calling one slide off calls off what the slides painted.
+                (Ask::Unpainted(hold), _) => match self.paint.take() {
+                    Some(paint) if paint.holds.contains(&hold) => (self.session)
+                        .cancel(Actor::User, paint.gesture)
+                        .unwrap_or(false),
+                    other => {
+                        self.paint = other;
+                        false
+                    }
+                },
+                (Ask::Toggle(_) | Ask::Reset(_) | Ask::Paint { .. }, None) => false,
+            };
+        }
+        changed
     }
 
     fn release(&mut self, hold: Hold) -> Option<Grip> {

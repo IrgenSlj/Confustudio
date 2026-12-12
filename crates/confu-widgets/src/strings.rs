@@ -87,6 +87,11 @@ strings! {
     Mute: "Mute", "Silence this channel.";
     MuteOf: "{} mute";
 
+    // The sequencer's pads.
+    Pad: "Step {}", "Tap to switch a step on or off, double tap to reset it. Slide across pads to paint, hold one to pick steps. [More](#pads-and-steps)";
+    PadVelocity: "Velocity {} %";
+    PastLength: "Past the track's length";
+
     // Key command groups.
     Transport: "Transport";
     Views: "Views";

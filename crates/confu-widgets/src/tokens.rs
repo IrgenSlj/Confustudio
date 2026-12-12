@@ -484,6 +484,7 @@ groups! {
         raised: Colour = "raised",
         raised_side: Colour = "raised-side",
         well: Colour = "well",
+        recess: Colour = "recess",
         ink: Colour = "ink",
         ink_muted: Colour = "ink-muted",
         edge: Colour = "edge",

@@ -6,6 +6,7 @@
   --raised: var(--milk-50);
   --raised-side: var(--milk-200);
   --well: var(--grey-300);
+  --recess: #bcb8ae;
   --ink: var(--ink-900);
   --ink-muted: var(--grey-700);
   --edge: var(--grey-600);
@@ -94,6 +95,7 @@
   --raised: #2a3859;
   --raised-side: #0e1830;
   --well: #081023;
+  --recess: #060c1d;
   --ink: var(--milk-100);
   --ink-muted: #abb1be;
   --edge: #69748d;

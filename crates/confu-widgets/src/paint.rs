@@ -14,7 +14,7 @@
 //! most one band layer from each edge, which the sheets keep (tested).
 
 use egui::epaint::{CornerRadius, Mesh, RectShape, Shape, Stroke, StrokeKind};
-use egui::{Color32, Painter, Pos2, Rect, Vec2, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2, pos2, vec2};
 
 use crate::style::colour;
 use crate::tokens::{Layer, Rgba, Tokens};
@@ -55,6 +55,19 @@ pub fn rounded_box(
     fill: Rgba,
     shadow: &[Layer],
 ) {
+    faced_box(painter, rect, radius, (fill, None), shadow);
+}
+
+/// A box the sheets draw with a background image: `fill` and the texture
+/// `face` stretched over the box, under the inset layers as a
+/// background lies under its shadows.
+pub fn faced_box(
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    (fill, face): (Rgba, Option<TextureId>),
+    shadow: &[Layer],
+) {
     // CSS paints the first layer on top.
     for layer in shadow.iter().rev().filter(|l| !l.inset) {
         let (r, corners) = grow(rect.translate(offset(layer)), radius, layer.spread);
@@ -62,10 +75,10 @@ pub fn rounded_box(
             RectShape::filled(r, corners, colour(layer.colour)).with_blur_width(layer.blur * BLUR),
         );
     }
-    painter.rect_filled(rect, radius, colour(fill));
+    background(painter, rect, radius, (fill, face), rect, 0.0);
     for layer in shadow.iter().rev().filter(|l| l.inset) {
         match Inset::of(layer) {
-            Some(Inset::Band) => band(painter, rect, radius, fill, layer),
+            Some(Inset::Band) => band(painter, rect, radius, (fill, face), layer),
             Some(Inset::Ring) => {
                 let stroke = Stroke::new(layer.spread, colour(layer.colour));
                 painter.rect_stroke(rect, radius, stroke, StrokeKind::Inside);
@@ -75,9 +88,37 @@ pub fn rounded_box(
     }
 }
 
+/// `fill` and `face` over `at`, softened by `blur`, the face laid as it
+/// lies over the box `of`.
+fn background(
+    painter: &Painter,
+    at: Rect,
+    radius: CornerRadius,
+    (fill, face): (Rgba, Option<TextureId>),
+    of: Rect,
+    blur: f32,
+) {
+    painter.add(RectShape::filled(at, radius, colour(fill)).with_blur_width(blur));
+    if let Some(face) = face {
+        let place = |p: Pos2| ((p - of.min) / of.size()).to_pos2();
+        let uv = Rect::from_min_max(place(at.min), place(at.max));
+        painter.add(
+            RectShape::filled(at, radius, Color32::WHITE)
+                .with_blur_width(blur)
+                .with_texture(face, uv),
+        );
+    }
+}
+
 /// An inset band: the layer's colour at the edge the offset comes from,
-/// the fill over the box moved by it.
-fn band(painter: &Painter, rect: Rect, radius: CornerRadius, fill: Rgba, layer: &Layer) {
+/// the background over the box moved by it.
+fn band(
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    fill: (Rgba, Option<TextureId>),
+    layer: &Layer,
+) {
     let dy = layer.offset[1];
     let reach = dy.abs() - layer.spread + layer.blur * BLUR + f32::from(radius_max(radius));
     let clip = if dy > 0.0 {
@@ -88,7 +129,7 @@ fn band(painter: &Painter, rect: Rect, radius: CornerRadius, fill: Rgba, layer: 
     let painter = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
     painter.rect_filled(rect, radius, colour(layer.colour));
     let (moved, corners) = grow(rect.translate(vec2(0.0, dy)), radius, layer.spread);
-    painter.add(RectShape::filled(moved, corners, colour(fill)).with_blur_width(layer.blur * BLUR));
+    background(&painter, moved, corners, fill, rect, layer.blur * BLUR);
 }
 
 fn offset(layer: &Layer) -> Vec2 {
@@ -174,10 +215,87 @@ fn glow(from: Pos2, reach: f32, centre: Pos2, radius: f32, colour: Color32) -> M
     mesh
 }
 
+/// How far `at` lies inside `rect` rounded by `corners`: its distance to
+/// the nearest edge, negative outside.
+pub fn depth(rect: Rect, corners: CornerRadius, at: Pos2) -> f32 {
+    let p = at - rect.center();
+    let corner = match (p.x > 0.0, p.y > 0.0) {
+        (false, false) => corners.nw,
+        (true, false) => corners.ne,
+        (false, true) => corners.sw,
+        (true, true) => corners.se,
+    };
+    let r = f32::from(corner).min(rect.width().min(rect.height()) / 2.0);
+    let q = p.abs() - rect.size() / 2.0 + Vec2::splat(r);
+    r - q.x.max(q.y).min(0.0) - q.max(Vec2::ZERO).length()
+}
+
+/// How much of an inset shadow blurred `blur` covers a point `depth`
+/// inside the edge, as CSS blurs it: the outside of a straight edge
+/// through a Gaussian of σ = blur / 2.
+pub fn inset_cover(depth: f32, blur: f32) -> f32 {
+    if blur <= 0.0 {
+        return if depth < 0.0 { 1.0 } else { 0.0 };
+    }
+    let sigma = f64::from(blur) / 2.0;
+    (0.5 * erfc(f64::from(depth) / (sigma * core::f64::consts::SQRT_2))) as f32
+}
+
+/// The complementary error function, to 1.5e-7 (Abramowitz and Stegun,
+/// 7.1.26).
+fn erfc(x: f64) -> f64 {
+    let z = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * z);
+    let poly = t
+        * (0.254_829_592
+            + t * (-0.284_496_736
+                + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
+    let tail = poly * (-z * z).exp();
+    if x >= 0.0 { tail } else { 2.0 - tail }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tokens::{STAGE, STUDIO, Shadows};
+
+    #[test]
+    fn depth_measures_to_the_nearest_edge_round_the_corners() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 50.0));
+        let corners = CornerRadius {
+            nw: 10,
+            ne: 0,
+            sw: 0,
+            se: 40,
+        };
+        assert_eq!(depth(rect, corners, pos2(50.0, 25.0)), 25.0);
+        assert_eq!(depth(rect, corners, pos2(50.0, 0.0)), 0.0);
+        assert_eq!(depth(rect, corners, pos2(50.0, -3.0)), -3.0);
+        assert_eq!(
+            depth(rect, corners, pos2(100.0, 0.0)),
+            0.0,
+            "a square corner"
+        );
+        let round = depth(rect, corners, pos2(0.0, 0.0));
+        assert!((round + 10.0 * (2f32.sqrt() - 1.0)).abs() < 1e-4, "{round}");
+        // A radius past half the box is held to it.
+        let far = depth(rect, corners, pos2(100.0, 50.0));
+        assert!((far + 25.0 * (2f32.sqrt() - 1.0)).abs() < 1e-4, "{far}");
+    }
+
+    #[test]
+    fn an_inset_shadow_covers_half_at_the_edge_and_fades_inside() {
+        assert!((inset_cover(0.0, 18.0) - 0.5).abs() < 1e-6);
+        for d in [1.0, 4.0, 9.0, 20.0] {
+            let sum = inset_cover(d, 18.0) + inset_cover(-d, 18.0);
+            assert!((sum - 1.0).abs() < 1e-6, "{d}: {sum}");
+        }
+        // One σ in: the Gaussian's tail past one σ.
+        assert!((inset_cover(9.0, 18.0) - 0.158_655).abs() < 1e-5);
+        assert!(inset_cover(27.0, 18.0) < 0.002);
+        assert_eq!(inset_cover(1.0, 0.0), 0.0);
+        assert_eq!(inset_cover(-1.0, 0.0), 1.0);
+    }
 
     #[test]
     fn every_inset_the_sheets_use_is_one_drawn() {

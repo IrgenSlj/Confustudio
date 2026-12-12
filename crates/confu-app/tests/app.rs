@@ -5,11 +5,13 @@
 use confu_app::{App, Message, speaker};
 use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Input, State};
-use confu_song::{Cue, Project, Slot, descriptor};
+use confu_song::{Cue, Project, Slot, Step, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
-use egui::accesskit::{Action, ActionData, ActionRequest, Live, Node, NodeId, Role, TreeId};
+use egui::accesskit::{
+    Action, ActionData, ActionRequest, Live, Node, NodeId, Role, Toggled, TreeId,
+};
 use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
     TouchPhase, Vec2, pos2, vec2,
@@ -37,6 +39,13 @@ struct Driver {
 impl Driver {
     fn new() -> Self {
         Self::sized(vec2(1024.0, 768.0))
+    }
+
+    /// A driver with the mixer in the middle, a strip a track.
+    fn in_mixer() -> Self {
+        let mut d = Self::new();
+        d.key("KeyW", Modifiers::NONE);
+        d
     }
 
     /// A driver whose window is `window` pixels.
@@ -276,6 +285,52 @@ impl Driver {
     }
 
     /// The mixer's engine value of `param`.
+    /// The focused track's step `n` in the pattern the pads show, if on.
+    fn step_at(&self, n: usize) -> Option<Step> {
+        let (session, selection) = (self.app.session(), self.app.session().selection());
+        let sequence = session
+            .project()
+            .sequence(selection.track()?, selection.pattern())?;
+        sequence.steps[n].clone()
+    }
+
+    fn lit(&self, n: usize) -> bool {
+        self.step_at(n).is_some()
+    }
+
+    /// Where pad `n`, counted from 0, shows.
+    fn pad(&self, n: usize) -> Pos2 {
+        self.centre(&Text::Pad.with(n + 1))
+    }
+
+    /// A dark pad with two more pads after it in its row.
+    fn dark_row(&self) -> usize {
+        (0..16)
+            .find(|&n| n % 4 < 2 && !self.lit(n))
+            .expect("a dark pad")
+    }
+
+    /// One finger sliding over `pads` in turn, a frame a pad, lifted on
+    /// the last.
+    fn slide(&mut self, contact: u64, pads: &[usize]) {
+        let at: Vec<Pos2> = pads.iter().map(|&n| self.pad(n)).collect();
+        self.fingers(&[(contact, Phase::Down, at[0])]);
+        for &to in &at[1..] {
+            self.fingers(&[(contact, Phase::Move, to)]);
+        }
+        self.fingers(&[(contact, Phase::Up, at[at.len() - 1])]);
+    }
+
+    fn picks(&self) -> Vec<usize> {
+        self.app.session().selection().picks().iter().collect()
+    }
+
+    /// The name of the control with the focus.
+    fn focused(&self) -> Option<String> {
+        let (_, node) = self.nodes.iter().find(|(id, _)| Some(*id) == self.focus)?;
+        self.name(node)
+    }
+
     fn mixer(&self, param: &str) -> f32 {
         let index = descriptor("confu.mixer")
             .and_then(|d| d.params.iter().position(|p| p.id == param))
@@ -320,7 +375,7 @@ fn play_starts_the_engine_when_the_finger_lands() {
 
 #[test]
 fn a_fader_drag_reaches_the_engine_and_undoes_in_one_step() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let label = format!("{} level", d.app.session().project().tracks()[0].name);
     let before = d.mixer("ch1_gain");
     d.drag(&label, -120.0);
@@ -343,7 +398,7 @@ fn a_fader_drag_reaches_the_engine_and_undoes_in_one_step() {
 /// the frames go on while it is down, so the whole drag is one step.
 #[test]
 fn a_drag_that_rests_midway_is_still_one_step() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let label = format!("{} level", d.app.session().project().tracks()[0].name);
     let before = d.mixer("ch1_gain");
     let from = d.centre(&label);
@@ -361,7 +416,7 @@ fn a_drag_that_rests_midway_is_still_one_step() {
 
 #[test]
 fn mute_and_tempo_reach_the_engine() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let name = d.app.session().project().tracks()[0].name.clone();
     assert_eq!(d.mixer("ch1_mute"), 0.0);
     d.tap(&format!("{name} mute"));
@@ -390,7 +445,7 @@ fn an_armed_count_in_ends_when_the_engines_clock_plays() {
 /// that does not move leaves no step at all.
 #[test]
 fn pattern_d2_a_second_finger_takes_over_a_fader_in_one_step() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let label = d.level(0);
     let at = d.centre(&label);
     d.fingers(&[(10, Phase::Down, at)]);
@@ -431,7 +486,7 @@ fn pattern_d2_a_second_finger_takes_over_a_fader_in_one_step() {
 /// D2: fingers on two faders move both at once, each its own step.
 #[test]
 fn pattern_d2_two_faders_move_at_once() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let bass = d.track("Bass");
     let (a, b) = (d.centre(&d.level(0)), d.centre(&d.level(bass)));
     let before = (d.mixer("ch1_gain"), d.mixer("ch2_gain"));
@@ -455,7 +510,7 @@ fn pattern_d2_two_faders_move_at_once() {
 /// fader goes back to where the finger found it and no step remains.
 #[test]
 fn pattern_d2_a_cancelled_finger_puts_the_fader_back() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let at = d.centre(&d.level(0));
     let before = d.mixer("ch1_gain");
     d.fingers(&[
@@ -480,7 +535,7 @@ fn pattern_d2_a_cancelled_finger_puts_the_fader_back() {
 /// A screen reader steps a fader along its travel and sets it outright.
 #[test]
 fn a_screen_reader_moves_a_fader() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let label = d.level(0);
     let before = d.mixer("ch1_gain");
     d.assist(&label, Action::Increment, None);
@@ -520,7 +575,7 @@ fn every_control_takes_a_finger() {
 /// keyboard.
 #[test]
 fn pattern_d3_keys_play_and_undo() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     d.key("Space", Modifiers::NONE);
     assert!(d.playing() && d.engine.playing(), "Space plays");
     d.key("Space", Modifiers::NONE);
@@ -662,7 +717,7 @@ fn the_dot_display_says_play_and_stop() {
 /// pixels, right redoes, as it goes.
 #[test]
 fn the_dot_display_slides_through_the_history() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let names: Vec<String> = (d.app.session().project().tracks()[..3].iter())
         .map(|t| t.name.clone())
         .collect();
@@ -789,9 +844,10 @@ fn pattern_d4_the_bench_pans_and_a_double_tap_fits() {
 /// between them staying put; Ctrl and the wheel zoom about the pointer.
 #[test]
 fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
-    let mut d = Driver::new();
+    let mut d = Driver::in_mixer();
     let fitted = d.scale();
-    // On the device's plain lower half, about its middle.
+    // On the mixer's plain lower half, about the device's middle: the
+    // pads take every finger.
     let (a, b) = (pos2(512.0, 550.0), pos2(512.0, 650.0));
     let pin = d.centre(Text::Play.name());
     d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
@@ -892,4 +948,145 @@ fn pattern_d4_the_transport_keys_stand_down_the_screen() {
     assert!(d.shows(Text::Pause.name()) && !d.shows(Text::Play.name()));
     d.tap(Text::Stop.name());
     assert!(!d.playing());
+}
+
+/// S1: a tap lights a dark pad and clears a lit one, each its own undo
+/// step; the pad tells a screen reader whether it is on and how hard.
+#[test]
+fn a_tap_lights_a_pad_and_the_next_clears_it() {
+    let mut d = Driver::new();
+    let n = (0..16).find(|&n| !d.lit(n)).expect("a dark pad");
+    let label = Text::Pad.with(n + 1);
+    assert_eq!(d.node(&label).toggled(), Some(Toggled::False));
+    d.tap(&label);
+    assert!(d.lit(n), "lit");
+    let pad = d.node(&label);
+    assert_eq!(pad.toggled(), Some(Toggled::True));
+    assert!(
+        pad.description().is_some_and(|t| t.contains('%')),
+        "{pad:?}"
+    );
+    // Apart, so no double tap.
+    d.later(400.0);
+    d.tap(&label);
+    assert!(!d.lit(n), "cleared");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert!(d.lit(n), "each tap its own step");
+}
+
+/// S1: a double tap gives a pad the track's plain step, whatever it
+/// held.
+#[test]
+fn a_double_tap_gives_a_pad_the_plain_step() {
+    let mut d = Driver::new();
+    let r = d.dark_row();
+    // A quick slide lights them harder than the plain step.
+    d.slide(1, &[r, r + 1]);
+    let painted = d.step_at(r).expect("painted").velocity;
+    let label = Text::Pad.with(r + 1);
+    d.later(400.0);
+    d.tap(&label);
+    d.tap(&label);
+    let plain = d.step_at(r).expect("on").velocity;
+    assert!(plain < painted, "{plain} after {painted}");
+    assert_eq!(d.step_at(r + 1).expect("left lit").velocity, painted);
+}
+
+/// S1: a slide from a dark pad lights every dark pad it crosses, and from
+/// a lit pad clears every lit one, each slide one undo step.
+#[test]
+fn a_slide_paints_from_a_dark_pad_and_erases_from_a_lit_one() {
+    let mut d = Driver::new();
+    let r = d.dark_row();
+    let before = d.app.session().project().clone();
+    d.slide(1, &[r, r + 1, r + 2]);
+    assert!((r..r + 3).all(|n| d.lit(n)), "lit along the row");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert!(*d.app.session().project() == before, "in one step");
+    d.key("KeyZ", Modifiers::COMMAND | Modifiers::SHIFT);
+
+    d.later(400.0);
+    d.slide(1, &[r + 2, r + 1, r]);
+    assert!((r..r + 3).all(|n| !d.lit(n)), "cleared along the row");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert!((r..r + 3).all(|n| d.lit(n)), "in one step");
+}
+
+/// S1, touch rule 1: two fingers paint at once, each its own slide, and
+/// what they paint together is one undo step; a cancelled finger puts it
+/// all back.
+#[test]
+fn two_fingers_paint_at_once_and_a_cancel_puts_it_back() {
+    let mut d = Driver::new();
+    let before = d.app.session().project().clone();
+    let dark: Vec<usize> = (0..16).filter(|&n| !d.lit(n)).collect();
+    assert!(dark.len() >= 4, "{dark:?}");
+    let (a, b) = ([dark[0], dark[1]], [dark[2], dark[3]]);
+    let at = |d: &Driver, n: usize| d.pad(n);
+    let (a0, a1, b0, b1) = (at(&d, a[0]), at(&d, a[1]), at(&d, b[0]), at(&d, b[1]));
+    d.fingers(&[(1, Phase::Down, a0), (2, Phase::Down, b0)]);
+    d.fingers(&[(1, Phase::Move, a1), (2, Phase::Move, b1)]);
+    d.fingers(&[(1, Phase::Up, a1)]);
+    d.fingers(&[(2, Phase::Up, b1)]);
+    assert!(dark[..4].iter().all(|&n| d.lit(n)), "both slides lit");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert!(*d.app.session().project() == before, "in one step");
+
+    d.later(400.0);
+    d.fingers(&[(3, Phase::Down, a0)]);
+    d.fingers(&[(3, Phase::Move, a1)]);
+    assert!(d.lit(a[1]), "while it slides");
+    d.fingers(&[(3, Phase::Cancel, a1)]);
+    assert!(*d.app.session().project() == before, "back");
+}
+
+/// S1: a resting finger holds and picks its pad, other fingers pick theirs
+/// meanwhile; then taps add or drop pads, a double tap ends the pick, and
+/// none of it changes the song.
+#[test]
+fn a_held_pad_picks_and_a_double_tap_ends_the_pick() {
+    let mut d = Driver::new();
+    let song = d.app.session().project().clone();
+    let held = d.pad(0);
+    d.fingers(&[(1, Phase::Down, held)]);
+    d.idle(400.0);
+    assert_eq!(d.picks(), [0], "held");
+    let other = d.pad(5);
+    d.fingers(&[(2, Phase::Down, other)]);
+    d.fingers(&[(2, Phase::Up, other)]);
+    d.fingers(&[(1, Phase::Up, held)]);
+    assert_eq!(d.picks(), [0, 5]);
+    d.later(400.0);
+    d.tap(&Text::Pad.with(6));
+    assert_eq!(d.picks(), [0], "a tap drops a picked pad");
+    d.later(400.0);
+    d.tap(&Text::Pad.with(3));
+    assert_eq!(d.picks(), [0, 2], "and adds one");
+    d.tap(&Text::Pad.with(3));
+    assert!(d.picks().is_empty(), "a double tap ends it");
+    assert!(*d.app.session().project() == song, "the song stays");
+}
+
+/// D3, S1: a focused pad takes Enter and Space, and the arrows move along
+/// and across the pads.
+#[test]
+fn keys_and_assistive_clicks_switch_pads() {
+    let mut d = Driver::new();
+    d.focus_on(&Text::Pad.with(1));
+    let was = d.lit(0);
+    d.key("Enter", Modifiers::NONE);
+    assert_ne!(d.lit(0), was, "Enter");
+    d.key("ArrowRight", Modifiers::NONE);
+    d.key("ArrowDown", Modifiers::NONE);
+    assert_eq!(d.focused(), Some(Text::Pad.with(6)));
+    let was = d.lit(5);
+    d.key("Space", Modifiers::NONE);
+    assert!(d.lit(5) != was && !d.playing(), "Space is the pad's");
+    d.key("ArrowLeft", Modifiers::NONE);
+    d.key("ArrowUp", Modifiers::NONE);
+    assert_eq!(d.focused(), Some(Text::Pad.with(1)));
+
+    let was = d.lit(2);
+    d.assist(&Text::Pad.with(3), Action::Click, None);
+    assert_ne!(d.lit(2), was, "a screen reader's press");
 }

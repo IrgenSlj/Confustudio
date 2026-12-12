@@ -24,6 +24,7 @@ use egui::{
 use crate::app::Action;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
+use crate::seq::{self, Seq};
 use crate::speaker::Slide;
 
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
@@ -83,6 +84,27 @@ pub struct Asks {
     /// Keys drawn over the device, in points: fingers there are theirs,
     /// whatever lies under them.
     pub over: Vec<Rect>,
+    /// The pads fingers can land on: each one's owner, where it lies in
+    /// points, and its step.
+    pub pads: Vec<(u64, Rect, usize)>,
+}
+
+/// What the middle shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Area {
+    /// The focused track's steps on the pads.
+    #[default]
+    Sequencer,
+    /// A strip a track.
+    Mixer,
+}
+
+/// What the middle shows, and what the sequencer draws with.
+pub struct Middle<'a> {
+    /// The view in the middle.
+    pub area: Area,
+    /// The sequencer's fingers and faces.
+    pub seq: Seq<'a>,
 }
 
 /// Where the device sits on the bench, and which bench keys show.
@@ -116,7 +138,7 @@ pub fn show(
     tokens: &Tokens,
     icons: &Icons,
     bench: Bench,
-    voice: Voice<'_>,
+    (voice, middle): (Voice<'_>, Middle<'_>),
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
@@ -136,13 +158,18 @@ pub fn show(
             band(ui, chassis.under, row, |ui| {
                 tempo(ui, session, &mut asks.actions);
             });
-            let column = egui::Layout::top_down(egui::Align::Min);
-            band(ui, chassis.middle, column, |ui| {
-                let project = session.project();
-                for track in project.tracks() {
-                    strip(ui, project, track, tokens, asks);
+            match middle.area {
+                Area::Sequencer => seq::show(ui, chassis.middle, session, tokens, middle.seq, asks),
+                Area::Mixer => {
+                    let column = egui::Layout::top_down(egui::Align::Min);
+                    band(ui, chassis.middle, column, |ui| {
+                        let project = session.project();
+                        for track in project.tracks() {
+                            strip(ui, project, track, tokens, asks);
+                        }
+                    });
                 }
-            });
+            }
         });
     bench_keys(ui, tokens, bench, asks);
 }

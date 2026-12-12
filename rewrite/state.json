@@ -1,6 +1,6 @@
 {
   "milestone": "M4",
-  "tests": 872,
+  "tests": 893,
   "blocked": [
     {
       "row": "audio-host.device-setup",
