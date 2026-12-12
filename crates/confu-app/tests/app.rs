@@ -9,7 +9,7 @@ use confu_song::{Project, Slot, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
-use egui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId};
+use egui::accesskit::{Action, ActionData, ActionRequest, Live, Node, NodeId, Role, TreeId};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 
 /// The mouse's contact, as the page names it.
@@ -183,6 +183,13 @@ impl Driver {
     fn shows(&self, text: &str) -> bool {
         (self.nodes.iter())
             .any(|(_, n)| n.value() == Some(text) || self.name(n).as_deref() == Some(text))
+    }
+
+    /// What reads `text`, not its runs of text.
+    fn node_reading(&self, text: &str) -> &Node {
+        (self.nodes.iter().map(|(_, n)| n))
+            .find(|n| n.value() == Some(text) && n.role() != Role::TextRun)
+            .unwrap_or_else(|| panic!("nothing reads {text:?}"))
     }
 
     /// Display frames for `ms` milliseconds.
@@ -525,21 +532,25 @@ fn the_wordmark_switches_the_look() {
     assert!(!d.can_undo(), "a look is no edit");
 }
 
-/// CONFU brings the device home: a greeting flashes, then holds, then
-/// goes, and frames stop. Each is the next of its list, stopped or
-/// playing. The music plays on and the song is not touched.
+/// CONFU brings the device home: a greeting is said, a status read out
+/// once while it flashes, then goes, and frames stop. Each is the next of
+/// its list, stopped or playing. The music plays on and the song is not
+/// touched.
 #[test]
 fn home_greets_and_keeps_the_sound() {
     let mut d = Driver::new();
     let song = d.app.session().project().clone();
     d.tap(Text::Confu.name());
-    assert!(d.shows(Text::HelloFriend.name()));
+    let status = d.node_reading(Text::HelloFriend.name());
+    assert_eq!(status.role(), Role::Status);
+    assert_eq!(status.live(), Some(Live::Polite));
     d.idle(200.0);
-    assert!(!d.shows(Text::HelloFriend.name()), "dark between flashes");
-    d.idle(200.0);
-    assert!(d.shows(Text::HelloFriend.name()));
+    assert!(
+        d.shows(Text::HelloFriend.name()),
+        "one status while it blinks"
+    );
     assert!(d.again, "frames come while it flashes");
-    d.idle(1300.0);
+    d.idle(1500.0);
     assert!(!d.shows(Text::HelloFriend.name()), "gone after its time");
     assert!(!d.again, "and frames stop");
 

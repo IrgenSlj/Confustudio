@@ -57,6 +57,10 @@ const PLAYING: [Text; 2] = [Text::IFeelYou, Text::Harder];
 pub const FLASH_MS: f64 = 1600.0;
 const BLINK_MS: f64 = 170.0;
 const BLINKS: f64 = 3.0;
+const _: () = assert!(
+    1000.0 / (2.0 * BLINK_MS) < 3.0,
+    "three flashes a second at most"
+);
 
 /// A greeting on show since `at` on the host's clock.
 #[derive(Clone, Copy, Debug)]
@@ -66,12 +70,10 @@ struct Flash {
 }
 
 impl Flash {
-    /// The greeting if it is lit at `now`: it blinks, holds, then goes.
-    fn lit(self, now: f64) -> Option<Text> {
-        let since = (now - self.at).max(0.0);
-        let blink = (since / BLINK_MS) as u32;
-        let dark = f64::from(blink) < 2.0 * BLINKS && blink % 2 == 1;
-        (since < FLASH_MS && !dark).then_some(self.text)
+    /// Whether the greeting is lit at `now`: it blinks, then holds.
+    fn lit(self, now: f64) -> bool {
+        let blink = ((now - self.at).max(0.0) / BLINK_MS) as u32;
+        f64::from(blink) >= 2.0 * BLINKS || blink.is_multiple_of(2)
     }
 }
 
@@ -212,7 +214,7 @@ impl App {
         // presses: every pass's actions are kept, and the last pass's
         // controls.
         self.flash = self.flash.filter(|f| now_ms - f.at < FLASH_MS);
-        let greeting = self.flash.and_then(|f| f.lit(now_ms));
+        let greeting = self.flash.map(|f| (f.text, f.lit(now_ms)));
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             view::show(ui, &self.session, &self.tokens, greeting, &mut asks);
@@ -488,7 +490,7 @@ impl App {
 /// latin behind it; the Saira files are static instances of the variable
 /// subsets beside them (assets/fonts/licenses).
 fn fonts() -> FontDefinitions {
-    let faces: [(&str, FontFamily, &'static [u8]); 4] = [
+    let faces: [(&str, FontFamily, &'static [u8]); 6] = [
         (
             "Saira Label",
             FontFamily::Proportional,
@@ -508,6 +510,17 @@ fn fonts() -> FontDefinitions {
             "Martian Mono Ext",
             FontFamily::Monospace,
             include_bytes!("../../../assets/fonts/MartianMono-500-latin-ext.ttf"),
+        ),
+        // The wordmark's own letters only.
+        (
+            "Confu Wordmark Bold Italic",
+            FontFamily::Name(view::WORDMARK[0].into()),
+            include_bytes!("../../../assets/fonts/Confu-Wordmark-BoldItalic.otf"),
+        ),
+        (
+            "Confu Wordmark Italic",
+            FontFamily::Name(view::WORDMARK[1].into()),
+            include_bytes!("../../../assets/fonts/Confu-Wordmark-Italic.otf"),
         ),
     ];
     let mut fonts = FontDefinitions::empty();
@@ -531,4 +544,28 @@ fn dress(ctx: &Context, tokens: &Tokens) {
         // Figures that change under a finger keep their width.
         s.drag_value_text_style = TextStyle::Monospace;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lit and dark in turn, then lit.
+    #[test]
+    fn a_greeting_blinks_then_holds() {
+        let flash = Flash {
+            text: Text::HelloFriend,
+            at: 1000.0,
+        };
+        let lit: Vec<bool> = (0..12)
+            .map(|k| flash.lit(1000.0 + 85.0 + 170.0 * f64::from(k)))
+            .collect();
+        assert_eq!(
+            lit,
+            [
+                true, false, true, false, true, false, true, true, true, true, true, true
+            ]
+        );
+        assert!(flash.lit(900.0), "a clock behind the press shows it lit");
+    }
 }

@@ -18,6 +18,10 @@ use egui::{
 use crate::app::Action;
 use crate::control::{Control, Param};
 
+/// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
+/// their letters.
+pub const WORDMARK: [&str; 2] = ["wordmark-bold", "wordmark"];
+
 /// How far one arrow key or assistive step moves a fader: a hundredth of
 /// its travel, half a dB near unity.
 const STEP: f64 = 0.01;
@@ -34,21 +38,21 @@ pub struct Asks {
 
 /// Draws every view into `ui` and collects what they ask for. The
 /// controls sit on the device's body, as on the device.
-/// `greeting` is what the device says now, if anything.
+/// `greeting` is what the device says now, if anything, and whether it is
+/// lit.
 pub fn show(
     ui: &mut Ui,
     session: &Session,
     tokens: &Tokens,
-    greeting: Option<Text>,
+    greeting: Option<(Text, bool)>,
     asks: &mut Asks,
 ) {
     let body = egui::Frame::central_panel(ui.style()).fill(colour(tokens.colours.body));
     egui::CentralPanel::default().frame(body).show(ui, |ui| {
         ui.horizontal(|ui| {
             wordmark(ui, tokens, &mut asks.actions);
-            if let Some(text) = greeting {
-                let ink = colour(tokens.colours.accent_text);
-                ui.label(egui::RichText::new(text.name()).color(ink).strong());
+            if let Some((text, lit)) = greeting {
+                say(ui, tokens, text, lit);
             }
         });
         transport(ui, session, &mut asks.actions);
@@ -63,18 +67,34 @@ pub fn show(
 /// The name, its two words two keys: CONFU brings the device home, studio
 /// switches the look.
 fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
-    ui.spacing_mut().item_spacing.x = 0.0;
     let ink = colour(tokens.colours.ink);
-    for (text, action) in [(Text::Confu, Action::Home), (Text::Studio, Action::Look)] {
-        let word = egui::RichText::new(text.name())
-            .size(24.0)
-            .italics()
-            .color(ink);
-        let r = tip(ui.add(egui::Button::new(word).frame(false)), text);
-        if pressed(ui, &r) {
-            actions.push(action);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().button_padding.x = 0.0;
+        let words = [(Text::Confu, Action::Home), (Text::Studio, Action::Look)];
+        for ((text, action), face) in words.into_iter().zip(WORDMARK) {
+            let word = egui::RichText::new(text.name())
+                .size(32.0)
+                .family(egui::FontFamily::Name(face.into()))
+                .color(ink);
+            let r = tip(ui.add(egui::Button::new(word).frame(false)), text);
+            if pressed(ui, &r) {
+                actions.push(action);
+            }
         }
-    }
+    });
+}
+
+/// A message the device says: a status, read out once, while its paint
+/// blinks.
+fn say(ui: &mut Ui, tokens: &Tokens, text: Text, lit: bool) {
+    let ink = colour(tokens.colours.accent_text);
+    let ink = if lit { ink } else { egui::Color32::TRANSPARENT };
+    let r = ui.label(egui::RichText::new(text.name()).color(ink));
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(accesskit::Role::Status);
+        node.set_live(accesskit::Live::Polite);
+    });
 }
 
 fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
