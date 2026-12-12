@@ -209,9 +209,14 @@ active, tail or asleep, so idle tracks cost almost nothing.
   compares it bit for bit with a copy that never slept; a stopped song
   renders the same with sleep on and off.
 
-**B12 Offline mode.** Renders set an offline flag so modules may pick
-better algorithms. Native offline may run independent branches on helper
-threads, with bus sums in a fixed order.
+**B12 Offline renders.** A render is the live engine run as fast as it
+goes: the same algorithms and the same bits at any block size, never
+stepped (B10). There is no offline-only quality: Full is the best we ship,
+so an export is what the player heard (B8, the M7 stems null). One desktop
+core renders the reference song at about 33 times real time. Helper
+threads for independent branches, with bus sums in a fixed order, come at
+M7 if the stress song exports under 10 times real time on a phone-class
+core.
 
 **B13 SIMD.** The engine is built with WASM SIMD128. Voices are laid out
 structure-of-arrays, four lanes, at one fixed width on every target, so
@@ -565,9 +570,9 @@ pattern ids.
 | M1 Core | Workspace by layer, xtask, CI; `confu-dsp`, `confu-json`, B9 primitives, `confu-sdk` with A1 clock and A2 events | DSP goldens and metrics equal the oracle |
 | M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11, H2; `confu-render` with H3, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
 | M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C10, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
-| M4 Web host | Worklet shim, engine WASM with SIMD, B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
+| M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app`: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
 | M6 Modes | MIXER, ROLL, AUTOMATION, FX, INSTRUMENTS, PROJECT; A3–A5 | Each area's ledger rows |
-| M7 Taps | B4 taps, B5, stems real time and offline, cue, inputs | Stems null; ten-minute take, zero dropped frames |
+| M7 Taps | B4 taps, B5, stems real time and offline (B12), cue, inputs | Stems null; ten-minute take, zero dropped frames |
 | M8 Files | E1–E4, C10 journal, relink, settings | Kill-and-recover; legacy import |
 | M9 Parity | Ledger at 100%; budgets met | The site root switches to the new app |
