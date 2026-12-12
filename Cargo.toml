@@ -17,8 +17,11 @@ confu-media = { path = "crates/confu-media" }
 confu-json = { path = "crates/confu-json" }
 confu-rt = { path = "crates/confu-rt" }
 confu-sdk = { path = "crates/confu-sdk" }
+confu-graph = { path = "crates/confu-graph" }
 confu-modules = { path = "crates/confu-modules" }
 confu-engine = { path = "crates/confu-engine" }
+confu-song = { path = "crates/confu-song" }
+confu-legacy = { path = "crates/confu-legacy" }
 confu-render = { path = "crates/confu-render" }
 confu-cli = { path = "crates/confu-cli" }
 

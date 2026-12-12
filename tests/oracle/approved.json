@@ -30,5 +30,17 @@
   "render/piano-coupled@48000": {
     "sha256": "ebdf49b65e1b59251c517cd9f3cf04d5c9fa39a35a2a27392dc2d529b9a5f59b",
     "reason": "Owner approved 2026-12-11: piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
+  },
+  "render/gb1-demo.confu-song@48000": {
+    "sha256": "b7fc8376df679f2b5ebad0856cd1fca55a00fc62cf6af1c172b0af873a0a08a2",
+    "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): rendered without the 4x modules (drums, overdrive, distortion), the song matches legacy bit for bit"
+  },
+  "render/gb1-stress.confu-song@48000": {
+    "sha256": "b0b1dd5ca4caa8d3c92316538a8b6261fd794dc44874aeeb8339de9c11101256",
+    "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): rendered without the 4x modules (drums, overdrive, distortion), the song matches legacy bit for bit"
+  },
+  "render/performance-demo@48000": {
+    "sha256": "419a403812491ef94ae19a31582c68e415a73920e5f631404e0f78304e24565b",
+    "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): with the drums (its only 4x module) removed, the gestures render as legacy bit for bit"
   }
 }

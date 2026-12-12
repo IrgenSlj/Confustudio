@@ -1,0 +1,301 @@
+//! The patch a song compiles to: modules in numbered slots, the cables
+//! between their ports, and the output pair (C1). Plain data with no
+//! engine in it; [`Patch::to_json`] writes the text the engine's patch
+//! reader takes, and a running engine moves between two patches by
+//! [`Patch::carry`].
+//!
+//! `no_std` with `alloc`.
+
+#![no_std]
+
+extern crate alloc;
+
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use confu_json::Value;
+
+/// One end of a cable: slot and port name.
+pub type Endpoint = (u32, &'static str);
+
+/// A compiled patch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Patch {
+    /// Referenced canonical PCM assets by digest and file size.
+    pub assets: BTreeMap<String, usize>,
+    /// Beats per minute.
+    pub tempo: f64,
+    /// Stable document identities mapped to slots.
+    pub slots: BTreeMap<u32, u32>,
+    /// Sequencers followed by audio blocks.
+    pub modules: Vec<Module>,
+    /// `(from slot, port) → (to slot, port)`.
+    pub cables: Vec<(Endpoint, Endpoint)>,
+    /// Output slot and its left and right ports.
+    pub output: (u32, &'static str, &'static str),
+}
+
+/// One module of a [`Patch`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Module {
+    /// Slot number.
+    pub slot: u32,
+    /// Module type id.
+    pub kind: &'static str,
+    /// Param overrides by id; the rest take descriptor defaults.
+    pub params: BTreeMap<String, f64>,
+    /// Data writes, each `(offset, values)`.
+    pub data: Vec<(u32, Vec<f64>)>,
+    /// Lanes and LFOs on this module's params, one entry per param.
+    pub modulation: Vec<Modulation>,
+    /// The footswitch, as the engine codes it: 0 on, 1 bypassed (cut),
+    /// 2 bypassed with trails. A bypassed insert stays wired; the engine
+    /// crossfades it.
+    pub bypass: u16,
+}
+
+/// Time-based effects whose tails ring on when bypassed.
+const TRAILS: [&str; 3] = ["confu.delay", "confu.reverb", "confu.echo"];
+
+/// Whether bypassing `module` can let its tail ring out (time effects).
+pub fn has_trails(module: &str) -> bool {
+    TRAILS.contains(&module)
+}
+
+/// The bypass code for a block (see [`Module::bypass`]): 0 on, 1 cut,
+/// 2 trails (only where the effect has a tail to keep).
+pub fn bypass_code(module: &str, bypass: bool, trails: bool) -> u16 {
+    match (bypass, trails && has_trails(module)) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    }
+}
+
+/// The modulation of one param, in ticks: points are `[at, value,
+/// tension]`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Modulation {
+    /// Param id.
+    pub param: String,
+    /// `(span in ticks, points)`.
+    pub lane: Option<(f64, Vec<[f64; 3]>)>,
+    /// LFOs added to the value.
+    pub lfos: Vec<Lfo>,
+}
+
+/// An LFO in ticks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lfo {
+    /// One cycle, in ticks.
+    pub period: f64,
+    /// Normalized amount.
+    pub depth: f64,
+    /// Start phase.
+    pub phase: f64,
+    /// `free`, `bar` or `note`.
+    pub retrigger: &'static str,
+    /// `[phase, value, tension]` points.
+    pub shape: Vec<[f64; 3]>,
+}
+
+impl Patch {
+    /// The modules a running engine can keep when it moves from this patch
+    /// to `next`: `(old slot, new slot)` for every block present in both
+    /// with the same module type (and, for a sampler, the same sample), in
+    /// new-slot order.
+    pub fn carry(&self, next: &Self) -> Vec<(u32, u32)> {
+        let mut carry: Vec<_> = next
+            .slots
+            .iter()
+            .filter_map(|(id, &new)| {
+                let old = *self.slots.get(id)?;
+                let a = self.modules.iter().find(|m| m.slot == old)?;
+                let b = next.modules.iter().find(|m| m.slot == new)?;
+                (a.kind == b.kind && (a.kind != "confu.sampler" || a.data == b.data))
+                    .then_some((old, new))
+            })
+            .collect();
+        carry.sort_unstable_by_key(|&(_, new)| new);
+        carry
+    }
+
+    /// Whether a running engine can take this patch as param and data
+    /// changes alone, without installing a new graph.
+    pub fn same_graph(&self, other: &Self) -> bool {
+        self.slots == other.slots
+            && self.cables == other.cables
+            && self.output == other.output
+            && self
+                .modules
+                .iter()
+                .map(shape)
+                .eq(other.modules.iter().map(shape))
+    }
+
+    /// The patch as a JSON value.
+    pub fn to_value(&self) -> Value {
+        self.value(&[])
+    }
+
+    /// The patch as a live edit of a running engine that holds the modules
+    /// in `carry` (`(old slot, new slot)`, from [`Patch::carry`]). Carried
+    /// modules keep their own params and data, so they are sent as bare
+    /// `{slot, type}` entries: the audio thread parses only the cables and
+    /// the new modules, not every sequencer step of the song.
+    pub fn to_live_value(&self, carry: &[(u32, u32)]) -> Value {
+        self.value(carry)
+    }
+
+    /// The patch as JSON text.
+    pub fn to_json(&self) -> String {
+        self.to_value().to_string()
+    }
+
+    fn value(&self, carry: &[(u32, u32)]) -> Value {
+        let carried = |slot: u32| carry.iter().any(|&(_, new)| new == slot);
+        let endpoint = |(slot, port): (u32, &str)| Value::Array(vec![n(slot), Value::from(port)]);
+        let modules = self
+            .modules
+            .iter()
+            .map(|m| {
+                // Modulation always travels: carried modules take it from
+                // the new patch.
+                let modulation = (!m.modulation.is_empty())
+                    .then(|| ("modulation", modulation_value(&m.modulation)));
+                // So does the footswitch.
+                let bypass = match m.bypass {
+                    1 => Some(("bypass", Value::from("cut"))),
+                    2 => Some(("bypass", Value::from("trails"))),
+                    _ => None,
+                };
+                if carried(m.slot) {
+                    let mut fields = vec![("slot", n(m.slot)), ("type", Value::from(m.kind))];
+                    fields.extend(modulation);
+                    fields.extend(bypass);
+                    return object(fields);
+                }
+                let params = m
+                    .params
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Value::Number(*v)))
+                    .collect();
+                let mut fields = vec![
+                    ("slot", n(m.slot)),
+                    ("type", Value::from(m.kind)),
+                    ("params", Value::Object(params)),
+                ];
+                // Sequencers always carry `data`.
+                if !m.data.is_empty() || m.kind == "confu.seq" {
+                    let writes = m.data.iter().map(|(offset, values)| {
+                        let mut w = vec![n(*offset)];
+                        w.extend(values.iter().map(|&v| Value::Number(v)));
+                        Value::Array(w)
+                    });
+                    fields.push(("data", Value::Array(writes.collect())));
+                }
+                fields.extend(modulation);
+                fields.extend(bypass);
+                object(fields)
+            })
+            .collect();
+        let cables = self
+            .cables
+            .iter()
+            .map(|&(from, to)| object(vec![("from", endpoint(from)), ("to", endpoint(to))]))
+            .collect();
+        let (slot, l, r) = self.output;
+        let mut fields = vec![
+            ("tempo", Value::Number(self.tempo)),
+            ("modules", Value::Array(modules)),
+            ("cables", Value::Array(cables)),
+            (
+                "output",
+                Value::Array(vec![n(slot), Value::from(l), Value::from(r)]),
+            ),
+        ];
+        if !self.assets.is_empty() {
+            fields.push((
+                "assets",
+                Value::Object(
+                    self.assets
+                        .iter()
+                        .map(|(hash, &bytes)| (hash.clone(), Value::Number(bytes as f64)))
+                        .collect(),
+                ),
+            ));
+        }
+        if !carry.is_empty() {
+            let pairs = carry
+                .iter()
+                .map(|&(old, new)| Value::Array(vec![n(old), n(new)]))
+                .collect();
+            fields.push(("carry", Value::Array(pairs)));
+        }
+        object(fields)
+    }
+}
+
+/// What a module must keep for a patch to stay the same graph.
+type Shape<'a> = (
+    u32,
+    &'static str,
+    &'a [Modulation],
+    Option<&'a [(u32, Vec<f64>)]>,
+);
+
+fn shape(m: &Module) -> Shape<'_> {
+    let sample = (m.kind == "confu.sampler").then_some(m.data.as_slice());
+    (m.slot, m.kind, &m.modulation, sample)
+}
+
+fn n(x: u32) -> Value {
+    Value::Number(f64::from(x))
+}
+
+fn object(fields: Vec<(&str, Value)>) -> Value {
+    Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
+fn modulation_value(list: &[Modulation]) -> Value {
+    let points = |points: &[[f64; 3]]| {
+        Value::Array(
+            points
+                .iter()
+                .map(|p| Value::Array(p.iter().map(|&x| Value::Number(x)).collect()))
+                .collect(),
+        )
+    };
+    Value::Array(
+        list.iter()
+            .map(|m| {
+                let mut fields = vec![("param", Value::from(m.param.as_str()))];
+                if let Some((span, lane)) = &m.lane {
+                    fields.push((
+                        "lane",
+                        object(vec![
+                            ("span", Value::Number(*span)),
+                            ("points", points(lane)),
+                        ]),
+                    ));
+                }
+                if !m.lfos.is_empty() {
+                    let lfos = m.lfos.iter().map(|lfo| {
+                        object(vec![
+                            ("period", Value::Number(lfo.period)),
+                            ("depth", Value::Number(lfo.depth)),
+                            ("phase", Value::Number(lfo.phase)),
+                            ("retrigger", Value::from(lfo.retrigger)),
+                            ("shape", points(&lfo.shape)),
+                        ])
+                    });
+                    fields.push(("lfos", Value::Array(lfos.collect())));
+                }
+                object(fields)
+            })
+            .collect(),
+    )
+}

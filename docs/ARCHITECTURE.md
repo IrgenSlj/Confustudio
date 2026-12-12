@@ -225,14 +225,17 @@ native equals WASM.
 ## C. Song and session
 
 **C1 Crates.**
-- `confu-song` holds the schema, migrations and validation. It is no_std,
-  has no engine dependency and no serde in the worklet build.
+- `confu-song` holds the schema, validation, commands and the compiler.
+  It is no_std, has no engine dependency and no serde in the worklet
+  build. It reads the current format only.
 - `confu-session` holds revision, history, leases, selection and the
   transport and record state machines.
 - `confu-control` holds the command registry and envelope.
 - The compiler emits `confu-graph::Patch`.
-- `confu-legacy` reads every older format, so new code never sees old
-  shapes.
+- `confu-legacy` reads every older format: each migrates on the JSON to
+  the next, and only the current one is parsed, so new code never sees
+  old shapes. Its check is one frozen save per version, written by that
+  version's own build.
 
 **C2 Commands with inverses.** `apply(&mut Song) -> Result<Inverse>`.
 - Structural edits store copy-on-write shared data per track and per

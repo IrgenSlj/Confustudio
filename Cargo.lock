@@ -114,10 +114,12 @@ version = "0.1.0"
 dependencies = [
  "confu-assets",
  "confu-engine",
+ "confu-legacy",
  "confu-media",
  "confu-modules",
  "confu-render",
  "confu-sdk",
+ "confu-song",
 ]
 
 [[package]]
@@ -140,8 +142,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-graph"
+version = "0.1.0"
+dependencies = [
+ "confu-json",
+]
+
+[[package]]
 name = "confu-json"
 version = "0.1.0"
+
+[[package]]
+name = "confu-legacy"
+version = "0.1.0"
+dependencies = [
+ "confu-engine",
+ "confu-json",
+ "confu-modules",
+ "confu-song",
+ "libm",
+]
 
 [[package]]
 name = "confu-media"
@@ -189,6 +209,19 @@ dependencies = [
  "confu-dsp",
  "libm",
  "proptest",
+]
+
+[[package]]
+name = "confu-song"
+version = "0.1.0"
+dependencies = [
+ "confu-assets",
+ "confu-engine",
+ "confu-graph",
+ "confu-json",
+ "confu-modules",
+ "confu-sdk",
+ "libm",
 ]
 
 [[package]]

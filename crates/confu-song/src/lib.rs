@@ -1,0 +1,46 @@
+//! The song: what the user edits, and what it compiles to.
+//!
+//! - [`Song`] is plain data, read from and written to JSON in the current
+//!   format ([`VERSION`]). Runtime state (play state, playhead, meters,
+//!   selection) is never part of it. Older formats open through
+//!   `confu-legacy`.
+//! - [`Command`] is the only way to change a song. Every command is an
+//!   assignment, so applying one returns its exact inverse (the assignment
+//!   of the old value), captured at apply time and never written by hand.
+//! - [`compile`] turns a song into the [`Patch`] the engine runs.
+//!
+//! `no_std` (with `alloc`): no I/O and no clock, so everything is a pure
+//! function of its inputs and runs the same natively, in WASM and in tests.
+
+#![no_std]
+
+extern crate alloc;
+
+pub mod automation;
+mod command;
+mod compile;
+mod edit;
+mod error;
+mod layout;
+mod song;
+mod topology;
+
+pub use automation::Automation;
+pub use command::{Command, StepEdit, Target};
+pub use compile::{
+    ACCENT_PARAM, Endpoint, Lfo, Modulation, Module, Patch, bypass_code, compile, encode_step,
+    has_trails, module_descriptor, row_offset, step_offset,
+};
+pub use edit::TopologyEdit;
+pub use error::SongError;
+pub use layout::Slot;
+pub use song::{
+    ArrangementRow, BAR_STEPS, BARS, CHORD_SPAN, DEFAULT_LENGTH, DEFAULT_VELOCITY, MAX_BARS,
+    MAX_CHORD, MAX_LOCKS, MAX_RATCHET, PATTERNS, Pattern, Reader, SAMPLER_VERSION, SCENES,
+    SONG_ROWS, STEPS, SampleRef, Scene, Song, Step, TEMPO_RANGE, Track, TrackKind, VERSION,
+    check_param_value, condition_is_valid, descriptor, topology_value,
+};
+pub use topology::{
+    Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, MAX_RETURNS, MISSING, Return,
+    Topology, Voice,
+};

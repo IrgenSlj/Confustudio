@@ -1,0 +1,14 @@
+[package]
+name = "confu-graph"
+description = "The patch a CONFUstudio song compiles to: modules in slots, cables and the output pair."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-json.workspace = true
+
+[lints]
+workspace = true

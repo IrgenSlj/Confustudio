@@ -1,0 +1,22 @@
+[package]
+name = "confu-song"
+description = "The CONFUstudio song: schema, validation, edits with exact inverses, and compilation to a patch."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-assets.workspace = true
+confu-graph.workspace = true
+confu-json.workspace = true
+confu-modules.workspace = true
+confu-sdk.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+confu-engine.workspace = true
+
+[lints]
+workspace = true

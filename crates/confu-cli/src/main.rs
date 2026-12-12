@@ -7,19 +7,31 @@ use std::process::ExitCode;
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_media::wav::{Encoding, Spec};
 use confu_render::{interleave, loudness, measure, quality, render_engine, render_module, report};
-use confu_sdk::PrepareContext;
+use confu_sdk::{PPQ, PrepareContext};
 
 const USAGE: &str = "\
 confu — CONFUstudio command line
 
 USAGE:
-    confu render [PATCH.json] [--out PATH] [--seconds S] [--sample-rate HZ] [--bits 16|24|32]
-                 [--freq HZ] [--level 0..1] [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
-        Render a patch, playing from the start, to a stereo WAV (32-bit float
-        unless --bits; 16 is dithered) and check it against the quality bar. Without a file, renders one
+    confu render [PATCH.json | SONG.json] [--out PATH] [--seconds S] [--sample-rate HZ]
+                 [--bits 16|24|32] [--freq HZ] [--level 0..1]
+                 [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
+        Render a patch, or a saved song (any version), playing from the
+        start, to a stereo WAV (32-bit float unless --bits; 16 is dithered)
+        and check it against the quality bar. Without a file, renders one
         oscillator, which the oscillator flags configure. Exits non-zero if a
-        check fails. Songs, projects and the performance demo render once the
-        song crate lands.
+        check fails.
+
+    confu render --performance-demo [--out PATH] [--seconds S] [--sample-rate HZ]
+        Render the factory song with timed repeat, filter, crush and
+        tape-stop gestures. The default 16-second render includes all four
+        presses.
+
+    confu song
+        Print the factory song as JSON, e.g. to edit by hand and render.
+
+    confu compile SONG.json
+        Open a saved song (any version) and print the patch it compiles to.
 
     confu measure [--write-golden [PATH]]
         Print the module report (level, loudness, quality bar per module) and
@@ -37,7 +49,11 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("render") => render(&args[1..]),
         Some("measure") => measure_command(&args[1..]),
-        Some("song" | "compile") => Err(SONGS.to_owned()),
+        Some("song") => {
+            println!("{}", confu_song::Song::factory().to_json());
+            Ok(())
+        }
+        Some("compile") => compile_song(&args[1..]),
         Some("descriptors") => {
             println!("{}", json::descriptors(confu_modules::REGISTRY));
             Ok(())
@@ -57,8 +73,20 @@ fn main() -> ExitCode {
     }
 }
 
-/// Why song input is refused until the song crate lands.
-const SONGS: &str = "songs and projects are not supported yet; render a patch";
+fn compile_song(args: &[String]) -> Result<(), String> {
+    let [path] = args else {
+        return Err("usage: confu compile SONG.json".to_owned());
+    };
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    println!("{}", song_patch(&text)?);
+    Ok(())
+}
+
+/// The patch a saved song of any version compiles to, as JSON.
+fn song_patch(text: &str) -> Result<String, String> {
+    let song = confu_legacy::open(text).map_err(|e| e.to_string())?;
+    Ok(confu_song::compile(&song).to_json())
+}
 
 /// The patch `confu render` uses without a patch file: one oscillator.
 const TONE_PATCH: &str = r#"{"modules":[{"slot":0,"type":"confu.osc"}],"output":[0,"out"]}"#;
@@ -70,6 +98,7 @@ fn render(args: &[String]) -> Result<(), String> {
     let mut encoding = Encoding::Float32;
     let mut patch_path: Option<String> = None;
     let mut params: Vec<(&str, f32)> = Vec::new();
+    let mut performance_demo = false;
 
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -90,7 +119,7 @@ fn render(args: &[String]) -> Result<(), String> {
                     other => return Err(format!("--bits is 16, 24 or 32, not `{other}`")),
                 }
             }
-            "--performance-demo" => return Err(SONGS.to_owned()),
+            "--performance-demo" => performance_demo = true,
             "--freq" => params.push(("freq", parse(&value()?, flag)?)),
             "--level" => params.push(("level", parse(&value()?, flag)?)),
             "--pw" => params.push(("pulse_width", parse(&value()?, flag)?)),
@@ -110,20 +139,29 @@ fn render(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown flag `{other}`")),
         }
     }
-    let seconds = seconds.unwrap_or(2.0_f32);
+    let seconds = seconds.unwrap_or(if performance_demo { 16.0_f32 } else { 2.0 });
     if !(seconds > 0.0 && seconds <= 600.0) {
         return Err("--seconds must be in (0, 600]".to_owned());
+    }
+    if performance_demo && (patch_path.is_some() || !params.is_empty()) {
+        return Err("--performance-demo uses the factory song without oscillator flags".to_owned());
     }
     if patch_path.is_some() && !params.is_empty() {
         return Err("oscillator flags only apply without a patch file".to_owned());
     }
 
-    let patch = if let Some(path) = patch_path {
+    let patch = if performance_demo {
+        let factory = confu_song::compile(&confu_song::Song::factory()).to_json();
+        Patch::from_json(&factory, &confu_modules::MODULES)?
+    } else if let Some(path) = patch_path {
         let text =
             std::fs::read_to_string(&path).map_err(|why| format!("cannot read {path}: {why}"))?;
-        if confu_engine::json::parse(&text)?.get("version").is_some() {
-            return Err(SONGS.to_owned());
-        }
+        // A saved song has a `version`; anything else is a patch.
+        let text = if confu_engine::json::parse(&text)?.get("version").is_some() {
+            song_patch(&text)?
+        } else {
+            text
+        };
         let patch = Patch::from_json(&text, &confu_modules::MODULES)?;
         if patch
             .modules
@@ -147,6 +185,9 @@ fn render(args: &[String]) -> Result<(), String> {
     }
     engine.reset();
     engine.play();
+    if performance_demo {
+        schedule_performance_demo(&mut engine, &patch)?;
+    }
 
     let frames = (seconds * sample_rate as f32).round() as usize;
     let (left, right) = render_engine(&mut engine, frames);
@@ -187,6 +228,33 @@ fn render(args: &[String]) -> Result<(), String> {
     } else {
         Err(format!("quality check failed: {}", failures.join("; ")))
     }
+}
+
+/// Holds four Punch FX gestures over the factory song: the dry groove plays
+/// for a bar, and each hold ends before the next begins.
+fn schedule_performance_demo(engine: &mut Engine, patch: &Patch) -> Result<(), String> {
+    let (slot, punch) = patch
+        .modules
+        .iter()
+        .find(|module| module.descriptor.id == "confu.punch")
+        .map(|module| (module.slot, module.descriptor))
+        .ok_or("performance demo requires Punch FX on the factory song's master")?;
+    for (id, value, press, release) in [
+        ("repeat", 1.0, 4.0, 6.0),
+        ("filter", -0.75, 8.0, 10.0),
+        ("crush", 0.8, 12.0, 14.0),
+        ("tape", 1.0, 16.0, 19.0),
+    ] {
+        let param = punch
+            .param_index(id)
+            .ok_or_else(|| format!("performance demo cannot find Punch FX parameter {id}"))?;
+        if !engine.schedule(slot, param, value, press * PPQ)
+            || !engine.schedule(slot, param, 0.0, release * PPQ)
+        {
+            return Err(format!("could not schedule performance demo gesture {id}"));
+        }
+    }
+    Ok(())
 }
 
 fn measure_command(args: &[String]) -> Result<(), String> {
@@ -253,4 +321,46 @@ fn measure_command(args: &[String]) -> Result<(), String> {
 fn parse<T: std::str::FromStr>(text: &str, flag: &str) -> Result<T, String> {
     text.parse()
         .map_err(|_| format!("{flag}: `{text}` is not a valid number"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn performance_demo_returns_to_the_dry_groove_after_each_gesture() {
+        let factory = confu_song::compile(&confu_song::Song::factory()).to_json();
+        let patch = Patch::from_json(&factory, &confu_modules::MODULES).unwrap();
+        let rate = 12_000.0_f32;
+        let frame = |beat: f64| (beat * 60.0 * f64::from(rate) / patch.tempo).round() as usize;
+        let render = |demo| {
+            let mut engine =
+                Engine::with_patch(&confu_modules::MODULES, rate, DEFAULT_MAX_BLOCK, &patch);
+            engine.play();
+            if demo {
+                schedule_performance_demo(&mut engine, &patch).unwrap();
+            }
+            render_engine(&mut engine, frame(21.0))
+        };
+        let (dry_l, dry_r) = render(false);
+        let (demo_l, demo_r) = render(true);
+
+        let matches_dry = |start, end| {
+            [(&dry_l, &demo_l), (&dry_r, &demo_r)]
+                .into_iter()
+                .all(|(dry, demo)| {
+                    dry[frame(start)..frame(end)]
+                        .iter()
+                        .zip(&demo[frame(start)..frame(end)])
+                        .all(|(dry, demo)| dry.to_bits() == demo.to_bits())
+                })
+        };
+        assert!(matches_dry(0.0, 4.0), "the opening bar is dry");
+        for (start, end) in [(4.25, 6.0), (8.5, 10.0), (12.5, 14.0), (16.5, 19.0)] {
+            assert!(!matches_dry(start, end), "gesture at beat {start}");
+        }
+        for (start, end) in [(7.0, 8.0), (11.5, 12.0), (15.0, 16.0), (20.0, 21.0)] {
+            assert!(matches_dry(start, end), "dry groove from beat {start}");
+        }
+    }
 }

@@ -18,6 +18,8 @@ confu-engine.workspace = true
 confu-modules.workspace = true
 confu-media.workspace = true
 confu-render.workspace = true
+confu-song.workspace = true
+confu-legacy.workspace = true
 
 [lints]
 workspace = true
