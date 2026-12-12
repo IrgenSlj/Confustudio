@@ -15,6 +15,7 @@ use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::strings::Text;
 use confu_widgets::style;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
+use confu_widgets::vector::Icons;
 use std::sync::Arc;
 
 use egui::{
@@ -119,6 +120,7 @@ pub struct App {
     ctx: Context,
     /// The design the views draw with.
     tokens: Tokens,
+    icons: Icons,
     /// Which key runs which command.
     keys: Keymap,
     link: Link,
@@ -186,6 +188,7 @@ impl App {
             session: Session::new(project),
             ctx,
             tokens,
+            icons: Icons::built_in().expect("the built-in icons read"),
             keys: Keymap::defaults(),
             link: Link::default(),
             out: Outbox::default(),
@@ -274,7 +277,15 @@ impl App {
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
-            view::show(ui, &self.session, &self.tokens, bench, greeting, &mut asks);
+            view::show(
+                ui,
+                &self.session,
+                &self.tokens,
+                &self.icons,
+                bench,
+                greeting,
+                &mut asks,
+            );
         });
         self.scale = scale;
         // Every widget a finger can press keeps it off the bench, so a

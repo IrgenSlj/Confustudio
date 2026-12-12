@@ -52,13 +52,12 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: va
 .cf-screw {
   position: absolute; width: 12px; height: 12px; border-radius: 50%; z-index: 2;
   background: radial-gradient(circle at 38% 32%, var(--sheen), transparent 55%), var(--body);
-  box-shadow: inset 0 1px 2px #00000059, inset 0 -1px 0 #ffffff40, 0 1px 0 #ffffff66;
+  box-shadow: var(--shadow-screw);
 }
 .cf-screw::before, .cf-screw::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 2px; margin: -1px 0 0 -3.5px; border-radius: 1px; background: #00000073; transform: rotate(var(--cf-a)); }
 .cf-screw::after { transform: rotate(calc(var(--cf-a) + 90deg)); }
 .cf-screw.is-tl { top: 10px; left: 10px; } .cf-screw.is-tr { top: 10px; right: 10px; }
 .cf-screw.is-bl { bottom: 10px; left: 10px; } .cf-screw.is-br { bottom: 18px; right: 18px; }
-[data-theme="stage"] .cf-screw { box-shadow: inset 0 1px 2px #000000b3, 0 1px 0 #ffffff14; }
 
 /* ---------- Panel headings ---------- */
 .cf-section-head { display: flex; align-items: center; gap: var(--space-3); }

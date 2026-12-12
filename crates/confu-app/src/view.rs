@@ -1,27 +1,52 @@
 //! The views. They read the session each frame and return actions; they
 //! never write the song. The device sits on the bench at the stage's
-//! scale; plain controls inside it until its faces land: a transport bar
-//! with the wordmark, and one strip per track.
+//! scale, its chassis drawn as the sheets draw it: the wordmark in the
+//! head, the transport keys down the screen, the tempo under it, and
+//! plain strips, one a track, in the middle until their faces land.
 
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
+use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{Rgba, Tokens};
+use confu_widgets::vector::{Icon, Icons};
 use egui::accesskit::{self, ActionData};
+use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
     EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo,
     pos2, vec2,
 };
 
 use crate::app::Action;
+use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
 
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
 /// their letters.
 pub const WORDMARK: [&str; 2] = ["wordmark-bold", "wordmark"];
+
+/// The wordmark's size, and its inset from the head's left.
+const WORDMARK_SIZE: f32 = 38.0;
+const WORDMARK_INSET: f32 = 8.0;
+
+/// The device's round lower right corner, and the screen's corners.
+const DEVICE_CORNER: u8 = 48;
+const SCREEN_CORNER: u8 = 8;
+
+/// The transport keys on the screen's glass, in both looks: a faint face
+/// and edge, amber while held or on, and the rule beside them.
+const KEY_FACE: Rgba = Rgba::hex(0xff_ff_ff_08);
+const KEY_EDGE: Rgba = Rgba::hex(0xd6_d1_c6_33);
+const KEY_LIT: Rgba = Rgba::hex(0xff_bc_63_24);
+const KEY_RULE: Rgba = Rgba::hex(0xff_ff_ff_24);
+/// The keys' outer corners, at the column's ends, and the rest.
+const KEY_END: u8 = 6;
+const KEY_CORNER: u8 = 2;
+/// A key's icon stands half its width tall, at most this.
+const ICON_MOST: f32 = 56.0;
 
 /// How far the Zoom in key moves in.
 const ZOOM_IN: f32 = 1.5;
@@ -63,30 +88,32 @@ pub fn show(
     ui: &mut Ui,
     session: &Session,
     tokens: &Tokens,
+    icons: &Icons,
     bench: Bench,
     greeting: Option<(Text, bool)>,
     asks: &mut Asks,
 ) {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let c = &tokens.colours;
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.fill(colour(c.surface)))
         .show(ui, |ui| {
-            let device = bench.device;
-            ui.painter()
-                .rect_filled(device, round(s.radius_edge), colour(c.body));
-            let inside = egui::UiBuilder::new()
-                .max_rect(device.shrink(s.space_6))
-                .layout(egui::Layout::top_down(egui::Align::Min));
-            ui.scope_builder(inside, |ui| {
-                ui.set_clip_rect(device.intersect(ui.clip_rect()));
-                ui.horizontal(|ui| {
-                    wordmark(ui, tokens, &mut asks.actions);
-                    if let Some((text, lit)) = greeting {
-                        say(ui, tokens, text, lit);
-                    }
-                });
-                transport(ui, session, &mut asks.actions);
-                ui.separator();
+            let chassis = Chassis::of(bench.device);
+            body(ui, &chassis, tokens);
+            let row = egui::Layout::left_to_right(egui::Align::Center);
+            let head = chassis.head;
+            let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
+            band(ui, head, row, |ui| {
+                wordmark(ui, tokens, &mut asks.actions);
+                if let Some((text, lit)) = greeting {
+                    say(ui, tokens, text, lit);
+                }
+            });
+            transport(ui, &chassis, session, tokens, icons, &mut asks.actions);
+            band(ui, chassis.under, row, |ui| {
+                tempo(ui, session, &mut asks.actions);
+            });
+            let column = egui::Layout::top_down(egui::Align::Min);
+            band(ui, chassis.middle, column, |ui| {
                 let project = session.project();
                 for track in project.tracks() {
                     strip(ui, project, track, tokens, asks);
@@ -94,6 +121,52 @@ pub fn show(
             });
         });
     bench_keys(ui, tokens, bench, asks);
+}
+
+/// The chassis: the body with its shadow, its screws, and the screen.
+fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let painter = ui.painter();
+    let edge = round(s.radius_edge);
+    let corners = CornerRadius {
+        nw: edge,
+        ne: edge,
+        sw: edge,
+        se: DEVICE_CORNER,
+    };
+    paint::rounded_box(
+        painter,
+        chassis.device,
+        corners,
+        c.body,
+        &tokens.shadows.device,
+    );
+    for (at, turn) in chassis.screws() {
+        paint::screw(painter, at, turn, tokens);
+    }
+    let screen = CornerRadius::same(SCREEN_CORNER);
+    paint::rounded_box(
+        painter,
+        chassis.screen,
+        screen,
+        c.screen,
+        &tokens.shadows.screen,
+    );
+    let column = chassis.transport();
+    painter.vline(
+        column.right() - 0.5,
+        column.y_range(),
+        Stroke::new(1.0, colour(KEY_RULE)),
+    );
+}
+
+/// A band of the chassis laid out by `layout`, its paint kept inside.
+fn band(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOnce(&mut Ui)) {
+    let inside = egui::UiBuilder::new().max_rect(rect).layout(layout);
+    ui.scope_builder(inside, |ui| {
+        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+        add(ui);
+    });
 }
 
 /// Fit and Zoom in, at the bench's corner below the device, at their own
@@ -152,7 +225,7 @@ fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
         let words = [(Text::Confu, Action::Home), (Text::Studio, Action::Look)];
         for ((text, action), face) in words.into_iter().zip(WORDMARK) {
             let word = egui::RichText::new(text.name())
-                .size(32.0)
+                .size(WORDMARK_SIZE)
                 .family(egui::FontFamily::Name(face.into()))
                 .color(ink);
             let r = tip(ui.add(egui::Button::new(word).frame(false)), text);
@@ -175,18 +248,104 @@ fn say(ui: &mut Ui, tokens: &Tokens, text: Text, lit: bool) {
     });
 }
 
-fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
-    ui.horizontal(|ui| {
-        let playing = !matches!(session.transport().state(), State::Stopped);
-        let text = if playing { Text::Pause } else { Text::Play };
-        let r = tip(ui.button(text.name()), text);
+/// The transport keys down the screen's left: Play or Pause, lit while
+/// playing, and Stop.
+fn transport(
+    ui: &mut Ui,
+    chassis: &Chassis,
+    session: &Session,
+    tokens: &Tokens,
+    icons: &Icons,
+    actions: &mut Vec<Action>,
+) {
+    let playing = !matches!(session.transport().state(), State::Stopped);
+    let play = if playing {
+        (&icons.pause, Text::Pause)
+    } else {
+        (&icons.play, Text::Play)
+    };
+    let keys = [
+        (play, playing, Input::PlayPause),
+        ((&icons.stop, Text::Stop), false, Input::Stop),
+    ];
+    let rects = chassis.keys();
+    for (index, ((icon, text), on, input)) in keys.into_iter().enumerate() {
+        let r = transport_key(ui, rects[index], index, icon, text, on, tokens);
         if pressed(ui, &r) {
-            actions.push(Action::Transport(Input::PlayPause));
+            actions.push(Action::Transport(input));
         }
-        let r = tip(ui.button(Text::Stop.name()), Text::Stop);
-        if pressed(ui, &r) {
-            actions.push(Action::Transport(Input::Stop));
-        }
+    }
+}
+
+/// A transport key: an icon on the glass, amber while held or `on`.
+fn transport_key(
+    ui: &mut Ui,
+    rect: Rect,
+    index: usize,
+    icon: &Icon,
+    text: Text,
+    on: bool,
+    tokens: &Tokens,
+) -> Response {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let r = ui.interact(
+        rect,
+        ui.make_persistent_id(("transport key", index)),
+        Sense::click(),
+    );
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, text.name()));
+    let r = tip(r, text);
+    if !ui.is_rect_visible(rect) {
+        return r;
+    }
+    let (end, rest) = (KEY_END, KEY_CORNER);
+    let corners = match index {
+        0 => CornerRadius {
+            nw: end,
+            ne: end,
+            sw: rest,
+            se: rest,
+        },
+        i if i == KEYS - 1 => CornerRadius {
+            nw: rest,
+            ne: rest,
+            sw: end,
+            se: end,
+        },
+        _ => CornerRadius::same(rest),
+    };
+    let lit = on || r.is_pointer_button_down_on();
+    let (face, edge) = if lit {
+        (KEY_LIT, c.led)
+    } else {
+        (KEY_FACE, KEY_EDGE)
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        corners,
+        colour(face),
+        Stroke::new(1.0, colour(edge)),
+        StrokeKind::Inside,
+    );
+    let tall = ICON_MOST.min(0.49 * (rect.width() - 2.0));
+    let view = icon.view;
+    let size = vec2(tall * view.width() / view.height(), tall);
+    icon.paint(
+        painter,
+        Rect::from_center_size(rect.center(), size),
+        colour(c.grey_200),
+    );
+    if r.has_focus() {
+        let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
+        painter.rect_stroke(rect.expand(3.0), corners, ring, StrokeKind::Outside);
+    }
+    r
+}
+
+/// The tempo, and undo and redo until the speaker takes them.
+fn tempo(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
+    {
         let project = session.project();
         let song = Cue::first(project).song;
         if let Some(mut tempo) = project.song(song).map(|s| s.tempo) {
@@ -209,7 +368,7 @@ fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         if tip(ui.button(Text::Redo.name()), Text::Redo).clicked() {
             actions.push(Action::Redo);
         }
-    });
+    }
 }
 
 /// A track's name, its channel fader and its mute.

@@ -789,3 +789,29 @@ fn pattern_d4_a_narrow_window_has_a_zoom_key() {
     );
     assert!(!Driver::new().shows(zoom_in), "a wide window has the room");
 }
+
+/// D4: the transport keys stand down the screen's left, Play over Stop,
+/// each a thumb target; the tempo sits under the screen. Play sounds on
+/// the press and reads Pause while the song plays.
+#[test]
+fn pattern_d4_the_transport_keys_stand_down_the_screen() {
+    let mut d = Driver::new();
+    let bounds = |d: &Driver, label: &str| d.node(label).bounds().expect("bounds");
+    let play = bounds(&d, Text::Play.name());
+    let stop = bounds(&d, Text::Stop.name());
+    assert!(play.height() >= 56.0 && play.width() >= 100.0, "{play:?}");
+    assert_eq!((play.x0, play.size()), (stop.x0, stop.size()), "one column");
+    assert!(stop.y0 > play.y1, "Play over Stop");
+    assert!(bounds(&d, Text::Tempo.name()).y0 > stop.y1 + stop.height() * 2.0);
+    assert!(
+        bounds(&d, Text::Confu.name()).y1 < play.y0,
+        "the wordmark heads it"
+    );
+    let at = d.centre(Text::Play.name());
+    d.down(at);
+    assert!(d.playing(), "on the press");
+    d.up(at);
+    assert!(d.shows(Text::Pause.name()) && !d.shows(Text::Play.name()));
+    d.tap(Text::Stop.name());
+    assert!(!d.playing());
+}

@@ -76,6 +76,7 @@
   --shadow-well: inset 0 3px 5px -1px #3a37324d, inset 0 -2px 0 #ffffffa6;
   --shadow-device: inset 0 2px 0 #ffffff99, inset 0 -6px 0 #3a37321f, 0 3px 0 #b9b2a4, 0 12px 18px -8px #3a373252, 0 44px 70px -30px #3a3732a6;
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffffb3;
+  --shadow-screw: inset 0 1px 2px #00000059, inset 0 -1px 0 #ffffff40, 0 1px 0 #ffffff66;
 }
 [data-theme="stage"] {
   /* A navy device on charcoal: the lightness steps of a familiar dark
@@ -129,6 +130,7 @@
   --shadow-well: inset 0 3px 5px -1px #000000c7, inset 0 -2px 0 #ffffff12;
   --shadow-device: inset 0 2px 0 #ffffff1a, inset 0 -6px 0 #00000073, 0 3px 0 #000000, 0 12px 18px -8px #000000b3, 0 44px 70px -30px #000000;
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffff14;
+  --shadow-screw: inset 0 1px 2px #000000b3, 0 1px 0 #ffffff14;
 }
 :root {
   --text-11: 11px;

@@ -49,6 +49,12 @@ pub struct Rgba {
 }
 
 impl Rgba {
+    /// The colour written `0xRRGGBBAA`.
+    pub const fn hex(rgba: u32) -> Self {
+        let [r, g, b, a] = rgba.to_be_bytes();
+        Self { r, g, b, a }
+    }
+
     /// Relative luminance of the colour (WCAG 2.2), ignoring opacity.
     pub fn luminance(self) -> f32 {
         let linear = |c: u8| {
@@ -552,6 +558,7 @@ groups! {
         well: Shadow = "shadow-well",
         device: Shadow = "shadow-device",
         screen: Shadow = "shadow-screen",
+        screw: Shadow = "shadow-screw",
     }
 
     /// Type, spacing, radii and the controls' sizes, in points.
