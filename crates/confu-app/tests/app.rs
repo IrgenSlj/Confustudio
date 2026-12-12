@@ -7,9 +7,10 @@ use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Input, State};
 use confu_song::{Project, Slot, descriptor};
 use confu_surface::{Phase, Point, Touch};
+use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STUDIO, Tokens};
 use egui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId};
-use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 
 /// The mouse's contact, as the page names it.
 const MOUSE: u64 = 1;
@@ -138,7 +139,25 @@ impl Driver {
 
     /// The label of track `n`'s fader.
     fn level(&self, n: usize) -> String {
-        format!("{} level", self.app.session().project().tracks()[n].name)
+        Text::Level.with(&self.app.session().project().tracks()[n].name)
+    }
+
+    /// A key pressed and let go where `code` sits, with `modifiers`.
+    fn key(&mut self, code: &str, modifiers: Modifiers) {
+        let key = Key::from_name(code).expect("a key code");
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        self.frame(vec![event(true)]);
+        self.frame(vec![event(false)]);
+    }
+
+    fn playing(&self) -> bool {
+        !matches!(self.app.session().transport().state(), State::Stopped)
     }
 
     fn can_undo(&self) -> bool {
@@ -400,4 +419,44 @@ fn every_control_takes_a_finger() {
         seen += 1;
     }
     assert!(seen >= 10, "{seen} controls");
+}
+
+/// D3: keys run the transport and the history, by their place on the
+/// keyboard.
+#[test]
+fn pattern_d3_keys_play_and_undo() {
+    let mut d = Driver::new();
+    d.key("Space", Modifiers::NONE);
+    assert!(d.playing() && d.engine.playing(), "Space plays");
+    d.key("Space", Modifiers::NONE);
+    assert!(!d.playing(), "and pauses");
+    let kick = d.track("Kick");
+    d.drag(&d.level(kick), 30.0);
+    let moved = d.mixer("ch1_gain");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert!(
+        !d.can_undo() && d.mixer("ch1_gain") != moved,
+        "the command key and Z undo"
+    );
+    d.key("KeyZ", Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(d.mixer("ch1_gain"), moved, "and with Shift redo");
+}
+
+/// D3: a focused control keeps the keys it presses and moves with, and a
+/// field being typed in keeps every key.
+#[test]
+fn pattern_d3_a_focused_control_keeps_its_keys() {
+    let mut d = Driver::new();
+    // Tab brings the focus to the first control, Play: Space presses it
+    // once, not once for the button and once for the keymap.
+    d.key("Tab", Modifiers::NONE);
+    d.key("Space", Modifiers::NONE);
+    assert!(d.playing(), "one press, so playing");
+    d.key("Space", Modifiers::NONE);
+    assert!(!d.playing());
+
+    let mut d = Driver::new();
+    d.tap("Tempo");
+    d.key("Space", Modifiers::NONE);
+    assert!(!d.playing(), "Space typed into the tempo stays there");
 }

@@ -453,12 +453,16 @@ export class Interface {
       this.request();
     }, { passive: false });
     const key = (e) => {
+      // The key's place on the keyboard, then what it types.
+      const code = new TextEncoder().encode(e.code ?? '');
       const name = new TextEncoder().encode(e.key);
-      this.records.push(IN.KEY, 12 + name.length, (v, at) => {
+      this.records.push(IN.KEY, 16 + code.length + name.length, (v, at) => {
         v.setUint32(at, e.type === 'keydown' ? 1 : 0, true);
         v.setUint32(at + 4, e.repeat ? 1 : 0, true);
         v.setUint32(at + 8, modifiers(e), true);
-        this.records.bytes.set(name, at + 12);
+        v.setUint32(at + 12, code.length, true);
+        this.records.bytes.set(code, at + 16);
+        this.records.bytes.set(name, at + 16 + code.length);
       });
       if (e.type === 'keydown' && [...e.key].length === 1 && !e.ctrlKey && !e.metaKey) this.records.text(IN.TEXT, e.key);
       // Keys the interface uses stay out of the page's own shortcuts.

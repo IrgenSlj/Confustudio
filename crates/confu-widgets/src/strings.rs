@@ -1,0 +1,122 @@
+//! Every word the interface shows, in one table (D7): a control's name,
+//! the tip that explains it, the names of the key commands and their
+//! groups. A tip may link into the manual the way the manual links to
+//! itself, a bracketed word and a `#` heading anchor; `xtask check` holds
+//! each link to a section the Short reading shows. A `{}` in a name takes
+//! the one value [`Text::with`] gives it.
+
+macro_rules! strings {
+    ($($id:ident: $name:literal $(, $tip:literal)?;)*) => {
+        /// A string in the table.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Text {
+            $(#[doc = $name] $id,)*
+        }
+
+        impl Text {
+            /// Every string, in table order.
+            pub const ALL: &[Text] = &[$(Text::$id,)*];
+
+            /// What the interface calls it.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Text::$id => $name,)*
+                }
+            }
+
+            /// What it does, in a sentence or two, for a tip.
+            pub const fn tip(self) -> Option<&'static str> {
+                match self {
+                    $(Text::$id => strings!(@tip $($tip)?),)*
+                }
+            }
+        }
+    };
+    (@tip) => { None };
+    (@tip $tip:literal) => { Some($tip) };
+}
+
+strings! {
+    // The transport.
+    Play: "Play", "Play from where the playhead stands.";
+    Pause: "Pause", "Pause where it is. Play carries on from there.";
+    Stop: "Stop", "Stop and go back to the start. Stop again to silence every tail.";
+    Tempo: "Tempo", "Beats per minute. Drag it, or tap it and type.";
+    Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
+    Redo: "Redo", "Put back what Undo took.";
+
+    // A track's strip.
+    Level: "{} level", "How loud this channel plays.";
+    Mute: "Mute", "Silence this channel.";
+    MuteOf: "{} mute";
+
+    // Key command groups.
+    Transport: "Transport";
+    Views: "Views";
+    Tracks: "Tracks";
+    Edit: "Edit";
+    Sequencer: "Sequencer";
+    Keys: "Keys";
+
+    // Key commands.
+    PlayOrPause: "Play or pause";
+    Restart: "Stop, or play from the start";
+    Arm: "Arm recording";
+    Metronome: "Metronome";
+    ShowMixer: "Mixer";
+    ShowRoll: "Piano roll";
+    ShowAutomation: "Automation";
+    ShowEffects: "Effects";
+    ShowProject: "Project";
+    ShowSettings: "Settings";
+    ShowInstrument: "Instrument";
+    ShowSequencer: "Sequencer";
+    Hints: "Show the key hints";
+    SelectMaster: "Select the master";
+    SelectTrack: "Select track {}";
+    PreviousTrack: "Previous track";
+    NextTrack: "Next track";
+    MuteTrack: "Mute the track";
+    SoloTrack: "Solo the track";
+    AddTrack: "Add a track";
+    RenameTrack: "Rename the track";
+    Delete: "Delete the selection";
+    Save: "Save now";
+    Export: "Export the song file";
+    PreviousStep: "Previous step";
+    NextStep: "Next step";
+    ToggleStep: "Switch the step on or off";
+    PreviousPattern: "Previous pattern";
+    NextPattern: "Next pattern";
+    OctaveDown: "Octave down";
+    OctaveUp: "Octave up";
+}
+
+impl Text {
+    /// The name with `value` in its `{}`.
+    pub fn with(self, value: impl core::fmt::Display) -> String {
+        self.name().replacen("{}", &value.to_string(), 1)
+    }
+
+    /// The tip as plain text and the manual section it links to, if any.
+    pub fn tip_parts(self) -> Option<(String, Option<&'static str>)> {
+        let tip = self.tip()?;
+        let mut text = String::new();
+        let mut section = None;
+        let mut rest = tip;
+        while let Some(open) = rest.find('[') {
+            let Some((word, after)) = rest[open + 1..].split_once("](#") else {
+                break;
+            };
+            let Some((slug, tail)) = after.split_once(')') else {
+                break;
+            };
+            text.push_str(&rest[..open]);
+            text.push_str(word);
+            section = Some(slug);
+            rest = tail;
+        }
+        text.push_str(rest);
+        Some((text, section))
+    }
+}

@@ -6,6 +6,7 @@ use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
+use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::{self, ActionData};
@@ -48,18 +49,19 @@ pub fn show(ui: &mut Ui, session: &Session, tokens: &Tokens, asks: &mut Asks) {
 fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         let playing = !matches!(session.transport().state(), State::Stopped);
-        let r = ui.button(if playing { "Pause" } else { "Play" });
+        let text = if playing { Text::Pause } else { Text::Play };
+        let r = tip(ui.button(text.name()), text);
         if pressed(ui, &r) {
             actions.push(Action::Transport(Input::PlayPause));
         }
-        let r = ui.button("Stop");
+        let r = tip(ui.button(Text::Stop.name()), Text::Stop);
         if pressed(ui, &r) {
             actions.push(Action::Transport(Input::Stop));
         }
         let project = session.project();
         let song = Cue::first(project).song;
         if let Some(mut tempo) = project.song(song).map(|s| s.tempo) {
-            let label = ui.label("Tempo");
+            let label = ui.label(Text::Tempo.name());
             let r = ui
                 .add(
                     egui::DragValue::new(&mut tempo)
@@ -69,12 +71,13 @@ fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
                         .suffix(" BPM"),
                 )
                 .labelled_by(label.id);
+            let r = tip(r, Text::Tempo);
             actions.extend(edit(&r, || Command::SetTempo { song, tempo }));
         }
-        if ui.button("Undo").clicked() {
+        if tip(ui.button(Text::Undo.name()), Text::Undo).clicked() {
             actions.push(Action::Undo);
         }
-        if ui.button("Redo").clicked() {
+        if tip(ui.button(Text::Redo.name()), Text::Redo).clicked() {
             actions.push(Action::Redo);
         }
     });
@@ -88,14 +91,15 @@ fn strip(ui: &mut Ui, project: &Project, track: &Track, tokens: &Tokens, asks: &
     ui.horizontal(|ui| {
         ui.label(&track.name);
         if let Some(gain) = Param::of(project, Slot::MIXER, &format!("ch{}_gain", channel + 1)) {
-            let label = format!("{} level", track.name);
+            let label = Text::Level.with(&track.name);
             fader(ui, project, gain, label, tokens, asks);
         }
         if let Some(mute) = Param::of(project, Slot::MIXER, &format!("ch{}_mute", channel + 1)) {
             let mut muted = mute.value(project) >= 0.5;
             let r = ui
-                .toggle_value(&mut muted, "Mute")
-                .accessible_name(format!("{} mute", track.name));
+                .toggle_value(&mut muted, Text::Mute.name())
+                .accessible_name(Text::MuteOf.with(&track.name));
+            let r = tip(r, Text::Mute);
             if r.changed() {
                 asks.actions
                     .push(Action::Edit(mute.set(if muted { 1.0 } else { 0.0 })));
@@ -244,4 +248,12 @@ fn edit(r: &Response, command: impl FnOnce() -> Command) -> Option<Action> {
 fn pressed(ui: &Ui, r: &Response) -> bool {
     (r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()))
         || (r.clicked() && !r.clicked_by(PointerButton::Primary))
+}
+
+/// `r` with the table's tip for `text` on hover.
+fn tip(r: Response, text: Text) -> Response {
+    match text.tip_parts() {
+        Some((tip, _)) => r.on_hover_text(tip),
+        None => r,
+    }
 }

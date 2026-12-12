@@ -1,21 +1,70 @@
 //! The manual's format (docs/ARCHITECTURE.md, D7): one Markdown file, two
 //! readings. In a section the text before `<!-- more -->` is in Short and
-//! Full; the rest is Full only.
+//! Full; the rest is Full only. The interface's strings table links into it
+//! as short text does.
 
 use crate::{Result, root};
 use std::collections::BTreeMap;
 
 const MORE: &str = "<!-- more -->";
+const MANUAL: &str = "docs/MANUAL.md";
+const STRINGS: &str = "crates/confu-widgets/src/strings.rs";
 
 pub fn check() -> Result {
-    let path = root().join("docs/MANUAL.md");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let problems = problems(&text);
+    let read = |path: &str| {
+        let path = root().join(path);
+        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let manual = read(MANUAL)?;
+    let mut problems = problems(&manual);
     if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("docs/MANUAL.md:\n{}", problems.join("\n")))
+        problems = table_problems(&manual, &read(STRINGS)?);
+        if problems.is_empty() {
+            return Ok(());
+        }
+        return Err(format!("{STRINGS}:\n{}", problems.join("\n")));
     }
+    Err(format!("{MANUAL}:\n{}", problems.join("\n")))
+}
+
+/// Everything wrong with the links in the strings table, whose rows run
+/// from its `strings! {` line to the next closing brace at the margin.
+/// Each is short text: it may link only to a section Short shows.
+fn table_problems(manual: &str, table: &str) -> Vec<String> {
+    let (_, visible) = read(manual);
+    let mut lines = table.lines().enumerate();
+    if !lines.any(|(_, l)| l == "strings! {") {
+        return vec!["no strings! table".to_owned()];
+    }
+    let mut out = Vec::new();
+    for (i, line) in lines.take_while(|(_, l)| *l != "}") {
+        let n = i + 1;
+        if line.contains('`') {
+            out.push(format!("{n}: no code spans in the strings"));
+        }
+        for target in links(line) {
+            match target.strip_prefix('#').map(|t| visible.get(t)) {
+                None => out.push(format!("{n}: links go to the manual: {target}")),
+                Some(None) => out.push(format!("{n}: no manual section {target}")),
+                Some(Some(false)) => {
+                    out.push(format!("{n}: {target} is Full only; tips link to Short"));
+                }
+                Some(Some(true)) => {}
+            }
+        }
+    }
+    out
+}
+
+/// The targets of the Markdown links in `line`.
+fn links(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = line;
+    while let Some(at) = rest.find("](") {
+        rest = &rest[at + 2..];
+        out.push(&rest[..rest.find(')').unwrap_or(rest.len())]);
+    }
+    out
 }
 
 struct Section {
@@ -31,6 +80,11 @@ struct Section {
 
 /// Everything wrong with `text`, one message per problem.
 fn problems(text: &str) -> Vec<String> {
+    read(text).0
+}
+
+/// The problems in `text`, and whether each section's slug shows in Short.
+fn read(text: &str) -> (Vec<String>, BTreeMap<String, bool>) {
     let mut out = Vec::new();
     let mut sections = vec![Section {
         level: 1,
@@ -76,10 +130,7 @@ fn problems(text: &str) -> Vec<String> {
         if in_short && !line.is_empty() && s.level > 1 {
             s.short = true;
         }
-        let mut rest = raw;
-        while let Some(at) = rest.find("](") {
-            rest = &rest[at + 2..];
-            let target = &rest[..rest.find(')').unwrap_or(rest.len())];
+        for target in links(raw) {
             match target.strip_prefix('#') {
                 Some(t) => s.links.push((n, t.to_owned(), in_short)),
                 None => out.push(format!("{n}: links stay inside the manual: {target}")),
@@ -98,7 +149,7 @@ fn problems(text: &str) -> Vec<String> {
         }
         let children = sections[i + 1..].iter().take_while(|c| c.level > s.level);
         let shown = s.short || children.into_iter().any(|c| c.short);
-        if visible.insert(s.slug.as_str(), shown).is_some() {
+        if visible.insert(s.slug.clone(), shown).is_some() {
             out.push(format!("{}: heading slug {} is taken", s.line, s.slug));
         }
     }
@@ -115,7 +166,7 @@ fn problems(text: &str) -> Vec<String> {
             }
         }
     }
-    out
+    (out, visible)
 }
 
 /// A heading's anchor, as GitHub makes it: lower case, punctuation dropped,
@@ -158,6 +209,27 @@ mod tests {
     fn the_manual_is_sound() {
         let text = include_str!("../../docs/MANUAL.md");
         assert_eq!(problems(text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn pattern_d7_the_strings_link_to_short_sections() {
+        let manual = include_str!("../../docs/MANUAL.md");
+        let table = include_str!("../../crates/confu-widgets/src/strings.rs");
+        assert_eq!(table_problems(manual, table), Vec::<String>::new());
+        let manual = "# T\n## A\nshort\n## B\n<!-- more -->\nfull\n";
+        let table = |row: &str| format!("x\nstrings! {{\n{row}\n}}\n[c](#none)\n");
+        assert!(table_problems(manual, &table("X: \"[a](#a)\";")).is_empty());
+        let one = |row: &str| table_problems(manual, &table(row)).join("\n");
+        assert_eq!(
+            one("X: \"[b](#b)\";"),
+            "3: #b is Full only; tips link to Short"
+        );
+        assert_eq!(one("X: \"[c](#c)\";"), "3: no manual section #c");
+        assert_eq!(
+            one("X: \"[d](https://e)\";"),
+            "3: links go to the manual: https://e"
+        );
+        assert_eq!(one("X: \"`e`\";"), "3: no code spans in the strings");
     }
 
     #[test]

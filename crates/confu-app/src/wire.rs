@@ -25,8 +25,9 @@ pub mod input {
     pub const POINTER: u16 = 2;
     /// `unit: u32, dx, dy: f32, modifiers: u32`.
     pub const WHEEL: u16 = 3;
-    /// `down, repeat, modifiers: u32`, then the key's name as the page
-    /// reads it (`KeyboardEvent.key`).
+    /// `down, repeat, modifiers: u32`, the key's place as a length and
+    /// text (`KeyboardEvent.code`), then the rest is what it types
+    /// (`KeyboardEvent.key`).
     pub const KEY: u16 = 4;
     /// Typed text.
     pub const TEXT: u16 = 5;
@@ -222,11 +223,12 @@ impl Page {
             input::KEY => {
                 let (down, repeat, mods) = (f.u32()? != 0, f.u32()? != 0, f.u32()?);
                 let modifiers = modifiers(mods);
+                let code = f.str()?;
                 let name = f.text()?;
                 if let Some(key) = Key::from_name(name) {
                     events.push(Event::Key {
                         key,
-                        physical_key: None,
+                        physical_key: Key::from_name(code).filter(|_| !code.is_empty()),
                         pressed: down,
                         repeat,
                         modifiers,
@@ -393,6 +395,13 @@ impl<'a> Fields<'a> {
     }
     fn f64(&mut self) -> Option<f64> {
         self.take().map(f64::from_le_bytes)
+    }
+    /// Text of the length that comes before it.
+    fn str(&mut self) -> Option<&'a str> {
+        let len = usize::try_from(self.u32()?).ok()?;
+        let (text, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        core::str::from_utf8(text).ok()
     }
     /// The rest of the body as text.
     fn text(&mut self) -> Option<&'a str> {
@@ -767,6 +776,47 @@ mod tests {
                 },
                 Host::Transport(Input::Stop)
             ]
+        );
+    }
+
+    #[test]
+    fn a_key_brings_its_place_on_the_keyboard() {
+        let key = |code: &str, name: &str| {
+            let mut b = Vec::new();
+            for n in [1, 0, input::SHIFT, code.len() as u32] {
+                b.extend_from_slice(&n.to_le_bytes());
+            }
+            b.extend_from_slice(code.as_bytes());
+            b.extend_from_slice(name.as_bytes());
+            b
+        };
+        let mut r = Records::default();
+        // A layout that puts Z where Y is, and a key with no code.
+        r.push(input::KEY, &key("KeyY", "Z"))
+            .push(input::KEY, &key("", "Enter"));
+        let (input, _, malformed) = read(&mut Page::default(), &r);
+        assert_eq!(malformed, None);
+        let keys: Vec<_> = (input.events.iter())
+            .filter_map(|e| match e {
+                Event::Key {
+                    key,
+                    physical_key,
+                    modifiers,
+                    ..
+                } => Some((*key, *physical_key, modifiers.shift)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [(Key::Z, Some(Key::Y), true), (Key::Enter, None, true)]
+        );
+        let mut r = Records::default();
+        r.push(input::KEY, &key("KeyY", "Z")[..18]);
+        assert_eq!(
+            read(&mut Page::default(), &r).2,
+            Some(0),
+            "a code past the end"
         );
     }
 

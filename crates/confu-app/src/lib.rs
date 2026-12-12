@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod control;
+pub mod keys;
 pub mod link;
 pub mod page;
 mod view;

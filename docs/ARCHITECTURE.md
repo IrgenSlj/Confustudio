@@ -462,7 +462,9 @@ and scripts all call commands.
 - one undo step per gesture.
 
 **D3 Keymap as data.** A table maps keys to commands; CI fails on
-conflicts.
+conflicts. Keys are physical codes, so a binding stays put on any layout,
+and the note keys are reserved. A focused control keeps the keys it
+presses and moves with; a text field keeps every key.
 
 **D4 egui views.** `confu-app` holds the interface and the session in one
 module: a pure frame function from input records to meshes, platform
@@ -496,7 +498,9 @@ typed groups:
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is a hidden DOM mirror.
 
-**D7 Strings table.** Tips, errors and manual text live in one table.
+**D7 Strings table.** Tips, errors and manual text live in one table. A
+tip may link to a manual section that Short shows; the manual check holds
+it there.
 The manual is [one Markdown file](MANUAL.md) that Settings shows in two
 readings, Short and Full. In each `##` or `###` section the text before a
 `<!-- more -->` line is in both; the rest is Full only. A section that

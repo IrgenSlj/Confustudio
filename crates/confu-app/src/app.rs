@@ -16,6 +16,7 @@ use egui::{
 };
 
 use crate::control::Control;
+use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
 use crate::view::{self, Asks};
 
@@ -61,6 +62,8 @@ pub struct App {
     ctx: Context,
     /// The design the views draw with.
     tokens: Tokens,
+    /// Which key runs which command.
+    keys: Keymap,
     link: Link,
     out: Outbox,
     /// The session revision the engine was last brought to.
@@ -110,6 +113,7 @@ impl App {
             session: Session::new(project),
             ctx,
             tokens,
+            keys: Keymap::defaults(),
             link: Link::default(),
             out: Outbox::default(),
             synced: None,
@@ -140,6 +144,12 @@ impl App {
             self.grip(out, now_ms);
         }
         let mut asks = Asks::default();
+        // Keys go by what had the keyboard as the frame began.
+        let typing = self.ctx.egui_wants_keyboard_input();
+        let focused = self.ctx.memory(|m| m.focused().is_some());
+        for command in self.keys.commands(&input.events, typing, focused) {
+            asks.actions.extend(self.keyed(command));
+        }
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's
         // controls.
@@ -232,6 +242,20 @@ impl App {
 
     /// Applies the views' actions, then ends the presses the frame no
     /// longer reports. Returns whether anything changed.
+    /// What a key command asks of the session. Commands whose view is
+    /// not built yet ask nothing.
+    fn keyed(&self, command: keys::Command) -> Option<Action> {
+        use keys::Command as K;
+        Some(match command {
+            K::PlayPause => Action::Transport(Input::PlayPause),
+            K::Restart => Action::Transport(Input::Restart),
+            K::Arm => Action::Transport(Input::Arm(!self.session.transport().armed())),
+            K::Undo => Action::Undo,
+            K::Redo => Action::Redo,
+            _ => return None,
+        })
+    }
+
     fn act(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
         let mut changed = false;
         let mut pressing = Vec::new();
