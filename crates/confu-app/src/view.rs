@@ -88,8 +88,10 @@ pub struct Asks {
     /// whatever lies under them.
     pub over: Vec<Rect>,
     /// The pads fingers can land on: each one's owner, where it lies in
-    /// points, and its step.
+    /// points, and its step, or its place when the pads are keys.
     pub pads: Vec<(u64, Rect, usize)>,
+    /// Whether the pads are keys.
+    pub keys: bool,
 }
 
 /// What the middle shows.

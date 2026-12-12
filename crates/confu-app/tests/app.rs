@@ -34,6 +34,8 @@ struct Driver {
     themes: Vec<&'static str>,
     /// The window, in the page's pixels.
     window: Vec2,
+    /// The notes sent the engine: slot, on, pitch, velocity.
+    notes: Vec<(u16, bool, f32, f32)>,
 }
 
 impl Driver {
@@ -59,6 +61,7 @@ impl Driver {
             again: None,
             themes: Vec::new(),
             window,
+            notes: Vec::new(),
         };
         // The first frame lays out; presses hit what it laid out.
         d.frame(Vec::new());
@@ -97,6 +100,17 @@ impl Driver {
                     .engine
                     .load(&Patch::from_json(&text, &confu_modules::MODULES).expect("a patch")),
                 Message::Records(bytes) => {
+                    for op in protocol::decode(&bytes).flatten() {
+                        if let protocol::Op::Note {
+                            slot,
+                            on,
+                            pitch,
+                            velocity,
+                        } = op
+                        {
+                            self.notes.push((slot, on, pitch, velocity));
+                        }
+                    }
                     assert!(protocol::apply(&mut self.engine, &bytes).is_ok());
                 }
             }
@@ -362,6 +376,55 @@ impl Driver {
             self.fingers(&[(contact, Phase::Move, to)]);
         }
         self.fingers(&[(contact, Phase::Up, at[at.len() - 1])]);
+    }
+
+    /// Focuses the track named `name` from its digit key.
+    fn focus_track(&mut self, name: &str) {
+        let digit = format!("Digit{}", self.track(name) + 1);
+        self.key(&digit, Modifiers::NONE);
+    }
+
+    /// The notes sent the engine since the last call.
+    fn sent(&mut self) -> Vec<(u16, bool, f32, f32)> {
+        std::mem::take(&mut self.notes)
+    }
+
+    /// The keys' labels.
+    fn keys(&self) -> Vec<String> {
+        (self.nodes.iter().filter_map(|(_, n)| self.name(n)))
+            .filter(|n| n.starts_with("Play "))
+            .collect()
+    }
+
+    /// Where the pads show, taken while they are steps.
+    fn pads(&self) -> Vec<Pos2> {
+        (0..16).map(|n| self.pad(n)).collect()
+    }
+
+    /// The label of the key at `at`, in the page's pixels.
+    fn key_at(&self, at: Pos2) -> String {
+        let at = at / self.scale();
+        (self.keys().into_iter())
+            .find(|k| {
+                let b = self.node(k).bounds().expect("bounds");
+                (b.x0..b.x1).contains(&f64::from(at.x)) && (b.y0..b.y1).contains(&f64::from(at.y))
+            })
+            .unwrap_or_else(|| panic!("no key at {at:?}"))
+    }
+
+    /// Whether the switch named `label` is on, once the frame after the
+    /// last has drawn it.
+    fn on(&mut self, label: &str) -> bool {
+        self.frame(Vec::new());
+        self.node(label).toggled() == Some(Toggled::True)
+    }
+
+    /// The focused track's plain step.
+    fn plain(&self) -> Step {
+        let (session, selection) = (self.app.session(), self.app.session().selection());
+        let tracks = session.project().tracks();
+        let track = tracks.iter().find(|t| Some(t.seq) == selection.track());
+        track.expect("a focused track").default_step()
     }
 
     fn picks(&self) -> Vec<usize> {
@@ -1315,4 +1378,156 @@ fn a_longer_track_pages_and_keeps_its_steps_when_shortened() {
     d.tap(&Text::Bar.with(2));
     assert!(d.shows(&pad));
     assert_ne!(d.lit(19), was, "and back");
+}
+
+/// S1: the velocity keys stamp new steps, at full velocity accented or at
+/// 90%, and each lets the other go.
+#[test]
+fn the_velocity_keys_stamp_new_steps() {
+    let mut d = Driver::new();
+    let dark = d.dark_row();
+    d.tap(Text::FixedVelocity.name());
+    d.tap_at(d.pad(dark));
+    let step = d.step_at(dark).expect("lit");
+    assert!((step.velocity - 0.9).abs() < 1e-9 && !step.accent);
+    d.later(400.0);
+
+    d.tap(Text::Accent.name());
+    assert!(!d.on(Text::FixedVelocity.name()), "one at a time");
+    d.tap_at(d.pad(dark + 1));
+    let step = d.step_at(dark + 1).expect("lit");
+    assert!((step.velocity - 1.0).abs() < 1e-9 && step.accent);
+    d.later(400.0);
+
+    d.tap(Text::Accent.name());
+    d.tap_at(d.pad(dark + 2));
+    let step = d.step_at(dark + 2).expect("lit");
+    assert_eq!(step, d.plain(), "neither: the plain step");
+}
+
+/// S1: Chromatic turns a melodic track's pads into keys a semitone apart,
+/// the root's keys marked; a drum track's pads stay steps.
+#[test]
+fn chromatic_makes_a_melodic_tracks_pads_keys() {
+    let mut d = Driver::new();
+    d.focus_track("Kick");
+    assert!(!d.enabled(Text::ChromaticPads.name()), "drums");
+    d.focus_track("Bass");
+    let pads = d.pads();
+    d.tap(Text::ChromaticPads.name());
+    assert_eq!(d.said(), Some(Text::KeysSaid.name().to_owned()));
+    let keys = d.keys();
+    assert_eq!(keys.len(), 16);
+    // The lowest key bottom left, on the track's root: A1.
+    assert_eq!(d.key_at(pads[12]), Text::PlayNote.with("A1"));
+    assert_eq!(d.key_at(pads[13]), Text::PlayNote.with("A#1"));
+    assert_eq!(d.key_at(pads[8]), Text::PlayNote.with("C#2"));
+    let off = (d.nodes.iter().map(|(_, n)| n))
+        .filter(|n| n.description() == Some(Text::OffScale.name()))
+        .count();
+    assert_eq!(off, 16 - 10, "ten keys of the minor scale's sixteen");
+    assert_eq!(d.keys(), keys, "a frame on, still keys");
+
+    d.focus_track("Kick");
+    assert!(d.keys().is_empty(), "drums show steps");
+    d.focus_track("Bass");
+    assert_eq!(d.keys().len(), 16, "the mode stays");
+    d.tap(Text::ChromaticPads.name());
+    assert_eq!(d.said(), Some(Text::StepsSaid.name().to_owned()));
+    assert!(d.keys().is_empty());
+}
+
+/// S1: in Chromatic the arrows move the keys an octave, two at most
+/// either way, and say the lowest key.
+#[test]
+fn the_arrows_move_the_keys_an_octave() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let low = d.pads()[12];
+    d.tap(Text::ChromaticPads.name());
+    assert!(d.enabled(Text::OctaveUp.name()));
+    d.tap(Text::OctaveUp.name());
+    assert_eq!(d.said(), Some(Text::OctaveSaid.with("A2")));
+    assert_eq!(d.key_at(low), Text::PlayNote.with("A2"));
+    d.tap(Text::OctaveUp.name());
+    assert!(!d.enabled(Text::OctaveUp.name()), "two up at most");
+    for _ in 0..4 {
+        d.tap(Text::OctaveDown.name());
+    }
+    assert!(!d.enabled(Text::OctaveDown.name()), "two down at most");
+    assert_eq!(d.key_at(low), Text::PlayNote.with("A-1"));
+}
+
+/// S1: a finger on a key sounds its note on the track's instrument and
+/// lifting it lets go; Chords plays the scale's triad on it.
+#[test]
+fn a_key_plays_while_held_and_chords_play_three() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let low = d.pads()[12];
+    d.tap(Text::ChromaticPads.name());
+    d.frame(Vec::new());
+    d.sent();
+    d.fingers(&[(5, Phase::Down, low)]);
+    let on = d.sent();
+    assert_eq!(on.len(), 1);
+    let (slot, struck, pitch, velocity) = on[0];
+    assert!(struck && (pitch + 2.25).abs() < 1e-6 && (velocity - 0.8).abs() < 1e-6);
+    assert_eq!(d.said(), Some(Text::NoteSaid.with("A1")));
+    d.idle(300.0);
+    assert!(d.sent().is_empty(), "held");
+    d.fingers(&[(5, Phase::Up, low)]);
+    assert_eq!(d.sent(), vec![(slot, false, pitch, 0.0)]);
+    assert!(!d.can_undo(), "playing is no edit");
+
+    d.tap(Text::Chords.name());
+    assert_eq!(d.said(), Some(Text::ChordsOn.name().to_owned()));
+    assert_eq!(d.key_at(low), Text::PlayChord.with("A1"));
+    d.sent();
+    d.fingers(&[(6, Phase::Down, low)]);
+    let chord: Vec<f32> = d.sent().iter().map(|n| n.2).collect();
+    let semis: Vec<i32> = chord
+        .iter()
+        .map(|p| ((p + 2.25) * 12.0).round() as i32)
+        .collect();
+    assert_eq!(semis, vec![0, 3, 7], "the minor triad");
+    d.fingers(&[(6, Phase::Cancel, low)]);
+    assert_eq!(d.sent().len(), 3, "a cancel lets go");
+}
+
+/// S1: under Hold, lifted keys keep sounding until Hold goes off or
+/// another track is focused; a key from the keyboard plays a tap's length.
+#[test]
+fn hold_latches_keys_until_it_goes_off() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let low = d.pads()[12];
+    d.tap(Text::ChromaticPads.name());
+    d.tap(Text::HoldNotes.name());
+    assert!(d.on(Text::HoldNotes.name()));
+    d.sent();
+    d.fingers(&[(5, Phase::Down, low)]);
+    d.fingers(&[(5, Phase::Up, low)]);
+    assert_eq!(d.sent().len(), 1, "latched");
+    d.tap(Text::HoldNotes.name());
+    let off = d.sent();
+    assert!(off.len() == 1 && !off[0].1, "let go with Hold");
+
+    d.tap(Text::HoldNotes.name());
+    d.fingers(&[(5, Phase::Down, low)]);
+    d.fingers(&[(5, Phase::Up, low)]);
+    d.sent();
+    d.focus_track("Lead");
+    assert!(!d.on(Text::HoldNotes.name()), "another track");
+    assert_eq!(d.sent().iter().filter(|n| !n.1).count(), 1);
+
+    d.focus_track("Bass");
+    d.assist(&Text::PlayNote.with("A1"), Action::Click, None);
+    assert_eq!(d.sent().iter().filter(|n| n.1).count(), 1);
+    d.idle(400.0);
+    assert_eq!(
+        d.sent().iter().filter(|n| !n.1).count(),
+        1,
+        "a tap's length"
+    );
 }

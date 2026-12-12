@@ -11,6 +11,8 @@ use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
 use confu_session::Effect;
 use confu_song::{EngineOp, EngineState, Patch, diff};
 
+use crate::play::Live;
+
 /// One message to the engine.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
@@ -53,6 +55,15 @@ impl Outbox {
             _ if encoder.bytes.is_empty() => {}
             _ => self.0.push(Message::Records(encoder.bytes)),
         }
+    }
+
+    /// Sends notes the player plays.
+    pub fn notes(&mut self, notes: &[Live]) {
+        self.records(|e| {
+            for n in notes {
+                e.note(n.slot, n.on, n.pitch, n.velocity);
+            }
+        });
     }
 
     /// Sends song changes.

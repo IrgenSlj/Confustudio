@@ -1,0 +1,428 @@
+//! The function keys beside the pads (S1): a column of dark keys in the
+//! ribbed tray, its rows level with the pads'. From the top: the bar
+//! before and after, or in Chromatic an octave up and down; Hold and
+//! Chromatic; Chords across a whole row; Accent and Vel 90. A key that
+//! stays on lights its LED and glows in the track's colour.
+
+use confu_widgets::paint;
+use confu_widgets::strings::Text;
+use confu_widgets::style::colour;
+use confu_widgets::tokens::{Layer, Rgba, Tokens};
+use egui::epaint::{CornerRadius, PathShape, StrokeKind};
+use egui::text::{LayoutJob, TextFormat};
+use egui::{
+    Color32, FontFamily, FontId, Id, Painter, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
+};
+
+use crate::app::Action;
+use crate::pads::{COLUMNS, Grid, PAGE};
+use crate::play::{Function, Modes, REACH, Velocity};
+use crate::seq::{CORNERS, Focus, PAD_SHADOW, mix, tray_fill};
+use crate::view;
+
+/// Between the two keys of a split row.
+const SPLIT: f32 = 4.0;
+/// A whole key's legend stacks its mark over its label this far apart; a
+/// half key's sit side by side this far apart.
+const STACK: f32 = 8.0;
+const BESIDE: f32 = 4.0;
+/// Label sizes, whole and half, set in capitals spaced by this much of
+/// their size.
+const LABEL: f32 = 16.0;
+const HALF_LABEL: f32 = 13.0;
+const TRACKING: f32 = 0.06;
+/// The arrows on a half key.
+const ARROW: Vec2 = vec2(14.0, 11.0);
+/// A whole key's LED lies flat; a half key's stands.
+const LED: Vec2 = vec2(28.0, 6.0);
+const HALF_LED: Vec2 = vec2(6.0, 14.0);
+/// Chords has two LEDs this far apart: more than one note.
+const LED_PAIR: f32 = 14.0;
+const LED_GLOW: f32 = 10.0;
+/// A key on or pressed takes this much of the LED, a ring of it inside
+/// its edge and a glow inside that; a key that does nothing fades.
+const LIT: f32 = 0.26;
+const LIT_RING: f32 = 2.0;
+const LIT_GLOW: f32 = 20.0;
+const LIT_GLOW_OPACITY: f32 = 0.6;
+const IDLE: f32 = 0.45;
+
+/// What a key shows beside or over its label.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    Up,
+    Down,
+    Led,
+    Pair,
+}
+
+/// One key of the column.
+struct Key {
+    function: Function,
+    text: Text,
+    face: &'static str,
+    mark: Mark,
+    /// Whether it stays on, if it is a switch.
+    on: Option<bool>,
+    enabled: bool,
+}
+
+/// The column's rows, level with the pads': each a whole key or two
+/// halves, top then bottom.
+pub fn rows(grid: &Grid) -> [Rect; 4] {
+    core::array::from_fn(|row| {
+        let y = grid.pads[row * COLUMNS].y_range();
+        Rect::from_x_y_ranges(grid.functions.x_range(), y)
+    })
+}
+
+/// A split row's two halves.
+fn halves(row: Rect) -> [Rect; 2] {
+    let middle = row.center().y;
+    [
+        Rect::from_x_y_ranges(row.x_range(), row.top()..=middle - SPLIT / 2.0),
+        Rect::from_x_y_ranges(row.x_range(), middle + SPLIT / 2.0..=row.bottom()),
+    ]
+}
+
+/// Draws the function keys for `focus`, showing `bar`, in the LED colour
+/// `led`, and asks for what they do.
+pub fn show(
+    ui: &mut Ui,
+    grid: &Grid,
+    (focus, bar): (&Focus<'_>, usize),
+    modes: &Modes,
+    (tokens, led): (&Tokens, Rgba),
+    asks: &mut view::Asks,
+) {
+    let keys = modes.keys(focus.track);
+    let melodic = matches!(focus.track.kind, confu_song::TrackKind::Melodic { .. });
+    let bars = focus.length().div_ceil(PAGE).max(1);
+    let (up, down) = if keys {
+        (modes.base < REACH, modes.base > -REACH)
+    } else {
+        (bar > 0, bar + 1 < bars)
+    };
+    let arrow = if keys { "OCT" } else { "BAR" };
+    let (up_text, down_text) = if keys {
+        (Text::OctaveUp, Text::OctaveDown)
+    } else {
+        (Text::PreviousBar, Text::NextBar)
+    };
+    let velocity = |v| Some(modes.velocity == Some(v));
+    let key = |function, text, face, mark, on, enabled| Key {
+        function,
+        text,
+        face,
+        mark,
+        on,
+        enabled,
+    };
+    let [first, second, third, fourth] = rows(grid);
+    let [up_at, down_at] = halves(first);
+    let [hold_at, chromatic_at] = halves(second);
+    let [accent_at, fixed_at] = halves(fourth);
+    let column = [
+        (up_at, key(Function::Up, up_text, arrow, Mark::Up, None, up)),
+        (
+            down_at,
+            key(Function::Down, down_text, arrow, Mark::Down, None, down),
+        ),
+        (
+            hold_at,
+            key(
+                Function::Hold,
+                Text::HoldNotes,
+                "HOLD",
+                Mark::Led,
+                Some(modes.hold),
+                true,
+            ),
+        ),
+        (
+            chromatic_at,
+            key(
+                Function::Chromatic,
+                Text::ChromaticPads,
+                "CHROMATIC",
+                Mark::Led,
+                Some(keys),
+                melodic,
+            ),
+        ),
+        (
+            third,
+            key(
+                Function::Chords,
+                Text::Chords,
+                "CHORDS",
+                Mark::Pair,
+                Some(modes.chords),
+                melodic,
+            ),
+        ),
+        (
+            accent_at,
+            Key {
+                on: velocity(Velocity::Accent),
+                ..key(
+                    Function::Velocity(Velocity::Accent),
+                    Text::Accent,
+                    "ACCENT",
+                    Mark::Led,
+                    None,
+                    true,
+                )
+            },
+        ),
+        (
+            fixed_at,
+            Key {
+                on: velocity(Velocity::Fixed),
+                ..key(
+                    Function::Velocity(Velocity::Fixed),
+                    Text::FixedVelocity,
+                    "VEL 90",
+                    Mark::Led,
+                    None,
+                    true,
+                )
+            },
+        ),
+    ];
+    let group = ui.new_child(
+        UiBuilder::new()
+            .max_rect(grid.functions)
+            .id_salt("functions")
+            .accessibility_role(egui::accesskit::Role::Group)
+            .accessibility_label(Text::PadFunctions.name()),
+    );
+    for (rect, key) in column {
+        let half = rect.height() < third.height();
+        if draw(&group, rect, &key, half, (tokens, led)).clicked() {
+            asks.actions.push(Action::Function(key.function));
+        }
+    }
+}
+
+/// One key: a press when enabled, a switch's state for assistive tools,
+/// and its face.
+fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgba)) -> Response {
+    let sense = if key.enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let id = Id::unique("functions").with(key.text);
+    let r = view::tip(ui.interact(rect, id, sense), key.text);
+    let name = key.text.name();
+    r.widget_info(|| match key.on {
+        Some(on) => WidgetInfo::selected(egui::Role::Button, key.enabled, on, name),
+        None => WidgetInfo::labeled(egui::Role::Button, key.enabled, name),
+    });
+    let c = &tokens.colours;
+    let painter = ui.painter();
+    let on = key.on == Some(true);
+    let lit = on || (key.enabled && r.is_pointer_button_down_on());
+    if lit {
+        let glow = Rgba {
+            a: (f32::from(led.a) * LIT_GLOW_OPACITY) as u8,
+            ..led
+        };
+        let shadow = [
+            Layer {
+                inset: true,
+                offset: [0.0, 0.0],
+                blur: 0.0,
+                spread: LIT_RING,
+                colour: led,
+            },
+            Layer {
+                inset: true,
+                offset: [0.0, 0.0],
+                blur: LIT_GLOW,
+                spread: 0.0,
+                colour: glow,
+            },
+        ];
+        body(
+            painter,
+            rect,
+            key.enabled,
+            (mix(c.dark_key, led, LIT), &shadow),
+            c.recess,
+        );
+    } else {
+        body(
+            painter,
+            rect,
+            key.enabled,
+            (c.dark_key, &PAD_SHADOW),
+            c.recess,
+        );
+    }
+    let ink = if lit {
+        Color32::WHITE
+    } else {
+        colour(c.dark_key_ink)
+    };
+    // Faded shape by shape: a mark and its label never overlap.
+    let mut faded = painter.clone();
+    if !key.enabled {
+        faded.multiply_opacity(IDLE);
+    }
+    legend(&faded, rect, key, half, (on, led), ink, tokens);
+    if r.has_focus() {
+        let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus));
+        painter.rect_stroke(rect, CORNERS, stroke, StrokeKind::Outside);
+    }
+    r
+}
+
+/// A key's cap and its shadow. A disabled key fades as one, into the
+/// tray: faded shape by shape, its shadow would show through its cap.
+fn body(
+    painter: &Painter,
+    rect: Rect,
+    enabled: bool,
+    (fill, shadow): (Rgba, &[Layer]),
+    recess: Rgba,
+) {
+    if enabled {
+        paint::rounded_box(painter, rect, CORNERS, fill, shadow);
+        return;
+    }
+    let fill = mix(tray_fill(recess), fill, IDLE);
+    let shadow: Vec<Layer> = (shadow.iter())
+        .map(|l| Layer {
+            colour: Rgba {
+                a: (f32::from(l.colour.a) * IDLE) as u8,
+                ..l.colour
+            },
+            ..*l
+        })
+        .collect();
+    paint::rounded_box(painter, rect, CORNERS, fill, &shadow);
+}
+
+/// The key's mark and label: stacked on a whole key, side by side on a
+/// half, centred together.
+fn legend(
+    painter: &Painter,
+    rect: Rect,
+    key: &Key,
+    half: bool,
+    (on, led): (bool, Rgba),
+    ink: Color32,
+    tokens: &Tokens,
+) {
+    let size = if half { HALF_LABEL } else { LABEL };
+    let job = LayoutJob::single_section(
+        key.face.to_owned(),
+        TextFormat {
+            font_id: FontId::new(size, FontFamily::Proportional),
+            extra_letter_spacing: TRACKING * size,
+            color: ink,
+            ..TextFormat::default()
+        },
+    );
+    let galley = painter.layout_job(job);
+    // The spacing after the last letter does not count.
+    let label = galley.size() - vec2(TRACKING * size, 0.0);
+    let mark = match (key.mark, half) {
+        (Mark::Up | Mark::Down, _) => ARROW,
+        (Mark::Led, true) => HALF_LED,
+        (Mark::Led | Mark::Pair, _) => {
+            LED + vec2(
+                if key.mark == Mark::Pair {
+                    LED_PAIR
+                } else {
+                    0.0
+                },
+                0.0,
+            )
+        }
+    };
+    let (mark_at, label_at) = if half {
+        let width = mark.x + BESIDE + label.x;
+        let left = rect.center().x - width / 2.0;
+        (
+            Rect::from_center_size(pos2(left + mark.x / 2.0, rect.center().y), mark),
+            pos2(left + mark.x + BESIDE, rect.center().y - label.y / 2.0),
+        )
+    } else {
+        let height = mark.y + STACK + label.y;
+        let top = rect.center().y - height / 2.0;
+        (
+            Rect::from_center_size(pos2(rect.center().x, top + mark.y / 2.0), mark),
+            pos2(rect.center().x - label.x / 2.0, top + mark.y + STACK),
+        )
+    };
+    match key.mark {
+        Mark::Up | Mark::Down => {
+            let (tip, base) = if key.mark == Mark::Up {
+                (mark_at.center_top(), mark_at.bottom())
+            } else {
+                (mark_at.center_bottom(), mark_at.top())
+            };
+            let points = vec![tip, pos2(mark_at.right(), base), pos2(mark_at.left(), base)];
+            painter.add(PathShape::convex_polygon(points, ink, Stroke::NONE));
+        }
+        Mark::Led | Mark::Pair => {
+            let one = if key.mark == Mark::Pair {
+                Rect::from_min_size(mark_at.min, LED)
+            } else {
+                mark_at
+            };
+            let lights = if key.mark == Mark::Pair { 2 } else { 1 };
+            for i in 0..lights {
+                lamp(
+                    painter,
+                    one.translate(vec2(i as f32 * LED_PAIR, 0.0)),
+                    on,
+                    led,
+                    tokens,
+                );
+            }
+        }
+    }
+    painter.galley(label_at, galley, ink);
+}
+
+/// An LED: grey while its key is off, lit and glowing while on.
+fn lamp(painter: &Painter, rect: Rect, on: bool, led: Rgba, tokens: &Tokens) {
+    let round = CornerRadius::same((rect.width().min(rect.height()) / 2.0) as u8);
+    if on {
+        let glow = Layer {
+            inset: false,
+            offset: [0.0, 0.0],
+            blur: LED_GLOW,
+            spread: 0.0,
+            colour: led,
+        };
+        paint::rounded_box(painter, rect, round, led, &[glow]);
+    } else {
+        paint::rounded_box(painter, rect, round, tokens.colours.grey_300, &[]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rows_sit_level_with_the_pads_and_split_in_two() {
+        // The middle as the device lays it out.
+        let grid = Grid::of(Rect::from_min_size(pos2(26.0, 612.0), vec2(928.0, 602.0)));
+        let rows = rows(&grid);
+        for (row, rect) in rows.iter().enumerate() {
+            assert_eq!(rect.y_range(), grid.pads[row * COLUMNS].y_range());
+            assert_eq!(rect.x_range(), grid.functions.x_range());
+        }
+        let [top, bottom] = halves(rows[0]);
+        assert_eq!(bottom.top() - top.bottom(), SPLIT);
+        assert_eq!(top.height(), bottom.height());
+        assert!(top.height() >= 44.0, "a half key is still a finger tall");
+    }
+}

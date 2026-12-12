@@ -1,11 +1,12 @@
 //! The sequencer's face (S1): the focused track's bar on the pads in the
 //! middle's well, each lit in the track's colour as bright as its step
-//! plays, and the function keys' column beside them.
+//! plays, and the function keys' column beside them. In Chromatic the
+//! pads of a melodic track are keys instead (see [`crate::play`]).
 //!
 //! The pads take fingers through the kernel (see [`crate::pads`]); egui
 //! gives them focus only. The focused pad is the step cursor: the arrows
 //! move it, Enter or Space switches its step, and an assistive click does
-//! the same.
+//! the same. A focused key plays its note the same ways.
 
 use confu_session::Session;
 use confu_song::{Command, PatternId, Sequence, Step, StepEdit, Track, TrackKind};
@@ -16,17 +17,19 @@ use confu_widgets::tokens::{Colours, Layer, Rgba, Tokens};
 use egui::accesskit;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
-    Color32, ColorImage, Context, EventFilter, FontFamily, FontId, Id, Key, Modifiers, Rect, Sense,
-    Stroke, TextureHandle, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Color32, ColorImage, Context, EventFilter, FontFamily, FontId, Id, Key, Modifiers, Rect,
+    Response, Sense, Stroke, TextureHandle, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
 };
 
 use crate::app::Action;
-use crate::bar;
 use crate::pads::{COLUMNS, Grid, PAGE, Pads};
+use crate::play::{self, Modes, Sounding};
 use crate::view::Asks;
+use crate::{bar, functions};
 
 /// A pad's corners: round most at the lower right, as the device is.
-const CORNERS: CornerRadius = CornerRadius {
+pub(crate) const CORNERS: CornerRadius = CornerRadius {
     nw: 8,
     ne: 8,
     sw: 8,
@@ -83,7 +86,7 @@ const HELD: f32 = 0.97;
 
 /// The pad's own shadows: its lower edge, its lift off the well, and the
 /// cast shadow under it. A beat's pad adds a line along its top.
-const PAD_SHADOW: [Layer; 3] = [
+pub(crate) const PAD_SHADOW: [Layer; 3] = [
     layer(false, [0.0, 6.0], 10.0, -6.0, 0x00_00_00_66),
     layer(false, [0.0, 2.0], 0.0, 0.0, 0x00_00_00_26),
     layer(true, [0.0, -3.0], 0.0, 0.0, 0x00_00_00_1c),
@@ -95,6 +98,19 @@ const TRAY_SHADE: f32 = 0.55;
 const TRAY_SHADOW: [Layer; 1] = [layer(true, [0.0, 1.0], 3.0, 0.0, 0x00_00_00_4d)];
 const RIB: Rgba = Rgba::hex(0xff_ff_ff_08);
 const RIB_EVERY: f32 = 3.0;
+
+/// How brightly a key glows: on the track's scale, at the root off and on
+/// it, and struck.
+const KEY_SCALE: f32 = 0.3;
+const KEY_ROOT: f32 = 0.55;
+const KEY_ROOT_SCALE: f32 = 0.85;
+const KEY_STRUCK: f32 = 1.0;
+/// The root's dot and where it sits; the note's name, its size and inset
+/// from the lower left.
+const ROOT_DOT: f32 = 8.0;
+const ROOT_INSET: Vec2 = vec2(10.0, 8.0);
+const KEY_NAME: f32 = 15.0;
+const NAME_INSET: Vec2 = vec2(10.0, 10.0);
 
 pub(crate) const fn layer(
     inset: bool,
@@ -148,15 +164,16 @@ impl<'a> Focus<'a> {
         self.sequence?.steps.get(step)?.as_ref()
     }
 
-    /// Switches `step` off if it is on, else on with the track's plain step.
-    pub fn toggle(&self, step: usize) -> Command {
+    /// Switches `step` off if it is on, else on with the track's plain
+    /// step as the velocity keys stamp it.
+    pub fn toggle(&self, step: usize, modes: &Modes) -> Command {
         Command::SetStep {
             track: self.track.seq,
             pattern: self.pattern,
             step,
             value: match self.step(step) {
                 Some(_) => None,
-                None => Some(self.track.default_step()),
+                None => Some(modes.stamp(self.track.default_step(), None)),
             },
         }
     }
@@ -171,16 +188,14 @@ impl<'a> Focus<'a> {
         }
     }
 
-    /// The whole sequence with `step` lit at `velocity`, or cleared when
-    /// `erase`: one value of a slide, which replaces the sequence so the
-    /// slide is one gesture however many pads it crosses.
-    pub fn paint(&self, step: usize, erase: bool, velocity: f64) -> Command {
+    /// The whole sequence with `step` lit at `velocity`, unless the
+    /// velocity keys stamp it otherwise, or cleared when `erase`: one value
+    /// of a slide, which replaces the sequence so the slide is one gesture
+    /// however many pads it crosses.
+    pub fn paint(&self, step: usize, erase: bool, velocity: f64, modes: &Modes) -> Command {
         let mut steps = self.sequence.map(|s| s.steps.clone()).unwrap_or_default();
         if let Some(at) = steps.get_mut(step) {
-            *at = (!erase).then(|| Step {
-                velocity,
-                ..self.track.default_step()
-            });
+            *at = (!erase).then(|| modes.stamp(self.track.default_step(), Some(velocity)));
         }
         Command::SetSteps {
             track: self.track.seq,
@@ -342,11 +357,14 @@ pub struct Seq<'a> {
     pub pads: &'a Pads,
     /// The pads' faces.
     pub faces: &'a mut Faces,
+    /// The function keys' modes, and the keys sounding.
+    pub modes: &'a Modes,
+    pub sounding: &'a Sounding,
 }
 
 /// Draws the sequencer in `middle`.
 pub fn show(
-    ui: &Ui,
+    ui: &mut Ui,
     middle: Rect,
     session: &Session,
     tokens: &Tokens,
@@ -374,6 +392,32 @@ pub fn show(
     let picks = session.selection().picks();
     seq.faces.fit(grid.pads[0].size());
     let light = light(focus.track, c);
+    functions::show(
+        ui,
+        &grid,
+        (&focus, bar),
+        seq.modes,
+        (tokens, light[1]),
+        asks,
+    );
+    asks.keys = seq.modes.keys(focus.track);
+    if asks.keys {
+        for (i, &rect) in grid.pads.iter().enumerate() {
+            let semis = seq.modes.semitone(i);
+            let key = Note {
+                index: i,
+                name: play::name(focus.track, semis).unwrap_or_default(),
+                chord: seq.modes.chords,
+                scale: play::on_scale(focus.track, semis),
+                root: play::is_root(semis),
+                struck: seq.sounding.struck(i),
+            };
+            play_control(ui, rect, &key, asks);
+            draw_key(ui, rect, &key, light, tokens, seq.faces);
+            asks.pads.push((id(i).value(), rect, i));
+        }
+        return;
+    }
     for (i, &rect) in grid.pads.iter().enumerate() {
         let step = bar * PAGE + i;
         let pad = Pad {
@@ -384,7 +428,7 @@ pub fn show(
             picked: picks.contains(step),
             pressed: seq.pads.pressed(step),
         };
-        control(ui, rect, &pad, &focus, asks);
+        control(ui, rect, &pad, (&focus, seq.modes), asks);
         draw(ui, rect, &pad, light, tokens, seq.faces);
         if pad.within {
             asks.pads.push((id(i).value(), rect, step));
@@ -393,9 +437,14 @@ pub fn show(
 }
 
 /// The function keys' tray: a ribbed recess with a rim around it.
+/// The tray's colour, from the well's.
+pub(crate) fn tray_fill(recess: Rgba) -> Rgba {
+    mix(recess, Rgba::hex(0x00_00_00_ff), 1.0 - TRAY_SHADE)
+}
+
 fn tray(ui: &Ui, rect: Rect, recess: Rgba) {
     let painter = ui.painter();
-    let fill = mix(recess, Rgba::hex(0x00_00_00_ff), 1.0 - TRAY_SHADE);
+    let fill = tray_fill(recess);
     let rim = CornerRadius::same(TRAY_CORNER + RIM as u8);
     painter.rect_filled(rect.expand(RIM), rim, colour(fill));
     let corners = CornerRadius::same(TRAY_CORNER);
@@ -476,25 +525,13 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
             painter.rect_stroke(rect, CORNERS, ring, StrokeKind::Inside);
         }
     }
-    let outline = if ui.memory(|m| m.has_focus(id(pad.index))) {
+    let ring = if ui.memory(|m| m.has_focus(id(pad.index))) {
         Some(c.focus)
     } else {
         pad.picked.then_some(PICKED)
     };
-    if let Some(ink) = outline {
-        let around = CornerRadius {
-            nw: CORNERS.nw + OUTLINE_GAP as u8,
-            ne: CORNERS.ne + OUTLINE_GAP as u8,
-            sw: CORNERS.sw + OUTLINE_GAP as u8,
-            se: CORNERS.se + OUTLINE_GAP as u8,
-        };
-        let stroke = Stroke::new(OUTLINE, colour(ink));
-        painter.rect_stroke(
-            rect.expand(OUTLINE_GAP),
-            around,
-            stroke,
-            StrokeKind::Outside,
-        );
+    if let Some(ink) = ring {
+        outline(&painter, rect, ink);
     }
     let lit = pad.on.is_some() && pad.within;
     let ink = colour(if lit { c.milk_50 } else { c.ink });
@@ -521,7 +558,13 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
 /// The pad as a control for keys and assistive tools: focusable within
 /// the length and read as a toggle. Focused, it is the step cursor: the
 /// arrows move the focus among the pads, Enter or Space switches it.
-fn control(ui: &Ui, rect: Rect, pad: &Pad<'_>, focus: &Focus<'_>, asks: &mut Asks) {
+fn control(
+    ui: &Ui,
+    rect: Rect,
+    pad: &Pad<'_>,
+    (focus, modes): (&Focus<'_>, &Modes),
+    asks: &mut Asks,
+) {
     let sense = if pad.within {
         Sense::focusable_noninteractive()
     } else {
@@ -544,49 +587,158 @@ fn control(ui: &Ui, rect: Rect, pad: &Pad<'_>, focus: &Focus<'_>, asks: &mut Ask
     if !pad.within {
         return;
     }
-    let mut toggles = ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));
-    if r.has_focus() {
-        let filter = EventFilter {
-            horizontal_arrows: true,
-            vertical_arrows: true,
-            ..EventFilter::default()
-        };
-        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
-        // Taken, so the pad the focus moves to this frame does not move
-        // it again.
-        let (moved, presses) = ui.input_mut(|i| {
-            let mut n = |key| i.count_and_consume_key(Modifiers::NONE, key);
-            let (right, left, down, up) = (
-                n(Key::ArrowRight),
-                n(Key::ArrowLeft),
-                n(Key::ArrowDown),
-                n(Key::ArrowUp),
-            );
-            let presses = n(Key::Enter) + n(Key::Space);
-            let signed =
-                |a: usize, b: usize| i32::try_from(a).unwrap_or(0) - i32::try_from(b).unwrap_or(0);
-            (
-                signed(right, left) + COLUMNS as i32 * signed(down, up),
-                presses,
-            )
-        });
-        toggles += presses;
-        // Among the pads of this page within the length.
-        let shown = focus
-            .length()
-            .saturating_sub(pad.step - pad.index)
-            .min(PAGE);
-        if let Ok(to) = usize::try_from(pad.index as i32 + moved)
-            && moved != 0
-            && to < shown
-        {
-            ui.memory_mut(|m| m.request_focus(id(to)));
-        }
-    }
+    // Among the pads of this page within the length.
+    let shown = focus
+        .length()
+        .saturating_sub(pad.step - pad.index)
+        .min(PAGE);
+    let toggles = presses(ui, &r, pad.index, shown);
     // Each press switches it again: an even count leaves it.
     if toggles % 2 == 1 {
-        asks.actions.push(Action::Edit(focus.toggle(pad.step)));
+        asks.actions
+            .push(Action::Edit(focus.toggle(pad.step, modes)));
     }
+}
+
+/// The presses on the `index`th pad `r` this frame: assistive clicks, and
+/// focused, Enter or Space. Focused, the arrows move the focus among the
+/// first `shown` pads.
+fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> usize {
+    let clicks = ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));
+    if !r.has_focus() {
+        return clicks;
+    }
+    let filter = EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..EventFilter::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+    // Taken, so the pad the focus moves to this frame does not move it
+    // again.
+    let (moved, presses) = ui.input_mut(|i| {
+        let mut n = |key| i.count_and_consume_key(Modifiers::NONE, key);
+        let (right, left, down, up) = (
+            n(Key::ArrowRight),
+            n(Key::ArrowLeft),
+            n(Key::ArrowDown),
+            n(Key::ArrowUp),
+        );
+        let presses = n(Key::Enter) + n(Key::Space);
+        let signed =
+            |a: usize, b: usize| i32::try_from(a).unwrap_or(0) - i32::try_from(b).unwrap_or(0);
+        (
+            signed(right, left) + COLUMNS as i32 * signed(down, up),
+            presses,
+        )
+    });
+    if let Ok(to) = usize::try_from(index as i32 + moved)
+        && moved != 0
+        && to < shown
+    {
+        ui.memory_mut(|m| m.request_focus(id(to)));
+    }
+    clicks + presses
+}
+
+/// A key as it stands this frame.
+struct Note {
+    /// Its place on the page, from the top left.
+    index: usize,
+    /// The note it plays, named.
+    name: String,
+    /// It plays a chord on that note.
+    chord: bool,
+    /// On the track's scale; the root at some octave.
+    scale: bool,
+    root: bool,
+    /// A finger or a key holds it.
+    struck: bool,
+}
+
+/// A key as a control for keys and assistive tools: a button named for
+/// what it plays. A press plays it for a tap's length.
+fn play_control(ui: &Ui, rect: Rect, key: &Note, asks: &mut Asks) {
+    let r = ui.interact(rect, id(key.index), Sense::focusable_noninteractive());
+    let label = if key.chord {
+        Text::PlayChord.with(&key.name)
+    } else {
+        Text::PlayNote.with(&key.name)
+    };
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &label));
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        if !key.scale {
+            node.set_description(Text::OffScale.name());
+        }
+        node.add_action(accesskit::Action::Click);
+    });
+    if presses(ui, &r, key.index, PAGE) > 0 {
+        asks.actions.push(Action::Tap(key.index));
+    }
+}
+
+/// Paints a key: a pad's cap, glowing faintly on the scale, brighter at
+/// the root and fully while struck, the root's dot and the note's name.
+fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, faces: &mut Faces) {
+    let c = &tokens.colours;
+    let painter = ui.painter();
+    let rect = if key.struck {
+        rect.translate(vec2(0.0, SINK))
+    } else {
+        rect
+    };
+    let sheen = faces.sheen(ui.ctx(), c.sheen);
+    paint::faced_box(painter, rect, CORNERS, (c.raised, Some(sheen)), &PAD_SHADOW);
+    let shown = match (key.struck, key.root, key.scale) {
+        (true, ..) => KEY_STRUCK,
+        (false, true, true) => KEY_ROOT_SCALE,
+        (false, true, false) => KEY_ROOT,
+        (false, false, true) => KEY_SCALE,
+        (false, false, false) => 0.0,
+    };
+    if shown > 0.0 {
+        let glow = faces.glow(ui.ctx(), light, false);
+        let tint = Color32::WHITE.gamma_multiply(shown);
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+    }
+    // Milk reads only on a deep glow; a faint one keeps the dark ink.
+    let ink = colour(if shown >= KEY_ROOT { c.milk_50 } else { c.ink });
+    if key.root {
+        let dot = Rect::from_min_size(rect.min + ROOT_INSET, Vec2::splat(ROOT_DOT));
+        let glow = Layer {
+            inset: false,
+            offset: [0.0, 0.0],
+            blur: ROOT_DOT,
+            spread: 0.0,
+            colour: light[1],
+        };
+        let round = CornerRadius::same((ROOT_DOT / 2.0) as u8);
+        paint::rounded_box(painter, dot, round, c.milk_50, &[glow]);
+    }
+    let font = FontId::new(KEY_NAME, FontFamily::Monospace);
+    let at = pos2(rect.left() + NAME_INSET.x, rect.bottom() - NAME_INSET.y);
+    painter.text(at, egui::Align2::LEFT_BOTTOM, &key.name, font, ink);
+    if ui.memory(|m| m.has_focus(id(key.index))) {
+        outline(painter, rect, c.focus);
+    }
+}
+
+/// A ring just outside a pad: the cursor, or the pick.
+fn outline(painter: &egui::Painter, rect: Rect, ink: Rgba) {
+    let around = CornerRadius {
+        nw: CORNERS.nw + OUTLINE_GAP as u8,
+        ne: CORNERS.ne + OUTLINE_GAP as u8,
+        sw: CORNERS.sw + OUTLINE_GAP as u8,
+        se: CORNERS.se + OUTLINE_GAP as u8,
+    };
+    let stroke = Stroke::new(OUTLINE, colour(ink));
+    painter.rect_stroke(
+        rect.expand(OUTLINE_GAP),
+        around,
+        stroke,
+        StrokeKind::Outside,
+    );
 }
 
 #[cfg(test)]
@@ -641,8 +793,12 @@ mod tests {
             Command::SetStep { value, .. } => value,
             other => panic!("{other:?}"),
         };
-        assert_eq!(value(focus.toggle(lit)), None);
-        assert_eq!(value(focus.toggle(dark)), Some(focus.track.default_step()));
+        let modes = Modes::default();
+        assert_eq!(value(focus.toggle(lit, &modes)), None);
+        assert_eq!(
+            value(focus.toggle(dark, &modes)),
+            Some(focus.track.default_step())
+        );
         assert!(matches!(
             focus.reset(lit),
             Command::EditStep {
@@ -650,7 +806,7 @@ mod tests {
                 ..
             }
         ));
-        let Command::SetSteps { steps, .. } = focus.paint(dark, false, 0.9) else {
+        let Command::SetSteps { steps, .. } = focus.paint(dark, false, 0.9, &modes) else {
             panic!("a whole sequence");
         };
         assert_eq!(steps[dark].as_ref().map(|s| s.velocity), Some(0.9));
@@ -658,7 +814,7 @@ mod tests {
             steps[lit],
             *focus.step(lit).map(|_| &steps[lit]).expect("kept")
         );
-        let Command::SetSteps { steps, .. } = focus.paint(lit, true, 0.9) else {
+        let Command::SetSteps { steps, .. } = focus.paint(lit, true, 0.9, &modes) else {
             panic!("a whole sequence");
         };
         assert!(steps[lit].is_none(), "erased");

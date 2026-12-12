@@ -10,7 +10,7 @@
 //! frame they landed on.
 
 use confu_session::{Actor, Clip, Clock, Input, Select, Session, State};
-use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
+use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Patch, Project, TrackKind, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
 use confu_widgets::strings::Text;
@@ -29,7 +29,8 @@ use crate::bar;
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
-use crate::pads::{Ask, Pads};
+use crate::pads::{Ask, COLUMNS, PAGE, Pads};
+use crate::play::{self, Function, Modes, Sound, Sounding};
 use crate::seq::{Faces, Focus, Seq};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
@@ -82,6 +83,11 @@ pub enum Action {
     Paste,
     /// Empty the picked steps, or else the pattern of every track.
     Clear,
+    /// A function key beside the pads.
+    Function(Function),
+    /// Play the `n`th key, from the top left, for a tap's length: a key
+    /// pressed from the keyboard or an assistive tool.
+    Tap(usize),
 }
 
 /// Two bench taps closer than this fit the device.
@@ -167,6 +173,13 @@ pub struct App {
     /// The slide painting the pads, if one is: every finger painting at
     /// once paints one gesture, so the slides are one undo step.
     paint: Option<Paint>,
+    /// The function keys' modes; the keys sounding; whether the pads the
+    /// last frame drew were keys; and the track the modes last saw, as
+    /// another turns Hold off.
+    modes: Modes,
+    sounding: Sounding,
+    keyboard: bool,
+    moded: Option<BlockId>,
 }
 
 /// A slide across the pads: its gesture, and the kernel's holds painting.
@@ -236,6 +249,10 @@ impl App {
             pad_zones: Vec::new(),
             faces: Faces::default(),
             paint: None,
+            modes: Modes::default(),
+            sounding: Sounding::default(),
+            keyboard: false,
+            moded: None,
         };
         app.sync();
         app
@@ -289,6 +306,7 @@ impl App {
         let mut held = Vec::new();
         self.pads.tick(now_ms, &mut held);
         let picked = self.ask(held, now_ms);
+        let sounded = self.sound(now_ms);
         // Losing the focus takes the fingers away: each hold cancels.
         if (input.events.iter()).any(|e| matches!(e, Event::WindowFocused(false))) {
             let mut out = Vec::new();
@@ -314,6 +332,7 @@ impl App {
             asks.controls.clear();
             asks.over.clear();
             asks.pads.clear();
+            asks.keys = false;
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
                 ui.ctx()
@@ -329,6 +348,8 @@ impl App {
                 seq: Seq {
                     pads: &self.pads,
                     faces: &mut self.faces,
+                    modes: &self.modes,
+                    sounding: &self.sounding,
                 },
             };
             view::show(
@@ -372,8 +393,9 @@ impl App {
                 ..plain(rect)
             }));
         self.pad_zones = asks.pads;
+        self.keyboard = asks.keys;
         self.zones.extend(asks.over.into_iter().map(plain));
-        let acted = self.act(asks.actions, now_ms) || picked;
+        let acted = self.act(asks.actions, now_ms) || picked || sounded;
         if acted {
             self.ctx.request_repaint();
         }
@@ -385,10 +407,13 @@ impl App {
             .min()
             .unwrap_or(Duration::MAX);
         let resting = !self.pressing.is_empty() || !self.grips.is_empty() || !self.pads.idle();
+        // A key played from the keyboard lets go on time.
+        let due = (self.sounding.due()).map(|t| (t - now_ms).max(0.0));
+        let waits = (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0);
         let again = if acted || resting {
             Some(0.0)
         } else {
-            (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0)
+            [waits, due].into_iter().flatten().reduce(f64::min)
         };
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
@@ -582,6 +607,8 @@ impl App {
                 Action::Copy => self.copy(now_ms),
                 Action::Paste => (self.session.paste(Actor::User, None, now_ms)).unwrap_or(false),
                 Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
+                Action::Function(function) => self.function(function, now_ms),
+                Action::Tap(key) => self.keyboard && self.strike(None, key, now_ms),
             };
         }
         for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
@@ -591,6 +618,133 @@ impl App {
         }
         self.session.expire(now_ms);
         changed
+    }
+
+    /// What a function key does; a change of mode is said on the dot
+    /// display. Returns whether anything changed.
+    fn function(&mut self, function: Function, now_ms: f64) -> bool {
+        let Some(focus) = Focus::of(&self.session) else {
+            return false;
+        };
+        let track = focus.track;
+        let melodic = matches!(track.kind, TrackKind::Melodic { .. });
+        let mut live = Vec::new();
+        let said = match function {
+            Function::Up | Function::Down if self.modes.keys(track) => {
+                if !self.modes.octave(function == Function::Up) {
+                    return false;
+                }
+                // Named by its lowest key.
+                let low = self.modes.semitone(PAGE - COLUMNS);
+                play::name(track, low).map(|name| Text::OctaveSaid.with(name))
+            }
+            Function::Up | Function::Down => {
+                let bar = self.session.selection().bar();
+                let bars = focus.length().div_ceil(PAGE).max(1);
+                let to = match function {
+                    Function::Up => bar.checked_sub(1),
+                    _ => Some(bar + 1).filter(|&to| to < bars),
+                };
+                return to.is_some_and(|to| self.session.select(Select::Bar(to)));
+            }
+            Function::Hold => {
+                self.modes.hold = !self.modes.hold;
+                if !self.modes.hold {
+                    self.sounding.unlatch(&mut live);
+                }
+                None
+            }
+            Function::Chromatic | Function::Chords if !melodic => return false,
+            Function::Chromatic => {
+                self.modes.chromatic = !self.modes.chromatic;
+                let said = if self.modes.chromatic {
+                    Text::KeysSaid
+                } else {
+                    Text::StepsSaid
+                };
+                Some(said.name().to_owned())
+            }
+            // Chords plays on the keys: it turns them on.
+            Function::Chords => {
+                self.modes.chords = !self.modes.chords;
+                self.modes.chromatic |= self.modes.chords;
+                let said = if self.modes.chords {
+                    Text::ChordsOn
+                } else {
+                    Text::ChordsOff
+                };
+                Some(said.name().to_owned())
+            }
+            Function::Velocity(velocity) => {
+                self.modes.pick(velocity);
+                None
+            }
+        };
+        // The keys play; the pick of steps they hid is let go.
+        if self.modes.chromatic && melodic {
+            self.session.select(Select::Unpick);
+        }
+        self.out.notes(&live);
+        if let Some(said) = said {
+            self.speaker.say(&said, now_ms);
+        }
+        true
+    }
+
+    /// What the `key`th key plays on the focused track: its note, or its
+    /// chord, on the instrument the engine plays the track's MIDI on, and
+    /// what the dot display says of it.
+    fn played(&self, key: usize) -> Option<(Sound, String)> {
+        let track = Focus::of(&self.session)?.track;
+        let semis = self.modes.semitone(key);
+        let notes = if self.modes.chords {
+            play::chord(track, semis)
+        } else {
+            vec![semis]
+        };
+        let route = (self.link.patch()?.midi.iter()).find(|r| r.track == track.seq)?;
+        let sound = Sound {
+            slot: u16::try_from(route.slot).ok()?,
+            pitches: play::pitches(track, &notes)?,
+        };
+        let said = if self.modes.chords {
+            Text::ChordSaid
+        } else {
+            Text::NoteSaid
+        };
+        Some((sound, said.with(play::name(track, semis)?)))
+    }
+
+    /// Plays the `key`th key: held by `finger`, or for a tap's length.
+    /// Returns whether it played.
+    fn strike(&mut self, finger: Option<u64>, key: usize, now_ms: f64) -> bool {
+        let Some((sound, said)) = self.played(key) else {
+            return false;
+        };
+        let velocity = self.modes.played() as f32;
+        let mut live = Vec::new();
+        match finger {
+            Some(finger) => (self.sounding).press(finger, key, sound, velocity, &mut live),
+            None => (self.sounding).tap(key, sound, velocity, now_ms, &mut live),
+        }
+        self.out.notes(&live);
+        self.speaker.say(&said, now_ms);
+        true
+    }
+
+    /// Brings the keys to `now_ms`: taps end on time, and another track
+    /// turns Hold off. Returns whether a key let go.
+    fn sound(&mut self, now_ms: f64) -> bool {
+        let mut live = Vec::new();
+        let track = self.session.selection().track();
+        if core::mem::replace(&mut self.moded, track) != track && self.modes.hold {
+            self.modes.hold = false;
+            self.sounding.unlatch(&mut live);
+        }
+        let due = self.sounding.due().is_some_and(|t| t <= now_ms);
+        self.sounding.tick(now_ms, self.modes.hold, &mut live);
+        self.out.notes(&live);
+        due || !live.is_empty()
     }
 
     /// Sets the focused track's length, or every track's, and says so.
@@ -673,6 +827,10 @@ impl App {
             match record {
                 Out::Begin { hold, owner, at } => {
                     if let Some(&(.., step)) = self.pad_zones.iter().find(|p| p.0 == owner) {
+                        if self.keyboard {
+                            changed |= self.strike(Some(hold.0), step, now_ms);
+                            continue;
+                        }
                         let lit = Focus::of(&self.session).is_some_and(|f| f.step(step).is_some());
                         let at = pos2(at.x, at.y) / self.scale;
                         let ask = self.pads.down(hold.0, step, lit, at, now_ms);
@@ -729,6 +887,14 @@ impl App {
                             .update(Actor::User, g.gesture, g.control.param.to(to), now_ms)
                             .unwrap_or(false);
                     }
+                }
+                // A key lets go: latched under Hold; called off, never.
+                Out::End { hold } | Out::Cancel { hold } if self.sounding.has(hold.0) => {
+                    let latch = matches!(record, Out::End { .. }) && self.modes.hold;
+                    let mut live = Vec::new();
+                    self.sounding.lift(hold.0, latch, &mut live);
+                    self.out.notes(&live);
+                    changed = true;
                 }
                 Out::End { hold } if self.pads.has(hold.0) => {
                     let picking = !self.session.selection().picks().is_empty();
@@ -826,14 +992,14 @@ impl App {
         let mut changed = false;
         for ask in asks {
             let edit = |f: Focus<'_>| match ask {
-                Ask::Toggle(step) => Some(f.toggle(step)),
+                Ask::Toggle(step) => Some(f.toggle(step, &self.modes)),
                 Ask::Reset(step) => Some(f.reset(step)),
                 Ask::Paint {
                     step,
                     erase,
                     velocity,
                     ..
-                } => Some(f.paint(step, erase, velocity)),
+                } => Some(f.paint(step, erase, velocity, &self.modes)),
                 _ => None,
             };
             let command = Focus::of(&self.session).and_then(edit);

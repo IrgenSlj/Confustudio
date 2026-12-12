@@ -39,8 +39,8 @@ Done: you are jamming. Everything below makes it yours.
 - **Slide.** On an [AcidLove](#acidlove) track, hold a step and turn its
   **Len** past one step. The note glides into the next one: that is the
   squelch.
-- **Play chords.** In Chromatic, the **Vel 90** key turns into **Chords**.
-  Pick a chord, and each note you tap becomes a whole chord on one step.
+- **Play chords.** On a melodic track, turn on **Chords** beside the pads.
+  The pads become keys, and each plays a chord of the track's scale.
 - **Add a pedal.** Open the pedalboard (key T) and add a pedal to the
   track. Try
   [Partizan](#partizan) on the drums and turn **Suppress** until they hit
@@ -205,6 +205,15 @@ the knobs under the screen edit its step:
   of every track. **PASTE** puts copied steps from the first picked step,
   and a copied bar on the bar on show. **CLEAR** empties the picked steps
   or, with none picked, the whole pattern.
+- **The keys beside the pads.** **▲** and **▼** show the bar before and
+  after; in Chromatic they move the keys an octave, two at most either way.
+  **Hold** keeps played notes sounding until it goes off, or until you
+  pick another track. **Chromatic** turns a melodic track's pads into keys
+  a semitone apart, the track's root bottom left: keys on the track's
+  scale glow, the root brightest, with a dot. **Chords** makes each key
+  play a chord. **Accent** and **Vel 90** set how new steps and played
+  notes land: at full velocity and accented, or at 90%. With neither,
+  painted steps follow how fast you slide.
 - **Pages.** A pattern can be up to 64 steps, four pages of sixteen. The
   dots over the pads show the track's bars: tap or slide along them, or
   turn the wheel over them, to see another. The pads follow the playhead
@@ -253,9 +262,10 @@ kick or two onto Not fill, then hold FILL in the last bar of a phrase.
 
 ### Chords
 
-On melodic tracks one step can play up to six notes. In Chromatic, the
-**Chords** key picks a chord, and every note you tap then becomes that chord
-on one step.
+On melodic tracks one step can play up to six notes. The **Chords** key
+beside the pads turns them into keys that each play a chord: three notes of
+the track's scale built on that key, or a root and its fifth on a key off
+the scale.
 
 <!-- more -->
 

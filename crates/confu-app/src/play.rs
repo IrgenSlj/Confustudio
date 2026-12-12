@@ -1,0 +1,506 @@
+//! The pads as an instrument (S1): the function column's modes, and the
+//! keyboard the pads become in Chromatic. All of it the player's, none of
+//! it the song's.
+//!
+//! In Chromatic the sixteen pads are keys a semitone apart from the
+//! track's root plus the octave keys' offset, low notes at the bottom
+//! left. A key on the track's scale glows softly, the root brighter; every
+//! key plays. With Chords a key plays a triad of the scale on it, or a
+//! power chord off it. Each finger holds its own notes, and Hold keeps
+//! them sounding after it lifts, until Hold goes off.
+
+use confu_song::{Step, Track, TrackKind};
+
+/// The keyboard's reach either way from the root, in semitones.
+pub const REACH: i32 = 24;
+/// The level Vel 90 gives new steps and played notes.
+pub const FIXED: f64 = 0.9;
+/// How hard a note plays with neither velocity key on.
+pub const PLAYED: f64 = 0.8;
+/// A key pressed from the keyboard sounds this long: no release comes.
+pub const TAP_MS: f64 = 160.0;
+/// The notes a key can play: the MIDI range.
+const NOTES: core::ops::RangeInclusive<i32> = 0..=127;
+/// MIDI's C4, where the engine's pitch is 0.
+const C4: f64 = 60.0;
+/// Chords take the major scale when the track's has not seven notes.
+const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+const NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/// The velocity keys: never both on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Velocity {
+    /// New steps accented at full velocity, played notes at full.
+    Accent,
+    /// New steps and played notes at [`FIXED`].
+    Fixed,
+}
+
+/// A key of the function column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Function {
+    /// The bar before, or in Chromatic an octave up.
+    Up,
+    /// The next bar, or in Chromatic an octave down.
+    Down,
+    /// Played notes sound until Hold goes off.
+    Hold,
+    /// The pads play notes.
+    Chromatic,
+    /// A key plays a chord.
+    Chords,
+    /// A velocity key: on, or off when it was.
+    Velocity(Velocity),
+}
+
+/// The function column's state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modes {
+    /// The pads are keys, on a melodic track.
+    pub chromatic: bool,
+    /// A key plays a chord.
+    pub chords: bool,
+    /// Played notes sound until Hold goes off.
+    pub hold: bool,
+    /// The keys' offset from the root in semitones: whole octaves within
+    /// [`REACH`].
+    pub base: i32,
+    /// The velocity key on, if one is.
+    pub velocity: Option<Velocity>,
+}
+
+impl Modes {
+    /// Whether the pads are keys on `track`: only a melodic one has them.
+    pub fn keys(&self, track: &Track) -> bool {
+        self.chromatic && matches!(track.kind, TrackKind::Melodic { .. })
+    }
+
+    /// The semitone from the root the `pad`th key plays, counted from the
+    /// top left: rows of four rising from the bottom.
+    pub fn semitone(&self, pad: usize) -> i32 {
+        let (row, col) = ((pad / 4) as i32, (pad % 4) as i32);
+        self.base + (3 - row) * 4 + col
+    }
+
+    /// Moves the keys an octave up or down; false at the end of the reach.
+    pub fn octave(&mut self, up: bool) -> bool {
+        let to = (self.base + if up { 12 } else { -12 }).clamp(-REACH, REACH);
+        let moved = to != self.base;
+        self.base = to;
+        moved
+    }
+
+    /// Turns the velocity key `v` on, or off when it was: the other goes
+    /// off.
+    pub fn pick(&mut self, v: Velocity) {
+        self.velocity = (self.velocity != Some(v)).then_some(v);
+    }
+
+    /// How hard a played note sounds.
+    pub fn played(&self) -> f64 {
+        match self.velocity {
+            Some(Velocity::Accent) => 1.0,
+            Some(Velocity::Fixed) => FIXED,
+            None => PLAYED,
+        }
+    }
+
+    /// A new step from the track's `plain` one as the velocity keys stamp
+    /// it, else at `velocity` when a gesture gave one.
+    pub fn stamp(&self, plain: Step, velocity: Option<f64>) -> Step {
+        match self.velocity {
+            Some(Velocity::Accent) => Step {
+                velocity: 1.0,
+                accent: true,
+                ..plain
+            },
+            Some(Velocity::Fixed) => Step {
+                velocity: FIXED,
+                ..plain
+            },
+            None => Step {
+                velocity: velocity.unwrap_or(plain.velocity),
+                ..plain
+            },
+        }
+    }
+}
+
+/// `semis`' place in the octave, 0 to 11.
+fn class(semis: i32) -> i32 {
+    semis.rem_euclid(12)
+}
+
+/// The track's root and scale: the pitch classes of its rows, rising,
+/// each once. None for a drum track.
+fn scale(track: &Track) -> Option<(f64, Vec<i32>)> {
+    let TrackKind::Melodic { root, rows, .. } = &track.kind else {
+        return None;
+    };
+    let mut classes: Vec<i32> = rows.iter().map(|&r| class(r.round() as i32)).collect();
+    classes.sort_unstable();
+    classes.dedup();
+    Some((*root, classes))
+}
+
+/// Whether `semis` from the root lies on the track's scale, at any octave.
+pub fn on_scale(track: &Track, semis: i32) -> bool {
+    scale(track).is_some_and(|(_, s)| s.contains(&class(semis)))
+}
+
+/// Whether `semis` is the root at some octave.
+pub fn is_root(semis: i32) -> bool {
+    class(semis) == 0
+}
+
+/// The notes a key `semis` from the root plays with Chords: the triad of
+/// the track's scale on it, the major scale's when the track's has not
+/// seven notes, or the root and fifth off the scale.
+pub fn chord(track: &Track, semis: i32) -> Vec<i32> {
+    let own = scale(track).map(|(_, s)| s).unwrap_or_default();
+    let scale = if own.len() == MAJOR.len() {
+        own
+    } else {
+        MAJOR.to_vec()
+    };
+    let pc = class(semis);
+    let Some(degree) = scale.iter().position(|&p| p == pc) else {
+        return vec![semis, semis + 7];
+    };
+    let up = |by: usize| {
+        let at = degree + by;
+        scale[at % 7] - pc + if at >= 7 { 12 } else { 0 }
+    };
+    vec![semis, semis + up(2), semis + up(4)]
+}
+
+/// The MIDI note `semis` from the track's root, if melodic.
+fn midi(track: &Track, semis: i32) -> Option<i32> {
+    let (root, _) = scale(track)?;
+    Some((C4 + root * 12.0).round() as i32 + semis)
+}
+
+/// The note `semis` from the track's root, named as C4 is middle C.
+pub fn name(track: &Track, semis: i32) -> Option<String> {
+    let midi = midi(track, semis)?;
+    let letter = NAMES[midi.rem_euclid(12) as usize];
+    Some(format!("{letter}{}", midi.div_euclid(12) - 1))
+}
+
+/// What a key plays on `track`: the engine's pitches, in octaves from C4,
+/// of the notes within MIDI's range. None when the key's own note lies
+/// outside it, or the track is a drum track.
+pub fn pitches(track: &Track, notes: &[i32]) -> Option<Vec<f32>> {
+    let (root, _) = scale(track)?;
+    let first = *notes.first()?;
+    NOTES.contains(&midi(track, first)?).then_some(())?;
+    let within = notes
+        .iter()
+        .filter(|&&n| midi(track, n).is_some_and(|m| NOTES.contains(&m)));
+    Some(
+        within
+            .map(|&n| (root + f64::from(n) / 12.0) as f32)
+            .collect(),
+    )
+}
+
+/// A live note for the engine: a start or a release on an instrument.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Live {
+    /// The instrument's slot.
+    pub slot: u16,
+    /// A start, else a release.
+    pub on: bool,
+    /// Octaves from C4.
+    pub pitch: f32,
+    /// `0..=1`; a release's is 0.
+    pub velocity: f32,
+}
+
+/// What a press sounds: notes on one instrument.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sound {
+    /// The instrument's slot.
+    pub slot: u16,
+    /// The notes, in octaves from C4.
+    pub pitches: Vec<f32>,
+}
+
+/// What holds a sound: a finger, or a key from the keyboard until a time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum By {
+    Finger(u64),
+    Tap { until: f64 },
+}
+
+#[derive(Clone, Debug)]
+struct Press {
+    by: By,
+    pad: usize,
+    sound: Sound,
+}
+
+/// The notes the keys hold. A note sounds while any press or the latch
+/// holds it: a second press on a sounding note strikes it again, and only
+/// the last to let go releases it.
+#[derive(Debug, Default)]
+pub struct Sounding {
+    presses: Vec<Press>,
+    /// Sounds whose presses lifted while Hold was on.
+    latched: Vec<Sound>,
+}
+
+impl Sounding {
+    /// `finger` struck the `pad`th key, which sounds `sound` at
+    /// `velocity`.
+    pub fn press(
+        &mut self,
+        finger: u64,
+        pad: usize,
+        sound: Sound,
+        velocity: f32,
+        out: &mut Vec<Live>,
+    ) {
+        self.start(By::Finger(finger), pad, sound, velocity, out);
+    }
+
+    /// The keyboard struck the `pad`th key at `now_ms`: it sounds for
+    /// [`TAP_MS`].
+    pub fn tap(
+        &mut self,
+        pad: usize,
+        sound: Sound,
+        velocity: f32,
+        now_ms: f64,
+        out: &mut Vec<Live>,
+    ) {
+        let until = now_ms + TAP_MS;
+        self.start(By::Tap { until }, pad, sound, velocity, out);
+    }
+
+    fn start(&mut self, by: By, pad: usize, sound: Sound, velocity: f32, out: &mut Vec<Live>) {
+        out.extend(sound.pitches.iter().map(|&pitch| Live {
+            slot: sound.slot,
+            on: true,
+            pitch,
+            velocity,
+        }));
+        self.presses.push(Press { by, pad, sound });
+    }
+
+    /// `finger` lifted: its notes stay latched under `hold`, else go
+    /// unless another press holds them.
+    pub fn lift(&mut self, finger: u64, hold: bool, out: &mut Vec<Live>) {
+        if let Some(at) = self.presses.iter().position(|p| p.by == By::Finger(finger)) {
+            let press = self.presses.remove(at);
+            self.end(press.sound, hold, out);
+        }
+    }
+
+    /// Ends the keyboard's presses due by `now_ms`.
+    pub fn tick(&mut self, now_ms: f64, hold: bool, out: &mut Vec<Live>) {
+        while let Some(at) =
+            (self.presses.iter()).position(|p| matches!(p.by, By::Tap { until } if until <= now_ms))
+        {
+            let press = self.presses.remove(at);
+            self.end(press.sound, hold, out);
+        }
+    }
+
+    /// Lets the latched notes go.
+    pub fn unlatch(&mut self, out: &mut Vec<Live>) {
+        for sound in core::mem::take(&mut self.latched) {
+            self.release(&sound, out);
+        }
+    }
+
+    fn end(&mut self, sound: Sound, hold: bool, out: &mut Vec<Live>) {
+        if hold {
+            self.latched.push(sound);
+        } else {
+            self.release(&sound, out);
+        }
+    }
+
+    /// Releases each of `sound`'s notes nothing else holds.
+    fn release(&self, sound: &Sound, out: &mut Vec<Live>) {
+        let held = |pitch: f32| {
+            let holds = |s: &Sound| s.slot == sound.slot && s.pitches.contains(&pitch);
+            self.presses.iter().any(|p| holds(&p.sound)) || self.latched.iter().any(holds)
+        };
+        for &pitch in &sound.pitches {
+            if !held(pitch) {
+                out.push(Live {
+                    slot: sound.slot,
+                    on: false,
+                    pitch,
+                    velocity: 0.0,
+                });
+            }
+        }
+    }
+
+    /// Whether `finger` holds a key.
+    pub fn has(&self, finger: u64) -> bool {
+        self.presses.iter().any(|p| p.by == By::Finger(finger))
+    }
+
+    /// Whether a press holds the `pad`th key.
+    pub fn struck(&self, pad: usize) -> bool {
+        self.presses.iter().any(|p| p.pad == pad)
+    }
+
+    /// When the first keyboard press ends, if one sounds.
+    pub fn due(&self) -> Option<f64> {
+        (self.presses.iter())
+            .filter_map(|p| match p.by {
+                By::Tap { until } => Some(until),
+                By::Finger(_) => None,
+            })
+            .reduce(f64::min)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use confu_song::Project;
+
+    fn bass() -> Track {
+        let project = Project::legacy_factory();
+        let track = project.tracks().iter().find(|t| t.name == "Bass");
+        track.expect("the factory's bass").clone()
+    }
+
+    #[test]
+    fn the_keys_rise_from_the_bottom_left_and_move_by_octaves() {
+        let mut modes = Modes::default();
+        assert_eq!(modes.semitone(12), 0, "the bottom left is the root");
+        assert_eq!(modes.semitone(15), 3);
+        assert_eq!(modes.semitone(0), 12, "the top left an octave up");
+        assert_eq!(modes.semitone(3), 15);
+        assert!(modes.octave(true) && modes.octave(true));
+        assert!(!modes.octave(true), "two octaves is the reach");
+        assert_eq!((modes.base, modes.semitone(12)), (24, 24));
+        for _ in 0..4 {
+            modes.octave(false);
+        }
+        assert!(!modes.octave(false));
+        assert_eq!(modes.base, -REACH);
+    }
+
+    #[test]
+    fn the_keys_name_their_notes_and_light_the_scale() {
+        let bass = bass();
+        // The factory's bass is in A minor from A1.
+        assert_eq!(name(&bass, 0).as_deref(), Some("A1"));
+        assert_eq!(name(&bass, 3).as_deref(), Some("C2"));
+        assert_eq!(name(&bass, -10).as_deref(), Some("B0"));
+        let lit: Vec<i32> = (0..12).filter(|&s| on_scale(&bass, s)).collect();
+        assert_eq!(lit, [0, 2, 3, 5, 7, 8, 10]);
+        assert!(on_scale(&bass, 14) && on_scale(&bass, -2));
+        assert!(is_root(12) && is_root(-24) && !is_root(7));
+    }
+
+    #[test]
+    fn a_chord_is_a_triad_of_the_scale_or_a_power_chord_off_it() {
+        let mut track = bass();
+        assert_eq!(chord(&track, 0), [0, 3, 7], "the minor scale's i");
+        assert_eq!(chord(&track, 3), [3, 7, 10], "III");
+        assert_eq!(chord(&track, 10), [10, 14, 17], "VII wraps the octave");
+        assert_eq!(chord(&track, 14), [14, 17, 20], "ii° an octave up");
+        assert_eq!(chord(&track, 1), [1, 8], "off the scale");
+        // A scale of other than seven notes chords in the major scale.
+        if let TrackKind::Melodic { rows, .. } = &mut track.kind {
+            *rows = vec![0.0, 3.0, 5.0, 7.0, 10.0];
+        }
+        assert_eq!(chord(&track, 0), [0, 4, 7]);
+        assert_eq!(chord(&track, 2), [2, 5, 9]);
+        assert_eq!(chord(&track, 3), [3, 10], "off the major scale");
+    }
+
+    #[test]
+    fn a_key_plays_within_midi_and_only_from_its_own_note() {
+        let bass = bass();
+        // A1 is MIDI 33: 33 semitones below is the lowest note.
+        assert_eq!(pitches(&bass, &[0]), Some(vec![-2.25]));
+        assert_eq!(pitches(&bass, &[-33]).map(|p| p.len()), Some(1));
+        assert_eq!(pitches(&bass, &[-34, -30]), None, "its own note is out");
+        let top = 127 - 33;
+        assert_eq!(pitches(&bass, &[top, top + 4]).map(|p| p.len()), Some(1));
+    }
+
+    #[test]
+    fn the_velocity_keys_exclude_each_other_and_stamp_new_steps() {
+        let plain = bass().default_step();
+        let mut modes = Modes::default();
+        assert_eq!(modes.stamp(plain.clone(), Some(0.62)).velocity, 0.62);
+        assert_eq!(modes.stamp(plain.clone(), None), plain);
+        assert_eq!(modes.played(), PLAYED);
+        modes.pick(Velocity::Fixed);
+        let fixed = modes.stamp(plain.clone(), Some(0.62));
+        assert_eq!((fixed.velocity, fixed.accent), (FIXED, false));
+        modes.pick(Velocity::Accent);
+        assert_eq!(modes.velocity, Some(Velocity::Accent));
+        let accented = modes.stamp(plain.clone(), Some(0.62));
+        assert_eq!((accented.velocity, accented.accent), (1.0, true));
+        assert_eq!(modes.played(), 1.0);
+        modes.pick(Velocity::Accent);
+        assert_eq!(modes.velocity, None);
+    }
+
+    fn sound(pitches: &[f32]) -> Sound {
+        Sound {
+            slot: 3,
+            pitches: pitches.to_vec(),
+        }
+    }
+
+    fn offs(out: &[Live]) -> Vec<f32> {
+        out.iter().filter(|n| !n.on).map(|n| n.pitch).collect()
+    }
+
+    #[test]
+    fn each_finger_holds_its_notes_and_the_last_lets_a_shared_one_go() {
+        let mut s = Sounding::default();
+        let mut out = Vec::new();
+        s.press(1, 12, sound(&[0.0, 0.25, 0.5]), 0.8, &mut out);
+        s.press(2, 13, sound(&[0.25, 0.5, 0.75]), 0.8, &mut out);
+        assert_eq!(
+            out.iter().filter(|n| n.on).count(),
+            6,
+            "every press strikes"
+        );
+        assert!(s.struck(12) && s.struck(13) && !s.struck(14));
+        out.clear();
+        s.lift(1, false, &mut out);
+        assert_eq!(offs(&out), [0.0], "the shared notes sound on");
+        out.clear();
+        s.lift(2, false, &mut out);
+        assert_eq!(offs(&out), [0.25, 0.5, 0.75]);
+        assert!(!s.has(2));
+    }
+
+    #[test]
+    fn hold_latches_lifted_notes_until_it_goes_off() {
+        let mut s = Sounding::default();
+        let mut out = Vec::new();
+        s.press(1, 0, sound(&[0.0]), 0.8, &mut out);
+        s.lift(1, true, &mut out);
+        s.tap(1, sound(&[0.5]), 0.8, 100.0, &mut out);
+        assert_eq!(s.due(), Some(100.0 + TAP_MS));
+        s.tick(200.0, true, &mut out);
+        assert!(s.struck(1), "a tap sounds its time");
+        s.tick(100.0 + TAP_MS, true, &mut out);
+        assert!(offs(&out).is_empty(), "both latched");
+        s.press(2, 0, sound(&[0.0]), 0.8, &mut out);
+        s.unlatch(&mut out);
+        assert_eq!(offs(&out), [0.5], "a finger still holds the other");
+        out.clear();
+        s.lift(2, false, &mut out);
+        assert_eq!(offs(&out), [0.0]);
+        assert_eq!(s.due(), None);
+    }
+}
