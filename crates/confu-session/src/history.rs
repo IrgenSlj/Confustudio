@@ -1,9 +1,11 @@
 //! Undo and redo over command/inverse pairs.
 
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
+use alloc::vec;
 use alloc::vec::Vec;
 
-use confu_song::{Command, Song, SongError};
+use confu_song::{BlockId, Command, Pattern, Song, SongError};
 
 /// Most undo steps kept.
 pub const LIMIT: usize = 200;
@@ -17,6 +19,9 @@ struct Entry {
     undo: Command,
     /// Host time of the last edit merged into this entry, in ms.
     at: f64,
+    /// The live take this entry records, if any: then `undo` and `redo`
+    /// are batches of whole patterns, one per pattern the take wrote.
+    take: Option<u64>,
 }
 
 /// Undo/redo for one song. The song itself is owned by the caller and
@@ -65,6 +70,7 @@ impl History {
             Some(last)
                 if coalesce
                     && self.open
+                    && last.take.is_none()
                     && target.is_some()
                     && last.redo.target() == target
                     && now_ms - last.at < COALESCE_MS =>
@@ -77,19 +83,87 @@ impl History {
                 }
             }
             _ => {
-                self.past.push_back(Entry {
+                self.push(Entry {
                     redo: command,
                     undo,
                     at: now_ms,
+                    take: None,
                 });
-                if self.past.len() > LIMIT {
-                    self.past.pop_front();
-                }
-                self.open = true;
             }
         }
         checked(song);
         Ok(true)
+    }
+
+    /// Records `command`, a step written by live take `take`: everything one
+    /// take writes is one undo step, which puts back each pattern it touched
+    /// as it was before. However long the take, the step holds two copies
+    /// of each pattern at most, and patterns are shared, so it costs little.
+    /// A command that is not a step edit is an ordinary one.
+    pub fn record(
+        &mut self,
+        song: &mut Song,
+        command: Command,
+        take: u64,
+        now_ms: f64,
+    ) -> Result<bool, SongError> {
+        let (Command::SetStep { track, pattern, .. } | Command::EditStep { track, pattern, .. }) =
+            command
+        else {
+            return self.apply(song, command, now_ms, false);
+        };
+        let before = pattern_of(song, track, pattern);
+        command.admit(song)?;
+        let (Some(before), Some(after)) = (before, pattern_of(song, track, pattern)) else {
+            unreachable!("an admitted step edit names a pattern");
+        };
+        if before == after {
+            return Ok(false);
+        }
+        self.future.clear();
+        let whole = |steps| Command::SetPattern {
+            track,
+            pattern,
+            steps: Box::new(steps),
+        };
+        let open = self.open;
+        match self.past.back_mut() {
+            Some(Entry {
+                undo: Command::Batch(undo),
+                redo: Command::Batch(redo),
+                at,
+                take: Some(last),
+            }) if open && *last == take => {
+                let same = |c: &Command| {
+                    matches!(c, Command::SetPattern { track: t, pattern: p, .. }
+                        if *t == track && *p == pattern)
+                };
+                match redo.iter_mut().find(|c| same(c)) {
+                    Some(newest) => *newest = whole(after),
+                    None => {
+                        undo.push(whole(before));
+                        redo.push(whole(after));
+                    }
+                }
+                *at = now_ms;
+            }
+            _ => self.push(Entry {
+                redo: Command::Batch(vec![whole(after)]),
+                undo: Command::Batch(vec![whole(before)]),
+                at: now_ms,
+                take: Some(take),
+            }),
+        }
+        checked(song);
+        Ok(true)
+    }
+
+    fn push(&mut self, entry: Entry) {
+        self.past.push_back(entry);
+        if self.past.len() > LIMIT {
+            self.past.pop_front();
+        }
+        self.open = true;
     }
 
     /// Whether there is something to undo.
@@ -155,6 +229,11 @@ impl History {
     pub fn clear(&mut self) {
         *self = Self::default();
     }
+}
+
+fn pattern_of(song: &Song, track: BlockId, pattern: usize) -> Option<Pattern> {
+    let lane = song.tracks().iter().find(|t| t.seq == track)?;
+    lane.patterns.get(pattern).cloned()
 }
 
 /// Every transition leaves a valid song. Debug builds check it after each
@@ -261,6 +340,69 @@ mod tests {
             undone += 1;
         }
         assert_eq!(undone, LIMIT);
+    }
+
+    /// A take's notes join one step only while nothing else happens in
+    /// between: an edit or an undo during the take starts a new step.
+    #[test]
+    fn a_take_splits_around_other_edits_and_undo() {
+        use confu_song::StepEdit;
+        let mut song = Song::factory();
+        let mut h = History::new();
+        let track = song.tracks()[0].seq;
+        let hit = |step| Command::EditStep {
+            track,
+            pattern: 0,
+            step,
+            edit: StepEdit::Velocity(0.5),
+        };
+        let original = song.clone();
+        for step in 0..3 {
+            assert!(h.record(&mut song, hit(step), 1, 0.0).unwrap());
+        }
+        h.apply(&mut song, Command::SetTempo(90.0), 0.0, true)
+            .unwrap();
+        h.record(&mut song, hit(3), 1, 0.0).unwrap();
+        h.undo(&mut song).unwrap();
+        h.record(&mut song, hit(4), 1, 0.0).unwrap();
+        h.record(&mut song, hit(5), 1, 0.0).unwrap();
+        h.record(&mut song, Command::SetTempo(100.0), 1, 0.0)
+            .unwrap();
+        let mut steps = 0;
+        while h.undo(&mut song).unwrap() {
+            steps += 1;
+        }
+        assert_eq!(steps, 4, "take, tempo, take, tempo");
+        assert_eq!(song, original);
+    }
+
+    /// A take's step holds both directions exactly: its redo turns the song
+    /// before the take into the song after it, and its undo the reverse,
+    /// even where the take wrote one step twice.
+    #[test]
+    fn a_take_step_replays_both_ways() {
+        use confu_song::StepEdit;
+        let mut song = Song::factory();
+        let original = song.clone();
+        let mut h = History::new();
+        let track = song.tracks()[0].seq;
+        let hit = |pattern, step, velocity| Command::EditStep {
+            track,
+            pattern,
+            step,
+            edit: StepEdit::Velocity(velocity),
+        };
+        for (pattern, step, velocity) in [(0, 0, 0.5), (0, 1, 0.5), (1, 0, 0.5), (0, 0, 0.25)] {
+            h.record(&mut song, hit(pattern, step, velocity), 7, 0.0)
+                .unwrap();
+        }
+        assert_eq!(h.past.len(), 1);
+        let entry = h.past.back().unwrap();
+        let mut replay = original.clone();
+        entry.redo.clone().apply(&mut replay).unwrap();
+        assert_eq!(replay, song);
+        entry.undo.clone().apply(&mut replay).unwrap();
+        assert_eq!(replay, original);
     }
 
     /// D1: history admits new edits through the registry, so a client

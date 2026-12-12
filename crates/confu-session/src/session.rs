@@ -3,10 +3,11 @@
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
 use confu_song::{Command, Song, SongError};
 
-use crate::History;
+use crate::{Effect, History, Input, Transport};
 
 /// Changes the log keeps. A watcher further behind re-reads the song.
 pub const LOG_LIMIT: usize = 1024;
@@ -65,8 +66,9 @@ impl core::fmt::Display for SessionError {
     }
 }
 
-/// The song being edited, its history and its log. Every change goes
-/// through here, so the revision counts every change exactly once.
+/// The song being edited, its history, its log and its transport. Every
+/// change goes through here, so the revision counts every change exactly
+/// once.
 #[derive(Clone, Debug)]
 pub struct Session {
     song: Song,
@@ -75,6 +77,10 @@ pub struct Session {
     /// The newest changes, oldest first; revisions are consecutive and the
     /// last one is `rev`.
     log: VecDeque<Change>,
+    transport: Transport,
+    /// The take being recorded, numbered from 1.
+    take: Option<u64>,
+    takes: u64,
 }
 
 impl Session {
@@ -85,7 +91,56 @@ impl Session {
             history: History::new(),
             rev: 0,
             log: VecDeque::new(),
+            transport: Transport::new(),
+            take: None,
+            takes: 0,
         }
+    }
+
+    /// The transport and record state.
+    pub fn transport(&self) -> &Transport {
+        &self.transport
+    }
+
+    /// Sets the tape stop Stop uses (see [`Transport::set_tape`]).
+    pub fn set_tape(&mut self, tape: Option<crate::Tape>) {
+        self.transport.set_tape(tape);
+    }
+
+    /// Feeds a press or a clock report to the transport and returns what
+    /// the engine must do. A take opens when recording starts and closes
+    /// when it stops.
+    pub fn transport_step(&mut self, input: Input) -> Vec<Effect> {
+        let effects = self.transport.step(input);
+        match (self.take, self.transport.recording()) {
+            (None, true) => {
+                self.takes += 1;
+                self.take = Some(self.takes);
+            }
+            (Some(_), false) => self.take = None,
+            _ => {}
+        }
+        effects
+    }
+
+    /// Writes a played note: while recording, into the open take, which is
+    /// one undo step however many notes it holds; otherwise as an ordinary
+    /// edit (step recording while stopped).
+    pub fn record(
+        &mut self,
+        actor: Actor,
+        command: Command,
+        now_ms: f64,
+    ) -> Result<bool, SessionError> {
+        let Some(take) = self.take else {
+            return self.apply(actor, None, command, now_ms, false);
+        };
+        let logged = command.clone();
+        let changed = self.history.record(&mut self.song, command, take, now_ms)?;
+        if changed {
+            self.append(actor, logged);
+        }
+        Ok(changed)
     }
 
     /// The song as of [`Self::rev`].
@@ -131,7 +186,7 @@ impl Session {
             .history
             .apply(&mut self.song, command, now_ms, coalesce)?;
         if changed {
-            self.record(actor, logged);
+            self.append(actor, logged);
         }
         Ok(changed)
     }
@@ -142,7 +197,7 @@ impl Session {
             return Ok(false);
         };
         self.history.undo(&mut self.song)?;
-        self.record(actor, applied);
+        self.append(actor, applied);
         Ok(true)
     }
 
@@ -152,7 +207,7 @@ impl Session {
             return Ok(false);
         };
         self.history.redo(&mut self.song)?;
-        self.record(actor, applied);
+        self.append(actor, applied);
         Ok(true)
     }
 
@@ -160,8 +215,9 @@ impl Session {
     /// the log carries on, so watchers see the new song as one change.
     pub fn load(&mut self, actor: Actor, song: Song) {
         self.history.clear();
+        self.take = None;
         self.song = song.clone();
-        self.record(actor, Command::RestoreSong(Box::new(song)));
+        self.append(actor, Command::RestoreSong(Box::new(song)));
     }
 
     /// The changes after revision `rev`, oldest first: replayed on the song
@@ -175,7 +231,7 @@ impl Session {
         Some(self.log.iter().skip((rev - oldest) as usize))
     }
 
-    fn record(&mut self, actor: Actor, command: Command) {
+    fn append(&mut self, actor: Actor, command: Command) {
         self.rev += 1;
         if self.log.len() == LOG_LIMIT {
             self.log.pop_front();
@@ -263,5 +319,69 @@ mod tests {
         assert_eq!(redo.command, Command::SetTempo(90.0));
         assert!(!session.redo(Actor::User).unwrap());
         assert_eq!(session.rev(), 3);
+    }
+
+    /// C8: a live take is one undo step, however many notes and patterns
+    /// it writes. It opens when recording starts (after the count-in) and
+    /// closes when it stops; notes outside it are steps of their own.
+    #[test]
+    fn pattern_c8_a_take_is_one_undo_step() {
+        use crate::{Clock, Input};
+        use confu_song::StepEdit;
+        let mut session = Session::new(Song::factory());
+        let original = session.song().clone();
+        let track = original.tracks()[0].seq;
+        let hit = |pattern, step| Command::EditStep {
+            track,
+            pattern,
+            step,
+            edit: StepEdit::Velocity(0.5),
+        };
+        let play = |session: &mut Session, frame| {
+            session.transport_step(Input::Clock(Clock {
+                frame,
+                rate: 48_000.0,
+                tempo: 120.0,
+                playing: true,
+            }))
+        };
+
+        session.transport_step(Input::Arm(true));
+        session.transport_step(Input::PlayPause);
+        assert!(!session.transport().recording());
+        assert!(session.record(Actor::User, hit(0, 1), 0.0).unwrap());
+        let counted = session.song().clone();
+        play(&mut session, 1);
+        assert!(session.transport().recording());
+        for (n, (pattern, step)) in [(0, 2), (0, 3), (1, 0), (0, 5)].into_iter().enumerate() {
+            assert!(
+                session
+                    .record(Actor::User, hit(pattern, step), n as f64)
+                    .unwrap()
+            );
+        }
+        assert!(!session.record(Actor::User, hit(0, 2), 9.0).unwrap());
+        let taken = session.song().clone();
+        session.transport_step(Input::Stop);
+        assert!(!session.transport().recording() && session.transport().armed());
+        assert!(session.record(Actor::User, hit(0, 7), 10.0).unwrap());
+        assert_eq!(session.rev(), 6, "the log keeps every note");
+
+        session.undo(Actor::User).unwrap();
+        assert_eq!(session.song(), &taken);
+        session.undo(Actor::User).unwrap();
+        assert_eq!(session.song(), &counted, "the whole take at once");
+        session.undo(Actor::User).unwrap();
+        assert_eq!(session.song(), &original);
+        assert!(!session.history().can_undo());
+        session.redo(Actor::User).unwrap();
+        session.redo(Actor::User).unwrap();
+        assert_eq!(session.song(), &taken);
+
+        session.transport_step(Input::PlayPause);
+        play(&mut session, 2);
+        session.record(Actor::User, hit(2, 0), 20.0).unwrap();
+        session.undo(Actor::User).unwrap();
+        assert_eq!(session.song(), &taken, "a new take is a step of its own");
     }
 }

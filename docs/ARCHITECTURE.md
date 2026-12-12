@@ -307,10 +307,17 @@ snapshot per revision.
 - Check: the mixer opens in under 30 ms; each edit stays within its
   main-thread budget.
 
-**C8 State machines.**
-- Transport: stopped → playing → tape-stop → silence.
-- Record: armed → count-in → recording → commit.
-- Their transition tables are tested, and neither is ever saved.
+**C8 Transport and record** are one pure machine in `confu-session`. The
+host feeds it presses and the engine's clock reports; each transition
+returns what the engine must do. Nothing in it is saved.
+- Play pauses where it is. Stop returns to the start, through the master's
+  tape stop when Settings has one; Stop while stopped silences everything.
+- A tape stop ends on an engine frame, never a host timer. The transport
+  stops under the run-down tape, which holds 0.4 s so tails die under it.
+- Armed, Play counts in one bar; recording is armed while playing. A live
+  take is one undo step, which restores each pattern it touched.
+- Check: the transition table, and every path of six inputs against a
+  model engine (in step, tape always let go).
 
 **C9 Selection, focus and clipboard** live in the session. Clipboard payloads
 are typed (steps, notes, track, pedal chain), versioned through C5 and
