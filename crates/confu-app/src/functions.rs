@@ -16,13 +16,11 @@ use egui::{
 };
 
 use crate::app::Action;
-use crate::pads::{COLUMNS, Grid, PAGE};
+use crate::pads::{COLUMNS, Grid, KEY_SPACE as SPLIT, PAGE};
 use crate::play::{Function, Modes, REACH, Velocity};
 use crate::seq::{CORNERS, Focus, PAD_SHADOW, mix, tray_fill};
 use crate::view;
 
-/// Between the two keys of a split row.
-const SPLIT: f32 = 4.0;
 /// A whole key's legend stacks its mark over its label this far apart; a
 /// half key's sit side by side this far apart.
 const STACK: f32 = 8.0;
@@ -68,11 +66,14 @@ struct Key {
     enabled: bool,
 }
 
-/// The column's rows, level with the pads': each a whole key or two
-/// halves, top then bottom.
+/// The column's rows, level with the pads' but for the tray's rim above
+/// the first and under the last: each a whole key or two halves, top
+/// then bottom, apart as the tray's rim is wide.
 pub fn rows(grid: &Grid) -> [Rect; 4] {
     core::array::from_fn(|row| {
-        let y = grid.pads[row * COLUMNS].y_range();
+        let pads = grid.pads[row * COLUMNS].y_range();
+        let keys = grid.functions.y_range();
+        let y = pads.min.max(keys.min)..=pads.max.min(keys.max);
         Rect::from_x_y_ranges(grid.functions.x_range(), y)
     })
 }
@@ -417,9 +418,13 @@ mod tests {
         let grid = Grid::of(Rect::from_min_size(pos2(26.0, 612.0), vec2(928.0, 602.0)));
         let rows = rows(&grid);
         for (row, rect) in rows.iter().enumerate() {
-            assert_eq!(rect.y_range(), grid.pads[row * COLUMNS].y_range());
+            let pads = grid.pads[row * COLUMNS].y_range();
+            let rim = |end: usize| if row == end { SPLIT } else { 0.0 };
+            assert_eq!(rect.top(), pads.min + rim(0));
+            assert_eq!(rect.bottom(), pads.max - rim(3));
             assert_eq!(rect.x_range(), grid.functions.x_range());
         }
+        assert_eq!(rows[0].min, grid.tray.min + vec2(SPLIT, SPLIT), "the rim");
         let [top, bottom] = halves(rows[0]);
         assert_eq!(bottom.top() - top.bottom(), SPLIT);
         assert_eq!(top.height(), bottom.height());

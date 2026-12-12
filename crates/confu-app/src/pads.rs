@@ -20,14 +20,14 @@ pub const PAGE: usize = confu_song::BAR_STEPS;
 pub const COLUMNS: usize = 4;
 const ROWS: usize = 4;
 
-/// Inside the middle: the sides, and above and below.
-const INSET: [f32; 2] = [14.0, 5.0];
-/// The bar of keys over the pads, and the gap under it.
+/// One tight space around and between the middle's parts, the bar, the
+/// pads and the tray, so each is as far from the well's edge as from the
+/// next.
+const SPACE: f32 = 10.0;
+/// Around and between the keys in the bar and in the tray.
+pub const KEY_SPACE: f32 = 4.0;
+/// The bar of keys over the pads.
 const BAR: f32 = 56.0;
-const BAR_GAP: f32 = 8.0;
-/// Around the pads in their well, and between them.
-const WELL_PAD: f32 = 5.0;
-const GAP: f32 = 10.0;
 
 /// A press resting this long holds its pad.
 pub const HOLD_MS: f64 = 360.0;
@@ -48,37 +48,36 @@ const LEAST: f64 = 0.3;
 pub struct Grid {
     /// The bar of keys over the pads.
     pub bar: Rect,
-    /// The well the pads sit in.
-    pub well: Rect,
     /// The pads, row by row from the top left.
     pub pads: [Rect; PAGE],
-    /// The function keys' column at the pads' right.
+    /// The function keys' tray at the pads' right, a column as wide as
+    /// theirs, and the keys' place in it.
+    pub tray: Rect,
     pub functions: Rect,
 }
 
 impl Grid {
     /// The parts in the middle at `middle`.
     pub fn of(middle: Rect) -> Self {
-        let inner = middle.shrink2(vec2(INSET[0], INSET[1]));
+        let inner = middle.shrink(SPACE);
         let bar = Rect::from_min_size(inner.min, vec2(inner.width(), BAR));
-        let well = Rect::from_min_max(pos2(inner.left(), bar.bottom() + BAR_GAP), inner.max);
-        let room = well.shrink(WELL_PAD);
+        let room = Rect::from_min_max(pos2(inner.left(), bar.bottom() + SPACE), inner.max);
         let n = (COLUMNS + 1) as f32;
         let size = vec2(
-            (room.width() - (n - 1.0) * GAP) / n,
-            (room.height() - (ROWS as f32 - 1.0) * GAP) / ROWS as f32,
+            (room.width() - (n - 1.0) * SPACE) / n,
+            (room.height() - (ROWS as f32 - 1.0) * SPACE) / ROWS as f32,
         );
         let at = |col: usize, row: usize| {
-            room.min + vec2(col as f32 * (size.x + GAP), row as f32 * (size.y + GAP))
+            room.min + vec2(col as f32 * (size.x + SPACE), row as f32 * (size.y + SPACE))
         };
         let pads =
             core::array::from_fn(|i| Rect::from_min_size(at(i % COLUMNS, i / COLUMNS), size));
-        let functions = Rect::from_min_max(at(COLUMNS, 0), room.max);
+        let tray = Rect::from_min_max(at(COLUMNS, 0), room.max);
         Self {
             bar,
-            well,
             pads,
-            functions,
+            tray,
+            functions: tray.shrink(KEY_SPACE),
         }
     }
 }
@@ -380,21 +379,25 @@ mod tests {
     }
 
     #[test]
-    fn the_pads_tile_the_well_four_by_four_beside_the_function_keys() {
-        let g = Grid::of(middle());
-        assert_eq!(g.bar.width(), 900.0);
-        assert_eq!(g.bar.top(), 617.0);
-        assert_eq!(g.well.top(), g.bar.bottom() + BAR_GAP);
-        assert_eq!(g.well.bottom(), middle().bottom() - INSET[1]);
-        assert_eq!(g.pads[0].size(), vec2(170.0, 122.0));
-        assert_eq!(g.pads[0].min, g.well.min + vec2(WELL_PAD, WELL_PAD));
-        assert_eq!(g.pads[5].min, g.pads[0].min + vec2(180.0, 132.0));
+    fn the_pads_tile_the_well_with_one_space_around_and_between() {
+        let (m, g) = (middle(), Grid::of(middle()));
+        assert_eq!(g.bar.min, m.min + vec2(SPACE, SPACE));
+        assert_eq!(g.bar.width(), m.width() - 2.0 * SPACE);
+        assert_eq!(g.pads[0].top(), g.bar.bottom() + SPACE);
+        assert_eq!(g.pads[0].left(), m.left() + SPACE);
+        assert_eq!(g.pads[PAGE - 1].bottom(), m.bottom() - SPACE);
+        assert_eq!(g.pads[0].size(), vec2(173.6, 121.5));
+        let pitch = g.pads[0].size() + vec2(SPACE, SPACE);
+        assert_eq!(g.pads[5].min, g.pads[0].min + pitch);
+        // The tray is a fifth column, as far from the pads and the edge.
+        assert_eq!(g.tray.left(), g.pads[COLUMNS - 1].right() + SPACE);
+        assert_eq!(g.tray.right(), m.right() - SPACE);
         assert_eq!(
-            g.pads[PAGE - 1].max,
-            pos2(g.functions.left() - GAP, g.functions.bottom())
+            g.tray.y_range(),
+            g.pads[0].top()..=g.pads[PAGE - 1].bottom()
         );
-        assert_eq!(g.functions.width(), 170.0);
-        assert_eq!(g.functions.max, g.well.max - vec2(WELL_PAD, WELL_PAD));
+        assert!((g.tray.width() - g.pads[0].width()).abs() < 1e-3);
+        assert_eq!(g.functions, g.tray.shrink(KEY_SPACE));
     }
 
     const AT: Pos2 = pos2(0.0, 0.0);

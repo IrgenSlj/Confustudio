@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use crate::app::Action;
 use crate::locks::{self, Lock};
-use crate::pads::{COLUMNS, Grid};
+use crate::pads::{COLUMNS, Grid, KEY_SPACE};
 use crate::seq::{Focus, layer, mix};
 use crate::view::{self, Asks};
 
@@ -51,9 +51,10 @@ const WHEEL_UNIT: f32 = 30.0;
 const BOX_CAPTION: f32 = 13.0;
 const BOX_CAPTION_SIZE: f32 = 10.0;
 
-/// Inside the bar, at the sides and above and below; between its parts.
-const INSIDE: Vec2 = vec2(5.0, 4.0);
-const GAP: f32 = 6.0;
+/// Around and between the bar's parts, as in the tray beside the pads.
+const GAP: f32 = KEY_SPACE;
+/// Inside a step box: its caption under the top, its figures from the sides.
+const BOX_INSIDE: Vec2 = vec2(5.0, 4.0);
 /// Widths: the caption, a preset key, the steps screen.
 const CAPTION: f32 = 60.0;
 const PRESET: f32 = 64.0;
@@ -111,7 +112,7 @@ impl Layout {
     /// The parts in `grid`'s bar. Every key is as tall as the bar's
     /// inside, a finger's width at the least.
     pub fn of(grid: &Grid) -> Self {
-        let row = grid.bar.shrink2(INSIDE);
+        let row = grid.bar.shrink(GAP);
         let key = row.height();
         let mut x = row.left();
         let mut next = |width: f32| {
@@ -446,14 +447,19 @@ fn lock_box(
     let family = FontFamily::Name(view::DISPLAY.into());
     let display = &look.tokens.styles.display_28;
     let ink = colour(c.screen_ink);
-    let top = rect.top() + INSIDE.y;
+    let top = rect.top() + BOX_INSIDE.y;
     let band = Rect::from_x_y_ranges(rect.x_range(), top..=top + BOX_CAPTION);
     let words = caption.name().to_uppercase();
     let job = word(&words, family, BOX_CAPTION_SIZE, display.tracking, ink);
     centred(&painter, band, job, ink);
     let figure = Rect::from_x_y_ranges(rect.x_range(), band.bottom()..=rect.bottom());
     let text = shown.map_or_else(|| "--".to_owned(), |(text, _)| text);
-    figures(&painter, figure.shrink2(vec2(INSIDE.x, 0.0)), &text, look);
+    figures(
+        &painter,
+        figure.shrink2(vec2(BOX_INSIDE.x, 0.0)),
+        &text,
+        look,
+    );
     ring(ui, &r, corners, look);
 }
 
@@ -830,7 +836,11 @@ mod tests {
         assert_eq!(l.dots.right(), g.pads[COLUMNS - 1].right());
         assert_eq!(l.tools[0].left(), g.functions.left());
         assert!((l.tools[2].right() - g.functions.right()).abs() < 0.01);
-        assert_eq!(l.caption.left(), g.pads[0].left(), "in line with the pads");
+        // The bar stands in line with the pads, its keys inside it as the
+        // function keys are inside their tray.
+        assert_eq!(g.bar.left(), g.pads[0].left());
+        assert_eq!(l.caption.left(), g.bar.left() + GAP);
+        assert_eq!(l.caption.top(), g.bar.top() + GAP);
     }
 
     #[test]

@@ -16,7 +16,7 @@ const GAP: f32 = 10.0;
 
 /// The transport column's width.
 const TRANSPORT: f32 = 124.0;
-/// Around the keys, and between them.
+/// Around the keys; between them only a hairline, one segmented column.
 const KEYS_PAD: f32 = 4.0;
 const KEYS_GAP: f32 = 1.0;
 /// The transport keys, top to bottom: play, stop, record, instrument.
@@ -28,9 +28,8 @@ const SCREWS: [(f32, f32); 4] = [(10.0, 18.0), (10.0, 72.0), (10.0, 105.0), (18.
 /// A screw's diameter.
 const SCREW: f32 = 12.0;
 
-/// Around the speaker's grille inside its housing: either side, and above
-/// and below.
-const SPEAKER_PAD: Vec2 = vec2(11.0, 9.0);
+/// Around the speaker's grille inside its housing, the same on every side.
+const SPEAKER_PAD: Vec2 = vec2(10.0, 10.0);
 
 /// The device's bands, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,7 +177,7 @@ mod tests {
     fn the_speaker_stands_at_the_heads_right_over_its_edges() {
         let c = Chassis::of(Rect::from_min_size(Pos2::ZERO, DEVICE));
         let (housing, grille) = c.speaker(vec2(546.0, 77.0));
-        assert_eq!(housing.size(), vec2(568.0, 95.0), "the first version's");
+        assert_eq!(housing.size(), vec2(566.0, 97.0), "as wide a rim all round");
         assert_eq!(housing.right(), c.head.right());
         assert_eq!(housing.center().y, c.head.center().y);
         assert_eq!(grille.center(), housing.center());

@@ -23,7 +23,7 @@ use egui::{
 };
 
 use crate::app::Action;
-use crate::pads::{COLUMNS, Grid, PAGE, Pads};
+use crate::pads::{COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
 use crate::play::{self, Modes, Sounding};
 use crate::view::Asks;
 use crate::{bar, functions};
@@ -38,8 +38,6 @@ pub(crate) const CORNERS: CornerRadius = CornerRadius {
 /// The middle's well and the function keys' tray.
 const WELL_CORNER: u8 = 8;
 const TRAY_CORNER: u8 = 7;
-/// The tray's rim around the keys.
-const RIM: f32 = 5.0;
 
 /// The pads' faces are drawn at this many points a texel and filtered.
 const TEXEL: f32 = 2.0;
@@ -383,7 +381,7 @@ pub fn show(
         c.recess,
         &tokens.shadows.well,
     );
-    tray(ui, grid.functions, c.recess);
+    tray(ui, &grid, c.recess);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
     bar::show(ui, &grid, session, (lit, seq.held), tokens, asks);
@@ -444,11 +442,11 @@ pub(crate) fn tray_fill(recess: Rgba) -> Rgba {
     mix(recess, Rgba::hex(0x00_00_00_ff), 1.0 - TRAY_SHADE)
 }
 
-fn tray(ui: &Ui, rect: Rect, recess: Rgba) {
-    let painter = ui.painter();
+fn tray(ui: &Ui, grid: &Grid, recess: Rgba) {
+    let (painter, rect) = (ui.painter(), grid.functions);
     let fill = tray_fill(recess);
-    let rim = CornerRadius::same(TRAY_CORNER + RIM as u8);
-    painter.rect_filled(rect.expand(RIM), rim, colour(fill));
+    let rim = CornerRadius::same(TRAY_CORNER + KEY_SPACE as u8);
+    painter.rect_filled(grid.tray, rim, colour(fill));
     let corners = CornerRadius::same(TRAY_CORNER);
     paint::rounded_box(painter, rect, corners, fill, &TRAY_SHADOW);
     let ribs = painter.with_clip_rect(rect.shrink(f32::from(TRAY_CORNER) / 2.0));

@@ -503,6 +503,10 @@ milestone.
 - Widgets live in `confu-widgets` (knob, fader, pad, meter, LED, key,
   pedal, screen) and draw the existing art and fonts.
 - The device is a fixed scene that zooms and pans, as today.
+- Spacing: a panel's inset on every side equals the gap between its
+  children, and both stay tight. A wider or narrower space is a named
+  choice: a group gap, the bezel, a segmented column, rows kept level
+  with a neighbouring grid.
 - Layout and paint time are measured during playback.
 - Check: scenario scripts drive the app headless through the semantic
   layer (D6), pressing, dragging and typing by a control's label, and
