@@ -202,10 +202,14 @@ the knobs under the screen edit its step:
   after you let go, and every edit reaches all of them: a note change
   moves each by the same interval. Double tap any pad to end the pick.
 - **COPY** copies the picked steps or, with none picked, the bar on show
-  of every track. **PASTE** and **CLEAR** work the same way.
+  of every track. **PASTE** puts copied steps from the first picked step,
+  and a copied bar on the bar on show. **CLEAR** empties the picked steps
+  or, with none picked, the whole pattern.
 - **Pages.** A pattern can be up to 64 steps, four pages of sixteen. The
-  pads follow the playhead unless you pick a page. On a keyboard, the left
-  and right arrows move the selected step and Enter switches it on or off.
+  dots over the pads show the track's bars: tap or slide along them, or
+  turn the wheel over them, to see another. The pads follow the playhead
+  unless you pick a page. On a keyboard, the left and right arrows move
+  the selected step and Enter switches it on or off.
 - **Recording.** Arm Record (Shift R) and press Play: after a bar of
   count-in, what you play on the pads is written into the steps.
 
@@ -274,7 +278,12 @@ makes a shuffle.
 
 - **Swing** comes twice: the SWING knob on the perform strip for the whole
   song, and each track's own.
-- **Length**: 1 to 64 steps per track, and each track has its own.
+- **Length**: 1 to 64 steps per track, and each track has its own. The
+  bar over the pads sets it: **‹ BAR** and **BAR ›** jump to 4, 16, 32 or
+  64 steps, **−** and **+** move it a step, and dragging the number up or
+  down moves it as far as you like. Hold a BAR key, or hold Shift, to set
+  every track at once. Steps past a shortened end are kept for when the
+  track grows again.
 - **Rate**: a step is a 1/8, a 1/16 or a 1/32 note.
 - **Transpose**: moves a whole track up to two octaves either way.
 

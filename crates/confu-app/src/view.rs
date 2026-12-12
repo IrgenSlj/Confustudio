@@ -31,6 +31,9 @@ use crate::speaker::Slide;
 /// their letters.
 pub const WORDMARK: [&str; 2] = ["wordmark-bold", "wordmark"];
 
+/// The dot face the screens' figures light in.
+pub const DISPLAY: &str = "display";
+
 /// The wordmark's size, and its inset from the head's left.
 const WORDMARK_SIZE: f32 = 38.0;
 const WORDMARK_INSET: f32 = 8.0;
@@ -598,7 +601,7 @@ fn fader(
 }
 
 /// Presses up less presses down.
-fn count(up: usize, down: usize) -> i32 {
+pub(crate) fn count(up: usize, down: usize) -> i32 {
     i32::try_from(up).unwrap_or(i32::MAX) - i32::try_from(down).unwrap_or(i32::MAX)
 }
 
@@ -638,7 +641,7 @@ fn pressed(ui: &Ui, r: &Response) -> bool {
 }
 
 /// `r` with the table's tip for `text` on hover.
-fn tip(r: Response, text: Text) -> Response {
+pub(crate) fn tip(r: Response, text: Text) -> Response {
     match text.tip_parts() {
         Some((tip, _)) => r.on_hover_text(tip),
         None => r,

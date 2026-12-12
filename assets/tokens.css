@@ -7,6 +7,9 @@
   --raised-side: var(--milk-200);
   --well: var(--grey-300);
   --recess: #bcb8ae;
+  --key-bar: #242323;
+  --dark-key: #303037;
+  --dark-key-ink: #fff8eb;
   --ink: var(--ink-900);
   --ink-muted: var(--grey-700);
   --edge: var(--grey-600);
@@ -37,6 +40,7 @@
   --unresolved: var(--orange-deep);
   --screen: #0f0c0b;
   --screen-bezel: var(--ink-950);
+  --screen-ink: #fff3d6;
   --led: #ffcd85;
   --led-ghost: #ffbc631a;
   --led-glow: #ffbc6399;
@@ -96,6 +100,9 @@
   --raised-side: #0e1830;
   --well: #081023;
   --recess: #060c1d;
+  --key-bar: #16223e;
+  --dark-key: #22304f;
+  --dark-key-ink: #fff8eb;
   --ink: var(--milk-100);
   --ink-muted: #abb1be;
   --edge: #69748d;
@@ -126,6 +133,7 @@
   --unresolved: var(--orange-led);
   --screen: #0f0c0b;
   --screen-bezel: #000000;
+  --screen-ink: #fff3d6;
   --led: #ffcd85;
   --led-ghost: #ffbc631a;
   --led-glow: #ffbc6399;

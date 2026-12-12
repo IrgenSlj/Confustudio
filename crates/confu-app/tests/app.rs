@@ -191,8 +191,9 @@ impl Driver {
             repeat: false,
             modifiers,
         };
-        self.frame(vec![event(true)]);
-        self.frame(vec![event(false)]);
+        // As the page reports them: the modifiers held change first.
+        self.frame(vec![Event::ModifiersChanged(modifiers), event(true)]);
+        self.frame(vec![event(false), Event::ModifiersChanged(Modifiers::NONE)]);
     }
 
     /// Tabs to the control named `label`.
@@ -225,6 +226,13 @@ impl Driver {
         (self.nodes.iter().map(|(_, n)| n))
             .find(|n| n.role() == Role::Status)
             .map(|n| n.value().unwrap_or_default().to_owned())
+    }
+
+    /// What the status reads out a frame on, once it has caught up with
+    /// what the last frame did.
+    fn said(&mut self) -> Option<String> {
+        self.frame(Vec::new());
+        self.status()
     }
 
     /// Taps CONFU once for each of `deck`, and asserts it dealt each once.
@@ -276,12 +284,47 @@ impl Driver {
 
     /// Drags from a control's centre by `dx` pixels, in steps.
     fn drag(&mut self, label: &str, dx: f32) {
+        self.drag_by(label, vec2(dx, 0.0));
+    }
+
+    /// Drags from a control's centre by `by` pixels, in steps.
+    fn drag_by(&mut self, label: &str, by: Vec2) {
         let from = self.centre(label);
         self.down(from);
         for k in 1..=8 {
-            self.moved(from + vec2(dx * k as f32 / 8.0, 0.0));
+            self.moved(from + by * k as f32 / 8.0);
         }
-        self.up(from + vec2(dx, 0.0));
+        self.up(from + by);
+    }
+
+    /// Steps the focused track plays in the pattern the pads show.
+    fn length(&self) -> u32 {
+        let (session, selection) = (self.app.session(), self.app.session().selection());
+        let track = selection.track().expect("a focused track");
+        let sequence = session.project().sequence(track, selection.pattern());
+        sequence.expect("a sequence").length
+    }
+
+    /// Every track's length in the pattern the pads show.
+    fn lengths(&self) -> Vec<u32> {
+        let (session, selection) = (self.app.session(), self.app.session().selection());
+        let project = session.project();
+        (project.tracks().iter())
+            .filter_map(|t| project.sequence(t.seq, selection.pattern()))
+            .map(|s| s.length)
+            .collect()
+    }
+
+    /// The bar the pads show, from 0.
+    fn bar(&self) -> usize {
+        self.app.session().selection().bar()
+    }
+
+    /// Whether the control named `label` takes presses, once the frame
+    /// after the last has drawn what it did.
+    fn enabled(&mut self, label: &str) -> bool {
+        self.frame(Vec::new());
+        !self.node(label).is_disabled()
     }
 
     /// The mixer's engine value of `param`.
@@ -1089,4 +1132,187 @@ fn keys_and_assistive_clicks_switch_pads() {
     let was = d.lit(2);
     d.assist(&Text::Pad.with(3), Action::Click, None);
     assert_ne!(d.lit(2), was, "a screen reader's press");
+}
+
+/// S1: the step keys move the length by one and the preset keys to the
+/// next of 4, 16, 32 and 64; each is one undo step, and the dot display
+/// says the new length.
+#[test]
+fn the_length_keys_step_and_jump_to_the_presets() {
+    let mut d = Driver::new();
+    assert_eq!(d.length(), 16);
+    d.tap(Text::StepLonger.name());
+    assert_eq!(d.length(), 17);
+    assert_eq!(d.said(), Some(Text::LengthSaid.with(17)));
+    d.tap(Text::LengthLonger.name());
+    assert_eq!(d.length(), 32);
+    d.tap(Text::LengthShorter.name());
+    d.tap(Text::LengthShorter.name());
+    assert_eq!(d.length(), 4);
+    assert!(!d.enabled(Text::LengthShorter.name()), "no shorter preset");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.length(), 16, "one undo a key");
+    let others = d.lengths();
+    d.tap(Text::LengthLonger.name());
+    assert_eq!(d.length(), 32);
+    let mut want = others.clone();
+    want[d.track(&d.app.session().project().tracks()[0].name.clone())] = 32;
+    assert_eq!(d.lengths(), want, "only the focused track");
+}
+
+/// S1: a held preset key, or Shift with a length key, sets every track.
+#[test]
+fn a_held_preset_sets_every_track_in_one_step() {
+    let mut d = Driver::new();
+    let before = d.lengths();
+    let at = d.centre(Text::LengthLonger.name());
+    d.down(at);
+    d.later(600.0);
+    let all = d.lengths();
+    assert!(all.iter().all(|&l| l == 32), "{all:?}");
+    assert_eq!(d.said(), Some(Text::AllLengths.with(32)));
+    d.up(at);
+    assert!(
+        d.lengths().iter().all(|&l| l == 32),
+        "the release adds nothing"
+    );
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.lengths(), before, "one undo");
+
+    d.focus_on(Text::StepShorter.name());
+    d.key("Enter", Modifiers::SHIFT);
+    assert!(d.lengths().iter().all(|&l| l == 15), "{:?}", d.lengths());
+}
+
+/// S1: the steps screen is a slider: a drag shows a length and sets it
+/// when let go, the arrows step it by one and the page keys by a bar,
+/// and a screen reader sets it.
+#[test]
+fn the_steps_screen_drags_and_takes_keys() {
+    let mut d = Driver::new();
+    let up = vec2(0.0, -80.0 * d.scale());
+    d.drag_by(Text::Steps.name(), up);
+    assert_eq!(d.length(), 26, "a step every eight points up");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.length(), 16, "one step");
+
+    d.focus_on(Text::Steps.name());
+    d.key("ArrowUp", Modifiers::NONE);
+    assert_eq!(d.length(), 17);
+    d.key("ArrowLeft", Modifiers::NONE);
+    d.key("PageUp", Modifiers::NONE);
+    assert_eq!(d.length(), 32);
+    assert_eq!(d.focused().as_deref(), Some(Text::Steps.name()), "kept");
+    d.key("PageDown", Modifiers::SHIFT);
+    assert!(d.lengths().iter().all(|&l| l == 16), "{:?}", d.lengths());
+
+    d.assist(
+        Text::Steps.name(),
+        Action::SetValue,
+        Some(ActionData::NumericValue(48.0)),
+    );
+    assert_eq!(d.length(), 48);
+    d.assist(Text::Steps.name(), Action::Increment, None);
+    assert_eq!(d.length(), 49);
+}
+
+/// S1: the dots show the track's bars; a tap, a slide, the wheel and a
+/// screen reader each show another, and those past the length do not.
+#[test]
+fn the_bar_dots_follow_a_slide_and_the_wheel() {
+    let mut d = Driver::new();
+    assert!(!d.enabled(&Text::Bar.with(2)), "past the length");
+    d.tap(&Text::Bar.with(2));
+    assert_eq!(d.bar(), 0);
+    for _ in 0..3 {
+        d.tap(Text::LengthLonger.name());
+    }
+    assert_eq!(d.length(), 64);
+    d.tap(&Text::Bar.with(3));
+    assert_eq!(d.bar(), 2);
+    assert!(d.shows(&Text::Pad.with(33)), "the pads page");
+
+    let (from, to) = (d.centre(&Text::Bar.with(1)), d.centre(&Text::Bar.with(4)));
+    d.down(from);
+    assert_eq!(d.bar(), 0);
+    for k in 1..=6 {
+        d.moved(from + (to - from) * k as f32 / 6.0);
+    }
+    d.up(to);
+    assert_eq!(d.bar(), 3, "a slide");
+
+    let over = d.centre(Text::Bars.name());
+    let wheel = |dy: f32| Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    };
+    // Turned away from the reader: back a bar, and half a bar left over.
+    let turn = 60.0 * d.scale();
+    d.frame(vec![Event::PointerMoved(over), wheel(turn)]);
+    d.idle(500.0);
+    assert_eq!(d.bar(), 2, "the wheel");
+
+    d.assist(&Text::Bar.with(1), Action::Click, None);
+    assert_eq!(d.bar(), 0, "a screen reader");
+}
+
+/// S1, C9: copy takes the shown bar of every track or the picked steps,
+/// paste lands it on the shown bar, clear empties the pattern; each is
+/// one undo step, and copying is not an edit.
+#[test]
+fn the_tools_copy_paste_and_clear_in_one_step_each() {
+    let mut d = Driver::new();
+    assert!(!d.enabled(Text::Paste.name()), "nothing copied yet");
+    let first: Vec<_> = (0..16).map(|n| d.step_at(n)).collect();
+    d.tap(Text::Copy.name());
+    assert_eq!(d.said(), Some(Text::BarCopied.with(1)));
+    assert!(d.enabled(Text::Paste.name()));
+    assert!(!d.can_undo(), "a copy is no edit");
+
+    d.tap(Text::LengthLonger.name());
+    d.tap(&Text::Bar.with(2));
+    let second: Vec<_> = (16..32).map(|n| d.step_at(n)).collect();
+    d.tap(Text::Paste.name());
+    assert_eq!((16..32).map(|n| d.step_at(n)).collect::<Vec<_>>(), first);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!((16..32).map(|n| d.step_at(n)).collect::<Vec<_>>(), second);
+
+    let song = d.app.session().project().clone();
+    d.tap(Text::Clear.name());
+    assert!((0..64).all(|n| d.step_at(n).is_none()), "the pattern");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert!(*d.app.session().project() == song, "one undo");
+
+    // Picked steps copy as steps.
+    d.tap(&Text::Bar.with(1));
+    let held = d.pad(0);
+    d.fingers(&[(1, Phase::Down, held)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, held)]);
+    d.tap(Text::Copy.name());
+    assert_eq!(d.said(), Some(Text::StepCopied.name().to_owned()));
+}
+
+/// S1: a track lengthened shows its later bars; shortened, the steps past
+/// its end are kept, and lengthened again they come back.
+#[test]
+fn a_longer_track_pages_and_keeps_its_steps_when_shortened() {
+    let mut d = Driver::new();
+    d.tap(Text::LengthLonger.name());
+    d.tap(&Text::Bar.with(2));
+    let pad = Text::Pad.with(20);
+    let was = d.lit(19);
+    d.tap(&pad);
+    assert_ne!(d.lit(19), was);
+    d.later(400.0);
+    d.tap(Text::LengthShorter.name());
+    assert_eq!((d.length(), d.bar()), (16, 0), "back on the first bar");
+    assert_ne!(d.lit(19), was, "kept past the end");
+    d.tap(Text::LengthLonger.name());
+    d.tap(&Text::Bar.with(2));
+    assert!(d.shows(&pad));
+    assert_ne!(d.lit(19), was, "and back");
 }

@@ -21,6 +21,7 @@ use egui::{
 };
 
 use crate::app::Action;
+use crate::bar;
 use crate::pads::{COLUMNS, Grid, PAGE, Pads};
 use crate::view::Asks;
 
@@ -95,7 +96,13 @@ const TRAY_SHADOW: [Layer; 1] = [layer(true, [0.0, 1.0], 3.0, 0.0, 0x00_00_00_4d
 const RIB: Rgba = Rgba::hex(0xff_ff_ff_08);
 const RIB_EVERY: f32 = 3.0;
 
-const fn layer(inset: bool, offset: [f32; 2], blur: f32, spread: f32, rgba: u32) -> Layer {
+pub(crate) const fn layer(
+    inset: bool,
+    offset: [f32; 2],
+    blur: f32,
+    spread: f32,
+    rgba: u32,
+) -> Layer {
     Layer {
         inset,
         offset,
@@ -307,7 +314,7 @@ fn glow_image(size: Vec2, [cap, led]: [Rgba; 2], accent: bool) -> ColorImage {
 }
 
 /// `a` mixed toward `b` by `t`, in the sheets' colour space.
-fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
+pub(crate) fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
     let channel = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
     Rgba {
         r: channel(a.r, b.r),
@@ -357,7 +364,10 @@ pub fn show(
         &tokens.shadows.well,
     );
     tray(ui, grid.functions, c.recess);
-    let Some(focus) = Focus::of(session) else {
+    let focus = Focus::of(session);
+    let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
+    bar::show(ui, &grid, session, lit, tokens, asks);
+    let Some(focus) = focus else {
         return;
     };
     let bar = session.selection().bar();

@@ -22,7 +22,7 @@ const ROWS: usize = 4;
 /// Inside the middle: the sides, and above and below.
 const INSET: [f32; 2] = [14.0, 5.0];
 /// The bar of keys over the pads, and the gap under it.
-const BAR: f32 = 52.0;
+const BAR: f32 = 56.0;
 const BAR_GAP: f32 = 8.0;
 /// Around the pads in their well, and between them.
 const WELL_PAD: f32 = 5.0;
@@ -297,9 +297,9 @@ mod tests {
         assert_eq!(g.bar.top(), 617.0);
         assert_eq!(g.well.top(), g.bar.bottom() + BAR_GAP);
         assert_eq!(g.well.bottom(), middle().bottom() - INSET[1]);
-        assert_eq!(g.pads[0].size(), vec2(170.0, 123.0));
+        assert_eq!(g.pads[0].size(), vec2(170.0, 122.0));
         assert_eq!(g.pads[0].min, g.well.min + vec2(WELL_PAD, WELL_PAD));
-        assert_eq!(g.pads[5].min, g.pads[0].min + vec2(180.0, 133.0));
+        assert_eq!(g.pads[5].min, g.pads[0].min + vec2(180.0, 132.0));
         assert_eq!(
             g.pads[PAGE - 1].max,
             pos2(g.functions.left() - GAP, g.functions.bottom())

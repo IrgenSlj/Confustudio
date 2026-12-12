@@ -485,6 +485,9 @@ groups! {
         raised_side: Colour = "raised-side",
         well: Colour = "well",
         recess: Colour = "recess",
+        key_bar: Colour = "key-bar",
+        dark_key: Colour = "dark-key",
+        dark_key_ink: Colour = "dark-key-ink",
         ink: Colour = "ink",
         ink_muted: Colour = "ink-muted",
         edge: Colour = "edge",
@@ -515,6 +518,7 @@ groups! {
         unresolved: Colour = "unresolved",
         screen: Colour = "screen",
         screen_bezel: Colour = "screen-bezel",
+        screen_ink: Colour = "screen-ink",
         led: Colour = "led",
         led_ghost: Colour = "led-ghost",
         led_glow: Colour = "led-glow",
@@ -726,7 +730,7 @@ styles! {
 }
 
 /// The pairs that carry text, and the marks that must stand out.
-const TEXT: [(&str, &str); 16] = [
+const TEXT: [(&str, &str); 19] = [
     ("ink", "surface"),
     ("ink", "body"),
     ("ink", "faceplate"),
@@ -743,6 +747,9 @@ const TEXT: [(&str, &str); 16] = [
     ("track-ink", "track-bass"),
     ("track-lead-ink", "track-lead"),
     ("led", "screen"),
+    ("dark-key-ink", "dark-key"),
+    ("dark-key-ink", "key-bar"),
+    ("screen-ink", "screen"),
 ];
 const MARKS: [(&str, &str); 2] = [("edge", "body"), ("focus", "body")];
 

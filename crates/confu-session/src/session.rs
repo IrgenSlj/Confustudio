@@ -205,6 +205,11 @@ impl Session {
         Some(json)
     }
 
+    /// The last copy, if any.
+    pub fn clip(&self) -> Option<&Clip> {
+        self.clipboard.as_ref()
+    }
+
     /// Pastes `text`, a clip from the system clipboard, or else the last
     /// copy, where the selection points ([`Clip::paste`]). Returns whether
     /// the song changed.

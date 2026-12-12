@@ -123,6 +123,8 @@ pub struct Page {
     primary: Option<u32>,
     /// The mouse whose main button is down: a finger until it lifts.
     mouse: Option<u32>,
+    /// The modifier keys held, as the last record told.
+    held: Modifiers,
 }
 
 impl Default for Page {
@@ -132,6 +134,7 @@ impl Default for Page {
             pixels_per_point: 1.0,
             primary: None,
             mouse: None,
+            held: Modifiers::NONE,
         }
     }
 }
@@ -219,12 +222,14 @@ impl Page {
                 // The page reports where the view goes; egui, where the
                 // content goes.
                 let delta = -vec2(f.f32()?, f.f32()?);
+                let modifiers = modifiers(f.u32()?);
+                self.hold(modifiers, events);
                 events.push(Event::MouseWheel {
                     unit,
                     delta,
                     phase: TouchPhase::Move,
                     source: MouseWheelSource::Unknown,
-                    modifiers: modifiers(f.u32()?),
+                    modifiers,
                 });
             }
             input::KEY => {
@@ -232,6 +237,7 @@ impl Page {
                 let modifiers = modifiers(mods);
                 let code = f.str()?;
                 let name = f.text()?;
+                self.hold(modifiers, events);
                 if let Some(key) = Key::from_name(name) {
                     events.push(Event::Key {
                         key,
@@ -251,7 +257,15 @@ impl Page {
             }
             input::TEXT => events.push(Event::Text(f.text()?.to_owned())),
             input::PASTE => events.push(Event::Paste(f.text()?.to_owned())),
-            input::FOCUS => events.push(Event::WindowFocused(f.u32()? != 0)),
+            input::FOCUS => {
+                let focused = f.u32()? != 0;
+                // Keys let go elsewhere never come back up: egui lets go
+                // of them all.
+                if !focused {
+                    self.held = Modifiers::NONE;
+                }
+                events.push(Event::WindowFocused(focused));
+            }
             input::CLOCK => host.push(Host::Clock {
                 frame: f.u64()?,
                 rate: f.f64()?,
@@ -277,6 +291,7 @@ impl Page {
         let (phase, id, kind, button) = (f.u32()?, f.u32()?, f.u32()?, f.u32()?);
         let pos = pos2(f.f32()?, f.f32()?);
         let (force, modifiers) = (f.f32()?, modifiers(f.u32()?));
+        self.hold(modifiers, events);
         if let Some(phase) = self.contact(phase, id, kind, button) {
             host.push(Host::Touch(Touch {
                 contact: u64::from(id),
@@ -340,6 +355,16 @@ impl Page {
 }
 
 impl Page {
+    /// Tells egui the modifier keys `now` held when they changed: its
+    /// input reads them from that alone, and a click with Shift held
+    /// means more than one without.
+    fn hold(&mut self, now: Modifiers, events: &mut Vec<Event>) {
+        if now != self.held {
+            self.held = now;
+            events.push(Event::ModifiersChanged(now));
+        }
+    }
+
     /// What a pointer record is to the gesture kernel: every finger and pen
     /// contact, and the mouse only while its main button is down. A pointer
     /// that leaves the page keeps its contact: the page captures it.
@@ -810,6 +835,35 @@ mod tests {
             input.events[..],
             [Event::MouseWheel { unit: MouseWheelUnit::Point, delta, .. }] if delta == vec2(-3.0, -40.0)
         ));
+    }
+
+    /// egui reads the modifiers held from their changes alone: a key that
+    /// brings Shift tells it once, and leaving the page lets go of it.
+    #[test]
+    fn the_modifiers_held_reach_egui_when_they_change() {
+        let shift = |down: u32, mods: u32| {
+            let mut b = Vec::new();
+            for n in [down, 0, mods, 0] {
+                b.extend_from_slice(&n.to_le_bytes());
+            }
+            b.extend_from_slice(b"Shift");
+            b
+        };
+        let mut page = Page::default();
+        let mut r = Records::default();
+        r.push(input::KEY, &shift(1, input::SHIFT))
+            .push(input::KEY, &shift(1, input::SHIFT))
+            .push(input::FOCUS, &0_u32.to_le_bytes())
+            .push(input::KEY, &shift(0, 0));
+        let (input, _, malformed) = read(&mut page, &r);
+        assert_eq!(malformed, None);
+        let held: Vec<_> = (input.events.iter())
+            .filter_map(|e| match e {
+                Event::ModifiersChanged(m) => Some(m.shift),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(held, [true], "once, and egui itself lets go on leaving");
     }
 
     #[test]

@@ -92,6 +92,24 @@ strings! {
     PadVelocity: "Velocity {} %";
     PastLength: "Past the track's length";
 
+    // The bar over the pads.
+    Length: "Length";
+    LengthShorter: "Shorter length preset", "The next of 4, 16, 32 and 64 steps down. Hold it, or hold Shift, for every track. [More](#pads-and-steps)";
+    LengthLonger: "Longer length preset", "The next of 4, 16, 32 and 64 steps up. Hold it, or hold Shift, for every track.";
+    StepShorter: "One step shorter", "Hold Shift for every track.";
+    StepLonger: "One step longer", "Hold Shift for every track.";
+    Steps: "Steps", "How many steps the track plays before it loops. Drag up or down to change it.";
+    Bars: "Bars", "The track's bars. Tap or slide to show one on the pads.";
+    Bar: "Bar {}";
+    Copy: "Copy", "Copy the picked steps, or else this bar of every track.";
+    Paste: "Paste", "Paste from the first picked step, or else onto this bar.";
+    Clear: "Clear", "Empty the picked steps, or else the whole pattern of every track.";
+    LengthSaid: "Length {}";
+    AllLengths: "All lengths {}";
+    BarCopied: "Bar {} copied";
+    StepCopied: "Step copied";
+    StepsCopied: "{} steps copied";
+
     // Key command groups.
     Transport: "Transport";
     Views: "Views";

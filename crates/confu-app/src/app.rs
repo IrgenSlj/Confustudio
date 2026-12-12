@@ -9,7 +9,7 @@
 //! the finger is, and egui's events turn into points at the scale of the
 //! frame they landed on.
 
-use confu_session::{Actor, Clock, Input, Select, Session, State};
+use confu_session::{Actor, Clip, Clock, Input, Select, Session, State};
 use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
@@ -25,6 +25,7 @@ use egui::{
     PlatformOutput, Pos2, RawInput, Rect, TextStyle, TexturesDelta, Vec2, ViewportId, pos2, vec2,
 };
 
+use crate::bar;
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
@@ -67,6 +68,20 @@ pub enum Action {
     Area(Area),
     /// Change what the person works on.
     Select(Select),
+    /// Set the focused track's length, or every track's.
+    Length {
+        /// Steps.
+        length: u32,
+        /// Every track's, not only the focused one's.
+        every: bool,
+    },
+    /// Copy the picked steps, or else the shown bar of every track, into
+    /// the device's own clipboard.
+    Copy,
+    /// Paste the device's last copy where the selection points.
+    Paste,
+    /// Empty the picked steps, or else the pattern of every track.
+    Clear,
 }
 
 /// Two bench taps closer than this fit the device.
@@ -563,6 +578,10 @@ impl App {
                 Action::Fit => self.view(Stage::FIT),
                 Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
                 Action::Select(change) => self.session.select(change),
+                Action::Length { length, every } => self.length(length, every, now_ms),
+                Action::Copy => self.copy(now_ms),
+                Action::Paste => (self.session.paste(Actor::User, None, now_ms)).unwrap_or(false),
+                Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
             };
         }
         for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
@@ -572,6 +591,39 @@ impl App {
         }
         self.session.expire(now_ms);
         changed
+    }
+
+    /// Sets the focused track's length, or every track's, and says so.
+    fn length(&mut self, length: u32, every: bool, now_ms: f64) -> bool {
+        let edit = bar::lengths(&self.session, length, every);
+        let changed = edit.is_some_and(|edit| {
+            (self.session.apply(Actor::User, None, edit, now_ms)).unwrap_or(false)
+        });
+        if changed {
+            let said = if every {
+                Text::AllLengths
+            } else {
+                Text::LengthSaid
+            };
+            self.speaker.say(&said.with(length), now_ms);
+        }
+        changed
+    }
+
+    /// Copies into the device's clipboard, not the system's: the key on
+    /// the device leaves what the person copied elsewhere alone. Says
+    /// what it copied.
+    fn copy(&mut self, now_ms: f64) -> bool {
+        if self.session.copy().is_none() {
+            return false;
+        }
+        let said = match self.session.clip() {
+            Some(Clip::Steps(steps)) if steps.len() == 1 => Text::StepCopied.name().to_owned(),
+            Some(Clip::Steps(steps)) => Text::StepsCopied.with(steps.len()),
+            _ => Text::BarCopied.with(self.session.selection().bar() + 1),
+        };
+        self.speaker.say(&said, now_ms);
+        true
     }
 
     /// Brings the device home at `now_ms`: fitted, the focus let go and a
@@ -864,11 +916,13 @@ impl App {
 }
 
 /// The device's faces: labels in Saira at weight 600 and width 125,
-/// values in Martian Mono 500. Each is its latin subset with the extended
-/// latin behind it; the Saira files are static instances of the variable
-/// subsets beside them (assets/fonts/licenses).
+/// values in Martian Mono 500, the screens' figures in Doto 700 with its
+/// rounded dots. Each is its latin subset with the extended latin behind
+/// it, but Doto: its printable ASCII, Martian Mono behind. The Saira and
+/// Doto files are static instances of the variable subsets beside them
+/// (assets/fonts/licenses).
 fn fonts() -> FontDefinitions {
-    let faces: [(&str, FontFamily, &'static [u8]); 6] = [
+    let faces: [(&str, FontFamily, &'static [u8]); 7] = [
         (
             "Saira Label",
             FontFamily::Proportional,
@@ -888,6 +942,11 @@ fn fonts() -> FontDefinitions {
             "Martian Mono Ext",
             FontFamily::Monospace,
             include_bytes!("../../../assets/fonts/MartianMono-500-latin-ext.ttf"),
+        ),
+        (
+            "Doto",
+            FontFamily::Name(view::DISPLAY.into()),
+            include_bytes!("../../../assets/fonts/Doto-700-ascii.ttf"),
         ),
         // The wordmark's own letters only.
         (
@@ -912,6 +971,11 @@ fn fonts() -> FontDefinitions {
             .or_default()
             .push(name.to_owned());
     }
+    (fonts
+        .families
+        .entry(FontFamily::Name(view::DISPLAY.into()))
+        .or_default())
+    .push("Martian Mono".to_owned());
     fonts
 }
 
