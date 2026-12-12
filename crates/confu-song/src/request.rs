@@ -11,10 +11,11 @@ use crate::{
 };
 
 impl Command {
-    /// Decode a JSON command. Document-specific validation happens on apply.
-    /// The schema uses stable numeric block and track IDs throughout.
+    /// Decode a JSON command, refusing any key it does not read.
+    /// Document-specific validation happens on apply. The schema uses
+    /// stable numeric block and track IDs throughout.
     pub fn from_value(value: &Value) -> Result<Self, SongError> {
-        read(&Reader::root(value), 0)
+        Reader::strict(value, |r| read(r, 0))
     }
 }
 
@@ -88,55 +89,58 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
         }),
         "editStep" => {
             let e = r.field("edit")?;
-            let num = |key| e.field(key).and_then(|v| v.number());
-            let edit = if e.optional("reset").is_some() {
-                StepEdit::Reset
-            } else if e.optional("velocity").is_some() {
-                StepEdit::Velocity(num("velocity")?)
-            } else if let Some(note) = e.optional("note") {
-                StepEdit::Note(note.semitones()?)
-            } else if let Some(played) = e.optional("played") {
-                StepEdit::Played {
-                    note: played.field("note")?.semitones()?,
-                    chord: played
-                        .field("chord")?
-                        .items()?
-                        .iter()
-                        .map(|n| n.semitones())
-                        .collect::<Result<_, _>>()?,
-                    velocity: played.field("velocity")?.number()?,
-                }
-            } else if e.optional("micro").is_some() {
-                StepEdit::Micro(num("micro")?)
-            } else if e.optional("chance").is_some() {
-                StepEdit::Chance(num("chance")?)
-            } else if let Some(c) = e.optional("condition") {
-                StepEdit::Condition(c.integer_in(0, 99)?)
-            } else if let Some(c) = e.optional("ratchet") {
-                StepEdit::Ratchet(c.integer_in(0, 99)?)
-            } else if let Some(l) = e.optional("length") {
-                StepEdit::Length(l.non_null().map(|v| v.number()).transpose()?)
-            } else if let Some(a) = e.optional("accent") {
-                StepEdit::Accent(a.boolean()?)
-            } else if let Some(c) = e.optional("chord") {
-                StepEdit::Chord(
-                    c.items()?
-                        .iter()
-                        .map(|n| n.semitones())
-                        .collect::<Result<_, _>>()?,
-                )
-            } else if e.optional("pitch").is_some() {
-                StepEdit::Pitch(num("pitch")?)
-            } else if let Some(id) = e.optional("lock") {
-                StepEdit::Lock(
-                    id.string()?.to_owned(),
+            // The one key present names the edit; `null` is a value here
+            // (it clears a length or a lock), not an absent key.
+            const EDITS: [&str; 13] = [
+                "reset",
+                "velocity",
+                "note",
+                "played",
+                "micro",
+                "chance",
+                "condition",
+                "ratchet",
+                "length",
+                "accent",
+                "chord",
+                "pitch",
+                "lock",
+            ];
+            let Some(kind) = EDITS.into_iter().find(|key| e.value.get(key).is_some()) else {
+                return Err(e.error("unknown step edit"));
+            };
+            let v = e.field(kind)?;
+            let chord = |v: &Reader<'_>| {
+                v.items()?
+                    .iter()
+                    .map(|n| n.semitones())
+                    .collect::<Result<_, _>>()
+            };
+            let edit = match kind {
+                "reset" if v.boolean()? => StepEdit::Reset,
+                "reset" => return Err(v.error("expected true")),
+                "velocity" => StepEdit::Velocity(v.number()?),
+                "note" => StepEdit::Note(v.semitones()?),
+                "played" => StepEdit::Played {
+                    note: v.field("note")?.semitones()?,
+                    chord: chord(&v.field("chord")?)?,
+                    velocity: v.field("velocity")?.number()?,
+                },
+                "micro" => StepEdit::Micro(v.number()?),
+                "chance" => StepEdit::Chance(v.number()?),
+                "condition" => StepEdit::Condition(v.integer_in(0, 99)?),
+                "ratchet" => StepEdit::Ratchet(v.integer_in(0, 99)?),
+                "length" => StepEdit::Length(v.non_null().map(|v| v.number()).transpose()?),
+                "accent" => StepEdit::Accent(v.boolean()?),
+                "chord" => StepEdit::Chord(chord(&v)?),
+                "pitch" => StepEdit::Pitch(v.number()?),
+                _ => StepEdit::Lock(
+                    v.string()?.to_owned(),
                     e.field("value")?
                         .non_null()
                         .map(|v| v.number())
                         .transpose()?,
-                )
-            } else {
-                return Err(e.error("unknown step edit"));
+                ),
             };
             Ok(Command::EditStep {
                 track: track()?,
@@ -157,8 +161,7 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
         }),
         "setAutomation" => {
             let field = r.field("automation")?;
-            let automation =
-                crate::Automation::from_value(field.value).map_err(|m| field.error(&m))?;
+            let automation = crate::Automation::read(&field)?;
             Ok(Command::SetAutomation {
                 track: track()?,
                 automation: Box::new(automation),
@@ -274,5 +277,133 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
         )),
         "batch" => Err(r.error("batch commands nested too deeply")),
         _ => Err(kind.error("unknown command type")),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use alloc::format;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    use super::*;
+    use crate::error::SongError;
+
+    fn decode(text: &str) -> Result<Command, SongError> {
+        Command::from_value(&confu_json::parse(text).unwrap())
+    }
+
+    /// `value` with `stray: 1` added to the object at `path` (dotted keys
+    /// and array indices).
+    pub(crate) fn with_stray_key(mut value: Value, path: &str) -> Value {
+        let mut segments: Vec<&str> = path.split('.').collect();
+        let stray = segments.pop().unwrap();
+        let mut at = &mut value;
+        for segment in segments {
+            at = match at {
+                Value::Object(fields) => {
+                    &mut fields.iter_mut().find(|(k, _)| k == segment).unwrap().1
+                }
+                Value::Array(items) => &mut items[segment.parse::<usize>().unwrap()],
+                _ => panic!("no `{segment}` in {path}"),
+            };
+        }
+        let Value::Object(fields) = at else {
+            panic!("{path} is not in an object")
+        };
+        fields.push((stray.into(), Value::Number(1.0)));
+        value
+    }
+
+    /// C4: a command holding a key its decoder never reads is refused and
+    /// the error names that key, at any depth: a misspelt or misplaced
+    /// field is an error, never an edit that silently does less.
+    #[test]
+    fn pattern_c4_a_command_refuses_keys_no_decoder_reads() {
+        let step = r#""type":"editStep","track":0,"pattern":0,"step":0"#;
+        let cases: [(String, &str); 7] = [
+            (r#"{"type":"setTempo","value":120}"#.into(), "ramp"),
+            (
+                format!(r#"{{{step},"edit":{{"velocity":0.5}}}}"#),
+                "edit.note",
+            ),
+            (
+                format!(r#"{{{step},"edit":{{"lock":"cutoff","value":0.5}}}}"#),
+                "edit.bar",
+            ),
+            (
+                r#"{"type":"insertBlock","index":0,"chain":{"kind":"master"},
+                    "block":{"id":40,"module":"confu.overdrive"}}"#
+                    .into(),
+                "chain.instrument",
+            ),
+            (
+                r#"{"type":"insertBlock","index":0,"chain":{"kind":"master"},
+                    "block":{"id":40,"module":"confu.overdrive"}}"#
+                    .into(),
+                "block.preset",
+            ),
+            (
+                r#"{"type":"batch","commands":[{"type":"setSwing","value":0.1},
+                    {"type":"batch","commands":[{"type":"setSwing","value":0}]}]}"#
+                    .into(),
+                "commands.1.commands.0.ramp",
+            ),
+            (
+                r#"{"type":"setAutomation","track":0,"automation":{"lfos":[{
+                    "param":"cutoff","rate":1,"depth":0.5,"shape":[]}]}}"#
+                    .into(),
+                "automation.lfos.0.sync",
+            ),
+        ];
+        for (text, path) in cases {
+            let clean = confu_json::parse(&text).unwrap();
+            assert!(Command::from_value(&clean).is_ok(), "{text}");
+            assert_eq!(
+                Command::from_value(&with_stray_key(clean, path)),
+                Err(SongError::Schema {
+                    path: path.into(),
+                    message: "unexpected key".into()
+                }),
+            );
+        }
+    }
+
+    /// C4: `null` reads as an absent optional key, except where the
+    /// decoder takes it as a value: clearing a step length or a lock.
+    #[test]
+    fn pattern_c4_null_is_absent_unless_it_is_the_value() {
+        let edit = |edit: &str| {
+            decode(&format!(
+                r#"{{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{edit}}}"#
+            ))
+            .map(|command| match command {
+                Command::EditStep { edit, .. } => edit,
+                other => panic!("{other:?}"),
+            })
+        };
+        assert_eq!(edit(r#"{"length":null}"#), Ok(StepEdit::Length(None)));
+        assert_eq!(edit(r#"{"length":2}"#), Ok(StepEdit::Length(Some(2.0))));
+        assert_eq!(
+            edit(r#"{"lock":"cutoff","value":null}"#),
+            Ok(StepEdit::Lock(String::from("cutoff"), None))
+        );
+        assert_eq!(edit(r#"{"reset":true}"#), Ok(StepEdit::Reset));
+        assert!(edit(r#"{"reset":false}"#).is_err());
+        assert!(edit("{}").is_err());
+        assert_eq!(
+            decode(r#"{"type":"setTrackColour","track":0,"colour":null}"#),
+            Ok(Command::SetTrackColour {
+                track: 0,
+                colour: None
+            })
+        );
+        assert_eq!(
+            decode(r#"{"type":"setAutomation","track":0,"automation":{"lanes":null,"lfos":[]}}"#),
+            Ok(Command::SetAutomation {
+                track: 0,
+                automation: Box::default()
+            })
+        );
     }
 }

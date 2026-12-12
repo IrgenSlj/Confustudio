@@ -214,7 +214,7 @@
 {"id":"pattern.C1","area":"pattern","behaviour":"Song, session, control and legacy crates","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C1","check":"test named by the row id","milestone":"M3","passes":false},
 {"id":"pattern.C2","area":"pattern","behaviour":"Commands with inverses, copy-on-write","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C2","check":"cargo test -p confu-song -p confu-session -- pattern_c2 song_undo_audit","milestone":"M3","passes":true},
 {"id":"pattern.C3","area":"pattern","behaviour":"Identity","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C3","check":"cargo test -p confu-song pattern_c3","milestone":"M3","passes":true},
-{"id":"pattern.C4","area":"pattern","behaviour":"Strict schema and codegen","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C4","check":"test named by the row id","milestone":"M3","passes":false},
+{"id":"pattern.C4","area":"pattern","behaviour":"Strict schema and codegen","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C4","check":"cargo test -p confu-json -p confu-song pattern_c4","milestone":"M3","passes":false},
 {"id":"pattern.C5","area":"pattern","behaviour":"Migrations","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C5","check":"test named by the row id","milestone":"M3","passes":false},
 {"id":"pattern.C6","area":"pattern","behaviour":"Invariants","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C6","check":"cargo test -p confu-song pattern_c6","milestone":"M3","passes":true},
 {"id":"pattern.C7","area":"pattern","behaviour":"One revisioned log","source":"docs/ARCHITECTURE.md","decision":"new","spec":"C7","check":"cargo test -p confu-session -- pattern_c7 session::tests","milestone":"M3","passes":true},

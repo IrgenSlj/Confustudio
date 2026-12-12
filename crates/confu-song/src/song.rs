@@ -468,6 +468,9 @@ pub struct Song {
     pub(crate) samples: BTreeMap<BlockId, SampleRef>,
     /// Exactly [`SCENES`] scenes.
     pub(crate) scenes: Vec<Scene>,
+    /// Data other tools keep in the song, an object this build never
+    /// reads: kept as it is, so a save does not lose it.
+    pub(crate) extensions: Option<Value>,
 }
 
 impl Song {
@@ -694,6 +697,7 @@ impl Song {
             params,
             samples: BTreeMap::new(),
             scenes: vec![Scene::default(); SCENES],
+            extensions: None,
         }
     }
 
@@ -744,13 +748,15 @@ impl Song {
         Self::from_value(&value)
     }
 
-    /// Reads a song value in the current format ([`VERSION`]).
+    /// Reads a song value in the current format ([`VERSION`]). Every key
+    /// must be one this build reads; other tools keep their data under
+    /// `extensions`.
     pub fn from_value(v: &Value) -> Result<Self, SongError> {
         let version = Reader::root(v).field("version")?.number()?;
         if version != f64::from(VERSION) {
             return Err(SongError::UnknownVersion(version.to_string()));
         }
-        Self::from_value_current(v)
+        Reader::strict(v, Self::read)
     }
 
     /// Block IDs that no block or track uses, smallest first: the IDs a new
@@ -905,12 +911,14 @@ impl Song {
                 ),
             ));
         }
+        if let Some(extensions) = &self.extensions {
+            fields.push(("extensions", extensions.clone()));
+        }
         obj(fields)
     }
 
     /// Reads a song value of the current version (no migration).
-    pub(crate) fn from_value_current(v: &Value) -> Result<Self, SongError> {
-        let r = Reader::root(v);
+    fn read(r: &Reader<'_>) -> Result<Self, SongError> {
         let topology = r.field("routing")?.topology()?;
         let tracks = r
             .field("tracks")?
@@ -930,6 +938,13 @@ impl Song {
             params: BTreeMap::new(),
             samples: BTreeMap::new(),
             scenes: Vec::new(),
+            extensions: r
+                .optional("extensions")
+                .map(|e| match e.value {
+                    Value::Object(_) => Ok(e.keep()),
+                    _ => Err(e.error("expected an object")),
+                })
+                .transpose()?,
         };
         let sampler = song
             .topology
@@ -1258,6 +1273,33 @@ pub struct Reader<'a> {
     /// The value read.
     pub value: &'a Value,
     path: String,
+    /// Where a strict read records each value it reaches.
+    seen: Option<&'a RefCell<Vec<usize>>>,
+}
+
+/// A value's identity within its document.
+fn address(value: &Value) -> usize {
+    core::ptr::from_ref(value).addr()
+}
+
+/// The path to the first object key under `value` whose value no reader
+/// reached, innermost segment first.
+fn unread(value: &Value, seen: &[usize]) -> Option<Vec<String>> {
+    let mut path = match value {
+        Value::Object(fields) => fields.iter().find_map(|(key, v)| {
+            if seen.binary_search(&address(v)).is_err() {
+                return Some((vec![], key.clone()));
+            }
+            unread(v, seen).map(|path| (path, key.clone()))
+        }),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, v)| unread(v, seen).map(|path| (path, i.to_string()))),
+        _ => None,
+    }?;
+    path.0.push(path.1);
+    Some(path.0)
 }
 
 impl<'a> Reader<'a> {
@@ -1274,16 +1316,65 @@ impl<'a> Reader<'a> {
         Self {
             value,
             path: String::new(),
+            seen: None,
+        }
+    }
+
+    /// Reads `value` with `read`, then refuses it if it holds a key that
+    /// `read` never looked at: a strict read accepts nothing it would
+    /// silently drop, at any depth. A duplicate key never gets this far;
+    /// the parser refuses it.
+    pub fn strict<T>(
+        value: &Value,
+        read: impl FnOnce(&Reader<'_>) -> Result<T, SongError>,
+    ) -> Result<T, SongError> {
+        let seen = RefCell::new(Vec::new());
+        let out = read(&Reader {
+            value,
+            path: String::new(),
+            seen: Some(&seen),
+        })?;
+        let mut seen = seen.into_inner();
+        seen.sort_unstable();
+        match unread(value, &seen) {
+            None => Ok(out),
+            Some(mut path) => {
+                path.reverse();
+                Err(schema(path.join("."), "unexpected key"))
+            }
         }
     }
 
     fn child(&self, key: &str, value: &'a Value) -> Self {
+        if let Some(seen) = self.seen {
+            seen.borrow_mut().push(address(value));
+        }
         let path = if self.path.is_empty() {
             key.to_owned()
         } else {
             format!("{}.{key}", self.path)
         };
-        Self { value, path }
+        Self {
+            value,
+            path,
+            seen: self.seen,
+        }
+    }
+
+    /// This value as it is, everything under it counted as read.
+    pub fn keep(&self) -> Value {
+        fn mark(value: &Value, seen: &mut Vec<usize>) {
+            seen.push(address(value));
+            match value {
+                Value::Object(fields) => fields.iter().for_each(|(_, v)| mark(v, seen)),
+                Value::Array(items) => items.iter().for_each(|v| mark(v, seen)),
+                _ => {}
+            }
+        }
+        if let Some(seen) = self.seen {
+            mark(self.value, &mut seen.borrow_mut());
+        }
+        self.value.clone()
     }
 
     /// A schema error at this path.
@@ -1308,15 +1399,14 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// An optional field of an object.
+    /// An optional field of an object; `null` reads as absent.
     pub fn optional(&self, key: &str) -> Option<Self> {
         self.value
             .get(key)
-            .filter(|v| !matches!(v, Value::Null))
             .map(|v| self.child(key, v))
+            .filter(|r| !matches!(r.value, Value::Null))
     }
 
-    /// Itself, unless it is `null`.
     /// This value, unless it is `null`.
     pub fn non_null(&self) -> Option<Self> {
         (!matches!(self.value, Value::Null)).then(|| self.clone())
@@ -1498,8 +1588,7 @@ impl<'a> Reader<'a> {
         let mut track = r.empty_track()?;
         track.target_type = target_type;
         if let Some(automation) = r.optional("automation") {
-            let parsed =
-                Automation::from_value(automation.value).map_err(|m| automation.error(&m))?;
+            let parsed = Automation::read(&automation)?;
             parsed
                 .check(track.target_descriptor())
                 .map_err(|m| automation.error(&m))?;
@@ -1743,6 +1832,54 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::request::tests::with_stray_key;
+
+    const RICH: &str = include_str!("../../../tests/legacy/songs/v17-rich.json");
+
+    /// C4: a song holding a key no reader reads is refused, the error
+    /// naming that key, so a save never loses data without saying so.
+    #[test]
+    fn pattern_c4_a_song_refuses_keys_no_reader_reads() {
+        let rich = confu_json::parse(RICH).unwrap();
+        Song::from_value(&rich).unwrap();
+        for path in [
+            "bpm",
+            "arrangement.0.repeat",
+            "tracks.0.mute",
+            "tracks.0.patterns.0.0.probability",
+            "routing.sends",
+            "routing.voices.0.instrument.preset",
+            "routing.returns.0.level",
+            "routing.master.0.preset",
+            "scenes.0.name",
+        ] {
+            assert_eq!(
+                Song::from_value(&with_stray_key(rich.clone(), path)),
+                Err(schema(path.into(), "unexpected key")),
+            );
+        }
+    }
+
+    /// C4: data other tools keep under `extensions` comes back out exactly
+    /// as it went in; anything but an object there is refused.
+    #[test]
+    fn pattern_c4_extensions_survive_a_round_trip() {
+        let with = |extensions: &str| {
+            let text = RICH.trim_end().strip_suffix('}').unwrap();
+            confu_json::parse(&format!("{text},\"extensions\":{extensions}}}")).unwrap()
+        };
+        let kept = with(r#"{"other.tool":{"take":[1,{"b":null}],"z":"\u00e9"},"a":true}"#);
+        let song = Song::from_value(&kept).unwrap();
+        assert_eq!(song.to_value(), kept);
+        assert_eq!(Song::from_json(&song.to_json()), Ok(song));
+        let none = Song::from_value(&with("null")).unwrap();
+        assert_eq!(none.extensions, None);
+        assert_eq!(none, Song::from_json(RICH).unwrap());
+        assert_eq!(
+            Song::from_value(&with("[1]")),
+            Err(schema("extensions".into(), "expected an object"))
+        );
+    }
 
     /// C6: `validate` refuses a song that breaks any invariant the reader
     /// holds, so an edit can never leave the song in a state that would not

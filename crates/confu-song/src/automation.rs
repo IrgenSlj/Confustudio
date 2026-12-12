@@ -10,7 +10,8 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_sdk::ModuleDescriptor;
 
-use crate::song::STEPS;
+use crate::error::SongError;
+use crate::song::{Reader, STEPS};
 
 /// Most lanes on a track.
 pub const LANES: usize = 4;
@@ -214,71 +215,56 @@ impl Automation {
     }
 
     /// Reads automation JSON (shape only; [`Automation::check`] validates).
-    pub fn from_value(v: &Value) -> Result<Self, String> {
-        let items = |v: Option<&Value>, what: &str| {
-            v.and_then(Value::as_array)
-                .map(<[Value]>::to_vec)
-                .ok_or_else(|| format!("`{what}` must be an array"))
-        };
-        let text = |v: &Value, field: &str| {
-            v.get(field)
-                .and_then(Value::as_str)
-                .map(String::from)
-                .ok_or_else(|| format!("`{field}` must be a string"))
-        };
-        let number = |v: &Value, field: &str| {
-            v.get(field)
-                .and_then(Value::as_f64)
-                .ok_or_else(|| format!("`{field}` must be a number"))
-        };
-        let points = |v: Option<&Value>| -> Result<Vec<Breakpoint>, String> {
-            items(v, "points")?
+    pub fn read(r: &Reader<'_>) -> Result<Self, SongError> {
+        let points = |r: Reader<'_>| -> Result<Vec<Breakpoint>, SongError> {
+            r.items()?
                 .iter()
-                .map(|p| {
-                    let n: Option<Vec<f64>> = p
-                        .as_array()
-                        .map(|a| a.iter().map(Value::as_f64).collect())
-                        .and_then(|n: Option<Vec<f64>>| n);
-                    match n.as_deref() {
-                        Some(&[at, value, tension]) => Ok(Breakpoint { at, value, tension }),
-                        _ => Err("each point must be [at, value, tension]".into()),
-                    }
+                .map(|p| match p.items()?.as_slice() {
+                    [at, value, tension] => Ok(Breakpoint {
+                        at: at.number()?,
+                        value: value.number()?,
+                        tension: tension.number()?,
+                    }),
+                    _ => Err(p.error("expected [at, value, tension]")),
                 })
                 .collect()
         };
-        let lanes = match v.get("lanes") {
-            None => Vec::new(),
-            some => items(some, "lanes")?
-                .iter()
-                .map(|lane| {
-                    Ok(Lane {
-                        param: text(lane, "param")?,
-                        points: points(lane.get("points"))?,
-                    })
-                })
-                .collect::<Result<_, String>>()?,
+        let list = |key| {
+            r.optional(key)
+                .map(|list| list.items())
+                .transpose()
+                .map(Option::unwrap_or_default)
         };
-        let lfos = match v.get("lfos") {
-            None => Vec::new(),
-            some => items(some, "lfos")?
-                .iter()
-                .map(|lfo| {
-                    let retrigger = lfo
-                        .get("retrigger")
-                        .and_then(Value::as_str)
-                        .unwrap_or("free");
-                    Ok(Lfo {
-                        param: text(lfo, "param")?,
-                        rate: number(lfo, "rate")?,
-                        depth: number(lfo, "depth")?,
-                        phase: lfo.get("phase").and_then(Value::as_f64).unwrap_or(0.0),
-                        retrigger: Retrigger::parse(retrigger)
-                            .ok_or_else(|| format!("unknown retrigger `{retrigger}`"))?,
-                        shape: points(lfo.get("shape"))?,
-                    })
+        let lanes = list("lanes")?
+            .iter()
+            .map(|lane| {
+                Ok(Lane {
+                    param: lane.field("param")?.string()?.into(),
+                    points: points(lane.field("points")?)?,
                 })
-                .collect::<Result<_, String>>()?,
-        };
+            })
+            .collect::<Result<_, SongError>>()?;
+        let lfos = list("lfos")?
+            .iter()
+            .map(|lfo| {
+                Ok(Lfo {
+                    param: lfo.field("param")?.string()?.into(),
+                    rate: lfo.field("rate")?.number()?,
+                    depth: lfo.field("depth")?.number()?,
+                    phase: lfo
+                        .optional("phase")
+                        .map(|phase| phase.number())
+                        .transpose()?
+                        .unwrap_or(0.0),
+                    retrigger: match lfo.optional("retrigger") {
+                        None => Retrigger::Free,
+                        Some(name) => Retrigger::parse(name.string()?)
+                            .ok_or_else(|| name.error("unknown retrigger"))?,
+                    },
+                    shape: points(lfo.field("shape")?)?,
+                })
+            })
+            .collect::<Result<_, SongError>>()?;
         Ok(Self { lanes, lfos })
     }
 }

@@ -261,12 +261,17 @@ addressed by position, which is their identity.
   format leaves room for them.
 
 **C4 Strict schema and codegen.**
-- Commands refuse unknown keys.
-- The song keeps unknown data only in an explicit `extensions` field,
-  preserved on round trip.
-- `song.json` is canonical JSON (RFC 8785).
+- Reading is strict at both layers. The JSON reader takes RFC 8259 with
+  I-JSON's limits: no duplicate keys, no unpaired surrogates, no number
+  beyond f64. A song or command holding a key no reader visits is refused
+  with that key's path; `null` reads as absent unless it is the value.
+- Other tools keep data only in the song's `extensions` object, preserved
+  verbatim on round trip.
+- The writer is byte for byte `JSON.stringify` and keeps the song's fixed
+  key order, so saves stay readable and diffable. Hashes and the protocol
+  use the RFC 8785 canonical form.
 - JSON Schema and the command reference are generated from the registry and
-  doc comments.
+  doc comments (D1).
 
 **C5 Migrations.** Pure JSON-to-JSON steps from version n to n+1, with a
 frozen fixture per version.
@@ -281,7 +286,9 @@ load and after every transition in debug builds.
 - It checks ranges, references, unique block IDs and lengths. Routing is a
   tree by construction (voice, group, master), so no cycle can be written.
 - Stored param values need only be finite and known: the engine clamps,
-  so a song outlives a narrowed range. Commands check ranges (C4).
+  so a song outlives a narrowed range. Client commands are range-checked
+  at the registry (D1), not in `apply`, so undo and scene recall can
+  restore any value a song holds.
 
 **C7 One revisioned log.** Every change goes through the session, which
 logs `(rev, actor, command)`: undo and redo log the inverse they applied,
