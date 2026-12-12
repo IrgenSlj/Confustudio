@@ -1487,6 +1487,14 @@ impl<'a> Reader<'a> {
         schema(path, message)
     }
 
+    /// The value at this path lies outside its range.
+    pub fn out_of_range(&self, message: &str) -> ProjectError {
+        ProjectError::OutOfRange {
+            path: self.path.clone(),
+            message: message.into(),
+        }
+    }
+
     /// A required field of an object.
     pub fn field(&self, key: &str) -> Result<Self, ProjectError> {
         match self.value {

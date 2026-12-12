@@ -28,7 +28,7 @@ mod reference;
 mod schema;
 
 pub use reference::reference;
-pub use schema::schema;
+pub use schema::{command_schema, schema};
 
 /// Raised when a command or field changes meaning or goes away; adding
 /// one does not.
@@ -1289,7 +1289,7 @@ fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), ProjectErro
             let n = r.number()?;
             if n < *min || n > *max || (*below && n == *max) {
                 let end = if *below { ".." } else { "..=" };
-                return Err(r.error(&format!(
+                return Err(r.out_of_range(&format!(
                     "{} outside {}{end}{}",
                     show(n),
                     show(*min),
@@ -1313,7 +1313,7 @@ fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), ProjectErro
         } => {
             let n = whole(r)?;
             if n < *min as f64 || n > *max as f64 {
-                return Err(r.error(&format!("{} outside {min}..={max}", show(n))));
+                return Err(r.out_of_range(&format!("{} outside {min}..={max}", show(n))));
             }
             if n % *step as f64 != 0.0 {
                 return Err(r.error(&format!("{} is not a multiple of {step}", show(n))));

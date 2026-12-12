@@ -182,7 +182,7 @@ impl TopologyEdit {
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
                     .find(|effect| effect.id == *block)
-                    .ok_or_else(|| invalid(format!("no insert {block}")))?;
+                    .ok_or_else(|| not_found(format!("no insert {block}")))?;
                 effect.bypass = *bypass;
             }
             Self::SetTrails { block, trails } => {
@@ -191,7 +191,7 @@ impl TopologyEdit {
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
                     .find(|effect| effect.id == *block)
-                    .ok_or_else(|| invalid(format!("no insert {block}")))?;
+                    .ok_or_else(|| not_found(format!("no insert {block}")))?;
                 if *trails && !crate::compile::has_trails(effect.module) {
                     return Err(invalid(format!("{} has no tail", effect.module)));
                 }
@@ -199,14 +199,14 @@ impl TopologyEdit {
             }
             Self::SetKey { block, key } => {
                 if key.is_some_and(|key| !project.tracks.iter().any(|track| track.seq == key)) {
-                    return Err(invalid(format!("no track {}", key.unwrap_or_default())));
+                    return Err(not_found(format!("no track {}", key.unwrap_or_default())));
                 }
                 let effect = project
                     .topology
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
                     .find(|effect| effect.id == *block)
-                    .ok_or_else(|| invalid(format!("no insert {block}")))?;
+                    .ok_or_else(|| not_found(format!("no insert {block}")))?;
                 if key.is_some() && effect.module != confu_modules::ducker::DESCRIPTOR.id {
                     return Err(invalid(format!("{} takes no key track", effect.module)));
                 }
@@ -226,10 +226,10 @@ impl TopologyEdit {
                     .voices
                     .iter_mut()
                     .find(|v| v.instrument.id == *block)
-                    .ok_or_else(|| invalid(format!("no instrument block {block}")))?;
+                    .ok_or_else(|| not_found(format!("no instrument block {block}")))?;
                 if voice.instrument.module != *module {
                     if registered(module).is_none() {
-                        return Err(invalid(format!("unknown module {module}")));
+                        return Err(not_found(format!("unknown module {module}")));
                     }
                     voice.instrument.module = module;
                     forget_params(project, *block);
@@ -266,7 +266,7 @@ impl TopologyEdit {
                     .tracks
                     .iter()
                     .position(|lane| lane.seq == *track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                    .ok_or_else(|| not_found(format!("no track {track}")))?;
                 let block = project.tracks[i].target;
                 let (module, note, drum) = match kind {
                     TrackKind::Drum { .. } => ("confu.drums", None, true),
@@ -315,11 +315,11 @@ impl TopologyEdit {
                 track.target_type = project
                     .topology
                     .voice(track.target)
-                    .ok_or_else(|| invalid(format!("no instrument block {}", track.target)))?
+                    .ok_or_else(|| not_found(format!("no instrument block {}", track.target)))?
                     .instrument
                     .module;
                 if registered(track.target_type).is_none() {
-                    return Err(invalid(format!("unknown module {}", track.target_type)));
+                    return Err(not_found(format!("unknown module {}", track.target_type)));
                 }
                 track.validate().map_err(invalid)?;
                 let id = track.seq;
@@ -360,7 +360,7 @@ impl TopologyEdit {
                     .voices
                     .iter()
                     .position(|v| v.instrument.id == *id)
-                    .ok_or_else(|| invalid(format!("no instrument block {id}")))?;
+                    .ok_or_else(|| not_found(format!("no instrument block {id}")))?;
                 let voice = project.topology.voices.remove(index);
                 forget_channel(project, voice.channel);
                 forget_params(project, *id);
@@ -377,7 +377,7 @@ impl TopologyEdit {
                     .tracks
                     .iter()
                     .position(|lane| lane.seq == *track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                    .ok_or_else(|| not_found(format!("no track {track}")))?;
                 let shared = project.tracks[i].target;
                 if project
                     .tracks
@@ -391,7 +391,7 @@ impl TopologyEdit {
                 let from = project
                     .topology
                     .voice(shared)
-                    .ok_or_else(|| invalid(format!("no instrument block {shared}")))?;
+                    .ok_or_else(|| not_found(format!("no instrument block {shared}")))?;
                 let (module, from_channel, group) =
                     (from.instrument.module, from.channel, from.group);
                 project.topology.voices.push(Voice {
@@ -419,7 +419,7 @@ impl TopologyEdit {
                         .tracks
                         .iter()
                         .find(|track| track.seq == id)
-                        .ok_or_else(|| invalid(format!("no track {id}")))?;
+                        .ok_or_else(|| not_found(format!("no track {id}")))?;
                     voices.push(track.target);
                 }
                 project.topology.groups.push(Group {
@@ -438,7 +438,7 @@ impl TopologyEdit {
                 let index = project
                     .topology
                     .bus_of(*strip)
-                    .ok_or_else(|| invalid(format!("no group {strip}")))?;
+                    .ok_or_else(|| not_found(format!("no group {strip}")))?;
                 let group = project.topology.groups.remove(index);
                 for voice in &mut project.topology.voices {
                     if voice.group == Some(*strip) {
@@ -455,19 +455,19 @@ impl TopologyEdit {
                     .tracks
                     .iter()
                     .find(|lane| lane.seq == *track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?
+                    .ok_or_else(|| not_found(format!("no track {track}")))?
                     .target;
                 if let Some(group) = group
                     && project.topology.group(*group).is_none()
                 {
-                    return Err(invalid(format!("no group {group}")));
+                    return Err(not_found(format!("no group {group}")));
                 }
                 let voice = project
                     .topology
                     .voices
                     .iter_mut()
                     .find(|voice| voice.instrument.id == target)
-                    .ok_or_else(|| invalid(format!("no instrument block {target}")))?;
+                    .ok_or_else(|| not_found(format!("no instrument block {target}")))?;
                 voice.group = *group;
             }
             Self::MoveGroup { group, step } => {
@@ -492,7 +492,7 @@ impl TopologyEdit {
                     let next = project
                         .tracks
                         .get(end)
-                        .ok_or_else(|| invalid(format!("no track right of group {group}")))?;
+                        .ok_or_else(|| not_found(format!("no track right of group {group}")))?;
                     if group_of(project, end).is_some() {
                         return Err(invalid(format!("track {} is in another group", next.seq)));
                     }
@@ -524,7 +524,7 @@ impl TopologyEdit {
                     .returns
                     .iter()
                     .position(|r| r.send == *send)
-                    .ok_or_else(|| invalid(format!("no return on send {send}")))?;
+                    .ok_or_else(|| not_found(format!("no return on send {send}")))?;
                 for pedal in project.topology.returns.remove(at).effects {
                     forget_params(project, pedal.id);
                     project.topology.missing.remove(&pedal.id);
@@ -537,7 +537,7 @@ impl TopologyEdit {
                     .groups
                     .iter_mut()
                     .find(|g| g.strip.id == *group)
-                    .ok_or_else(|| invalid(format!("no group {group}")))?
+                    .ok_or_else(|| not_found(format!("no group {group}")))?
                     .name
                     .clone_from(name);
             }
@@ -578,7 +578,7 @@ fn group_of(project: &Project, at: usize) -> Option<BlockId> {
 /// A group's tracks as a range of positions; they are kept together.
 fn run(project: &Project, group: BlockId) -> Result<(usize, usize), ProjectError> {
     if project.topology.group(group).is_none() {
-        return Err(invalid(format!("no group {group}")));
+        return Err(not_found(format!("no group {group}")));
     }
     let start = (0..project.tracks.len())
         .find(|&at| group_of(project, at) == Some(group))
@@ -599,13 +599,17 @@ fn set_voice_group(
         .voices
         .iter_mut()
         .find(|voice| voice.instrument.id == target)
-        .ok_or_else(|| invalid(format!("no instrument block {target}")))?
+        .ok_or_else(|| not_found(format!("no instrument block {target}")))?
         .group = group;
     Ok(())
 }
 
 fn invalid(message: String) -> ProjectError {
     ProjectError::Invalid(message)
+}
+
+fn not_found(message: String) -> ProjectError {
+    ProjectError::NotFound(message)
 }
 
 fn insert(
@@ -617,9 +621,9 @@ fn insert(
     let list = project
         .topology
         .chain_mut(chain)
-        .ok_or_else(|| invalid(format!("no chain {chain:?}")))?;
+        .ok_or_else(|| not_found(format!("no chain {chain:?}")))?;
     if index > list.len() {
-        return Err(invalid(format!("no position {index} in {chain:?}")));
+        return Err(not_found(format!("no position {index} in {chain:?}")));
     }
     list.insert(index, effect);
     Ok(())
@@ -713,7 +717,7 @@ fn forget_channel(project: &mut Project, channel: usize) {
 
 fn insert_track(project: &mut Project, index: usize, track: Track) -> Result<(), ProjectError> {
     if index > project.tracks.len() {
-        return Err(invalid(format!("no track position {index}")));
+        return Err(not_found(format!("no track position {index}")));
     }
     project.tracks.insert(index, track);
     Ok(())
@@ -724,6 +728,6 @@ fn take_track(project: &mut Project, id: BlockId) -> Result<Track, ProjectError>
         .tracks
         .iter()
         .position(|track| track.seq == id)
-        .ok_or_else(|| invalid(format!("no track {id}")))?;
+        .ok_or_else(|| not_found(format!("no track {id}")))?;
     Ok(project.tracks.remove(index))
 }

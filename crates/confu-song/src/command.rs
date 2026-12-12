@@ -407,7 +407,9 @@ impl Command {
             }),
             Self::SetTempo { song, tempo } => {
                 if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {
-                    return Err(invalid(format!("tempo {tempo} outside {TEMPO_RANGE:?}")));
+                    return Err(out_of_range(format!(
+                        "tempo {tempo} outside {TEMPO_RANGE:?}"
+                    )));
                 }
                 let s = song_mut(project, song)?;
                 Ok(Self::SetTempo {
@@ -417,7 +419,7 @@ impl Command {
             }
             Self::SetSwing { song, swing } => {
                 if !(0.0..=1.0).contains(&swing) {
-                    return Err(invalid(format!("swing {swing} outside 0..=1")));
+                    return Err(out_of_range(format!("swing {swing} outside 0..=1")));
                 }
                 let s = song_mut(project, song)?;
                 Ok(Self::SetSwing {
@@ -430,7 +432,7 @@ impl Command {
                     .tracks
                     .iter_mut()
                     .find(|lane| lane.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                    .ok_or_else(|| not_found(format!("no track {track}")))?;
                 Ok(Self::SetTrackName {
                     track,
                     name: core::mem::replace(&mut lane.name, name),
@@ -444,7 +446,7 @@ impl Command {
                     .tracks
                     .iter_mut()
                     .find(|lane| lane.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                    .ok_or_else(|| not_found(format!("no track {track}")))?;
                 Ok(Self::SetTrackColour {
                     track,
                     colour: core::mem::replace(&mut lane.colour, colour),
@@ -459,7 +461,7 @@ impl Command {
                     && project.param(block, &id) != Some(v)
                     && let Some(d) = project.block_descriptor(block)
                 {
-                    check_range(d, &id, v).map_err(invalid)?;
+                    check_range(d, &id, v).map_err(out_of_range)?;
                 }
                 let old = match value {
                     Some(v) => project
@@ -489,7 +491,7 @@ impl Command {
                 value,
             } => {
                 if step >= STEPS {
-                    return Err(invalid(format!("no step {step}")));
+                    return Err(not_found(format!("no step {step}")));
                 }
                 let (t, sequence) = sequence_mut(project, track, pattern)?;
                 if let Some(s) = &value {
@@ -539,7 +541,7 @@ impl Command {
                 mut steps,
             } => {
                 if bar >= BARS {
-                    return Err(invalid(format!("no bar {bar}")));
+                    return Err(not_found(format!("no bar {bar}")));
                 }
                 let (t, sequence) = sequence_mut(project, track, pattern)?;
                 let start = bar * BAR_STEPS;
@@ -567,7 +569,7 @@ impl Command {
                 note,
             } => {
                 if from >= STEPS || to >= STEPS {
-                    return Err(invalid("note move is outside the sequence".into()));
+                    return Err(out_of_range("note move is outside the sequence".into()));
                 }
                 let (lane, sequence) = sequence_mut(project, track, pattern)?;
                 if !matches!(lane.kind, crate::TrackKind::Melodic { .. }) {
@@ -578,7 +580,7 @@ impl Command {
                 }
                 let original = sequence.steps[from]
                     .clone()
-                    .ok_or_else(|| invalid("no note at the original step".into()))?;
+                    .ok_or_else(|| not_found("no note at the original step".into()))?;
                 let next = Step {
                     note: Some(note),
                     ..original.clone()
@@ -614,12 +616,12 @@ impl Command {
                 edit,
             } => {
                 if step >= STEPS {
-                    return Err(invalid(format!("no step {step}")));
+                    return Err(not_found(format!("no step {step}")));
                 }
                 let lane = track_ref(project, track)?;
                 let sequence = project
                     .sequence(track, pattern)
-                    .ok_or_else(|| invalid(format!("no pattern {pattern}")))?;
+                    .ok_or_else(|| not_found(format!("no pattern {pattern}")))?;
                 let current = &sequence.steps[step];
                 let mut next = current.clone().unwrap_or_else(|| lane.default_step());
                 let has_accent = accent_lock_index(lane, &next).is_some();
@@ -640,7 +642,9 @@ impl Command {
                         velocity,
                     } => {
                         if step >= sequence.length as usize {
-                            return Err(invalid("recording is outside the sequence length".into()));
+                            return Err(out_of_range(
+                                "recording is outside the sequence length".into(),
+                            ));
                         }
                         if current.is_some()
                             && next.note == Some(note)
@@ -710,7 +714,7 @@ impl Command {
                 length,
             } => {
                 if !(1..=STEPS as u32).contains(&length) {
-                    return Err(invalid(format!("length {length} outside 1..={STEPS}")));
+                    return Err(out_of_range(format!("length {length} outside 1..={STEPS}")));
                 }
                 let (_, sequence) = sequence_mut(project, track, pattern)?;
                 Ok(Self::SetLength {
@@ -737,7 +741,7 @@ impl Command {
                     .tracks
                     .iter_mut()
                     .find(|t| t.seq == track)
-                    .ok_or_else(|| invalid(format!("no track {track}")))?;
+                    .ok_or_else(|| not_found(format!("no track {track}")))?;
                 check_lfos(&lfos, t.target_descriptor()).map_err(invalid)?;
                 Ok(Self::SetLfos {
                     track,
@@ -750,10 +754,13 @@ impl Command {
                 }
                 for row in &rows {
                     if project.pattern(row.pattern).is_none() {
-                        return Err(invalid(format!("no pattern {}", row.pattern)));
+                        return Err(not_found(format!("no pattern {}", row.pattern)));
                     }
                     if !(1..=MAX_BARS).contains(&row.bars) {
-                        return Err(invalid(format!("{} bars outside 1..={MAX_BARS}", row.bars)));
+                        return Err(out_of_range(format!(
+                            "{} bars outside 1..={MAX_BARS}",
+                            row.bars
+                        )));
                     }
                 }
                 let s = song_mut(project, song)?;
@@ -775,13 +782,13 @@ impl Command {
                 }
                 check_name(&name, PATTERN_NAME).map_err(invalid)?;
                 if at > project.patterns.len() {
-                    return Err(invalid(format!("no place {at} in the bank")));
+                    return Err(not_found(format!("no place {at} in the bank")));
                 }
                 let tracks = match copy {
                     // The copy shares its steps until either side writes.
                     Some(source) => project
                         .pattern(source)
-                        .ok_or_else(|| invalid(format!("no pattern {source}")))?
+                        .ok_or_else(|| not_found(format!("no pattern {source}")))?
                         .tracks
                         .clone(),
                     None => project
@@ -825,7 +832,7 @@ impl Command {
             Self::MovePattern { pattern, at } => {
                 let index = pattern_index(project, pattern)?;
                 if at >= project.patterns.len() {
-                    return Err(invalid(format!("no place {at} in the bank")));
+                    return Err(not_found(format!("no place {at} in the bank")));
                 }
                 let moved = project.patterns.remove(index);
                 project.patterns.insert(at, moved);
@@ -844,13 +851,13 @@ impl Command {
                 }
                 check_name(&name, SONG_NAME).map_err(invalid)?;
                 if at > project.songs.len() {
-                    return Err(invalid(format!("no place {at} among the songs")));
+                    return Err(not_found(format!("no place {at} among the songs")));
                 }
                 let (tempo, swing, rows) = match copy {
                     Some(source) => {
                         let s = project
                             .song(source)
-                            .ok_or_else(|| invalid(format!("no song {source}")))?;
+                            .ok_or_else(|| not_found(format!("no song {source}")))?;
                         (s.tempo, s.swing, s.rows.clone())
                     }
                     None => (DEFAULT_TEMPO, 0.0, Vec::new()),
@@ -902,7 +909,7 @@ impl Command {
             Self::MoveSong { song, at } => {
                 let index = song_index(project, song)?;
                 if at >= project.songs.len() {
-                    return Err(invalid(format!("no place {at} among the songs")));
+                    return Err(not_found(format!("no place {at} among the songs")));
                 }
                 let moved = project.songs.remove(index);
                 project.songs.insert(at, moved);
@@ -910,7 +917,7 @@ impl Command {
             }
             Self::SetScene { index, mut scene } => {
                 if index >= SCENES {
-                    return Err(invalid(format!("no scene {index}")));
+                    return Err(not_found(format!("no scene {index}")));
                 }
                 // A missing pedal can't be captured: it keeps its values.
                 for id in project.topology.missing.keys() {
@@ -935,7 +942,7 @@ impl Command {
                             && stored.and_then(|m| m.get(id)) != Some(v)
                             && let Some(d) = project.block_descriptor(*slot)
                         {
-                            check_range(d, id, *v).map_err(invalid)?;
+                            check_range(d, id, *v).map_err(out_of_range)?;
                         }
                     }
                 }
@@ -983,7 +990,7 @@ fn track_ref(project: &Project, track: BlockId) -> Result<&Track, ProjectError> 
         .tracks
         .iter()
         .find(|t| t.seq == track)
-        .ok_or_else(|| invalid(format!("no track {track}")))
+        .ok_or_else(|| not_found(format!("no track {track}")))
 }
 
 /// `track`, and its sequence in `pattern` to edit.
@@ -996,12 +1003,12 @@ fn sequence_mut(
         .tracks
         .iter()
         .find(|t| t.seq == track)
-        .ok_or_else(|| invalid(format!("no track {track}")))?;
+        .ok_or_else(|| not_found(format!("no track {track}")))?;
     let sequence = project
         .patterns
         .iter_mut()
         .find(|p| p.id == pattern)
-        .ok_or_else(|| invalid(format!("no pattern {pattern}")))?
+        .ok_or_else(|| not_found(format!("no pattern {pattern}")))?
         .tracks
         .get_mut(&track)
         .expect("every pattern has a sequence for every track");
@@ -1014,7 +1021,7 @@ fn pattern_index(project: &Project, pattern: PatternId) -> Result<usize, Project
         .patterns
         .iter()
         .position(|p| p.id == pattern)
-        .ok_or_else(|| invalid(format!("no pattern {pattern}")))
+        .ok_or_else(|| not_found(format!("no pattern {pattern}")))
 }
 
 /// Where the song with this ID is.
@@ -1023,7 +1030,7 @@ fn song_index(project: &Project, song: SongId) -> Result<usize, ProjectError> {
         .songs
         .iter()
         .position(|s| s.id == song)
-        .ok_or_else(|| invalid(format!("no song {song}")))
+        .ok_or_else(|| not_found(format!("no song {song}")))
 }
 
 /// The song with this ID, to edit.
@@ -1032,7 +1039,7 @@ fn song_mut(project: &mut Project, song: SongId) -> Result<&mut Song, ProjectErr
         .songs
         .iter_mut()
         .find(|s| s.id == song)
-        .ok_or_else(|| invalid(format!("no song {song}")))
+        .ok_or_else(|| not_found(format!("no song {song}")))
 }
 
 /// A client's step: each lock in its param's range, unless the step it
@@ -1042,7 +1049,7 @@ fn check_locks(track: &Track, step: &Step, old: Option<&Step>) -> Result<(), Pro
     for (id, v) in &step.locks {
         let kept = old.is_some_and(|old| old.locks.iter().any(|(k, w)| k == id && w == v));
         if !kept {
-            check_range(d, id, *v).map_err(invalid)?;
+            check_range(d, id, *v).map_err(out_of_range)?;
         }
     }
     Ok(())
@@ -1059,6 +1066,17 @@ fn set_lock(step: &mut Step, id: &str, value: Option<f64>) {
 
 fn invalid(message: String) -> ProjectError {
     ProjectError::Invalid(message)
+}
+
+fn not_found(message: String) -> ProjectError {
+    ProjectError::NotFound(message)
+}
+
+fn out_of_range(message: String) -> ProjectError {
+    ProjectError::OutOfRange {
+        path: String::new(),
+        message,
+    }
 }
 
 #[cfg(test)]
@@ -1815,7 +1833,7 @@ mod tests {
     }
 
     fn refused(result: Result<Command, ProjectError>) -> bool {
-        matches!(result, Err(ProjectError::Invalid(why)) if why.contains("outside"))
+        matches!(result, Err(ProjectError::OutOfRange { message, .. }) if message.contains("outside"))
     }
 
     /// D1: a client brings param values in their range; a value already in

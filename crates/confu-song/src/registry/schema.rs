@@ -58,6 +58,78 @@ pub fn schema() -> Value {
     ])
 }
 
+/// The schema of one command, standing alone: its fields, and the shared
+/// shapes it uses in `$defs`. A batch's commands are any command; this
+/// schema leaves them open (each is checked against its own).
+pub fn command_schema(spec: &Spec) -> Value {
+    let Value::Object(mut keywords) = command(spec) else {
+        unreachable!("a command is an object")
+    };
+    let mut used: Vec<&'static str> = Vec::new();
+    for keyword in &mut keywords {
+        refs(&mut keyword.1, &mut used);
+    }
+    let mut i = 0;
+    while let Some(&name) = used.get(i) {
+        let def = DEFS
+            .iter()
+            .find(|def| def.name == name)
+            .expect("refs name defs");
+        refs(&mut of_def(def), &mut used);
+        i += 1;
+    }
+    used.sort_unstable();
+    keywords.insert(0, kw("$schema", DIALECT));
+    if !used.is_empty() {
+        let defs = used
+            .iter()
+            .map(|name| {
+                let def = DEFS
+                    .iter()
+                    .find(|def| def.name == *name)
+                    .expect("refs name defs");
+                let mut value = of_def(def);
+                refs(&mut value, &mut Vec::new());
+                (name.to_string(), value)
+            })
+            .collect();
+        keywords.push(kw("$defs", Value::Object(defs)));
+    }
+    Value::Object(keywords)
+}
+
+fn of_def(def: &super::Def) -> Value {
+    described(of(&def.ty), def.doc, &def.ty)
+}
+
+/// Collects the shared shapes `value` refers to into `used`, and opens a
+/// reference to any command.
+fn refs(value: &mut Value, used: &mut Vec<&'static str>) {
+    match value {
+        Value::Object(keywords) => {
+            if let Some(i) = keywords.iter().position(|(key, _)| key == "$ref") {
+                let target = keywords[i].1.as_str().unwrap_or_default();
+                if target == "#" {
+                    keywords[i] = kw("type", "object");
+                    keywords.push(kw("description", "Any command, checked as its own."));
+                } else if let Some(def) = DEFS
+                    .iter()
+                    .find(|def| target.strip_prefix("#/$defs/") == Some(def.name))
+                    && !used.contains(&def.name)
+                {
+                    used.push(def.name);
+                }
+                return;
+            }
+            for (_, v) in keywords {
+                refs(v, used);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|v| refs(v, used)),
+        _ => {}
+    }
+}
+
 fn kw(key: &str, value: impl Into<Value>) -> (String, Value) {
     (key.to_string(), value.into())
 }
@@ -300,7 +372,7 @@ mod tests {
 
     use confu_json::Value;
 
-    use super::{decimals_up_to, schema};
+    use super::{command_schema, decimals_up_to, schema};
     use crate::registry::COMMANDS;
     use crate::registry::tests::command_cases;
     use crate::request::tests::SAMPLES;
@@ -648,6 +720,30 @@ mod tests {
             for value in &cases.bad {
                 assert!(!v.valid(&root, value), "{}: accepted {value}", spec.name);
             }
+        }
+    }
+
+    /// Each command's own schema stands alone and agrees with the whole
+    /// one: every reference resolves inside it, and it accepts and refuses
+    /// what the registry does (a batch's commands aside, which it leaves
+    /// open).
+    #[test]
+    fn a_command_schema_stands_alone() {
+        for spec in COMMANDS {
+            let own = command_schema(spec);
+            only_known(&own);
+            let v = Validator { root: &own };
+            let cases = command_cases(spec);
+            for value in &cases.ok {
+                assert!(v.valid(&own, value), "{}: refused {value}", spec.name);
+            }
+            if spec.name != "batch" {
+                for value in &cases.bad {
+                    assert!(!v.valid(&own, value), "{}: accepted {value}", spec.name);
+                }
+            }
+            let text = own.to_string();
+            assert!(!text.contains("\"$ref\":\"#\""), "{}", spec.name);
         }
     }
 
