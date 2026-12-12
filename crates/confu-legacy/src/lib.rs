@@ -1,6 +1,7 @@
-//! Opens every song format the first version wrote (1 to 17; 14 was never
-//! written) as a project. Each older format migrates on the JSON value to
-//! version 17, its last, and then to the current project format, which
+//! Opens every older format as a project: the song formats the first
+//! version wrote (1 to 17; 14 was never written) and the project formats
+//! since (18 on). Each migrates on the JSON value to the next, a song to
+//! version 17, its last, and then on to the current project format, which
 //! `confu-song` alone reads and validates.
 //!
 //! `no_std` (with `alloc`), like the song itself.

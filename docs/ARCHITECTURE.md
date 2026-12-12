@@ -284,11 +284,19 @@ are addressed by position, which is their identity.
   when either file is stale.
 
 **C5 Migrations.** Pure JSON-to-JSON steps from version n to n+1, with a
-frozen fixture per version.
-- Each type keeps a frozen list of reserved keys.
-- `format_version` is separate from `min_reader`.
-- Persisted commands (journal, scripts) are versioned and migrated too.
-  The clipboard is transient: a clip from another format is refused.
+frozen fixture per version (`tests/legacy/songs/`, `tests/project/v<n>.json`).
+The steps live in confu-legacy and never call the current writer.
+- Each object kind keeps an append-only list of retired keys
+  (`RETIRED`): never written again, refused on read.
+- A save names its `version` and its `minReader`, the oldest format
+  that reads it whole. A change older readers would refuse or misread
+  raises `minReader`; a key written only when used keeps it, and the
+  save that first uses it names that version. A reader opens a newer
+  save whose `minReader` it meets, read-only (E1), and refuses the rest
+  naming the format needed.
+- Persisted commands are versioned by the registry: the journal (C10)
+  records its version and migrates older steps. The clipboard is
+  transient: a clip from another format is refused.
 
 **C6 Invariants.** One rule, the reader's: a song is valid when it reads
 back from its own save equal to itself. `Project::validate()` runs it on every
@@ -375,7 +383,7 @@ played on it: songs are made of patterns, patterns of track sequences.
   tempo, a swing and up to 64 rows of (pattern, bars). A pattern played on
   its own takes the selected song's tempo and swing. Removing a pattern
   removes the rows that play it.
-- Saved as `{"version":18,"songs":[{"id","name","tempo","swing","rows"}],
+- Saved as `{"version","minReader","songs":[{"id","name","tempo","swing","rows"}],
   "patterns":[{"id","name","tracks":[{"track","length","steps","lanes"}]}],
   "tracks",…}`. Version 17 migrates: every pattern up to the last one a
   track or row uses keeps its number ("P1"…), a row that gave tracks

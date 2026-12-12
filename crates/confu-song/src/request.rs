@@ -88,6 +88,20 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
                 ("colour", nullable(colour.as_deref().map(Value::from))),
             ],
         ),
+        Command::SetTrackMidiChannel { track, channel } => (
+            "setTrackMidiChannel",
+            vec![
+                ("track", id(*track)),
+                ("channel", nullable(channel.map(int))),
+            ],
+        ),
+        Command::SetTrackInput { track, input } => (
+            "setTrackInput",
+            vec![
+                ("track", id(*track)),
+                ("input", nullable(input.map(|i| i.to_value()))),
+            ],
+        ),
         Command::SetParam {
             block,
             id: param,
@@ -485,6 +499,22 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             track: track()?,
             name: r.field("name")?.string()?.to_owned(),
         }),
+        "setTrackMidiChannel" => Ok(Command::SetTrackMidiChannel {
+            track: track()?,
+            channel: r
+                .field("channel")?
+                .non_null()
+                .map(|c| c.midi_channel())
+                .transpose()?,
+        }),
+        "setTrackInput" => Ok(Command::SetTrackInput {
+            track: track()?,
+            input: r
+                .field("input")?
+                .non_null()
+                .map(|i| i.input())
+                .transpose()?,
+        }),
         "setTrackColour" => Ok(Command::SetTrackColour {
             track: track()?,
             colour: r
@@ -863,6 +893,11 @@ pub(crate) mod tests {
         r#"{"type":"setTrackName","track":0,"name":"Kick"}"#,
         r##"{"type":"setTrackColour","track":0,"colour":"#a1b2c3"}"##,
         r#"{"type":"setTrackColour","track":0,"colour":null}"#,
+        r#"{"type":"setTrackMidiChannel","track":0,"channel":10}"#,
+        r#"{"type":"setTrackMidiChannel","track":0,"channel":null}"#,
+        r#"{"type":"setTrackInput","track":0,"input":[3]}"#,
+        r#"{"type":"setTrackInput","track":0,"input":[1,2]}"#,
+        r#"{"type":"setTrackInput","track":0,"input":null}"#,
         r#"{"type":"setParam","block":3,"param":"cutoff","value":0.5}"#,
         r#"{"type":"setParam","block":3,"param":"cutoff","value":null}"#,
         r#"{"type":"setStep","track":0,"pattern":1,"step":2,"value":{"velocity":0.8,"chance":0.5,"condition":21,"ratchet":2,"micro":-0.25,"locks":{"cutoff":0.3},"accent":true,"note":7,"length":1.5,"chord":[4,7]}}"#,

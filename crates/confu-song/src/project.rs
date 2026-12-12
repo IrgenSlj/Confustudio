@@ -28,8 +28,31 @@ pub const SAMPLER_VERSION: u32 = 15;
 /// Current document version. v16 leaves the eight-band EQ's inner bands
 /// (2, 4, 5 and 7) off; v17 turns the two fixed returns into return
 /// channels A–H that each hold one pedal; v18 makes the document a project
-/// of songs and a pattern bank; see `migrate`.
-pub const VERSION: u32 = 18;
+/// of songs and a pattern bank; v19 gives tracks a MIDI channel and an audio
+/// input and saves [`MIN_READER`]; see `migrate`.
+pub const VERSION: u32 = 19;
+/// The oldest format whose reader reads every save this build writes,
+/// saved as `minReader` (C5). Older readers refuse a newer save unless its
+/// `minReader` is theirs or older, so a change older readers would refuse
+/// or misread raises it: a key always written, a retired key, a new
+/// meaning. A key written only when used keeps it, and a save that uses
+/// the key names its version instead. Never below 19, the first format
+/// to save it.
+pub const MIN_READER: u32 = 19;
+/// Keys the format once used, by object: a later format never takes one
+/// again, so no reader can mistake an old meaning for a new one. Only
+/// ever added to.
+pub const RETIRED: [(&str, &[&str]); 2] = [
+    // v18 moved them into songs and patterns.
+    ("project", &["tempo", "swing", "arrangement"]),
+    ("track", &["length", "patterns", "automation"]),
+];
+/// Logical audio inputs a song can name (B6): eight analog inputs, two
+/// optical ports at 48 kHz and a digital pair fit. The host's device
+/// setup says which device channel each one is.
+pub const INPUTS: u8 = 32;
+/// MIDI channels a track can claim: 1 to 16.
+pub const MIDI_CHANNELS: u8 = 16;
 /// Scenes per project.
 pub const SCENES: usize = 8;
 /// Steps a sequence holds; a track plays the first [`Sequence::length`].
@@ -423,6 +446,56 @@ pub struct Track {
     /// [`TRACK_COLOURS`] or `#rrggbb`. `None` takes the colour of the
     /// track's role (drums, bass or lead). Optional, so older songs read.
     pub colour: Option<String>,
+    /// The MIDI channel, 1 to [`MIDI_CHANNELS`], the track claims: a note
+    /// on it plays this track whatever is selected. `None` follows the
+    /// selection.
+    pub midi_channel: Option<u8>,
+    /// The audio input the track samples, or where the gear it plays
+    /// comes back.
+    pub input: Option<Input>,
+}
+
+/// A track's audio input: logical inputs from 1 to [`INPUTS`], which the
+/// host's device setup maps to device channels. No song names a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// One input.
+    Mono(u8),
+    /// Two inputs: left, then right.
+    Stereo(u8, u8),
+}
+
+impl Input {
+    /// Checks each input is one a song can name and a pair is two.
+    pub fn check(self) -> Result<(), String> {
+        let named = |n: u8| (1..=INPUTS).contains(&n);
+        match self {
+            Self::Mono(n) if named(n) => Ok(()),
+            Self::Stereo(l, r) if named(l) && named(r) && l != r => Ok(()),
+            Self::Stereo(l, r) if l == r => Err(format!("input {l} twice")),
+            _ => Err(format!("inputs are 1 to {INPUTS}")),
+        }
+    }
+
+    /// Saved as `[n]` or `[left, right]`.
+    pub fn to_value(self) -> Value {
+        let n = |n: u8| Value::Number(f64::from(n));
+        Value::Array(match self {
+            Self::Mono(m) => vec![n(m)],
+            Self::Stereo(l, r) => vec![n(l), n(r)],
+        })
+    }
+}
+
+/// Checks a claimed MIDI channel: 1 to [`MIDI_CHANNELS`].
+pub fn check_midi_channel(channel: u8) -> Result<(), String> {
+    if (1..=MIDI_CHANNELS).contains(&channel) {
+        Ok(())
+    } else {
+        Err(format!(
+            "MIDI channel {channel} outside 1..={MIDI_CHANNELS}"
+        ))
+    }
 }
 
 /// The design palette a track colour can name.
@@ -456,6 +529,8 @@ impl Track {
             target_type: "confu.synth",
             lfos: Vec::new(),
             colour: None,
+            midi_channel: None,
+            input: None,
         }
     }
 
@@ -471,6 +546,12 @@ impl Track {
         };
         if !valid_kind {
             return Err(format!("invalid sequencer settings for track {}", self.seq));
+        }
+        if let Some(channel) = self.midi_channel {
+            check_midi_channel(channel)?;
+        }
+        if let Some(input) = self.input {
+            input.check()?;
         }
         Ok(())
     }
@@ -770,6 +851,8 @@ impl Project {
                 kind: TrackKind::Drum { note },
                 lfos: Vec::new(),
                 colour: None,
+                midi_channel: None,
+                input: None,
             };
             (track, steps)
         };
@@ -796,6 +879,8 @@ impl Project {
                 },
                 lfos: Vec::new(),
                 colour: None,
+                midi_channel: None,
+                input: None,
             };
             (track, steps)
         };
@@ -930,12 +1015,19 @@ impl Project {
         Self::from_value(&value)
     }
 
-    /// Reads a song value in the current format ([`VERSION`]). Every key
-    /// must be one this build reads; other tools keep their data under
-    /// `extensions`.
+    /// Reads a song value in the current format ([`VERSION`]), or a newer
+    /// one whose `minReader` is this format or older ([`MIN_READER`]); a
+    /// host opens a newer song read-only. Every key must be one this build
+    /// reads; other tools keep their data under `extensions`.
     pub fn from_value(v: &Value) -> Result<Self, ProjectError> {
-        let version = Reader::root(v).field("version")?.number()?;
-        if version != f64::from(VERSION) {
+        let root = Reader::root(v);
+        let version = root.field("version")?.number()?;
+        if version > f64::from(VERSION) {
+            let needs = root.field("minReader")?.number()?;
+            if needs > f64::from(VERSION) {
+                return Err(ProjectError::Newer(needs.to_string()));
+            }
+        } else if version != f64::from(VERSION) {
             return Err(ProjectError::UnknownVersion(version.to_string()));
         }
         Reader::strict(v, Self::read)
@@ -984,6 +1076,12 @@ impl Project {
             if let Some(colour) = &t.colour {
                 f.push(("colour", Value::from(colour.as_str())));
             }
+            if let Some(channel) = t.midi_channel {
+                f.push(("midiChannel", write::int(channel)));
+            }
+            if let Some(input) = t.input {
+                f.push(("input", input.to_value()));
+            }
             write::object(f)
         };
         let sampler = self
@@ -993,6 +1091,7 @@ impl Project {
             .any(|voice| voice.instrument.module == "confu.sampler");
         let mut fields = vec![
             ("version", write::int(VERSION)),
+            ("minReader", write::int(MIN_READER)),
             (
                 "songs",
                 Value::Array(self.songs.iter().map(write::song).collect()),
@@ -1073,6 +1172,7 @@ impl Project {
             .voices
             .iter()
             .any(|voice| voice.instrument.module == "confu.sampler");
+        r.field("minReader")?.integer_in(MIN_READER, VERSION)?;
         if r.field("version")?.number()? >= f64::from(SAMPLER_VERSION) {
             // Written only when a sampler holds a sample (absent: none).
             let samples = r.optional("samples");
@@ -1704,7 +1804,31 @@ impl<'a> Reader<'a> {
             check_colour(named).map_err(|m| colour.error(&m))?;
             track.colour = Some(named.to_owned());
         }
+        if let Some(channel) = r.optional("midiChannel") {
+            track.midi_channel = Some(channel.midi_channel()?);
+        }
+        if let Some(input) = r.optional("input") {
+            let read = input.input()?;
+            read.check().map_err(|m| input.error(&m))?;
+            track.input = Some(read);
+        }
         Ok(track)
+    }
+
+    /// A claimed MIDI channel.
+    pub fn midi_channel(&self) -> Result<u8, ProjectError> {
+        Ok(self.integer_in(1, u32::from(MIDI_CHANNELS))? as u8)
+    }
+
+    /// A track's audio input: `[n]` or `[left, right]`. A pair of one
+    /// input is refused where the song is checked ([`Input::check`]).
+    pub fn input(&self) -> Result<Input, ProjectError> {
+        let n = |r: &Reader<'_>| Ok(r.integer_in(1, u32::from(INPUTS))? as u8);
+        match self.items()?.as_slice() {
+            [mono] => Ok(Input::Mono(n(mono)?)),
+            [left, right] => Ok(Input::Stereo(n(left)?, n(right)?)),
+            _ => Err(self.error("expected one input or two")),
+        }
     }
 
     /// A track as a command brings it: no LFOs, no colour.

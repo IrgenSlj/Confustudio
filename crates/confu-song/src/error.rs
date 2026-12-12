@@ -17,6 +17,9 @@ pub enum ProjectError {
     },
     /// A `version` this build does not know.
     UnknownVersion(String),
+    /// A song a newer build saved, which only a reader of this format
+    /// (its `minReader`) or newer reads.
+    Newer(String),
     /// A command named a track, block, pattern, song or place that the
     /// project does not have.
     NotFound(String),
@@ -39,6 +42,7 @@ impl fmt::Display for ProjectError {
             Self::Json(m) => write!(f, "{m}"),
             Self::Schema { path, message } => write!(f, "song: {path}: {message}"),
             Self::UnknownVersion(v) => write!(f, "song: unknown version {v}"),
+            Self::Newer(v) => write!(f, "song: saved by a newer version; needs format {v}"),
             Self::NotFound(m) | Self::Invalid(m) => write!(f, "command: {m}"),
             Self::OutOfRange { path, message } if path.is_empty() => {
                 write!(f, "command: {message}")

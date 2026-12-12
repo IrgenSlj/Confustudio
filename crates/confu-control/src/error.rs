@@ -165,7 +165,9 @@ impl Error {
             ProjectError::Schema { path, message } => {
                 Self::new(Code::InvalidParams, message).at(join(at, &path))
             }
-            ProjectError::UnknownVersion(m) => Self::new(Code::InvalidParams, m).at(at),
+            ProjectError::UnknownVersion(m) | ProjectError::Newer(m) => {
+                Self::new(Code::InvalidParams, m).at(at)
+            }
             ProjectError::NotFound(m) => Self::new(Code::NotFound, m).at(at),
             ProjectError::OutOfRange { path, message } => {
                 Self::new(Code::OutOfRange, message).at(join(at, &path))

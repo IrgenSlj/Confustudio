@@ -24,6 +24,8 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setSwing`](#setswing) | merge | Set a song's swing. |
 | [`setTrackName`](#settrackname) | merge | Rename a track. |
 | [`setTrackColour`](#settrackcolour) | merge | Colour a track. |
+| [`setTrackMidiChannel`](#settrackmidichannel) | merge | Claim a MIDI channel for a track: a note on it plays the track whatever is selected, and every track claiming it plays together. |
+| [`setTrackInput`](#settrackinput) | merge | Set the audio input a track samples, or where the gear it plays comes back. Inputs are logical: the host's device setup maps them to device channels. |
 | [`setParam`](#setparam) | merge | Set a block's param, or return it to its default. |
 | [`setStep`](#setstep) | merge | Set or clear one step. |
 | [`moveNote`](#movenote) | step | Move a melodic note to an empty step, or change its pitch in place. |
@@ -110,6 +112,24 @@ Colour a track. Undo: merge.
 |---|---|---|
 | `track` | ID | The track, by ID. |
 | `colour` | colour: `"green"`, `"marine"`, `"orange"`, `"ember"`, `"ice"`, `"amber"` or a lowercase `"#rrggbb"` or `null` | Its colour; `null` takes its role's. |
+
+## `setTrackMidiChannel`
+
+Claim a MIDI channel for a track: a note on it plays the track whatever is selected, and every track claiming it plays together. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `track` | ID | The track, by ID. |
+| `channel` | integer in [1, 16] or `null` | The channel; `null` follows the selection. |
+
+## `setTrackInput`
+
+Set the audio input a track samples, or where the gear it plays comes back. Inputs are logical: the host's device setup maps them to device channels. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `track` | ID | The track, by ID. |
+| `input` | list: 1 to 2 × integer in [1, 32] or `null` | One input, or left and right; `null` takes none. |
 
 ## `setParam`
 

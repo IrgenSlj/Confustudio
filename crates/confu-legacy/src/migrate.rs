@@ -18,14 +18,42 @@ use confu_song::{
 /// The legacy factory song as v17 saved it: v1 files fill it in.
 const FACTORY_V17: &str = include_str!("legacy-factory-v17.json");
 
-/// Brings a value of any known version to the current format. The result
-/// still has to be read by [`Project::from_value`], which checks it.
+/// Brings a value of any known version to the current format. A newer
+/// value passes unchanged: [`Project::from_value`] reads it when its
+/// `minReader` allows, and checks every result.
 pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     let version = Reader::root(value).field("version")?.number()?;
-    if version == f64::from(VERSION) {
+    if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
-    v17_to_v18(&to_v17(value, version)?)
+    let v18 = if version == f64::from(V18) {
+        value.clone()
+    } else {
+        v17_to_v18(&to_v17(value, version)?)?
+    };
+    Ok(v18_to_v19(&v18))
+}
+
+/// The first project format.
+const V18: u32 = 18;
+
+/// v19 gave tracks a claimed MIDI channel and an audio input (absent:
+/// follow the selection, none) and saved `minReader`, which v18 readers
+/// did not know.
+fn v18_to_v19(value: &Value) -> Value {
+    let Value::Object(fields) = value else {
+        return value.clone();
+    };
+    let mut out = Vec::with_capacity(fields.len() + 1);
+    for (key, field) in fields {
+        if key == "version" {
+            out.push((key.clone(), Value::Number(19.0)));
+            out.push(("minReader".to_owned(), Value::Number(19.0)));
+        } else {
+            out.push((key.clone(), field.clone()));
+        }
+    }
+    Value::Object(out)
 }
 
 /// Brings a single-song value of version 1 to 17 to version 17.
@@ -199,7 +227,7 @@ fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
         return Err(root.error("expected an object"));
     };
     let mut out = vec![
-        ("version".to_owned(), Value::Number(f64::from(VERSION))),
+        ("version".to_owned(), Value::Number(f64::from(V18))),
         ("songs".to_owned(), Value::Array(vec![song])),
         ("patterns".to_owned(), Value::Array(bank)),
     ];

@@ -6,7 +6,7 @@
 //! `CONFU_BLESS=1 cargo test -p confu-song --test rich`.
 
 use confu_song::automation::{Breakpoint, Lane, Lfo, Retrigger};
-use confu_song::{Command, PatternId, Project, Row, Scene, Slot, SongId, Step};
+use confu_song::{Command, Input, PatternId, Project, Row, Scene, Slot, SongId, Step};
 
 const P1: PatternId = PatternId(0);
 const P2: PatternId = PatternId(1);
@@ -125,6 +125,14 @@ fn rich() -> Project {
         Command::SetTrackColour {
             track: lead,
             colour: Some("#d05a3c".into()),
+        },
+        Command::SetTrackMidiChannel {
+            track: lead,
+            channel: Some(2),
+        },
+        Command::SetTrackInput {
+            track: lead,
+            input: Some(Input::Stereo(3, 4)),
         },
         Command::SetParam {
             block: Slot::DELAY,

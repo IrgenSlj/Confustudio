@@ -18,6 +18,7 @@ use crate::project::{
     Pattern, PatternId, Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song,
     SongId, Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
 };
+use crate::project::{Input, check_midi_channel};
 use crate::{BlockId, TopologyEdit};
 
 /// A change to a project.
@@ -57,6 +58,21 @@ pub enum Command {
         track: BlockId,
         /// A palette name or `#rrggbb`.
         colour: Option<String>,
+    },
+    /// Claim a MIDI channel for a track; `None` follows the selection.
+    SetTrackMidiChannel {
+        /// Stable track ID.
+        track: BlockId,
+        /// 1 to 16.
+        channel: Option<u8>,
+    },
+    /// Set the audio input a track samples or hears its gear on; `None`
+    /// takes none.
+    SetTrackInput {
+        /// Stable track ID.
+        track: BlockId,
+        /// Logical inputs.
+        input: Option<Input>,
     },
     /// A param override for a block; `None` removes it (the
     /// descriptor default applies).
@@ -304,6 +320,10 @@ pub enum Target {
     TrackName(BlockId),
     /// The colour of a track.
     TrackColour(BlockId),
+    /// The MIDI channel a track claims.
+    TrackMidiChannel(BlockId),
+    /// A track's audio input.
+    TrackInput(BlockId),
     /// One param override.
     Param(u32, String),
     /// One step.
@@ -336,6 +356,8 @@ impl Command {
             Self::SetSwing { song, .. } => Target::Swing(*song),
             Self::SetTrackName { track, .. } => Target::TrackName(*track),
             Self::SetTrackColour { track, .. } => Target::TrackColour(*track),
+            Self::SetTrackMidiChannel { track, .. } => Target::TrackMidiChannel(*track),
+            Self::SetTrackInput { track, .. } => Target::TrackInput(*track),
             Self::SetParam { block, id, .. } => Target::Param(*block, id.clone()),
             Self::SetStep {
                 track,
@@ -450,6 +472,26 @@ impl Command {
                 Ok(Self::SetTrackColour {
                     track,
                     colour: core::mem::replace(&mut lane.colour, colour),
+                })
+            }
+            Self::SetTrackMidiChannel { track, channel } => {
+                if let Some(channel) = channel {
+                    check_midi_channel(channel).map_err(out_of_range)?;
+                }
+                let lane = track_mut(project, track)?;
+                Ok(Self::SetTrackMidiChannel {
+                    track,
+                    channel: core::mem::replace(&mut lane.midi_channel, channel),
+                })
+            }
+            Self::SetTrackInput { track, input } => {
+                if let Some(input) = input {
+                    input.check().map_err(out_of_range)?;
+                }
+                let lane = track_mut(project, track)?;
+                Ok(Self::SetTrackInput {
+                    track,
+                    input: core::mem::replace(&mut lane.input, input),
                 })
             }
             Self::SetParam { block, id, value } => {
@@ -1066,6 +1108,14 @@ fn set_lock(step: &mut Step, id: &str, value: Option<f64>) {
 
 fn invalid(message: String) -> ProjectError {
     ProjectError::Invalid(message)
+}
+
+fn track_mut(project: &mut Project, track: BlockId) -> Result<&mut Track, ProjectError> {
+    project
+        .tracks
+        .iter_mut()
+        .find(|lane| lane.seq == track)
+        .ok_or_else(|| not_found(format!("no track {track}")))
 }
 
 fn not_found(message: String) -> ProjectError {

@@ -19,6 +19,12 @@
       "$ref": "#/$defs/setTrackColour"
     },
     {
+      "$ref": "#/$defs/setTrackMidiChannel"
+    },
+    {
+      "$ref": "#/$defs/setTrackInput"
+    },
+    {
       "$ref": "#/$defs/setParam"
     },
     {
@@ -301,6 +307,79 @@
         "type",
         "track",
         "colour"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackMidiChannel": {
+      "description": "Claim a MIDI channel for a track: a note on it plays the track whatever is selected, and every track claiming it plays together.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackMidiChannel"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "channel": {
+          "description": "The channel; `null` follows the selection.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "channel"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackInput": {
+      "description": "Set the audio input a track samples, or where the gear it plays comes back. Inputs are logical: the host's device setup maps them to device channels.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackInput"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "input": {
+          "description": "One input, or left and right; `null` takes none.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32
+              },
+              "minItems": 1,
+              "maxItems": 2
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "input"
       ],
       "additionalProperties": false
     },

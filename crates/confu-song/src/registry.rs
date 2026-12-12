@@ -22,6 +22,7 @@ use crate::project::{
     MAX_RATCHET, MAX_SONGS, MICRO_RANGE, NOTE_LENGTH, PATTERN_NAME, Reader, SAMPLE_NAME, SCENES,
     SONG_NAME, SONG_ROWS, STEPS, TEMPO_RANGE, TRACK_NAME, check_colour, registered,
 };
+use crate::project::{INPUTS, MIDI_CHANNELS};
 use crate::topology::{GROUP_NAME, MAX_BLOCKS, MAX_RETURNS};
 
 mod reference;
@@ -712,6 +713,39 @@ pub const COMMANDS: &[Spec] = &[
                 "colour",
                 Type::Nullable(&Type::Colour),
                 "Its colour; `null` takes its role's.",
+            ),
+        ],
+    ),
+    spec(
+        "setTrackMidiChannel",
+        "Claim a MIDI channel for a track: a note on it plays the track whatever \
+         is selected, and every track claiming it plays together.",
+        Undo::Merge,
+        &[
+            TRACK,
+            field(
+                "channel",
+                Type::Nullable(&integer(1, MIDI_CHANNELS as i64, "")),
+                "The channel; `null` follows the selection.",
+            ),
+        ],
+    ),
+    spec(
+        "setTrackInput",
+        "Set the audio input a track samples, or where the gear it plays comes \
+         back. Inputs are logical: the host's device setup maps them to device \
+         channels.",
+        Undo::Merge,
+        &[
+            TRACK,
+            field(
+                "input",
+                Type::Nullable(&Type::List {
+                    item: &integer(1, INPUTS as i64, ""),
+                    min: 1,
+                    max: Some(2),
+                }),
+                "One input, or left and right; `null` takes none.",
             ),
         ],
     ),
