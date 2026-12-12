@@ -102,6 +102,7 @@ export class FakeAudioContext extends EventTarget {
     this.frame = 0;
     /** The worklet's high-resolution clock, in milliseconds. */
     this.clock = 0;
+    this.outputLatency = 0;
     /** The last render quantum, channel by channel. */
     this.lastBlock = [new Float32Array(renderQuantumSize), new Float32Array(renderQuantumSize)];
     this.audioWorklet = {
@@ -113,6 +114,12 @@ export class FakeAudioContext extends EventTarget {
         this.scope = scope;
       },
     };
+  }
+
+  /** When the frame at `currentTime` leaves the device: `clock` plus
+   * `outputLatency`. */
+  getOutputTimestamp() {
+    return { contextTime: this.currentTime, performanceTime: this.clock + this.outputLatency * 1000 };
   }
 
   /** Seconds rendered: the clock stands still between renders. */

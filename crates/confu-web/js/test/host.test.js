@@ -533,6 +533,35 @@ test('pattern.B6: a clock that stands still while the audio runs asks for the de
   assert.deepEqual(events, [true, false]);
 });
 
+test('input.press-to-sound: from the event to when the block that plays its edit leaves the device', async (t) => {
+  const { context, audio } = await start(t);
+  await until(context, audio.load(patch));
+  const presses = [];
+  audio.onpress = (ms) => presses.push(ms);
+  audio.measure(0);
+  assert.deepEqual(audio.presses, [], 'no edit sent yet: nothing to time');
+  await context.suspend();
+  audio.edit(records.stop());
+  audio.measure(0);
+  assert.deepEqual(audio.presses, [], 'the audio waits: no latency to time');
+  await context.resume();
+  context.clock = 1000;
+  context.outputLatency = 0.012;
+  audio.edit(records.play());
+  audio.measure(990);
+  await settle();
+  context.render(1);
+  await settle();
+  // The block that applied the edit ends at the context's time, whose
+  // frame leaves the device at the clock plus the output latency.
+  const block = (context.renderQuantumSize / context.sampleRate) * 1000;
+  assert.equal(presses.length, 1);
+  assert.ok(Math.abs(presses[0] - (1000 + 12 - block - 990)) < 1e-9, `${presses[0]} ms`);
+  await run(context, 0.1);
+  assert.equal(audio.status.playing, true);
+  assert.equal(presses.length, 1);
+});
+
 test('a closed host leaves no processor running', async (t) => {
   const { context, audio } = await start(t);
   await play(context, audio);

@@ -14,7 +14,9 @@
 //   {type: 'hello', bytes}                once, after boot (F5)
 //   {type: 'loaded', id}                  the load is in place
 //   {type: 'rejected', id, bytes}         its reason, as UTF-8
-//   {type: 'drained', ticket}             every edit up to it was applied
+//   {type: 'drained', ticket, at}         every edit up to it was applied;
+//                                         `at` is the context frame they
+//                                         sound from
 //   {type: 'overflow'}                    edits were dropped: resync
 //   {type: 'status', buffer, at}          about 30 a second; `at` is the
 //                                         context frame after the block
@@ -164,7 +166,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
   /** Applies whole transactions in order, up to the block's budget. A
    * load parses its patch in one block and builds one module in each block
    * after; once it is in place, what followed it applies. */
-  apply() {
+  apply(offset) {
     let edits = 0;
     let bytes = 0;
     // Builds the next module of a load, or frees the graph the last one
@@ -201,7 +203,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     if (!this.queue.length && !this.staging) this.ticket = Math.max(this.ticket, this.dropped);
     if (this.ticket !== this.sent) {
       this.sent = this.ticket;
-      this.port.postMessage({ type: 'drained', ticket: this.ticket });
+      this.port.postMessage({ type: 'drained', ticket: this.ticket, at: currentFrame + offset });
     }
   }
 
@@ -215,7 +217,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     if (this.fault !== undefined) throw this.fault;
     for (let offset = 0; offset < frames; offset += this.block) {
       try {
-        this.apply();
+        this.apply(offset);
         this.render(out, offset, Math.min(frames - offset, this.block));
       } catch (error) {
         this.fault = error ?? new Error('the engine faulted');

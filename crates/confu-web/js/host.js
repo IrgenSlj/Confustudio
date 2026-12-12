@@ -110,6 +110,7 @@ export class Refused extends Error {}
  * - `onfailure(error)`: no new processor would start; the audio is off
  *   until the page reloads.
  * - `onwarning(text)`.
+ * - `onpress(ms)`: a measured edit sounds this long after its event.
  *
  * `output` is where the audio plays (B6).
  */
@@ -148,7 +149,8 @@ export class Audio {
     this.interrupted = false;
     this.suspending = false;
     this.cloneModules = true;
-    this.onstatus = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = undefined;
+    this.presses = [];
+    this.onstatus = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = this.onpress = undefined;
     this.output = new Output(context, devices);
     this.output.onsettle = () => this.stateChanged();
     context.addEventListener?.('statechange', () => this.stateChanged());
@@ -182,6 +184,7 @@ export class Audio {
     this.hello = hello;
     this.ticket = this.drained = 0;
     this.behind = false;
+    this.presses = [];
     node.port.onmessage = (e) => this.receive(node, e.data);
     node.onprocessorerror = () => node === this.node && this.recover('the audio processor failed');
     node.connect(this.context.destination);
@@ -207,6 +210,7 @@ export class Audio {
       this.onstatus?.(this.status, m.at);
     } else if (m.type === 'drained') {
       this.drained = m.ticket;
+      this.sounded(m.ticket, m.at);
       if (this.behind && this.drained === this.ticket) {
         this.behind = false;
         this.onresync?.();
@@ -237,6 +241,31 @@ export class Audio {
     this.ticket++;
     this.node.port.postMessage({ type: 'edit', bytes, key, ticket: this.ticket }, [bytes]);
     return true;
+  }
+
+  /** Times the edit just sent from `timeStamp`, the time of the event
+   * that made it: `onpress` gets how long after it the block that plays
+   * it leaves the device (input.press-to-sound). Not for previews, which
+   * the worklet may drop, nor while the audio waits, which is no latency. */
+  measure(timeStamp) {
+    const running = this.context.state === 'running';
+    if (running && this.ticket && this.presses.length < WINDOW) this.presses.push({ ticket: this.ticket, timeStamp });
+  }
+
+  sounded(ticket, frame) {
+    while (this.presses[0]?.ticket <= ticket) {
+      const ms = this.leaves(frame) - this.presses.shift().timeStamp;
+      if (Number.isFinite(ms)) this.onpress?.(ms);
+    }
+  }
+
+  /** When context frame `frame` leaves the device, on the clock of event
+   * time stamps; NaN where the context cannot say. Asked as the frame
+   * plays, when the answer is most accurate. */
+  leaves(frame) {
+    const t = this.context.getOutputTimestamp?.();
+    if (!t?.performanceTime) return NaN;
+    return t.performanceTime + (frame / this.context.sampleRate - t.contextTime) * 1000;
   }
 
   /** Loads patch JSON: a fresh load stops the transport at its start; a
