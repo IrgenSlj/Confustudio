@@ -161,8 +161,8 @@ clock does not fit decks or a radio schedule.
 | Background and long sessions | tab must stay open | limited | yes |
 | Round-trip latency | about 10–30 ms | higher, varies | device buffer |
 
-- **Ports.** `confu-engine` has named host ports. Routing ports to device
-  channels is a host matrix saved per device, not in the song.
+- **Ports.** `confu-engine` has named host ports; a device setup maps them
+  to device channels ([Audio and MIDI I/O](#audio-and-midi-io)).
 - **Browser.** The host picks the output device, raises the destination's
   channel count to the device maximum and maps ports with a channel
   merger. Inputs open with echo cancellation, noise suppression and gain
@@ -170,6 +170,43 @@ clock does not fit decks or a radio schedule.
 - **Native.** `cpal` on desktop, on Windows through the system's shared
   and exclusive modes only; the platform audio session on phones. A second device with its own
   clock is joined by an adaptive resampler, for cue only, never program.
+
+## Audio and MIDI I/O
+
+Plug in and play; wire by hand only when wanted.
+
+- **Standards.** USB audio class and USB MIDI class devices need no
+  drivers on any host. A MIDI 2.0 device is read as MIDI 1.0 until MIDI
+  2.0 input lands (H1).
+- **Three layers.**
+  1. *Engine ports*, fixed: program, cue and record outputs; inputs 1–32;
+     MIDI in tagged with port and channel; MIDI outs 1–16.
+  2. *Device setup*, one per device in the host's settings, never in a
+     song: the device channels program and cue play on, the device channel
+     behind each input and its name, which MIDI ports play notes, send or
+     take clock, which port is each MIDI out, the auto channel, and each
+     port's measured offset.
+  3. *Song routing*, saved: the MIDI channel a track claims, its audio
+     input (what it samples, or where the gear it plays comes back) and an
+     external instrument's MIDI out and channel. Only logical names, so a
+     song plays on any rig and a rig is set up once.
+- **First connection.** A device with no setup gets the default: program
+  on 1–2; cue on 3–4 when the device has four outputs, otherwise split cue,
+  off; input n on device channel n; every MIDI input plays notes; clock in
+  and out off; MIDI outs in the order the system lists the ports.
+  Reconnecting restores the saved setup.
+- **MIDI receive.** A track follows the selection or claims a channel
+  1–16. A note on a claimed channel plays every track that claims it; any
+  other note plays the selected track when its channel matches the auto
+  channel (omni by default). One keyboard plays whatever is selected; two
+  keyboards on channels 1 and 2 play two tracks.
+- **Settings › I/O** is the advanced view: device channels against ports
+  and MIDI ports against roles, with a meter per input, a test tone per
+  output pair and the round trip measured by loopback.
+- **Tablets.** Stereo in and out works on every system. More channels
+  depend on the system: the host reads the device's channel layout and
+  offers what it allows, and the cue falls back to split. Some tablet
+  browsers have no MIDI, so the native app is the tablet route.
 
 ## DJ cue
 

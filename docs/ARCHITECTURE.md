@@ -129,6 +129,14 @@ the master latency, so play-start, playhead and MIDI clock stay aligned.
 
 **B6 Host ports and devices.** The engine exposes program, cue, record
 taps, N inputs and MIDI out; the host maps ports to devices.
+- Three layers ([Platform](PLATFORM.md#audio-and-midi-io)): fixed engine
+  ports; a device setup per device, made by a pure default rule on first
+  sight and kept in host settings; logical routing in the song (a track's
+  MIDI channel and audio input, a MIDI out by number). No song names a
+  device, and no device setup reaches a save.
+- MIDI receive runs at the host edge, before H1's mapping: a claimed
+  channel plays the tracks that claim it, any other channel the selected
+  track when it matches the auto channel.
 - Browser: output by sink ID where the browser supports it, otherwise
   through a media element (latency measured) or the default device; input
   with echo cancellation, noise suppression and gain control off; the audio
