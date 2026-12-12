@@ -1,0 +1,19 @@
+[package]
+name = "confu-control"
+description = "The control protocol: one dispatcher, its errors, grants and jobs over a session."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+confu-json.workspace = true
+confu-session.workspace = true
+confu-song.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest = "1"

@@ -123,6 +123,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "confu-control"
+version = "0.1.0"
+dependencies = [
+ "confu-json",
+ "confu-session",
+ "confu-song",
+ "proptest",
+]
+
+[[package]]
 name = "confu-dsp"
 version = "0.1.0"
 dependencies = [

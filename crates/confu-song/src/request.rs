@@ -35,6 +35,15 @@ impl Command {
         all.extend(fields);
         object(all)
     }
+
+    /// The command's type name, as [`Command::to_value`] writes it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            // Cheap for the one command whose fields are a whole project.
+            Command::RestoreProject(_) => "restoreProject",
+            other => fields(other).0,
+        }
+    }
 }
 
 /// A command's type name and its fields, in written order.

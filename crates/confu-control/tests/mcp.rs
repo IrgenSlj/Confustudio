@@ -1,0 +1,322 @@
+//! The MCP adapter from outside: JSON-RPC lines over the factory project.
+
+use confu_control::mcp::{self, Outcome, VERSION};
+use confu_control::{Caller, JobState, Scopes, Server};
+use confu_json::Value;
+use confu_session::{Actor, Session};
+use confu_song::Project;
+
+fn server() -> Server {
+    let mut n = 0;
+    let ids = Box::new(move || {
+        n += 1;
+        format!("task-{n}")
+    });
+    Server::new(Session::new(Project::factory()), "s1".to_string(), ids)
+}
+
+fn caller(scopes: Scopes) -> Caller {
+    Caller {
+        actor: Actor::Client(1),
+        name: "agent".to_string(),
+        scopes,
+    }
+}
+
+/// The `_meta` every request carries; `tasks` declares the extension.
+fn meta(tasks: bool) -> String {
+    let extensions = if tasks {
+        r#"{"io.modelcontextprotocol/tasks":{}}"#
+    } else {
+        "{}"
+    };
+    format!(
+        r#""_meta":{{"io.modelcontextprotocol/protocolVersion":"{VERSION}","io.modelcontextprotocol/clientCapabilities":{{"extensions":{extensions}}}}}"#
+    )
+}
+
+fn line(id: u32, method: &str, params: &str) -> String {
+    format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{params}}}"#)
+}
+
+fn reply(outcome: Outcome) -> Value {
+    match outcome {
+        Outcome::Reply(text) => confu_json::parse(&text).expect("a reply is JSON"),
+        other => panic!("expected a reply, got {other:?}"),
+    }
+}
+
+fn ask(s: &mut Server, scopes: Scopes, method: &str, params: &str) -> Value {
+    reply(mcp::handle(
+        s,
+        &caller(scopes),
+        &line(1, method, params),
+        1000.0,
+    ))
+}
+
+fn call(s: &mut Server, tool: &str, arguments: &str, tasks: bool) -> Outcome {
+    let params = format!(
+        r#"{{{},"name":"{tool}","arguments":{arguments}}}"#,
+        meta(tasks)
+    );
+    mcp::handle(
+        s,
+        &caller(Scopes::ALL),
+        &line(2, "tools/call", &params),
+        1000.0,
+    )
+}
+
+fn at<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
+    path.iter().fold(value, |v, k| {
+        v.get(k).unwrap_or_else(|| panic!("{k} in {v}"))
+    })
+}
+
+fn code(reply: &Value) -> f64 {
+    at(reply, &["error", "code"]).as_f64().unwrap()
+}
+
+#[test]
+fn discovery_names_the_version_and_the_tasks_extension() {
+    let mut s = server();
+    let found = ask(
+        &mut s,
+        Scopes::READ,
+        "server/discover",
+        &format!("{{{}}}", meta(false)),
+    );
+    let result = at(&found, &["result"]);
+    assert_eq!(at(result, &["resultType"]).as_str(), Some("complete"));
+    assert_eq!(
+        at(result, &["supportedVersions"]).to_string(),
+        format!(r#"["{VERSION}"]"#)
+    );
+    at(
+        result,
+        &[
+            "capabilities",
+            "extensions",
+            "io.modelcontextprotocol/tasks",
+        ],
+    );
+    assert_eq!(at(result, &["cacheScope"]).as_str(), Some("public"));
+    at(
+        result,
+        &["_meta", "io.modelcontextprotocol/serverInfo", "version"],
+    );
+}
+
+#[test]
+fn old_and_unversioned_requests_are_refused() {
+    let mut s = server();
+    let old = ask(
+        &mut s,
+        Scopes::READ,
+        "initialize",
+        r#"{"protocolVersion":"2025-11-25"}"#,
+    );
+    assert_eq!(code(&old), -32022.0);
+    assert_eq!(
+        at(&old, &["error", "data", "requested"]).as_str(),
+        Some("2025-11-25")
+    );
+    let bare = ask(&mut s, Scopes::READ, "tools/list", "{}");
+    assert_eq!(code(&bare), -32602.0);
+    let other = r#"{"_meta":{"io.modelcontextprotocol/protocolVersion":"2099-01-01"}}"#;
+    assert_eq!(
+        code(&ask(&mut s, Scopes::READ, "tools/list", other)),
+        -32022.0
+    );
+    let unknown = ask(
+        &mut s,
+        Scopes::READ,
+        "prompts/list",
+        &format!("{{{}}}", meta(false)),
+    );
+    assert_eq!(code(&unknown), -32601.0);
+    let broken = mcp::handle(&mut s, &caller(Scopes::READ), "{", 0.0);
+    assert_eq!(code(&reply(broken)), -32700.0);
+}
+
+#[test]
+fn the_tool_list_is_the_same_for_every_caller() {
+    let mut s = server();
+    let params = format!("{{{}}}", meta(false));
+    let reader = ask(&mut s, Scopes::READ, "tools/list", &params);
+    let editor = ask(&mut s, Scopes::ALL, "tools/list", &params);
+    assert_eq!(reader.to_string(), editor.to_string());
+    let tools = at(&reader, &["result", "tools"]).as_array().unwrap();
+    let names: Vec<&str> = tools
+        .iter()
+        .map(|t| at(t, &["name"]).as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["inspect", "find", "propose", "apply", "render"]);
+    for tool in tools {
+        assert_eq!(at(tool, &["inputSchema", "type"]).as_str(), Some("object"));
+    }
+    let paged = format!(r#"{{{},"cursor":"x"}}"#, meta(false));
+    assert_eq!(
+        code(&ask(&mut s, Scopes::READ, "tools/list", &paged)),
+        -32602.0
+    );
+}
+
+#[test]
+fn tools_answer_in_results_and_refusals_are_tool_errors() {
+    let mut s = server();
+    let inspected = reply(call(
+        &mut s,
+        "inspect",
+        r#"{"path":"songs.0.tempo"}"#,
+        false,
+    ));
+    let result = at(&inspected, &["result"]);
+    assert_eq!(
+        at(result, &["structuredContent", "revision"]).as_f64(),
+        Some(0.0)
+    );
+    assert!(result.get("isError").is_none());
+
+    let found = reply(call(&mut s, "find", r#"{"query":"tempo"}"#, false));
+    let rows = at(&found, &["result", "structuredContent", "commands"])
+        .as_array()
+        .unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| at(r, &["name"]).as_str() == Some("setTempo"))
+    );
+
+    let id = s.session().project().songs()[0].id.0;
+    let commands = format!(r#"[{{"type":"setTempo","song":{id},"tempo":140}}]"#);
+    let stale = reply(call(
+        &mut s,
+        "apply",
+        &format!(r#"{{"expectedRevision":5,"commands":{commands}}}"#),
+        false,
+    ));
+    let result = at(&stale, &["result"]);
+    assert_eq!(result.get("isError"), Some(&Value::Bool(true)));
+    assert_eq!(
+        at(result, &["structuredContent", "error", "code"]).as_str(),
+        Some("stale_revision")
+    );
+    let applied = reply(call(
+        &mut s,
+        "apply",
+        &format!(r#"{{"expectedRevision":0,"commands":{commands},"label":"faster"}}"#),
+        false,
+    ));
+    assert_eq!(
+        at(&applied, &["result", "structuredContent", "revision"]).as_f64(),
+        Some(1.0)
+    );
+    assert_eq!(s.session().project().songs()[0].tempo, 140.0);
+
+    let unknown = reply(call(&mut s, "warp", "{}", false));
+    assert_eq!(code(&unknown), -32602.0);
+}
+
+#[test]
+fn a_reader_is_refused_inside_the_tool_result() {
+    let mut s = server();
+    let params = format!(
+        r#"{{{},"name":"render","arguments":{{"path":"a.wav"}}}}"#,
+        meta(true)
+    );
+    let refused = reply(mcp::handle(
+        &mut s,
+        &caller(Scopes::READ),
+        &line(3, "tools/call", &params),
+        0.0,
+    ));
+    assert_eq!(
+        at(&refused, &["result", "structuredContent", "error", "code"]).as_str(),
+        Some("forbidden")
+    );
+}
+
+#[test]
+fn a_render_is_a_task_for_clients_that_poll() {
+    let mut s = server();
+    let created = reply(call(&mut s, "render", r#"{"path":"a.wav"}"#, true));
+    let task = at(&created, &["result"]);
+    assert_eq!(at(task, &["resultType"]).as_str(), Some("task"));
+    assert_eq!(at(task, &["status"]).as_str(), Some("working"));
+    assert_eq!(
+        at(task, &["createdAt"]).as_str(),
+        Some("1970-01-01T00:00:01.000Z")
+    );
+    let id = at(task, &["taskId"]).as_str().unwrap().to_string();
+
+    let get = format!(r#"{{{},"taskId":"{id}"}}"#, meta(true));
+    let polled = ask(&mut s, Scopes::ALL, "tasks/get", &get);
+    assert_eq!(
+        at(&polled, &["result", "resultType"]).as_str(),
+        Some("complete")
+    );
+    assert!(at(&polled, &["result"]).get("result").is_none());
+
+    let work = s.next_job(2000.0).unwrap();
+    let made = confu_json::parse(r#"{"frames":384000}"#).unwrap();
+    assert_eq!(
+        s.finish_job(&work.id, Ok(made), 3000.0),
+        Some(JobState::Succeeded)
+    );
+    let done = ask(&mut s, Scopes::ALL, "tasks/get", &get);
+    let done = at(&done, &["result"]);
+    assert_eq!(at(done, &["status"]).as_str(), Some("completed"));
+    assert_eq!(
+        at(done, &["lastUpdatedAt"]).as_str(),
+        Some("1970-01-01T00:00:03.000Z")
+    );
+    assert_eq!(
+        at(done, &["result", "structuredContent", "result", "frames"]).as_f64(),
+        Some(384000.0)
+    );
+
+    let missing = format!(r#"{{{},"taskId":"nope"}}"#, meta(true));
+    assert_eq!(
+        code(&ask(&mut s, Scopes::ALL, "tasks/get", &missing)),
+        -32602.0
+    );
+    let cancel = ask(&mut s, Scopes::ALL, "tasks/cancel", &get);
+    assert_eq!(
+        at(&cancel, &["result", "resultType"]).as_str(),
+        Some("complete")
+    );
+}
+
+#[test]
+fn a_render_blocks_for_clients_that_do_not() {
+    let mut s = server();
+    let Outcome::Wait { job, id } = call(&mut s, "render", r#"{"path":"a.wav"}"#, false) else {
+        panic!("a plain client waits");
+    };
+    assert_eq!(id, Value::from(2.0));
+    let work = s.next_job(0.0).unwrap();
+    assert_eq!(work.id, job);
+    s.finish_job(&job, Err("the disk is full".to_string()), 1.0);
+    let answer = confu_json::parse(&mcp::finish(&s, &job, &id)).unwrap();
+    let result = at(&answer, &["result"]);
+    assert_eq!(result.get("isError"), Some(&Value::Bool(true)));
+    assert_eq!(
+        at(result, &["structuredContent", "error", "message"]).as_str(),
+        Some("the disk is full")
+    );
+}
+
+#[test]
+fn notifications_get_no_reply() {
+    let mut s = server();
+    let who = caller(Scopes::ALL);
+    let cancelled =
+        r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}"#;
+    assert_eq!(
+        mcp::handle(&mut s, &who, cancelled, 0.0),
+        Outcome::Cancelled(Value::from(2.0))
+    );
+    let other = r#"{"jsonrpc":"2.0","method":"notifications/anything"}"#;
+    assert_eq!(mcp::handle(&mut s, &who, other, 0.0), Outcome::Silent);
+}

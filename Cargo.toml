@@ -23,6 +23,7 @@ confu-engine = { path = "crates/confu-engine" }
 confu-session = { path = "crates/confu-session" }
 confu-song = { path = "crates/confu-song" }
 confu-legacy = { path = "crates/confu-legacy" }
+confu-control = { path = "crates/confu-control" }
 confu-render = { path = "crates/confu-render" }
 confu-cli = { path = "crates/confu-cli" }
 
