@@ -1,11 +1,53 @@
-//! `cargo xtask web`: builds the engine for the browser, audits the module,
-//! assembles the site and runs the host's tests.
+//! `cargo xtask web`: builds the engine and the interface for the browser,
+//! audits the modules, assembles the site and runs the host's tests.
 
 use crate::{Result, output, root, run};
 use std::path::{Path, PathBuf};
 
-/// What the worklet calls, plus the memory it reads.
-const EXPORTS: &[&str] = &[
+/// A module the site serves: import-free, so its caller instantiates it
+/// with `{}`, and exporting exactly what that caller uses.
+struct Wasm {
+    package: &'static str,
+    caller: &'static str,
+    /// What the caller calls, plus the memory it reads.
+    exports: &'static [&'static str],
+    /// Its recorded size: growth is a download every visitor pays for, so
+    /// it is recorded on purpose (`--record`).
+    size: &'static str,
+}
+
+impl Wasm {
+    fn file(&self) -> String {
+        format!("{}.wasm", self.package.replace('-', "_"))
+    }
+}
+
+const ENGINE: Wasm = Wasm {
+    package: "confu-web",
+    caller: "the worklet",
+    exports: ENGINE_EXPORTS,
+    size: "crates/confu-web/wasm-size.txt",
+};
+
+const INTERFACE: Wasm = Wasm {
+    package: "confu-app",
+    caller: "the page",
+    exports: &[
+        "memory",
+        "ui_create",
+        "ui_input",
+        "ui_open",
+        "ui_frame",
+        "ui_output",
+        "ui_resync",
+        "ui_patch",
+    ],
+    size: "crates/confu-app/wasm-size.txt",
+};
+
+const MODULES: [&Wasm; 2] = [&ENGINE, &INTERFACE];
+
+const ENGINE_EXPORTS: &[&str] = &[
     "memory",
     "confu_create",
     "confu_destroy",
@@ -26,12 +68,9 @@ const EXPORTS: &[&str] = &[
 /// Exports the linker adds on its own; harmless, and nothing calls them.
 const LINKER_EXPORTS: &[&str] = &["__data_end", "__heap_base"];
 
-/// The module may grow this much over the recorded size before the build
-/// fails: growth is a download every visitor pays for, so it is recorded
-/// on purpose (`--record`).
+/// A module may grow this much over its recorded size before the build
+/// fails.
 const SIZE_GROWTH: f64 = 0.05;
-
-const SIZE_RECORD: &str = "crates/confu-web/wasm-size.txt";
 
 pub fn cli(args: &[&str]) -> Result {
     match args {
@@ -43,38 +82,35 @@ pub fn cli(args: &[&str]) -> Result {
     }
 }
 
-/// Builds and audits `confu_web.wasm`, assembles `target/site/next`, and
+/// Builds and audits the modules, assembles `target/site/next`, and
 /// returns the site's directory.
 fn build(record: bool) -> Result<PathBuf> {
     let root = root();
-    run(
-        &root,
-        "cargo",
-        &[
-            "build",
-            "--locked",
-            "-p",
-            "confu-web",
-            "--target",
-            "wasm32-unknown-unknown",
-            "--profile",
-            "web",
-        ],
-    )?;
-    let wasm = root.join("target/wasm32-unknown-unknown/web/confu_web.wasm");
-    let bytes = std::fs::read(&wasm).map_err(|e| format!("{}: {e}", wasm.display()))?;
-    audit(&bytes)?;
-    size(&root, bytes.len(), record)?;
-
+    let mut args = vec!["build", "--locked"];
+    for m in MODULES {
+        args.extend(["-p", m.package]);
+    }
+    args.extend(["--target", "wasm32-unknown-unknown", "--profile", "web"]);
+    run(&root, "cargo", &args)?;
     let site = root.join("target/site/next");
     std::fs::create_dir_all(&site).map_err(|e| format!("{}: {e}", site.display()))?;
-    copy(&wasm, &site.join("confu_web.wasm"))?;
+    for m in MODULES {
+        let wasm = root
+            .join("target/wasm32-unknown-unknown/web")
+            .join(m.file());
+        let bytes = std::fs::read(&wasm).map_err(|e| format!("{}: {e}", wasm.display()))?;
+        audit(m, &bytes)?;
+        size(&root, m, bytes.len(), record)?;
+        copy(&wasm, &site.join(m.file()))?;
+        println!("web: {} is {} bytes", m.file(), bytes.len());
+    }
     for file in [
         "index.html",
         "host.js",
         "life.js",
         "output.js",
         "worklet.js",
+        "ui.js",
     ] {
         copy(
             &root.join("crates/confu-web/js").join(file),
@@ -86,7 +122,7 @@ fn build(record: bool) -> Result<PathBuf> {
     let song = song.to_string_lossy().into_owned();
     let patch = output(&root, "cargo", &cli_args(&["compile", &song]))?;
     write(&site.join("patch.json"), &patch)?;
-    println!("web: {} bytes, site at {}", bytes.len(), site.display());
+    println!("web: site at {}", site.display());
     Ok(site)
 }
 
@@ -202,51 +238,57 @@ fn write(path: &Path, bytes: &[u8]) -> Result {
     std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Fails when the size grew past the record by more than [`SIZE_GROWTH`];
+/// Fails when `m` grew past its record by more than [`SIZE_GROWTH`];
 /// `record` writes the size instead.
-fn size(root: &Path, len: usize, record: bool) -> Result {
-    let path = root.join(SIZE_RECORD);
+fn size(root: &Path, m: &Wasm, len: usize, record: bool) -> Result {
+    let path = root.join(m.size);
     if record {
         return write(&path, format!("{len}\n").as_bytes());
     }
     let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("{SIZE_RECORD}: {e} (run `cargo xtask web --record`)"))?;
+        .map_err(|e| format!("{}: {e} (run `cargo xtask web --record`)", m.size))?;
     let recorded: usize = text
         .trim()
         .parse()
-        .map_err(|e| format!("{SIZE_RECORD}: {e}"))?;
+        .map_err(|e| format!("{}: {e}", m.size))?;
     if len as f64 > recorded as f64 * (1.0 + SIZE_GROWTH) {
         return Err(format!(
-            "confu_web.wasm is {len} bytes, {:.1}% over the recorded {recorded}: \
+            "{} is {len} bytes, {:.1}% over the recorded {recorded}: \
              shrink it, or record the growth with `cargo xtask web --record`",
+            m.file(),
             (len as f64 / recorded as f64 - 1.0) * 100.0
         ));
     }
     Ok(())
 }
 
-/// Fails unless the module imports nothing and exports exactly what the
-/// worklet calls.
-fn audit(bytes: &[u8]) -> Result {
+/// Fails unless `m` imports nothing and exports exactly what its caller
+/// calls.
+fn audit(m: &Wasm, bytes: &[u8]) -> Result {
     let module = Module::parse(bytes)?;
     if module.imports > 0 {
         return Err(format!(
-            "confu_web.wasm imports {} items; the worklet instantiates it with nothing",
-            module.imports
+            "{} imports {} items; {} instantiates it with nothing",
+            m.file(),
+            module.imports,
+            m.caller
         ));
     }
-    let missing: Vec<_> = EXPORTS
+    let missing: Vec<_> = m
+        .exports
         .iter()
         .filter(|name| !module.exports.iter().any(|e| e == *name))
         .collect();
     let extra: Vec<_> = module
         .exports
         .iter()
-        .filter(|e| !EXPORTS.contains(&e.as_str()) && !LINKER_EXPORTS.contains(&e.as_str()))
+        .filter(|e| !m.exports.contains(&e.as_str()) && !LINKER_EXPORTS.contains(&e.as_str()))
         .collect();
     if !missing.is_empty() || !extra.is_empty() {
         return Err(format!(
-            "confu_web.wasm exports differ from the worklet's calls: missing {missing:?}, unexpected {extra:?}"
+            "{} exports differ from {}'s calls: missing {missing:?}, unexpected {extra:?}",
+            m.file(),
+            m.caller
         ));
     }
     Ok(())
@@ -382,27 +424,31 @@ mod tests {
 
     #[test]
     fn the_audit_passes_the_worklets_exports_and_the_linkers() {
-        let mut names = EXPORTS.to_vec();
+        let mut names = ENGINE_EXPORTS.to_vec();
         names.extend(LINKER_EXPORTS);
         // A custom section the parser skips.
         let bytes = module(&[section(0, b"\x04name"), exports(&names)]);
-        assert_eq!(audit(&bytes), Ok(()));
+        assert_eq!(audit(&ENGINE, &bytes), Ok(()));
     }
 
     #[test]
     fn the_audit_refuses_an_import_a_missing_export_or_a_stray_one() {
         let imports = section(IMPORT_SECTION, &[1, 3, b'e', b'n', b'v', 1, b'f', 0, 0]);
-        let bytes = module(&[imports, exports(EXPORTS)]);
-        assert!(audit(&bytes).unwrap_err().contains("imports 1"));
+        let bytes = module(&[imports, exports(ENGINE_EXPORTS)]);
+        assert!(audit(&ENGINE, &bytes).unwrap_err().contains("imports 1"));
 
-        let bytes = module(&[exports(&EXPORTS[1..])]);
-        assert!(audit(&bytes).unwrap_err().contains("missing [\"memory\"]"));
+        let bytes = module(&[exports(&ENGINE_EXPORTS[1..])]);
+        assert!(
+            audit(&ENGINE, &bytes)
+                .unwrap_err()
+                .contains("missing [\"memory\"]")
+        );
 
-        let mut names = EXPORTS.to_vec();
+        let mut names = ENGINE_EXPORTS.to_vec();
         names.push("stray");
         let bytes = module(&[exports(&names)]);
         assert!(
-            audit(&bytes)
+            audit(&ENGINE, &bytes)
                 .unwrap_err()
                 .contains("unexpected [\"stray\"]")
         );

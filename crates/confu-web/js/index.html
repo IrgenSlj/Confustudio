@@ -2,29 +2,35 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CONFUstudio next: engine check</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CONFUstudio next</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1b1b; color: #ddd; font: 13px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; height: 100dvh; }
+  canvas { flex: 1; min-height: 0; width: 100%; display: block; outline: none; }
+  footer { padding: 4px 8px; display: flex; gap: 16px; flex-wrap: wrap; }
+  #veil { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.55); }
+  #veil[hidden] { display: none; }
+  #veil button { font: inherit; font-size: 16px; padding: 12px 24px; }
+</style>
 </head>
 <body>
-<h1>Engine check</h1>
-<p>The new engine in this browser, playing the factory song. The studio itself comes later.</p>
-<p>
-  <button id="start">Start audio</button>
-  <button id="play" disabled>Play</button>
-  <button id="stop" disabled>Stop</button>
-</p>
-<p id="state" role="status">Stopped.</p>
-<p id="engine"></p>
-<p id="press"></p>
-<p id="host"></p>
+<canvas id="ui" aria-label="CONFUstudio"></canvas>
+<footer>
+  <span id="state" role="status">Opening the song.</span>
+  <span id="press"></span>
+  <span id="engine"></span>
+  <span id="host"></span>
+</footer>
+<div id="veil"><button id="start" disabled>Start audio</button></div>
 <script type="module">
-import { Audio, records } from './host.js';
+import { Audio } from './host.js';
 import { Life, capabilities, onGesture } from './life.js';
+import { Interface, TRANSPORT } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (text) => ($('state').textContent = text);
 let audio;
-let life;
 
 const missing = {
   'output-select': 'choosing the output',
@@ -37,20 +43,36 @@ const can = capabilities();
 const lacks = Object.keys(missing).filter((name) => !can.includes(name)).map((name) => missing[name]);
 $('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.` : '';
 
+// The interface draws at once; the audio waits for a press, as a browser
+// asks. Until it runs, the veil keeps presses off the canvas: a play with
+// no engine would leave the two apart.
+const song = await (await fetch('song.json', { cache: 'no-cache' })).text();
+let ui;
+try {
+  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song });
+  say('Stopped.');
+  $('start').disabled = false;
+} catch (error) {
+  say(`The interface did not start: ${error.message}`);
+}
+
 $('start').onclick = async () => {
   $('start').disabled = true;
   try {
-    const patch = await (await fetch('patch.json', { cache: 'no-cache' })).text();
     audio = await Audio.start(new AudioContext({ latencyHint: 'interactive' }), {
       wasm: 'confu_web.wasm',
       worklet: 'worklet.js',
-      state: () => patch,
+      state: () => ui.patch(),
     });
     const h = audio.hello;
     $('engine').textContent = `Engine ${h.engine.join('.')}, protocol ${h.protocol}, ${h.sampleRate} Hz, `
-      + `blocks of ${h.maxBlock}, ${h.outputs} outputs${h.flags & 1 ? ', SIMD' : ''}.`;
-    life = new Life({ onplay: () => audio.edit(records.play()), onstop: () => audio.edit(records.stop()) });
+      + `blocks of ${h.maxBlock}${h.flags & 1 ? ', SIMD' : ''}.`;
+    const life = new Life({
+      onplay: () => audio.status?.playing || ui.transport(TRANSPORT.PLAY_PAUSE),
+      onstop: () => audio.status?.playing && ui.transport(TRANSPORT.PLAY_PAUSE),
+    });
     audio.onstatus = (s) => {
+      ui.clock(s.frames, h.sampleRate, s.playing);
       life.playing(s.playing);
       const bar = Math.floor(s.ticks / 3840) + 1;
       const beat = Math.floor((s.ticks % 3840) / 960) + 1;
@@ -58,23 +80,23 @@ $('start').onclick = async () => {
       say(`${s.playing ? 'Playing' : 'Stopped'} at ${bar}.${beat}. Load ${Math.round(s.load * 100)}%${step}. `
         + `Dropouts ${s.xruns}. Late events ${s.lateEvents}.`);
     };
+    audio.onresync = () => ui.resync();
     audio.oninterrupted = (on) => on && say('The device took the audio. Tap anywhere to resume.');
     audio.onrebuild = (reason) => say(`Recovered: ${reason}.`);
     audio.onfailure = (error) => say(`The audio stopped: ${error.message}. Reload the page.`);
     audio.onwarning = say;
     audio.onpress = (ms) => ($('press').textContent = `Press to sound: ${Math.round(ms)} ms.`);
-    await audio.load(patch);
-    $('play').disabled = $('stop').disabled = false;
+    ui.onload = (patch) => audio.load(patch).catch((error) => say(`The engine refused the song: ${error.message}`));
+    ui.onrecords = (bytes) => audio.edit(bytes);
+    ui.onpress = (timeStamp) => audio.measure(timeStamp);
+    await audio.load(ui.patch());
+    $('veil').hidden = true;
+    $('ui').focus({ preventScroll: true });
   } catch (error) {
     say(`The engine did not start: ${error.message}`);
     $('start').disabled = false;
   }
 };
-// Played as the finger or button goes down, the moment press-to-sound
-// counts from; a click with no press is a key's.
-$('play').onpointerdown = (e) => audio.edit(records.play()) && audio.measure(e.timeStamp);
-$('play').onclick = (e) => e.detail || audio.edit(records.play());
-$('stop').onclick = () => audio.edit(records.stop());
 onGesture(document, () => audio?.interrupted && audio.resume().catch(() => {}));
 </script>
 </body>

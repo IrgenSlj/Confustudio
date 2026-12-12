@@ -1,0 +1,127 @@
+// The interface module on the page (`cargo xtask web test`): its records
+// through the shipped module, and its engine messages through the host to
+// the real engine. A stand-in painter logs what WebGL2 would draw.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Audio } from '../host.js';
+import { IN, Interface, Module, OUT, TRANSPORT } from '../ui.js';
+import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+
+const site = process.env.CONFU_SITE;
+assert.ok(site, 'run through `cargo xtask web test`');
+const read = (name) => readFileSync(join(site, name));
+const song = read('song.json').toString('utf8');
+const patch = read('patch.json').toString('utf8');
+const engine = new Uint8Array(read('confu_web.wasm')).buffer;
+const interfaceModule = new WebAssembly.Module(read('confu_app.wasm'));
+globalThis.AudioWorkletNode = FakeAudioWorkletNode;
+// Frames run when a test asks, not on a display's.
+globalThis.requestAnimationFrame = () => 1;
+
+class Painter {
+  constructor() {
+    this.log = [];
+  }
+
+  setTexture(v, at) {
+    this.log.push(['set', v.getUint32(at, true), v.getUint32(at + 20, true) === 1]);
+  }
+
+  freeTexture(id) {
+    this.log.push(['free', id]);
+  }
+
+  geometry(kind, v, at, len) {
+    this.log.push([kind, len]);
+  }
+
+  paint(ppp) {
+    this.log.push(['paint', ppp]);
+  }
+}
+
+function open() {
+  const module = new Module(new WebAssembly.Instance(interfaceModule, {}).exports, song);
+  const ui = new Interface({ style: {} }, module, new Painter());
+  ui.records.push(IN.RESIZE, 12, (v, at) => {
+    v.setFloat32(at, 800, true);
+    v.setFloat32(at + 4, 600, true);
+    v.setFloat32(at + 8, 2, true);
+  });
+  return ui;
+}
+
+test('the interface opens the song, draws it, and sends the engine the patch the command line compiles', () => {
+  const ui = open();
+  const loads = [];
+  ui.onload = (text) => loads.push(text);
+  ui.frame(0);
+  const log = ui.painter.log;
+  assert.deepEqual(log.find(([what]) => what === 'set')?.slice(2), [true], 'the font atlas, whole');
+  const draws = log.find(([kind]) => kind === OUT.DRAWS);
+  assert.ok(draws && draws[1] >= 32, 'it draws');
+  assert.deepEqual(log.at(-1), ['paint', 2]);
+  assert.equal(loads.length, 1);
+  assert.deepEqual(JSON.parse(loads[0]), JSON.parse(patch));
+  assert.equal(ui.patch(), loads[0], 'a new engine starts from what was sent');
+  ui.frame(16);
+  assert.equal(loads.length, 1, 'an unchanged song is sent once');
+});
+
+test('a texture freed in a frame stays until that frame is painted', () => {
+  const frame = new Uint8Array(28);
+  const v = new DataView(frame.buffer);
+  v.setUint16(0, OUT.TEXTURE_FREE, true);
+  v.setUint32(4, 4, true);
+  v.setUint32(8, 5, true);
+  v.setUint16(12, OUT.FRAME, true);
+  v.setUint32(16, 8, true);
+  v.setFloat32(20, 1, true);
+  const ui = new Interface({ style: {} }, { frame: () => frame }, new Painter());
+  ui.frame(0);
+  assert.deepEqual(ui.painter.log, [['paint', 1], ['free', 5]]);
+});
+
+test('play and stop from the interface start and stop the engine', async (t) => {
+  const ui = open();
+  const context = new FakeAudioContext();
+  await context.audioWorklet.addModule(join(site, 'worklet.js'));
+  const audio = new Audio(context, engine, new WebAssembly.Module(engine), () => ui.patch(), context.devices);
+  await audio.boot();
+  t.after(() => audio.close());
+  let loading;
+  ui.onload = (text) => (loading = audio.load(text));
+  ui.onrecords = (bytes) => audio.edit(bytes);
+  audio.onstatus = (s) => ui.clock(s.frames, audio.hello.sampleRate, s.playing);
+  const render = async (blocks) => {
+    for (let b = 0; b < blocks; b++) {
+      context.render(1);
+      await settle(1);
+    }
+  };
+
+  ui.frame(0);
+  let done = false;
+  loading.then(() => (done = true));
+  for (let blocks = 0; !done; blocks++) {
+    assert.ok(blocks < 200, 'the load never finished');
+    await render(1);
+  }
+  ui.transport(TRANSPORT.PLAY_PAUSE);
+  assert.equal(ui.frame(16), true, 'play went to the engine');
+  await render(400);
+  assert.equal(audio.status.playing, true);
+  assert.ok(Math.max(...audio.status.peak) > 0, 'it sounds');
+
+  ui.transport(TRANSPORT.STOP);
+  assert.equal(ui.frame(48), true, 'stop went to the engine');
+  await render(40);
+  assert.equal(audio.status.playing, false);
+  ui.transport(TRANSPORT.PLAY_PAUSE);
+  assert.equal(ui.frame(80), true);
+  await render(100);
+  assert.equal(audio.status.playing, true);
+});

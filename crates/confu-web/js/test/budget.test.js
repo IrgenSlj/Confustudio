@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { Audio, records } from '../host.js';
+import { Interface, Module } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 
 const site = process.env.CONFU_SITE;
@@ -19,8 +20,14 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it. Measured 2026-12-12: 258,575. */
-const FIRST_LOAD_BYTES = 300_000;
+/** Gzip, as a static host serves it. Measured 2026-12-12: 1,569,926, of
+ * which the interface module is 1,302,000 (the platform plan's cost of
+ * egui, and four font subsets) and the engine 246,000. */
+const FIRST_LOAD_BYTES = 1_700_000;
+/** From the interface's bytes to its first frame painted: compiling the
+ * module, opening the song, laying out and shaping text into a fresh font
+ * atlas. Measured 2026-12-12: 44 ms on a laptop. */
+const INTERFACE_START_MS = 400;
 /** From a cold start to the factory song's first sound, in two parts. The
  * audio part, the blocks the load and the first note take, is the same on
  * every machine at 48 kHz: measured 2026-12-12, 66.7 ms, 23 blocks to load.
@@ -34,7 +41,7 @@ const FIRST_NOTE_WORK_MS = 400;
  * 2026-12-12: 770 pages, of which the heaviest demo's loads use 543. */
 const MEMORY_PAGES = 1024;
 /** The factory song's mean load in the shipped engine, a share of real
- * time. Measured 2026-12-12 on a laptop: 8.6%. CI machines are shared and
+ * time. Measured 2026-12-12 on a laptop: 5.5%. CI machines are shared and
  * slower; this catches the engine losing its SIMD build or its release
  * profile, and the per-module budgets run natively (crates/confu-render/
  * tests/cpu.rs). */
@@ -85,11 +92,23 @@ async function play(context, audio, seconds) {
   }
 }
 
-test('pattern.F4: a first visit downloads the page, the engine and the song within budget', (t) => {
-  const files = ['index.html', 'host.js', 'life.js', 'worklet.js', 'confu_web.wasm', 'patch.json'];
+test('pattern.F4: a first visit downloads the page, the interface, the engine and the song within budget', (t) => {
+  const files = ['index.html', 'host.js', 'life.js', 'output.js', 'worklet.js', 'ui.js', 'confu_web.wasm', 'confu_app.wasm', 'song.json'];
   const bytes = files.reduce((n, f) => n + gzipSync(read(f)).length, 0);
   t.diagnostic(`first load: ${bytes} bytes gzipped (budget ${FIRST_LOAD_BYTES})`);
   assert.ok(bytes <= FIRST_LOAD_BYTES, `${bytes} bytes`);
+});
+
+test('pattern.F4: the interface paints its first frame soon after its bytes arrive', async (t) => {
+  const bytes = read('confu_app.wasm');
+  const song = read('song.json').toString('utf8');
+  const began = performance.now();
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  const ui = new Interface({ style: {} }, new Module(instance.exports, song), { setTexture() {}, freeTexture() {}, geometry() {}, paint() {} });
+  ui.frame(0);
+  const ms = performance.now() - began;
+  t.diagnostic(`interface start: ${ms.toFixed(1)} ms (budget ${INTERFACE_START_MS})`);
+  assert.ok(ms <= INTERFACE_START_MS, `${ms} ms`);
 });
 
 test('pattern.F4: the first note sounds soon after a cold start', async (t) => {
@@ -129,11 +148,24 @@ test('pattern.F4: the engine takes its memory at creation, and loads and play ne
 test('pattern.F4: the shipped engine plays the factory song within its load budget', async (t) => {
   const { context, audio } = await start(t, { realClock: true });
   await until(context, audio.load(patch));
+  // The mean over the run, timed around each block as the worklet renders
+  // it. The engine's own meter holds its peaks, and the worst block is a
+  // record only: a pause of this process is not one of a browser's audio
+  // thread, and either would decide the test on one block.
+  const processor = context.nodes.at(-1).processor;
+  const render = processor.render.bind(processor);
+  let spent = 0;
+  let frames = 0;
+  processor.render = (out, offset, n) => {
+    const began = performance.now();
+    render(out, offset, n);
+    spent += performance.now() - began;
+    frames += n;
+  };
   await play(context, audio, 8);
-  const { load, worst } = audio.status;
-  // The worst block is a record only: a pause of this process is not one
-  // of a browser's audio thread.
-  t.diagnostic(`factory song: load ${(load * 100).toFixed(1)}%, worst block ${(worst * 100).toFixed(1)}% (budget ${SONG_LOAD * 100}%)`);
-  assert.ok(load > 0, 'the engine timed no blocks');
-  assert.ok(load <= SONG_LOAD, `load ${load}`);
+  const load = spent / 1000 / (frames / context.sampleRate);
+  const { load: meter, worst } = audio.status;
+  t.diagnostic(`factory song: mean load ${(load * 100).toFixed(1)}% (budget ${SONG_LOAD * 100}%), meter ${(meter * 100).toFixed(1)}%, worst block ${(worst * 100).toFixed(1)}%`);
+  assert.ok(frames > 0 && meter > 0, 'the engine timed no blocks');
+  assert.ok(load <= SONG_LOAD, `mean load ${load}`);
 });

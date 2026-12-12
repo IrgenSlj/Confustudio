@@ -1,0 +1,792 @@
+//! The page's wire (D4): records of input in, records of a frame out.
+//!
+//! A record is `kind: u16, 0: u16, len: u32`, then `len` payload bytes,
+//! padded to four. Numbers are little-endian; text is UTF-8. A host that
+//! meets a kind it does not know skips it by its length.
+
+use egui::epaint::{ImageData, Primitive};
+use egui::{
+    CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    RawInput, Rect, TextureFilter, TextureId, TouchDeviceId, TouchId, TouchPhase, ViewportId, pos2,
+    vec2,
+};
+
+use confu_session::Input;
+
+use crate::app::Frame;
+use crate::link::Message;
+
+/// Input kinds, page to app.
+pub mod input {
+    /// `width, height: f32` in CSS pixels, `pixels_per_point: f32`.
+    pub const RESIZE: u16 = 1;
+    /// `phase, id, kind, button: u32, x, y, force: f32, modifiers: u32`.
+    pub const POINTER: u16 = 2;
+    /// `unit: u32, dx, dy: f32, modifiers: u32`.
+    pub const WHEEL: u16 = 3;
+    /// `down, repeat, modifiers: u32`, then the key's name as the page
+    /// reads it (`KeyboardEvent.key`).
+    pub const KEY: u16 = 4;
+    /// Typed text.
+    pub const TEXT: u16 = 5;
+    /// `focused: u32`.
+    pub const FOCUS: u16 = 6;
+    /// The engine's clock: `frame: u64, rate: f64, playing: u32`.
+    pub const CLOCK: u16 = 7;
+    /// Pasted text.
+    pub const PASTE: u16 = 8;
+    /// A transport key from outside the interface (media keys):
+    /// `input: u32`, one of [`PLAY_PAUSE`], [`STOP`], [`RESTART`].
+    pub const TRANSPORT: u16 = 9;
+
+    /// Play, or pause where it plays.
+    pub const PLAY_PAUSE: u32 = 0;
+    /// Stop.
+    pub const STOP: u32 = 1;
+    /// Play from the start.
+    pub const RESTART: u32 = 2;
+
+    /// Pointer phases.
+    pub const MOVE: u32 = 0;
+    /// The contact landed or the button went down.
+    pub const DOWN: u32 = 1;
+    /// The contact lifted or the button came up.
+    pub const UP: u32 = 2;
+    /// The platform took the contact: no click, no release.
+    pub const CANCEL: u32 = 3;
+    /// A hovering pointer left the surface.
+    pub const LEAVE: u32 = 4;
+
+    /// Pointer kinds.
+    pub const MOUSE: u32 = 0;
+    /// A pen.
+    pub const PEN: u32 = 1;
+    /// A finger.
+    pub const TOUCH: u32 = 2;
+
+    /// Modifier bits.
+    pub const ALT: u32 = 1;
+    /// Control.
+    pub const CTRL: u32 = 2;
+    /// Shift.
+    pub const SHIFT: u32 = 4;
+    /// The platform's command key (meta on one platform, control elsewhere).
+    pub const COMMAND: u32 = 8;
+    /// The command key of a platform that has one apart from control.
+    pub const MAC_CMD: u32 = 16;
+}
+
+/// Output kinds, app to page.
+pub mod output {
+    /// `id, x, y, width, height, whole, linear: u32`, then RGBA8 rows,
+    /// premultiplied, in gamma space. `whole` replaces the texture at the
+    /// new size; otherwise the rows patch it at `x, y`.
+    pub const TEXTURE_SET: u16 = 1;
+    /// `id: u32`.
+    pub const TEXTURE_FREE: u16 = 2;
+    /// Every mesh's vertices: `x, y, u, v: f32, rgba: u32` (premultiplied
+    /// sRGBA), positions in points.
+    pub const VERTICES: u16 = 3;
+    /// Every mesh's triangles as `u32` indices into [`VERTICES`].
+    pub const INDICES: u16 = 4;
+    /// Draws in order: `clear: u32, x0, y0, x1, y1: f32` (the clip, in
+    /// points), `texture, first, count: u32` (a range of [`INDICES`]). A
+    /// clear sets its clip to transparent black and names no triangles.
+    pub const DRAWS: u16 = 5;
+    /// The CSS cursor name.
+    pub const CURSOR: u16 = 6;
+    /// Text for the clipboard.
+    pub const COPY: u16 = 7;
+    /// Patch JSON for the engine (see [`crate::Message::Load`]).
+    pub const ENGINE_LOAD: u16 = 8;
+    /// Protocol records for the engine.
+    pub const ENGINE_RECORDS: u16 = 9;
+    /// `pixels_per_point: f32, again: u32`: draw another frame soon.
+    pub const FRAME: u16 = 10;
+}
+
+/// The page's state between frames: its size and the pointer egui
+/// follows.
+#[derive(Debug)]
+pub struct Page {
+    size: Rect,
+    pixels_per_point: f32,
+    /// The contact or button egui's single pointer follows; every touch
+    /// also arrives as a touch of its own.
+    primary: Option<u32>,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            size: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
+            pixels_per_point: 1.0,
+            primary: None,
+        }
+    }
+}
+
+/// A record for the app itself rather than its views.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Host {
+    /// The engine's transport, for [`crate::App::clock`].
+    Clock {
+        /// Frames the engine has rendered.
+        frame: u64,
+        /// Its sample rate.
+        rate: f64,
+        /// Whether its transport plays.
+        playing: bool,
+    },
+    /// A transport key, for [`crate::App::transport`].
+    Transport(Input),
+}
+
+impl Page {
+    /// Reads `bytes` into one frame's input at `time` seconds, and the
+    /// records for the app itself into `host`. A malformed record ends the read, and
+    /// its byte offset comes back with the input the records before it
+    /// made.
+    pub fn read(
+        &mut self,
+        bytes: &[u8],
+        time: f64,
+        host: &mut Vec<Host>,
+    ) -> (RawInput, Option<usize>) {
+        let mut events = Vec::new();
+        let mut at = 0;
+        let mut malformed = None;
+        while at < bytes.len() {
+            let body = bytes.get(at..at + 8).and_then(|head| {
+                let kind = u16::from_le_bytes([head[0], head[1]]);
+                let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+                let body = bytes.get(at + 8..at + 8 + len)?;
+                self.record(kind, &mut Fields(body), &mut events, host)?;
+                Some(len)
+            });
+            let Some(len) = body else {
+                malformed = Some(at);
+                break;
+            };
+            at += 8 + len.next_multiple_of(4);
+        }
+        let mut input = RawInput {
+            screen_rect: Some(self.size),
+            time: Some(time),
+            events,
+            focused: true,
+            ..RawInput::default()
+        };
+        if let Some(root) = input.viewports.get_mut(&ViewportId::ROOT) {
+            root.native_pixels_per_point = Some(self.pixels_per_point);
+        }
+        (input, malformed)
+    }
+
+    fn record(
+        &mut self,
+        kind: u16,
+        f: &mut Fields<'_>,
+        events: &mut Vec<Event>,
+        host: &mut Vec<Host>,
+    ) -> Option<()> {
+        match kind {
+            input::RESIZE => {
+                let (w, h, ppp) = (f.f32()?, f.f32()?, f.f32()?);
+                self.size = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
+                self.pixels_per_point = ppp;
+            }
+            input::POINTER => self.pointer(f, events)?,
+            input::WHEEL => {
+                let unit = match f.u32()? {
+                    0 => MouseWheelUnit::Point,
+                    1 => MouseWheelUnit::Line,
+                    _ => MouseWheelUnit::Page,
+                };
+                let delta = vec2(f.f32()?, f.f32()?);
+                events.push(Event::MouseWheel {
+                    unit,
+                    delta,
+                    phase: TouchPhase::Move,
+                    source: MouseWheelSource::Unknown,
+                    modifiers: modifiers(f.u32()?),
+                });
+            }
+            input::KEY => {
+                let (down, repeat, mods) = (f.u32()? != 0, f.u32()? != 0, f.u32()?);
+                let modifiers = modifiers(mods);
+                let name = f.text()?;
+                if let Some(key) = Key::from_name(name) {
+                    events.push(Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: down,
+                        repeat,
+                        modifiers,
+                    });
+                }
+                if down && modifiers.command && !modifiers.shift {
+                    match name {
+                        "c" => events.push(Event::Copy),
+                        "x" => events.push(Event::Cut),
+                        _ => {}
+                    }
+                }
+            }
+            input::TEXT => events.push(Event::Text(f.text()?.to_owned())),
+            input::PASTE => events.push(Event::Paste(f.text()?.to_owned())),
+            input::FOCUS => events.push(Event::WindowFocused(f.u32()? != 0)),
+            input::CLOCK => host.push(Host::Clock {
+                frame: f.u64()?,
+                rate: f.f64()?,
+                playing: f.u32()? != 0,
+            }),
+            input::TRANSPORT => host.push(Host::Transport(match f.u32()? {
+                input::PLAY_PAUSE => Input::PlayPause,
+                input::STOP => Input::Stop,
+                input::RESTART => Input::Restart,
+                _ => return None,
+            })),
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn pointer(&mut self, f: &mut Fields<'_>, events: &mut Vec<Event>) -> Option<()> {
+        let (phase, id, kind, button) = (f.u32()?, f.u32()?, f.u32()?, f.u32()?);
+        let pos = pos2(f.f32()?, f.f32()?);
+        let (force, modifiers) = (f.f32()?, modifiers(f.u32()?));
+        if kind != input::MOUSE {
+            let phase = match phase {
+                input::DOWN => Some(TouchPhase::Start),
+                input::MOVE => Some(TouchPhase::Move),
+                input::UP => Some(TouchPhase::End),
+                input::CANCEL => Some(TouchPhase::Cancel),
+                _ => None,
+            };
+            if let Some(phase) = phase {
+                events.push(Event::Touch {
+                    device_id: TouchDeviceId(u64::from(kind)),
+                    id: TouchId(u64::from(id)),
+                    phase,
+                    pos,
+                    force: (kind == input::PEN).then_some(force),
+                });
+            }
+        }
+        if phase == input::DOWN && self.primary.is_none() {
+            self.primary = Some(id);
+        }
+        // A mouse hovers with no button down; any other pointer drives
+        // egui's pointer only while it is the primary contact.
+        if self.primary != Some(id) && !(kind == input::MOUSE && phase == input::MOVE) {
+            return Some(());
+        }
+        let button = match button {
+            1 => PointerButton::Secondary,
+            2 => PointerButton::Middle,
+            _ => PointerButton::Primary,
+        };
+        match phase {
+            input::MOVE => events.push(Event::PointerMoved(pos)),
+            input::DOWN | input::UP => {
+                events.push(Event::PointerMoved(pos));
+                events.push(Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: phase == input::DOWN,
+                    modifiers,
+                });
+            }
+            input::CANCEL | input::LEAVE => events.push(Event::PointerGone),
+            _ => {}
+        }
+        if matches!(phase, input::UP | input::CANCEL) {
+            self.primary = None;
+            if kind != input::MOUSE {
+                events.push(Event::PointerGone);
+            }
+        }
+        Some(())
+    }
+}
+
+fn modifiers(bits: u32) -> Modifiers {
+    Modifiers {
+        alt: bits & input::ALT != 0,
+        ctrl: bits & input::CTRL != 0,
+        shift: bits & input::SHIFT != 0,
+        mac_cmd: bits & input::MAC_CMD != 0,
+        command: bits & input::COMMAND != 0,
+    }
+}
+
+/// A record body, read front to back.
+struct Fields<'a>(&'a [u8]);
+
+impl<'a> Fields<'a> {
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (head, rest) = self.0.split_first_chunk::<N>()?;
+        self.0 = rest;
+        Some(*head)
+    }
+    fn u32(&mut self) -> Option<u32> {
+        self.take().map(u32::from_le_bytes)
+    }
+    fn u64(&mut self) -> Option<u64> {
+        self.take().map(u64::from_le_bytes)
+    }
+    fn f32(&mut self) -> Option<f32> {
+        self.take().map(f32::from_le_bytes)
+    }
+    fn f64(&mut self) -> Option<f64> {
+        self.take().map(f64::from_le_bytes)
+    }
+    /// The rest of the body as text.
+    fn text(&mut self) -> Option<&'a str> {
+        let text = core::str::from_utf8(self.0).ok()?;
+        self.0 = &[];
+        Some(text)
+    }
+}
+
+/// Writes a frame and the engine's messages as records into `out`. The
+/// frame's texture changes go with it: the page applies them.
+pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
+    out.clear();
+    // In id order, so a frame's bytes depend on nothing but the frame.
+    let mut set: Vec<_> = frame.textures.set.iter().collect();
+    set.sort_by_key(|(id, _)| texture(**id));
+    for (id, delta) in set
+        .into_iter()
+        .flat_map(|(id, d)| d.iter().map(move |d| (id, d)))
+    {
+        let ImageData::Color(image) = &delta.image;
+        let [w, h] = image.resolution();
+        let [x, y] = delta.pos.unwrap_or([0, 0]);
+        record(out, output::TEXTURE_SET, |b| {
+            for n in [
+                texture(*id),
+                x as u32,
+                y as u32,
+                w as u32,
+                h as u32,
+                u32::from(delta.pos.is_none()),
+                u32::from(delta.options.magnification == TextureFilter::Linear),
+            ] {
+                b.extend_from_slice(&n.to_le_bytes());
+            }
+            for p in image.pixels() {
+                b.extend_from_slice(&p.to_array());
+            }
+        });
+    }
+    let (mut vertices, mut indices, mut draws) = (Vec::new(), Vec::new(), Vec::new());
+    for clipped in &frame.primitives {
+        let mut draw = |clear: bool, c: Rect, texture: u32, first: u32, count: u32| {
+            draws.extend_from_slice(&u32::from(clear).to_le_bytes());
+            for v in [c.min.x, c.min.y, c.max.x, c.max.y] {
+                draws.extend_from_slice(&v.to_le_bytes());
+            }
+            for n in [texture, first, count] {
+                draws.extend_from_slice(&n.to_le_bytes());
+            }
+        };
+        match &clipped.primitive {
+            Primitive::Mesh(mesh) if !mesh.indices.is_empty() => {
+                let base = (vertices.len() / 20) as u32;
+                let first = (indices.len() / 4) as u32;
+                for v in &mesh.vertices {
+                    for x in [v.pos.x, v.pos.y, v.uv.x, v.uv.y] {
+                        vertices.extend_from_slice(&x.to_le_bytes());
+                    }
+                    vertices.extend_from_slice(&v.color.to_array());
+                }
+                for i in &mesh.indices {
+                    indices.extend_from_slice(&(base + i).to_le_bytes());
+                }
+                let count = mesh.indices.len() as u32;
+                draw(
+                    false,
+                    clipped.clip_rect,
+                    texture(mesh.texture_id),
+                    first,
+                    count,
+                );
+            }
+            Primitive::Clear(rect) => draw(true, clipped.clip_rect.intersect(*rect), 0, 0, 0),
+            _ => {}
+        }
+    }
+    record(out, output::VERTICES, |b| b.extend_from_slice(&vertices));
+    record(out, output::INDICES, |b| b.extend_from_slice(&indices));
+    record(out, output::DRAWS, |b| b.extend_from_slice(&draws));
+    // The page frees these once it has painted the frame: its draws may
+    // still use them.
+    let mut free: Vec<_> = frame.textures.free.iter().map(|id| texture(*id)).collect();
+    free.sort_unstable();
+    for id in free {
+        record(out, output::TEXTURE_FREE, |b| {
+            b.extend_from_slice(&id.to_le_bytes())
+        });
+    }
+    frame.textures.clear();
+    let cursor = cursor(frame.platform.cursor_icon);
+    record(out, output::CURSOR, |b| {
+        b.extend_from_slice(cursor.as_bytes())
+    });
+    for command in &frame.platform.commands {
+        if let egui::OutputCommand::CopyText(text) = command {
+            record(out, output::COPY, |b| b.extend_from_slice(text.as_bytes()));
+        }
+    }
+    for message in messages {
+        match message {
+            Message::Load(text) => {
+                record(out, output::ENGINE_LOAD, |b| {
+                    b.extend_from_slice(text.as_bytes())
+                });
+            }
+            Message::Records(bytes) => {
+                record(out, output::ENGINE_RECORDS, |b| b.extend_from_slice(bytes));
+            }
+        }
+    }
+    record(out, output::FRAME, |b| {
+        b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
+        b.extend_from_slice(&u32::from(frame.again).to_le_bytes());
+    });
+}
+
+fn record(out: &mut Vec<u8>, kind: u16, body: impl FnOnce(&mut Vec<u8>)) {
+    let start = out.len();
+    out.extend_from_slice(&kind.to_le_bytes());
+    out.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+    body(out);
+    let len = u32::try_from(out.len() - start - 8).expect("a record under 4 GiB");
+    out[start + 4..start + 8].copy_from_slice(&len.to_le_bytes());
+    out.resize(out.len().next_multiple_of(4), 0);
+}
+
+/// A texture's id on the wire: egui's own below 2^31, the host's above.
+/// Ids count up from zero, one per texture made.
+fn texture(id: TextureId) -> u32 {
+    const USER: u32 = 1 << 31;
+    match id {
+        TextureId::Managed(n) => n as u32 & !USER,
+        TextureId::User(n) => n as u32 | USER,
+    }
+}
+
+/// The CSS name of an egui cursor.
+fn cursor(icon: CursorIcon) -> &'static str {
+    match icon {
+        CursorIcon::Default => "default",
+        CursorIcon::None => "none",
+        CursorIcon::ContextMenu => "context-menu",
+        CursorIcon::Help => "help",
+        CursorIcon::PointingHand => "pointer",
+        CursorIcon::Progress => "progress",
+        CursorIcon::Wait => "wait",
+        CursorIcon::Cell => "cell",
+        CursorIcon::Crosshair => "crosshair",
+        CursorIcon::Text => "text",
+        CursorIcon::VerticalText => "vertical-text",
+        CursorIcon::Alias => "alias",
+        CursorIcon::Copy => "copy",
+        CursorIcon::Move => "move",
+        CursorIcon::NoDrop => "no-drop",
+        CursorIcon::NotAllowed => "not-allowed",
+        CursorIcon::Grab => "grab",
+        CursorIcon::Grabbing => "grabbing",
+        CursorIcon::AllScroll => "all-scroll",
+        CursorIcon::ResizeHorizontal => "ew-resize",
+        CursorIcon::ResizeNeSw => "nesw-resize",
+        CursorIcon::ResizeNwSe => "nwse-resize",
+        CursorIcon::ResizeVertical => "ns-resize",
+        CursorIcon::ResizeEast => "e-resize",
+        CursorIcon::ResizeSouthEast => "se-resize",
+        CursorIcon::ResizeSouth => "s-resize",
+        CursorIcon::ResizeSouthWest => "sw-resize",
+        CursorIcon::ResizeWest => "w-resize",
+        CursorIcon::ResizeNorthWest => "nw-resize",
+        CursorIcon::ResizeNorth => "n-resize",
+        CursorIcon::ResizeNorthEast => "ne-resize",
+        CursorIcon::ResizeColumn => "col-resize",
+        CursorIcon::ResizeRow => "row-resize",
+        CursorIcon::ZoomIn => "zoom-in",
+        CursorIcon::ZoomOut => "zoom-out",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::epaint::{Mesh, Vertex};
+    use egui::{ClippedPrimitive, Color32, PlatformOutput, TexturesDelta};
+
+    /// Input records, as the page writes them.
+    #[derive(Default)]
+    struct Records(Vec<u8>);
+
+    impl Records {
+        fn push(&mut self, kind: u16, body: &[u8]) -> &mut Self {
+            self.0.extend_from_slice(&kind.to_le_bytes());
+            self.0.extend_from_slice(&0_u16.to_le_bytes());
+            self.0.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            self.0.extend_from_slice(body);
+            self.0.resize(self.0.len().next_multiple_of(4), 0);
+            self
+        }
+
+        fn pointer(&mut self, phase: u32, id: u32, kind: u32, x: f32, y: f32) -> &mut Self {
+            let mut b = Vec::new();
+            for n in [phase, id, kind, 0] {
+                b.extend_from_slice(&n.to_le_bytes());
+            }
+            for f in [x, y, 0.5] {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+            b.extend_from_slice(&0_u32.to_le_bytes());
+            self.push(input::POINTER, &b)
+        }
+    }
+
+    fn read(page: &mut Page, records: &Records) -> (RawInput, Vec<Host>, Option<usize>) {
+        let mut host = Vec::new();
+        let (input, malformed) = page.read(&records.0, 1.5, &mut host);
+        (input, host, malformed)
+    }
+
+    fn presses(input: &RawInput) -> Vec<bool> {
+        input
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                Event::PointerButton { pressed, .. } => Some(*pressed),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn touches(input: &RawInput) -> Vec<(u64, TouchPhase)> {
+        input
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Touch { id, phase, .. } => Some((id.0, *phase)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_finger_is_a_touch_and_the_first_drives_the_pointer() {
+        let mut page = Page::default();
+        let mut r = Records::default();
+        r.pointer(input::DOWN, 7, input::TOUCH, 10.0, 20.0)
+            .pointer(input::DOWN, 8, input::TOUCH, 50.0, 20.0)
+            .pointer(input::MOVE, 8, input::TOUCH, 60.0, 20.0);
+        let (first, _, malformed) = read(&mut page, &r);
+        assert_eq!(malformed, None);
+        assert_eq!(
+            touches(&first),
+            [
+                (7, TouchPhase::Start),
+                (8, TouchPhase::Start),
+                (8, TouchPhase::Move)
+            ]
+        );
+        assert_eq!(presses(&first), [true], "the second finger presses nothing");
+        assert!(
+            !first
+                .events
+                .contains(&Event::PointerMoved(pos2(60.0, 20.0)))
+        );
+
+        let mut r = Records::default();
+        r.pointer(input::UP, 7, input::TOUCH, 12.0, 20.0)
+            .pointer(input::UP, 8, input::TOUCH, 60.0, 20.0)
+            .pointer(input::DOWN, 8, input::TOUCH, 70.0, 20.0);
+        let (second, _, _) = read(&mut page, &r);
+        assert_eq!(
+            presses(&second),
+            [false, true],
+            "the next finger down leads"
+        );
+        let gone = second.events.iter().position(|e| *e == Event::PointerGone);
+        let pressed = second
+            .events
+            .iter()
+            .rposition(|e| matches!(e, Event::PointerButton { pressed: true, .. }));
+        assert!(
+            gone < pressed,
+            "a lifted finger leaves before the next lands"
+        );
+    }
+
+    #[test]
+    fn a_mouse_hovers_and_a_cancel_lets_go() {
+        let mut page = Page::default();
+        let mut r = Records::default();
+        r.pointer(input::MOVE, 1, input::MOUSE, 5.0, 5.0)
+            .pointer(input::DOWN, 1, input::MOUSE, 5.0, 5.0)
+            .pointer(input::CANCEL, 1, input::MOUSE, 5.0, 5.0);
+        let (input, _, _) = read(&mut page, &r);
+        assert!(touches(&input).is_empty());
+        assert_eq!(
+            input.events.first(),
+            Some(&Event::PointerMoved(pos2(5.0, 5.0)))
+        );
+        assert_eq!(input.events.last(), Some(&Event::PointerGone));
+        assert_eq!(page.primary, None);
+    }
+
+    #[test]
+    fn size_clock_and_transport_records_reach_their_owners() {
+        let mut page = Page::default();
+        let mut r = Records::default();
+        let mut resize = Vec::new();
+        for f in [400.0_f32, 300.0, 2.0] {
+            resize.extend_from_slice(&f.to_le_bytes());
+        }
+        let mut clock = 96_000_u64.to_le_bytes().to_vec();
+        clock.extend_from_slice(&48_000.0_f64.to_le_bytes());
+        clock.extend_from_slice(&1_u32.to_le_bytes());
+        r.push(input::RESIZE, &resize)
+            .push(input::CLOCK, &clock)
+            .push(input::TRANSPORT, &input::STOP.to_le_bytes());
+        let (input, host, malformed) = read(&mut page, &r);
+        assert_eq!(malformed, None);
+        assert_eq!(
+            input.screen_rect,
+            Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0)))
+        );
+        assert_eq!(input.viewport().native_pixels_per_point, Some(2.0));
+        assert_eq!(input.time, Some(1.5));
+        assert_eq!(
+            host,
+            [
+                Host::Clock {
+                    frame: 96_000,
+                    rate: 48_000.0,
+                    playing: true
+                },
+                Host::Transport(Input::Stop)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_malformed_record_ends_the_read_and_keeps_what_came_before() {
+        let mut page = Page::default();
+        let mut r = Records::default();
+        r.push(input::TEXT, b"ab").push(input::FOCUS, &[1]);
+        let at = r.0.len() - 8 - 4;
+        let (input, _, malformed) = read(&mut page, &r);
+        assert_eq!(malformed, Some(at), "a focus record two bytes short");
+        assert_eq!(input.events, [Event::Text("ab".into())]);
+
+        let mut r = Records::default();
+        r.push(input::TRANSPORT, &9_u32.to_le_bytes());
+        assert_eq!(read(&mut page, &r).2, Some(0), "no such transport key");
+        let mut r = Records::default();
+        r.push(input::TEXT, b"x");
+        r.0[4] = 200;
+        assert_eq!(read(&mut page, &r).2, Some(0), "a length past the end");
+        let mut r = Records::default();
+        r.push(99, b"skipped").push(input::TEXT, b"y");
+        let (input, _, malformed) = read(&mut page, &r);
+        assert_eq!(
+            (input.events, malformed),
+            (vec![Event::Text("y".into())], None),
+            "an unknown kind is skipped"
+        );
+    }
+
+    /// The output records, as `(kind, body)`.
+    fn records(out: &[u8]) -> Vec<(u16, &[u8])> {
+        let mut list = Vec::new();
+        let mut at = 0;
+        while at < out.len() {
+            let kind = u16::from_le_bytes([out[at], out[at + 1]]);
+            let len = u32::from_le_bytes(out[at + 4..at + 8].try_into().unwrap()) as usize;
+            list.push((kind, &out[at + 8..at + 8 + len]));
+            at += 8 + len.next_multiple_of(4);
+        }
+        list
+    }
+
+    fn u32s(bytes: &[u8]) -> Vec<u32> {
+        bytes
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+            .collect()
+    }
+
+    fn mesh(texture: TextureId, triangles: u32) -> Mesh {
+        let mut mesh = Mesh::with_texture(texture);
+        for i in 0..triangles * 3 {
+            mesh.vertices.push(Vertex {
+                pos: pos2(i as f32, 0.0),
+                uv: pos2(0.0, 0.0),
+                color: Color32::RED,
+            });
+            mesh.indices.push(i);
+        }
+        mesh
+    }
+
+    #[test]
+    fn meshes_share_one_buffer_and_draw_in_order() {
+        let clip = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 50.0));
+        let frame = Frame {
+            primitives: vec![
+                ClippedPrimitive {
+                    clip_rect: clip,
+                    primitive: Primitive::Mesh(mesh(TextureId::Managed(0), 1)),
+                },
+                ClippedPrimitive {
+                    clip_rect: clip,
+                    primitive: Primitive::Mesh(mesh(TextureId::User(3), 2)),
+                },
+            ],
+            textures: TexturesDelta::default(),
+            platform: PlatformOutput::default(),
+            pixels_per_point: 2.0,
+            again: true,
+        };
+        let mut out = Vec::new();
+        write(frame, &[Message::Records(vec![1, 2, 3, 4])], &mut out);
+        let list = records(&out);
+        let kinds: Vec<u16> = list.iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            kinds,
+            [
+                output::VERTICES,
+                output::INDICES,
+                output::DRAWS,
+                output::CURSOR,
+                output::ENGINE_RECORDS,
+                output::FRAME
+            ]
+        );
+        assert_eq!(list[0].1.len(), 9 * 20);
+        assert_eq!(
+            u32s(list[1].1),
+            (0..9).collect::<Vec<_>>(),
+            "the second mesh's indices follow the first's vertices"
+        );
+        let draws = u32s(list[2].1);
+        assert_eq!(draws.len(), 16);
+        assert_eq!(&draws[5..8], [0, 0, 3], "texture, first index, count");
+        assert_eq!(&draws[13..16], [texture(TextureId::User(3)), 3, 6]);
+        assert_ne!(draws[5], draws[13]);
+        assert_eq!(list[3].1, b"default");
+        assert_eq!(list[4].1, [1, 2, 3, 4]);
+        assert_eq!(
+            list[5].1,
+            [2.0_f32.to_le_bytes(), 1_u32.to_le_bytes()].concat()
+        );
+    }
+}

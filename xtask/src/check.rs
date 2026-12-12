@@ -31,6 +31,10 @@ const ALLOWED_DEPENDENCIES: &[(&str, &str)] = &[
         "libm",
         "float rounding and roots that `core` lacks in `no_std`; transcendentals use `confu_dsp::math`",
     ),
+    (
+        "egui",
+        "the interface's layout, text shaping and tessellation (D4): a font shaper and an accessible widget toolkit are years of work",
+    ),
     ("proptest", "test-only property testing with shrinking"),
     (
         "loom",

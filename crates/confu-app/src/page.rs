@@ -1,0 +1,170 @@
+//! The interface in a browser page (D4).
+//!
+//! Plain `extern "C"` exports and no imports, like the engine's module:
+//! the page instantiates it with `{}`, and `cargo xtask web` refuses a
+//! build that imports anything. Every pointer is an offset into the
+//! module's memory. The records are in [`crate::wire`].
+//!
+//! From the page:
+//!
+//! ```text
+//! const ui = ui_create();
+//! write the song's JSON at ui_input(ui, n); ui_open(ui, n)      0: opened
+//! each frame: write input records at ui_input(ui, n);
+//!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
+//! the engine lost its state: ui_resync(ui), then a frame
+//! a new engine starts: len = ui_patch(ui); read len bytes at ui_output(ui)
+//! ```
+
+use confu_song::Project;
+
+use crate::app::App;
+use crate::wire::{self, Host, Page};
+
+/// The page's app, and the buffers it shares with the page.
+pub struct Ui {
+    app: Option<App>,
+    page: Page,
+    input: Vec<u8>,
+    output: Vec<u8>,
+    host: Vec<Host>,
+}
+
+/// An interface with no song. Allocates.
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_create() -> *mut Ui {
+    Box::into_raw(Box::new(Ui {
+        app: None,
+        page: Page::default(),
+        input: Vec::new(),
+        output: Vec::new(),
+        host: Vec::new(),
+    }))
+}
+
+/// Room for `len` bytes of input, for the next [`ui_open`] or
+/// [`ui_frame`].
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_input(ui: *mut Ui, len: u32) -> *mut u8 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return core::ptr::null_mut();
+    };
+    ui.input.resize(len as usize, 0);
+    ui.input.as_mut_ptr()
+}
+
+/// Opens the song JSON in the first `len` input bytes, and queues the
+/// engine's first load for the next frame. 0 when it opened; otherwise the
+/// length of the reason at [`ui_output`], and the song open before stays.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_open(ui: *mut Ui, len: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    let project = ui
+        .input
+        .get(..len as usize)
+        .ok_or_else(|| "the song is longer than the input".to_owned())
+        .and_then(|b| core::str::from_utf8(b).map_err(|e| format!("the song is not UTF-8: {e}")))
+        .and_then(|text| Project::from_json(text).map_err(|e| e.to_string()));
+    match project {
+        Ok(project) => {
+            ui.app = Some(App::new(project));
+            0
+        }
+        Err(why) => {
+            ui.output = why.into_bytes();
+            u32::try_from(ui.output.len()).unwrap_or(u32::MAX).max(1)
+        }
+    }
+}
+
+/// Runs a frame on the input records in the first `len` input bytes, at
+/// `seconds` on the page's display clock. Returns the length of the output
+/// records at [`ui_output`]: a frame record last, or none when no song is
+/// open. A malformed input record ends the read; the records before it
+/// take effect.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    ui.output.clear();
+    let Some(app) = ui.app.as_mut() else {
+        return 0;
+    };
+    let bytes = ui.input.get(..len as usize).unwrap_or(&ui.input);
+    ui.host.clear();
+    // The page wrote these records: one it cannot read is a bug there, and
+    // the frame goes on with the records before it.
+    let (input, _) = ui.page.read(bytes, seconds, &mut ui.host);
+    for record in ui.host.drain(..) {
+        match record {
+            Host::Clock {
+                frame,
+                rate,
+                playing,
+            } => app.clock(frame, rate, playing),
+            Host::Transport(input) => app.transport(input),
+        }
+    }
+    let frame = app.frame(input);
+    wire::write(frame, &app.messages(), &mut ui.output);
+    u32::try_from(ui.output.len()).unwrap_or(0)
+}
+
+/// The output of the last [`ui_frame`], or why [`ui_open`] refused.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_output(ui: *mut Ui) -> *const u8 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    unsafe { ui.as_ref() }.map_or(core::ptr::null(), |ui| ui.output.as_ptr())
+}
+
+/// Queues the whole song for the engine as a live load, for the next frame:
+/// the engine lost what it was sent.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_resync(ui: *mut Ui) {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    if let Some(app) = unsafe { ui.as_mut() }.and_then(|ui| ui.app.as_mut()) {
+        app.resync();
+    }
+}
+
+/// Writes the song as the engine was last sent it, as patch JSON for a
+/// fresh load, at [`ui_output`]; returns its length, 0 with no song open.
+/// A new engine starts from it.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_patch(ui: *mut Ui) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    ui.output = ui
+        .app
+        .as_ref()
+        .and_then(App::patch)
+        .unwrap_or_default()
+        .into_bytes();
+    u32::try_from(ui.output.len()).unwrap_or(0)
+}

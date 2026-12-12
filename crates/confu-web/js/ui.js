@@ -1,0 +1,471 @@
+// The interface on the page (D4). An import-free module runs the app; this
+// file is its glue: a WebGL2 painter for the meshes it returns, input
+// forwarded as records, and its engine messages handed to the audio host.
+// The record layouts live in crates/confu-app/src/wire.rs.
+
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9 };
+export const OUT = {
+  TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
+  CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10,
+};
+const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
+const KIND = { mouse: 0, pen: 1, touch: 2 };
+/** Transport inputs from outside the canvas, such as media keys. */
+export const TRANSPORT = { PLAY_PAUSE: 0, STOP: 1, RESTART: 2 };
+const MAC = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.platform ?? '');
+
+/** Input records for the next frame. */
+export class Records {
+  constructor() {
+    this.bytes = new Uint8Array(1024);
+    this.len = 0;
+  }
+
+  /** Appends a record whose body `write(view, at)` fills `size` bytes. */
+  push(kind, size, write) {
+    const need = this.len + 8 + Math.ceil(size / 4) * 4;
+    if (need > this.bytes.length) {
+      const grown = new Uint8Array(Math.max(need, this.bytes.length * 2));
+      grown.set(this.bytes.subarray(0, this.len));
+      this.bytes = grown;
+    }
+    const v = new DataView(this.bytes.buffer);
+    v.setUint16(this.len, kind, true);
+    v.setUint16(this.len + 2, 0, true);
+    v.setUint32(this.len + 4, size, true);
+    this.bytes.fill(0, this.len + 8, need);
+    write(v, this.len + 8);
+    this.len = need;
+  }
+
+  text(kind, text) {
+    const bytes = new TextEncoder().encode(text);
+    this.push(kind, bytes.length, (_, at) => this.bytes.set(bytes, at));
+  }
+
+  clear() {
+    this.len = 0;
+  }
+}
+
+/** The modifier bits of an input event. */
+export function modifiers(e) {
+  return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0)
+    | ((MAC ? e.metaKey : e.ctrlKey) ? 8 : 0) | (MAC && e.metaKey ? 16 : 0);
+}
+
+/** Reads a frame's output records: `each(kind, view, at, len)`. */
+export function readRecords(bytes, each) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 0; at + 8 <= bytes.length;) {
+    const kind = v.getUint16(at, true);
+    const len = v.getUint32(at + 4, true);
+    if (at + 8 + len > bytes.length) throw new Error(`a frame record overruns its buffer at ${at}`);
+    each(kind, v, at + 8, len);
+    at += 8 + Math.ceil(len / 4) * 4;
+  }
+}
+
+const VERTEX = `#version 300 es
+uniform vec2 u_screen;
+in vec2 a_pos;
+in vec2 a_uv;
+in vec4 a_rgba;
+out vec2 v_uv;
+out vec4 v_rgba;
+void main() {
+  gl_Position = vec4(2.0 * a_pos.x / u_screen.x - 1.0, 1.0 - 2.0 * a_pos.y / u_screen.y, 0.0, 1.0);
+  v_uv = a_uv;
+  v_rgba = a_rgba;
+}`;
+
+// Colours and textures are premultiplied and stay in gamma space, as the
+// canvas is: the blend matches the app's own idea of a mix.
+const FRAGMENT = `#version 300 es
+precision mediump float;
+uniform sampler2D u_texture;
+in vec2 v_uv;
+in vec4 v_rgba;
+out vec4 colour;
+void main() {
+  colour = v_rgba * texture(u_texture, v_uv);
+}`;
+
+/** Draws the app's meshes. */
+export class Painter {
+  constructor(canvas) {
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+    if (!gl) throw new Error('this browser draws no WebGL2');
+    this.gl = gl;
+    this.canvas = canvas;
+    this.program = program(gl, VERTEX, FRAGMENT);
+    this.screen = gl.getUniformLocation(this.program, 'u_screen');
+    this.textures = new Map();
+    this.vao = gl.createVertexArray();
+    this.vertices = gl.createBuffer();
+    this.indices = gl.createBuffer();
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
+    const attribute = (name, size, type, normalized, offset) => {
+      const at = gl.getAttribLocation(this.program, name);
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, size, type, normalized, 20, offset);
+    };
+    attribute('a_pos', 2, gl.FLOAT, false, 0);
+    attribute('a_uv', 2, gl.FLOAT, false, 8);
+    attribute('a_rgba', 4, gl.UNSIGNED_BYTE, true, 16);
+    gl.bindVertexArray(null);
+    this.draws = new Uint8Array(0);
+  }
+
+  /** Sets a texture, whole or a patch of it. */
+  setTexture(v, at, len) {
+    const gl = this.gl;
+    const [id, x, y, w, h, whole, linear] = [0, 4, 8, 12, 16, 20, 24].map((o) => v.getUint32(at + o, true));
+    if (len < 28 + w * h * 4) throw new Error('a texture record is short');
+    const pixels = new Uint8Array(v.buffer, v.byteOffset + at + 28, w * h * 4);
+    let texture = this.textures.get(id);
+    if (!texture) this.textures.set(id, (texture = gl.createTexture()));
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (whole) {
+      const filter = linear ? gl.LINEAR : gl.NEAREST;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    }
+  }
+
+  freeTexture(id) {
+    this.gl.deleteTexture(this.textures.get(id));
+    this.textures.delete(id);
+  }
+
+  /** Takes a frame's geometry; `paint` draws it. Copies: the module's
+   * memory may move before the next paint. */
+  geometry(kind, v, at, len) {
+    const bytes = new Uint8Array(v.buffer, v.byteOffset + at, len);
+    const gl = this.gl;
+    if (kind === OUT.VERTICES) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
+      gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STREAM_DRAW);
+    } else if (kind === OUT.INDICES) {
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bytes, gl.STREAM_DRAW);
+      gl.bindVertexArray(null);
+    } else if (kind === OUT.DRAWS) {
+      this.draws = bytes.slice();
+    }
+  }
+
+  /** Draws the newest geometry at `ppp` device pixels per point. */
+  paint(ppp) {
+    const gl = this.gl;
+    const { width, height } = this.canvas;
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE_MINUS_DST_ALPHA, gl.ONE);
+    gl.scissor(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(this.program);
+    gl.uniform2f(this.screen, width / ppp, height / ppp);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    const v = new DataView(this.draws.buffer);
+    for (let at = 0; at + 32 <= this.draws.length; at += 32) {
+      const clear = v.getUint32(at, true);
+      const [x0, y0, x1, y1] = [4, 8, 12, 16].map((o) => v.getFloat32(at + o, true));
+      const px0 = clamp(Math.round(x0 * ppp), 0, width);
+      const py0 = clamp(Math.round(y0 * ppp), 0, height);
+      const px1 = clamp(Math.round(x1 * ppp), px0, width);
+      const py1 = clamp(Math.round(y1 * ppp), py0, height);
+      if (px1 === px0 || py1 === py0) continue;
+      gl.scissor(px0, height - py1, px1 - px0, py1 - py0);
+      if (clear) {
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        continue;
+      }
+      const texture = this.textures.get(v.getUint32(at + 20, true));
+      if (!texture) continue;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.drawElements(gl.TRIANGLES, v.getUint32(at + 28, true), gl.UNSIGNED_INT, v.getUint32(at + 24, true) * 4);
+    }
+    gl.bindVertexArray(null);
+  }
+}
+
+function clamp(x, lo, hi) {
+  return Math.min(Math.max(x, lo), hi);
+}
+
+function program(gl, vertex, fragment) {
+  const shader = (type, source) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, source);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vertex));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fragment));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+/** The interface module: the app and its session, fed input records and
+ * returning a frame's output records. */
+export class Module {
+  /** Opens `song` (JSON) in the module's `exports`. */
+  constructor(exports, song) {
+    this.x = exports;
+    this.ui = exports.ui_create();
+    const bytes = new TextEncoder().encode(song);
+    this.input(bytes);
+    const refused = exports.ui_open(this.ui, bytes.length);
+    if (refused) throw new Error(`the song did not open: ${this.text(refused)}`);
+  }
+
+  /** Copies `bytes` into the module's input. */
+  input(bytes) {
+    const at = this.x.ui_input(this.ui, bytes.length);
+    // Read the memory after the call: growing it detaches the old buffer.
+    new Uint8Array(this.x.memory.buffer, at, bytes.length).set(bytes);
+  }
+
+  /** The first `len` output bytes, valid until the next call. */
+  output(len) {
+    return new Uint8Array(this.x.memory.buffer, this.x.ui_output(this.ui), len);
+  }
+
+  text(len) {
+    return new TextDecoder().decode(this.output(len));
+  }
+
+  /** Runs a frame on `records` at `seconds`; returns its output records. */
+  frame(records, seconds) {
+    this.input(records);
+    return this.output(this.x.ui_frame(this.ui, records.length, seconds));
+  }
+
+  /** The song as the engine was last sent it, as patch JSON for a new
+   * engine. */
+  patch() {
+    return this.text(this.x.ui_patch(this.ui));
+  }
+
+  /** The engine lost what it was sent: the next frame sends the song. */
+  resync() {
+    this.x.ui_resync(this.ui);
+  }
+}
+
+/** The interface on a canvas. Its engine messages go to `onload(patch)`
+ * and `onrecords(bytes)`, which returns whether the engine took them; a
+ * press whose frame sent records goes to `onpress(timeStamp)`. */
+export class Interface {
+  /** Fetches the interface module, opens `song` (JSON) and draws it on
+   * `canvas`, taking its input. */
+  static async start(canvas, { wasm, song }) {
+    const response = await fetch(wasm, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
+    // Compiled as it downloads, and kept compiled by the browser, where the
+    // server names the type; whole after the download where it does not.
+    const streams = response.headers.get('content-type')?.startsWith('application/wasm');
+    const { instance } = await (streams
+      ? WebAssembly.instantiateStreaming(response, {})
+      : WebAssembly.instantiate(await response.arrayBuffer(), {}));
+    const ui = new Interface(canvas, new Module(instance.exports, song));
+    ui.listen();
+    return ui;
+  }
+
+  constructor(canvas, module, painter = new Painter(canvas)) {
+    this.module = module;
+    this.canvas = canvas;
+    this.painter = painter;
+    this.records = new Records();
+    this.onload = this.onrecords = this.onpress = undefined;
+    this.time = 0;
+    this.again = true;
+    this.pending = 0;
+  }
+
+  /** The engine's transport, from its status: every status, so a count-in
+   * or a tape stop ends on time. */
+  clock(frame, rate, playing) {
+    this.records.push(IN.CLOCK, 20, (v, at) => {
+      v.setBigUint64(at, BigInt(frame), true);
+      v.setFloat64(at + 8, rate, true);
+      v.setUint32(at + 16, playing ? 1 : 0, true);
+    });
+    this.request();
+  }
+
+  /** A transport input from outside the canvas (`TRANSPORT`). */
+  transport(input) {
+    this.records.push(IN.TRANSPORT, 4, (v, at) => v.setUint32(at, input, true));
+    this.request();
+  }
+
+  /** The engine lost what it was sent: the next frame sends the song. */
+  resync() {
+    this.module.resync();
+    this.request();
+  }
+
+  /** The song as patch JSON, for a new engine. */
+  patch() {
+    return this.module.patch();
+  }
+
+  /** Runs a frame at `time` (the clock of event time stamps) and paints
+   * it. Returns whether it sent the engine records. */
+  frame(time) {
+    // Event and frame stamps share a clock but arrive out of order.
+    this.time = Math.max(this.time, time);
+    const out = this.module.frame(this.records.bytes.subarray(0, this.records.len), this.time / 1000);
+    this.records.clear();
+    let sent = false;
+    let ppp = 1;
+    const freed = [];
+    readRecords(out, (kind, v, at, size) => {
+      const bytes = () => new Uint8Array(v.buffer, v.byteOffset + at, size);
+      const text = () => new TextDecoder().decode(bytes());
+      switch (kind) {
+        case OUT.TEXTURE_SET: this.painter.setTexture(v, at, size); break;
+        // This frame may still draw with it.
+        case OUT.TEXTURE_FREE: freed.push(v.getUint32(at, true)); break;
+        case OUT.VERTICES:
+        case OUT.INDICES:
+        case OUT.DRAWS: this.painter.geometry(kind, v, at, size); break;
+        case OUT.CURSOR: this.canvas.style.cursor = text(); break;
+        case OUT.COPY: globalThis.navigator?.clipboard?.writeText(text()).catch(() => {}); break;
+        case OUT.ENGINE_LOAD: this.onload?.(text()); break;
+        case OUT.ENGINE_RECORDS: sent = this.onrecords?.(bytes().slice().buffer) || sent; break;
+        case OUT.FRAME:
+          ppp = v.getFloat32(at, true);
+          this.again = v.getUint32(at + 4, true) !== 0;
+          break;
+      }
+    });
+    this.painter.paint(ppp);
+    for (const id of freed) this.painter.freeTexture(id);
+    return sent;
+  }
+
+  /** Paints on the next display frame, and on while something moves. */
+  request() {
+    this.pending ||= requestAnimationFrame((t) => {
+      this.pending = 0;
+      this.frame(t);
+      if (this.again) this.request();
+    });
+  }
+
+  /** Runs a frame now, for an event that can sound: waiting for the next
+   * display frame would add up to a frame's time to the press. */
+  pump(e) {
+    if (this.frame(e.timeStamp) && e.type.endsWith('down')) this.onpress?.(e.timeStamp);
+    if (this.again) this.request();
+  }
+
+  listen() {
+    const c = this.canvas;
+    c.style.touchAction = 'none';
+    c.tabIndex = 0;
+    const pointer = (e) => {
+      const phase = PHASE[e.type];
+      if (e.type === 'pointerdown') {
+        c.setPointerCapture?.(e.pointerId);
+        c.focus({ preventScroll: true });
+      }
+      const r = c.getBoundingClientRect();
+      this.records.push(IN.POINTER, 32, (v, at) => {
+        v.setUint32(at, phase, true);
+        v.setUint32(at + 4, e.pointerId >>> 0, true);
+        v.setUint32(at + 8, KIND[e.pointerType] ?? 0, true);
+        v.setUint32(at + 12, Math.max(e.button, 0), true);
+        v.setFloat32(at + 16, e.clientX - r.left, true);
+        v.setFloat32(at + 20, e.clientY - r.top, true);
+        v.setFloat32(at + 24, e.pressure, true);
+        v.setUint32(at + 28, modifiers(e), true);
+      });
+      if (phase === PHASE.pointermove) this.request();
+      else this.pump(e);
+    };
+    for (const type of Object.keys(PHASE)) c.addEventListener(type, pointer);
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.records.push(IN.WHEEL, 16, (v, at) => {
+        v.setUint32(at, e.deltaMode, true);
+        v.setFloat32(at + 4, e.deltaX, true);
+        v.setFloat32(at + 8, e.deltaY, true);
+        v.setUint32(at + 12, modifiers(e), true);
+      });
+      this.request();
+    }, { passive: false });
+    const key = (e) => {
+      const name = new TextEncoder().encode(e.key);
+      this.records.push(IN.KEY, 12 + name.length, (v, at) => {
+        v.setUint32(at, e.type === 'keydown' ? 1 : 0, true);
+        v.setUint32(at + 4, e.repeat ? 1 : 0, true);
+        v.setUint32(at + 8, modifiers(e), true);
+        this.records.bytes.set(name, at + 12);
+      });
+      if (e.type === 'keydown' && [...e.key].length === 1 && !e.ctrlKey && !e.metaKey) this.records.text(IN.TEXT, e.key);
+      // Keys the interface uses stay out of the page's own shortcuts.
+      if (e.key === 'Tab' || e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
+      this.pump(e);
+    };
+    c.addEventListener('keydown', key);
+    c.addEventListener('keyup', key);
+    const focus = (on) => () => {
+      this.records.push(IN.FOCUS, 4, (v, at) => v.setUint32(at, on ? 1 : 0, true));
+      this.request();
+    };
+    c.addEventListener('focus', focus(true));
+    c.addEventListener('blur', focus(false));
+    c.addEventListener('paste', (e) => {
+      const text = e.clipboardData?.getData('text/plain');
+      if (text) {
+        this.records.text(IN.PASTE, text);
+        this.request();
+      }
+    });
+    // The canvas's own device pixels where the browser reports them, so
+    // nothing is resampled; they change with the window and with the
+    // screen's scale, as when the window moves to another display.
+    const size = (width, height, pixels) => {
+      const ppp = globalThis.devicePixelRatio || 1;
+      c.width = Math.max(1, pixels?.inlineSize ?? Math.round(width * ppp));
+      c.height = Math.max(1, pixels?.blockSize ?? Math.round(height * ppp));
+      this.records.push(IN.RESIZE, 12, (v, at) => {
+        v.setFloat32(at, width, true);
+        v.setFloat32(at + 4, height, true);
+        v.setFloat32(at + 8, ppp, true);
+      });
+      this.request();
+    };
+    const observer = new ResizeObserver(([e]) => size(e.contentRect.width, e.contentRect.height, e.devicePixelContentBoxSize?.[0]));
+    try {
+      observer.observe(c, { box: 'device-pixel-content-box' });
+    } catch {
+      observer.observe(c);
+    }
+  }
+}

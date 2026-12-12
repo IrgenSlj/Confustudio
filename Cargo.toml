@@ -11,6 +11,7 @@ repository = "https://github.com/IrgenSlj/Confustudio"
 
 [workspace.dependencies]
 libm = "0.2"
+egui = { version = "0.38", default-features = false }
 confu-assets = { path = "crates/confu-assets" }
 confu-dsp = { path = "crates/confu-dsp" }
 confu-media = { path = "crates/confu-media" }
