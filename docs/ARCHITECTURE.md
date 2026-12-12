@@ -480,8 +480,18 @@ milestone.
   layer (D6), pressing, dragging and typing by a control's label, and
   compare the song and the engine edits.
 
-**D5 Design tokens.** One `tokens.toml` holds colours, type scale, spacing
-and radii, read by the widgets.
+**D5 Design tokens.** The token sheets in `assets/` hold colours,
+shadows, type, spacing, radii and motion per theme. They are CSS custom
+properties, the form the design tool exports, so a new design drops in
+without a second format to keep in step. `confu-widgets` reads them into
+typed groups:
+- A theme is every `:root` block and its own `[data-theme]` blocks, the
+  last declaration winning.
+- A skin is one more sheet on top. It can retint a palette colour, which
+  every role reading it follows, override any token, or add a theme.
+- A name no widget reads, and text below WCAG 2.2 contrast (4.5:1, or
+  3:1 for marks), come back as notes. Anything outside the subset is an
+  error with its line, never a guess.
 
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is a hidden DOM mirror.

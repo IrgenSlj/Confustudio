@@ -235,7 +235,7 @@
 {"id":"pattern.D2","area":"pattern","behaviour":"Gesture kernel","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D2","check":"cargo test -p confu-surface -p confu-session -p confu-app pattern_d2","milestone":"M5","passes":true},
 {"id":"pattern.D3","area":"pattern","behaviour":"Keymap as data","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D3","check":"test named by the row id","milestone":"M5","passes":false},
 {"id":"pattern.D4","area":"pattern","behaviour":"egui views","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D4","check":"test named by the row id","milestone":"M5","passes":false},
-{"id":"pattern.D5","area":"pattern","behaviour":"Design tokens","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D5","check":"test named by the row id","milestone":"M5","passes":false},
+{"id":"pattern.D5","area":"pattern","behaviour":"Design tokens","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D5","check":"cargo test -p confu-widgets pattern_d5","milestone":"M5","passes":true},
 {"id":"pattern.D6","area":"pattern","behaviour":"Semantic layer","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D6","check":"test named by the row id","milestone":"M5","passes":false},
 {"id":"pattern.D7","area":"pattern","behaviour":"Strings table","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D7","check":"test named by the row id","milestone":"M5","passes":false},
 {"id":"pattern.D8","area":"pattern","behaviour":"Errors and recovery","source":"docs/ARCHITECTURE.md","decision":"new","spec":"D8","check":"cargo xtask web test pattern.D8","milestone":"M4","passes":true},

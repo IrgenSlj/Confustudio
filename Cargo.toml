@@ -30,6 +30,7 @@ confu-render = { path = "crates/confu-render" }
 confu-cli = { path = "crates/confu-cli" }
 confu-web = { path = "crates/confu-web" }
 confu-app = { path = "crates/confu-app" }
+confu-widgets = { path = "crates/confu-widgets" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
