@@ -11,7 +11,8 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 3. Set the row's `check` to the cargo command that proves it, then
    `cargo xtask ledger pass <id>`. Never set `passes` by hand.
 4. `cargo xtask check` is green: commit and push to `main`.
-5. When every row of the milestone passes, `cargo xtask milestone M<n>`.
+5. When every row of the milestone passes, `cargo xtask mutants --all`,
+   then `cargo xtask milestone M<n>`.
 
 A question only the owner can answer goes in `rewrite/state.json` under
 `blocked`, with its row; work continues on rows it does not affect.
@@ -26,6 +27,8 @@ CI also runs `cargo xtask ledger verify` and `cargo xtask oracle legacy`.
 ## Rules
 
 - Tests come with the change. A bug fix starts with a failing test.
+  A change to the engine core runs `cargo xtask mutants`, which tests
+  the functions that changed.
 - `process` never allocates, locks, blocks or does I/O; the real-time
   guards check every module.
 - All transcendental math goes through `confu_dsp::math` (`libm`), so

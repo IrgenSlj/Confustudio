@@ -1,0 +1,14 @@
+[
+  {
+    "file": "crates/confu-engine/src/guard.rs",
+    "line": "if before < self.clean_frames && self.age >= self.clean_frames {",
+    "change": "< → <=",
+    "reason": "At before == clean_frames the candidate already crossed the threshold and was copied; any trip since resets age to 0, so copying it again changes nothing."
+  },
+  {
+    "file": "crates/confu-engine/src/guard.rs",
+    "line": "probe += s * 0.0;",
+    "change": "+= → -=",
+    "reason": "s * 0.0 is a signed zero or NaN, so adding or subtracting it leaves the probe NaN exactly when some sample was NaN or infinite."
+  }
+]

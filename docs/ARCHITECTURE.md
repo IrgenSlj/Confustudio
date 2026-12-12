@@ -549,7 +549,9 @@ differences go in `tests/oracle/approved.json` with the owner's reason.
 - golden audio and the block-size matrix;
 - scenario replay;
 - fuzzing of the song reader, protocol decoder and command parser;
-- mutation testing on ported crates;
+- mutation testing of the engine core (`cargo xtask mutants`): each
+  planted fault fails a test, or is listed as equivalent with its reason;
+  functions are recorded by hash, so a run tests what changed;
 - one end-to-end script per mode, driven through `ui.pointer`.
 
 **G3 Counters.** A block-time histogram, xruns, event overflow, late events

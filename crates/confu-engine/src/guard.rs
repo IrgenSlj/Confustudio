@@ -161,6 +161,7 @@ mod tests {
         let clean = vec![vec![0.5, -0.25], vec![0.1, 0.0], vec![-2.0, 0.0]];
         assert_eq!(scan(&clean, 2), ([0.5, 0.1], false, 0));
         assert_eq!(scan(&[vec![0.0, 1.0], vec![-0.0, 0.0]], 1).2, 0b11);
+        assert!(!scan(&[vec![-RUNAWAY]], 1).1, "only above it is a runaway");
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, RUNAWAY * 2.0] {
             let mut outputs = clean.clone();
             outputs[2][1] = bad;
@@ -193,5 +194,18 @@ mod tests {
             [0.0, 1.0],
             "two seconds later keeps them"
         );
+    }
+
+    #[test]
+    fn only_a_fault_within_two_seconds_of_waking_drops_the_clean_params() {
+        let mut g = Guard::new(vec![0.0, 1.0], &[0.5, 0.5], 1000.0);
+        g.played(&[0.5, 0.5], 2000);
+        // Never held, so never woke: a fault keeps the clean params.
+        g.count_hold(64, 3000);
+        assert_eq!(g.trip(3001, false), [0.5, 0.5]);
+        g.wake(5000);
+        assert_eq!(g.trip(7000, false), [0.5, 0.5], "exactly two seconds");
+        g.wake(10_000);
+        assert_eq!(g.trip(11_999, false), [0.0, 1.0], "a frame sooner");
     }
 }

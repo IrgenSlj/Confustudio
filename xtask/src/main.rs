@@ -5,6 +5,7 @@ mod json;
 mod layers;
 mod ledger;
 mod manual;
+mod mutants;
 mod oracle;
 mod realtime;
 mod sha256;
@@ -28,6 +29,9 @@ cargo xtask <task>
                          run the current CLI (or PATH) and compare with the legacy hashes
   oracle legacy          build the legacy CLI from its tag and reproduce every hash
   layers                 fail on a dependency that points up a layer
+  mutants [--list | --check] [--all] [--jobs N] [FILE...]
+                         plant faults one at a time in the core functions not recorded as
+                         tested, run the tests, record those caught; --check runs nothing
   loom                   test the real-time primitives, then model-check them";
 
 fn main() -> ExitCode {
@@ -45,6 +49,7 @@ fn main() -> ExitCode {
         ["oracle", "diff", id, "--bin", bin] => oracle::diff(id, Some(PathBuf::from(bin))),
         ["oracle", "legacy"] => oracle::legacy(),
         ["layers"] => layers::check(),
+        ["mutants", rest @ ..] => mutants::cli(rest),
         ["loom"] => check::rt(),
         [] | ["help"] | ["--help"] | ["-h"] => {
             println!("{HELP}");

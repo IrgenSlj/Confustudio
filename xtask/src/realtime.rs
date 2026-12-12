@@ -103,8 +103,8 @@ fn contains_token(line: &str, token: &str) -> bool {
 }
 
 /// `text` with comments and the contents of string and char literals
-/// blanked; line breaks stay, so line numbers do.
-fn code_only(text: &str) -> String {
+/// blanked; every char keeps its place, so lines and columns do.
+pub(crate) fn code_only(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let blank = |out: &mut String, c: char| out.push(if c == '\n' { '\n' } else { ' ' });
@@ -115,6 +115,7 @@ fn code_only(text: &str) -> String {
         let prev = i.checked_sub(1).map(|p| chars[p]);
         if c == '/' && next == Some('/') {
             while i < chars.len() && chars[i] != '\n' {
+                out.push(' ');
                 i += 1;
             }
         } else if c == '/' && next == Some('*') {
@@ -147,7 +148,8 @@ fn code_only(text: &str) -> String {
                 i += 1;
                 continue;
             }
-            out.push('"');
+            out.push('r');
+            out.extend(&chars[i + 1..i + 2 + hashes]);
             i += 2 + hashes;
             while i < chars.len() {
                 let closes = chars[i] == '"'
@@ -158,7 +160,7 @@ fn code_only(text: &str) -> String {
                         .count()
                         == hashes;
                 if closes {
-                    out.push('"');
+                    out.extend(&chars[i..i + 1 + hashes]);
                     i += 1 + hashes;
                     break;
                 }
@@ -178,8 +180,10 @@ fn code_only(text: &str) -> String {
                     i += 1;
                 }
             }
-            out.push('"');
-            i += 1;
+            if i < chars.len() {
+                out.push('"');
+                i += 1;
+            }
         } else if c == '\'' && (next == Some('\\') || chars.get(i + 2) == Some(&'\'')) {
             // A char literal ('x', '\n', '\u{..}'); a lifetime has no closing quote.
             out.push('\'');
@@ -204,7 +208,7 @@ fn code_only(text: &str) -> String {
 
 /// `code` with every test-only item blanked (`#[cfg(test)]`, or `test`
 /// inside `cfg(all(..))`): up to its `;` or through its braces.
-fn without_tests(code: &str) -> String {
+pub(crate) fn without_tests(code: &str) -> String {
     const ATTR: &str = "#[cfg(";
     let mut out: Vec<char> = code.chars().collect();
     let text: Vec<char> = out.clone();
@@ -290,6 +294,16 @@ use std::sync::Mutex;
 mod more { fn h() { std::thread::spawn(|| {}); } }
 "##;
         assert_eq!(violations(text), vec![]);
+        let blanked = without_tests(&code_only(text));
+        assert_eq!(blanked.chars().count(), text.chars().count());
+        let line = |n: usize| blanked.lines().nth(n).unwrap().to_string();
+        assert_eq!(line(1).trim(), "");
+        assert_eq!(line(3), format!("const A: &str = \"{}\";", " ".repeat(19)));
+        assert_eq!(
+            line(4),
+            format!("const B: &str = r#\"{}\"#;", " ".repeat(15))
+        );
+        assert_eq!(line(5), "const C: char = ' ';");
     }
 
     #[test]
