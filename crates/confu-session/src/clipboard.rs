@@ -1,0 +1,500 @@
+//! Copy, paste and clear (C9). A clip is typed: steps of one track, or one
+//! bar of every track. Its JSON, for the system clipboard and for agents,
+//! names the song format its steps are written in. A clip of another
+//! format is refused with "copy it again": a clipboard never lives long
+//! enough to be worth migrating. Pasting fits each step to the track it
+//! lands on ([`Track::fit`]) and is one ordinary edit, checked like any
+//! other, so one undo step.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use confu_json::Value;
+use confu_song::{
+    BAR_STEPS, BlockId, Command, MAX_BLOCKS, Pattern, Reader, STEPS, Song, SongError, Step, Track,
+    VERSION,
+};
+
+use crate::Selection;
+
+/// What was copied.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Clip {
+    /// Steps of one track, each at its distance from the first (which is
+    /// at 0), ascending. An empty step is copied too and pastes as one.
+    Steps(Vec<(usize, Option<Step>)>),
+    /// One bar of every track, by track.
+    Bar(Vec<(BlockId, Box<[Option<Step>; BAR_STEPS]>)>),
+}
+
+impl Clip {
+    /// What `selection` copies: the picked steps, else the shown bar of
+    /// every track. None when the song has no tracks.
+    pub fn copy(song: &Song, selection: &Selection) -> Option<Self> {
+        let pattern = selection.pattern();
+        let picks = selection.picks();
+        if let Some(first) = picks.iter().next() {
+            let track = track(song, selection.track()?)?;
+            let steps = &track.patterns[pattern];
+            return Some(Self::Steps(
+                picks
+                    .iter()
+                    .map(|i| (i - first, steps[i].clone()))
+                    .collect(),
+            ));
+        }
+        let from = selection.bar() * BAR_STEPS;
+        let bars: Vec<_> = (song.tracks().iter())
+            .map(|track| {
+                let steps = &track.patterns[pattern];
+                (
+                    track.seq,
+                    Box::new(core::array::from_fn(|i| steps[from + i].clone())),
+                )
+            })
+            .collect();
+        (!bars.is_empty()).then_some(Self::Bar(bars))
+    }
+
+    /// The edit that pastes the clip where `selection` points. Steps land
+    /// from the first picked step, else from the shown bar's first; those
+    /// past the track's length are dropped. A bar lands on the shown bar
+    /// of each track it names that the song still has. None when nothing
+    /// would land.
+    pub fn paste(&self, song: &Song, selection: &Selection) -> Option<Command> {
+        let pattern = selection.pattern();
+        match self {
+            Self::Steps(steps) => {
+                let id = selection.track()?;
+                let track = track(song, id)?;
+                let anchor =
+                    (selection.picks().iter().next()).unwrap_or(selection.bar() * BAR_STEPS);
+                let mut next = track.patterns[pattern].clone();
+                let mut landed = false;
+                for (offset, step) in steps {
+                    let at = anchor + offset;
+                    if at < track.length as usize {
+                        next[at] = step.clone().map(|step| track.fit(step));
+                        landed = true;
+                    }
+                }
+                landed.then(|| Command::SetPattern {
+                    track: id,
+                    pattern,
+                    steps: Box::new(next),
+                })
+            }
+            Self::Bar(bars) => {
+                let commands: Vec<_> = (bars.iter())
+                    .filter_map(|(id, steps)| {
+                        let track = track(song, *id)?;
+                        Some(Command::SetBar {
+                            track: *id,
+                            pattern,
+                            bar: selection.bar(),
+                            steps: Box::new(steps.clone().map(|s| s.map(|s| track.fit(s)))),
+                        })
+                    })
+                    .collect();
+                (!commands.is_empty()).then_some(Command::Batch(commands))
+            }
+        }
+    }
+
+    /// The clip as JSON, for the system clipboard.
+    pub fn to_json(&self) -> String {
+        let number = |n: f64| Value::Number(n);
+        let (kind, key, items) = match self {
+            Self::Steps(steps) => (
+                "steps",
+                "steps",
+                (steps.iter())
+                    .map(|(at, step)| {
+                        let mut fields = vec![("at".into(), number(*at as f64))];
+                        if let Some(step) = step {
+                            fields.push(("step".into(), step.to_value()));
+                        }
+                        Value::Object(fields)
+                    })
+                    .collect(),
+            ),
+            Self::Bar(bars) => (
+                "bar",
+                "tracks",
+                (bars.iter())
+                    .map(|(id, steps)| {
+                        let steps = steps
+                            .iter()
+                            .map(|s| s.as_ref().map_or(Value::Null, Step::to_value));
+                        Value::Object(vec![
+                            ("track".into(), number(f64::from(*id))),
+                            ("steps".into(), Value::Array(steps.collect())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        };
+        Value::Object(vec![
+            ("clip".into(), Value::String(kind.into())),
+            ("format".into(), number(f64::from(VERSION))),
+            (key.into(), Value::Array(items)),
+        ])
+        .to_string()
+    }
+
+    /// Reads a clip, strictly: every key must be one this build reads.
+    pub fn from_json(text: &str) -> Result<Self, SongError> {
+        let value = confu_json::parse(text).map_err(SongError::Json)?;
+        Reader::strict(&value, |r| {
+            let format = r.field("format")?;
+            if format.number()? != f64::from(VERSION) {
+                return Err(format.error(&format!(
+                    "copied from another version of the song format; this one reads \
+                     {VERSION}: copy it again"
+                )));
+            }
+            let kind = r.field("clip")?;
+            match kind.string()? {
+                "steps" => {
+                    let items = r.field("steps")?;
+                    let items = items.items()?;
+                    let mut steps: Vec<(usize, Option<Step>)> = Vec::new();
+                    for item in &items {
+                        let at = item.field("at")?;
+                        let n = at.index(STEPS)? as usize;
+                        let ordered = match steps.last() {
+                            None => n == 0,
+                            Some(&(last, _)) => n > last,
+                        };
+                        if !ordered {
+                            return Err(at.error("steps start at 0 and ascend, each once"));
+                        }
+                        let step = item.optional("step").map(|s| s.step()).transpose()?;
+                        steps.push((n, step));
+                    }
+                    if steps.is_empty() {
+                        return Err(r.field("steps")?.error("expected at least one step"));
+                    }
+                    Ok(Self::Steps(steps))
+                }
+                "bar" => {
+                    let field = r.field("tracks")?;
+                    let items = field.items()?;
+                    if items.is_empty() || items.len() > MAX_BLOCKS {
+                        return Err(field.error(&format!("expected 1 to {MAX_BLOCKS} tracks")));
+                    }
+                    let mut bars: Vec<(BlockId, Box<[Option<Step>; BAR_STEPS]>)> = Vec::new();
+                    for item in &items {
+                        let track = item.field("track")?;
+                        let id = track.block_id()?;
+                        if bars.iter().any(|(other, _)| *other == id) {
+                            return Err(track.error("each track once"));
+                        }
+                        bars.push((id, Box::new(item.field("steps")?.bar(None)?)));
+                    }
+                    Ok(Self::Bar(bars))
+                }
+                other => Err(kind.error(&format!("no clip `{other}`; steps or bar"))),
+            }
+        })
+    }
+}
+
+/// The edit Clear makes: the picked steps emptied, else the whole pattern
+/// of every track. None when it would change nothing it could name.
+pub fn clear(song: &Song, selection: &Selection) -> Option<Command> {
+    let pattern = selection.pattern();
+    let picks = selection.picks();
+    if !picks.is_empty() {
+        let id = selection.track()?;
+        let mut steps = track(song, id)?.patterns[pattern].clone();
+        for i in picks.iter() {
+            steps[i] = None;
+        }
+        return Some(Command::SetPattern {
+            track: id,
+            pattern,
+            steps: Box::new(steps),
+        });
+    }
+    let commands: Vec<_> = (song.tracks().iter())
+        .map(|track| Command::SetPattern {
+            track: track.seq,
+            pattern,
+            steps: Box::new(Pattern::default()),
+        })
+        .collect();
+    (!commands.is_empty()).then_some(Command::Batch(commands))
+}
+
+fn track(song: &Song, id: BlockId) -> Option<&Track> {
+    song.tracks().iter().find(|track| track.seq == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Actor, Select, Session};
+    use confu_song::TrackKind;
+
+    fn named(session: &Session, name: &str) -> BlockId {
+        let tracks = session.song().tracks();
+        tracks.iter().find(|t| t.name == name).unwrap().seq
+    }
+
+    fn pattern(session: &Session, id: BlockId, pattern: usize) -> Pattern {
+        track(session.song(), id).unwrap().patterns[pattern].clone()
+    }
+
+    /// The factory song with a phrase on the lead: a chord with a lock at
+    /// 0, an empty step at 2 and a low note at 3, each picked.
+    fn phrase() -> (Session, BlockId) {
+        let mut session = Session::new(Song::factory());
+        let lead = named(&session, "Lead");
+        let lock = track(session.song(), lead)
+            .unwrap()
+            .target_descriptor()
+            .params[0];
+        let notes = [
+            (
+                0,
+                Some(Step {
+                    chord: vec![3, 7],
+                    locks: vec![(lock.id.into(), f64::from(lock.default))],
+                    ..Step::on_note(0.9, 12)
+                }),
+            ),
+            (2, None),
+            (3, Some(Step::on_note(0.5, -5))),
+        ];
+        for (step, value) in notes.clone() {
+            let set = Command::SetStep {
+                track: lead,
+                pattern: 0,
+                step,
+                value,
+            };
+            session.apply(Actor::User, None, set, 0.0, false).unwrap();
+            session.select(Select::Track(lead));
+            session.select(Select::Pick(step, true));
+        }
+        (session, lead)
+    }
+
+    /// C9: a clip reads back from its own JSON, and a clip this build would
+    /// misread is refused, naming where.
+    #[test]
+    fn pattern_c9_clips_round_trip_and_refuse_strangers() {
+        let (mut session, _) = phrase();
+        let steps = session.copy().unwrap();
+        session.select(Select::Unpick);
+        let bar = session.copy().unwrap();
+        for json in [&steps, &bar] {
+            let clip = Clip::from_json(json).unwrap();
+            assert_eq!(&clip.to_json(), json);
+        }
+        assert!(steps.starts_with(r#"{"clip":"steps","format":"#));
+        assert!(steps.contains(r#"{"at":2},{"at":3,"step":"#));
+        let v = VERSION;
+        let s = |steps: &str| format!(r#"{{"clip":"steps","format":{v},"steps":[{steps}]}}"#);
+        let bar = |tracks: &str| format!(r#"{{"clip":"bar","format":{v},"tracks":[{tracks}]}}"#);
+        let empty = "null,".repeat(BAR_STEPS - 1) + "null";
+        for (text, error) in [
+            (s(r#"{"at":0}],"extra":[1"#), "extra: unexpected key"),
+            (s(r#"{"at":0,"tie":true}"#), "steps.0.tie: unexpected key"),
+            (
+                s(r#"{"at":0,"step":{"velocity":1}}"#),
+                "steps.0.step: missing `locks`",
+            ),
+            (s(""), "at least one step"),
+            (s(r#"{"at":1}"#), "start at 0"),
+            (s(r#"{"at":0},{"at":0}"#), "ascend"),
+            (s(r#"{"at":0},{"at":64}"#), "steps.1.at"),
+            (s(r#"{"at":0.5}"#), "steps.0.at"),
+            (
+                s(r#"{"at":0}"#).replace("steps\"", "notes\""),
+                "no clip `notes`",
+            ),
+            (
+                s(r#"{"at":0}"#).replace(&format!(":{v},"), ":12,"),
+                "copy it again",
+            ),
+            (bar(""), "1 to"),
+            (
+                bar(&format!(r#"{{"track":1,"steps":[{empty},null]}}"#)),
+                "16 steps",
+            ),
+            (
+                bar(&format!(
+                    r#"{{"track":1,"steps":[{empty}]}},{{"track":1,"steps":[{empty}]}}"#
+                )),
+                "tracks.1.track: each track once",
+            ),
+            ("{".into(), ""),
+        ] {
+            let e = Clip::from_json(&text).expect_err(&text).to_string();
+            assert!(e.contains(error), "{text}: {e}");
+        }
+    }
+
+    /// C9: steps paste from the first pick, fitted to the track they land
+    /// on; a bar pastes onto every track; each paste and each clear is
+    /// one undo step, and one that changes nothing is none.
+    #[test]
+    fn pattern_c9_paste_fits_each_track_and_is_one_undo_step() {
+        let (mut session, lead) = phrase();
+        let steps = session.copy().unwrap();
+        let kick = session.song().tracks()[0].seq;
+        assert!(matches!(
+            track(session.song(), kick).unwrap().kind,
+            TrackKind::Drum { .. }
+        ));
+        session.select(Select::Track(kick));
+        session.select(Select::Pick(4, true));
+        let before = session.song().to_json();
+        let rev = session.rev();
+        assert!(session.paste(Actor::User, None, 1e6).unwrap());
+        assert_eq!(session.rev(), rev + 1);
+        let landed = pattern(&session, kick, 0);
+        let source = pattern(&session, lead, 0);
+        let fitted = |step: &Option<Step>| {
+            let mut step = step.clone().unwrap();
+            (step.note, step.chord) = (None, vec![]);
+            step.locks.clear();
+            Some(step)
+        };
+        assert_eq!(landed[4], fitted(&source[0]), "no note, chord or lead lock");
+        assert_eq!(landed[6], None, "an empty step pastes as one");
+        assert_eq!(landed[7], fitted(&source[3]));
+        assert!(
+            !session.paste(Actor::User, None, 2e6).unwrap(),
+            "no change, no step"
+        );
+        assert_eq!(session.rev(), rev + 1);
+        session.undo(Actor::User).unwrap();
+        assert_eq!(session.song().to_json(), before);
+
+        // Steps past the track's length are dropped.
+        let length = track(session.song(), kick).unwrap().length as usize;
+        session.select(Select::Unpick);
+        session.select(Select::Pick(length - 1, true));
+        assert!(session.paste(Actor::User, None, 3e6).unwrap());
+        let landed = pattern(&session, kick, 0);
+        assert_eq!(landed[length - 1], fitted(&source[0]));
+        let untouched = Song::from_json(&before).unwrap();
+        let untouched = &track(&untouched, kick).unwrap().patterns[0];
+        assert_eq!(landed[length + 2], untouched[length + 2]);
+        session.undo(Actor::User).unwrap();
+
+        // A bar onto another pattern of every track, then cleared.
+        session.select(Select::Unpick);
+        session.copy().unwrap();
+        session.select(Select::Pattern(5));
+        assert!(session.paste(Actor::User, None, 4e6).unwrap());
+        for t in session.song().tracks() {
+            assert_eq!(
+                t.patterns[5][..BAR_STEPS],
+                t.patterns[0][..BAR_STEPS],
+                "{}",
+                t.name
+            );
+        }
+        assert!(session.clear(Actor::User, 5e6).unwrap());
+        assert!(
+            session
+                .song()
+                .tracks()
+                .iter()
+                .all(|t| t.patterns[5] == Pattern::default())
+        );
+        session.undo(Actor::User).unwrap();
+        session.undo(Actor::User).unwrap();
+        assert_eq!(session.song().to_json(), before);
+
+        // The lead's bar under the kick's name lands fitted to the kick.
+        let lead_bar: Box<[Option<Step>; BAR_STEPS]> =
+            Box::new(core::array::from_fn(|i| source[i].clone()));
+        let swapped = Clip::Bar(vec![(kick, lead_bar.clone())]).to_json();
+        assert!(session.paste(Actor::User, Some(&swapped), 6e6).unwrap());
+        let landed = pattern(&session, kick, 5);
+        assert_eq!(landed[0], fitted(&lead_bar[0]));
+        session.undo(Actor::User).unwrap();
+
+        // A bar naming only tracks the song lacks pastes nothing.
+        let stranger = Clip::Bar(vec![(999, Box::new([const { None }; BAR_STEPS]))]);
+        let text = stranger.to_json();
+        assert!(!session.paste(Actor::User, Some(&text), 6e6).unwrap());
+
+        // With nothing picked, steps land from the shown bar's first step.
+        let lengthen = Command::SetLength {
+            track: kick,
+            length: 32,
+        };
+        session
+            .apply(Actor::User, None, lengthen, 7e6, false)
+            .unwrap();
+        session.select(Select::Bar(1));
+        assert!(session.paste(Actor::User, Some(&steps), 8e6).unwrap());
+        assert_eq!(pattern(&session, kick, 5)[BAR_STEPS], fitted(&source[0]));
+    }
+
+    /// C9: any text pastes as a valid edit or is refused; the song stays
+    /// valid either way.
+    #[test]
+    fn mangled_clips_paste_validly_or_not_at_all() {
+        let (mut session, _) = phrase();
+        let steps = session.copy().unwrap();
+        session.select(Select::Unpick);
+        let bar = session.copy().unwrap();
+        // Half the rounds change digits only, so the clip still parses and
+        // the song's own checks must catch what is wrong; the rest break
+        // the syntax too.
+        let alphabet = b"0123456789-.e\"{}[],: ntrux";
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let (mut pasted, mut refused) = (0, 0);
+        for n in 0..4000 {
+            let mut text = if n % 2 == 0 {
+                steps.clone()
+            } else {
+                bar.clone()
+            }
+            .into_bytes();
+            let digits: Vec<usize> = (0..text.len())
+                .filter(|&i| text[i].is_ascii_digit())
+                .collect();
+            for _ in 0..1 + next(3) {
+                if n % 4 < 2 {
+                    text[digits[next(digits.len())]] = b'0' + next(10) as u8;
+                } else {
+                    let at = next(text.len());
+                    text[at] = alphabet[next(alphabet.len())];
+                }
+            }
+            let text = String::from_utf8(text).unwrap();
+            session.select(Select::Pick(next(20), true));
+            match session.paste(Actor::User, Some(&text), f64::from(n) * 1e4) {
+                Ok(changed) => {
+                    pasted += usize::from(changed);
+                    session.song().validate().unwrap();
+                }
+                Err(_) => refused += 1,
+            }
+            if next(8) == 0 {
+                session.undo(Actor::User).unwrap();
+            }
+        }
+        assert!(
+            pasted > 100 && refused > 100,
+            "{pasted} pasted, {refused} refused"
+        );
+    }
+}

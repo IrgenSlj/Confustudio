@@ -227,10 +227,11 @@ native equals WASM.
 **C1 Crates.**
 - `confu-song` holds the schema, validation, commands and the compiler.
   It is no_std, has no engine dependency and no serde in the worklet
-  build. It reads the current format only.
-- `confu-session` holds revision, history, leases, selection and the
-  transport and record state machines.
-- `confu-control` holds the command registry and envelope.
+  build. It reads the current format only. The command registry (D1)
+  lives here, beside the commands it describes.
+- `confu-session` holds revision, history, leases, selection, clipboard
+  and the transport and record state machines.
+- `confu-control` holds the protocol envelope.
 - The compiler emits `confu-graph::Patch`.
 - `confu-legacy` reads every older format: each migrates on the JSON to
   the next, and only the current one is parsed, so new code never sees
@@ -278,8 +279,8 @@ addressed by position, which is their identity.
 frozen fixture per version.
 - Each type keeps a frozen list of reserved keys.
 - `format_version` is separate from `min_reader`.
-- Persisted commands (journal, clipboard, scripts) are versioned and
-  migrated too.
+- Persisted commands (journal, scripts) are versioned and migrated too.
+  The clipboard is transient: a clip from another format is refused.
 
 **C6 Invariants.** One rule, the reader's: a song is valid when it reads
 back from its own save equal to itself. `Song::validate()` runs it on every
@@ -319,9 +320,25 @@ returns what the engine must do. Nothing in it is saved.
 - Check: the transition table, and every path of six inputs against a
   model engine (in step, tape always let go).
 
-**C9 Selection, focus and clipboard** live in the session. Clipboard payloads
-are typed (steps, notes, track, pedal chain), versioned through C5 and
-validated on paste.
+**C9 Selection, focus and clipboard** live in the session; none is saved
+or undone.
+- The selection names a track, a focused block (whose controls show; the
+  track's instrument by default), a pattern, a bar and picked steps. It is
+  fitted after every change, so it never names what is gone: a removed
+  track gives way to its neighbour, a removed block to the track's
+  instrument, and shortening drops picks and bars past the end.
+- Clips are tagged: steps (offsets from the first pick) and a bar (every
+  track's shown bar). Track and pedal-chain clips arrive with their
+  surfaces (M5), since they mint fresh IDs. The text form names the song
+  format; another format is refused ("copy it again"), never migrated.
+- Paste is one undo step and lands at the first pick, else at the shown
+  bar. Each step is fitted to the track it lands on (`Track::fit`): a drum
+  drops pitch, a note shifts by octaves into range, locks on params the
+  instrument lacks are dropped and the rest clamped. Clear empties the
+  picks, else every track's pattern.
+- Check: random edits never leave the selection naming what is gone;
+  clips round-trip, strangers are refused, and mangled clips paste
+  validly or not at all.
 
 **C10 Crash journal.**
 - Records are length-prefixed and checksummed. Replay recomputes the

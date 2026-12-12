@@ -409,6 +409,58 @@ impl Track {
     pub fn target_descriptor(&self) -> &'static ModuleDescriptor {
         descriptor(self.target_type).expect("validated when the song was built")
     }
+
+    /// `step` as this track can play it, for a step copied from another
+    /// track. On a drum the note and chord go. A note that leaves the MIDI
+    /// range from this root moves by whole octaves until it and its chord
+    /// fit. A lock on a param this instrument lacks goes, and a value
+    /// beyond the param's range takes the bound the engine would play.
+    /// Whatever else is wrong with the step is left for the check to
+    /// refuse.
+    pub fn fit(&self, mut step: Step) -> Step {
+        match &self.kind {
+            TrackKind::Drum { .. } => {
+                step.note = None;
+                step.chord.clear();
+            }
+            TrackKind::Melodic { root, .. } => {
+                let note = step.note.unwrap_or(0);
+                let midi = |offset: i32| 60.0 + root * 12.0 + f64::from(note + offset);
+                let (low, high) = step
+                    .chord
+                    .iter()
+                    .fold((0, 0), |(lo, hi), &c| (lo.min(c), hi.max(c)));
+                let octaves = |semitones: f64| (semitones / 12.0).ceil() as i32 * 12;
+                let mut shift = 0;
+                if midi(high) > 127.0 {
+                    shift -= octaves(midi(high) - 127.0);
+                }
+                if midi(low + shift) < 0.0 {
+                    shift += octaves(-midi(low + shift));
+                }
+                if shift != 0 {
+                    step.note = Some(note + shift);
+                }
+            }
+        }
+        let d = self.target_descriptor();
+        step.locks = core::mem::take(&mut step.locks)
+            .into_iter()
+            .filter_map(|(id, value)| {
+                let p = &d.params[d.param_index(&id)?];
+                let v = value as f32;
+                let value = if v < p.min {
+                    f64::from(p.min)
+                } else if v > p.max {
+                    f64::from(p.max)
+                } else {
+                    value
+                };
+                Some((id, value))
+            })
+            .collect();
+        step
+    }
 }
 
 /// Song mode: a section, played for some bars. Every track plays `pattern`
@@ -1891,6 +1943,56 @@ mod tests {
     fn factory_song_reads_back_identically() {
         let song = Song::factory();
         assert_eq!(Song::from_json(&song.to_json()), Ok(song));
+    }
+
+    #[test]
+    fn a_fitted_step_passes_the_check_of_the_track_it_lands_on() {
+        let song = Song::factory();
+        let mut tracks = song.tracks().to_vec();
+        let melodic = |t: &&Track| matches!(t.kind, TrackKind::Melodic { .. });
+        let lead = song.tracks().iter().find(melodic).unwrap();
+        for low_or_high in [-5.0, 5.0] {
+            let mut track = lead.clone();
+            if let TrackKind::Melodic { root, .. } = &mut track.kind {
+                *root = low_or_high;
+            }
+            tracks.push(track);
+        }
+        let mut steps = Vec::new();
+        for source in &tracks {
+            let d = source.target_descriptor();
+            let locks: Vec<(String, f64)> = (d.params.iter().take(MAX_LOCKS).enumerate())
+                .map(|(i, p)| {
+                    let v = [p.min - 1.0, p.max + 1.0, p.default][i % 3];
+                    (p.id.to_owned(), f64::from(v))
+                })
+                .collect();
+            for note in [None, Some(-127), Some(-40), Some(0), Some(40), Some(127)] {
+                for chord in [vec![], vec![-24, 24], vec![-12], vec![3, 7]] {
+                    steps.push(Step {
+                        note,
+                        chord,
+                        locks: locks.clone(),
+                        ..Step::on_note(0.8, 0)
+                    });
+                }
+            }
+        }
+        for target in &tracks {
+            let d = target.target_descriptor();
+            for step in &steps {
+                let fitted = target.fit(step.clone());
+                if let Err(e) = Song::check_step(target, &fitted) {
+                    panic!("{step:?} on {}: {e}", target.name);
+                }
+                for (id, v) in &fitted.locks {
+                    check_range(d, id, *v).unwrap();
+                }
+                if Song::check_step(target, step).is_ok() {
+                    assert_eq!((fitted.note, &fitted.chord), (step.note, &step.chord));
+                }
+            }
+        }
     }
 
     #[test]

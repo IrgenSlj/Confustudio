@@ -3,11 +3,12 @@
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use confu_song::{Command, Song, SongError};
 
-use crate::{Effect, History, Input, Transport};
+use crate::{Clip, Effect, History, Input, Select, Selection, Transport};
 
 /// Changes the log keeps. A watcher further behind re-reads the song.
 pub const LOG_LIMIT: usize = 1024;
@@ -66,9 +67,9 @@ impl core::fmt::Display for SessionError {
     }
 }
 
-/// The song being edited, its history, its log and its transport. Every
-/// change goes through here, so the revision counts every change exactly
-/// once.
+/// The song being edited, its history, its log, its transport and its
+/// selection. Every change goes through here, so the revision counts every
+/// change exactly once and the selection is fitted after each.
 #[derive(Clone, Debug)]
 pub struct Session {
     song: Song,
@@ -81,12 +82,18 @@ pub struct Session {
     /// The take being recorded, numbered from 1.
     take: Option<u64>,
     takes: u64,
+    selection: Selection,
+    /// The last copy. It outlives a load, since pasting checks it against
+    /// whatever song it lands in.
+    clipboard: Option<Clip>,
 }
 
 impl Session {
     /// A session on `song`, at revision 0.
     pub fn new(song: Song) -> Self {
         Self {
+            selection: Selection::new(&song),
+            clipboard: None,
             song,
             history: History::new(),
             rev: 0,
@@ -141,6 +148,53 @@ impl Session {
             self.append(actor, logged);
         }
         Ok(changed)
+    }
+
+    /// What the person is working on.
+    pub fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    /// Changes the selection (see [`Selection::apply`]).
+    pub fn select(&mut self, change: Select) -> bool {
+        self.selection.apply(&self.song, change)
+    }
+
+    /// Copies what the selection holds ([`Clip::copy`]) and returns it as
+    /// JSON for the system clipboard.
+    pub fn copy(&mut self) -> Option<String> {
+        let clip = Clip::copy(&self.song, &self.selection)?;
+        let json = clip.to_json();
+        self.clipboard = Some(clip);
+        Some(json)
+    }
+
+    /// Pastes `text`, a clip from the system clipboard, or else the last
+    /// copy, where the selection points ([`Clip::paste`]). Returns whether
+    /// the song changed.
+    pub fn paste(
+        &mut self,
+        actor: Actor,
+        text: Option<&str>,
+        now_ms: f64,
+    ) -> Result<bool, SessionError> {
+        let command = match text {
+            Some(text) => Clip::from_json(text)?.paste(&self.song, &self.selection),
+            None => (self.clipboard.as_ref()).and_then(|c| c.paste(&self.song, &self.selection)),
+        };
+        match command {
+            Some(command) => self.apply(actor, None, command, now_ms, false),
+            None => Ok(false),
+        }
+    }
+
+    /// Empties the picked steps, else the edited pattern of every track
+    /// ([`crate::clear`]).
+    pub fn clear(&mut self, actor: Actor, now_ms: f64) -> Result<bool, SessionError> {
+        match crate::clear(&self.song, &self.selection) {
+            Some(command) => self.apply(actor, None, command, now_ms, false),
+            None => Ok(false),
+        }
     }
 
     /// The song as of [`Self::rev`].
@@ -217,6 +271,7 @@ impl Session {
         self.history.clear();
         self.take = None;
         self.song = song.clone();
+        self.selection = Selection::new(&self.song);
         self.append(actor, Command::RestoreSong(Box::new(song)));
     }
 
@@ -232,6 +287,7 @@ impl Session {
     }
 
     fn append(&mut self, actor: Actor, command: Command) {
+        self.selection.fit(&self.song);
         self.rev += 1;
         if self.log.len() == LOG_LIMIT {
             self.log.pop_front();
