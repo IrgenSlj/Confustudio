@@ -91,13 +91,30 @@ void main() {
   colour = v_rgba * texture(u_texture, v_uv);
 }`;
 
-/** Draws the app's meshes. */
+/** Draws the app's meshes. A browser may take the GPU context away, as
+ * when the tab goes to the background; the painter keeps each texture's
+ * pixels and uploads them again when it returns, and `onrestored` asks
+ * for a frame, which sends all the geometry. */
 export class Painter {
   constructor(canvas) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+    this.canvas = canvas;
+    this.shadows = new Map();
+    this.draws = new Uint8Array(0);
+    this.onrestored = undefined;
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.setup();
+      for (const [id, shadow] of this.shadows) this.upload(id, shadow);
+      this.onrestored?.();
+    });
+    this.setup();
+  }
+
+  /** Makes the context's program, buffers and textures, new or again. */
+  setup() {
+    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
     if (!gl) throw new Error('this browser draws no WebGL2');
     this.gl = gl;
-    this.canvas = canvas;
     this.program = program(gl, VERTEX, FRAGMENT);
     this.screen = gl.getUniformLocation(this.program, 'u_screen');
     this.textures = new Map();
@@ -116,35 +133,50 @@ export class Painter {
     attribute('a_uv', 2, gl.FLOAT, false, 8);
     attribute('a_rgba', 4, gl.UNSIGNED_BYTE, true, 16);
     gl.bindVertexArray(null);
-    this.draws = new Uint8Array(0);
   }
 
   /** Sets a texture, whole or a patch of it. */
   setTexture(v, at, len) {
-    const gl = this.gl;
     const [id, x, y, w, h, whole, linear] = [0, 4, 8, 12, 16, 20, 24].map((o) => v.getUint32(at + o, true));
     if (len < 28 + w * h * 4) throw new Error('a texture record is short');
     const pixels = new Uint8Array(v.buffer, v.byteOffset + at + 28, w * h * 4);
+    if (whole) {
+      const shadow = { w, h, linear, pixels: pixels.slice() };
+      this.shadows.set(id, shadow);
+      this.upload(id, shadow);
+      return;
+    }
+    const shadow = this.shadows.get(id);
+    if (!shadow || x + w > shadow.w || y + h > shadow.h) throw new Error(`a texture patch misses texture ${id}`);
+    for (let row = 0; row < h; row++) {
+      shadow.pixels.set(pixels.subarray(row * w * 4, (row + 1) * w * 4), ((y + row) * shadow.w + x) * 4);
+    }
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.textures.get(id));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  }
+
+  /** Uploads a texture whole. */
+  upload(id, { w, h, linear, pixels }) {
+    const gl = this.gl;
     let texture = this.textures.get(id);
     if (!texture) this.textures.set(id, (texture = gl.createTexture()));
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    if (whole) {
-      const filter = linear ? gl.LINEAR : gl.NEAREST;
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    }
+    const filter = linear ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   }
 
   freeTexture(id) {
     this.gl.deleteTexture(this.textures.get(id));
     this.textures.delete(id);
+    this.shadows.delete(id);
   }
 
   /** Takes a frame's geometry; `paint` draws it. Copies: the module's
@@ -298,6 +330,7 @@ export class Interface {
     this.module = module;
     this.canvas = canvas;
     this.painter = painter;
+    painter.onrestored = () => this.request();
     this.records = new Records();
     this.onload = this.onrecords = this.onpress = undefined;
     this.time = 0;

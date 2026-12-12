@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio } from '../host.js';
-import { IN, Interface, Module, OUT, TRANSPORT } from '../ui.js';
+import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 
 const site = process.env.CONFU_SITE;
@@ -124,4 +124,50 @@ test('play and stop from the interface start and stop the engine', async (t) => 
   assert.equal(ui.frame(80), true);
   await render(100);
   assert.equal(audio.status.playing, true);
+});
+
+/** A WebGL2 context that logs its calls: constants are their names, and
+ * every shader and program compiles. */
+function fakeGl(log) {
+  return new Proxy({}, {
+    get(_, name) {
+      if (typeof name !== 'string') return undefined;
+      if (name === name.toUpperCase()) return name;
+      if (name.endsWith('Parameter')) return () => true;
+      return (...args) => {
+        log.push([name, ...args]);
+        return {};
+      };
+    },
+  });
+}
+
+/** A texture record: a header and `w` by `h` pixels of `value`. */
+function texture(id, x, y, w, h, whole, value) {
+  const bytes = new Uint8Array(28 + w * h * 4).fill(value, 28);
+  const v = new DataView(bytes.buffer);
+  [id, x, y, w, h, whole ? 1 : 0, 1].forEach((n, i) => v.setUint32(i * 4, n, true));
+  return [v, 0, bytes.length];
+}
+
+test('a texture the GPU context lost comes back with its patches', () => {
+  const log = [];
+  const canvas = new EventTarget();
+  canvas.getContext = () => fakeGl(log);
+  const painter = new GlPainter(canvas);
+  let asked = 0;
+  painter.onrestored = () => asked++;
+  painter.setTexture(...texture(3, 0, 0, 4, 2, true, 1));
+  painter.setTexture(...texture(3, 1, 1, 2, 1, false, 9));
+  const lost = new Event('webglcontextlost', { cancelable: true });
+  canvas.dispatchEvent(lost);
+  assert.ok(lost.defaultPrevented, 'without it the context never returns');
+  log.length = 0;
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  const uploads = log.filter(([name]) => name === 'texImage2D');
+  assert.equal(uploads.length, 1);
+  const pixels = [...uploads[0].at(-1)].filter((_, i) => i % 4 === 0);
+  assert.deepEqual(pixels, [1, 1, 1, 1, 1, 9, 9, 1]);
+  assert.equal(asked, 1, 'a frame is asked for, to send the geometry');
+  assert.ok(log.some(([name]) => name === 'linkProgram'), 'the program is made again');
 });
