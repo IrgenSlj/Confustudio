@@ -86,13 +86,14 @@
 }
 [data-theme="stage"] {
   /* A navy device on charcoal: the lightness steps of a familiar dark
-     studio, tinted with marine (hue 265.5 in OKLCH). */
+     studio, tinted with marine (hue 265.5 in OKLCH). Every grey on the
+     device keeps its lightness and takes the navys' chroma for it. */
   --surface: #171717;
   --body: #15203c;
   --faceplate: #1d2a49;
   --raised: #2a3859;
   --raised-side: #0e1830;
-  --well: #111111;
+  --well: #081023;
   --ink: var(--milk-100);
   --ink-muted: #abb1be;
   --edge: #69748d;
@@ -126,19 +127,19 @@
   --led: #ffcd85;
   --led-ghost: #ffbc631a;
   --led-glow: #ffbc6399;
-  --led-socket: var(--ink-600);
-  --speaker-face: #0d0d0e;
+  --led-socket: #293758;
+  --speaker-face: #060c1d;
   --speaker-hole: #000000;
-  --speaker-lip: #3a3a3e;
+  --speaker-lip: #2b395b;
   --speaker-rim: #ffffff14;
   --speaker-led: #ff321f;
   --speaker-core: #fff2df;
   --sheen: #ffffff1f;
   --shade: #000000a6;
   --playhead: #fff3e0;
-  --fog: #1c1c1eb3;
-  --shadow-raise: inset 0 2px 0 #ffffff1c, inset 0 -2px 0 #00000059, 0 4px 0 #0d0d0e, 0 5px 0 #000000, 0 14px 20px -9px #000000d9;
-  --shadow-press: inset 0 2px 0 #ffffff12, 0 1px 0 #0d0d0e, 0 2px 5px -1px #000000b3;
+  --fog: #101b34b3;
+  --shadow-raise: inset 0 2px 0 #ffffff1c, inset 0 -2px 0 #00000059, 0 4px 0 #060c1d, 0 5px 0 #000000, 0 14px 20px -9px #000000d9;
+  --shadow-press: inset 0 2px 0 #ffffff12, 0 1px 0 #060c1d, 0 2px 5px -1px #000000b3;
   --shadow-well: inset 0 3px 5px -1px #000000c7, inset 0 -2px 0 #ffffff12;
   --shadow-device: inset 0 2px 0 #ffffff1a, inset 0 -6px 0 #00000073, 0 3px 0 #000000, 0 12px 18px -8px #000000b3, 0 44px 70px -30px #000000;
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffff14;
