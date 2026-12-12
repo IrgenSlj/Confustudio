@@ -95,6 +95,24 @@ fn kernel(units: f32) -> f32 {
     a + (point(i + 1) - a) * f
 }
 
+/// Both channels at `index + frac` by 4-point Hermite: the draft read
+/// under overload, a sixteenth of [`read2`]'s taps at unity stretch and less
+/// above it. Same position and level, but no band limit, so a sample played
+/// faster than its rate may alias. Frames outside `pcm` read as silence.
+#[inline]
+pub fn read2_draft(pcm: [&[f32]; 2], index: usize, frac: f32) -> [f32; 2] {
+    let at = |pcm: &[f32], k: Option<usize>| k.and_then(|k| pcm.get(k)).copied().unwrap_or(0.0);
+    pcm.map(|pcm| {
+        crate::interp::hermite(
+            at(pcm, index.checked_sub(1)),
+            at(pcm, Some(index)),
+            at(pcm, index.checked_add(1)),
+            at(pcm, index.checked_add(2)),
+            frac,
+        )
+    })
+}
+
 /// Both channels at `index + frac` (`frac` in `0..1`), band-limited to the
 /// source's Nyquist divided by `stretch` (from [`stretch_for`]). The
 /// coefficients are normalized to unity gain at DC, so a constant reads back

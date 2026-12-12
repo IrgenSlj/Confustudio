@@ -408,6 +408,7 @@ impl Slot {
             silent: 0,
             zeroed: false,
             activity: Activity::Active,
+            step: None,
         }
     }
 }

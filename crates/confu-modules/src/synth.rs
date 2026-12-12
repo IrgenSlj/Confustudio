@@ -14,7 +14,7 @@ use confu_dsp::{
     osc::{self, Oscillator, Waveform},
     saturate::DcBlocker,
     smooth::Smoother,
-    voice::{Start, Voices},
+    voice::{Fade, Start, Voices},
 };
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
@@ -449,16 +449,20 @@ impl Synth {
                 if !self.voices[i].active() && !self.alloc.stealing(i) {
                     continue;
                 }
-                let (fade, next) = self.alloc.fade(i);
-                if let Some((pitch, velocity)) = next {
-                    // The stolen voice has faded out: it starts the new note
-                    // from scratch on the next sample.
-                    let v = &mut self.voices[i];
-                    v.amp.reset();
-                    v.filter_env.reset();
-                    self.start(i, pitch, velocity);
-                    continue;
-                }
+                let fade = match self.alloc.fade(i) {
+                    Fade::Gain(gain) => gain,
+                    end => {
+                        // The faded voice starts the new note from scratch on
+                        // the next sample, or falls silent.
+                        let v = &mut self.voices[i];
+                        v.amp.reset();
+                        v.filter_env.reset();
+                        if let Fade::Start(pitch, velocity) = end {
+                            self.start(i, pitch, velocity);
+                        }
+                        continue;
+                    }
+                };
                 let v = &mut self.voices[i];
                 if !v.active() {
                     continue;
@@ -585,12 +589,18 @@ impl Module for Synth {
         self.loudest().map_or(0.0, |v| v.display_hz)
     }
 
-    /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz, envelope
-    /// included, and its amplifier level (`0..=1`). Nothing while silent.
     fn voices(&self) -> (usize, usize) {
         (self.alloc.sounding(|i| self.voices[i].active()), VOICES)
     }
 
+    fn limit_voices(&mut self, limit: usize) {
+        let voices = &self.voices;
+        self.alloc
+            .set_limit(limit, |i| voices[i].active(), |i| voices[i].amp.value());
+    }
+
+    /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz, envelope
+    /// included, and its amplifier level (`0..=1`). Nothing while silent.
     fn telemetry(&self, out: &mut [f32]) -> usize {
         let Some(v) = self.loudest() else { return 0 };
         let values = [v.cutoff_hz, v.amp.value()];

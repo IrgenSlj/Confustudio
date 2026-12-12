@@ -169,11 +169,27 @@ model-checked with loom in every check; copyleft code is never copied.
   standalone shared buffer and the worklet copies each block's bytes into the
   engine's memory, keeping the engine import-free.
 
-**B10 Overload policy.** In order: skip silent modules and finished tails,
-shed voices, lower live preview quality. Each step is deterministic offline
-and never blocks.
-- DSP load = elapsed ÷ period, rising instantly and falling exponentially;
-  browser underruns come from `playbackStats`.
+**B10 Overload policy.** In order: skip silent modules and finished tails
+(B11, always on), shed voices, then draft. The host measures; the engine
+stays clock-free and takes a `Step` per block, so a render never sheds.
+- DSP load = elapsed ÷ period. It rises at once and falls toward the present
+  load with τ = 5 s, the same at any block size. A time over four periods is
+  a timer error and is ignored. Browser underruns come from `playbackStats`
+  and count as full load.
+- One step at a time: up at load 0.9 once the step has held 1 s, down below
+  0.5 once it has held 10 s. The first spike sheds at once. The gap stops a
+  step's own relief from flapping it.
+- Shed: each instrument caps its voices at half. Release tails past the cap
+  fade over the steal fade, quietest first; held notes are never cut; a note
+  past the cap steals in B7's order.
+- Draft: `Quality::Draft` lets a module use a cheaper algorithm with the
+  same latency and level, never more. The sampler reads pitched samples with
+  4-point Hermite instead of the 64-tap sinc (−86 dB error on a 440 Hz
+  note); unity reads stay the same bits. Oversampling never drafts: it would
+  move latency.
+- Check: scripted steps render the same twice, and the full step is the
+  plain render; shedding holds the cap without the heap; draft changes only
+  pitched reads.
 
 **B11 Silence and tails.** Buffers carry silence flags; each slot reports
 active, tail or asleep, so idle tracks cost almost nothing.

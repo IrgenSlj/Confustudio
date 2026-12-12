@@ -4,7 +4,8 @@ use confu_assets::{Key, Sample};
 use confu_dsp::{math, sinc, smooth::Smoother};
 use confu_sdk::{
     Block, Curve, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
-    ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Quality, Smoothing,
+    Unit,
 };
 use std::sync::Arc;
 
@@ -139,7 +140,7 @@ impl Cursor {
     }
 
     #[inline]
-    fn tick(&mut self, channels: [&[f32]; 2], end_phase: u64) -> [f32; 2] {
+    fn tick(&mut self, channels: [&[f32]; 2], end_phase: u64, draft: bool) -> [f32; 2] {
         if self.gain == 0.0 || self.phase >= end_phase {
             self.gain = 0.0;
             return [0.0; 2];
@@ -154,10 +155,12 @@ impl Cursor {
         };
         let gain = self.gain * edge;
         // At unity speed every read lands on a frame: the stored samples,
-        // bit for bit. Otherwise a band-limited read.
+        // bit for bit. Otherwise a band-limited read, or a cubic one in draft.
         let [l, r] = if fraction == 0.0 && self.increment == 1 << 32 {
             let at = |pcm: &[f32]| pcm[index.min(pcm.len() - 1)];
             [at(channels[0]), at(channels[1])]
+        } else if draft {
+            sinc::read2_draft(channels, index, fraction)
         } else {
             sinc::read2(channels, index, fraction, self.stretch)
         };
@@ -176,6 +179,7 @@ pub struct Sampler {
     tail: Cursor,
     rate: f32,
     level: Smoother,
+    quality: Quality,
 }
 
 impl Default for Sampler {
@@ -191,6 +195,7 @@ impl Default for Sampler {
                 DESCRIPTOR.params[LEVEL].default,
                 48000.0,
             ),
+            quality: Quality::Full,
         }
     }
 }
@@ -238,6 +243,10 @@ impl Module for Sampler {
         self.key
     }
 
+    fn set_quality(&mut self, quality: Quality) {
+        self.quality = quality;
+    }
+
     fn bind_sample(&mut self, sample: Arc<Sample>) {
         self.sample = Some(sample);
         self.main = Cursor::default();
@@ -264,6 +273,7 @@ impl Module for Sampler {
             } else {
                 0.0
             };
+        let draft = self.quality == Quality::Draft;
         let mut events = ctx.events.iter().peekable();
         for i in 0..ctx.frames {
             let mut trig = None;
@@ -294,8 +304,8 @@ impl Module for Sampler {
                 self.main = Cursor::start(sample, self.rate, pitch, velocity, params, fade);
             }
             let level = self.level.tick();
-            let a = self.main.tick(channels, end);
-            let b = self.tail.tick(channels, end);
+            let a = self.main.tick(channels, end, draft);
+            let b = self.tail.tick(channels, end, draft);
             left[i] = (a[0] + b[0]) * level;
             right[i] = (a[1] + b[1]) * level;
         }

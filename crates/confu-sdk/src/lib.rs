@@ -25,6 +25,17 @@ pub use descriptor::{
     ParamDescriptor, PortDescriptor, PortKind, Unit, fader_db, fader_gain, fader_travel, fits,
 };
 
+/// How a module trades quality for time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Quality {
+    /// Its normal algorithms: what renders and the oracle hear.
+    #[default]
+    Full,
+    /// Live, while the engine is short of time: cheaper algorithms with the
+    /// same latency and level. Never set for a render.
+    Draft,
+}
+
 /// Fixed facts about the environment a module runs in. Passed to
 /// [`Module::prepare`], which is the only place a module may allocate.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -193,5 +204,20 @@ pub trait Module: Send {
     /// without voices. Called between blocks; must not allocate.
     fn voices(&self) -> (usize, usize) {
         (0, 0)
+    }
+
+    /// Caps the voices sounding at `limit`, from 1 to the capacity
+    /// [`Module::voices`] reports (the capacity lifts the cap): the engine
+    /// sheds voices under overload. Release tails past the cap fade out and a
+    /// note past it steals; held notes are never cut. Called between blocks;
+    /// must not allocate.
+    fn limit_voices(&mut self, limit: usize) {
+        let _ = limit;
+    }
+
+    /// How much work the module may spend (see [`Quality`]). Called between
+    /// blocks; must not allocate.
+    fn set_quality(&mut self, quality: Quality) {
+        let _ = quality;
     }
 }

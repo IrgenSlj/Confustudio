@@ -44,7 +44,7 @@ use confu_dsp::{
     osc::{self, Oscillator, Waveform},
     saturate::DcBlocker,
     smooth::Smoother,
-    voice::{Start, Voices},
+    voice::{Fade, Start, Voices},
 };
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page,
@@ -996,14 +996,18 @@ impl Poly {
                 if !self.voices[i].active(gate_mode) && !self.alloc.stealing(i) {
                     continue;
                 }
-                let (fade, next) = self.alloc.fade(i);
-                if let Some((pitch, velocity)) = next {
-                    let v = &mut self.voices[i];
-                    v.env.reset();
-                    v.gate.reset();
-                    self.start(i, pitch, velocity, 0.0);
-                    continue;
-                }
+                let fade = match self.alloc.fade(i) {
+                    Fade::Gain(gain) => gain,
+                    end => {
+                        let v = &mut self.voices[i];
+                        v.env.reset();
+                        v.gate.reset();
+                        if let Fade::Start(pitch, velocity) = end {
+                            self.start(i, pitch, velocity, 0.0);
+                        }
+                        continue;
+                    }
+                };
                 let lfo = self.lfo;
                 let v = &mut self.voices[i];
                 if !v.active(gate_mode) {
@@ -1196,8 +1200,6 @@ impl Module for Poly {
         self.loudest().map_or(0.0, |v| v.hz)
     }
 
-    /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz and its
-    /// amplifier level. Nothing while silent.
     fn voices(&self) -> (usize, usize) {
         let gate_mode = self.gate_mode();
         (
@@ -1206,6 +1208,17 @@ impl Module for Poly {
         )
     }
 
+    fn limit_voices(&mut self, limit: usize) {
+        let (voices, gate) = (&self.voices, self.gate_mode());
+        self.alloc.set_limit(
+            limit,
+            |i| voices[i].active(gate),
+            |i| voices[i].amp(gate).value(),
+        );
+    }
+
+    /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz and its
+    /// amplifier level. Nothing while silent.
     fn telemetry(&self, out: &mut [f32]) -> usize {
         let Some(v) = self.loudest() else { return 0 };
         let values = [v.cutoff_hz, v.amp(self.gate_mode()).value()];

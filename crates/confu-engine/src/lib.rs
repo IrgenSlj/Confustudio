@@ -17,6 +17,7 @@
 pub mod bypass;
 pub mod guard;
 pub mod heap_guard;
+pub mod load;
 pub mod metronome;
 pub mod modulation;
 pub mod patch;
@@ -30,13 +31,14 @@ use confu_assets::{Key, MAX_PROJECT_BYTES, Sample};
 
 use confu_sdk::{
     Event, EventKind, EventQueue, Flags, Module, ModuleDescriptor, ModuleFactory, ModuleKind,
-    NoteId, PrepareContext, ProcessContext, Transport,
+    NoteId, PrepareContext, ProcessContext, Quality, Transport,
 };
 
 use bypass::Bypass;
 pub use bypass::Mode as BypassMode;
 use guard::Guard;
 pub use guard::RUNAWAY;
+pub use load::Step;
 use modulation::Live;
 use repeat::NoteRepeat;
 
@@ -108,6 +110,8 @@ struct Slot {
     zeroed: bool,
     /// What the slot did in the last block.
     activity: Activity,
+    /// The overload step last applied to the module (`None`: not yet).
+    step: Option<Step>,
 }
 
 /// What a slot did in the last block (B11).
@@ -142,6 +146,8 @@ pub struct Engine {
     last_transport: Transport,
     /// Idle slots may sleep (B11); off, every slot runs every block.
     sleeping: bool,
+    /// What the engine gives up to keep time (B10).
+    step: Step,
     frame: u64,
     pending_restart: bool,
     /// Scratch shared by all slots, which render one at a time.
@@ -211,6 +217,7 @@ impl Engine {
                 ..Transport::default()
             },
             sleeping: true,
+            step: Step::Full,
             frame: 0,
             pending_restart: false,
             events_in: Box::default(),
@@ -708,6 +715,17 @@ impl Engine {
         self.sleeping = on;
     }
 
+    /// Sets what the engine gives up to keep time, from the next block
+    /// (see [`load`]). Renders leave it at [`Step::Full`].
+    pub fn set_step(&mut self, step: Step) {
+        self.step = step;
+    }
+
+    /// The overload step in force.
+    pub fn step(&self) -> Step {
+        self.step
+    }
+
     /// What `slot` did in the last block; `None` for an empty slot.
     pub fn activity(&self, slot: usize) -> Option<Activity> {
         self.slot(slot).map(|s| s.activity)
@@ -952,6 +970,10 @@ impl Engine {
             if let Some(b) = slot.bypass.as_mut() {
                 b.before(&mut slot.inputs, n);
             }
+            if slot.step != Some(self.step) {
+                slot.step = Some(self.step);
+                slot.apply_step(self.step);
+            }
             let run = slot.bypass.as_ref().is_none_or(Bypass::runs) && !slot.guard.holding();
             let quiet = quiet && events_in.as_slice().is_empty();
             let sleep = run
@@ -1177,6 +1199,25 @@ impl Engine {
 }
 
 impl Slot {
+    /// Tells the module what `step` gives up: half its voices from
+    /// [`Step::Shed`], draft algorithms at [`Step::Draft`].
+    fn apply_step(&mut self, step: Step) {
+        let (_, capacity) = self.module.voices();
+        if capacity > 1 {
+            let limit = if step >= Step::Shed {
+                capacity.div_ceil(2)
+            } else {
+                capacity
+            };
+            self.module.limit_voices(limit);
+        }
+        self.module.set_quality(if step == Step::Draft {
+            Quality::Draft
+        } else {
+            Quality::Full
+        });
+    }
+
     /// The params in force are the ones the module last heard.
     fn hears_its_params(&self) -> bool {
         let d = self.module.descriptor().params;

@@ -18,7 +18,7 @@ use confu_dsp::{
     filter::{OnePole, Svf, SvfMode},
     math,
     smooth::Smoother,
-    voice::{Start, Voices},
+    voice::{Fade, Start, Voices},
 };
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
@@ -251,6 +251,11 @@ impl Voice {
         self.sampled < self.lifetime && self.damp > 1e-6
     }
 
+    /// Falls silent now (after a fade).
+    fn stop(&mut self) {
+        self.lifetime = self.sampled;
+    }
+
     fn tick(&mut self, held: bool, sustain: bool, damping: f32, motion: f32, coupling: f32) -> f32 {
         self.sampled += 1;
         let open = !self.forced_damp && (held || sustain);
@@ -410,7 +415,12 @@ impl Piano {
             let mut side = 0.0;
             for i in 0..VOICES {
                 let voice = &mut self.voices[i];
-                let (fade, pending) = self.allocation.fade(i);
+                let end = self.allocation.fade(i);
+                let fade = if let Fade::Gain(gain) = end {
+                    gain
+                } else {
+                    0.0
+                };
                 if voice.active() {
                     let signal = voice.tick(
                         self.allocation.held(i),
@@ -422,8 +432,10 @@ impl Piano {
                     center += signal;
                     side += voice.pan * signal;
                 }
-                if let Some((pitch, velocity)) = pending {
-                    self.strike(i, pitch, velocity, true);
+                match end {
+                    Fade::Start(pitch, velocity) => self.strike(i, pitch, velocity, true),
+                    Fade::Stop => self.voices[i].stop(),
+                    Fade::Gain(_) => {}
                 }
             }
             let mut board = 0.0;
@@ -484,6 +496,12 @@ impl Module for Piano {
             self.allocation.sounding(|i| self.voices[i].active()),
             VOICES,
         )
+    }
+
+    fn limit_voices(&mut self, limit: usize) {
+        let voices = &self.voices;
+        self.allocation
+            .set_limit(limit, |i| voices[i].active(), |i| voices[i].envelope);
     }
 
     fn display_pitch(&self) -> f32 {
