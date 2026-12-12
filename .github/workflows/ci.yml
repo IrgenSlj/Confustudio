@@ -6,9 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# On main a run finishes and only the newest push waits behind it, so
+# fast pushes still get a verdict; elsewhere a newer push cancels.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
