@@ -20,9 +20,10 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it. Measured 2026-12-12: 1,569,926, of
- * which the interface module is 1,302,000 (the platform plan's cost of
- * egui, and four font subsets) and the engine 246,000. */
+/** Gzip, as a static host serves it. Measured 2026-12-12: 1,621,923, of
+ * which the interface module is 1,353,000 (the platform plan's cost of
+ * egui, its text crates built for size, and four font subsets) and the
+ * engine 246,000. */
 const FIRST_LOAD_BYTES = 1_700_000;
 /** From the interface's bytes to its first frame painted: compiling the
  * module, opening the song, laying out and shaping text into a fresh font

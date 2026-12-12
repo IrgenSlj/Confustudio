@@ -46,10 +46,36 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
-# The browser engine: release, without symbols (`cargo xtask web`).
+# The browser modules: release, without symbols (`cargo xtask web`).
 [profile.web]
 inherits = "release"
 strip = true
+
+# The interface's text: fonts read, shaped and drawn into the glyph atlas
+# once per size, not every frame, so these are built for size. Measured
+# 2026-12-12: the interface module 83 KB smaller gzipped, its frames as
+# fast, a frame that rescales the atlas 0.7 ms slower on a laptop. Built
+# whole for size, every frame took four times as long.
+[profile.web.package.harfrust]
+opt-level = "s"
+[profile.web.package.read-fonts]
+opt-level = "s"
+[profile.web.package.skrifa]
+opt-level = "s"
+[profile.web.package.font-types]
+opt-level = "s"
+[profile.web.package.vello_cpu]
+opt-level = "s"
+[profile.web.package.vello_common]
+opt-level = "s"
+[profile.web.package.kurbo]
+opt-level = "s"
+[profile.web.package.peniko]
+opt-level = "s"
+[profile.web.package.color]
+opt-level = "s"
+[profile.web.package.unicode-segmentation]
+opt-level = "s"
 
 # The DSP tests render minutes of audio, so test builds are optimised.
 # Results keep their bits: Rust never reassociates or fuses float math.
