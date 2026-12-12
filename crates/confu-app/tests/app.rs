@@ -6,7 +6,7 @@ use confu_app::{App, Message, speaker};
 use confu_engine::status::Status;
 use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Input, State};
-use confu_song::{Cue, Project, Slot, Step, descriptor};
+use confu_song::{Cue, Project, Slot, Step, TrackKind, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -1759,6 +1759,56 @@ fn the_bar_dots_follow_a_slide_and_the_wheel() {
 
     d.assist(&Text::Bar.with(1), Action::Click, None);
     assert_eq!(d.bar(), 0, "a screen reader");
+}
+
+/// The factory kick plays each quarter, and every second loop a last
+/// step that strikes three times: the grille rings for each status that
+/// brings a hit the engine played, and for no other.
+#[test]
+fn the_grille_pulses_for_the_actual_hits_of_a_conditional_ratcheted_kick() {
+    let mut d = Driver::new();
+    let project = d.app.session().project();
+    let kick = (project.tracks().iter())
+        .find(|t| t.kind == TrackKind::Drum { note: 0 })
+        .map(|t| confu_song::slot_of(project, t.seq).expect("a slot") as u16)
+        .expect("a kick");
+    let hits = |d: &Driver| {
+        let mut status = Status::default();
+        d.engine.playheads(&mut status.playheads);
+        status.playheads.of(kick).expect("its playhead").hits
+    };
+    d.hear(0);
+    d.tap("Play");
+    let step = 48_000.0 * 60.0 / d.engine.tempo() / 4.0;
+    let mut heard = 0;
+    // Hears up to `steps` in, a status every 1600 frames as the host
+    // reports: the kick's hits and the rings that came, and the statuses
+    // that brought hits.
+    let mut hear_to = |d: &mut Driver, steps: f64| {
+        let (hits_before, rings_before, mut bringing) = (hits(d), d.app.pulses(), 0);
+        while heard < (steps * step).round() as usize {
+            let (n, before) = (((steps * step).round() as usize - heard).min(1600), hits(d));
+            d.hear(n);
+            heard += n;
+            bringing += u64::from(hits(d) != before);
+        }
+        let rings = d.app.pulses() - rings_before;
+        assert_eq!(rings, bringing, "a ring a status that brings hits");
+        (hits(d).wrapping_sub(hits_before), rings)
+    };
+    assert_eq!(hear_to(&mut d, 0.5), (1, 1), "the first downbeat");
+    // From just past one downbeat to just past the next.
+    let laps = [1.0, 2.0, 3.0, 4.0].map(|lap| hear_to(&mut d, 16.0 * lap + 0.5));
+    assert_eq!(laps.map(|(hits, _)| hits), [4, 7, 4, 7]);
+    // The roll's last swung strike lands a few milliseconds before the
+    // downbeat, closer than a display frame: one status can bring both.
+    assert!(
+        laps.iter()
+            .all(|&(hits, rings)| rings + 1 >= u64::from(hits)),
+        "{laps:?}"
+    );
+    d.tap("Pause");
+    assert_eq!(hear_to(&mut d, 80.0), (0, 0), "stopped");
 }
 
 /// S1: the pad under the focused track's playhead is marked, as the

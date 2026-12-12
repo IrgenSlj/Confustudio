@@ -94,8 +94,9 @@ Done: you are jamming. Everything below makes it yours.
 From top to bottom:
 
 - **The dot display** talks back: the tempo, what you just stored, what
-  you just did. Tap it to hear the selected track. Slide left along it to
-  undo and right to redo.
+  you just did. A ring of light crosses it with each kick that sounds.
+  Tap it to hear the selected track. Slide left along it to undo and
+  right to redo.
 - **The transport**, left of the screen: Play, Stop and Record.
 - **The screen** shows what is playing: a scope, meters, a spectrum, how
   hard a compressor works, and the filter and envelope of the selected

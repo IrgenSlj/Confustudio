@@ -863,6 +863,7 @@ impl Engine {
                 pattern,
                 // The whole steps of a fraction never past the pattern.
                 step: at as u8,
+                hits: s.module.hits(),
             };
             if !out.push(head) {
                 break;

@@ -2,8 +2,9 @@
 //! columns a second; while the music rests, the idle lines follow in
 //! turn, a short rest after each. Coming home, the device greets from one
 //! of two decks, stopped or playing, dealt at random. A press sliding
-//! along it steps the edit history. Pure state on the host's clock: the
-//! app feeds it, the view paints it.
+//! along it steps the edit history. Each kick the engine plays sends a
+//! ring of light out across it. Pure state on the host's clock: the app
+//! feeds it, the view paints it.
 
 use confu_widgets::dots::Font;
 use confu_widgets::strings::Text;
@@ -19,6 +20,8 @@ const AFTER_IDLE_MS: f64 = 360.0;
 /// it must go to count as a slide.
 pub const SLIDE_STEP: f32 = 48.0;
 const SIDEWAYS: f32 = 1.5;
+/// How long a kick's ring of light lives, in milliseconds.
+pub const PULSE_MS: f64 = 240.0;
 
 /// What the dot display says in turn while the music rests.
 pub const IDLE: [Text; 8] = [
@@ -75,6 +78,10 @@ pub struct Speaker {
     resume: Option<f64>,
     /// The next idle line's place in [`IDLE`].
     next: usize,
+    /// When the last kick's ring set out.
+    pulse: Option<f64>,
+    /// The rings set out so far.
+    pulses: u64,
 }
 
 impl Speaker {
@@ -87,7 +94,27 @@ impl Speaker {
             line: None,
             resume: None,
             next: 0,
+            pulse: None,
+            pulses: 0,
         }
+    }
+
+    /// A kick at `now`: a ring of light sets out, over any still going.
+    pub fn pulse(&mut self, now: f64) {
+        self.pulse = Some(now);
+        self.pulses += 1;
+    }
+
+    /// How far through its life the ring is at `now`, from 0 to 1; none
+    /// once it has faded.
+    pub fn ring(&self, now: f64) -> Option<f32> {
+        let age = (now - self.pulse?) / PULSE_MS;
+        (0.0..1.0).contains(&age).then_some(age as f32)
+    }
+
+    /// The rings set out so far.
+    pub fn pulses(&self) -> u64 {
+        self.pulses
     }
 
     /// Says `text` from `now`: it scrolls across once, and the idle lines
@@ -134,10 +161,13 @@ impl Speaker {
         self.shows(now).map(|_| line.text.as_str())
     }
 
-    /// Milliseconds from `now` until what it shows changes: the next step
-    /// while a line goes by, else the next idle line; none while nothing
-    /// will change.
+    /// Milliseconds from `now` until what it shows changes: at once while
+    /// a ring spreads, the next step while a line goes by, else the next
+    /// idle line; none while nothing will change.
     pub fn wake(&self, now: f64) -> Option<f64> {
+        if self.ring(now).is_some() {
+            return Some(0.0);
+        }
         let step = (self.line.as_ref())
             .filter(|_| self.shows(now).is_some())
             .map(|line| {
@@ -292,6 +322,21 @@ mod tests {
         assert!(s.shows(gone - 1.0).is_some());
         assert_eq!(s.shows(gone), None);
         assert_eq!(s.status(gone), None, "nothing left to read out");
+    }
+
+    #[test]
+    fn a_kick_rings_out_for_a_quarter_second_and_a_new_one_starts_over() {
+        let mut s = speaker();
+        assert_eq!((s.ring(0.0), s.wake(0.0), s.pulses()), (None, None, 0));
+        s.pulse(1000.0);
+        assert_eq!(s.ring(1000.0), Some(0.0));
+        assert_eq!(s.ring(1120.0), Some(0.5));
+        assert_eq!(s.wake(1120.0), Some(0.0), "every frame while it spreads");
+        s.pulse(1200.0);
+        assert_eq!(s.ring(1300.0), Some(100.0 / 240.0), "the new one");
+        assert_eq!(s.ring(1200.0 + PULSE_MS), None, "faded");
+        assert_eq!(s.wake(1200.0 + PULSE_MS), None);
+        assert_eq!(s.pulses(), 2);
     }
 
     #[test]

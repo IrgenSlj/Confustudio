@@ -13,7 +13,7 @@ use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{BlockId, Command, Cue, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
-use confu_widgets::dots::Panel;
+use confu_widgets::dots::{Led, Panel};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -172,6 +172,8 @@ pub struct Voice<'a> {
     pub dots: Option<(&'a [u8], i64)>,
     /// The message a status reads out.
     pub status: Option<&'a str>,
+    /// How far through its life a kick's ring of light is, from 0 to 1.
+    pub ring: Option<f32>,
 }
 
 /// Draws the bench, the device on it and every view inside, and collects
@@ -363,7 +365,13 @@ fn speaker(
     voice
         .panel
         .paint(painter, insert.min, GRILLE_CORNERS, look, |col, row| {
-            grille.spells(dots, start, col, row)
+            if grille.spells(dots, start, col, row) {
+                return Led::On;
+            }
+            match voice.ring.map(|age| grille.ring(col, row, age)) {
+                Some(light) if light > 0.0 => Led::Glow(light),
+                _ => Led::Off,
+            }
         });
     // A live region there from the first frame, so each message is news.
     let id = ui.make_persistent_id("dot display");

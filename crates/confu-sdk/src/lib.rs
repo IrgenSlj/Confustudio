@@ -164,6 +164,15 @@ pub trait Module: Send {
         None
     }
 
+    /// The hits a sequencer has played since it was built, wrapping: one
+    /// a ratchet's repeat, however many notes its chord holds, and none for
+    /// a step its condition, chance or mute skips. A screen lights on each.
+    /// Moves with the module on a replace. Called between blocks; must not
+    /// allocate.
+    fn hits(&self) -> u16 {
+        0
+    }
+
     /// Fundamental frequency for the display trigger. Zero means no stable pitch.
     fn display_pitch(&self) -> f32 {
         0.0

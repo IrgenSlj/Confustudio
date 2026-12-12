@@ -11,7 +11,7 @@
 use confu_engine::status::{self, Status};
 use confu_session::Session;
 use confu_song::{
-    Command, PatternId, Project, Sequence, Step, StepEdit, Track, TrackKind, slot_of,
+    BlockId, Command, PatternId, Project, Sequence, Step, StepEdit, Track, TrackKind, slot_of,
 };
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
@@ -245,6 +245,43 @@ pub fn light(track: &Track, c: &Colours) -> [Rgba; 2] {
             TrackKind::Melodic { root, .. } if root < -1.5 => [c.track_bass, c.track_bass_led],
             TrackKind::Melodic { .. } => [c.track_lead, c.track_lead_led],
         },
+    }
+}
+
+/// The most hits a sequencer can play between two statuses: a count that
+/// jumps further is one rebuilt from nothing, not hits.
+const MOST_HITS: u16 = 255;
+
+/// The kick tracks' hit counts as the engine last reported them, to hear
+/// each hit they play: after its step's condition, chance and mute, and
+/// once a ratchet's repeat.
+#[derive(Default)]
+pub struct Kicks {
+    /// Each kick track's sequencer and its count, and the next report's.
+    heard: Vec<(BlockId, u16)>,
+    next: Vec<(BlockId, u16)>,
+}
+
+impl Kicks {
+    /// Whether a kick played since the last `status`. A track not heard
+    /// before only starts its count.
+    pub fn heard(&mut self, project: &Project, status: &Status) -> bool {
+        let mut hit = false;
+        self.next.clear();
+        let kicks =
+            (project.tracks().iter()).filter(|t| matches!(t.kind, TrackKind::Drum { note: 0 }));
+        for track in kicks {
+            let slot = slot_of(project, track.seq).and_then(|s| u16::try_from(s).ok());
+            let Some(head) = slot.and_then(|s| status.playheads.of(s)) else {
+                continue;
+            };
+            if let Some(&(_, before)) = self.heard.iter().find(|(id, _)| *id == track.seq) {
+                hit |= (1..=MOST_HITS).contains(&head.hits.wrapping_sub(before));
+            }
+            self.next.push((track.seq, head.hits));
+        }
+        std::mem::swap(&mut self.heard, &mut self.next);
+        hit
     }
 }
 
@@ -827,6 +864,45 @@ mod tests {
         assert_eq!(light(&track, c), [c.track_bass, c.track_bass_led]);
         track.kind = melodic(0.0);
         assert_eq!(light(&track, c), [c.track_lead, c.track_lead_led]);
+    }
+
+    #[test]
+    fn a_kick_is_heard_when_its_count_moves_on_but_not_when_rebuilt() {
+        let project = Project::legacy_factory();
+        let slot_of_track = |note| {
+            let track = (project.tracks().iter())
+                .find(|t| t.kind == TrackKind::Drum { note })
+                .expect("the track");
+            u16::try_from(slot_of(&project, track.seq).expect("a slot")).expect("small")
+        };
+        let [kick, snare] = [0, 1].map(slot_of_track);
+        let status = |kicks: u16, snares: u16| {
+            let mut status = Status::default();
+            for (slot, hits) in [(kick, kicks), (snare, snares)] {
+                let head = status::Playhead {
+                    slot,
+                    hits,
+                    ..Default::default()
+                };
+                assert!(status.playheads.push(head));
+            }
+            status
+        };
+        let mut kicks = Kicks::default();
+        let mut hear = |k, s| kicks.heard(&project, &status(k, s));
+        assert!(!hear(5, 0), "the first report only starts the count");
+        assert!(!hear(5, 3), "a snare");
+        assert!(hear(6, 3));
+        assert!(hear(9, 3), "several in one report ring once");
+        assert!(!hear(9, 3));
+        assert!(!hear(0, 3), "a sequencer built anew");
+        assert!(!hear(u16::MAX, 3), "a jump back");
+        assert!(hear(1, 3), "the count wraps");
+        assert!(!kicks.heard(&project, &Status::default()), "no playheads");
+        assert!(
+            !kicks.heard(&project, &status(2, 3)),
+            "forgotten while gone"
+        );
     }
 
     #[test]

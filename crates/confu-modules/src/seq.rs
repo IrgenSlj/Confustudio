@@ -388,6 +388,8 @@ pub struct Seq {
     record_steps: [RecordStep; MEMORY],
     record_count: usize,
     record_end: u64,
+    /// Hits played since it was built, wrapping ([`Module::hits`]).
+    hits: u16,
 }
 
 /// Values [`Seq`] writes from [`Module::telemetry`]: pattern, step index in
@@ -426,6 +428,7 @@ impl Seq {
             record_steps: [RecordStep::default(); MEMORY],
             record_count: 0,
             record_end: 0,
+            hits: 0,
         }
     }
 
@@ -720,6 +723,10 @@ impl Module for Seq {
         Some((pattern, f64::from(index) + (at - k as f64)))
     }
 
+    fn hits(&self) -> u16 {
+        self.hits
+    }
+
     fn telemetry(&self, out: &mut [f32]) -> usize {
         let Some(d) = self.now else { return 0 };
         let values = [f32::from(d.pattern), f32::from(d.index), d.lap as f32];
@@ -850,6 +857,7 @@ impl Module for Seq {
                 if !plays {
                     break;
                 }
+                self.hits = self.hits.wrapping_add(1);
                 if hit == 0 {
                     self.lock(ctx, at - first, &step);
                 }
@@ -1047,6 +1055,7 @@ mod tests {
         let chord = [0.0, 0.25, 7.0 / 12.0, 1.0];
         assert_eq!(on_at(0), chord);
         assert_eq!(on_at(1_920), chord, "the ratchet repeats the whole chord");
+        assert_eq!(s.hits(), 2, "a hit a repeat, not a note");
         // Every note is released before its retrigger, none left hanging.
         let offs = events
             .iter()
@@ -1069,6 +1078,23 @@ mod tests {
         // A multi-step write must use the full layout.
         let mut two = Seq::new();
         assert!(!two.write_data(0, &[fields, fields].concat()));
+    }
+
+    #[test]
+    fn hits_count_each_repeat_of_the_steps_that_play() {
+        // Three hits a step, not on the first loop, and muted on the fourth.
+        let loop_frames = 16 * STEP_FRAMES;
+        let fields = [0.0, 1.0, 1.0, 0.0, 0.5, Condition::NotFirst.code(), 3.0];
+        let laps = |n: u64| {
+            let mut s = step(&fields);
+            run(&mut s, n * loop_frames, 128, |f| {
+                let mut p = params();
+                p[MUTE] = f32::from(u8::from(f >= 3 * loop_frames));
+                p
+            });
+            s.hits()
+        };
+        assert_eq!([1, 2, 3, 4].map(laps), [0, 3, 6, 6]);
     }
 
     #[test]

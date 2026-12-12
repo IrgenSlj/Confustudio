@@ -35,7 +35,7 @@ use crate::link::{Link, Message, Outbox};
 use crate::locks::{self, Axis, Lock};
 use crate::pads::{Ask, COLUMNS, PAGE, Pads};
 use crate::play::{self, Function, Modes, Sound, Sounding};
-use crate::seq::{Faces, Focus, Seq};
+use crate::seq::{Faces, Focus, Kicks, Seq};
 use crate::settings::Settings;
 use crate::sheet::{self, Sheet};
 use crate::speaker::{self, Deck, Speaker};
@@ -193,6 +193,8 @@ pub struct App {
     speaker: Speaker,
     panel: Panel,
     greetings: [Deck; 2],
+    /// The kicks' hits the engine last reported, which ring the grille.
+    kicks: Kicks,
     /// Whether the music rolled as of the last frame.
     rolling: bool,
     /// A look switched to since the last frame.
@@ -316,6 +318,7 @@ impl App {
             speaker: Speaker::new(font, grille.cols),
             panel: Panel::new(grille),
             greetings: [Deck::new(&speaker::STOPPED), Deck::new(&speaker::PLAYING)],
+            kicks: Kicks::default(),
             rolling: false,
             switched: None,
             stage: Stage::FIT,
@@ -486,6 +489,7 @@ impl App {
                 panel: &mut self.panel,
                 dots,
                 status,
+                ring: self.speaker.ring(now_ms),
             };
             let middle = Middle {
                 area: self.area,
@@ -631,8 +635,12 @@ impl App {
     }
 
     /// The engine's status as its host reported it at the host's clock
-    /// `now_ms`: its load shows on the screen until it goes stale.
+    /// `now_ms`: its load shows on the screen until it goes stale, and a
+    /// kick played since the last rings the grille.
     pub fn status(&mut self, status: Status, now_ms: f64) {
+        if self.kicks.heard(self.session.project(), &status) {
+            self.speaker.pulse(now_ms);
+        }
         self.engine = Some((status, now_ms));
         self.stats.load(status.load);
     }
@@ -714,6 +722,11 @@ impl App {
     /// The session the views read.
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// The rings of light the kicks have sent across the grille.
+    pub fn pulses(&self) -> u64 {
+        self.speaker.pulses()
     }
 
     /// What a key command asks of the session. Commands whose view is

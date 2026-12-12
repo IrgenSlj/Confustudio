@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (356 now)        |
+//! | 0      | `u16` length of the status in bytes (484 now)        |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -27,6 +27,8 @@
 //! | 98     | `u16` zero                                           |
 //! | 100    | [`PLAYHEADS`] × `u16` slot, `u8` pattern, `u8` step: |
 //! |        | where each sequencer is, in slot order; the rest 0   |
+//! | 356    | [`PLAYHEADS`] × `u16` hits: each one's count, in the |
+//! |        | playheads' order, of the hits it has played          |
 //!
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
@@ -34,7 +36,7 @@ use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = HEADS_AT + PLAYHEADS * HEAD_LEN;
+pub const LEN: usize = HITS_AT + PLAYHEADS * 2;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -43,6 +45,9 @@ pub const PLAYHEADS: usize = 64;
 /// Where the playheads start, and the bytes of each.
 const HEADS_AT: usize = 100;
 const HEAD_LEN: usize = 4;
+
+/// Where the playheads' hit counts start, two bytes each.
+const HITS_AT: usize = HEADS_AT + PLAYHEADS * HEAD_LEN;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -79,6 +84,9 @@ pub struct Playhead {
     pub pattern: u8,
     /// The step of the pattern it is on.
     pub step: u8,
+    /// The hits it has played since it was built, wrapping (the
+    /// module's `hits`).
+    pub hits: u16,
 }
 
 /// The sequencers' playheads, in slot order, as many as fit.
@@ -190,6 +198,7 @@ impl Status {
             let at = HEADS_AT + i * HEAD_LEN;
             put(at, &head.slot.to_le_bytes());
             put(at + 2, &[head.pattern, head.step]);
+            put(HITS_AT + i * 2, &head.hits.to_le_bytes());
         }
         b
     }
@@ -209,10 +218,12 @@ impl Status {
         let count = usize::from(u16::from_le_bytes([b[96], b[97]]));
         for i in 0..count.min(PLAYHEADS) {
             let at = HEADS_AT + i * HEAD_LEN;
+            let hits = HITS_AT + i * 2;
             playheads.push(Playhead {
                 slot: u16::from_le_bytes([b[at], b[at + 1]]),
                 pattern: b[at + 2],
                 step: b[at + 3],
+                hits: u16::from_le_bytes([b[hits], b[hits + 1]]),
             });
         }
         Some(Self {
@@ -260,17 +271,18 @@ mod tests {
             xruns: 7,
             dropped_frames: 8,
             timer_errors: 9,
-            playheads: heads(&[(3, 1, 5), (9, 0, 63)]),
+            playheads: heads(&[(3, 1, 5, 0x0201), (9, 0, 63, 0xfffe)]),
         }
     }
 
-    fn heads(list: &[(u16, u8, u8)]) -> Playheads {
+    fn heads(list: &[(u16, u8, u8, u16)]) -> Playheads {
         let mut heads = Playheads::default();
-        for &(slot, pattern, step) in list {
+        for &(slot, pattern, step, hits) in list {
             assert!(heads.push(Playhead {
                 slot,
                 pattern,
-                step
+                step,
+                hits,
             }));
         }
         heads
@@ -295,7 +307,8 @@ mod tests {
             Some(Playhead {
                 slot: 9,
                 pattern: 0,
-                step: 63
+                step: 63,
+                hits: 0xfffe,
             })
         );
         assert_eq!(pinned().playheads.of(4), None);

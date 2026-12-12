@@ -2,10 +2,10 @@
 //! and the five-by-seven font it spells with.
 //!
 //! The grille is drilled into a texture once a pixel density, and a lit
-//! LED is a sprite stamped over its hole, drawn once a density at four
-//! sub-pixel phases a side so it lands on the device pixels it would have
-//! been drawn on. Both are rebuilt when the density settles: while a pinch
-//! zooms, the last ones stretch.
+//! or glowing LED is a sprite stamped over its hole, drawn once a density
+//! at four sub-pixel phases a side so it lands on the device pixels it
+//! would have been drawn on. Both are rebuilt when the density settles:
+//! while a pinch zooms, the last ones stretch.
 
 use egui::{
     Color32, ColorImage, CornerRadius, Mesh, Painter, Pos2, Rect, TextureHandle, TextureOptions,
@@ -136,6 +136,26 @@ const BLOOM: f32 = 2.25;
 /// and its radius, in points.
 const CORE: (Vec2, f32) = (vec2(-0.3, -0.3), 0.9);
 
+/// The bloom's spread around an LED a pulse lights, which has no core:
+/// the first version blurred it by five pixels, 1.25 points.
+const GLOW: f32 = 1.25;
+
+/// A pulse's ring at a seven-point pitch: its spread, in points, and the
+/// light below which a hole stays dark.
+const RING: f32 = 16.0;
+const FAINT: f32 = 0.08;
+
+/// How a hole's LED shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Led {
+    /// Dark.
+    Off,
+    /// Lit whole, its core hot: a message's dots.
+    On,
+    /// Glowing without its core, this bright from 0 to 1: a pulse.
+    Glow(f32),
+}
+
 /// Sub-pixel phases a side that an LED's sprite is drawn at.
 const PHASES: usize = 4;
 
@@ -160,6 +180,20 @@ impl Grille {
     /// The row a glyph's top row lights, so text sits in the middle.
     pub fn text_row(self) -> usize {
         self.rows.saturating_sub(ROWS) / 2
+    }
+
+    /// How bright a pulse `age` through its life, from 0 to 1, lights hole
+    /// (`col`, `row`): a ring spreading from the middle to the corners,
+    /// fading as it goes. A hole it barely reaches stays dark (0).
+    pub fn ring(self, col: usize, row: usize, age: f32) -> f32 {
+        if !(0.0..1.0).contains(&age) {
+            return 0.0;
+        }
+        let middle = self.size() / 2.0;
+        let off = (self.hole(col, row) - middle).length() - middle.length() * age;
+        let spread = RING * self.pitch / PITCH;
+        let light = (1.0 - age) * (-(off / spread).powi(2)).exp();
+        if light > FAINT { light } else { 0.0 }
     }
 
     /// Whether `columns` of dots, the first at column `start`, light hole
@@ -287,8 +321,9 @@ impl Ink {
     }
 }
 
-/// A lit LED's sprites at one density: one cell a sub-pixel phase, each
-/// the bloom, the lens over it and the core over that.
+/// An LED's sprites at one density: one cell a sub-pixel phase, each the
+/// bloom, the lens over it and, lit whole, the core over that. The lit
+/// cells come first, then the glowing ones below them.
 #[derive(Debug)]
 struct Sprites {
     /// The pixels from a cell's corner to the LED's centre at phase zero.
@@ -306,29 +341,35 @@ impl Sprites {
         }
     }
 
-    /// The atlas: phase (`i`, `j`) in the cell `i` across and `j` down.
+    /// The atlas: phase (`i`, `j`) of a lit LED in the cell `i` across
+    /// and `j` down, and of a glowing one `j` + [`PHASES`] down.
     fn draw(&self, look: &Speaker, scale: f32, k: f32) -> ColorImage {
-        let bloom = Bloom::new(LENS * k, BLOOM * k);
+        let blooms = [BLOOM, GLOW].map(|spread| Bloom::new(LENS * k, spread * k));
         let [led, core] = [look.led, look.core].map(Ink::of);
         let side = self.side * PHASES;
-        let mut image = vec![Color32::TRANSPARENT; side * side];
-        for j in 0..PHASES {
-            for i in 0..PHASES {
-                let centre =
-                    Vec2::splat(self.half as f32) + vec2(i as f32, j as f32) / PHASES as f32;
-                for y in 0..self.side {
-                    for x in 0..self.side {
-                        let p = (vec2(x as f32, y as f32) + Vec2::splat(0.5) - centre) / scale;
-                        let mut ink = led.times(bloom.at(p.length()));
-                        ink = led.over(cover(LENS * k - p.length(), scale), ink);
-                        let to_core = p - CORE.0 * k;
-                        ink = core.over(cover(CORE.1 * k - to_core.length(), scale), ink);
-                        image[(j * self.side + y) * side + i * self.side + x] = ink.pixel();
+        let mut image = vec![Color32::TRANSPARENT; 2 * side * side];
+        for (kind, bloom) in blooms.iter().enumerate() {
+            for j in 0..PHASES {
+                for i in 0..PHASES {
+                    let centre =
+                        Vec2::splat(self.half as f32) + vec2(i as f32, j as f32) / PHASES as f32;
+                    let top = (kind * PHASES + j) * self.side;
+                    for y in 0..self.side {
+                        for x in 0..self.side {
+                            let p = (vec2(x as f32, y as f32) + Vec2::splat(0.5) - centre) / scale;
+                            let mut ink = led.times(bloom.at(p.length()));
+                            ink = led.over(cover(LENS * k - p.length(), scale), ink);
+                            if kind == 0 {
+                                let to_core = p - CORE.0 * k;
+                                ink = core.over(cover(CORE.1 * k - to_core.length(), scale), ink);
+                            }
+                            image[(top + y) * side + i * self.side + x] = ink.pixel();
+                        }
                     }
                 }
             }
         }
-        ColorImage::new([side, side], image)
+        ColorImage::new([side, 2 * side], image)
     }
 
     /// Where an LED centred `at` pixels along from the grille's corner
@@ -427,14 +468,14 @@ impl Panel {
     }
 
     /// Draws the grille with its corner at `corner`, rounded by `corners`,
-    /// lighting the holes `lit` says, in `look`'s colours.
+    /// each hole's LED as `led` says, in `look`'s colours.
     pub fn paint(
         &mut self,
         painter: &Painter,
         corner: Pos2,
         corners: CornerRadius,
         look: &Speaker,
-        lit: impl Fn(usize, usize) -> bool,
+        led: impl Fn(usize, usize) -> Led,
     ) {
         let ctx = painter.ctx();
         let ppp = ctx.pixels_per_point();
@@ -474,12 +515,16 @@ impl Panel {
         );
         let mut mesh = Mesh::with_texture(built.leds.id());
         let cell = built.sprites.side as f32;
-        let atlas = cell * PHASES as f32;
+        let atlas = vec2(1.0, 2.0) * cell * PHASES as f32;
         for row in 0..self.grille.rows {
             for col in 0..self.grille.cols {
-                if !lit(col, row) {
-                    continue;
-                }
+                let (band, tint) = match led(col, row) {
+                    Led::On => (0, Color32::WHITE),
+                    Led::Glow(light) if light > 0.0 => {
+                        (PHASES, Color32::WHITE.gamma_multiply(light.min(1.0)))
+                    }
+                    Led::Off | Led::Glow(_) => continue,
+                };
                 let at = self.grille.hole(col, row) * built.scale;
                 let (x, i) = built.sprites.stamp(at.x);
                 let (y, j) = built.sprites.stamp(at.y);
@@ -488,10 +533,10 @@ impl Panel {
                     Vec2::splat(cell / built.scale),
                 );
                 let uv = Rect::from_min_size(
-                    pos2(i as f32 * cell, j as f32 * cell) / atlas,
-                    Vec2::splat(cell / atlas),
+                    (vec2(i as f32, (band + j) as f32) * cell / atlas).to_pos2(),
+                    Vec2::splat(cell) / atlas,
                 );
-                mesh.add_rect_with_uv(rect, uv, Color32::WHITE);
+                mesh.add_rect_with_uv(rect, uv, tint);
             }
         }
         if !mesh.is_empty() {
@@ -657,17 +702,53 @@ mod tests {
             let sprites = Sprites::at(scale, 1.0);
             let atlas = sprites.draw(&look, scale, 1.0);
             let side = sprites.side * PHASES;
-            assert_eq!(atlas.resolution(), [side, side]);
-            // At phase zero the LED's centre is the corner of pixel `half`.
-            let at = |p: Vec2| {
+            assert_eq!(atlas.resolution(), [side, 2 * side]);
+            // At phase zero the LED's centre is the corner of pixel `half`;
+            // a glowing one's is `side` lower.
+            let at = |p: Vec2, glow: bool| {
                 let q = Vec2::splat(sprites.half as f32) + p * scale;
-                atlas.pixels()[q.y as usize * side + q.x as usize]
+                let y = q.y as usize + usize::from(glow) * side;
+                atlas.pixels()[y * side + q.x as usize]
             };
-            assert_eq!(at(CORE.0), Ink::of(look.core).pixel(), "at {scale}");
-            assert_eq!(at(vec2(1.0, 0.5)), Ink::of(look.led).pixel(), "at {scale}");
-            let fade = [4.0, 5.0, 6.0, 7.0].map(|r| at(vec2(r, 0.0)).a());
+            assert_eq!(at(CORE.0, false), Ink::of(look.core).pixel(), "at {scale}");
+            assert_eq!(at(vec2(1.0, 0.5), false), Ink::of(look.led).pixel());
+            let fade = [4.0, 5.0, 6.0, 7.0].map(|r| at(vec2(r, 0.0), false).a());
             assert!(fade.windows(2).all(|w| w[0] > w[1]), "{fade:?} at {scale}");
             assert!(fade[0] < 64, "{fade:?} at {scale}");
+            // Glowing, the lens has no core and a tighter bloom.
+            assert_eq!(at(CORE.0, true), Ink::of(look.led).pixel(), "at {scale}");
+            let glow = [3.0, 4.0].map(|r| at(vec2(r, 0.0), true).a());
+            assert!(glow[0] < at(vec2(3.0, 0.0), false).a(), "{glow:?}");
+            assert!(glow[1] < fade[0] / 2, "{glow:?} at {scale}");
+        }
+    }
+
+    #[test]
+    fn a_pulse_rings_out_from_the_middle_and_fades() {
+        let grille = Grille::WIDE;
+        let (middle, corner) = ((39, 5), (0, 0));
+        let ring = |(col, row), age| grille.ring(col, row, age);
+        assert!(ring(middle, 0.0) > 0.9, "it starts in the middle");
+        assert_eq!(ring(corner, 0.0), 0.0);
+        // Halfway, it lights a ring halfway out, at half its light.
+        let half = grille.size().length() / 4.0;
+        let on_it = (0..grille.cols)
+            .map(|col| (col, 5))
+            .find(|&(col, row)| {
+                let off = (grille.hole(col, row) - grille.size() / 2.0).length() - half;
+                off.abs() < grille.pitch / 2.0
+            })
+            .expect("a hole on the ring");
+        assert!(
+            (ring(on_it, 0.5) - 0.5).abs() < 0.02,
+            "{}",
+            ring(on_it, 0.5)
+        );
+        assert_eq!(ring(middle, 0.5), 0.0, "it has left the middle dark");
+        // It fades out before it reaches the corners.
+        assert!((0..100).all(|i| ring(corner, i as f32 / 100.0) == 0.0));
+        for age in [-0.1, 1.0, 2.0] {
+            assert_eq!(ring(middle, age), 0.0, "{age}");
         }
     }
 
@@ -711,8 +792,14 @@ mod tests {
             root.native_pixels_per_point = Some(ppp);
             let look = look(theme);
             let mut output = ctx.run_ui(input, |ui| {
-                let lit = |col, row| (col, row) == (3, 4);
-                panel.paint(ui.painter(), Pos2::ZERO, CornerRadius::ZERO, &look, lit);
+                let led = |col, row| {
+                    if (col, row) == (3, 4) {
+                        Led::On
+                    } else {
+                        Led::Off
+                    }
+                };
+                panel.paint(ui.painter(), Pos2::ZERO, CornerRadius::ZERO, &look, led);
             });
             output.textures_delta.clear();
             let again = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
