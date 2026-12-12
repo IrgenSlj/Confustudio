@@ -15,7 +15,7 @@ use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::error::SongError;
 use crate::song::{
     ArrangementRow, BAR_STEPS, BARS, MAX_LOCKS, PATTERNS, Pattern, SCENES, SONG_ROWS, STEPS, Scene,
-    Song, Step, TEMPO_RANGE,
+    Song, Step, TEMPO_RANGE, Track, check_range,
 };
 use crate::{BlockId, TopologyEdit};
 
@@ -281,9 +281,24 @@ impl Command {
         })
     }
 
+    /// Applies a command a client sent and returns its inverse. It must
+    /// match its [`crate::registry`] entry, and each param value or lock it
+    /// brings must lie in the param's range, unless that value is already
+    /// in its place: a song may hold values outside a range (narrowed since
+    /// it was saved), and keeping one is not bringing it in.
+    pub fn admit(self, song: &mut Song) -> Result<Command, SongError> {
+        crate::registry::check(&self.to_value())?;
+        self.run(song, true)
+    }
+
     /// Applies the command and returns its inverse. On error the song is
     /// unchanged (a batch rolls back the commands it already applied).
     pub fn apply(self, song: &mut Song) -> Result<Command, SongError> {
+        self.run(song, false)
+    }
+
+    /// [`Self::apply`]; for a `client`, with [`Self::admit`]'s ranges.
+    fn run(self, song: &mut Song, client: bool) -> Result<Command, SongError> {
         match self {
             Self::SetSample { block, sample } => Ok(Self::SetSample {
                 block,
@@ -331,6 +346,13 @@ impl Command {
             Self::SetParam { block, id, value } => {
                 song.check_param(block, &id, value.unwrap_or(0.0))
                     .map_err(invalid)?;
+                if client
+                    && let Some(v) = value
+                    && song.param(block, &id) != Some(v)
+                    && let Some(d) = song.block_descriptor(block)
+                {
+                    check_range(d, &id, v).map_err(invalid)?;
+                }
                 let old = match value {
                     Some(v) => song.params.entry(block).or_default().insert(id.clone(), v),
                     None => {
@@ -364,6 +386,9 @@ impl Command {
                 }
                 if let Some(s) = &value {
                     Song::check_step(t, s).map_err(invalid)?;
+                    if client {
+                        check_locks(t, s, t.patterns[pattern][step].as_ref())?;
+                    }
                 }
                 let slot = &mut t.patterns[pattern][step];
                 let old = core::mem::replace(slot, value);
@@ -387,8 +412,13 @@ impl Command {
                 if pattern >= PATTERNS {
                     return Err(invalid(format!("no pattern {pattern}")));
                 }
-                for s in steps.iter().flatten() {
-                    Song::check_step(t, s).map_err(invalid)?;
+                for (i, s) in steps.iter().enumerate() {
+                    if let Some(s) = s {
+                        Song::check_step(t, s).map_err(invalid)?;
+                        if client {
+                            check_locks(t, s, t.patterns[pattern][i].as_ref())?;
+                        }
+                    }
                 }
                 core::mem::swap(&mut t.patterns[pattern], &mut *steps);
                 Ok(Self::SetPattern {
@@ -414,10 +444,15 @@ impl Command {
                 if bar >= BARS {
                     return Err(invalid(format!("no bar {bar}")));
                 }
-                for s in steps.iter().flatten() {
-                    Song::check_step(t, s).map_err(invalid)?;
-                }
                 let start = bar * BAR_STEPS;
+                for (i, s) in steps.iter().enumerate() {
+                    if let Some(s) = s {
+                        Song::check_step(t, s).map_err(invalid)?;
+                        if client {
+                            check_locks(t, s, t.patterns[pattern][start + i].as_ref())?;
+                        }
+                    }
+                }
                 t.patterns[pattern][start..start + BAR_STEPS].swap_with_slice(&mut steps[..]);
                 Ok(Self::SetBar {
                     track,
@@ -575,7 +610,7 @@ impl Command {
                     step,
                     value: Some(next),
                 }
-                .apply(song)
+                .run(song, client)
             }
             Self::SetLength { track, length } => {
                 if !(1..=STEPS as u32).contains(&length) {
@@ -638,6 +673,14 @@ impl Command {
                     }
                     for (id, v) in m {
                         song.check_param(*slot, id, *v).map_err(invalid)?;
+                        let stored = song.scenes[index].params.get(slot);
+                        if client
+                            && song.param(*slot, id) != Some(*v)
+                            && stored.and_then(|m| m.get(id)) != Some(v)
+                            && let Some(d) = song.block_descriptor(*slot)
+                        {
+                            check_range(d, id, *v).map_err(invalid)?;
+                        }
                     }
                 }
                 core::mem::swap(&mut song.scenes[index], &mut *scene);
@@ -657,7 +700,7 @@ impl Command {
             Self::Batch(commands) => {
                 let mut inverses = Vec::with_capacity(commands.len());
                 for c in commands {
-                    match c.apply(song) {
+                    match c.run(song, client) {
                         Ok(inverse) => inverses.push(inverse),
                         Err(e) => {
                             for inverse in inverses.into_iter().rev() {
@@ -674,6 +717,19 @@ impl Command {
             }
         }
     }
+}
+
+/// A client's step: each lock in its param's range, unless the step it
+/// replaces holds the same value for that param.
+fn check_locks(track: &Track, step: &Step, old: Option<&Step>) -> Result<(), SongError> {
+    let d = track.target_descriptor();
+    for (id, v) in &step.locks {
+        let kept = old.is_some_and(|old| old.locks.iter().any(|(k, w)| k == id && w == v));
+        if !kept {
+            check_range(d, id, *v).map_err(invalid)?;
+        }
+    }
+    Ok(())
 }
 
 /// Sets or removes one lock, keeping the others in order.
@@ -693,6 +749,7 @@ fn invalid(message: String) -> SongError {
 mod tests {
     use super::*;
     use alloc::borrow::ToOwned;
+    use alloc::collections::BTreeMap;
     use alloc::vec;
 
     use crate::Slot;
@@ -1134,5 +1191,144 @@ mod tests {
             assert!(c.clone().apply(&mut song).is_err(), "{c:?} should fail");
         }
         assert_eq!(song, Song::factory());
+    }
+
+    fn refused(result: Result<Command, SongError>) -> bool {
+        matches!(result, Err(SongError::Invalid(why)) if why.contains("outside"))
+    }
+
+    /// D1: a client brings param values in their range; a value already in
+    /// its place may lie outside it (the range narrowed since the song was
+    /// saved), and undo puts such a value back.
+    #[test]
+    fn pattern_d1_a_client_brings_values_in_range() {
+        let mut song = Song::factory();
+        let set = |v: f64| Command::SetParam {
+            block: Slot::DRUMS,
+            id: "kick_tune".to_owned(),
+            value: Some(v),
+        };
+        set(120.0).admit(&mut song).unwrap();
+        let before = song.clone();
+        assert!(refused(set(120.5).admit(&mut song)));
+        assert!(refused(set(29.5).admit(&mut song)));
+        assert_eq!(song, before);
+
+        set(500.0).apply(&mut song).unwrap();
+        set(500.0).admit(&mut song).unwrap();
+        let undo = set(60.0).admit(&mut song).unwrap();
+        assert_eq!(undo, set(500.0));
+        undo.apply(&mut song).unwrap();
+        assert_eq!(song.param(Slot::DRUMS, "kick_tune"), Some(500.0));
+    }
+
+    /// D1: the same holds for step locks, by step: a lock may keep a value
+    /// outside its range in place, never carry one to another step.
+    #[test]
+    fn pattern_d1_locks_keep_but_never_bring_values_outside_their_range() {
+        let mut song = Song::factory();
+        let track = song.tracks[0].seq;
+        assert_eq!(song.tracks[0].target, Slot::DRUMS);
+        let locked = |v: f64| {
+            let mut step = Step::new(1.0);
+            step.locks = vec![("kick_tune".to_owned(), v)];
+            Some(step)
+        };
+        let at = |step: usize, v: f64| Command::SetStep {
+            track,
+            pattern: 0,
+            step,
+            value: locked(v),
+        };
+        at(0, 120.0).admit(&mut song).unwrap();
+        assert!(refused(at(0, 200.0).admit(&mut song)));
+        let lock = |v: Option<f64>| Command::EditStep {
+            track,
+            pattern: 0,
+            step: 0,
+            edit: StepEdit::Lock("kick_tune".to_owned(), v),
+        };
+        assert!(refused(lock(Some(200.0)).admit(&mut song)));
+        lock(None).admit(&mut song).unwrap();
+
+        at(0, 200.0).apply(&mut song).unwrap();
+        at(0, 200.0).admit(&mut song).unwrap();
+        let mut steps: Box<Pattern> = Box::new(song.tracks[0].patterns[0].clone());
+        Command::EditStep {
+            track,
+            pattern: 0,
+            step: 0,
+            edit: StepEdit::Velocity(0.5),
+        }
+        .admit(&mut song)
+        .unwrap();
+        steps[0] = locked(200.0);
+        Command::SetPattern {
+            track,
+            pattern: 0,
+            steps: steps.clone(),
+        }
+        .admit(&mut song)
+        .unwrap();
+        steps.swap(0, 1);
+        let moved = Command::SetPattern {
+            track,
+            pattern: 0,
+            steps,
+        };
+        assert!(refused(moved.admit(&mut song)));
+    }
+
+    /// D1: a scene captures live values, whatever their range, and keeps
+    /// its own; a client brings no other value outside its range.
+    #[test]
+    fn pattern_d1_a_scene_takes_live_and_stored_values() {
+        let mut song = Song::factory();
+        Command::SetParam {
+            block: Slot::DRUMS,
+            id: "kick_tune".to_owned(),
+            value: Some(500.0),
+        }
+        .apply(&mut song)
+        .unwrap();
+        let scene = |v: f64| {
+            let mut scene = Scene::default();
+            let params = BTreeMap::from([("kick_tune".to_owned(), v)]);
+            scene.params.insert(Slot::DRUMS, params);
+            Command::SetScene {
+                index: 0,
+                scene: Box::new(scene),
+            }
+        };
+        scene(500.0).admit(&mut song).unwrap();
+        scene(60.0).admit(&mut song).unwrap();
+        assert!(refused(scene(400.0).admit(&mut song)));
+        scene(400.0).apply(&mut song).unwrap();
+        scene(400.0).admit(&mut song).unwrap();
+    }
+
+    /// D1: an edit is checked against the registry, so a client cannot
+    /// replace the song, and a batch with one bad value changes nothing.
+    #[test]
+    fn pattern_d1_a_client_edit_meets_the_registry() {
+        let mut song = Song::factory();
+        let before = song.clone();
+        let restore = Command::RestoreSong(Box::new(Song::factory()));
+        assert!(matches!(
+            restore.admit(&mut song),
+            Err(SongError::Schema { message, .. }) if message == "unknown command type"
+        ));
+        let batch = Command::Batch(vec![
+            Command::SetTempo(100.0),
+            Command::SetTrackName {
+                track: song.tracks[0].seq,
+                name: "Nine char".to_owned(),
+            },
+        ]);
+        assert!(matches!(
+            batch.admit(&mut song),
+            Err(SongError::Schema { .. })
+        ));
+        assert_eq!(song, before);
     }
 }

@@ -36,7 +36,8 @@ impl History {
         Self::default()
     }
 
-    /// Applies `command` to `song` and records it. With `coalesce`, an edit
+    /// Admits `command` to `song` (see [`Command::admit`]: a new edit is
+    /// a client's) and records it. With `coalesce`, an edit
     /// to the same target as the previous one within [`COALESCE_MS`] joins
     /// its undo step; a drag that ends where it started leaves no step at
     /// all. `now_ms` is the host's clock (this crate cannot read one).
@@ -54,7 +55,7 @@ impl History {
         // itself records nothing. Patterns are shared, so the snapshot and
         // the comparison cost only the song's small parts.
         let before = song.clone();
-        let undo = command.clone().apply(song)?;
+        let undo = command.clone().admit(song)?;
         if *song == before {
             return Ok(false);
         }

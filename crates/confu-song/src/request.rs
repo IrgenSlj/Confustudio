@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 
+use crate::registry;
 use crate::song::{BARS, Reader, registered};
 use crate::write::{self, id, int, object};
 use crate::{
@@ -15,11 +16,13 @@ use crate::{
 };
 
 impl Command {
-    /// Decode a JSON command, refusing any key it does not read.
-    /// Document-specific validation happens on apply. The schema uses
-    /// stable numeric block and track IDs throughout.
+    /// Decode a JSON command: it must match its [`registry`] entry, and
+    /// the decoder must read every key. What depends on the song (IDs that
+    /// exist, a param's range) is checked on apply. The schema uses stable
+    /// numeric block and track IDs throughout.
     pub fn from_value(value: &Value) -> Result<Self, SongError> {
-        Reader::strict(value, |r| read(r, 0))
+        registry::check(value)?;
+        Reader::strict(value, read)
     }
 
     /// The command as JSON, in the form [`Command::from_value`] reads:
@@ -351,7 +354,7 @@ fn topology_fields(edit: &TopologyEdit) -> (&'static str, Vec<(&'static str, Val
     }
 }
 
-fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
+fn read(r: &Reader<'_>) -> Result<Command, SongError> {
     let kind = r.field("type")?;
     let id = |field| r.field(field)?.block_id();
     let track = || id("track");
@@ -608,14 +611,13 @@ fn read(r: &Reader<'_>, depth: usize) -> Result<Command, SongError> {
             group: id("group")?,
             name: r.field("name")?.string()?.to_owned(),
         }),
-        "batch" if depth < 8 => Ok(Command::Batch(
+        "batch" => Ok(Command::Batch(
             r.field("commands")?
                 .items()?
                 .iter()
-                .map(|r| read(r, depth + 1))
+                .map(read)
                 .collect::<Result<_, _>>()?,
         )),
-        "batch" => Err(r.error("batch commands nested too deeply")),
         _ => Err(kind.error("unknown command type")),
     }
 }
@@ -691,7 +693,7 @@ pub(crate) mod tests {
             ),
             (
                 r#"{"type":"setAutomation","track":0,"automation":{"lfos":[{
-                    "param":"cutoff","rate":1,"depth":0.5,"shape":[]}]}}"#
+                    "param":"cutoff","rate":1,"depth":0.5,"shape":[[0,1,0]]}]}}"#
                     .into(),
                 "automation.lfos.0.sync",
             ),

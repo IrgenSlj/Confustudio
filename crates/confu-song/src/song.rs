@@ -59,6 +59,11 @@ pub const CHORD_SPAN: i32 = 24;
 pub const MAX_BARS: u32 = 64;
 /// Tempo range a song may have (the transport's).
 pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
+/// Longest track name a client may give, in characters: what a pad
+/// label shows.
+pub const TRACK_NAME: usize = 8;
+/// Longest sample name, in characters.
+pub const SAMPLE_NAME: usize = 120;
 /// Range of a step's timing offset, in steps.
 pub const MICRO_RANGE: (f64, f64) = (-0.5, 0.5);
 /// Every trig condition code the sequencer knows, ascending: 0 always,
@@ -969,7 +974,7 @@ impl Song {
         };
         if confu_assets::parse_key(&sample.hash).is_none()
             || sample.name.is_empty()
-            || sample.name.chars().count() > 120
+            || sample.name.chars().count() > SAMPLE_NAME
             || sample.name.chars().any(char::is_control)
             || !(confu_assets::HEADER_BYTES + 4
                 ..=confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES)
@@ -1112,6 +1117,21 @@ pub fn check_param_value(d: &ModuleDescriptor, id: &str, value: f64) -> Result<(
         return Err(format!("param `{id}` is not a finite audio value"));
     }
     Ok(())
+}
+
+/// Checks that a value a client brings lies in param `id`'s range, as the
+/// engine holds it (`f32`). A param `d` lacks is left to
+/// [`check_param_value`].
+pub(crate) fn check_range(d: &ModuleDescriptor, id: &str, value: f64) -> Result<(), String> {
+    let Some(p) = d.param_index(id).map(|i| &d.params[i]) else {
+        return Ok(());
+    };
+    let v = value as f32;
+    if p.min <= v && v <= p.max {
+        Ok(())
+    } else {
+        Err(format!("`{id}` {value} outside {}..={}", p.min, p.max))
+    }
 }
 
 /// The routing as saved.
@@ -1272,7 +1292,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn child(&self, key: &str, value: &'a Value) -> Self {
+    pub(crate) fn child(&self, key: &str, value: &'a Value) -> Self {
         if let Some(seen) = self.seen {
             seen.borrow_mut().push(address(value));
         }

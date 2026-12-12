@@ -26,6 +26,7 @@ mod error;
 mod layout;
 mod lights;
 mod morph;
+pub mod registry;
 mod request;
 mod song;
 mod sync;
@@ -46,8 +47,9 @@ pub use morph::morph;
 pub use song::{
     ArrangementRow, BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_VELOCITY,
     MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_RATCHET, MICRO_RANGE, NOTE_LENGTH, PATTERNS, Pattern,
-    Reader, SAMPLER_VERSION, SCENES, SONG_ROWS, STEPS, SampleRef, Scene, Song, Step, TEMPO_RANGE,
-    Track, TrackKind, VERSION, check_param_value, condition_is_valid, descriptor, topology_value,
+    Reader, SAMPLE_NAME, SAMPLER_VERSION, SCENES, SONG_ROWS, STEPS, SampleRef, Scene, Song, Step,
+    TEMPO_RANGE, TRACK_NAME, Track, TrackKind, VERSION, check_param_value, condition_is_valid,
+    descriptor, topology_value,
 };
 pub use sync::{EngineOp, EngineState, diff};
 pub use topology::{
