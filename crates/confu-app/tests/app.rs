@@ -1,13 +1,17 @@
 //! The app driven headless the way a person drives it: controls are found
-//! by their accessible labels, pressed and dragged with a pointer, and
-//! what reaches a real engine is read back.
+//! by their accessible labels, pressed and dragged with a pointer or with
+//! fingers, and what reaches a real engine is read back.
 
 use confu_app::{App, Message};
 use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Input, State};
 use confu_song::{Project, Slot, descriptor};
-use egui::accesskit::{Node, NodeId, Role};
+use confu_surface::{Phase, Point, Touch};
+use egui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId};
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
+
+/// The mouse's contact, as the page names it.
+const MOUSE: u64 = 1;
 
 /// The app, a real engine fed its messages, and the newest accessibility
 /// tree.
@@ -33,7 +37,16 @@ impl Driver {
 
     /// One display frame with `events`; feeds the engine what it queued.
     fn frame(&mut self, events: Vec<Event>) {
+        self.step(events, Vec::new());
+    }
+
+    /// One display frame, with `touches` ahead of it as the page sends
+    /// them.
+    fn step(&mut self, events: Vec<Event>, touches: Vec<Touch>) {
         self.time += 1.0 / 60.0;
+        for touch in touches {
+            self.app.touch(touch, self.time * 1000.0);
+        }
         let mut frame = self.app.frame(RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 768.0))),
             time: Some(self.time),
@@ -80,12 +93,55 @@ impl Driver {
         pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
     }
 
+    /// The mouse pressed at `at`: egui's pointer, and a finger for the
+    /// kernel while the button is down.
     fn down(&mut self, at: Pos2) {
-        self.frame(vec![Event::PointerMoved(at), button(at, true)]);
+        let touch = touch(MOUSE, Phase::Down, at);
+        self.step(vec![Event::PointerMoved(at), button(at, true)], vec![touch]);
+    }
+
+    fn moved(&mut self, at: Pos2) {
+        let touch = touch(MOUSE, Phase::Move, at);
+        self.step(vec![Event::PointerMoved(at)], vec![touch]);
     }
 
     fn up(&mut self, at: Pos2) {
-        self.frame(vec![button(at, false)]);
+        self.step(vec![button(at, false)], vec![touch(MOUSE, Phase::Up, at)]);
+    }
+
+    /// Fingers that only the kernel sees, in one frame.
+    fn fingers(&mut self, touches: &[(u64, Phase, Pos2)]) {
+        let touches = touches.iter().map(|&(c, p, at)| touch(c, p, at)).collect();
+        self.step(Vec::new(), touches);
+    }
+
+    /// An assistive action on the control named `label`.
+    fn assist(&mut self, label: &str, action: Action, data: Option<ActionData>) {
+        let target_node = (self.nodes.iter())
+            .find(|(_, n)| self.name(n).as_deref() == Some(label))
+            .map(|(id, _)| *id)
+            .expect("a control");
+        self.frame(vec![Event::AccessKitActionRequest(ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data,
+        })]);
+    }
+
+    /// The index of the track named `name`.
+    fn track(&self, name: &str) -> usize {
+        let tracks = self.app.session().project().tracks();
+        tracks.iter().position(|t| t.name == name).expect("a track")
+    }
+
+    /// The label of track `n`'s fader.
+    fn level(&self, n: usize) -> String {
+        format!("{} level", self.app.session().project().tracks()[n].name)
+    }
+
+    fn can_undo(&self) -> bool {
+        self.app.session().history().can_undo()
     }
 
     fn tap(&mut self, label: &str) {
@@ -99,9 +155,7 @@ impl Driver {
         let from = self.centre(label);
         self.down(from);
         for k in 1..=8 {
-            self.frame(vec![Event::PointerMoved(
-                from + vec2(dx * k as f32 / 8.0, 0.0),
-            )]);
+            self.moved(from + vec2(dx * k as f32 / 8.0, 0.0));
         }
         self.up(from + vec2(dx, 0.0));
     }
@@ -112,6 +166,14 @@ impl Driver {
             .and_then(|d| d.params.iter().position(|p| p.id == param))
             .expect("a mixer param");
         self.engine.params(Slot::MIXER as usize).expect("the mixer")[index]
+    }
+}
+
+fn touch(contact: u64, phase: Phase, at: Pos2) -> Touch {
+    Touch {
+        contact,
+        phase,
+        at: Point::new(at.x, at.y),
     }
 }
 
@@ -171,11 +233,11 @@ fn a_drag_that_rests_midway_is_still_one_step() {
     let before = d.mixer("ch1_gain");
     let from = d.centre(&label);
     d.down(from);
-    d.frame(vec![Event::PointerMoved(from + vec2(-40.0, 0.0))]);
+    d.moved(from + vec2(-40.0, 0.0));
     for _ in 0..180 {
         d.frame(Vec::new());
     }
-    d.frame(vec![Event::PointerMoved(from + vec2(-80.0, 0.0))]);
+    d.moved(from + vec2(-80.0, 0.0));
     d.up(from + vec2(-80.0, 0.0));
     assert!(d.mixer("ch1_gain") < before - 1.0);
     d.tap("Undo");
@@ -206,4 +268,115 @@ fn an_armed_count_in_ends_when_the_engines_clock_plays() {
     assert_eq!(state(&d), State::CountingIn, "the engine is still counting");
     d.app.clock(96_000, 48_000.0, true);
     assert_eq!(state(&d), State::Playing);
+}
+
+/// D2: the newest finger on a fader takes over from where it stands, with
+/// no jump; the earlier one goes idle; the whole hold is one step. A tap
+/// that does not move leaves no step at all.
+#[test]
+fn pattern_d2_a_second_finger_takes_over_a_fader_in_one_step() {
+    let mut d = Driver::new();
+    let label = d.level(0);
+    let at = d.centre(&label);
+    d.fingers(&[(10, Phase::Down, at)]);
+    d.fingers(&[(10, Phase::Up, at)]);
+    assert!(!d.can_undo(), "a tap changes nothing");
+
+    let before = d.mixer("ch1_gain");
+    d.fingers(&[(10, Phase::Down, at)]);
+    d.fingers(&[(10, Phase::Move, at + vec2(-40.0, 0.0))]);
+    let first = d.mixer("ch1_gain");
+    assert!(first < before - 1.0, "{before} → {first}");
+    d.fingers(&[(11, Phase::Down, at + vec2(30.0, 0.0))]);
+    assert_eq!(d.mixer("ch1_gain").to_bits(), first.to_bits(), "no jump");
+    d.fingers(&[
+        (10, Phase::Move, at + vec2(-90.0, 0.0)),
+        (11, Phase::Move, at + vec2(50.0, 0.0)),
+    ]);
+    let second = d.mixer("ch1_gain");
+    assert!(
+        second > first,
+        "the newest finger drives: {first} → {second}"
+    );
+    d.fingers(&[
+        (11, Phase::Up, at),
+        (10, Phase::Move, at + vec2(-120.0, 0.0)),
+    ]);
+    assert_eq!(
+        d.mixer("ch1_gain").to_bits(),
+        second.to_bits(),
+        "the earlier finger stays idle until it lifts"
+    );
+    d.fingers(&[(10, Phase::Up, at)]);
+    d.tap("Undo");
+    assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
+    assert!(!d.can_undo(), "one step");
+}
+
+/// D2: fingers on two faders move both at once, each its own step.
+#[test]
+fn pattern_d2_two_faders_move_at_once() {
+    let mut d = Driver::new();
+    let bass = d.track("Bass");
+    let (a, b) = (d.centre(&d.level(0)), d.centre(&d.level(bass)));
+    let before = (d.mixer("ch1_gain"), d.mixer("ch2_gain"));
+    d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
+    for k in 1..=4 {
+        let dx = 10.0 * k as f32;
+        d.fingers(&[
+            (10, Phase::Move, a + vec2(-dx, 0.0)),
+            (11, Phase::Move, b + vec2(dx, 0.0)),
+        ]);
+    }
+    d.fingers(&[(10, Phase::Up, a), (11, Phase::Up, b)]);
+    assert!(d.mixer("ch1_gain") < before.0 && d.mixer("ch2_gain") > before.1);
+    d.tap("Undo");
+    d.tap("Undo");
+    assert_eq!(d.mixer("ch1_gain").to_bits(), before.0.to_bits());
+    assert_eq!(d.mixer("ch2_gain").to_bits(), before.1.to_bits());
+}
+
+/// D2: when the system takes a finger, or the window loses the focus, the
+/// fader goes back to where the finger found it and no step remains.
+#[test]
+fn pattern_d2_a_cancelled_finger_puts_the_fader_back() {
+    let mut d = Driver::new();
+    let at = d.centre(&d.level(0));
+    let before = d.mixer("ch1_gain");
+    d.fingers(&[
+        (10, Phase::Down, at),
+        (10, Phase::Move, at + vec2(-60.0, 0.0)),
+    ]);
+    assert!(d.mixer("ch1_gain") < before - 1.0);
+    d.fingers(&[(10, Phase::Cancel, at)]);
+    assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
+    assert!(!d.can_undo());
+
+    d.down(at);
+    d.moved(at + vec2(-60.0, 0.0));
+    d.frame(vec![Event::WindowFocused(false)]);
+    assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
+    d.moved(at + vec2(-90.0, 0.0));
+    d.up(at);
+    assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits(), "spent");
+    assert!(!d.can_undo());
+}
+
+/// A screen reader steps a fader along its travel and sets it outright.
+#[test]
+fn a_screen_reader_moves_a_fader() {
+    let mut d = Driver::new();
+    let label = d.level(0);
+    let before = d.mixer("ch1_gain");
+    d.assist(&label, Action::Increment, None);
+    let up = d.mixer("ch1_gain");
+    assert!(up > before && up - before < 1.0, "{before} → {up}");
+    d.assist(
+        &label,
+        Action::SetValue,
+        Some(ActionData::NumericValue(-12.0)),
+    );
+    assert_eq!(d.mixer("ch1_gain"), -12.0);
+    d.frame(Vec::new());
+    assert_eq!(d.node(&label).numeric_value(), Some(-12.0));
 }

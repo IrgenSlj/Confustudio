@@ -1,18 +1,21 @@
 //! The app behind one pure frame function (D4): input in; meshes, platform
 //! output and engine messages out. It owns the session; views only read it
-//! and return actions, which the frame applies after drawing.
+//! and return actions, which the frame applies after drawing. Fingers go
+//! through the gesture kernel (D2) to the controls the last frame drew.
 
 use confu_session::{Actor, Clock, Input, Session};
 use confu_song::{Command, Cue, DEFAULT_TEMPO, Patch, Project, compile};
+use confu_surface::{Hold, Out, Point, Surface, Touch, Zone};
 use std::sync::Arc;
 
 use egui::{
-    ClippedPrimitive, Context, FontData, FontDefinitions, FontFamily, PlatformOutput, RawInput,
-    TextStyle, TexturesDelta,
+    ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, PlatformOutput,
+    RawInput, TextStyle, TexturesDelta,
 };
 
+use crate::control::Control;
 use crate::link::{Link, Message, Outbox};
-use crate::view;
+use crate::view::{self, Asks};
 
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,8 +61,32 @@ pub struct App {
     out: Outbox,
     /// The session revision the engine was last brought to.
     synced: Option<u64>,
-    /// The presses under way, as of the last frame.
-    pressing: Vec<u64>,
+    /// egui's presses under way as of the last frame, each with its
+    /// gesture.
+    pressing: Vec<(u64, u64)>,
+    /// Who owns each finger.
+    surface: Surface,
+    /// The controls the last frame drew, and where the kernel finds them.
+    controls: Vec<Control>,
+    zones: Vec<Zone>,
+    /// The kernel's holds on controls.
+    grips: Vec<Grip>,
+    /// The last gesture ID given out: presses and holds share one count,
+    /// so they never meet in the session.
+    gesture: u64,
+}
+
+/// A kernel hold on a control: the gesture it drives, and where the
+/// driving finger took over.
+#[derive(Debug)]
+struct Grip {
+    hold: Hold,
+    gesture: u64,
+    control: Control,
+    /// The control's travel when the driving finger took over…
+    from: f64,
+    /// …and where that finger was.
+    start: Point,
 }
 
 impl App {
@@ -77,6 +104,11 @@ impl App {
             out: Outbox::default(),
             synced: None,
             pressing: Vec::new(),
+            surface: Surface::new(),
+            controls: Vec::new(),
+            zones: Vec::new(),
+            grips: Vec::new(),
+            gesture: 0,
         };
         app.sync();
         app
@@ -87,13 +119,28 @@ impl App {
     /// result. `input.time` is the host's display clock in seconds.
     pub fn frame(&mut self, input: RawInput) -> Frame {
         let now_ms = input.time.unwrap_or(0.0) * 1000.0;
-        let mut actions = Vec::new();
+        // A resting finger still holds its control.
+        for grip in &self.grips {
+            self.session.hold(Actor::User, grip.gesture, now_ms);
+        }
+        // Losing the focus takes the fingers away: each hold cancels.
+        if (input.events.iter()).any(|e| matches!(e, Event::WindowFocused(false))) {
+            let mut out = Vec::new();
+            self.surface.cancel_all(&mut out);
+            self.grip(out, now_ms);
+        }
+        let mut asks = Asks::default();
         // A discarded pass runs on input already taken, so it adds no
-        // presses: every pass's actions are kept.
-        let output = self
-            .ctx
-            .run_ui(input, |ui| view::show(ui, &self.session, &mut actions));
-        if self.act(actions, now_ms) {
+        // presses: every pass's actions are kept, and the last pass's
+        // controls.
+        let output = self.ctx.run_ui(input, |ui| {
+            asks.controls.clear();
+            view::show(ui, &self.session, &mut asks);
+        });
+        self.zones.clear();
+        self.zones.extend(asks.controls.iter().map(Control::zone));
+        self.controls = asks.controls;
+        if self.act(asks.actions, now_ms) {
             self.ctx.request_repaint();
         }
         self.sync();
@@ -104,7 +151,8 @@ impl App {
             .values()
             .any(|v| v.repaint_delay.is_zero())
             || self.ctx.has_requested_repaint()
-            || !self.pressing.is_empty();
+            || !self.pressing.is_empty()
+            || !self.grips.is_empty();
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
             textures: output.textures_delta,
@@ -130,6 +178,17 @@ impl App {
         };
         let effects = self.session.transport_step(Input::Clock(clock));
         self.out.effects(&effects);
+    }
+
+    /// A finger, a pen or the mouse with its button down, in points, at the
+    /// host's clock `now_ms`. It lands on what the last frame drew; the
+    /// song moves at once and the engine follows at the next frame.
+    pub fn touch(&mut self, touch: Touch, now_ms: f64) {
+        let mut out = Vec::new();
+        self.surface.touch(touch, &self.zones, &mut out);
+        if self.grip(out, now_ms) {
+            self.ctx.request_repaint();
+        }
     }
 
     /// A transport key from outside the views, such as a media key.
@@ -175,14 +234,19 @@ impl App {
                     .apply(Actor::User, None, command, now_ms)
                     .unwrap_or(false),
                 Action::Gesture { id, command } => {
-                    pressing.push(id);
+                    let open = self.pressing.iter().find(|p| p.0 == id).map(|p| p.1);
+                    let gesture = match open {
+                        Some(gesture) => gesture,
+                        None => self.next_gesture(),
+                    };
+                    pressing.push((id, gesture));
                     match command {
                         Some(command) => self
                             .session
-                            .update(Actor::User, id, command, now_ms)
+                            .update(Actor::User, gesture, command, now_ms)
                             .unwrap_or(false),
                         None => {
-                            self.session.hold(Actor::User, id, now_ms);
+                            self.session.hold(Actor::User, gesture, now_ms);
                             false
                         }
                     }
@@ -196,13 +260,87 @@ impl App {
                 Action::Redo => self.session.redo(Actor::User).unwrap_or(false),
             };
         }
-        for id in core::mem::replace(&mut self.pressing, pressing) {
-            if !self.pressing.contains(&id) {
-                self.session.end(Actor::User, id);
+        for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
+            if !self.pressing.iter().any(|p| p.0 == id) {
+                self.session.end(Actor::User, gesture);
             }
         }
         self.session.expire(now_ms);
         changed
+    }
+
+    /// Moves the controls as the kernel says. Returns whether the song
+    /// changed.
+    fn grip(&mut self, out: Vec<Out>, now_ms: f64) -> bool {
+        let mut changed = false;
+        for record in out {
+            match record {
+                Out::Begin { hold, owner, at } => {
+                    let Some(control) = self.controls.iter().find(|c| c.owner == owner) else {
+                        continue;
+                    };
+                    let control = control.clone();
+                    let from = control.param.travel(self.session.project());
+                    let Some(target) = control.param.to(from).target() else {
+                        continue;
+                    };
+                    // The finger holds its control from the moment it
+                    // lands; one someone else holds stays theirs.
+                    let gesture = self.next_gesture();
+                    if self
+                        .session
+                        .grab(Actor::User, gesture, target, now_ms)
+                        .is_ok()
+                    {
+                        self.grips.push(Grip {
+                            hold,
+                            gesture,
+                            control,
+                            from,
+                            start: at,
+                        });
+                    }
+                }
+                Out::Drive { hold, at } => {
+                    if let Some(g) = self.grips.iter_mut().find(|g| g.hold == hold) {
+                        g.from = g.control.param.travel(self.session.project());
+                        g.start = at;
+                    }
+                }
+                Out::Move { hold, at } => {
+                    if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
+                        let to = g.control.travel(g.from, g.start, at);
+                        changed |= self
+                            .session
+                            .update(Actor::User, g.gesture, g.control.param.to(to), now_ms)
+                            .unwrap_or(false);
+                    }
+                }
+                Out::End { hold } => {
+                    if let Some(g) = self.release(hold) {
+                        self.session.end(Actor::User, g.gesture);
+                    }
+                }
+                Out::Cancel { hold } => {
+                    if let Some(g) = self.release(hold) {
+                        changed |= self.session.cancel(Actor::User, g.gesture).unwrap_or(false);
+                    }
+                }
+                // Panning and zooming wait for the device scene.
+                Out::View { .. } => {}
+            }
+        }
+        changed
+    }
+
+    fn release(&mut self, hold: Hold) -> Option<Grip> {
+        let at = self.grips.iter().position(|g| g.hold == hold)?;
+        Some(self.grips.remove(at))
+    }
+
+    fn next_gesture(&mut self) -> u64 {
+        self.gesture += 1;
+        self.gesture
     }
 
     /// Brings the engine to the session's song when it has moved on.

@@ -13,8 +13,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 egui.workspace = true
 confu-engine.workspace = true
+confu-sdk.workspace = true
 confu-session.workspace = true
 confu-song.workspace = true
+confu-surface.workspace = true
 
 [dev-dependencies]
 confu-modules.workspace = true

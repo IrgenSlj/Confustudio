@@ -2,20 +2,40 @@
 //! never write the song. Plain controls until the device scene lands: a
 //! transport bar and one strip per track.
 
+use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
-use confu_song::{BlockId, Command, Cue, Project, Slot, TEMPO_RANGE, Track, descriptor};
-use egui::{PointerButton, Response, Ui};
+use confu_song::{Command, Cue, Project, Slot, TEMPO_RANGE, Track};
+use confu_surface::Policy;
+use egui::accesskit::{self, ActionData};
+use egui::{
+    EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2,
+};
 
 use crate::app::Action;
+use crate::control::{Control, Param};
+
+/// How far one arrow key or assistive step moves a fader: a hundredth of
+/// its travel, half a dB near unity.
+const STEP: f64 = 0.01;
+
+/// What the views ask for, and the controls they drew for the next
+/// touches.
+#[derive(Default)]
+pub struct Asks {
+    /// What they ask of the session.
+    pub actions: Vec<Action>,
+    /// The controls fingers can land on.
+    pub controls: Vec<Control>,
+}
 
 /// Draws every view into `ui` and collects what they ask for.
-pub fn show(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
+pub fn show(ui: &mut Ui, session: &Session, asks: &mut Asks) {
     egui::CentralPanel::default().show(ui, |ui| {
-        transport(ui, session, actions);
+        transport(ui, session, &mut asks.actions);
         ui.separator();
         let project = session.project();
         for track in project.tracks() {
-            strip(ui, project, track, actions);
+            strip(ui, project, track, asks);
         }
     });
 }
@@ -56,56 +76,136 @@ fn transport(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
 }
 
 /// A track's name, its channel fader and its mute.
-fn strip(ui: &mut Ui, project: &Project, track: &Track, actions: &mut Vec<Action>) {
+fn strip(ui: &mut Ui, project: &Project, track: &Track, asks: &mut Asks) {
     let Some(channel) = project.topology().voice(track.target).map(|v| v.channel) else {
         return;
     };
-    let mixer: BlockId = Slot::MIXER;
     ui.horizontal(|ui| {
         ui.label(&track.name);
-        let gain = format!("ch{}_gain", channel + 1);
-        if let Some((mut db, min, max)) = param(project, mixer, &gain) {
-            let r = ui
-                .add(
-                    egui::Slider::new(&mut db, min..=max)
-                        .suffix(" dB")
-                        .fixed_decimals(1),
-                )
-                .accessible_name(format!("{} level", track.name));
-            actions.extend(edit(&r, || set(mixer, gain, db)));
+        if let Some(gain) = Param::of(project, Slot::MIXER, &format!("ch{}_gain", channel + 1)) {
+            fader(ui, project, gain, format!("{} level", track.name), asks);
         }
-        let mute = format!("ch{}_mute", channel + 1);
-        if let Some((value, _, _)) = param(project, mixer, &mute) {
-            let mut muted = value >= 0.5;
+        if let Some(mute) = Param::of(project, Slot::MIXER, &format!("ch{}_mute", channel + 1)) {
+            let mut muted = mute.value(project) >= 0.5;
             let r = ui
                 .toggle_value(&mut muted, "Mute")
                 .accessible_name(format!("{} mute", track.name));
             if r.changed() {
-                actions.push(Action::Edit(set(
-                    mixer,
-                    mute,
-                    if muted { 1.0 } else { 0.0 },
-                )));
+                asks.actions
+                    .push(Action::Edit(mute.set(if muted { 1.0 } else { 0.0 })));
             }
         }
     });
 }
 
-/// A param's value in the song (its default when unset) and its range.
-fn param(project: &Project, block: BlockId, id: &str) -> Option<(f64, f64, f64)> {
-    let module = project.topology().blocks().find(|b| b.id == block)?.module;
-    let p = descriptor(module)?.params.iter().find(|p| p.id == id)?;
-    let value = project
-        .param(block, id)
-        .unwrap_or_else(|| project.parameter_default(block, p));
-    Some((value, f64::from(p.min), f64::from(p.max)))
+/// A horizontal fader for `param` that fingers move through the gesture
+/// kernel, each from where the fader stands, never jumping to the touch;
+/// egui only gives it focus. Arrow keys and assistive actions step it.
+fn fader(ui: &mut Ui, project: &Project, param: Param, label: String, asks: &mut Asks) {
+    let size = vec2(ui.spacing().slider_width, ui.spacing().interact_size.y);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::focusable_noninteractive());
+    let value = param.value(project);
+    let travel = param.travel(project);
+    let d = param.descriptor;
+    let (min, max) = (f64::from(d.min), f64::from(d.max));
+
+    let mut steps = 0;
+    if r.has_focus() {
+        // Left and right step the fader rather than move the focus.
+        let filter = EventFilter {
+            horizontal_arrows: true,
+            ..EventFilter::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+        steps += ui.input(|i| {
+            count(
+                i.num_presses(Key::ArrowRight),
+                i.num_presses(Key::ArrowLeft),
+            )
+        });
+    }
+    let set_to = ui.input(|i| {
+        let asked = |action| i.num_accesskit_action_requests(r.id, action);
+        steps += count(
+            asked(accesskit::Action::Increment),
+            asked(accesskit::Action::Decrement),
+        );
+        i.accesskit_action_requests(r.id, accesskit::Action::SetValue)
+            .filter_map(|request| match request.data {
+                Some(ActionData::NumericValue(v)) => Some(v),
+                _ => None,
+            })
+            .last()
+    });
+    if steps != 0 {
+        let to = (travel + f64::from(steps) * STEP).clamp(0.0, 1.0);
+        asks.actions.push(Action::Edit(param.to(to)));
+    }
+    if let Some(v) = set_to {
+        asks.actions
+            .push(Action::Edit(param.set(v.clamp(min, max))));
+    }
+
+    r.widget_info(|| WidgetInfo::slider(true, value, &label));
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_min_numeric_value(min);
+        node.set_max_numeric_value(max);
+        node.add_action(accesskit::Action::SetValue);
+        if travel < 1.0 {
+            node.add_action(accesskit::Action::Increment);
+        }
+        if travel > 0.0 {
+            node.add_action(accesskit::Action::Decrement);
+        }
+    });
+
+    // The thumb's centre runs between the ends, inset by its radius.
+    let radius = rect.height() / 2.0;
+    let length = rect.width() - 2.0 * radius;
+    if ui.is_rect_visible(rect) {
+        let v = ui.visuals();
+        let rail = Rect::from_min_max(
+            pos2(rect.left() + radius, rect.center().y - 2.0),
+            pos2(rect.right() - radius, rect.center().y + 2.0),
+        );
+        let x = rail.left() + travel as f32 * length;
+        let painter = ui.painter();
+        painter.rect_filled(rail, 2.0, v.widgets.inactive.bg_fill);
+        let fill = Rect::from_min_max(rail.min, pos2(x, rail.max.y));
+        painter.rect_filled(fill, 2.0, v.selection.bg_fill);
+        let ring = if r.has_focus() {
+            v.selection.stroke
+        } else {
+            v.widgets.inactive.fg_stroke
+        };
+        let thumb = Pos2::new(x, rect.center().y);
+        painter.circle(thumb, radius * 0.75, v.widgets.inactive.bg_fill, ring);
+    }
+    ui.monospace(readout(param, value));
+    asks.controls.push(Control {
+        owner: r.id.value(),
+        rect,
+        policy: Policy::Newest,
+        per_point: [1.0 / f64::from(length), 0.0],
+        param,
+    });
 }
 
-fn set(block: BlockId, id: String, value: f64) -> Command {
-    Command::SetParam {
-        block,
-        id,
-        value: Some(value),
+/// Presses up less presses down.
+fn count(up: usize, down: usize) -> i32 {
+    i32::try_from(up).unwrap_or(i32::MAX) - i32::try_from(down).unwrap_or(i32::MAX)
+}
+
+/// A value as a fixed-width figure, so the row never shifts under a finger.
+fn readout(param: Param, value: f64) -> String {
+    let d = param.descriptor;
+    match d.unit {
+        Unit::Db if d.curve == Curve::Fader && value <= f64::from(FADER_OFF_DB) => {
+            format!("{:>8}", "off")
+        }
+        Unit::Db => format!("{value:>+5.1} dB"),
+        Unit::Percent => format!("{:>5.0} %", value * 100.0),
+        _ => format!("{value:>8.2}"),
     }
 }
 

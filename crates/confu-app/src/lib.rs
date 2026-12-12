@@ -2,6 +2,7 @@
 //! running engine in step with it (see docs/ARCHITECTURE.md, D4 and C12).
 
 pub mod app;
+pub mod control;
 pub mod link;
 pub mod page;
 mod view;

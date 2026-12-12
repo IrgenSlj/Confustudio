@@ -12,6 +12,7 @@ use egui::{
 };
 
 use confu_session::Input;
+use confu_surface::{Phase, Point, Touch};
 
 use crate::app::Frame;
 use crate::link::Message;
@@ -114,6 +115,8 @@ pub struct Page {
     /// The contact or button egui's single pointer follows; every touch
     /// also arrives as a touch of its own.
     primary: Option<u32>,
+    /// The mouse whose main button is down: a finger until it lifts.
+    mouse: Option<u32>,
 }
 
 impl Default for Page {
@@ -122,6 +125,7 @@ impl Default for Page {
             size: Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
             pixels_per_point: 1.0,
             primary: None,
+            mouse: None,
         }
     }
 }
@@ -140,6 +144,9 @@ pub enum Host {
     },
     /// A transport key, for [`crate::App::transport`].
     Transport(Input),
+    /// A finger, a pen, or the mouse with its main button down, for
+    /// [`crate::App::touch`].
+    Touch(Touch),
 }
 
 impl Page {
@@ -196,7 +203,7 @@ impl Page {
                 self.size = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
                 self.pixels_per_point = ppp;
             }
-            input::POINTER => self.pointer(f, events)?,
+            input::POINTER => self.pointer(f, events, host)?,
             input::WHEEL => {
                 let unit = match f.u32()? {
                     0 => MouseWheelUnit::Point,
@@ -252,10 +259,22 @@ impl Page {
         Some(())
     }
 
-    fn pointer(&mut self, f: &mut Fields<'_>, events: &mut Vec<Event>) -> Option<()> {
+    fn pointer(
+        &mut self,
+        f: &mut Fields<'_>,
+        events: &mut Vec<Event>,
+        host: &mut Vec<Host>,
+    ) -> Option<()> {
         let (phase, id, kind, button) = (f.u32()?, f.u32()?, f.u32()?, f.u32()?);
         let pos = pos2(f.f32()?, f.f32()?);
         let (force, modifiers) = (f.f32()?, modifiers(f.u32()?));
+        if let Some(phase) = self.contact(phase, id, kind, button) {
+            host.push(Host::Touch(Touch {
+                contact: u64::from(id),
+                phase,
+                at: Point::new(pos.x, pos.y),
+            }));
+        }
         if kind != input::MOUSE {
             let phase = match phase {
                 input::DOWN => Some(TouchPhase::Start),
@@ -308,6 +327,39 @@ impl Page {
             }
         }
         Some(())
+    }
+}
+
+impl Page {
+    /// What a pointer record is to the gesture kernel: every finger and pen
+    /// contact, and the mouse only while its main button is down. A pointer
+    /// that leaves the page keeps its contact: the page captures it.
+    fn contact(&mut self, phase: u32, id: u32, kind: u32, button: u32) -> Option<Phase> {
+        if kind != input::MOUSE {
+            return match phase {
+                input::DOWN => Some(Phase::Down),
+                input::MOVE => Some(Phase::Move),
+                input::UP => Some(Phase::Up),
+                input::CANCEL => Some(Phase::Cancel),
+                _ => None,
+            };
+        }
+        match phase {
+            input::DOWN if button == 0 && self.mouse.is_none() => {
+                self.mouse = Some(id);
+                Some(Phase::Down)
+            }
+            input::MOVE if self.mouse == Some(id) => Some(Phase::Move),
+            input::UP if button == 0 && self.mouse == Some(id) => {
+                self.mouse = None;
+                Some(Phase::Up)
+            }
+            input::CANCEL if self.mouse == Some(id) => {
+                self.mouse = None;
+                Some(Phase::Cancel)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -540,8 +592,20 @@ mod tests {
         }
 
         fn pointer(&mut self, phase: u32, id: u32, kind: u32, x: f32, y: f32) -> &mut Self {
+            self.button(phase, id, kind, 0, x, y)
+        }
+
+        fn button(
+            &mut self,
+            phase: u32,
+            id: u32,
+            kind: u32,
+            button: u32,
+            x: f32,
+            y: f32,
+        ) -> &mut Self {
             let mut b = Vec::new();
-            for n in [phase, id, kind, 0] {
+            for n in [phase, id, kind, button] {
                 b.extend_from_slice(&n.to_le_bytes());
             }
             for f in [x, y, 0.5] {
@@ -569,6 +633,16 @@ mod tests {
             .collect()
     }
 
+    /// The contacts the gesture kernel gets.
+    fn contacts(host: &[Host]) -> Vec<(u64, Phase)> {
+        host.iter()
+            .filter_map(|h| match h {
+                Host::Touch(t) => Some((t.contact, t.phase)),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn touches(input: &RawInput) -> Vec<(u64, TouchPhase)> {
         input
             .events
@@ -587,8 +661,13 @@ mod tests {
         r.pointer(input::DOWN, 7, input::TOUCH, 10.0, 20.0)
             .pointer(input::DOWN, 8, input::TOUCH, 50.0, 20.0)
             .pointer(input::MOVE, 8, input::TOUCH, 60.0, 20.0);
-        let (first, _, malformed) = read(&mut page, &r);
+        let (first, host, malformed) = read(&mut page, &r);
         assert_eq!(malformed, None);
+        assert_eq!(
+            contacts(&host),
+            [(7, Phase::Down), (8, Phase::Down), (8, Phase::Move)],
+            "the kernel gets every finger"
+        );
         assert_eq!(
             touches(&first),
             [
@@ -631,15 +710,29 @@ mod tests {
         let mut r = Records::default();
         r.pointer(input::MOVE, 1, input::MOUSE, 5.0, 5.0)
             .pointer(input::DOWN, 1, input::MOUSE, 5.0, 5.0)
+            .pointer(input::MOVE, 1, input::MOUSE, 6.0, 5.0)
             .pointer(input::CANCEL, 1, input::MOUSE, 5.0, 5.0);
-        let (input, _, _) = read(&mut page, &r);
+        let (input, host, _) = read(&mut page, &r);
         assert!(touches(&input).is_empty());
+        assert_eq!(
+            contacts(&host),
+            [(1, Phase::Down), (1, Phase::Move), (1, Phase::Cancel)],
+            "a hover is no finger"
+        );
         assert_eq!(
             input.events.first(),
             Some(&Event::PointerMoved(pos2(5.0, 5.0)))
         );
         assert_eq!(input.events.last(), Some(&Event::PointerGone));
         assert_eq!(page.primary, None);
+
+        let mut r = Records::default();
+        r.button(input::DOWN, 1, input::MOUSE, 1, 5.0, 5.0)
+            .button(input::MOVE, 1, input::MOUSE, 1, 9.0, 5.0)
+            .button(input::UP, 1, input::MOUSE, 1, 9.0, 5.0);
+        let (input, host, _) = read(&mut page, &r);
+        assert!(contacts(&host).is_empty(), "nor is another button");
+        assert_eq!(presses(&input), [true, false], "egui still gets it");
     }
 
     #[test]

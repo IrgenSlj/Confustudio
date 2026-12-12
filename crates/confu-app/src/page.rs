@@ -118,6 +118,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
                 playing,
             } => app.clock(frame, rate, playing),
             Host::Transport(input) => app.transport(input),
+            Host::Touch(touch) => app.touch(touch, seconds * 1000.0),
         }
     }
     let frame = app.frame(input);

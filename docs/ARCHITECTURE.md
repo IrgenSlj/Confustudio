@@ -518,8 +518,8 @@ section, and no code spans.
 
 Saving and reading:
 - Native save writes a temp file in the same folder, syncs, renames, then
-  syncs the folder. The browser uses an atomic OPFS write, with a worker
-  temp file and move on older Safari.
+  syncs the folder. In a browser it is an atomic OPFS write, or a worker
+  temp file and a move where the atomic write is missing.
 - A newer file opens read-only with a notice.
 - Missing media relinks by digest, then size, then name.
 - Check: every legacy song opens and saves losslessly.

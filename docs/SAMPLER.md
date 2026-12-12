@@ -339,9 +339,10 @@ capture and exact whole-bar extraction for Keep → pad.
 
 - **Phone memory:** measure a 64 MiB starting pool alongside decoded files,
   transfer buffers, capture reserves and retained pages. Set supported
-  limits using physical iPhone, iPad and Android devices.
+  limits using physical iOS and Android phones and tablets.
 - **Storage eviction:** ship export in S1 and request persistent storage
-  where available. [WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)
+  where available: browsers may evict a site's storage unless it is
+  persistent.
 - **`memory.grow` stalls on the audio thread:** measured in S1, with a
   reserve at boot as the fallback.
 - **SDK churn:** `samples` is the only contract change. Capture stays inside

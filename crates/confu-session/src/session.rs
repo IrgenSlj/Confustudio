@@ -293,6 +293,32 @@ impl Session {
         self.drive(actor, id, command, now_ms)
     }
 
+    /// Opens gesture `id` of `actor` on `target` before its first value, as
+    /// a finger that lands on a control and has not moved yet: it holds the
+    /// target as [`Self::begin`] does and changes nothing. A gesture already
+    /// open under `id` ends first.
+    pub fn grab(
+        &mut self,
+        actor: Actor,
+        id: u64,
+        target: Target,
+        now_ms: f64,
+    ) -> Result<(), SessionError> {
+        self.expire(now_ms);
+        self.end(actor, id);
+        if let Some(g) = self.gestures.iter().find(|g| g.target.overlaps(&target)) {
+            return Err(SessionError::Held { holder: g.actor });
+        }
+        self.gestures.push(Gesture {
+            actor,
+            id,
+            target,
+            last: now_ms,
+            step: None,
+        });
+        Ok(())
+    }
+
     /// The next value of gesture `id`, on the target it began on. A gesture
     /// not open begins here, so a caller with no natural begin (a MIDI
     /// knob) only sends values and lets the lease end it.
@@ -702,6 +728,38 @@ mod tests {
         s.undo(client).unwrap();
         assert_eq!(s.project(), &start, "the drag was one step");
         assert!(!s.history().can_undo());
+    }
+
+    /// A finger that lands holds its control before it moves; lifting it
+    /// unmoved leaves no step.
+    #[test]
+    fn a_grab_holds_before_the_first_value() {
+        let mut s = Session::new(Project::factory());
+        let (user, client) = (Actor::User, Actor::Client(1));
+        let tempo = Target::Tempo(SongId(0));
+        s.grab(user, 1, tempo.clone(), 0.0).unwrap();
+        assert_eq!(
+            s.apply(client, None, set_tempo(90.0), 10.0),
+            Err(SessionError::Held { holder: user })
+        );
+        assert_eq!(
+            s.grab(client, 1, tempo.clone(), 10.0),
+            Err(SessionError::Held { holder: user })
+        );
+        assert!(s.end(user, 1));
+        assert_eq!(s.rev(), 0, "an unmoved finger changes nothing");
+        assert!(!s.history().can_undo());
+
+        s.grab(user, 2, tempo, 20.0).unwrap();
+        assert_eq!(
+            s.update(user, 2, set_swing(0.2), 30.0),
+            Err(SessionError::Retargeted)
+        );
+        assert!(s.update(user, 2, set_tempo(100.0), 30.0).unwrap());
+        assert!(s.update(user, 2, set_tempo(101.0), 40.0).unwrap());
+        s.end(user, 2);
+        s.undo(user).unwrap();
+        assert!(!s.history().can_undo(), "the whole drag was one step");
     }
 
     /// Edits the gesture's step does not commute with seal it: the values
