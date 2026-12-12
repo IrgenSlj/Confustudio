@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, records } from '../host.js';
-import { FakeAudioContext, FakeAudioWorkletNode, readWav, settle } from './fake-audio.js';
+import { FakeAudioContext, FakeAudioWorkletNode, FakeDevices, readWav, settle } from './fake-audio.js';
 
 const site = process.env.CONFU_SITE;
 assert.ok(site, 'run through `cargo xtask web test`');
@@ -39,7 +39,7 @@ const pedals = JSON.parse(patch)
 async function start(t, options = {}) {
   const context = new FakeAudioContext(options);
   await context.audioWorklet.addModule(worklet);
-  const audio = new Audio(context, wasm, module, () => patch);
+  const audio = new Audio(context, wasm, module, () => patch, context.devices);
   await audio.boot();
   t.after(() => audio.close());
   return { context, audio };
@@ -419,12 +419,118 @@ test('pattern.D8: a processor that stops reporting while the audio runs is rebui
   await audio.resume();
   audio.node.port.other.held = true;
   const reason = rebuilt(audio);
+  // The clock runs on: the device is there, the processor is not.
+  context.render(1);
   t.mock.timers.tick(STALL_MS / 2);
   assert.equal(context.nodes.length, 1, 'one quiet check is not a stall');
+  context.render(1);
   t.mock.timers.tick(STALL_MS / 2);
   assert.equal(await until(context, reason), 'the audio processor stalled');
   assert.equal(context.nodes.length, 2);
   assert.equal(context.nodes[0].done, true, 'the stalled processor was stopped');
+});
+
+test('pattern.B6: the chosen output plays the audio; where a page cannot choose, the system\'s device does', async (t) => {
+  const { context, audio } = await start(t, { devices: new FakeDevices(['usb']) });
+  const moves = [];
+  audio.output.onchange = (output) => moves.push(output.using);
+  assert.equal(audio.output.chooses, true);
+  assert.deepEqual(await audio.output.list(), [{ id: 'usb', label: 'usb' }], 'the system\'s device is not listed');
+  await audio.output.choose('usb');
+  assert.equal(context.sinkId, 'usb');
+  await audio.output.choose('');
+  assert.equal(context.sinkId, '');
+  assert.deepEqual(moves, ['usb', '']);
+
+  const other = await start(t, { chooses: false, devices: new FakeDevices(['usb']) });
+  assert.equal(other.audio.output.chooses, false);
+  await other.audio.output.choose('usb');
+  assert.equal(other.audio.output.using, '');
+});
+
+test('pattern.B6: an output that goes hands the audio to the system\'s device, and takes it back when it returns', async (t) => {
+  const devices = new FakeDevices(['usb']);
+  const { context, audio } = await start(t, { devices });
+  await audio.output.choose('usb');
+  await play(context, audio);
+  await run(context, 0.2);
+  const events = [];
+  audio.oninterrupted = (on) => events.push(['interrupted', on]);
+  audio.output.onchange = (output) => events.push(['using', output.using]);
+  const ticks = audio.status.ticks;
+  devices.pull('usb');
+  await audio.output.queue;
+  assert.equal(context.state, 'running');
+  assert.equal(context.sinkId, '');
+  await run(context, 0.1);
+  assert.ok(audio.status.ticks > ticks, 'playback went on from where it was');
+  devices.plug('usb');
+  await audio.output.queue;
+  assert.equal(context.sinkId, 'usb');
+  assert.deepEqual(events, [['using', ''], ['using', 'usb']], 'no interruption on the way');
+  assert.equal(audio.status.playing, true);
+});
+
+test('pattern.B6: an output that goes while the list cannot name devices still hands the audio over', async (t) => {
+  const devices = new FakeDevices(['usb'], { named: false });
+  const { context, audio } = await start(t, { devices });
+  await audio.output.choose('usb');
+  await play(context, audio);
+  devices.pull('usb');
+  await audio.output.queue;
+  assert.equal(context.state, 'running');
+  assert.equal(context.sinkId, '');
+});
+
+test('pattern.B6: a chosen output that is not there yet plays on the system\'s device until it comes', async (t) => {
+  const devices = new FakeDevices();
+  const { context, audio } = await start(t, { devices });
+  await audio.output.choose('usb');
+  assert.equal(context.sinkId, '');
+  assert.equal(audio.output.wanted, 'usb');
+  devices.plug('usb');
+  await audio.output.queue;
+  assert.equal(context.sinkId, 'usb');
+});
+
+test('pattern.B6: audio that lost its only device waits for a new one or a gesture', async (t) => {
+  const devices = new FakeDevices();
+  const { context, audio } = await start(t, { devices });
+  await play(context, audio);
+  const events = [];
+  audio.oninterrupted = (on) => events.push(on);
+  devices.pull('');
+  await audio.output.queue;
+  assert.equal(context.state, 'suspended');
+  assert.deepEqual(events, [true], 'nothing to play on: the page asks for a gesture');
+  devices.plug('');
+  await audio.output.queue;
+  assert.equal(context.state, 'running');
+  assert.deepEqual(events, [true, false]);
+  assert.equal(context.nodes.length, 1, 'the processor was not the fault');
+});
+
+test('pattern.B6: a clock that stands still while the audio runs asks for the device again, then waits for a gesture', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  const events = [];
+  audio.oninterrupted = (on) => events.push(on);
+  const suspend = t.mock.method(context, 'suspend');
+  // Nothing renders from here: the clock stands.
+  t.mock.timers.tick(STALL_MS / 2);
+  t.mock.timers.tick(STALL_MS);
+  await audio.output.queue;
+  assert.equal(suspend.mock.callCount(), 1, 'it let the device go');
+  assert.equal(context.state, 'running', 'and asked for it again');
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(STALL_MS);
+  await audio.output.queue;
+  assert.equal(context.state, 'suspended');
+  assert.deepEqual(events, [true]);
+  assert.equal(context.nodes.length, 1, 'the processor was not the fault');
+  await audio.resume();
+  assert.deepEqual(events, [true, false]);
 });
 
 test('a closed host leaves no processor running', async (t) => {

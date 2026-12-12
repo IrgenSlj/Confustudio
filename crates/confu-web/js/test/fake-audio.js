@@ -49,9 +49,48 @@ function channel() {
   return [a, b];
 }
 
-export class FakeAudioContext extends EventTarget {
-  constructor({ sampleRate = 48000, renderQuantumSize = 128, cloneModules = true } = {}) {
+/** The page's media devices: output devices a test plugs in and pulls
+ * out. The system's device, sink ID '', is there unless pulled too.
+ * Before the permission that names them, the list hides their IDs. */
+export class FakeDevices extends EventTarget {
+  constructor(ids = [], { named = true } = {}) {
     super();
+    this.ids = new Set(['', ...ids]);
+    this.named = named;
+    this.contexts = [];
+  }
+
+  has(id) {
+    return this.ids.has(id);
+  }
+
+  async enumerateDevices() {
+    const ids = [...this.ids].map((id) => (this.named ? id || 'default' : ''));
+    return ids.map((deviceId) => ({ kind: 'audiooutput', deviceId, label: deviceId, groupId: '' }));
+  }
+
+  plug(id) {
+    this.ids.add(id);
+    this.dispatchEvent(new Event('devicechange'));
+  }
+
+  /** Pulls a device out: a context running on it fails, as a browser's
+   * does (Web Audio 1.1), before the device list changes. */
+  pull(id) {
+    this.ids.delete(id);
+    for (const context of this.contexts) if (context.sinkId === id && context.state === 'running') context.fail();
+    this.dispatchEvent(new Event('devicechange'));
+  }
+}
+
+export class FakeAudioContext extends EventTarget {
+  constructor({ sampleRate = 48000, renderQuantumSize = 128, cloneModules = true, devices = new FakeDevices(), chooses = true } = {}) {
+    super();
+    this.devices = devices;
+    devices.contexts.push(this);
+    this.sinkId = '';
+    // A browser that lets no page choose the output.
+    if (!chooses) this.setSinkId = undefined;
     this.sampleRate = sampleRate;
     this.renderQuantumSize = renderQuantumSize;
     this.cloneModules = cloneModules;
@@ -76,14 +115,35 @@ export class FakeAudioContext extends EventTarget {
     };
   }
 
+  /** Seconds rendered: the clock stands still between renders. */
+  get currentTime() {
+    return this.frame / this.sampleRate;
+  }
+
   setState(state) {
+    if (state === this.state) return;
     this.state = state;
     this.dispatchEvent(new Event('statechange'));
   }
 
   async resume() {
     if (this.state === 'interrupted') throw new DOMException('the device holds the audio', 'InvalidStateError');
+    if (!this.devices.has(this.sinkId)) throw new DOMException('no output device', 'InvalidAccessError');
     this.setState('running');
+  }
+
+  async setSinkId(id) {
+    if (!this.devices.has(id)) throw new DOMException(`no output device ${id}`, 'NotFoundError');
+    if (id === this.sinkId) return;
+    this.sinkId = id;
+    this.dispatchEvent(new Event('sinkchange'));
+  }
+
+  /** The device failed: the context lets it go and suspends, firing
+   * `error` and then `statechange` (Web Audio 1.1). */
+  fail() {
+    this.dispatchEvent(new Event('error'));
+    this.setState('suspended');
   }
 
   async suspend() {

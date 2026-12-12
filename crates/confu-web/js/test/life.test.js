@@ -53,12 +53,12 @@ test('pattern.F2: each capability comes from the API that serves it', () => {
   assert.deepEqual(without((b) => (b.navigator.canShare = () => false)), ['share']);
   assert.deepEqual(without((b) => delete b.navigator.canShare), ['share']);
   assert.deepEqual(without((b) => (b.navigator.canShare = () => { throw new TypeError(); })), ['share']);
-  // The output is chosen on the context, or else through a media element.
+  // The output is chosen on the context; a media element's does not count.
   assert.deepEqual(without((b) => (b.AudioContext = class {})), ['output-select']);
   assert.deepEqual(without((b) => {
     b.AudioContext = class {};
     b.HTMLMediaElement = class { setSinkId() {} };
-  }), []);
+  }), ['output-select']);
 });
 
 test('pattern.F6: a touch may start audio as the finger lifts, a mouse as it presses', () => {

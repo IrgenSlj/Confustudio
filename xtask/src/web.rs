@@ -69,7 +69,13 @@ fn build(record: bool) -> Result<PathBuf> {
     let site = root.join("target/site/next");
     std::fs::create_dir_all(&site).map_err(|e| format!("{}: {e}", site.display()))?;
     copy(&wasm, &site.join("confu_web.wasm"))?;
-    for file in ["index.html", "host.js", "life.js", "worklet.js"] {
+    for file in [
+        "index.html",
+        "host.js",
+        "life.js",
+        "output.js",
+        "worklet.js",
+    ] {
         copy(
             &root.join("crates/confu-web/js").join(file),
             &site.join(file),

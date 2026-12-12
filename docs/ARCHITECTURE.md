@@ -142,13 +142,19 @@ taps, N inputs and MIDI out; the host maps ports to devices.
   with the graph. Each start remembers the tracks it played, so its end
   and expression follow it through a selection change or a live edit; a
   port that goes ends its notes.
-- Browser: output by sink ID where the browser supports it, otherwise
-  through a media element (latency measured) or the default device; input
-  with echo cancellation, noise suppression and gain control off; the audio
-  session switches to play-and-record while input is armed.
-- Route loss falls back to the default device with a notice and restores
-  when the device returns (`sinkchange`, context `error`, `devicechange`,
-  and a stall watchdog where those events are missing).
+- Browser: output by sink ID where the context can choose one, otherwise
+  the system's device, chosen in the system's settings. Not through a
+  media element: that adds a buffer of unknown length, and the context's
+  output clock, which A1 maps through, would describe a route that no
+  longer reaches the speakers. Input with echo cancellation, noise
+  suppression and gain control off; the audio session switches to
+  play-and-record while input is armed.
+- Route loss: a device that goes suspends the context and fires `error`;
+  the browser moves nothing. The host moves the audio to the system's
+  device with a notice, and back on `devicechange` when the chosen one
+  returns. A clock that stands still while the context runs is a device
+  gone without the event: the host asks for one again, then waits for a
+  gesture or a new device, as it does when no device is left.
 
 **B7 Voice allocation.** Every polyphonic instrument allocates its
 preallocated voices with one allocator (`confu_dsp::voice`). Steal order:

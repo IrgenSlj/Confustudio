@@ -2,6 +2,8 @@
 // engine, checks its hello (F5), sends loads and edits in order, reports
 // its status, and rebuilds it when it fails (D8).
 
+import { Output } from './output.js';
+
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
 export const PROTOCOL = 15;
 /** Edits in flight before the host stops sending and asks for a resync. */
@@ -108,23 +110,25 @@ export class Refused extends Error {}
  * - `onfailure(error)`: no new processor would start; the audio is off
  *   until the page reloads.
  * - `onwarning(text)`.
+ *
+ * `output` is where the audio plays (B6).
  */
 export class Audio {
   /** Fetches the engine and the worklet script and starts the engine on
    * `context`. */
-  static async start(context, { wasm, worklet, state }) {
+  static async start(context, { wasm, worklet, state, devices = globalThis.navigator?.mediaDevices }) {
     // Asked of the server every time: an engine older than this page is a
     // stale copy, which the hello would refuse (F5).
     const response = await fetch(wasm, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
     const bytes = await response.arrayBuffer();
     await context.audioWorklet.addModule(worklet);
-    const audio = new Audio(context, bytes, await WebAssembly.compile(bytes), state);
+    const audio = new Audio(context, bytes, await WebAssembly.compile(bytes), state, devices);
     await audio.boot();
     return audio;
   }
 
-  constructor(context, bytes, module, state) {
+  constructor(context, bytes, module, state, devices) {
     this.context = context;
     this.bytes = bytes;
     this.module = module;
@@ -145,6 +149,8 @@ export class Audio {
     this.suspending = false;
     this.cloneModules = true;
     this.onstatus = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = undefined;
+    this.output = new Output(context, devices);
+    this.output.onsettle = () => this.stateChanged();
     context.addEventListener?.('statechange', () => this.stateChanged());
   }
 
@@ -287,17 +293,38 @@ export class Audio {
     this.onrebuild?.(reason);
   }
 
-  /** Rebuilds a processor that stopped reporting while the audio runs,
-   * and passes on the device's underruns. */
+  /** Watches a running context: a clock that stands still is a device
+   * gone without an event (B6), a processor that stops reporting while
+   * the clock runs is rebuilt (D8). Passes on the device's underruns. */
   watchStatus() {
+    const context = this.context;
     let seen = this.reports;
+    let time = context.currentTime;
     let quiet = 0;
+    let still = 0;
+    let tried = false;
     const every = STALL_MS / 2;
     this.watch = setInterval(() => {
-      const underruns = this.context.playbackStats?.underrunEvents ?? this.underruns;
+      const underruns = context.playbackStats?.underrunEvents ?? this.underruns;
       if (underruns > this.underruns) this.node?.port.postMessage({ type: 'underrun', count: underruns - this.underruns });
       this.underruns = underruns;
-      if (this.context.state !== 'running' || this.reports !== seen) {
+      if (context.state !== 'running') {
+        seen = this.reports;
+        time = context.currentTime;
+        quiet = still = 0;
+        return;
+      }
+      if (context.currentTime !== time) {
+        time = context.currentTime;
+        still = 0;
+        tried = false;
+      } else if (++still * every >= STALL_MS) {
+        quiet = still = 0;
+        this.output.stalled(tried);
+        tried = true;
+        return;
+      }
+      if (this.reports !== seen) {
         seen = this.reports;
         quiet = 0;
       } else if (++quiet * every >= STALL_MS) {
@@ -312,7 +339,7 @@ export class Audio {
 
   stateChanged() {
     const state = this.context.state;
-    const interrupted = state !== 'running' && state !== 'closed' && !this.suspending;
+    const interrupted = state !== 'running' && state !== 'closed' && !this.suspending && !this.output.busy;
     if (interrupted !== this.interrupted) {
       this.interrupted = interrupted;
       this.oninterrupted?.(interrupted);
@@ -339,6 +366,7 @@ export class Audio {
 
   close() {
     this.stopWatching();
+    this.output.close();
     if (this.node) retire(this.node);
     this.node = undefined;
   }

@@ -20,8 +20,9 @@ export const CAPABILITIES = [
 export function capabilities(scope = globalThis) {
   const nav = scope.navigator ?? {};
   const has = {
-    // Directly, or through a media element (B6).
-    'output-select': [scope.AudioContext, scope.HTMLMediaElement].some((t) => typeof t?.prototype?.setSinkId === 'function'),
+    // On the context only: a media element's route bypasses the context's
+    // output clock (B6).
+    'output-select': typeof scope.AudioContext?.prototype?.setSinkId === 'function',
     'audio-input': typeof nav.mediaDevices?.getUserMedia === 'function',
     'midi': typeof nav.requestMIDIAccess === 'function',
     // A library folder, and saving over the file that was opened.
