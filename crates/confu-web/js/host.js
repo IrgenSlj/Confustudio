@@ -8,6 +8,8 @@ import { Output } from './output.js';
 export const PROTOCOL = 15;
 /** Edits in flight before the host stops sending and asks for a resync. */
 export const WINDOW = 64;
+/** Loads in flight before the host stops sending and asks for a resync. */
+export const LOADS = 4;
 /** Status reports may stop this long before the processor counts as stalled. */
 export const STALL_MS = 1000;
 
@@ -104,8 +106,9 @@ export class Refused extends Error {}
  * Events, each a property the page sets:
  * - `onstatus(status, at, bytes)`: about 30 a second; `at` is the context
  *   frame, and `bytes` the status as it came, for this call only.
- * - `onresync()`: edits outran the engine and were dropped. The page sends
- *   its state again, as a live load and records, and releases what it holds.
+ * - `onresync()`: edits or loads outran the engine, or came while a new
+ *   processor started, and were dropped. The page sends its state again,
+ *   as a live load and records, and releases what it holds.
  * - `onrebuild(reason)`: a new processor took over a failed one, with the
  *   page's state and the transport restored.
  * - `oninterrupted(on)`: the device took the audio away, or gave it back.
@@ -185,7 +188,6 @@ export class Audio {
     }
     this.hello = hello;
     this.ticket = this.drained = 0;
-    this.behind = false;
     this.presses = [];
     node.port.onmessage = (e) => this.receive(node, e.data);
     node.onprocessorerror = () => node === this.node && this.recover('the audio processor failed');
@@ -216,19 +218,26 @@ export class Audio {
     } else if (m.type === 'drained') {
       this.drained = m.ticket;
       this.sounded(m.ticket, m.at);
-      if (this.behind && this.drained === this.ticket) {
-        this.behind = false;
-        this.onresync?.();
-      }
+      this.caughtUp();
     } else if (m.type === 'loaded' || m.type === 'rejected') {
       const load = this.loads.get(m.id);
       this.loads.delete(m.id);
       if (m.type === 'loaded') load?.resolve();
       else load?.reject(new Refused(text(m.bytes)));
+      this.caughtUp();
     } else if (m.type === 'overflow') {
       this.behind = true;
     } else if (m.type === 'warning') {
       this.onwarning?.(m.text);
+    }
+  }
+
+  /** Once nothing it sent is in flight, a host that dropped something
+   * asks the page for its state. */
+  caughtUp() {
+    if (this.behind && this.drained === this.ticket && !this.loads.size) {
+      this.behind = false;
+      this.onresync?.();
     }
   }
 
@@ -275,18 +284,28 @@ export class Audio {
 
   /** Loads patch JSON: a fresh load stops the transport at its start; a
    * patch that carries modules keeps them and the transport running. It
-   * is sent at once, so it applies in order with the edits around it. A
-   * patch the engine refuses was compiled by the page, so the processor is
-   * suspect: the host retries once on a new one, on the same context. */
+   * is sent at once, so it applies in order with the edits around it.
+   *
+   * A patch is made for the processor running when it is given, and never
+   * goes to another: a new one starts from the page's whole state, taken
+   * after it. Past the window, or while behind, a load is dropped, and
+   * `onresync` follows once the engine catches up. A patch the engine
+   * refuses was compiled by the page, so the processor is suspect: a new
+   * one, on the same context, loads the page's state stopped at its start,
+   * and fails the load with its reason if it refuses that too. */
   async load(patch) {
-    for (let attempt = 0; ; attempt++) {
-      if (this.rebuilding) await this.rebuilding;
-      try {
-        return await this.send(patch);
-      } catch (error) {
-        if (attempt) throw error;
-        if (error instanceof Refused) await this.rebuild('the engine refused a load', { playing: false, ticks: 0 }, false);
-      }
+    const node = this.node;
+    if (this.rebuilding) await this.rebuilding;
+    if (this.node !== node) return;
+    if (this.behind || this.loads.size >= LOADS) {
+      this.behind = true;
+      return;
+    }
+    try {
+      await this.send(patch);
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      await this.rebuild('the engine refused a load', { playing: false, ticks: 0 });
     }
   }
 
@@ -300,10 +319,10 @@ export class Audio {
   }
 
   /** Replaces the processor on the same context (D8): loads the page's
-   * state, unless `restore` is false, and puts the transport back. One
-   * rebuild runs at a time; a second request joins it. */
-  rebuild(reason, transport, restore = true) {
-    this.rebuilding ??= this.replace(reason, transport, restore).finally(() => {
+   * whole state and puts the transport back. One rebuild runs at a time;
+   * a second request joins it. */
+  rebuild(reason, transport) {
+    this.rebuilding ??= this.replace(reason, transport).finally(() => {
       this.rebuilding = undefined;
     });
     return this.rebuilding;
@@ -314,15 +333,22 @@ export class Audio {
     this.rebuild(reason).catch((error) => this.onfailure?.(error));
   }
 
-  async replace(reason, transport, restore) {
+  async replace(reason, transport) {
     const { playing = false, ticks = 0 } = transport ?? this.status ?? {};
     this.stopWatching();
     if (this.node) retire(this.node);
     this.node = undefined;
-    for (const load of this.loads.values()) load.reject(new Error(reason));
+    // The page's state holds what the loads in flight would have made.
+    const superseded = [...this.loads.values()];
     this.loads.clear();
-    await this.boot();
-    if (restore && this.state) await this.send(this.state());
+    try {
+      await this.boot();
+      if (this.state) await this.send(this.state());
+    } catch (error) {
+      for (const load of superseded) load.reject(error);
+      throw error;
+    }
+    for (const load of superseded) load.resolve();
     if (ticks || playing) this.edit(records.join(records.seek(ticks), ...(playing ? [records.play()] : [])));
     this.onrebuild?.(reason);
   }

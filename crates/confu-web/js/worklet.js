@@ -34,7 +34,7 @@ const BLOCK_EDITS = 16;
 const BLOCK_BYTES = 12 * 1024;
 /** The edit backlog the worklet holds before dropping edits. Previews
  * (edits with a key) stop short of it so commits and releases still fit.
- * Loads always queue: each replaces what came before it. */
+ * Loads always queue: the host bounds them. */
 const QUEUE_EDITS = 128;
 const QUEUE_BYTES = 256 * 1024;
 const PREVIEW_EDITS = QUEUE_EDITS - BLOCK_EDITS;

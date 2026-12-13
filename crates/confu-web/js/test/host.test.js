@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Audio, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, records } from '../host.js';
+import { Audio, LOADS, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, records } from '../host.js';
 import { FakeAudioContext, FakeAudioWorkletNode, FakeDevices, readWav, settle } from './fake-audio.js';
 
 const site = process.env.CONFU_SITE;
@@ -29,6 +29,31 @@ function live(slots) {
   const song = JSON.parse(patch);
   const carry = song.modules.filter((m) => !slots.includes(m.slot)).map((m) => [m.slot, m.slot]);
   return JSON.stringify({ ...song, carry });
+}
+
+/** The song without the modules in `slots` and their cables: what the
+ * page holds after removing a track. */
+function without(slots) {
+  const song = JSON.parse(patch);
+  const kept = (slot) => !slots.includes(slot);
+  return {
+    ...song,
+    modules: song.modules.filter((m) => kept(m.slot)),
+    cables: song.cables.filter((c) => kept(c.from[0]) && kept(c.to[0])),
+    midi: song.midi.filter((r) => kept(r.slot)),
+  };
+}
+
+/** A note record (crates/confu-engine/src/protocol.rs). */
+function note(slot, on) {
+  const bytes = new Uint8Array(16);
+  const v = new DataView(bytes.buffer);
+  v.setUint16(0, 2, true);
+  v.setUint16(2, 12, true);
+  v.setUint16(4, slot, true);
+  bytes[6] = on ? 1 : 0;
+  v.setFloat32(12, 1, true);
+  return bytes.buffer;
 }
 
 /** Slots of the song's pedals. */
@@ -337,21 +362,114 @@ test('audio-host.live-pedal-edits-faster-than-they-build: each lands, in order, 
   assert.equal(audio.status.playing, true);
 });
 
-test('a patch the engine refuses twice fails with its reason', async (t) => {
+test('a song the engine refuses on a new processor too fails with its reason', async (t) => {
   const { context, audio } = await start(t);
-  await assert.rejects(until(context, audio.load('{"not": "a patch"')), Refused);
-  assert.equal(context.nodes.length, 2, 'it was retried on a new processor');
+  const broken = '{"not": "a patch"';
+  audio.state = () => broken;
+  await assert.rejects(until(context, audio.load(broken)), Refused);
+  assert.equal(context.nodes.length, 2, 'it was tried on a new processor');
 });
+
+/** The patches each processor made after this call is sent, parsed. */
+function loadsSent(audio) {
+  const sent = [];
+  const make = audio.makeNode.bind(audio);
+  audio.makeNode = (options) => {
+    const node = make(options);
+    const loads = [];
+    sent.push(loads);
+    const post = node.port.postMessage.bind(node.port);
+    node.port.postMessage = (m, transfer) => {
+      if (m.type === 'load') loads.push(JSON.parse(new TextDecoder().decode(m.bytes)));
+      post(m, transfer);
+    };
+    return node;
+  };
+  return sent;
+}
+
+/** Makes the processor refuse its next load, as a broken one would. */
+function mangle(audio) {
+  const port = audio.node.port;
+  const post = port.postMessage.bind(port);
+  port.postMessage = (m, transfer) =>
+    post(m.type === 'load' ? { ...m, bytes: new Uint8Array([0x7b]).buffer } : m, transfer);
+}
+
+{
+  const id = 'audio-host.new-processor-gets-whole-patch';
+  test(`${id}: a replacement during a pedal edit loads the whole song, the removed track gone, no note held`, async (t) => {
+    const { context, audio } = await start(t);
+    await until(context, audio.load(patch));
+    const song = JSON.parse(patch);
+    const synth = song.modules.findLast((m) => m.type === 'confu.synth').slot;
+    const track = song.cables.find((c) => c.to[0] === synth).from[0];
+    audio.edit(note(synth, true));
+    await run(context, 0.2);
+    assert.ok(Math.max(...audio.status.peak) > 0, 'the held note sounds');
+    const sent = loadsSent(audio);
+    let resyncs = 0;
+    audio.onresync = () => resyncs++;
+    const replaced = rebuilt(audio);
+
+    // The pedal edit is in flight when the processor fails.
+    const edit = audio.load(live([pedals[0]]));
+    trap(audio);
+    context.render(2);
+    await settle(1);
+    assert.ok(audio.rebuilding && !audio.node, 'a new processor starts');
+    // While it starts, the page removes the track and lets the note go:
+    // a live delta against the old processor, and a release it never held.
+    const removed = without([track, synth]);
+    audio.state = () => JSON.stringify(removed);
+    const carry = removed.modules.map((m) => [m.slot, m.slot]);
+    const stale = audio.load(JSON.stringify({ ...removed, carry }));
+    assert.equal(audio.edit(note(synth, false)), false, 'the release waits for the new processor');
+
+    await until(context, replaced);
+    await until(context, Promise.all([edit, stale]));
+    assert.deepEqual(sent, [[removed]], 'one load, the whole song, before any delta');
+    await run(context, 0.5);
+    assert.equal(resyncs, 1, 'the dropped release comes back with the resync');
+    assert.equal(Math.max(...audio.status.peak), 0, 'no note hangs');
+  });
+
+  test(`${id}: a refused live load is retried as the whole song`, async (t) => {
+    const { context, audio } = await start(t);
+    await play(context, audio);
+    await run(context, 0.2);
+    const sent = loadsSent(audio);
+    mangle(audio);
+    await until(context, audio.load(live([pedals[0]])));
+    assert.deepEqual(sent, [[JSON.parse(patch)]]);
+    await run(context, 0.1);
+    assert.equal(audio.status.playing, false, 'stopped at the start');
+    assert.equal(audio.status.ticks, 0);
+  });
+
+  test(`${id}: loads past the window wait for a resync`, async (t) => {
+    const { context, audio } = await start(t);
+    await play(context, audio);
+    await run(context, 0.1);
+    let resyncs = 0;
+    audio.onresync = () => resyncs++;
+    const loads = [];
+    for (let i = 0; i < LOADS + 2; i++) loads.push(audio.load(live([pedals[i % pedals.length]])));
+    assert.equal(audio.loads.size, LOADS, 'the rest were dropped');
+    await until(context, Promise.all(loads));
+    await run(context, 0.1);
+    assert.equal(resyncs, 1, 'once caught up, the page sends its state');
+    await until(context, audio.load(live(pedals)));
+    assert.equal(audio.loads.size, 0, 'then loads flow again');
+    assert.equal(audio.status.playing, true);
+  });
+}
 
 test('audio-host.rejected-song-load-recovers-new-song: on the same context, stopped', async (t) => {
   const { context, audio } = await start(t);
   await play(context, audio);
   await run(context, 0.2);
-  // The first processor mangles the next load, as a broken one would.
-  const port = audio.node.port;
-  const post = port.postMessage.bind(port);
-  port.postMessage = (m, transfer) =>
-    post(m.type === 'load' ? { ...m, bytes: new Uint8Array([0x7b]).buffer } : m, transfer);
+  mangle(audio);
   let reason;
   audio.onrebuild = (r) => (reason = r);
   await until(context, audio.load(patch));
