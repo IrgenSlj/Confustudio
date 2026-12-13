@@ -152,3 +152,19 @@ fn a_refused_load_leaves_the_one_being_built() {
     assert!(host.load("{\"not\": \"a patch\"") > 0);
     assert_eq!(host.stage(), MODULES - 1);
 }
+
+#[test]
+fn the_click_is_heard_beside_the_music_and_never_metered() {
+    let host = Host::new();
+    const CLICK: [u8; 8] = [10, 0, 4, 0, 1, 0, 0, 0];
+    let len = host.put(&CLICK);
+    // SAFETY: a live engine.
+    assert_eq!(unsafe { confu_apply(host.0, len) }, len);
+    host.play();
+    let heard = (0..40).map(|_| host.block()).fold(0.0, f32::max);
+    assert!(heard > 0.1, "the first beat clicks: {heard}");
+    // SAFETY: a live engine; the status is `status::LEN` bytes.
+    let s = unsafe { core::slice::from_raw_parts(confu_status(host.0), confu_web::status::LEN) };
+    let metered = f32::from_le_bytes(s[56..60].try_into().unwrap());
+    assert_eq!(metered, 0.0, "the program is silent");
+}

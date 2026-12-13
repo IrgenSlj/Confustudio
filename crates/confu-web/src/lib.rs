@@ -268,7 +268,8 @@ pub unsafe extern "C" fn confu_apply(web: *mut Web, len: u32) -> u32 {
 }
 
 /// Renders `frames`, at most the block size, into the output buffers and
-/// returns how many it rendered.
+/// returns how many it rendered. The metronome's click joins the program
+/// pair, after the peak is read.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
@@ -286,6 +287,13 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     web.engine.process(left, right);
     for (peak, side) in web.peak.iter_mut().zip([&*left, &*right]) {
         *peak = side.iter().fold(*peak, |m, x| m.max(x.abs()));
+    }
+    // The click plays beside the music: heard, never metered.
+    let click = web.engine.click_buffer();
+    for side in [left, right] {
+        for (x, c) in side.iter_mut().zip(click) {
+            *x += c;
+        }
     }
     web.untimed = n;
     n as u32
