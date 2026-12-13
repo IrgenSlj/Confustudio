@@ -147,12 +147,21 @@ class Page {
     return this.eval(`document.getElementById('state').textContent`);
   }
 
-  /** Waits until `expression` is true, or fails saying what the page says. */
+  /** Waits until `expression` is true, or fails saying what the page says.
+   * A throw counts as not yet: a page still parsing has no elements. */
   async until(expression, what, ms = 5000) {
     const end = Date.now() + ms;
     for (;;) {
-      if (await this.eval(expression)) return;
-      if (Date.now() > end) throw new Error(`${what}, not within ${ms} ms: the page says "${await this.say()}"`);
+      let threw;
+      try {
+        if (await this.eval(expression)) return;
+      } catch (error) {
+        threw = error;
+      }
+      if (Date.now() > end) {
+        const why = threw ? threw.message : `the page says "${await this.say()}"`;
+        throw new Error(`${what}, not within ${ms} ms: ${why}`);
+      }
       await new Promise((done) => setTimeout(done, 25));
     }
   }
@@ -200,9 +209,11 @@ async function journey(name, run) {
     const note = await run();
     results.push(true);
     console.log(`ok - audio-host.browser-journeys: ${name} (${Date.now() - began} ms)${note ? `: ${note}` : ''}`);
+    return true;
   } catch (error) {
     results.push(false);
     console.log(`not ok - audio-host.browser-journeys: ${name}: ${error.message}`);
+    return false;
   }
 }
 
@@ -268,25 +279,27 @@ try {
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
   const mod = (await page.eval('/Mac|iP(hone|ad|od)/.test(navigator.platform)')) ? 4 : 2;
 
-  await journey('boot, start the audio, play and hear', () => boot(page, url));
-  await journey('a live edit and its undo while the song plays', () => editAndUndo(page, mod));
-  let slowed = false;
-  await journey(`a ${SLOWDOWN}x CPU slowdown reaches the audio thread, or is shown not to`, async () => {
-    const plain = await loadOver(page);
-    await page.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
-    const slow = await loadOver(page);
-    slowed = slow >= plain * (SLOWDOWN / 2) && slow - plain >= 2;
-    if (!Number.isFinite(plain) || !Number.isFinite(slow)) throw new Error(`the footer reads no load: "${await page.say()}"`);
-    return `load ${plain}% plain, ${slow}% slowed: ${slowed ? 'it reaches the audio thread' : 'it does not reach the audio thread, so no slowed run'}`;
-  });
-  if (slowed) await journey(`the edit and its undo at a ${SLOWDOWN}x slowdown`, () => editAndUndo(page, mod));
-  await page.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  await journey('stop, and the speakers fall silent', () => stop(page));
-  await journey('reload, and the song plays again', async () => {
-    const { dropouts, late } = await page.figures();
-    await boot(page, url);
-    return `before the reload: ${dropouts} dropouts, ${late} late events`;
-  });
+  // The rest start from a playing song, so a failed boot ends the run.
+  if (await journey('boot, start the audio, play and hear', () => boot(page, url))) {
+    await journey('a live edit and its undo while the song plays', () => editAndUndo(page, mod));
+    let slowed = false;
+    await journey(`a ${SLOWDOWN}x CPU slowdown reaches the audio thread, or is shown not to`, async () => {
+      const plain = await loadOver(page);
+      await page.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
+      const slow = await loadOver(page);
+      slowed = slow >= plain * (SLOWDOWN / 2) && slow - plain >= 2;
+      if (!Number.isFinite(plain) || !Number.isFinite(slow)) throw new Error(`the footer reads no load: "${await page.say()}"`);
+      return `load ${plain}% plain, ${slow}% slowed: ${slowed ? 'it reaches the audio thread' : 'it does not reach the audio thread, so no slowed run'}`;
+    });
+    if (slowed) await journey(`the edit and its undo at a ${SLOWDOWN}x slowdown`, () => editAndUndo(page, mod));
+    await page.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await journey('stop, and the speakers fall silent', () => stop(page));
+    await journey('reload, and the song plays again', async () => {
+      const { dropouts, late } = await page.figures();
+      await boot(page, url);
+      return `before the reload: ${dropouts} dropouts, ${late} late events`;
+    });
+  }
   if (page.errors.length) {
     results.push(false);
     console.log(`not ok - audio-host.browser-journeys: the page threw: ${page.errors.join('; ')}`);
