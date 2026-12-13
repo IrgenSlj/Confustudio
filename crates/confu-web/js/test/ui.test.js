@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Audio } from '../host.js';
+import { Audio, records } from '../host.js';
 import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, modifiers } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 
@@ -317,7 +317,9 @@ test('each frame tells the next what it cost the page, for the stats', (t) => {
   assert.deepEqual(work, [2.5, 2.5]);
 });
 
-test('play and stop from the interface start and stop the engine', async (t) => {
+/** The interface on the real engine, wired as the page wires them, with
+ * the song loaded. */
+async function studio(t) {
   const ui = open();
   const context = new FakeAudioContext();
   await context.audioWorklet.addModule(join(site, 'worklet.js'));
@@ -327,6 +329,7 @@ test('play and stop from the interface start and stop the engine', async (t) => 
   let loading;
   ui.onload = (text) => (loading = audio.load(text));
   ui.onrecords = (bytes) => audio.edit(bytes);
+  audio.onresync = () => ui.resync();
   // A status the interface could not read would end the read there, and
   // the transport keys after it would never reach the engine.
   audio.onstatus = (s, _, bytes) => {
@@ -347,6 +350,11 @@ test('play and stop from the interface start and stop the engine', async (t) => 
     assert.ok(blocks < 200, 'the load never finished');
     await render(1);
   }
+  return { ui, audio, render };
+}
+
+test('play and stop from the interface start and stop the engine', async (t) => {
+  const { ui, audio, render } = await studio(t);
   ui.transport(TRANSPORT.PLAY_PAUSE);
   assert.equal(ui.frame(16), true, 'play went to the engine');
   await render(400);
@@ -361,6 +369,49 @@ test('play and stop from the interface start and stop the engine', async (t) => 
   assert.equal(ui.frame(80), true);
   await render(100);
   assert.equal(audio.status.playing, true);
+});
+
+test('audio-host.stop-lands-under-backpressure: a press the saturated host dropped lands with the resync', async (t) => {
+  const { ui, audio, render } = await studio(t);
+  let time = 0;
+  let resyncs = 0;
+  audio.onresync = () => (resyncs++, ui.resync());
+  const loud = () => Math.max(...audio.status.peak);
+  // Fills the host's window with edits that keep the transport as it is,
+  // then presses `input` in a frame that reads the latest status.
+  const dropped = async (input) => {
+    const keep = audio.status.playing ? records.play : records.stop;
+    while (audio.edit(keep()));
+    ui.frame(time);
+    ui.transport(input);
+    const pressed = audio.status.ticks;
+    assert.equal(ui.frame(time), false, 'the host dropped the press');
+    const before = resyncs;
+    await render(80);
+    assert.equal(resyncs, before + 1, 'the host asked for a resync');
+    ui.frame((time += 16));
+    await render(400);
+    return pressed;
+  };
+
+  ui.transport(TRANSPORT.PLAY_PAUSE);
+  ui.frame((time += 16));
+  await render(400);
+  assert.ok(audio.status.playing && loud() > 0, 'it plays');
+
+  await dropped(TRANSPORT.STOP);
+  assert.equal(audio.status.playing, false, 'Stop stops it');
+  assert.equal(audio.status.ticks, 0, 'at the start');
+  assert.equal(loud(), 0, 'its notes released');
+
+  await dropped(TRANSPORT.PLAY_PAUSE);
+  assert.ok(audio.status.playing && loud() > 0, 'Play plays');
+
+  const pressed = await dropped(TRANSPORT.PLAY_PAUSE);
+  assert.ok(pressed > 0);
+  assert.equal(audio.status.playing, false, 'a pause stops it');
+  assert.equal(audio.status.ticks, pressed, 'where it was pressed');
+  assert.equal(loud(), 0);
 });
 
 /** A WebGL2 context that logs its calls: constants are their names, and

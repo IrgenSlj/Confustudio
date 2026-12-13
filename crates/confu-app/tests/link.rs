@@ -7,13 +7,15 @@
 //! - A graph change keeps the carried modules' sound: the tails the old
 //!   graph rang keep ringing.
 //! - A resync after dropped edits lands on the song, still playing.
+//! - A resync restates the transport a dropped press never got there: Stop
+//!   at the start, a pause where it was pressed, Play playing.
 //! - The player's mutes land on their bar and ride every load.
 
 use std::collections::BTreeSet;
 
 use confu_app::{Link, Message, Outbox};
 use confu_engine::{Engine, Patch, protocol};
-use confu_session::{Actor, Session};
+use confu_session::{Actor, Effect, Session};
 use confu_song::{
     Block, Chain, Command, Cue, Project, Slot, SongId, TopologyEdit, compile as compile_song,
 };
@@ -263,8 +265,8 @@ fn pattern_c12_a_resync_lands_on_the_song_while_playing() {
     let (mut link, mut out) = (Link::default(), Outbox::default());
     let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
     link.sync(compile(session.project()), &mut out);
+    link.effects(&[Effect::Play], None, &mut out);
     deliver(&mut engine, out.take());
-    engine.play();
     render(&mut engine, 12_800);
 
     // Edits the engine never got.
@@ -284,6 +286,73 @@ fn pattern_c12_a_resync_lands_on_the_song_while_playing() {
     let mut fresh = Engine::with_patch(&confu_modules::MODULES, RATE, BLOCK, &final_patch);
     let (a, b) = (from_the_top(&mut engine), from_the_top(&mut fresh));
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+}
+
+#[test]
+fn a_resync_restates_the_transport_a_dropped_press_never_got() {
+    let session = Session::new(Project::legacy_factory());
+    let playing = || {
+        let (mut link, mut out) = (Link::default(), Outbox::default());
+        let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
+        link.sync(compile(session.project()), &mut out);
+        link.effects(&[Effect::Play], None, &mut out);
+        deliver(&mut engine, out.take());
+        assert!(energy(&render(&mut engine, 24_000)) > 0.0, "it sounds");
+        (link, out, engine)
+    };
+    // Renders on, then resyncs; returns the energy of the half second
+    // after.
+    let resync = |link: &mut Link, out: &mut Outbox, engine: &mut Engine| {
+        render(engine, 9_600);
+        link.resync(out);
+        deliver(engine, out.take());
+        let _ = render(engine, 4_800);
+        energy(&render(engine, 24_000))
+    };
+
+    // Stop: the engine stops at the start, its notes released and the
+    // rebuilt pedals quiet.
+    let (mut link, mut out, mut engine) = playing();
+    link.effects(
+        &[Effect::Stop, Effect::Rewind],
+        Some(engine.position()),
+        &mut out,
+    );
+    out.take();
+    render(&mut engine, BLOCK);
+    assert!(engine.playing(), "the dropped Stop left it playing");
+    let after = resync(&mut link, &mut out, &mut engine);
+    assert!(!engine.playing(), "the resync stops it");
+    assert_eq!(engine.position(), 0.0, "at the start");
+    assert_eq!(after, 0.0, "and it falls silent");
+
+    // A pause stops where it was pressed, not where the resync finds it.
+    let (mut link, mut out, mut engine) = playing();
+    let pressed = engine.position();
+    link.effects(&[Effect::Stop], Some(pressed), &mut out);
+    out.take();
+    let after = resync(&mut link, &mut out, &mut engine);
+    assert!(!engine.playing());
+    assert_eq!(engine.position(), pressed);
+    assert_eq!(after, 0.0);
+
+    // Play from stopped plays.
+    let (mut link, mut out, mut engine) = playing();
+    link.effects(&[Effect::Stop, Effect::Rewind], None, &mut out);
+    deliver(&mut engine, out.take());
+    link.effects(&[Effect::Play], None, &mut out);
+    out.take();
+    let after = resync(&mut link, &mut out, &mut engine);
+    assert!(engine.playing(), "the dropped Play plays");
+    assert!(after > 0.0);
+
+    // A resync while playing as told plays on from where it is.
+    let (mut link, mut out, mut engine) = playing();
+    let before = engine.position();
+    render(&mut engine, 9_600);
+    link.resync(&mut out);
+    deliver(&mut engine, out.take());
+    assert!(engine.playing() && engine.position() > before);
 }
 
 /// Whether the engine holds `seq`'s sequencer muted, where `link` last put

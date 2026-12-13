@@ -637,7 +637,7 @@ impl App {
             playing,
         };
         let effects = self.session.transport_step(Input::Clock(clock));
-        self.out.effects(&effects);
+        self.link.effects(&effects, None, &mut self.out);
     }
 
     /// The engine's status as its host reported it at the host's clock
@@ -841,7 +841,8 @@ impl App {
                 Action::Turn { id, command } => self.turn(id, command, now_ms),
                 Action::Transport(input) => {
                     let effects = self.session.transport_step(input);
-                    self.out.effects(&effects);
+                    let playhead = self.playhead(now_ms);
+                    self.link.effects(&effects, playhead, &mut self.out);
                     !effects.is_empty()
                 }
                 Action::Undo => {
@@ -1130,13 +1131,18 @@ impl App {
         self.link.silence(&silent, tick, &mut self.out);
     }
 
-    /// Where the next bar starts on the engine's transport while it plays:
-    /// its last status brought to `now_ms` at the song's tempo.
-    fn next_bar(&self, now_ms: f64) -> Option<f64> {
+    /// Where the engine's playhead is at `now_ms` while it plays: its last
+    /// status brought forward at the song's tempo.
+    fn playhead(&self, now_ms: f64) -> Option<f64> {
         let (status, at) = self
             .engine
             .filter(|&(s, at)| s.flags & PLAYING != 0 && now_ms - at < STALE_MS)?;
-        let ticks = status.ticks + (now_ms - at).max(0.0) / 60_000.0 * self.tempo() * PPQ;
+        Some(status.ticks + (now_ms - at).max(0.0) / 60_000.0 * self.tempo() * PPQ)
+    }
+
+    /// Where the next bar starts on the engine's transport while it plays.
+    fn next_bar(&self, now_ms: f64) -> Option<f64> {
+        let ticks = self.playhead(now_ms)?;
         Some(((ticks / BAR_TICKS).floor() + 1.0) * BAR_TICKS)
     }
 

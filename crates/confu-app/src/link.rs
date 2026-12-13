@@ -10,7 +10,9 @@
 //! The player's mutes ride beside the song: the engine holds them, the song
 //! never does. A change goes out on its own, at the bar it is due, and
 //! every load carries them, so a module built afresh starts as the player
-//! left it.
+//! left it. The transport rides the same way: a resync restates the one
+//! the link last told the engine, so a press the engine never got still
+//! lands.
 
 use std::collections::BTreeSet;
 
@@ -103,33 +105,6 @@ impl Outbox {
             }
         });
     }
-
-    /// Sends what the transport decided.
-    pub fn effects(&mut self, effects: &[Effect]) {
-        self.records(|e| {
-            for effect in effects {
-                match effect {
-                    Effect::Play => {
-                        e.play();
-                    }
-                    Effect::CountIn(beats) => {
-                        e.count_in(*beats);
-                    }
-                    Effect::Stop => {
-                        e.stop();
-                    }
-                    Effect::Rewind => {
-                        e.seek(0.0);
-                    }
-                    // The engine has no cut yet (row
-                    // input.keys-pick-views-tracks-keyboard-page): tails
-                    // ring out. The app sets no tape stop, so the transport
-                    // never asks for one.
-                    Effect::Silence | Effect::TapeStop { .. } | Effect::TapeRelease { .. } => {}
-                }
-            }
-        });
-    }
 }
 
 /// The engine addresses slots and params in 16 bits; no patch has more.
@@ -141,12 +116,36 @@ fn wire(n: u32) -> u16 {
 /// sets.
 const MUTE: &str = "mute";
 
+/// The transport the link last told the engine, which a resync restates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Told {
+    /// Stopped, at this tick when known: where Stop was pressed, or the
+    /// start.
+    Stopped(Option<f64>),
+    /// Playing, from wherever the engine is.
+    Playing,
+    /// Counting this many beats in.
+    CountingIn(u16),
+}
+
 /// What the engine holds, as far as the link has told it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Link {
     held: Option<(Patch, EngineState)>,
     /// The sequencers the engine holds silent, by block.
     silent: BTreeSet<BlockId>,
+    told: Told,
+}
+
+impl Default for Link {
+    /// A fresh load stops the transport at its start.
+    fn default() -> Self {
+        Self {
+            held: None,
+            silent: BTreeSet::new(),
+            told: Told::Stopped(Some(0.0)),
+        }
+    }
 }
 
 impl Link {
@@ -173,13 +172,62 @@ impl Link {
         self.held = Some((next, target));
     }
 
+    /// Sends what the transport decided, with the engine's playhead at the
+    /// press when known: where a pause meant to stop.
+    pub fn effects(&mut self, effects: &[Effect], playhead: Option<f64>, out: &mut Outbox) {
+        out.records(|e| {
+            for effect in effects {
+                match effect {
+                    Effect::Play => {
+                        e.play();
+                        self.told = Told::Playing;
+                    }
+                    Effect::CountIn(beats) => {
+                        e.count_in(*beats);
+                        self.told = Told::CountingIn(*beats);
+                    }
+                    Effect::Stop => {
+                        e.stop();
+                        self.told = Told::Stopped(playhead);
+                    }
+                    Effect::Rewind => {
+                        e.seek(0.0);
+                        if let Told::Stopped(at) = &mut self.told {
+                            *at = Some(0.0);
+                        }
+                    }
+                    // The engine has no cut yet (row
+                    // input.keys-pick-views-tracks-keyboard-page): tails
+                    // ring out. The app sets no tape stop, so the transport
+                    // never asks for one.
+                    Effect::Silence | Effect::TapeStop { .. } | Effect::TapeRelease { .. } => {}
+                }
+            }
+        });
+    }
+
     /// Sends the whole song again after the engine dropped edits: every
-    /// module afresh in a live load, so the transport keeps playing and no
-    /// value a dropped edit left behind survives.
+    /// module afresh in a live load, so no value a dropped edit left
+    /// behind survives, then the transport the link last told it, which a
+    /// dropped press may never have reached. A playing engine plays on
+    /// where it is.
     pub fn resync(&mut self, out: &mut Outbox) {
-        if let Some((held, _)) = &self.held {
-            out.load(self.performed(held).to_live_value(&[]).to_string());
-        }
+        let Some((held, _)) = &self.held else { return };
+        out.load(self.performed(held).to_live_value(&[]).to_string());
+        out.records(|e| match self.told {
+            Told::Stopped(at) => {
+                e.stop();
+                if let Some(tick) = at {
+                    e.seek(tick);
+                }
+            }
+            Told::Playing => {
+                e.play();
+            }
+            Told::CountingIn(beats) => {
+                e.count_in(beats);
+            }
+        });
     }
 
     /// Silences exactly the sequencers in `seqs`: from the transport's
