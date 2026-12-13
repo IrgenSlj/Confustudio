@@ -25,7 +25,7 @@
 <div id="veil"><button id="start" disabled>Start audio</button></div>
 <script type="module">
 import { Audio } from './host.js';
-import { Life, capabilities, onGesture } from './life.js';
+import { Life, capabilities, onGesture, unsupported } from './life.js';
 import { Interface, TRANSPORT } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,9 +46,13 @@ $('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.
 // The interface draws at once; the audio waits for a press, as a browser
 // asks. Until it runs, the veil keeps presses off the canvas: a play with
 // no engine would leave the two apart.
-const song = await (await fetch('song.json', { cache: 'no-cache' })).text();
+// A browser that lacks what the engine and the interface need hears it in
+// one plain sentence, before either is tried.
+const unable = unsupported();
+const song = unable ? '' : await (await fetch('song.json', { cache: 'no-cache' })).text();
 let ui;
-try {
+if (unable) say(unable);
+else try {
   // A theme by name in the address, else the look the device last
   // switched to: a setting of this browser, never song data. Storage can
   // be refused; the look then lasts the visit.

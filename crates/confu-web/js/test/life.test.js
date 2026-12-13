@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CAPABILITIES, Life, activates, capabilities, onGesture } from '../life.js';
+import { CAPABILITIES, Life, REQUIRED, activates, capabilities, onGesture, unsupported } from '../life.js';
 import { settle } from './fake-audio.js';
 
 const repo = new URL('../../../../', import.meta.url);
@@ -205,4 +205,22 @@ test('pattern.F6: a browser without a wake lock or media keys still plays', () =
   life.playing(true);
   life.playing(false);
   life.close();
+});
+
+test('audio-host.unsupported-browser-says-why: a browser that lacks a requirement gets one plain sentence', () => {
+  const able = { WebAssembly, AudioWorkletNode: class {}, WebGL2RenderingContext: class {} };
+  assert.equal(unsupported(able), '', 'this runtime validates the SIMD probe');
+  const noSimd = { ...able, WebAssembly: { validate: () => false } };
+  assert.equal(unsupported(noSimd),
+    'This browser lacks WebAssembly SIMD; the studio needs a browser from 2023 or later.');
+  const broken = { ...able, WebAssembly: { validate() { throw new Error('at line 1'); } } };
+  assert.match(unsupported(broken), /^This browser lacks WebAssembly SIMD;/);
+  assert.equal(unsupported({ WebAssembly }),
+    'This browser lacks AudioWorklet and WebGL2; the studio needs a browser from 2023 or later.');
+  assert.equal(unsupported({}), `This browser lacks ${REQUIRED[0]}, ${REQUIRED[1]} and ${REQUIRED[2]}; `
+    + 'the studio needs a browser from 2023 or later.');
+  // The page says it before it starts either module.
+  const page = readFileSync(new URL('crates/confu-web/js/index.html', repo), 'utf8');
+  const said = page.indexOf('if (unable) say(unable);');
+  assert.ok(said > 0 && said < page.indexOf('Interface.start(') && said < page.indexOf('Audio.start('));
 });

@@ -15,6 +15,40 @@ export const CAPABILITIES = [
   'media-keys',
 ];
 
+/** What nothing runs without: the engine is built with WebAssembly SIMD and
+ * plays in an audio worklet, and the interface draws with WebGL2. */
+export const REQUIRED = ['WebAssembly SIMD', 'AudioWorklet', 'WebGL2'];
+
+/** A module whose one function returns a v128 constant: it validates only
+ * where WebAssembly SIMD does. */
+const SIMD_PROBE = new Uint8Array([
+  0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic, version 1
+  0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7b, // types: () -> v128
+  0x03, 0x02, 0x01, 0x00, // function 0 has type 0
+  0x0a, 0x16, 0x01, 0x14, 0x00, 0xfd, 0x0c, // code: no locals, v128.const
+  ...new Array(16).fill(0), 0x0b, // sixteen zero bytes, end
+]);
+
+/** One plain sentence for a browser that lacks a requirement, else ''.
+ * SIMD sets the oldest that work: those from 2023 on. */
+export function unsupported(scope = globalThis) {
+  const has = {
+    'WebAssembly SIMD': (() => {
+      try {
+        return scope.WebAssembly?.validate(SIMD_PROBE) === true;
+      } catch {
+        return false;
+      }
+    })(),
+    'AudioWorklet': typeof scope.AudioWorkletNode === 'function',
+    'WebGL2': typeof scope.WebGL2RenderingContext === 'function',
+  };
+  const lacks = REQUIRED.filter((name) => !has[name]);
+  if (!lacks.length) return '';
+  const names = lacks.length > 1 ? `${lacks.slice(0, -1).join(', ')} and ${lacks.at(-1)}` : lacks[0];
+  return `This browser lacks ${names}; the studio needs a browser from 2023 or later.`;
+}
+
 /** The capabilities this browser has, as names. Each comes from the API
  * that serves it, never from the browser's name. */
 export function capabilities(scope = globalThis) {
