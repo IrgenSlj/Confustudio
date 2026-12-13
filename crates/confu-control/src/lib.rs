@@ -6,6 +6,7 @@
 //! host frames the lines, passes the time in and runs the jobs.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 extern crate alloc;
 

@@ -1,6 +1,8 @@
 //! The worklet's calls, run natively: a load builds one module a block and
 //! switches whole (B2), and the transport keeps going through a live one.
 
+#![allow(unsafe_code, reason = "drives the engine through its C ABI")]
+
 use confu_web::{
     Web, confu_apply, confu_create, confu_destroy, confu_input, confu_load, confu_output,
     confu_process, confu_stage, confu_status,

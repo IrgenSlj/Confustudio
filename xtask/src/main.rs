@@ -1,5 +1,7 @@
 //! Repository tasks. `cargo xtask help` lists them.
 
+#![forbid(unsafe_code)]
+
 mod check;
 mod json;
 mod layers;

@@ -4,6 +4,7 @@
 //! I/O, so everything here is safe to call from the audio thread.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 #[cfg(test)]
 extern crate std;

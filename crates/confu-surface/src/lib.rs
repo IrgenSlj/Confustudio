@@ -8,6 +8,7 @@
 //! a frame's events and a test feeds it a script.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 extern crate alloc;
 

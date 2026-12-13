@@ -15,6 +15,8 @@
 //!   setter never allocate or free. A [`Stager`] builds the next graph off
 //!   the audio thread; [`Engine::load`] stages and installs in one call.
 
+#![forbid(unsafe_code)]
+
 pub mod bypass;
 pub mod counters;
 pub mod guard;

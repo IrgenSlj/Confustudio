@@ -4,6 +4,8 @@
 //! and never allocate. Items still queued when both halves are gone are
 //! dropped by whichever half goes last.
 
+#![allow(unsafe_code, reason = "a lock-free single-writer ring")]
+
 use crate::sync::{Arc, AtomicUsize, CachePadded, Ordering, UnsafeCell};
 use alloc::boxed::Box;
 use core::mem::MaybeUninit;

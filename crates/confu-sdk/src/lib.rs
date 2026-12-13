@@ -8,6 +8,7 @@
 //! Keep this crate small. A change here must serve at least two modules.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 #[cfg(test)]
 extern crate std;

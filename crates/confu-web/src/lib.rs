@@ -33,6 +33,8 @@
 //! worklet makes its views again after those calls. Nothing else
 //! allocates.
 
+#![allow(unsafe_code, reason = "the C ABI the worklet calls, over a raw handle")]
+
 pub use confu_engine::status;
 
 use confu_engine::counters::{HostCounters, LOAD_BINS};

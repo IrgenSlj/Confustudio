@@ -2,6 +2,8 @@
 //!
 //! Everything that turns "it sounds right" into a number lives here.
 
+#![forbid(unsafe_code)]
+
 pub mod loudness;
 pub mod measure;
 pub mod quality;

@@ -4,6 +4,8 @@
 //! sees the newest complete value, skipping any it was too slow for. Used
 //! for telemetry: meters, scopes, the playhead.
 
+#![allow(unsafe_code, reason = "a triple buffer shares cells without locks")]
+
 use crate::sync::{Arc, AtomicU8, CachePadded, Ordering, UnsafeCell};
 
 /// Set in `back` when it holds a value the reader has not taken.

@@ -2,6 +2,8 @@
 //! on the next block, so two graphs at most share the memory a browser
 //! gives the engine. Its own binary: the count is of every allocation.
 
+#![allow(unsafe_code, reason = "a counting allocator and the C ABI")]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 

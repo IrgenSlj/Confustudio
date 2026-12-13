@@ -18,6 +18,8 @@
 //! a new engine starts: len = ui_patch(ui); read len bytes at ui_output(ui)
 //! ```
 
+#![allow(unsafe_code, reason = "the C ABI the page calls, over a raw handle")]
+
 use confu_song::Project;
 
 use crate::app::App;

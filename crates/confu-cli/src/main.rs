@@ -1,6 +1,8 @@
 //! `confu`: render audio, measure it, export module descriptors, and
 //! serve the control protocol.
 
+#![forbid(unsafe_code)]
+
 mod json;
 mod serve;
 

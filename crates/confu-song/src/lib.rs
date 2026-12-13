@@ -15,6 +15,7 @@
 //! function of its inputs and runs the same natively, in WASM and in tests.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 extern crate alloc;
 

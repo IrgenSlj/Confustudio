@@ -4,6 +4,8 @@
 //! implements [`Module`], then add one line to the `modules!` list and its
 //! feature to `Cargo.toml`. The generic tests in `confu-render` pick it up.
 
+#![forbid(unsafe_code)]
+
 use confu_sdk::{Module, ModuleDescriptor, ModuleFactory};
 
 pub mod acid;

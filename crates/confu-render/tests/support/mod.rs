@@ -3,6 +3,7 @@
 //! `protocol::apply` allocates or frees (B1).
 
 #![allow(dead_code, reason = "each test binary uses a part")]
+#![allow(unsafe_code, reason = "a counting system allocator")]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
