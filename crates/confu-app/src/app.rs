@@ -892,11 +892,10 @@ impl App {
                 Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
                 Action::Select(change) => {
                     self.pinned |= matches!(change, Select::Bar(_));
-                    // On the device the song or pattern chosen is the one
-                    // that plays; the engine starts a pattern at loop end.
+                    // On the device the pattern chosen is the one that
+                    // plays; the engine starts it at loop end.
                     let cue = self.session.cue();
                     let cued = match change {
-                        Select::Song(song) => self.session.cue_to(Cue { song, ..cue }),
                         Select::Pattern(pattern) => self.session.cue_to(Cue { pattern, ..cue }),
                         _ => false,
                     };
