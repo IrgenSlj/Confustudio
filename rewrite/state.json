@@ -24,7 +24,7 @@
     },
     {
       "row": "device.floor-calibrates-ci",
-      "question": "Your old tablet is the floor the budgets must hold on: what model and year is it, and which browser and version does it run? The engine needs a browser from 2023 or later."
+      "question": "The floor device is your 2019 tablet (4 cores at 1.1 GHz, 8 GB). Which browser and version does it run? Its built-in browser updates itself and is new enough; say if you use another."
     }
   ]
 }
