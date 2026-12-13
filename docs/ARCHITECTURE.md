@@ -667,7 +667,8 @@ its budget (a histogram that sets B10's timer errors apart), xruns and
 dropped frames. Counts only rise; a debug panel and telemetry show the
 change between reads.
 
-**G4 One command.** `cargo xtask check` runs exactly what CI runs.
+**G4 One command.** `cargo xtask check` is the gate CI runs; CI adds
+`cargo deny`, the web tests and `ledger verify`.
 
 **G5 Guards.**
 - Own, researched Rust implementations come first. A workspace member may

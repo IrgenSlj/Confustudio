@@ -19,7 +19,7 @@ A question only the owner can answer goes in `rewrite/state.json` under
 
 ## Checks
 
-`cargo xtask check` runs exactly what CI runs: format, layers, ledger shape,
+`cargo xtask check` is the gate: format, layers, ledger shape,
 the manual, dependency and font licences, no ignored tests, a brand-name
 scan, clippy with warnings denied and the test suite. `--fast` skips clippy
 and tests. CI also runs `cargo deny check` (`deny.toml`), the web host's
