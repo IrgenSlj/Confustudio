@@ -30,6 +30,10 @@ jobs:
           workspaces: |
             .
             target/legacy
+      - name: Install cargo-deny, pinned (the cache keeps the binary)
+        run: cargo install cargo-deny --version 0.22.3 --locked
+      - name: Check the whole dependency graph (deny.toml)
+        run: cargo deny --locked check
       - uses: actions/setup-node@v4
         with:
           node-version: 22

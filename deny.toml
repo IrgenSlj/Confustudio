@@ -1,0 +1,18 @@
+# `cargo deny check`, run in CI: advisories, licences, duplicate versions
+# and sources for the whole dependency graph. Direct dependencies are also
+# gated by `ALLOWED_DEPENDENCIES` in xtask/src/check.rs.
+
+[advisories]
+# Defaults: vulnerable, unmaintained and unsound crates fail; yanked warn.
+
+[licenses]
+# The permissive licences the graph uses. A crate offering several
+# (`MIT OR Apache-2.0`) passes when one of them is here.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0", "Zlib"]
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
