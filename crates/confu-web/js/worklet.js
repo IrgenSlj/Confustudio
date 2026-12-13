@@ -42,7 +42,7 @@ const PREVIEW_BYTES = QUEUE_BYTES - BLOCK_BYTES;
 /** Status buffers in flight; a report waits when all are with the page. */
 const STATUS_BUFFERS = 4;
 /** `status::LEN` (crates/confu-engine/src/status.rs): all of it goes to the page. */
-const STATUS_LEN = 484;
+const STATUS_LEN = 500;
 const STATUS_PER_SECOND = 30;
 
 /** Seconds on the best clock the scope has, for load timing only (B10). */
@@ -210,6 +210,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
 
   process(_inputs, outputs) {
     if (!this.web) return false;
+    const start = now();
     const out = outputs[0];
     const frames = out[0]?.length ?? 0;
     // An engine that trapped is in an unknown state: this quantum fades
@@ -226,6 +227,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
         break;
       }
     }
+    // The whole callback, beside the render alone (G3); it reaches the
+    // page with the next status.
+    this.x.confu_callback(this.web, frames, now() - start);
     return true;
   }
 

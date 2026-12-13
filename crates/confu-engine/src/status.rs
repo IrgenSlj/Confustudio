@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (484 now)        |
+//! | 0      | `u16` length of the status in bytes (500 now)        |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -29,6 +29,13 @@
 //! |        | where each sequencer is, in slot order; the rest 0   |
 //! | 356    | [`PLAYHEADS`] × `u16` hits: each one's count, in the |
 //! |        | playheads' order, of the hits it has played          |
+//! | 484    | `f32` the whole callback's load meter, as at 64      |
+//! | 488    | `f32` the longest callback so far, as a share of it  |
+//! | 492    | `u64` callbacks that took their whole budget or more |
+//!
+//! The load at 64 times the engine's render alone; the callback's around
+//! everything the host does in one (edits, staging, collecting the output,
+//! the status), so the gap between the two is the host's own cost.
 //!
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
@@ -36,7 +43,7 @@ use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = HITS_AT + PLAYHEADS * 2;
+pub const LEN: usize = CALLBACK_AT + 16;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -48,6 +55,9 @@ const HEAD_LEN: usize = 4;
 
 /// Where the playheads' hit counts start, two bytes each.
 const HITS_AT: usize = HEADS_AT + PLAYHEADS * HEAD_LEN;
+
+/// Where the whole callback's timing starts.
+const CALLBACK_AT: usize = HITS_AT + PLAYHEADS * 2;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -157,6 +167,12 @@ pub struct Status {
     pub timer_errors: u64,
     /// Where the sequencers are.
     pub playheads: Playheads,
+    /// The whole callback's load meter, as [`Status::load`] is the render's.
+    pub callback_load: f32,
+    /// The longest callback timed so far, as a share of its budget.
+    pub callback_worst: f32,
+    /// Callbacks that took their whole budget or more.
+    pub callback_over: u64,
 }
 
 impl Status {
@@ -200,6 +216,9 @@ impl Status {
             put(at + 2, &[head.pattern, head.step]);
             put(HITS_AT + i * 2, &head.hits.to_le_bytes());
         }
+        put(CALLBACK_AT, &self.callback_load.to_le_bytes());
+        put(CALLBACK_AT + 4, &self.callback_worst.to_le_bytes());
+        put(CALLBACK_AT + 8, &self.callback_over.to_le_bytes());
         b
     }
 
@@ -244,6 +263,9 @@ impl Status {
             dropped_frames: u64_at(80),
             timer_errors: u64_at(88),
             playheads,
+            callback_load: f32_at(CALLBACK_AT),
+            callback_worst: f32_at(CALLBACK_AT + 4),
+            callback_over: u64_at(CALLBACK_AT + 8),
         })
     }
 }
@@ -272,6 +294,9 @@ mod tests {
             dropped_frames: 8,
             timer_errors: 9,
             playheads: heads(&[(3, 1, 5, 0x0201), (9, 0, 63, 0xfffe)]),
+            callback_load: 0.5,
+            callback_worst: 1.5,
+            callback_over: 10,
         }
     }
 

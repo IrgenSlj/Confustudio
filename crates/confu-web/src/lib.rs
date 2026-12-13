@@ -14,6 +14,7 @@
 //!             write records at confu_input(web, n); confu_apply(web, n)
 //!             t = clock; confu_process(web, frames); confu_timed(web, clock - t)
 //!             read channel c of the block at confu_output(web, c)
+//!           confu_callback(web, frames, clock - start of the callback)
 //! on a dropout the page heard of: confu_underrun(web, frames)
 //! now and then: status at confu_status(web), status::LEN bytes
 //! ```
@@ -38,7 +39,7 @@
 pub use confu_engine::status;
 
 use confu_engine::counters::{HostCounters, LOAD_BINS};
-use confu_engine::load::{Overload, Timed, Timing};
+use confu_engine::load::{Load, Overload, Timed, Timing};
 use confu_engine::{Engine, Graph, Patch, Stager, Staging, hello, protocol};
 use confu_rt::trash::{self, Collector, Trash};
 use status::{Playheads, Status};
@@ -69,6 +70,9 @@ pub struct Web {
     untimed: usize,
     timing: Timing,
     overload: Overload,
+    /// The whole callback's windows and meter, beside the render's.
+    callback_timing: Timing,
+    callback_load: Load,
     host: HostCounters,
     /// Patch JSON or control records from the worklet.
     input: Vec<u8>,
@@ -103,6 +107,8 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         untimed: 0,
         timing: Timing::default(),
         overload: Overload::default(),
+        callback_timing: Timing::default(),
+        callback_load: Load::default(),
         host: HostCounters::default(),
         input: Vec::new(),
         error: Vec::new(),
@@ -338,6 +344,30 @@ pub unsafe extern "C" fn confu_timed(web: *mut Web, seconds: f32) -> u32 {
     status::step_number(web.overload.step())
 }
 
+/// The whole callback that played `frames` read `seconds` on the
+/// worklet's clock: edits, staging, rendering, collecting and the status
+/// (G3). Its meter and histogram sit beside the render's; only the
+/// render's load steps the engine.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_callback(web: *mut Web, frames: u32, seconds: f32) {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return;
+    };
+    if frames > 0 {
+        let timed = web
+            .callback_timing
+            .block(seconds, frames as f32 / web.sample_rate);
+        web.host.callback.record_timed(timed);
+        if let Timed::Window { elapsed, period } = timed {
+            web.callback_load.observe(elapsed, period);
+        }
+    }
+}
+
 /// The page heard the device play `frames` without audio (0 when it does
 /// not know how many): counts it and steps the engine as for a full load.
 ///
@@ -400,6 +430,9 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         dropped_frames: host.dropped_frames,
         timer_errors: host.load.timer_errors(),
         playheads,
+        callback_load: web.callback_load.value(),
+        callback_worst: host.callback.worst(),
+        callback_over: host.callback.over(),
     }
     .encode();
     web.status.as_ptr()

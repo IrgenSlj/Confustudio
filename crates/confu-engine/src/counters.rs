@@ -3,8 +3,8 @@
 //!
 //! The engine counts what only it sees ([`Counters`]). The host counts what
 //! only it sees ([`HostCounters`]): how long each block took to render
-//! ([`LoadHistogram`]), the device's underruns and the frames it played without
-//! audio. Every count only rises, so a reader shows the change between two
+//! ([`LoadHistogram`]) and how long each whole callback took, the device's
+//! underruns and the frames it played without audio. Every count only rises, so a reader shows the change between two
 //! reads and never misses one. Nothing here allocates, so a host records on
 //! the audio thread.
 
@@ -184,6 +184,10 @@ impl LoadHistogram {
 pub struct HostCounters {
     /// Render time per block.
     pub load: LoadHistogram,
+    /// Time per whole callback: edits applied, the load staged, the blocks
+    /// rendered and collected, the status sent. A callback that renders
+    /// in time can still overrun here.
+    pub callback: LoadHistogram,
     /// Times the device ran out of audio, as the platform reports them.
     pub xruns: u64,
     /// Frames the device played without the engine's audio: underruns,

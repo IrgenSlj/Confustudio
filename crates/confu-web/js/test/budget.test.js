@@ -48,6 +48,17 @@ const MEMORY_PAGES = 1024;
  * tests/cpu.rs). */
 const SONG_LOAD = 0.5;
 
+/** Staging a load as a share of one block's budget: the patch parsed in
+ * one block, then a module built in each. Measured 2026-12-13 on a laptop,
+ * the heaviest demo inserted, removed and the removal undone: 38% for its
+ * first parse (53% for the first song on a cold engine, in code the
+ * browser has not optimised yet) and 19% warm, so staging stays on the
+ * audio thread. The whole callback peaks at 90% cold and 48% warm, on the
+ * block the new graph switches in, where every fresh module renders
+ * awake: the render's cost, not staging's. The budget, on the warm undo,
+ * catches a parse or a build that grows with the song. */
+const STAGING_SHARE = 1;
+
 const PAGE = 65536;
 
 async function start(t, { realClock = false } = {}) {
@@ -169,4 +180,42 @@ test('pattern.F4: the shipped engine plays the factory song within its load budg
   t.diagnostic(`factory song: mean load ${(load * 100).toFixed(1)}% (budget ${SONG_LOAD * 100}%), meter ${(meter * 100).toFixed(1)}%, worst block ${(worst * 100).toFixed(1)}%`);
   assert.ok(frames > 0 && meter > 0, 'the engine timed no blocks');
   assert.ok(load <= SONG_LOAD, `mean load ${load}`);
+});
+
+test('audio-host.whole-callback-timing: the status times the whole callback beside the render, through a stress run of loads', async (t) => {
+  const { context, audio } = await start(t, { realClock: true });
+  const processor = context.nodes.at(-1).processor;
+  const budget = context.renderQuantumSize / context.sampleRate;
+  // Staging alone, timed as the worklet runs it.
+  const apply = processor.apply.bind(processor);
+  let staging = 0;
+  processor.apply = (offset) => {
+    const began = performance.now();
+    apply(offset);
+    staging = Math.max(staging, (performance.now() - began) / 1000 / budget);
+  };
+  await until(context, audio.load(patch));
+  await play(context, audio, 1);
+  // The heaviest demo's modules inserted, removed, and the removal undone,
+  // each a whole load while the song plays.
+  const staged = {};
+  for (const [step, song] of [['insert', stress], ['remove', patch], ['undo', stress]]) {
+    staging = 0;
+    await until(context, audio.load(song));
+    await play(context, audio, 0.5);
+    staged[step] = staging;
+  }
+  const s = audio.status;
+  const pc = (share) => `${(share * 100).toFixed(0)}%`;
+  t.diagnostic(
+    `render: worst ${pc(s.worst)}, meter ${pc(s.load)}; whole callback: worst ${pc(s.callbackWorst)}, meter ${pc(s.callbackLoad)}, ` +
+      `${s.callbackOver} over budget; staging: ${Object.entries(staged).map(([k, v]) => `${k} ${pc(v)}`).join(', ')} (budget ${pc(STAGING_SHARE)})`,
+  );
+  assert.ok(s.worst > 0 && s.load > 0, 'the render was not timed');
+  // The callback holds the render: never shorter, and counted over budget
+  // exactly when its worst reached it.
+  assert.ok(s.callbackWorst >= s.worst, `callback ${s.callbackWorst} under render ${s.worst}`);
+  assert.ok(s.callbackLoad > 0, 'the callback was not timed');
+  assert.equal(s.callbackOver > 0, s.callbackWorst >= 1);
+  assert.ok(staged.undo <= STAGING_SHARE, `staging took ${pc(staged.undo)} of a block`);
 });

@@ -143,6 +143,9 @@ test('pattern.F5: the page reads the hello and the status as the engine writes t
     xruns: 7,
     droppedFrames: 8,
     timerErrors: 9,
+    callbackLoad: 0.5,
+    callbackWorst: 1.5,
+    callbackOver: 10,
   });
   // Too short, or a length past the bytes: refused.
   assert.equal(decodeHello(fixture('hello.hex').slice(0, 24).buffer), undefined);

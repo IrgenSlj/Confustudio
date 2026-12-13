@@ -62,6 +62,7 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_process",
     "confu_output",
     "confu_timed",
+    "confu_callback",
     "confu_underrun",
     "confu_load_bins",
     "confu_status",
