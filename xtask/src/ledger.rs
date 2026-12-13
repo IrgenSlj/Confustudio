@@ -149,8 +149,8 @@ impl State {
 fn milestone_number(m: &str) -> Result<u8> {
     m.strip_prefix('M')
         .and_then(|n| n.parse().ok())
-        .filter(|n| *n <= 9)
-        .ok_or_else(|| format!("bad milestone `{m}` (M0–M9)"))
+        .filter(|n| *n <= 10)
+        .ok_or_else(|| format!("bad milestone `{m}` (M0–M10)"))
 }
 
 fn load() -> Result<Vec<Row>> {
@@ -347,7 +347,7 @@ pub fn milestone(m: &str) -> Result {
         return Err(format!("{m} is not done:\n  {}{more}", open.join("\n  ")));
     }
     let mut state = load_state()?;
-    if state.milestone == m && n < 9 {
+    if state.milestone == m && n < 10 {
         state.milestone = format!("M{}", n + 1);
         save_state(&state)?;
     }

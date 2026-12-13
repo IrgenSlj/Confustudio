@@ -276,6 +276,12 @@ four lanes wide, structure of arrays, wait for a device budget that needs
 them (M9): the budgets hold without, and that rewrite puts every
 instrument's oracle renders at risk.
 
+The floor device is the oldest one the owner tests on, and the budgets
+are met there. SIMD128 sets the oldest browsers, those from early 2023
+on; an older one gets one plain sentence saying what it lacks. CI's CPU
+budgets are scaled by the floor device's measured speed against CI's,
+so CI fails before the floor device would drop out.
+
 ## C. Song and session
 
 **C1 Crates.**
@@ -840,6 +846,7 @@ pattern ids.
 | M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
 | M6 Modes | MIXER, ROLL, AUTOMATION, FX, INSTRUMENTS, PROJECT; A3–A5 | Each area's ledger rows |
-| M7 Taps | B4 taps, B5, stems real time and offline (B12), cue, inputs | Stems null; ten-minute take, zero dropped frames |
+| M7 Taps | B4 taps, B5, stems real time and offline (B12) | Stems null |
 | M8 Files | E1–E4, C10 journal, relink, settings | Kill-and-recover; legacy import |
-| M9 Parity | Ledger at 100%; budgets met | The site root switches to the new app |
+| M9 Parity | Ledger through M9 at 100%; budgets met on the floor device | The site root switches to the new app |
+| M10 After the switch | MPE, more export formats, cue and inputs, treadle pedals | Each area's ledger rows |
