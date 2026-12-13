@@ -129,7 +129,7 @@ test('the device\'s settings reach the page to keep, and come back at the next s
   time = press(ui, 'Tab', 'Tab', time);
   time = press(ui, 'Tab', 'Tab', time);
   press(ui, 'Space', ' ', time);
-  assert.deepEqual(kept.map((text) => JSON.parse(text)), [{ version: 1, cpu: false }]);
+  assert.deepEqual(kept.map((text) => JSON.parse(text)), [{ version: 1, cpu: false, click: false }]);
   const next = open();
   assert.equal(next.module.settings(kept[0]), true);
   assert.equal(next.module.settings('not settings'), true, 'and starts as it starts');
