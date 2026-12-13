@@ -48,6 +48,9 @@ strings! {
     Armed: "Armed";
     Position: "Transport position";
     BpmIs: "{} BPM";
+    Playback: "Playback";
+    PlayingIs: "Playing {}";
+    QueuedIs: "Queued {}";
     Tempo: "Tempo", "Beats per minute. Drag it, or tap it and type.";
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";

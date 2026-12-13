@@ -6,7 +6,7 @@ use confu_app::{App, Message, speaker};
 use confu_engine::status::Status;
 use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Actor, Input, Session, State};
-use confu_song::{Command, Project, Slot, Step, TrackKind, descriptor};
+use confu_song::{Command, PatternId, Project, Slot, Step, TrackKind, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -684,10 +684,9 @@ fn armed_record_counts_one_bar_before() {
     assert!(!d.engine.click());
 }
 
-/// C1, C12: ] chooses the next pattern, and the engine starts it when the
-/// playing one ends its loop; [ goes back the same way.
-#[test]
-fn selecting_a_pattern_cues_it_for_the_loop_end() {
+/// A driver on the factory song with an empty second pattern "Empty";
+/// with the first pattern's ID and the empty one's.
+fn two_patterns() -> (Driver, PatternId, PatternId) {
     let mut session = Session::new(Project::legacy_factory());
     let first = session.cue().pattern;
     let empty = session.project().fresh_pattern_id().expect("room for one");
@@ -699,7 +698,15 @@ fn selecting_a_pattern_cues_it_for_the_loop_end() {
         at: 1,
     };
     session.apply(Actor::User, None, add, 0.0).unwrap();
-    let mut d = Driver::with(session.project().clone(), vec2(1024.0, 768.0));
+    let d = Driver::with(session.project().clone(), vec2(1024.0, 768.0));
+    (d, first, empty)
+}
+
+/// C1, C12: ] chooses the next pattern, and the engine starts it when the
+/// playing one ends its loop; [ goes back the same way.
+#[test]
+fn selecting_a_pattern_cues_it_for_the_loop_end() {
+    let (mut d, first, empty) = two_patterns();
     let cued = |d: &Driver| {
         let s = d.app.session();
         (s.cue().pattern, s.selection().pattern())
@@ -718,6 +725,43 @@ fn selecting_a_pattern_cues_it_for_the_loop_end() {
     d.key("BracketLeft", Modifiers::NONE);
     assert_eq!(cued(&d), (first, first));
     assert!(d.hear(2 * lp) > 0.1, "and the first again");
+}
+
+/// While playing, the glass reads the pattern the selected track plays,
+/// and the one cued until the track really switches; meanwhile the pads,
+/// which show the cued one, mark no step.
+#[test]
+fn the_glass_shows_the_playing_pattern_until_the_track_switches() {
+    let (mut d, first, _) = two_patterns();
+    let reads = |d: &Driver| {
+        let node = d.node(Text::Playback.name());
+        node.value().unwrap_or_default().to_owned()
+    };
+    let name = d
+        .app
+        .session()
+        .project()
+        .pattern(first)
+        .unwrap()
+        .name
+        .clone();
+    let lp = *d.lengths().iter().max().unwrap() as usize * d.sixteenth();
+    assert!(!d.shows(Text::Playback.name()), "nothing plays");
+    d.tap(Text::Play.name());
+    d.hear(lp / 4);
+    assert_eq!(reads(&d), Text::PlayingIs.with(&name));
+    assert!(d.playing_pad().is_some());
+    d.key("BracketRight", Modifiers::NONE);
+    d.hear(lp / 4);
+    let both = [Text::PlayingIs.with(&name), Text::QueuedIs.with("Empty")];
+    assert_eq!(reads(&d), both.join(", "));
+    assert_eq!(d.playing_pad(), None, "the pads show the pattern to come");
+    d.hear(lp);
+    assert_eq!(reads(&d), Text::PlayingIs.with("Empty"));
+    assert!(d.playing_pad().is_some());
+    d.tap(Text::Stop.name());
+    d.hear(128);
+    assert!(!d.shows(Text::Playback.name()));
 }
 
 #[test]

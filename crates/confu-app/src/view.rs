@@ -212,8 +212,7 @@ pub fn show(
             });
             speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
             transport(ui, &chassis, session, tokens, icons, &mut asks.actions);
-            let ticks = glass.engine.map_or(0.0, |status| status.ticks);
-            let place = (ticks, glass.settings);
+            let place = (glass.engine, glass.settings);
             screen::show(
                 ui,
                 chassis.glass(),

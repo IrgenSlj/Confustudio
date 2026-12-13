@@ -1,12 +1,16 @@
 //! The glass right of the transport column (D4), as the first version
 //! laid it: the head, with the selected track's name and where the
-//! transport stands, and the status line under it, with the tempo, the
-//! metronome's CLICK light and the transport's state. The details the
-//! first version folded away stay out: the CLICK light is always seen.
+//! transport stands; the status line under it, with the tempo, the
+//! metronome's CLICK light and the transport's state; and while playing,
+//! the pattern the selected track plays, and the one cued while it has not
+//! switched yet. The details the first version folded away stay out: the
+//! CLICK light is always seen.
 
 use confu_engine::metronome::BEATS_PER_BAR;
+use confu_engine::status::{self, Status};
 use confu_sdk::PPQ;
 use confu_session::{Session, State};
+use confu_song::{PatternId, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
@@ -104,13 +108,12 @@ pub fn bar_beat(ticks: f64) -> (u64, u64) {
     (beats / BEATS_PER_BAR + 1, beats % BEATS_PER_BAR + 1)
 }
 
-/// Draws the glass's content: `ticks` is where the engine last said it
-/// stands.
+/// Draws the glass's content: `engine` is what the engine last said.
 pub fn show(
     ui: &Ui,
     glass: Rect,
     session: &Session,
-    (ticks, settings): (f64, &Settings),
+    (engine, settings): (Option<Status>, &Settings),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
@@ -120,6 +123,7 @@ pub fn show(
         vec2((inner.width() - PAD) * DISPLAY, inner.height()),
     );
     let phase = Phase::of(session);
+    let ticks = engine.map_or(0.0, |status| status.ticks);
     let head = Rect::from_min_size(display.min, vec2(display.width(), HEAD));
     let name_ends = position(ui, head, phase, ticks, tokens);
     name(ui, head.with_max_x(name_ends - PAD), session, tokens);
@@ -128,6 +132,55 @@ pub fn show(
         vec2(display.width(), MID * LINE),
     );
     status(ui, line, session, phase, settings, tokens, actions);
+    if let Some(engine) = engine {
+        playback(
+            ui,
+            line.translate(vec2(0.0, line.height() + LINE_GAP)),
+            session,
+            &engine,
+            tokens,
+        );
+    }
+}
+
+/// While the engine plays, the pattern the selected track plays, and the
+/// one cued while the track has not switched to it yet.
+fn playback(ui: &Ui, line: Rect, session: &Session, engine: &Status, tokens: &Tokens) {
+    let project = session.project();
+    let head = (session.selection().track())
+        .filter(|_| engine.flags & status::PLAYING != 0)
+        .and_then(|seq| slot_of(project, seq))
+        .and_then(|slot| engine.playheads.of(u16::try_from(slot).ok()?));
+    let Some(head) = head else { return };
+    let name = |id: PatternId| project.pattern(id).map(|p| p.name.as_str());
+    let Some(playing) = name(PatternId(u32::from(head.pattern))) else {
+        return;
+    };
+    let cued = session.cue().pattern;
+    let queued = (cued.0 != u32::from(head.pattern))
+        .then(|| name(cued))
+        .flatten();
+    let c = &tokens.colours;
+    let mut x = line.left();
+    let mut heard = Vec::new();
+    for (words, ink) in [
+        (Some(Text::PlayingIs.with(playing)), c.milk_100),
+        (queued.map(|q| Text::QueuedIs.with(q)), c.led),
+    ] {
+        let Some(words) = words else { continue };
+        let galley = text(ui, &words.to_uppercase(), MID, colour(ink));
+        let at = pos2(x, line.center().y - galley.size().y / 2.0);
+        x += galley.size().x + ITEM_GAP;
+        ui.painter().galley(at, galley, colour(ink));
+        heard.push(words);
+    }
+    let rect = line.with_max_x(x - ITEM_GAP);
+    let r = ui.interact(rect, ui.make_persistent_id("playback"), Sense::hover());
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(accesskit::Role::Label);
+        node.set_label(Text::Playback.name());
+        node.set_value(heard.join(", "));
+    });
 }
 
 /// The selected track's name in its own light, marked when it is muted,
