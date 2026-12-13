@@ -674,7 +674,7 @@ change between reads.
 
 Standards apply at the edges; inside, everything is A2 events, C commands
 and frames. Each protocol has one owning crate, a pinned version and a
-ledger row. Versions and sources: `.research/protocols/` (local).
+ledger row. Versions and sources: `lab/research/protocols/` (local).
 
 **H1 Notes at MIDI 2 precision.** The A2 model (note ids, absolute `f32`
 per-note expression, pitch in octaves) holds everything MIDI 1.0, MPE and

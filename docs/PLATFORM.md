@@ -407,4 +407,4 @@ play offline. Agents act through `confu-control` with their own identity.
 5. Open library default licence: CC0 or CC BY?
 6. Module listing: open after automated checks, or curated?
 
-References: `.research/rust-stack/`, `.research/platform/` (local).
+References: `lab/research/rust-stack/`, `lab/research/platform/` (local).

@@ -277,10 +277,10 @@ fn deterministic_dsp() -> Result {
     )
 }
 
-/// Greps tracked files for the local brand list (`.research/brands.txt`,
+/// Greps tracked files for the local brand list (`lab/research/brands.txt`,
 /// one extended regex per line). The list stays out of the repository.
 fn brands() -> Result {
-    let list = root().join(".research/brands.txt");
+    let list = root().join("lab/research/brands.txt");
     if !list.exists() {
         println!("brands: skipped (no local list)");
         return Ok(());

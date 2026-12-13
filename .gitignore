@@ -17,8 +17,9 @@ dist/
 .claude/worktrees/
 *.log
 
-# Local research notes (reference products, manuals, links). Never committed.
-.research/
+# Local lab: research notes (reference products, manuals, links) and drafts.
+# Never committed.
+/lab/
 
 # Original artwork: the raster sources of the printed faces. The repo keeps
 # traced SVGs (assets/pedals/); originals stay local.
