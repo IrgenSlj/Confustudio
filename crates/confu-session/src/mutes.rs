@@ -1,6 +1,6 @@
 //! Performance mutes and solos: the tracks the player silences while the
 //! song plays. Never saved and never an edit, so never undone: the song
-//! stays as written (CLAUDE.md, live gestures out of saved data). A
+//! stays as written (AGENTS.md, live gestures out of saved data). A
 //! silenced track's sequencer stops triggering; its sounding notes end on
 //! their own.
 //!
