@@ -9,10 +9,13 @@ const PAD: [f32; 3] = [20.0, 26.0, 24.0];
 /// The bands' heights but the middle's, which takes what is left.
 const HEAD: f32 = 84.0;
 const SCREEN: f32 = 380.0;
-const UNDER: f32 = 98.0;
+const UNDER: f32 = 82.0;
 const STRIP: f32 = 92.0;
 /// Between bands.
 const GAP: f32 = 10.0;
+/// Above the strip: as wide as the sides, so the tracks stand apart from
+/// the pads.
+const STRIP_GAP: f32 = PAD[1];
 
 /// The transport column's width.
 const TRANSPORT: f32 = 124.0;
@@ -60,7 +63,7 @@ impl Chassis {
         let strip = band(device.bottom() - bottom - STRIP, STRIP);
         let middle = Rect::from_min_max(
             pos2(left, under.bottom() + GAP),
-            pos2(right, strip.top() - GAP),
+            pos2(right, strip.top() - STRIP_GAP),
         );
         Self {
             device,
@@ -140,9 +143,10 @@ mod tests {
         let device = Rect::from_min_size(pos2(40.0, -30.0), DEVICE);
         let c = Chassis::of(device);
         let bands = [c.head, c.screen, c.under, c.middle, c.strip];
-        for pair in bands.windows(2) {
+        for pair in bands[..4].windows(2) {
             assert_eq!(pair[1].top() - pair[0].bottom(), GAP, "{pair:?}");
         }
+        assert_eq!(c.strip.top() - c.middle.bottom(), PAD[1], "as the sides");
         for band in bands {
             assert!(device.contains_rect(band), "{band:?}");
             assert_eq!(band.width(), DEVICE.x - 2.0 * PAD[1]);

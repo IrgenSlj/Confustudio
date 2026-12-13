@@ -92,19 +92,19 @@
   --shadow-screw: inset 0 1px 2px #00000059, inset 0 -1px 0 #ffffff40, 0 1px 0 #ffffff66;
 }
 [data-theme="stage"] {
-  /* A navy device on charcoal: the lightness steps of a familiar dark
-     studio, tinted with marine (hue 265.5 in OKLCH). Every grey on the
-     device keeps its lightness and takes the navys' chroma for it. */
-  --surface: #171717;
+  /* A navy device on a darker navy, as Studio sets its body on a darker
+     grey: the lightness steps of a familiar dark studio, tinted with
+     marine (hue 265.5 in OKLCH). Every grey on the device keeps its
+     lightness and takes the navys' chroma for it. Keys and pads are a
+     lighter blue, as Studio's are its lightest milk. The keys bar and
+     the function keys keep Studio's near-black. */
+  --surface: #0b152d;
   --body: #15203c;
   --faceplate: #1d2a49;
-  --raised: #2a3859;
-  --raised-side: #0e1830;
+  --raised: #415990;
+  --raised-side: #344878;
   --well: #081023;
   --recess: #060c1d;
-  --key-bar: #16223e;
-  --dark-key: #22304f;
-  --dark-key-ink: #fff8eb;
   --ink: var(--milk-100);
   --ink-muted: #abb1be;
   --edge: #69748d;
@@ -150,8 +150,8 @@
   --shade: #000000a6;
   --playhead: #fff3e0;
   --fog: #101b34b3;
-  --shadow-raise: inset 0 2px 0 #ffffff1c, inset 0 -2px 0 #00000059, 0 4px 0 #060c1d, 0 5px 0 #000000, 0 14px 20px -9px #000000d9;
-  --shadow-press: inset 0 2px 0 #ffffff12, 0 1px 0 #060c1d, 0 2px 5px -1px #000000b3;
+  --shadow-raise: inset 0 2px 0 #ffffff1c, inset 0 -2px 0 #00000059, 0 4px 0 #243459, 0 5px 0 #000000, 0 14px 20px -9px #000000d9;
+  --shadow-press: inset 0 2px 0 #ffffff12, 0 1px 0 #243459, 0 2px 5px -1px #000000b3;
   --shadow-well: inset 0 3px 5px -1px #000000c7, inset 0 -2px 0 #ffffff12;
   --shadow-device: inset 0 2px 0 #ffffff1a, inset 0 -6px 0 #00000073, 0 3px 0 #000000, 0 12px 18px -8px #000000b3, 0 44px 70px -30px #000000;
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffff14;
