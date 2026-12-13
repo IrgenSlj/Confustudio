@@ -42,3 +42,7 @@ jobs:
         run: cargo xtask web test
       - name: Rerun the checks of passing ledger rows
         run: cargo xtask ledger verify
+        env:
+          # The browser the journeys drive, and the flags this runner needs.
+          CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
+          CONFU_BROWSER_FLAGS: ${{ vars.CONFU_BROWSER_FLAGS }}

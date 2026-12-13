@@ -24,7 +24,10 @@ the manual, dependency and font licences, no ignored tests, a brand-name
 scan, clippy with warnings denied and the test suite. `--fast` skips clippy
 and tests. CI also runs `cargo deny check` (`deny.toml`), the web host's
 JS tests (`cargo xtask web test`) and `cargo xtask ledger verify`, which
-reruns every passing row's check, the oracle diffs included.
+reruns every passing row's check, the oracle diffs and the browser
+journeys included. The journeys run the browser that `CONFU_BROWSER`
+names, with any extra flags in `CONFU_BROWSER_FLAGS`; CI takes both from
+repository variables.
 
 ## Rules
 

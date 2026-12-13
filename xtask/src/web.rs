@@ -80,7 +80,8 @@ pub fn cli(args: &[&str]) -> Result {
         ["--record"] => build(true).map(drop),
         ["test"] => test(None),
         ["test", row] => test(Some(row)),
-        _ => Err("usage: cargo xtask web [--record | test [<row id>]]".into()),
+        ["browser"] => browser(),
+        _ => Err("usage: cargo xtask web [--record | test [<row id>] | browser]".into()),
     }
 }
 
@@ -187,6 +188,26 @@ fn test(row: Option<&str>) -> Result {
     let summary = std::fs::read_to_string(&tap).map_err(|e| format!("{}: {e}", tap.display()))?;
     if passed(&summary, row) == 0 {
         return Err(format!("no host test is named by `{row}`"));
+    }
+    Ok(())
+}
+
+/// Drives the built site through its journeys in the real browser that
+/// `CONFU_BROWSER` names (`crates/confu-web/js/test/browser.js`).
+fn browser() -> Result {
+    let root = root();
+    if std::env::var_os("CONFU_BROWSER").is_none() {
+        return Err("set CONFU_BROWSER to a browser that speaks the debugging protocol".into());
+    }
+    let site = build(false)?;
+    let status = std::process::Command::new("node")
+        .arg(root.join("crates/confu-web/js/test/browser.js"))
+        .env("CONFU_SITE", &site)
+        .current_dir(&root)
+        .status()
+        .map_err(|e| format!("node: {e}"))?;
+    if !status.success() {
+        return Err("a browser journey failed".into());
     }
     Ok(())
 }

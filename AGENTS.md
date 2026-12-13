@@ -24,6 +24,7 @@ cargo test -p confu-engine NAME   # one crate, one test (test builds are optimis
 cargo xtask ledger pass <id>      # run a row's check and mark it passing
 cargo xtask web                   # build both WASM modules into target/site/next
 cargo xtask web test [ROW]        # the browser host's JS tests
+cargo xtask web browser           # the journeys in a real browser (CONFU_BROWSER)
 cargo xtask oracle diff all       # compare current renders with the legacy hashes
 cargo xtask mutants               # after an engine-core change (slow)
 cargo deny check                  # advisories, licences, sources (deny.toml)
