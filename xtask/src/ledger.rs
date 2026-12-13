@@ -364,13 +364,8 @@ pub fn verify() -> Result {
 /// complete, the state moves to the next one.
 pub fn milestone(m: &str) -> Result {
     let n = milestone_number(m)?;
-    let rows = load()?;
-    let mut open = Vec::new();
-    for row in &rows {
-        if milestone_number(&row.milestone)? <= n && !row.passes {
-            open.push(format!("{} {}", row.milestone, row.id));
-        }
-    }
+    let mut state = load_state()?;
+    let mut open = unfinished(&load()?, &state.blocked, n)?;
     if !open.is_empty() {
         let more = if open.len() > 20 {
             format!("\n  … {} more", open.len() - 20)
@@ -380,13 +375,33 @@ pub fn milestone(m: &str) -> Result {
         open.truncate(20);
         return Err(format!("{m} is not done:\n  {}{more}", open.join("\n  ")));
     }
-    let mut state = load_state()?;
     if state.milestone == m && n < 10 {
         state.milestone = format!("M{}", n + 1);
         save_state(&state)?;
     }
     println!("{m} done; milestone {}", state.milestone);
     Ok(())
+}
+
+/// The failing rows up to milestone `n`, then the owner questions parked on
+/// any row up to it.
+fn unfinished(rows: &[Row], blocked: &[Blocked], n: u8) -> Result<Vec<String>> {
+    let mut open = Vec::new();
+    let mut within = BTreeMap::new();
+    for row in rows {
+        if milestone_number(&row.milestone)? <= n {
+            within.insert(row.id.as_str(), row.milestone.as_str());
+            if !row.passes {
+                open.push(format!("{} {}", row.milestone, row.id));
+            }
+        }
+    }
+    for b in blocked {
+        if let Some(m) = within.get(b.row.as_str()) {
+            open.push(format!("{m} {} waits for the owner: {}", b.row, b.question));
+        }
+    }
+    Ok(open)
 }
 
 /// Rewrites the ledger in its canonical one-row-per-line form.
@@ -449,5 +464,36 @@ mod tests {
         ])
         .unwrap_err();
         assert!(err.ends_with("ran no test"), "{err}");
+    }
+
+    #[test]
+    fn core_milestone_waits_for_owner() {
+        let row = |id: &str, milestone: &str| Row {
+            id: id.into(),
+            area: "core".into(),
+            behaviour: String::new(),
+            source: String::new(),
+            decision: "new".into(),
+            spec: String::new(),
+            check: String::new(),
+            milestone: milestone.into(),
+            passes: true,
+        };
+        let rows = [
+            row("core.a", "M3"),
+            row("core.b", "M4"),
+            row("core.c", "M5"),
+        ];
+        let ask = |row: &str| Blocked {
+            row: row.into(),
+            question: "OK?".into(),
+        };
+        assert!(unfinished(&rows, &[], 4).unwrap().is_empty());
+        assert!(unfinished(&rows, &[ask("core.c")], 4).unwrap().is_empty());
+        assert_eq!(
+            unfinished(&rows, &[ask("core.b"), ask("core.c")], 4).unwrap(),
+            ["M4 core.b waits for the owner: OK?"]
+        );
+        assert_eq!(unfinished(&rows, &[ask("core.c")], 5).unwrap().len(), 1);
     }
 }
