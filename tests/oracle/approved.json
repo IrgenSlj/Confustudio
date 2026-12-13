@@ -5,31 +5,38 @@
   },
   "render/beat@44100": {
     "sha256": "0bf9515e7b30efdf607644f0be2e1b0a79bf7f022a3db96c37daa5ff5212ef9a",
-    "reason": "Owner approved 2026-12-11: whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+    "approved": "2026-12-11",
+    "reason": "whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
   },
   "render/beat@48000": {
     "sha256": "67cc30f9f9a56a1506c85c21e61869ac9772f7604876ffd103527a8d0992acfb",
-    "reason": "Owner approved 2026-12-11: whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+    "approved": "2026-12-11",
+    "reason": "whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
   },
   "render/beat@96000": {
     "sha256": "61a03fd046030bbf42328c17d988897c2ce32eaa313f72f2264a7bb50e7288e8",
-    "reason": "Owner approved 2026-12-11: whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+    "approved": "2026-12-11",
+    "reason": "whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
   },
   "render/piano@44100": {
     "sha256": "9918dabd2bd23e4ec00158e284b1df788d861a5571263ec091cb043c3e5c09d7",
-    "reason": "Owner approved 2026-12-11: piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
+    "approved": "2026-12-11",
+    "reason": "piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
   },
   "render/piano@48000": {
     "sha256": "fc7dd0234b03e6c8182da9ad4d31cfa6f4c57ad0be8276732270e33851aec648",
-    "reason": "Owner approved 2026-12-11: piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
+    "approved": "2026-12-11",
+    "reason": "piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
   },
   "render/piano@96000": {
     "sha256": "7b3559174b60b6613546358607a7d5747d807cdd5d1733d94655c0a0f03cb5e5",
-    "reason": "Owner approved 2026-12-11: piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
+    "approved": "2026-12-11",
+    "reason": "piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
   },
   "render/piano-coupled@48000": {
     "sha256": "ebdf49b65e1b59251c517cd9f3cf04d5c9fa39a35a2a27392dc2d529b9a5f59b",
-    "reason": "Owner approved 2026-12-11: piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
+    "approved": "2026-12-11",
+    "reason": "piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
   },
   "render/gb1-demo.confu-song@48000": {
     "sha256": "b7fc8376df679f2b5ebad0856cd1fca55a00fc62cf6af1c172b0af873a0a08a2",

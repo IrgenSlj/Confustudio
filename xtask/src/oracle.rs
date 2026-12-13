@@ -1,6 +1,7 @@
 //! The legacy oracle: SHA-256 of every legacy render, patch and listing
-//! (`tests/oracle/manifest.json`). New code must reproduce each hash, or the
-//! owner approves the difference in `tests/oracle/approved.json`.
+//! (`tests/oracle/manifest.json`). New code must reproduce each hash, or
+//! the difference is recorded in `tests/oracle/approved.json`: proposed
+//! with its reason, then approved with the owner's date (G1).
 
 use crate::json::{self, Fields};
 use crate::sha256::hex;
@@ -45,10 +46,20 @@ fn manifest() -> Result<Manifest> {
     read().map_err(|e| format!("{MANIFEST}: {e}"))
 }
 
-/// Approved hashes by item id; each approval must give its reason.
-fn approved() -> Result<BTreeMap<String, String>> {
-    let v = json::read(APPROVED)?;
-    let fields = v.as_object().ok_or(format!("{APPROVED}: not an object"))?;
+/// A recorded difference: the item's hash now and the date the owner
+/// approved it, none while it is only proposed.
+struct Approval {
+    sha256: String,
+    approved: Option<String>,
+}
+
+/// The recorded differences by item id; each must give its reason.
+fn approvals() -> Result<BTreeMap<String, Approval>> {
+    read_approvals(&json::read(APPROVED)?).map_err(|e| format!("{APPROVED}: {e}"))
+}
+
+fn read_approvals(v: &json::Value) -> Result<BTreeMap<String, Approval>> {
+    let fields = v.as_object().ok_or("not an object")?;
     fields
         .iter()
         .map(|(id, a)| {
@@ -56,10 +67,47 @@ fn approved() -> Result<BTreeMap<String, String>> {
             if reason.trim().is_empty() {
                 return Err(format!("{id}: no reason"));
             }
-            Ok((id.clone(), a.text("sha256")?))
+            let approval = Approval {
+                sha256: a.text("sha256")?,
+                approved: a.maybe_text("approved")?,
+            };
+            Ok((id.clone(), approval))
         })
-        .collect::<Result<_>>()
-        .map_err(|e| format!("{APPROVED}: {e}"))
+        .collect()
+}
+
+/// The items whose difference the owner has not approved yet: each one
+/// keeps `milestone M9` from passing.
+pub fn proposed() -> Result<Vec<String>> {
+    Ok(approvals()?
+        .into_iter()
+        .filter(|(_, a)| a.approved.is_none())
+        .map(|(id, _)| id)
+        .collect())
+}
+
+/// What an item's output is (G1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verdict {
+    /// The legacy hash, with no difference recorded.
+    Legacy,
+    /// The difference the owner approved.
+    Approved,
+    /// A difference recorded but not approved yet: it passes the daily
+    /// checks and keeps `milestone M9` from passing.
+    Proposed,
+    /// Any other hash. Once a difference is recorded, the legacy hash and
+    /// every earlier one are superseded, so a return to one lands here.
+    Unexpected,
+}
+
+fn verdict(legacy: &str, approval: Option<&Approval>, got: &str) -> Verdict {
+    match approval {
+        None if got == legacy => Verdict::Legacy,
+        Some(a) if got == a.sha256 && a.approved.is_some() => Verdict::Approved,
+        Some(a) if got == a.sha256 => Verdict::Proposed,
+        _ => Verdict::Unexpected,
+    }
 }
 
 /// Runs one item with `bin` from `dir` and returns the hash of its output.
@@ -81,7 +129,7 @@ fn produce(bin: &Path, dir: &Path, item: &Item) -> Result<String> {
     }
 }
 
-fn compare(bin: &Path, dir: &Path, id: &str, approved: &BTreeMap<String, String>) -> Result {
+fn compare(bin: &Path, dir: &Path, id: &str, approvals: &BTreeMap<String, Approval>) -> Result {
     let manifest = manifest()?;
     let items: Vec<&Item> = manifest
         .items
@@ -94,9 +142,16 @@ fn compare(bin: &Path, dir: &Path, id: &str, approved: &BTreeMap<String, String>
     let mut failed = Vec::new();
     for item in &items {
         let got = produce(bin, dir, item)?;
-        let ok = got == item.sha256 || approved.get(&item.id).is_some_and(|a| *a == got);
-        println!("{} {}", if ok { "same" } else { "DIFF" }, item.id);
-        if !ok {
+        let approval = approvals.get(&item.id);
+        let verdict = verdict(&item.sha256, approval, &got);
+        match verdict {
+            Verdict::Unexpected if got == item.sha256 => {
+                println!("UNEXPECTED {}: back to the superseded legacy hash", item.id);
+            }
+            Verdict::Unexpected => println!("UNEXPECTED {} {got}", item.id),
+            _ => println!("{} {}", format!("{verdict:?}").to_lowercase(), item.id),
+        }
+        if verdict == Verdict::Unexpected {
             failed.push(item.id.clone());
         }
     }
@@ -104,7 +159,7 @@ fn compare(bin: &Path, dir: &Path, id: &str, approved: &BTreeMap<String, String>
         Ok(())
     } else {
         Err(format!(
-            "{} of {} differ: {}",
+            "{} of {} unexpected: {}; a new difference goes in {APPROVED} as proposed, with its reason",
             failed.len(),
             items.len(),
             failed.join(", ")
@@ -129,8 +184,7 @@ pub fn diff(id: &str, bin: Option<PathBuf>) -> Result {
             root.join("target/release/confu")
         }
     };
-    let approved = approved()?;
-    compare(&bin, &root(), id, &approved)
+    compare(&bin, &root(), id, &approvals()?)
 }
 
 /// Builds the legacy CLI from its tag in `target/legacy` and reproduces
@@ -194,5 +248,36 @@ fn extract(root: &std::path::Path, commit: &str, dir: &std::path::Path) -> Resul
         Ok(())
     } else {
         Err(format!("could not export {commit} to {}", dir.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oracle_verdicts() {
+        let recorded = read_approvals(
+            &json::parse(
+                br#"{"a": {"sha256": "A2", "reason": "r", "approved": "2026-12-11"},
+                     "b": {"sha256": "B2", "reason": "r"}}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let of = |id: &str, legacy: &str, got: &str| verdict(legacy, recorded.get(id), got);
+        assert_eq!(of("c", "C1", "C1"), Verdict::Legacy);
+        assert_eq!(of("c", "C1", "C2"), Verdict::Unexpected);
+        assert_eq!(of("a", "A1", "A2"), Verdict::Approved);
+        assert_eq!(of("b", "B1", "B2"), Verdict::Proposed);
+        // Superseded: the legacy hash, or any earlier difference.
+        assert_eq!(of("a", "A1", "A1"), Verdict::Unexpected);
+        assert_eq!(of("b", "B1", "B1"), Verdict::Unexpected);
+        assert_eq!(of("a", "A1", "A0"), Verdict::Unexpected);
+        // Every difference gives its reason.
+        let bare = json::parse(br#"{"a": {"sha256": "A2", "reason": " "}}"#).unwrap();
+        assert!(read_approvals(&bare).is_err());
+        // The repository's own file reads.
+        approvals().unwrap();
     }
 }

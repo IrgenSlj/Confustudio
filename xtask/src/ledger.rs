@@ -5,7 +5,7 @@
 //! reruns the checks of passing rows.
 
 use crate::json::{self, Fields, Value, object};
-use crate::{Result, root, run};
+use crate::{Result, oracle, root, run};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 
@@ -365,7 +365,7 @@ pub fn verify() -> Result {
 pub fn milestone(m: &str) -> Result {
     let n = milestone_number(m)?;
     let mut state = load_state()?;
-    let mut open = unfinished(&load()?, &state.blocked, n)?;
+    let mut open = unfinished(&load()?, &state.blocked, &oracle::proposed()?, n)?;
     if !open.is_empty() {
         let more = if open.len() > 20 {
             format!("\n  … {} more", open.len() - 20)
@@ -383,9 +383,17 @@ pub fn milestone(m: &str) -> Result {
     Ok(())
 }
 
+/// The milestone at which every oracle difference must be approved.
+const PARITY: u8 = 9;
+
 /// The failing rows up to milestone `n`, then the owner questions parked on
-/// any row up to it.
-fn unfinished(rows: &[Row], blocked: &[Blocked], n: u8) -> Result<Vec<String>> {
+/// any row up to it, then, from parity on, the oracle's proposed items.
+fn unfinished(
+    rows: &[Row],
+    blocked: &[Blocked],
+    proposed: &[String],
+    n: u8,
+) -> Result<Vec<String>> {
     let mut open = Vec::new();
     let mut within = BTreeMap::new();
     for row in rows {
@@ -399,6 +407,13 @@ fn unfinished(rows: &[Row], blocked: &[Blocked], n: u8) -> Result<Vec<String>> {
     for b in blocked {
         if let Some(m) = within.get(b.row.as_str()) {
             open.push(format!("{m} {} waits for the owner: {}", b.row, b.question));
+        }
+    }
+    if n >= PARITY {
+        for id in proposed {
+            open.push(format!(
+                "oracle {id} is proposed: it waits for the owner's approval"
+            ));
         }
     }
     Ok(open)
@@ -488,12 +503,33 @@ mod tests {
             row: row.into(),
             question: "OK?".into(),
         };
-        assert!(unfinished(&rows, &[], 4).unwrap().is_empty());
-        assert!(unfinished(&rows, &[ask("core.c")], 4).unwrap().is_empty());
+        assert!(unfinished(&rows, &[], &[], 4).unwrap().is_empty());
+        assert!(
+            unfinished(&rows, &[ask("core.c")], &[], 4)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(
-            unfinished(&rows, &[ask("core.b"), ask("core.c")], 4).unwrap(),
+            unfinished(&rows, &[ask("core.b"), ask("core.c")], &[], 4).unwrap(),
             ["M4 core.b waits for the owner: OK?"]
         );
-        assert_eq!(unfinished(&rows, &[ask("core.c")], 5).unwrap().len(), 1);
+        assert_eq!(
+            unfinished(&rows, &[ask("core.c")], &[], 5).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn oracle_verdicts_proposed_fails_parity() {
+        let proposed = ["render/a".to_string()];
+        assert!(
+            unfinished(&[], &[], &proposed, PARITY - 1)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            unfinished(&[], &[], &proposed, PARITY).unwrap(),
+            ["oracle render/a is proposed: it waits for the owner's approval"]
+        );
     }
 }

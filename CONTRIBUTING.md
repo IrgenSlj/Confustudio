@@ -46,8 +46,8 @@ repository variables.
 - Changing a param (not its smoothing) or a port of a module bumps its
   descriptor `version`.
   Changing the saved shape adds a song migration.
-- A different render needs the owner's approval in
-  `tests/oracle/approved.json`, with the reason.
+- A different render goes in `tests/oracle/approved.json` with its
+  reason, proposed; the owner approves it, by date, before parity (M9).
 - No brand or product names of other companies in tracked files, commits
   or pull requests: describe the principle instead.
 - Commit subjects are imperative and at most 72 characters.

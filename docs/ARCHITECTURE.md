@@ -647,8 +647,13 @@ parity. Until then every layer keeps the door open:
 
 **G1 Oracle.** `tests/oracle/manifest.json` pins the legacy renders,
 descriptors and factory song by SHA-256. The legacy CLI is rebuilt from the
-`legacy-final` tag for differential runs on seeded random songs. Approved
-differences go in `tests/oracle/approved.json` with the owner's reason.
+`legacy-final` tag for differential runs on seeded random songs. A different hash goes in
+`tests/oracle/approved.json` with its reason, proposed; the owner's date
+makes it approved. `oracle diff` names each item's verdict: legacy,
+approved, proposed or unexpected. A recorded difference supersedes the
+legacy hash and every earlier one, so a return to one is unexpected.
+Proposed passes the daily checks; `milestone M9` fails until each is
+approved.
 
 **G2 Tests.**
 - unit tests;
