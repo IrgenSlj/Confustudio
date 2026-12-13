@@ -1,6 +1,6 @@
 # CONFUstudio
 
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT_OR_Apache--2.0-blue.svg)](#license)
 
 **An original, boutique groovebox.** You can write a whole track in one
 small, opinionated instrument: drums, basses, leads and chords from your own
@@ -142,4 +142,13 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
 
 ## License
 
-[Apache License 2.0](./LICENSE). See [NOTICE](./NOTICE).
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
+in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above,
+without any additional terms or conditions.

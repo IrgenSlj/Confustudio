@@ -44,7 +44,7 @@ Fingers and navigation are in [Touch](TOUCH.md).
 | Touch | One pointer state. Stock widgets follow one finger; further fingers arrive as raw touch events with IDs. Hence `confu-surface`. |
 | Platforms | egui runs wherever Rust does; each host owns a thin glue. Ours on the web and iOS; eframe covers Linux, macOS, Windows and Android if the native host takes it. |
 | Accessibility | AccessKit on native; on the web a parallel hidden DOM tree with real roles. |
-| Licence | egui `MIT OR Apache-2.0`; take Apache-2.0 like this workspace. Its 70 crates are permissive: MIT, Apache-2.0, Zlib, BSD-2-Clause, Unicode-3.0 (one dual `Apache-2.0 OR GPL-2.0` crate: take Apache). Paid and store releases allowed; ship licence texts. Default fonts off, our own OFL fonts. CI runs a licence check. |
+| Licence | egui `MIT OR Apache-2.0`, the same as this workspace. Its 70 crates are permissive: MIT, Apache-2.0, Zlib, BSD-2-Clause, Unicode-3.0 (one dual `Apache-2.0 OR GPL-2.0` crate: take Apache). Paid and store releases allowed; ship licence texts. Default fonts off, our own OFL fonts. CI runs a licence check. |
 
 Criteria in order: the owner's art and feel; every platform, native
 phones included; compiler-checked code; accessibility and text input;
