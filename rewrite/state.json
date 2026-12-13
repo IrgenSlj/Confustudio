@@ -29,6 +29,34 @@
     {
       "row": "pattern.A5",
       "question": "Wah and pitch pedal: two pedals moved by one shared treadle (recommended), or one combined pedal face? And what is the pitch pedal called?"
+    },
+    {
+      "row": "settings.metronome",
+      "question": "Where should the always-visible CLICK light sit? Proposal: on the screen's status line, between the tempo and the transport state, where the first version's info panel had it, but never hidden."
+    },
+    {
+      "row": "seq.track-strip-selects-mutes-double-tap",
+      "question": "Muted tracks' text: is it bright enough for you to read?"
+    },
+    {
+      "row": "audio-host.device-setup",
+      "question": "Drum tracks over MIDI: should they share one channel, each drum on its own note, or keep one channel per track?"
+    },
+    {
+      "row": "song.factory",
+      "question": "tests/oracle/approved.json has four entries waiting for you: patch/gb1-demo, patch/gb1-stress, factory-song and descriptors. Each changes saved data only (MIDI routes, the 128-pattern bank, the version 19 header), and every render stays bit for bit. Accept them?"
+    },
+    {
+      "row": "audio-host.worklet-drives-real-playhead-output-meter",
+      "question": "May CI run a real headless browser, so rows like this one are checked on every push and not only by hand?"
+    },
+    {
+      "row": "pattern.B13.device-budget",
+      "question": "The interface's first load is 1.65 MB gzipped against its 1.7 MB budget. Raise the budget, or slim the interface first?"
+    },
+    {
+      "row": "screen.grille-pulses-actual-hits-conditional-ratcheted",
+      "question": "How far should the speaker LEDs' glow spread? Watch the grille play on /next and say tighter or wider."
     }
   ]
 }
