@@ -5,7 +5,7 @@
 
 import { stopwatch } from './stopwatch.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
@@ -581,6 +581,16 @@ export class Interface {
       observer.observe(c, { box: 'device-pixel-content-box' });
     } catch {
       observer.observe(c);
+    }
+    // The system's ask for less motion, now and whenever it changes.
+    const less = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (less) {
+      const motion = () => {
+        this.records.push(IN.MOTION, 4, (v, at) => v.setUint32(at, less.matches ? 1 : 0, true));
+        this.request();
+      };
+      motion();
+      less.addEventListener('change', motion);
     }
   }
 }

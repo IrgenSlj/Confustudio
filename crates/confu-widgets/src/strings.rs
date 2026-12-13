@@ -127,6 +127,7 @@ strings! {
     // The sequencer's pads.
     Pad: "Step {}", "Tap to switch a step on or off, double tap to reset it. Slide across pads to paint, hold one to pick steps. [More](#pads-and-steps)";
     PadVelocity: "Velocity {} %";
+    PadBeat: "Beat {}";
     PastLength: "Past the track's length";
 
     // The bar over the pads.

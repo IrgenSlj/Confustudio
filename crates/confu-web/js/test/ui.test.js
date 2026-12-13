@@ -161,6 +161,29 @@ test('a key the interface runs stays out of the page\'s own shortcuts', (t) => {
   assert.equal(key('KeyJ', 'j', false), false, 'a key it has no use for is the page\'s');
 });
 
+test('the system\'s ask for less motion reaches the interface, and each change of it', (t) => {
+  const was = [globalThis.ResizeObserver, globalThis.matchMedia];
+  globalThis.ResizeObserver = class { observe() {} };
+  const less = { matches: true, addEventListener: (type, f) => (less[type] = f) };
+  globalThis.matchMedia = (query) => (query === '(prefers-reduced-motion: reduce)' ? less : undefined);
+  t.after(() => ([globalThis.ResizeObserver, globalThis.matchMedia] = was));
+  const sent = [];
+  const frame = (records) => {
+    const v = new DataView(records.buffer, records.byteOffset, records.byteLength);
+    for (let at = 0; at < records.byteLength; at += 8 + Math.ceil(v.getUint32(at + 4, true) / 4) * 4) {
+      if (v.getUint16(at, true) === IN.MOTION) sent.push(v.getUint32(at + 8, true));
+    }
+    return new Uint8Array(0);
+  };
+  const ui = new Interface({ style: {}, addEventListener() {}, focus() {} }, { frame }, new Painter());
+  ui.listen();
+  ui.frame(16);
+  less.matches = false;
+  less.change();
+  ui.frame(32);
+  assert.deepEqual(sent, [1, 0]);
+});
+
 test('the interface draws at the pixels the canvas holds, whatever the window says', (t) => {
   const canvas = { style: {}, addEventListener() {}, focus() {} };
   let resized;

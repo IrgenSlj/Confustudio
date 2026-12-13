@@ -762,7 +762,13 @@ fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
     } else {
         0.0
     };
-    let by = ui.ctx().animate_value_with_time(r.id, to, GEAR_SLIDE);
+    // With motion reduced, egui animates nothing, nor does the gear.
+    let slide = if ui.style().animation_time > 0.0 {
+        GEAR_SLIDE
+    } else {
+        0.0
+    };
+    let by = ui.ctx().animate_value_with_time(r.id, to, slide);
     let mut outside = Rect::EVERYTHING;
     outside.min.x = device.right();
     let painter = ui.painter().with_clip_rect(outside);

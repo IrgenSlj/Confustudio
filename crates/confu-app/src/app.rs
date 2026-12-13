@@ -250,6 +250,8 @@ pub struct App {
     sheet: Option<Sheet>,
     /// What the stats sheet shows.
     stats: Stats,
+    /// The person asked their system for less motion.
+    still: bool,
 }
 
 /// A slide across the pads: its gesture, and the kernel's holds painting.
@@ -294,7 +296,7 @@ impl App {
         ctx.set_fonts(fonts());
         // The built-in sheets read in every theme: pattern_d5 proves it.
         let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
-        dress(&ctx, &tokens);
+        dress(&ctx, &tokens, false);
         let grille = Grille {
             pitch: tokens.sizes.speaker_pitch,
             ..Grille::WIDE
@@ -346,6 +348,7 @@ impl App {
             kept: None,
             sheet: None,
             stats: Stats::default(),
+            still: false,
         };
         app.sync();
         app
@@ -357,7 +360,7 @@ impl App {
         let Ok(tokens) = Tokens::built_in(theme) else {
             return false;
         };
-        dress(&self.ctx, &tokens);
+        dress(&self.ctx, &tokens, self.still);
         self.tokens = tokens;
         self.ctx.request_repaint();
         true
@@ -649,6 +652,19 @@ impl App {
     /// the stats.
     pub fn work(&mut self, ms: f32) {
         self.stats.work(ms);
+    }
+
+    /// Whether the person asked their system for less motion, from the
+    /// host's clock `now_ms`: the dot display holds its lines still and
+    /// no ring of light sets out, and what would slide or fade jumps.
+    pub fn motion(&mut self, reduced: bool, now_ms: f64) {
+        if reduced == self.still {
+            return;
+        }
+        self.still = reduced;
+        self.speaker.hold_still(reduced, now_ms);
+        dress(&self.ctx, &self.tokens, reduced);
+        self.ctx.request_repaint();
     }
 
     /// A finger, a pen or the mouse with its button down, in the page's
@@ -1605,11 +1621,18 @@ fn fonts() -> FontDefinitions {
     fonts
 }
 
-/// Styles egui's own widgets from `tokens`.
-fn dress(ctx: &Context, tokens: &Tokens) {
+/// Styles egui's own widgets from `tokens`; `still`, nothing of theirs
+/// moves.
+fn dress(ctx: &Context, tokens: &Tokens, still: bool) {
+    let moving = egui::Style::default();
     ctx.all_styles_mut(|s| {
         style::apply(s, tokens);
         // Figures that change under a finger keep their width.
         s.drag_value_text_style = TextStyle::Monospace;
+        (s.animation_time, s.scroll_animation) = if still {
+            (0.0, egui::style::ScrollAnimation::none())
+        } else {
+            (moving.animation_time, moving.scroll_animation)
+        };
     });
 }

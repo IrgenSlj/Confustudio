@@ -625,8 +625,7 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
         font.clone(),
         ink.gamma_multiply(NUMBER_OPACITY),
     );
-    if pad.index.is_multiple_of(BEAT) {
-        let beat = format!("{}.{}", pad.step / PAGE + 1, pad.index / BEAT + 1);
+    if let Some(beat) = beat(pad) {
         painter.text(
             rect.max - BEAT_INSET,
             egui::Align2::RIGHT_BOTTOM,
@@ -635,6 +634,12 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
             ink,
         );
     }
+}
+
+/// Where a beat starts on `pad`, as its bar and beat from 1: `1.2`.
+fn beat(pad: &Pad<'_>) -> Option<String> {
+    (pad.index.is_multiple_of(BEAT))
+        .then(|| format!("{}.{}", pad.step / PAGE + 1, pad.index / BEAT + 1))
 }
 
 /// The pad as a control for keys and assistive tools: focusable within
@@ -661,8 +666,11 @@ fn control(
             node.set_description(Text::PastLength.name());
             return;
         }
-        if let Some(step) = pad.on {
-            node.set_description(Text::PadVelocity.with((step.velocity * 100.0).round()));
+        let beat = beat(pad).map(|beat| Text::PadBeat.with(beat));
+        let velocity = (pad.on).map(|step| Text::PadVelocity.with((step.velocity * 100.0).round()));
+        let said: Vec<String> = beat.into_iter().chain(velocity).collect();
+        if !said.is_empty() {
+            node.set_description(said.join(", "));
         }
         // Read when asked, never announced at every step.
         if pad.now {

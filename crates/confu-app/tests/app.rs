@@ -2217,3 +2217,76 @@ fn the_track_keys_answer_keys_and_assistive_tools() {
     d.key("Space", Modifiers::NONE);
     assert!(!d.playing());
 }
+
+/// The first pad of each beat says so. While the music plays, only the
+/// dot display moves of itself; with motion reduced, not even that: the
+/// tempo holds still, no ring of light sets out, and the gear jumps.
+#[test]
+fn beats_stand_out_and_only_the_dot_display_moves() {
+    let mut d = Driver::new();
+    let beat = |d: &Driver, n: usize| {
+        let said = d.node(&Text::Pad.with(n)).description()?.to_owned();
+        let beat = Text::PadBeat.with("");
+        (said.split(", ")).find_map(|s| s.strip_prefix(&beat).map(str::to_owned))
+    };
+    let beats: Vec<(usize, String)> = (1..=16)
+        .filter_map(|n| beat(&d, n).map(|b| (n, b)))
+        .collect();
+    let bar = [(1, "1.1"), (5, "1.2"), (9, "1.3"), (13, "1.4")].map(|(n, b)| (n, b.to_owned()));
+    assert_eq!(beats, bar);
+    let project = d.app.session().project();
+    let tempo = (project.song(Cue::first(project).song))
+        .expect("a song")
+        .tempo;
+    let play = Text::PlayAt.with(tempo.round());
+    // Frames that ask for the next at once, from the pointer coming over
+    // the gear until a third of a second on.
+    let gear = d.centre(Text::ShowSettings.name());
+    let sliding = |d: &mut Driver| {
+        d.moved(gear);
+        let mut busy = usize::from(d.again == Some(0.0));
+        for _ in 0..20 {
+            d.frame(Vec::new());
+            busy += usize::from(d.again == Some(0.0));
+        }
+        d.moved(pos2(1.0, 1.0));
+        d.idle(500.0);
+        busy
+    };
+    let column = 1000.0 / speaker::SPEED;
+    d.hear(0);
+    d.tap(Text::Play.name());
+    assert_eq!(d.said(), Some(play.clone()));
+    assert!(d.again.is_some_and(|ms| ms <= column), "a column at a time");
+    d.hear(d.sixteenth() / 2);
+    assert_eq!(d.app.pulses(), 1, "the downbeat's kick rings");
+    d.later(6000.0);
+    // A frame for the engine's figure going stale, then rest.
+    assert_eq!((d.said(), d.again), (Some(String::new()), None), "gone by");
+    let frames = (0.16 * 60.0) as usize;
+    assert!(sliding(&mut d) >= frames, "the gear slides out");
+    // With motion reduced.
+    d.app.motion(true, d.time * 1000.0);
+    d.app.transport(Input::Stop);
+    d.frame(Vec::new());
+    d.tap(Text::Play.name());
+    assert_eq!(d.said(), Some(play.clone()));
+    // A frame for Play turning Pause, then nothing until the hold ends.
+    d.frame(Vec::new());
+    let held = speaker::MESSAGE_HOLD_MS - 100.0;
+    assert!(
+        d.again.is_some_and(|ms| ms > held),
+        "held still: {:?}",
+        d.again
+    );
+    let pulses = d.app.pulses();
+    for _ in 0..4 {
+        d.hear(d.sixteenth() * 4);
+    }
+    assert_eq!(d.app.pulses(), pulses, "no ring for a bar of kicks");
+    assert_eq!(d.status(), Some(play), "still reads out");
+    d.later(speaker::MESSAGE_HOLD_MS);
+    assert_eq!((d.said(), d.again), (Some(String::new()), None));
+    // The frames the pointer's coming over takes, without a slide.
+    assert!(sliding(&mut d) <= 2, "the gear jumps out");
+}

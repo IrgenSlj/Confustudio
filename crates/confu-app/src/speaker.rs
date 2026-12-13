@@ -3,8 +3,10 @@
 //! turn, a short rest after each. Coming home, the device greets from one
 //! of two decks, stopped or playing, dealt at random. A press sliding
 //! along it steps the edit history. Each kick the engine plays sends a
-//! ring of light out across it. Pure state on the host's clock: the app
-//! feeds it, the view paints it.
+//! ring of light out across it. With motion reduced, nothing moves: a
+//! line shows in still, centred pieces that fit, held in turn, and no
+//! ring sets out. Pure state on the host's clock: the app feeds it, the
+//! view paints it.
 
 use confu_widgets::dots::Font;
 use confu_widgets::strings::Text;
@@ -22,6 +24,11 @@ pub const SLIDE_STEP: f32 = 48.0;
 const SIDEWAYS: f32 = 1.5;
 /// How long a kick's ring of light lives, in milliseconds.
 pub const PULSE_MS: f64 = 240.0;
+/// With motion reduced, how long each piece of a message holds still, in
+/// milliseconds…
+pub const MESSAGE_HOLD_MS: f64 = 3000.0;
+/// …and each piece of an idle line.
+pub const IDLE_HOLD_MS: f64 = 2400.0;
 
 /// What the dot display says in turn while the music rests.
 pub const IDLE: [Text; 8] = [
@@ -62,7 +69,9 @@ pub const PLAYING: [Text; 8] = [
 /// A line on the display since `at`.
 struct Line {
     text: String,
-    columns: Vec<u8>,
+    /// The dot columns it shows in turn: the whole line going by, or,
+    /// held still, the pieces of it that fit.
+    parts: Vec<Vec<u8>>,
     at: f64,
     /// An idle line, which no status reads out.
     idle: bool,
@@ -82,6 +91,8 @@ pub struct Speaker {
     pulse: Option<f64>,
     /// The rings set out so far.
     pulses: u64,
+    /// Motion is reduced: lines hold still and no ring sets out.
+    still: bool,
 }
 
 impl Speaker {
@@ -96,11 +107,38 @@ impl Speaker {
             next: 0,
             pulse: None,
             pulses: 0,
+            still: false,
         }
     }
 
-    /// A kick at `now`: a ring of light sets out, over any still going.
+    /// Reduces motion, or lets it move again, from `now`: a line still
+    /// showing starts over in the new way, and a ring going out stops.
+    pub fn hold_still(&mut self, still: bool, now: f64) {
+        if still == self.still {
+            return;
+        }
+        let showing = self.shows(now).is_some();
+        self.still = still;
+        self.pulse = None;
+        let line = self.line.take().filter(|_| showing);
+        if let Some(line) = line {
+            let line = self.line(&line.text, now, line.idle);
+            let rest = if line.idle {
+                AFTER_IDLE_MS
+            } else {
+                AFTER_MESSAGE_MS
+            };
+            self.resume = Some(now + self.across_ms(&line) + rest);
+            self.line = Some(line);
+        }
+    }
+
+    /// A kick at `now`: a ring of light sets out, over any still going;
+    /// none while motion is reduced.
     pub fn pulse(&mut self, now: f64) {
+        if self.still {
+            return;
+        }
         self.pulse = Some(now);
         self.pulses += 1;
     }
@@ -117,8 +155,8 @@ impl Speaker {
         self.pulses
     }
 
-    /// Says `text` from `now`: it scrolls across once, and the idle lines
-    /// wait for it to go by.
+    /// Says `text` from `now`: it scrolls across once, or its pieces hold
+    /// in turn, and the idle lines wait for it to finish.
     pub fn say(&mut self, text: &str, now: f64) {
         let line = self.line(text, now, false);
         self.resume = Some(now + self.across_ms(&line) + AFTER_MESSAGE_MS);
@@ -150,8 +188,13 @@ impl Speaker {
     /// over: none once it has gone by.
     pub fn shows(&self, now: f64) -> Option<(&[u8], i64)> {
         let line = self.line.as_ref()?;
+        if self.still {
+            let part = line.parts.get(Self::held(line, now))?;
+            return Some((part, (self.width.saturating_sub(part.len()) / 2) as i64));
+        }
+        let columns = line.parts.first()?;
         let start = self.width as i64 - Self::stepped(line, now) as i64;
-        (start + line.columns.len() as i64 > 0).then_some((&line.columns, start))
+        (start + columns.len() as i64 > 0).then_some((columns, start))
     }
 
     /// The message going by at `now`, for a status to read out; never an
@@ -162,8 +205,9 @@ impl Speaker {
     }
 
     /// Milliseconds from `now` until what it shows changes: at once while
-    /// a ring spreads, the next step while a line goes by, else the next
-    /// idle line; none while nothing will change.
+    /// a ring spreads, the next step while a line goes by or the next
+    /// piece while one holds, else the next idle line; none while nothing
+    /// will change.
     pub fn wake(&self, now: f64) -> Option<f64> {
         if self.ring(now).is_some() {
             return Some(0.0);
@@ -171,25 +215,87 @@ impl Speaker {
         let step = (self.line.as_ref())
             .filter(|_| self.shows(now).is_some())
             .map(|line| {
-                let steps = (now - line.at).max(0.0) * SPEED / 1000.0;
-                (steps.floor() + 1.0 - steps) * 1000.0 / SPEED
+                let period = if self.still {
+                    Self::hold(line)
+                } else {
+                    1000.0 / SPEED
+                };
+                let steps = (now - line.at).max(0.0) / period;
+                (steps.floor() + 1.0 - steps) * period
             });
         let resume = self.resume.map(|at| (at - now).max(0.0));
         step.into_iter().chain(resume).min_by(f64::total_cmp)
     }
 
     fn line(&self, text: &str, at: f64, idle: bool) -> Line {
+        let parts = if self.still {
+            self.pieces(text)
+        } else {
+            vec![self.font.columns(text)]
+        };
         Line {
             text: text.to_owned(),
-            columns: self.font.columns(text),
+            parts,
             at,
             idle,
         }
     }
 
-    /// How long `line` takes to go by, in milliseconds.
+    /// `text` in pieces the display holds whole: words together while
+    /// they fit, and a word too long alone cut where it must be.
+    fn pieces(&self, text: &str) -> Vec<Vec<u8>> {
+        let fits = |piece: &str| self.font.columns(piece).len() <= self.width;
+        let mut pieces = Vec::new();
+        let mut piece = String::new();
+        for word in text.split_whitespace() {
+            let joined = if piece.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{piece} {word}")
+            };
+            if fits(&joined) {
+                piece = joined;
+                continue;
+            }
+            if !piece.is_empty() {
+                pieces.push(std::mem::take(&mut piece));
+            }
+            for c in word.chars() {
+                piece.push(c);
+                if !fits(&piece) && piece.chars().nth(1).is_some() {
+                    piece.pop();
+                    pieces.push(std::mem::replace(&mut piece, c.to_string()));
+                }
+            }
+        }
+        if !piece.is_empty() || pieces.is_empty() {
+            pieces.push(piece);
+        }
+        pieces.iter().map(|p| self.font.columns(p)).collect()
+    }
+
+    /// How long `line` takes to go by, or to hold each piece in turn, in
+    /// milliseconds.
     fn across_ms(&self, line: &Line) -> f64 {
-        (self.width + line.columns.len()) as f64 * 1000.0 / SPEED
+        if self.still {
+            return line.parts.len() as f64 * Self::hold(line);
+        }
+        let columns = line.parts.first().map_or(0, Vec::len);
+        (self.width + columns) as f64 * 1000.0 / SPEED
+    }
+
+    /// How long each piece of `line` holds still, in milliseconds.
+    fn hold(line: &Line) -> f64 {
+        if line.idle {
+            IDLE_HOLD_MS
+        } else {
+            MESSAGE_HOLD_MS
+        }
+    }
+
+    /// The piece of `line` holding still at `now`.
+    fn held(line: &Line, now: f64) -> usize {
+        ((now - line.at).max(0.0) / Self::hold(line)) as usize
     }
 
     /// Whole columns `line` has moved by `now`.
@@ -337,6 +443,82 @@ mod tests {
         assert_eq!(s.ring(1200.0 + PULSE_MS), None, "faded");
         assert_eq!(s.wake(1200.0 + PULSE_MS), None);
         assert_eq!(s.pulses(), 2);
+    }
+
+    #[test]
+    fn with_motion_reduced_a_line_holds_still_in_centred_pieces_that_fit() {
+        let font = Font::built_in().expect("the dot font");
+        let mut s = speaker();
+        s.hold_still(true, 0.0);
+        s.say("Play 122", 1000.0);
+        let play = font.columns("Play 122");
+        assert_eq!(s.shows(1000.0), Some((&play[..], (78 - 47) / 2)), "centred");
+        assert_eq!(s.shows(3999.0), s.shows(1000.0), "and still");
+        assert_eq!(s.status(3999.0), Some("Play 122"));
+        assert_eq!(
+            s.wake(1000.0),
+            Some(MESSAGE_HOLD_MS),
+            "nothing until it ends"
+        );
+        assert_eq!((s.shows(4000.0), s.status(4000.0)), (None, None));
+        assert_eq!(s.wake(4000.0), Some(500.0), "then the rest");
+        // Words go together while they fit, a word too long is cut.
+        let pieces = |s: &Speaker, at: f64, n: usize| -> Vec<Vec<u8>> {
+            (0..n)
+                .map(|k| {
+                    s.shows(at + k as f64 * MESSAGE_HOLD_MS)
+                        .map(|d| d.0.to_vec())
+                })
+                .collect::<Option<_>>()
+                .expect("each piece shows")
+        };
+        s.say("Let's make some music", 5000.0);
+        let fit = ["Let's make", "some music"].map(|t| font.columns(t));
+        assert_eq!(pieces(&s, 5000.0, 2), fit);
+        assert_eq!(s.shows(5000.0 + 2.0 * MESSAGE_HOLD_MS), None);
+        s.say("ABCDEFGHIJKLMNOPQ", 20_000.0);
+        let cut = ["ABCDEFGHIJKLM", "NOPQ"].map(|t| font.columns(t));
+        assert_eq!(pieces(&s, 20_000.0, 2), cut);
+        assert_eq!(
+            s.shows(20_000.0).map(|d| d.1),
+            Some(0),
+            "13 letters fill it"
+        );
+        // An idle line holds each piece for less.
+        let mut s = speaker();
+        s.hold_still(true, 0.0);
+        s.tick(0.0, true);
+        assert_eq!(s.shows(IDLE_HOLD_MS).map(|d| d.0), Some(&fit[1][..]));
+        assert_eq!(s.shows(2.0 * IDLE_HOLD_MS), None);
+        // No ring sets out.
+        s.pulse(100.0);
+        assert_eq!((s.ring(100.0), s.pulses()), (None, 0));
+        assert_eq!(s.wake(100.0), Some(IDLE_HOLD_MS - 100.0));
+    }
+
+    #[test]
+    fn reducing_motion_starts_a_showing_line_over_and_stops_a_ring() {
+        let font = Font::built_in().expect("the dot font");
+        let mut s = speaker();
+        s.say("Hi", 0.0);
+        s.pulse(10.0);
+        s.hold_still(true, 100.0);
+        assert_eq!(
+            s.shows(100.0),
+            Some((&font.columns("Hi")[..], (78 - 11) / 2))
+        );
+        assert_eq!(s.ring(100.0), None);
+        assert_eq!(s.shows(100.0 + MESSAGE_HOLD_MS), None, "held from then");
+        s.hold_still(false, 200.0);
+        assert_eq!(
+            s.shows(200.0).map(|d| d.1),
+            Some(78),
+            "back off the right edge"
+        );
+        // A line gone by stays gone.
+        let gone = 200.0 + (78.0 + 11.0) * 1000.0 / 24.0;
+        s.hold_still(true, gone);
+        assert_eq!(s.shows(gone), None);
     }
 
     #[test]

@@ -95,8 +95,9 @@ From top to bottom:
 
 - **The dot display** talks back: the tempo, what you just stored, what
   you just did. A ring of light crosses it with each kick that sounds.
-  Tap it to hear the selected track. Slide left along it to undo and
-  right to redo.
+  If your system asks for less motion, its words hold still in the
+  middle and no ring shows. Tap it to hear the selected track. Slide
+  left along it to undo and right to redo.
 - **The transport**, left of the screen: Play, Stop and Record.
 - **The screen** shows what is playing: a scope, meters, a spectrum, how
   hard a compressor works, and the filter and envelope of the selected
@@ -180,11 +181,13 @@ tracks.
 
 ### Pads and steps
 
-The sixteen pads are sixteen steps of the selected track. Tap a pad to
-light it, tap again to clear it. Slide across pads to paint: starting from
-a dark pad paints, starting from a lit one erases. Hold a pad to edit its
-step: drag up and down for how hard it plays, sideways for its note along
-the scale (on drums its tuning, or its timing on a drum without one).
+The sixteen pads are sixteen steps of the selected track. The first pad
+of each beat has a line along its top and its bar and beat in a corner,
+1.1 to 1.4. Tap a pad to light it, tap again to clear it. Slide across
+pads to paint: starting from a dark pad paints, starting from a lit one
+erases. Hold a pad to edit its step: drag up and down for how hard it
+plays, sideways for its note along the scale (on drums its tuning, or its
+timing on a drum without one).
 
 <!-- more -->
 
