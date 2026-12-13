@@ -83,7 +83,7 @@ strings! {
     Studio: "studio", "Switch between the studio and stage looks.";
 
     // The dot display, and what it says when the transport turns.
-    DotDisplay: "Dot display", "What the device says. Slide left along it to undo, right to redo. [More](#you-cannot-break-it)";
+    DotDisplay: "Dot display", "What the device says. Tap it to hear the selected track; slide left along it to undo, right to redo. [More](#you-cannot-break-it)";
     PlayAt: "Play {}";
     StopAt: "Stop {}";
 

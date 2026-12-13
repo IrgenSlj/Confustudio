@@ -340,8 +340,9 @@ fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
 }
 
 /// The dot display at the head's right: its housing, the grille lit with
-/// what it says, a status that reads each message out, and a press that
-/// slides along it stepping the edit history.
+/// what it says, a status that reads each message out, a tap that plays
+/// the focused track, and a press that slides along it stepping the edit
+/// history.
 fn speaker(
     ui: &mut Ui,
     chassis: &Chassis,
@@ -381,9 +382,13 @@ fn speaker(
         node.set_live(accesskit::Live::Polite);
         node.set_value(voice.status.unwrap_or_default());
     });
-    let r = ui.interact(housing, id, Sense::DRAG);
-    r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, Text::DotDisplay.name()));
+    // A press that moves is a slide, never also a tap.
+    let r = ui.interact(housing, id, Sense::click_and_drag());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::DotDisplay.name()));
     let r = tip(r, Text::DotDisplay);
+    if r.clicked() {
+        actions.push(Action::Audition);
+    }
     if r.drag_started() {
         let from = ui.input(|i| i.pointer.press_origin());
         ui.data_mut(|d| d.insert_temp(id, (from, Slide::default())));

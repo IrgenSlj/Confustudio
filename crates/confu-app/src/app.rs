@@ -107,6 +107,9 @@ pub enum Action {
     /// Play the `n`th key, from the top left, for a tap's length: a key
     /// pressed from the keyboard or an assistive tool.
     Tap(usize),
+    /// Play the focused track for a tap's length, as a tap on the dot
+    /// display does.
+    Audition,
     /// Open a sheet over the device, or close the one open.
     Sheet(Option<Sheet>),
     /// Change the device's settings.
@@ -881,6 +884,7 @@ impl App {
                 Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
                 Action::Function(function) => self.function(function, now_ms),
                 Action::Tap(key) => self.keyboard && self.strike(None, key, now_ms),
+                Action::Audition => self.audition(now_ms),
                 Action::Sheet(open) => {
                     let changed = core::mem::replace(&mut self.sheet, open) != open;
                     if changed && open == Some(Sheet::Stats) {
@@ -1018,6 +1022,38 @@ impl App {
         }
         self.out.notes(&live);
         self.speaker.say(&said, now_ms);
+        true
+    }
+
+    /// What an audition plays: the focused track's instrument, a drum
+    /// track's voice, else the note of its first picked step or its root.
+    fn auditioned(&self) -> Option<Sound> {
+        let focus = Focus::of(&self.session)?;
+        let track = focus.track;
+        let route = (self.link.patch()?.midi.iter()).find(|r| r.track == track.seq)?;
+        let pitches = match track.voice() {
+            Some(voice) => vec![voice as f32],
+            None => {
+                let picked = self.session.selection().picks().iter().next();
+                let note = picked.and_then(|step| focus.step(step)?.note);
+                play::pitches(track, &[note.unwrap_or(0)])?
+            }
+        };
+        Some(Sound {
+            slot: u16::try_from(route.slot).ok()?,
+            pitches,
+        })
+    }
+
+    /// Plays the focused track for a tap's length. Returns whether it
+    /// played.
+    fn audition(&mut self, now_ms: f64) -> bool {
+        let Some(sound) = self.auditioned() else {
+            return false;
+        };
+        let mut live = Vec::new();
+        self.sounding.audition(sound, now_ms, &mut live);
+        self.out.notes(&live);
         true
     }
 

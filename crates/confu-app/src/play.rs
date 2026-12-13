@@ -260,7 +260,8 @@ enum By {
 #[derive(Clone, Debug)]
 struct Press {
     by: By,
-    pad: usize,
+    /// The key, or none for an audition.
+    pad: Option<usize>,
     sound: Sound,
 }
 
@@ -285,7 +286,7 @@ impl Sounding {
         velocity: f32,
         out: &mut Vec<Live>,
     ) {
-        self.start(By::Finger(finger), pad, sound, velocity, out);
+        self.start(By::Finger(finger), Some(pad), sound, velocity, out);
     }
 
     /// The keyboard struck the `pad`th key at `now_ms`: it sounds for
@@ -299,10 +300,24 @@ impl Sounding {
         out: &mut Vec<Live>,
     ) {
         let until = now_ms + TAP_MS;
-        self.start(By::Tap { until }, pad, sound, velocity, out);
+        self.start(By::Tap { until }, Some(pad), sound, velocity, out);
     }
 
-    fn start(&mut self, by: By, pad: usize, sound: Sound, velocity: f32, out: &mut Vec<Live>) {
+    /// The track was auditioned at `now_ms`: `sound` plays for a tap's
+    /// length, at [`PLAYED`], whatever the velocity keys and Hold say.
+    pub fn audition(&mut self, sound: Sound, now_ms: f64, out: &mut Vec<Live>) {
+        let until = now_ms + TAP_MS;
+        self.start(By::Tap { until }, None, sound, PLAYED as f32, out);
+    }
+
+    fn start(
+        &mut self,
+        by: By,
+        pad: Option<usize>,
+        sound: Sound,
+        velocity: f32,
+        out: &mut Vec<Live>,
+    ) {
         out.extend(sound.pitches.iter().map(|&pitch| Live {
             slot: sound.slot,
             on: true,
@@ -327,7 +342,8 @@ impl Sounding {
             (self.presses.iter()).position(|p| matches!(p.by, By::Tap { until } if until <= now_ms))
         {
             let press = self.presses.remove(at);
-            self.end(press.sound, hold, out);
+            // Hold keeps what keys play; an audition is no key.
+            self.end(press.sound, hold && press.pad.is_some(), out);
         }
     }
 
@@ -371,10 +387,10 @@ impl Sounding {
 
     /// Whether a press holds the `pad`th key.
     pub fn struck(&self, pad: usize) -> bool {
-        self.presses.iter().any(|p| p.pad == pad)
+        self.presses.iter().any(|p| p.pad == Some(pad))
     }
 
-    /// When the first keyboard press ends, if one sounds.
+    /// When the first keyboard press or audition ends, if one sounds.
     pub fn due(&self) -> Option<f64> {
         (self.presses.iter())
             .filter_map(|p| match p.by {
@@ -523,6 +539,23 @@ mod tests {
         out.clear();
         s.lift(2, false, &mut out);
         assert_eq!(offs(&out), [0.0]);
+        assert_eq!(s.due(), None);
+    }
+
+    #[test]
+    fn an_audition_plays_its_time_under_hold_and_lights_no_key() {
+        let mut s = Sounding::default();
+        let mut out = Vec::new();
+        s.press(1, 0, sound(&[0.0]), 0.5, &mut out);
+        s.audition(sound(&[0.0]), 100.0, &mut out);
+        assert_eq!(out[1].velocity, PLAYED as f32, "a strike of its own");
+        assert!(s.struck(0) && !s.struck(1));
+        assert_eq!(s.due(), Some(100.0 + TAP_MS));
+        out.clear();
+        s.tick(100.0 + TAP_MS, true, &mut out);
+        assert!(out.is_empty(), "the finger holds the note on");
+        s.lift(1, false, &mut out);
+        assert_eq!(offs(&out), [0.0], "Hold kept no audition");
         assert_eq!(s.due(), None);
     }
 }

@@ -96,8 +96,9 @@ From top to bottom:
 - **The dot display** talks back: the tempo, what you just stored, what
   you just did. A ring of light crosses it with each kick that sounds.
   If your system asks for less motion, its words hold still in the
-  middle and no ring shows. Tap it to hear the selected track. Slide
-  left along it to undo and right to redo.
+  middle and no ring shows. Tap it to hear the selected track, at the
+  note of the step you picked if you picked one. Slide left along it
+  to undo and right to redo.
 - **The transport**, left of the screen: Play, Stop and Record.
 - **The screen** shows what is playing: a scope, meters, a spectrum, how
   hard a compressor works, and the filter and envelope of the selected

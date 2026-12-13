@@ -356,12 +356,15 @@ impl Driver {
     }
 
     /// Plays `frames` of the engine, then gives the app the engine's
-    /// status as a host does, and draws a frame.
-    fn hear(&mut self, frames: usize) {
+    /// status as a host does, and draws a frame. Returns the loudest
+    /// sample it played.
+    fn hear(&mut self, frames: usize) -> f32 {
         let (mut left, mut right) = (vec![0.0; 128], vec![0.0; 128]);
+        let mut peak = 0.0_f32;
         for n in (0..frames).step_by(128) {
             let n = (frames - n).min(128);
             self.engine.process(&mut left[..n], &mut right[..n]);
+            peak = (left[..n].iter().chain(&right[..n])).fold(peak, |p, x| p.max(x.abs()));
         }
         let mut status = Status {
             flags: if self.engine.playing() {
@@ -375,6 +378,7 @@ impl Driver {
         self.engine.playheads(&mut status.playheads);
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
+        peak
     }
 
     /// Whether the engine holds track `n`'s sequencer, from 0, muted.
@@ -1088,9 +1092,11 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
 }
 
 /// A press sliding left along the dot display undoes a step each 48
-/// pixels, right redoes, as it goes.
+/// pixels, right redoes, as it goes, and sounds nothing; a tap plays the
+/// focused track for a tap's length: a drum track's voice, a melodic
+/// track's picked note or its root.
 #[test]
-fn the_dot_display_slides_through_the_history() {
+fn the_dot_display_slides_through_the_history_and_a_tap_plays_the_track() {
     let mut d = Driver::in_mixer();
     let names: Vec<String> = (d.app.session().project().tracks()[..3].iter())
         .map(|t| t.name.clone())
@@ -1107,6 +1113,48 @@ fn the_dot_display_slides_through_the_history() {
     assert!(*d.app.session().project() == songs[2], "one forward");
     d.drag(display, 40.0);
     assert!(*d.app.session().project() == songs[2], "too short a slide");
+    assert!(d.sent().is_empty(), "no slide sounds");
+    assert!(d.hear(4800) < 1e-6, "nor does the engine");
+
+    let played = confu_app::play::PLAYED as f32;
+    let instrument = |d: &Driver, name: &str| {
+        let project = d.app.session().project();
+        let track = &project.tracks()[d.track(name)];
+        let slot = confu_song::slot_of(project, track.target).expect("a slot");
+        (u16::try_from(slot).expect("a slot"), track.clone())
+    };
+    d.focus_track("Kick");
+    let (slot, kick) = instrument(&d, "Kick");
+    let voice = kick.voice().expect("a drum track") as f32;
+    d.tap(display);
+    assert_eq!(d.sent(), [(slot, true, voice, played)]);
+    assert!(d.hear(4800) > 0.01, "the engine plays it");
+    d.idle(200.0);
+    assert_eq!(d.sent(), [(slot, false, voice, 0.0)], "a tap's length");
+
+    d.focus_track("Bass");
+    let (slot, bass) = instrument(&d, "Bass");
+    let TrackKind::Melodic { root, .. } = bass.kind else {
+        panic!("the bass is melodic");
+    };
+    let pitch = |note: i32| (root + f64::from(note) / 12.0) as f32;
+    d.tap(display);
+    assert_eq!(d.sent()[0], (slot, true, pitch(0), played), "the root");
+    d.idle(200.0);
+    d.key("KeyQ", Modifiers::NONE);
+    let pattern = d.app.session().selection().pattern();
+    let sequence = (d.app.session().project().sequence(bass.seq, pattern)).expect("the bass plays");
+    let (step, note) = (sequence.steps[..16].iter().enumerate())
+        .find_map(|(n, s)| Some((n, s.as_ref()?.note.filter(|&n| n != 0)?)))
+        .expect("a note off the root");
+    let pad = d.pad(step);
+    d.fingers(&[(1, Phase::Down, pad)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, pad)]);
+    assert_eq!(d.picks(), [step]);
+    d.sent();
+    d.tap(display);
+    assert_eq!(d.sent(), [(slot, true, pitch(note), played)], "the pick's");
 }
 
 /// D4: the device fits the window. The zoom keys move in and out about
