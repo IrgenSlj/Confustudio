@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # Working on CONFUstudio
 
 This branch is the rewrite of GB-1 in Rust, interface in egui. Start with
@@ -10,6 +14,45 @@ The first version is the reference: `git show legacy-final:<path>`, and
 `git log legacy-final` for why things are as they are. Its renders are
 the oracle (`tests/oracle/`). Port behaviour, not code shape: each port
 lands with the pattern its ledger row names.
+
+## Commands
+
+```bash
+cargo xtask status                # milestone, next failing rows, parked questions
+cargo xtask check [--fast]        # what CI runs; --fast skips clippy and tests
+cargo test -p confu-engine NAME   # one crate, one test (test builds are optimised)
+cargo xtask ledger pass <id>      # run a row's check and mark it passing
+cargo xtask web                   # build both WASM modules into target/site/next
+cargo xtask web test [ROW]        # the browser host's JS tests
+cargo xtask oracle diff all       # compare current renders with the legacy hashes
+cargo xtask mutants               # after an engine-core change (slow)
+cargo run -p confu-cli -- help    # render, measure, compile, serve, mcp, commands
+```
+
+`check` runs neither the oracle nor `ledger verify`; CI does. Run
+`oracle diff all` before pushing a saved-shape change (it moves the
+`factory-song` hash), run `web test` when `crates/confu-web/js/` changes,
+and read `gh run list` after each push.
+
+## How the pieces connect
+
+- A project (`confu-song`) compiles to an engine `Patch`, which
+  `confu-engine` installs as a graph of `confu-modules` built on the
+  `confu-sdk` contract. `confu-render` runs the same `process` offline,
+  so renders are deterministic and hashed against `tests/oracle/`.
+- `confu-session` owns the document: revisions, exact-inverse undo,
+  migrations. The device interface edits it directly; every other caller
+  (CLI, tests, agents over MCP) goes through the `confu-control`
+  dispatcher. `confu commands schema|docs` generates
+  `tests/protocol/commands.schema.json` and `docs/COMMANDS.md`; a test
+  fails when they drift.
+- In the browser, `confu-web` is the engine in the AudioWorklet and
+  `confu-app` (egui, with `confu-widgets` and `confu-surface`) is the
+  interface plus the session, each one import-free WASM module with a
+  size budget. The JS glue lives in `crates/confu-web/js/`.
+- Layers 0–7 are enforced by `xtask/src/layers.rs`; layers 0–5 must also
+  build for wasm32. External crates need a reasoned entry in
+  `ALLOWED_DEPENDENCIES` (`xtask/src/check.rs`).
 
 ## Boundaries that changes must preserve
 
