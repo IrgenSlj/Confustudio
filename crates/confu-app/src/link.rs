@@ -8,7 +8,8 @@
 //! like any other and take the same path.
 //!
 //! The player's mutes ride beside the song: the engine holds them, the song
-//! never does. A change goes out on its own, at the bar it is due, and
+//! never does. So does the selected track, which MIDI on a channel no
+//! track claims plays (B6): told on change, and again to each new engine. A change goes out on its own, at the bar it is due, and
 //! every load carries them, so a module built afresh starts as the player
 //! left it. The transport rides the same way: a resync restates the one
 //! the link last told the engine, so a press the engine never got still
@@ -135,6 +136,8 @@ pub struct Link {
     /// The sequencers the engine holds silent, by block.
     silent: BTreeSet<BlockId>,
     told: Told,
+    /// The selected track the engine was told; `None` when it was not.
+    selected: Option<Option<BlockId>>,
 }
 
 impl Default for Link {
@@ -144,6 +147,7 @@ impl Default for Link {
             held: None,
             silent: BTreeSet::new(),
             told: Told::Stopped(Some(0.0)),
+            selected: None,
         }
     }
 }
@@ -212,6 +216,7 @@ impl Link {
     /// dropped press may never have reached. A playing engine plays on
     /// where it is.
     pub fn resync(&mut self, out: &mut Outbox) {
+        self.selected = None;
         let Some((held, _)) = &self.held else { return };
         out.load(self.performed(held).to_live_value(&[]).to_string());
         out.records(|e| match self.told {
@@ -252,9 +257,20 @@ impl Link {
         self.silent.clone_from(seqs);
     }
 
+    /// Tells the engine the selected track; sends only a change.
+    pub fn select(&mut self, track: Option<BlockId>, out: &mut Outbox) {
+        if self.selected != Some(track) {
+            out.records(|e| {
+                e.select(track);
+            });
+            self.selected = Some(track);
+        }
+    }
+
     /// The song as a new engine starts from it, as patch JSON: as last
-    /// sent, the mutes with it.
-    pub fn fresh(&self) -> Option<String> {
+    /// sent, the mutes with it. The selection follows in the next records.
+    pub fn fresh(&mut self) -> Option<String> {
+        self.selected = None;
         let (held, _) = self.held.as_ref()?;
         Some(self.performed(held).to_json())
     }
@@ -263,6 +279,7 @@ impl Link {
     /// for a new engine or a song opened.
     pub fn reset(&mut self) {
         self.held = None;
+        self.selected = None;
     }
 
     /// The patch the engine holds, if it holds one.

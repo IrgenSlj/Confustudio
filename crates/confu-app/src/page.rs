@@ -214,7 +214,7 @@ pub unsafe extern "C" fn ui_patch(ui: *mut Ui) -> u32 {
     };
     ui.output = ui
         .app
-        .as_ref()
+        .as_mut()
         .and_then(App::patch)
         .unwrap_or_default()
         .into_bytes();

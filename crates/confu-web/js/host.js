@@ -75,6 +75,22 @@ export const records = {
     new DataView(b.buffer).setFloat64(4, tick, true);
     return b.buffer;
   },
+  /** A MIDI 1.0 channel message, two or three bytes, from input `port`,
+   * due at engine `frame`. */
+  midi(port, frame, message) {
+    const b = header(13, 12);
+    b[4] = port;
+    b.set(message, 5);
+    new DataView(b.buffer).setBigUint64(8, BigInt(frame), true);
+    return b.buffer;
+  },
+  /** Whether input `port` plays notes, and its auto channel: 0–15, or
+   * null for every channel. */
+  midiInput(port, notes, auto) {
+    const b = header(15, 4);
+    b.set([port, notes ? 1 : 0, auto === null ? 0 : auto + 1], 4);
+    return b.buffer;
+  },
   /** Several records as one transaction. */
   join(...parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
@@ -159,6 +175,8 @@ export class Audio {
     this.suspending = false;
     this.cloneModules = true;
     this.presses = [];
+    /** The context frame less the engine's, from the last status. */
+    this.offset = undefined;
     this.onstatus = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = this.onpress = undefined;
     this.output = new Output(context, devices);
     this.output.onsettle = () => this.stateChanged();
@@ -193,6 +211,7 @@ export class Audio {
     this.hello = hello;
     this.ticket = this.drained = 0;
     this.presses = [];
+    this.offset = undefined;
     node.port.onmessage = (e) => this.receive(node, e.data);
     node.onprocessorerror = () => node === this.node && this.recover('the audio processor failed');
     node.connect(this.context.destination);
@@ -214,6 +233,7 @@ export class Audio {
     if (m.type === 'status') {
       this.reports++;
       this.status = decodeStatus(m.buffer);
+      if (this.status) this.offset = m.at - this.status.frames;
       try {
         this.onstatus?.(this.status, m.at, new Uint8Array(m.buffer));
       } finally {
@@ -275,6 +295,23 @@ export class Audio {
       const ms = this.leaves(frame) - this.presses.shift().timeStamp;
       if (Number.isFinite(ms)) this.onpress?.(ms);
     }
+  }
+
+  /** The engine frame an event at `timeStamp` (event time, the clock of
+   * `leaves`) plays on: a block past where the context rendered at that
+   * moment, so a key sounds a steady time after its press. One the page
+   * held up longer plays on the first frame not yet rendered. 0, which
+   * plays at once, until a status names the engine's frame. */
+  frameAt(timeStamp) {
+    if (this.offset === undefined) return 0;
+    const { sampleRate: rate, currentTime } = this.context;
+    const block = this.context.renderQuantumSize ?? 128;
+    const soonest = Math.round(currentTime * rate);
+    const t = this.context.getOutputTimestamp?.();
+    if (!t?.performanceTime) return soonest + block - this.offset;
+    const latency = (this.context.baseLatency ?? 0) + (this.context.outputLatency ?? 0);
+    const at = t.contextTime + (timeStamp - t.performanceTime) / 1000 + latency;
+    return Math.max(soonest, Math.round(at * rate) + block) - this.offset;
   }
 
   /** When context frame `frame` leaves the device, on the clock of event

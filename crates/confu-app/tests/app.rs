@@ -38,6 +38,8 @@ struct Driver {
     window: Vec2,
     /// The notes sent the engine: slot, on, pitch, velocity.
     notes: Vec<(u16, bool, f32, f32)>,
+    /// The selected tracks the engine was told, in order.
+    selected: Vec<Option<u32>>,
 }
 
 impl Driver {
@@ -65,6 +67,7 @@ impl Driver {
             kept: Vec::new(),
             window,
             notes: Vec::new(),
+            selected: Vec::new(),
         };
         // The first frame lays out; presses hit what it laid out.
         d.frame(Vec::new());
@@ -105,14 +108,15 @@ impl Driver {
                     .load(&Patch::from_json(&text, &confu_modules::MODULES).expect("a patch")),
                 Message::Records(bytes) => {
                     for op in protocol::decode(&bytes).flatten() {
-                        if let protocol::Op::Note {
-                            slot,
-                            on,
-                            pitch,
-                            velocity,
-                        } = op
-                        {
-                            self.notes.push((slot, on, pitch, velocity));
+                        match op {
+                            protocol::Op::Note {
+                                slot,
+                                on,
+                                pitch,
+                                velocity,
+                            } => self.notes.push((slot, on, pitch, velocity)),
+                            protocol::Op::Select { track } => self.selected.push(track),
+                            _ => {}
                         }
                     }
                     assert!(protocol::apply(&mut self.engine, &bytes).is_ok());
@@ -2194,6 +2198,28 @@ fn a_track_key_selects_and_a_double_tap_mutes_at_the_next_bar() {
     d.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
     assert!(!d.silent(1));
     assert!(!d.can_undo(), "mutes are the performance's, not edits");
+}
+
+/// B6: a keyboard plays the selected track: the engine is told each
+/// selection, and a new engine is told it again.
+#[test]
+fn a_keyboard_plays_the_selected_track() {
+    let mut d = Driver::new();
+    let names = names(&d);
+    let seq = d.app.session().project().tracks()[1].seq;
+    assert_eq!(d.selected.len(), 1, "the first engine is told at once");
+    d.tap(&names[1]);
+    assert_eq!(d.selected.last(), Some(&Some(seq)));
+    let told = d.selected.len();
+    d.frame(Vec::new());
+    assert_eq!(d.selected.len(), told, "only a change is sent");
+
+    let patch = Patch::from_json(&d.app.patch().unwrap(), &confu_modules::MODULES).unwrap();
+    d.engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    assert_eq!(d.hear(4_800), 0.0, "a new engine starts silent");
+    d.engine.receive_midi(0, 0, &[0x90, 60, 127]);
+    assert!(d.hear(4_800) > 0.01, "a key on any channel plays the track");
+    assert_eq!(d.selected.last(), Some(&Some(seq)));
 }
 
 /// D2: a finger resting on a track key lifts it; where it lets go the

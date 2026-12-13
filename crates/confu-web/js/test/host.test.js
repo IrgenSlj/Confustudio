@@ -154,11 +154,15 @@ test('pattern.F5: the page reads the hello and the status as the engine writes t
   assert.equal(decodeStatus(longer.buffer), undefined);
 });
 
-test('pattern.F5: the transport records match the engine encoder byte for byte', () => {
+test('pattern.F5: the transport and MIDI records match the engine encoder byte for byte', () => {
   // The shared fixture holds SetParam (12 bytes) and Note (16) first.
   const bytes = fixture('fixture.hex').subarray(28, 48);
   const ours = new Uint8Array(records.join(records.play(), records.stop(), records.seek(1920)));
   assert.deepEqual(ours, bytes);
+  // It ends with Midi (16 bytes), Select (12) and MidiInput (8).
+  const tail = fixture('fixture.hex').slice(-36);
+  assert.deepEqual(new Uint8Array(records.midi(1, 48_000, Uint8Array.of(0x90, 60, 100))), tail.subarray(0, 16));
+  assert.deepEqual(new Uint8Array(records.midiInput(2, true, 9)), tail.subarray(28));
 });
 
 test('pattern.F5: the engine answers with its protocol, rate, block and channels', async (t) => {

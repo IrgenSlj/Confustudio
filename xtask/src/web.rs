@@ -112,6 +112,7 @@ fn build(record: bool) -> Result<PathBuf> {
         "index.html",
         "host.js",
         "life.js",
+        "midi.js",
         "output.js",
         "worklet.js",
         "ui.js",

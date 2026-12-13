@@ -1,19 +1,7 @@
 {
   "milestone": "M4",
-  "tests": 984,
+  "tests": 985,
   "blocked": [
-    {
-      "row": "audio-host.device-setup",
-      "question": "A port with no channel routing plays the selected track; a channel-routed port plays the track set to that channel; turning a port off ends its held notes. OK? Recommended: yes."
-    },
-    {
-      "row": "audio-host.device-setup",
-      "question": "New tracks: MIDI channels assigned by track order (track 1 on channel 1), or all on omni? Recommended: by track order, so outside gear can play each track on its own."
-    },
-    {
-      "row": "audio-host.device-setup",
-      "question": "A device is recognised across reconnects by its name and port index. OK? Recommended: yes."
-    },
     {
       "row": "audio-host.device-cue-and-inputs",
       "question": "Audio inputs: at most 32, paired as stereo by default. OK?"
@@ -23,24 +11,12 @@
       "question": "Open /next on your desktop, phone and tablet, start the audio and press Play a few times: what 'Press to sound' figures do you read? (At the M5 playtest, when you play a beat.)"
     },
     {
-      "row": "device.wordmark-brings-device-home",
-      "question": "Home and the master at -6 dB: Home otherwise never changes the sound. Proposal: Home leaves the master alone; or, if you want it, Home only ever lowers the master to -6 dB (never raises it), ramped, as one undoable step. Which? Recommended: Home leaves the master alone."
-    },
-    {
       "row": "fx.treadle-pedals",
       "question": "Wah and pitch pedal: two pedals moved by one shared treadle (recommended), or one combined pedal face? And what is the pitch pedal called?"
     },
     {
-      "row": "settings.metronome",
-      "question": "Where should the always-visible CLICK light sit? Proposal: on the screen's status line, between the tempo and the transport state, where the first version's info panel had it, but never hidden. Recommended: yes, the proposal."
-    },
-    {
       "row": "seq.track-strip-selects-mutes-double-tap",
       "question": "Muted tracks' text: is it bright enough for you to read? (At the M5 playtest, when you play a beat.)"
-    },
-    {
-      "row": "audio-host.device-setup",
-      "question": "Drum tracks over MIDI: should they share one channel, each drum on its own note, or keep one channel per track? Recommended: share one channel, each drum on its own note, as a drum machine sends a kit."
     },
     {
       "row": "screen.grille-pulses-actual-hits-conditional-ratcheted",
@@ -48,7 +24,7 @@
     },
     {
       "row": "device.floor-calibrates-ci",
-      "question": "Which devices will you test on, and which is the oldest (model and year)? It becomes the floor that the budgets must hold on. The engine needs a browser from 2023 or later; on a tablet that means system 16.4 or newer, so models from 2017 on. An older browser gets a plain message. OK?"
+      "question": "Your old tablet is the floor the budgets must hold on: what model and year is it, and which browser and version does it run? The engine needs a browser from 2023 or later."
     }
   ]
 }

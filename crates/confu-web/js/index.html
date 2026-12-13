@@ -19,6 +19,7 @@
 <footer>
   <span id="state" role="status">Opening the song.</span>
   <span id="press"></span>
+  <span id="midi"></span>
   <span id="engine"></span>
   <span id="host"></span>
 </footer>
@@ -26,16 +27,17 @@
 <script type="module">
 import { Audio } from './host.js';
 import { Life, capabilities, onGesture, unsupported } from './life.js';
+import { Midi } from './midi.js';
 import { Interface, TRANSPORT } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (text) => ($('state').textContent = text);
 let audio;
+let midi;
 
 const missing = {
   'output-select': 'choosing the output',
   'audio-input': 'audio input',
-  'midi': 'MIDI',
   'wake-lock': 'keeping the screen on',
   'media-keys': 'media keys',
 };
@@ -49,18 +51,19 @@ $('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.
 // A browser that lacks what the engine and the interface need hears it in
 // one plain sentence, before either is tried.
 const unable = unsupported();
+// The browser keeps what the device chose: its look, its settings and its
+// MIDI devices' setups, never song data. Storage can be refused; then a
+// choice lasts the visit.
+const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; } };
+const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
 const song = unable ? '' : await (await fetch('song.json', { cache: 'no-cache' })).text();
 let ui;
 if (unable) say(unable);
 else try {
   // A theme by name in the address, else the look the device last
-  // switched to: a setting of this browser, never song data. Storage can
-  // be refused; the look then lasts the visit.
-  // The device's settings are kept the same way.
+  // switched to.
   const LOOK = 'confu.theme';
   const SETTINGS = 'confu.settings';
-  const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; } };
-  const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
   const theme = new URLSearchParams(location.search).get('theme') ?? kept(LOOK);
   ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme, settings: kept(SETTINGS) });
   ui.ontheme = keep(LOOK);
@@ -96,9 +99,15 @@ $('start').onclick = async () => {
       say(`${s.playing ? 'Playing' : 'Stopped'} at ${bar}.${beat}. Load ${Math.round(s.load * 100)}%${step}. `
         + `Dropouts ${s.xruns}. Late events ${s.lateEvents}.`);
     };
-    audio.onresync = () => ui.resync();
+    audio.onresync = () => {
+      ui.resync();
+      midi?.restate();
+    };
     audio.oninterrupted = (on) => on && say('The device took the audio. Tap anywhere to resume.');
-    audio.onrebuild = (reason) => say(`Recovered: ${reason}.`);
+    audio.onrebuild = (reason) => {
+      say(`Recovered: ${reason}.`);
+      midi?.restate();
+    };
     audio.onfailure = (error) => say(`The audio stopped: ${error.message}. Reload the page.`);
     audio.onwarning = say;
     audio.onpress = (ms) => ($('press').textContent = `Press to sound: ${Math.round(ms)} ms.`);
@@ -106,6 +115,17 @@ $('start').onclick = async () => {
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);
     await audio.load(ui.patch());
+    // A keyboard plays once the browser lets it; the audio does not wait.
+    const MIDI = 'confu.midi';
+    Midi.open(navigator, {
+      send: (bytes) => audio.edit(bytes),
+      frameAt: (timeStamp) => audio.frameAt(timeStamp),
+      store: { get: () => kept(MIDI), set: keep(MIDI) },
+      onchange: (names) => ($('midi').textContent = names.length ? `MIDI: ${names.join(', ')}.` : ''),
+    }).then((opened) => {
+      midi = opened.midi;
+      if (opened.why) $('midi').textContent = opened.why;
+    });
     $('veil').hidden = true;
     $('ui').focus({ preventScroll: true });
   } catch (error) {

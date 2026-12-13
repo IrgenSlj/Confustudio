@@ -728,8 +728,10 @@ impl App {
     }
 
     /// The song as the engine was last sent it, as patch JSON for a fresh
-    /// load: what a new engine starts from.
-    pub fn patch(&self) -> Option<String> {
+    /// load: what a new engine starts from. The next frame tells it the
+    /// selected track.
+    pub fn patch(&mut self) -> Option<String> {
+        self.ctx.request_repaint();
         self.link.fresh()
     }
 
@@ -1585,6 +1587,8 @@ impl App {
 
     /// Brings the engine to the session's song when it has moved on.
     fn sync(&mut self) {
+        let track = self.session.selection().track();
+        self.link.select(track, &mut self.out);
         let rev = self.session.rev();
         if self.synced == Some(rev) {
             return;

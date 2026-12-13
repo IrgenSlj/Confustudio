@@ -202,7 +202,9 @@ Plug in and play; wire by hand only when wanted.
   on 1–2; cue on 3–4 when the device has four outputs, otherwise split cue,
   off; input n on device channel n; every MIDI input plays notes; clock in
   and out off; MIDI outs in the order the system lists the ports.
-  Reconnecting restores the saved setup.
+  A device is known by its name and its place among devices of that name,
+  so two of one model stay apart; reconnecting restores its setup, and one
+  that leaves ends the notes it holds.
 - **MIDI receive.** A track follows the selection or claims a channel
   1–16. A note on a claimed channel plays every track that claims it; any
   other note plays the selected track when its channel matches the auto
@@ -211,7 +213,9 @@ Plug in and play; wire by hand only when wanted.
   two keyboards on channels 1 and 2 play two tracks.
 - **Settings › I/O** is the advanced view: device channels against ports
   and MIDI ports against roles, with a meter per input, a test tone per
-  output pair and the round trip measured by loopback.
+  output pair and the round trip measured by loopback. Its MIDI section
+  lists each device by name: an input's notes on or off and its auto
+  channel, the port behind each MIDI out.
 - **Tablets.** Stereo in and out works on every system. More channels
   depend on the system: the host reads the device's channel layout and
   offers what it allows, and the cue falls back to split. Some tablet
@@ -244,6 +248,10 @@ DJ mixer on a phone with one pair of earbuds.
 
 - A sequencer track can target an **external instrument** (port and
   channel) with the same patterns, locks, conditions and arpeggiator.
+  One channel per track, drum tracks too: a new MIDI track takes the
+  lowest channel no other uses, so the first is 1, and its instrument
+  panel shows the port and channel. Tracks with an instrument inside need
+  no wiring: they follow the selection.
   Notes leave with sample-accurate timestamps: the host maps the anchored
   clock (`tick_at`, `frame_of`) to device time with a per-port offset.
 - Clock out (24 PPQN, start, stop, song position) and clock in with drift
