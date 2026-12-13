@@ -44,19 +44,27 @@
     },
     {
       "row": "song.factory",
-      "question": "tests/oracle/approved.json has four entries waiting for you: patch/gb1-demo, patch/gb1-stress, factory-song and descriptors. Each changes saved data only (MIDI routes, the 128-pattern bank, the version 19 header), and every render stays bit for bit. Accept them?"
+      "question": "tests/oracle/approved.json has four entries waiting for you: patch/gb1-demo, patch/gb1-stress, factory-song and descriptors. Each changes saved data only (MIDI routes, the 128-pattern bank, the version 19 header), and every render stays bit for bit. Accept them? Until you accept, they already pass as approved. Row oracle.verdicts will show them as proposed."
     },
     {
       "row": "audio-host.worklet-drives-real-playhead-output-meter",
-      "question": "May CI run a real headless browser, so rows like this one are checked on every push and not only by hand?"
+      "question": "May CI run a real headless browser, so rows like this one are checked on every push and not only by hand? Recommended: yes, a few journeys on each push (boot, play and hear, a live pedal edit and undo, save and reload)."
     },
     {
       "row": "pattern.B13.device-budget",
-      "question": "The interface's first load is 1.65 MB gzipped against its 1.7 MB budget. Raise the budget, or slim the interface first?"
+      "question": "The interface's first load is 1.65 MB gzipped against its 1.7 MB budget. Raise the budget, or slim the interface first? Recommended: neither yet. First see which part is large (row audio-host.first-load-attributed)."
     },
     {
       "row": "screen.grille-pulses-actual-hits-conditional-ratcheted",
       "question": "How far should the speaker LEDs' glow spread? Watch the grille play on /next and say tighter or wider."
+    },
+    {
+      "row": "project.opens-older-browser-song-saves-edits",
+      "question": "Move this row and project.next-keeps-legacy-library-intact from M8 to M5, so you can work on /next with your real songs? /next would read the old library, save to its own database, and the site root would keep working. Recommended: yes."
+    },
+    {
+      "row": "pattern.B13.device-budget",
+      "question": "Must the site root wait for all 40 open new rows before it switches to the new app? Proposal: it waits for safe playback, accessibility, migration and the GB-1 workflows. MPE, extra export formats, wider studio routing and the treadle pedals ship after the switch. OK?"
     }
   ]
 }
