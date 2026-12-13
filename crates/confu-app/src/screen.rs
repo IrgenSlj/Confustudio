@@ -7,7 +7,6 @@
 use confu_engine::metronome::BEATS_PER_BAR;
 use confu_sdk::PPQ;
 use confu_session::{Session, State};
-use confu_song::Cue;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
@@ -202,7 +201,7 @@ fn status(
     let c = &tokens.colours;
     let mut x = line.left();
     let project = session.project();
-    if let Some(song) = project.song(Cue::first(project).song) {
+    if let Some(song) = project.song(session.cue().song) {
         let bpm = format!("{:.0}", song.tempo);
         let galley = text(ui, &Text::BpmIs.with(&bpm), MID, colour(c.led));
         let at = pos2(x, line.center().y - galley.size().y / 2.0);

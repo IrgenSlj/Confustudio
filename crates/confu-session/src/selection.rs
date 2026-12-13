@@ -65,15 +65,21 @@ pub struct Selection {
 /// A focused song or pattern, and where it was last seen in display order,
 /// so removing it focuses its neighbour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Focus<Id> {
-    id: Id,
+pub(crate) struct Focus<Id> {
+    pub(crate) id: Id,
     position: usize,
 }
 
 impl<Id: Copy + PartialEq> Focus<Id> {
+    /// `id`, if `ids` holds it.
+    pub(crate) fn of(id: Id, mut ids: impl Iterator<Item = Id>) -> Option<Self> {
+        let position = ids.position(|i| i == id)?;
+        Some(Self { id, position })
+    }
+
     /// Keeps the focus if `ids` still holds it, else takes the neighbour.
     /// Returns whether it moved.
-    fn fit(&mut self, ids: impl ExactSizeIterator<Item = Id>) -> bool {
+    pub(crate) fn fit(&mut self, ids: impl ExactSizeIterator<Item = Id>) -> bool {
         let len = ids.len();
         let mut fallback = None;
         let at = self.position.min(len.saturating_sub(1));

@@ -11,7 +11,7 @@ use confu_engine::load;
 use confu_engine::status::Status;
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
-use confu_song::{BlockId, Command, Cue, Project, Slot, TEMPO_RANGE, Track};
+use confu_song::{BlockId, Command, Project, Slot, TEMPO_RANGE, Track};
 use confu_surface::Policy;
 use confu_widgets::dots::{Led, Panel};
 use confu_widgets::paint;
@@ -557,7 +557,7 @@ fn transport_key(
 fn tempo(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
     {
         let project = session.project();
-        let song = Cue::first(project).song;
+        let song = session.cue().song;
         if let Some(mut tempo) = project.song(song).map(|s| s.tempo) {
             let label = ui.label(Text::Tempo.name());
             let r = ui

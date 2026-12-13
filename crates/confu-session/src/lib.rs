@@ -12,6 +12,7 @@
 extern crate alloc;
 
 mod clipboard;
+mod cue;
 mod history;
 mod mutes;
 mod selection;

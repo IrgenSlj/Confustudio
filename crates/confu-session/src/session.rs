@@ -6,8 +6,9 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use confu_song::{BlockId, Command, Project, ProjectError, Target};
+use confu_song::{BlockId, Command, Cue, Project, ProjectError, Target};
 
+use crate::cue::Cued;
 use crate::{Clip, Effect, History, Input, Mutes, Select, Selection, Transport};
 
 /// Changes the log keeps. A watcher further behind re-reads the song.
@@ -115,6 +116,7 @@ pub struct Session {
     take: Option<u64>,
     takes: u64,
     selection: Selection,
+    cued: Cued,
     /// The last copy. It outlives a load, since pasting checks it against
     /// whatever song it lands in.
     clipboard: Option<Clip>,
@@ -127,6 +129,7 @@ impl Session {
     pub fn new(project: Project) -> Self {
         Self {
             selection: Selection::new(&project),
+            cued: Cued::new(&project),
             clipboard: None,
             mutes: Mutes::default(),
             project,
@@ -196,6 +199,19 @@ impl Session {
     /// Changes the selection (see [`Selection::apply`]).
     pub fn select(&mut self, change: Select) -> bool {
         self.selection.apply(&self.project, change)
+    }
+
+    /// The song and the pattern the engine plays, apart from the ones the
+    /// selection edits (see the `cue` module).
+    pub fn cue(&self) -> Cue {
+        self.cued.cue()
+    }
+
+    /// Cues `cue`'s song and pattern, each if the project has it. A
+    /// performance: no undo step, never saved. Returns whether the cue
+    /// changed.
+    pub fn cue_to(&mut self, cue: Cue) -> bool {
+        self.cued.set(&self.project, cue)
     }
 
     /// The tracks the player silenced.
@@ -562,6 +578,7 @@ impl Session {
         self.take = None;
         self.project = project.clone();
         self.selection = Selection::new(&self.project);
+        self.cued = Cued::new(&self.project);
         self.mutes.clear();
         self.append(actor, Command::RestoreProject(Box::new(project)));
     }
@@ -579,6 +596,7 @@ impl Session {
 
     fn append(&mut self, actor: Actor, command: Command) {
         self.selection.fit(&self.project);
+        self.cued.fit(&self.project);
         self.mutes.keep(&self.project);
         self.rev += 1;
         if self.log.len() == LOG_LIMIT {

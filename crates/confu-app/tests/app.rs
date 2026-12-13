@@ -5,8 +5,8 @@
 use confu_app::{App, Message, speaker};
 use confu_engine::status::Status;
 use confu_engine::{Engine, Patch, protocol};
-use confu_session::{Input, State};
-use confu_song::{Cue, Project, Slot, Step, TrackKind, descriptor};
+use confu_session::{Actor, Input, Session, State};
+use confu_song::{Command, Project, Slot, Step, TrackKind, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -56,8 +56,13 @@ impl Driver {
 
     /// A driver whose window is `window` pixels.
     fn sized(window: Vec2) -> Self {
+        Self::with(Project::legacy_factory(), window)
+    }
+
+    /// A driver on `project`.
+    fn with(project: Project, window: Vec2) -> Self {
         let mut d = Self {
-            app: App::new(Project::legacy_factory()),
+            app: App::new(project),
             engine: Engine::new(&confu_modules::MODULES, 48_000.0, 128),
             time: 0.0,
             nodes: Vec::new(),
@@ -679,6 +684,42 @@ fn armed_record_counts_one_bar_before() {
     assert!(!d.engine.click());
 }
 
+/// C1, C12: ] chooses the next pattern, and the engine starts it when the
+/// playing one ends its loop; [ goes back the same way.
+#[test]
+fn selecting_a_pattern_cues_it_for_the_loop_end() {
+    let mut session = Session::new(Project::legacy_factory());
+    let first = session.cue().pattern;
+    let empty = session.project().fresh_pattern_id().expect("room for one");
+    let name = "Empty".into();
+    let add = Command::AddPattern {
+        pattern: empty,
+        name,
+        copy: None,
+        at: 1,
+    };
+    session.apply(Actor::User, None, add, 0.0).unwrap();
+    let mut d = Driver::with(session.project().clone(), vec2(1024.0, 768.0));
+    let cued = |d: &Driver| {
+        let s = d.app.session();
+        (s.cue().pattern, s.selection().pattern())
+    };
+    let lp = *d.lengths().iter().max().unwrap() as usize * d.sixteenth();
+    d.tap(Text::Play.name());
+    assert!(d.hear(lp / 4) > 0.1, "the first pattern plays");
+    d.key("BracketRight", Modifiers::NONE);
+    assert_eq!(cued(&d), (empty, empty));
+    assert!(d.hear(lp / 2) > 0.1, "until its loop ends");
+    d.hear(lp / 4 + 2 * lp);
+    assert!(
+        d.hear(lp) < 0.005,
+        "then the empty one, once the tails ring out"
+    );
+    d.key("BracketLeft", Modifiers::NONE);
+    assert_eq!(cued(&d), (first, first));
+    assert!(d.hear(2 * lp) > 0.1, "and the first again");
+}
+
 #[test]
 fn an_armed_count_in_ends_when_the_engines_clock_plays() {
     let mut d = Driver::new();
@@ -994,9 +1035,8 @@ fn home_lets_go_of_the_focus() {
 #[test]
 fn the_dot_display_says_play_and_stop() {
     let mut d = Driver::new();
-    let project = d.app.session().project();
-    let tempo = project
-        .song(Cue::first(project).song)
+    let session = d.app.session();
+    let tempo = (session.project().song(session.cue().song))
         .expect("a song")
         .tempo;
     let (play, stop) = (
@@ -2378,8 +2418,8 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
         .collect();
     let bar = [(1, "1.1"), (5, "1.2"), (9, "1.3"), (13, "1.4")].map(|(n, b)| (n, b.to_owned()));
     assert_eq!(beats, bar);
-    let project = d.app.session().project();
-    let tempo = (project.song(Cue::first(project).song))
+    let session = d.app.session();
+    let tempo = (session.project().song(session.cue().song))
         .expect("a song")
         .tempo;
     let play = Text::PlayAt.with(tempo.round());

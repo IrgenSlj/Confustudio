@@ -176,8 +176,8 @@ pub struct App {
     keys: Keymap,
     link: Link,
     out: Outbox,
-    /// The session revision the engine was last brought to.
-    synced: Option<u64>,
+    /// The session revision and the cue the engine was last brought to.
+    synced: Option<(u64, Cue)>,
     /// egui's presses under way as of the last frame, each with its
     /// gesture.
     pressing: Vec<(u64, u64)>,
@@ -788,6 +788,16 @@ impl App {
                     _ => Action::Solo { tracks, now: true },
                 }
             }
+            K::PreviousPattern | K::NextPattern => {
+                let patterns = self.session.project().patterns();
+                let focused = self.session.selection().pattern();
+                let at = patterns.iter().position(|p| p.id == focused)?;
+                let to = match command {
+                    K::NextPattern => at + 1,
+                    _ => at.checked_sub(1)?,
+                };
+                Action::Select(Select::Pattern(patterns.get(to)?.id))
+            }
             K::PreviousTrack | K::NextTrack => {
                 let tracks = self.session.project().tracks();
                 let focused = self.session.selection().track();
@@ -882,7 +892,15 @@ impl App {
                 Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
                 Action::Select(change) => {
                     self.pinned |= matches!(change, Select::Bar(_));
-                    self.session.select(change)
+                    // On the device the song or pattern chosen is the one
+                    // that plays; the engine starts a pattern at loop end.
+                    let cue = self.session.cue();
+                    let cued = match change {
+                        Select::Song(song) => self.session.cue_to(Cue { song, ..cue }),
+                        Select::Pattern(pattern) => self.session.cue_to(Cue { pattern, ..cue }),
+                        _ => false,
+                    };
+                    self.session.select(change) | cued
                 }
                 Action::Length {
                     length,
@@ -1158,7 +1176,7 @@ impl App {
     /// The song's tempo, as the engine plays it.
     fn tempo(&self) -> f64 {
         let project = self.session.project();
-        (project.song(Cue::first(project).song)).map_or(DEFAULT_TEMPO, |s| s.tempo)
+        (project.song(self.session.cue().song)).map_or(DEFAULT_TEMPO, |s| s.tempo)
     }
 
     /// Copies into the device's clipboard, not the system's: the key on
@@ -1597,17 +1615,16 @@ impl App {
         let track = self.session.selection().track();
         self.link.select(track, &mut self.out);
         self.link.click(self.settings.click, &mut self.out);
-        let rev = self.session.rev();
-        if self.synced == Some(rev) {
+        let now = (self.session.rev(), self.session.cue());
+        if self.synced == Some(now) {
             return;
         }
         // A track the edit took away takes its mute and solo with it, at
         // once.
         self.silence(None);
         let project = self.session.project();
-        self.link
-            .sync(compile(project, Cue::first(project)), &mut self.out);
-        self.synced = Some(rev);
+        self.link.sync(compile(project, now.1), &mut self.out);
+        self.synced = Some(now);
     }
 }
 

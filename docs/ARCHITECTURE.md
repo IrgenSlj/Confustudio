@@ -444,7 +444,10 @@ played on it: songs are made of patterns, patterns of track sequences.
   ("Row n"), each track's length and lanes copy into its sequences, and
   tempo, swing and rows become "Song 1".
 - Compiling takes a cue (song, pattern): the song gives tempo, swing and
-  rows, the cue the pattern played outside the song. Each sequencer holds
+  rows, the cue the pattern played outside the song. The session keeps the
+  cue apart from the selection, never saved or undone, and fits it like
+  the selection when its song or pattern goes; the device cues the pattern
+  it selects. Each sequencer holds
   the whole bank, every pattern's steps and length, at a fixed size so an
   edit reaches any pattern without allocating, and plays pattern `n` from
   its slot `n`, so an edit never moves the pattern playing.
