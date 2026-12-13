@@ -7,6 +7,7 @@
 use crate::json::{self, Fields, Value, object};
 use crate::{Result, root, run};
 use std::collections::{BTreeMap, BTreeSet};
+use std::process::{Command, Stdio};
 
 const LEDGER: &str = "rewrite/ledger.json";
 const STATE: &str = "rewrite/state.json";
@@ -186,6 +187,39 @@ fn runnable(check: &str) -> Option<Vec<&str>> {
     (words.next() == Some("cargo")).then(|| words.collect())
 }
 
+/// Runs a row's check. A `cargo test` check must run a test: a filter that
+/// matches none passes otherwise.
+fn run_check(args: &[&str]) -> Result {
+    if args.first() != Some(&"test") {
+        return run(&root(), "cargo", args);
+    }
+    let out = Command::new("cargo")
+        .args(args)
+        .current_dir(root())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|e| format!("cargo: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    print!("{stdout}");
+    if !out.status.success() {
+        return Err(format!("`cargo {}` failed", args.join(" ")));
+    }
+    if tests_passed(&stdout) == 0 {
+        return Err(format!("`cargo {}` ran no test", args.join(" ")));
+    }
+    Ok(())
+}
+
+/// The tests `cargo test` reports passed, summed over its binaries.
+fn tests_passed(stdout: &str) -> u64 {
+    stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix("test result: "))
+        .filter_map(|l| l.split_once(". ")?.1.split_once(" passed"))
+        .filter_map(|(n, _)| n.parse::<u64>().ok())
+        .sum()
+}
+
 /// Checks the ledger's shape: ids, decisions, milestones, passing rows.
 pub fn validate() -> Result {
     let rows = load()?;
@@ -287,7 +321,7 @@ pub fn pass(ids: &[&str]) -> Result {
                 rows[indexes[0]].id
             )
         })?;
-        run(&root(), "cargo", &args)?;
+        run_check(&args)?;
         for i in indexes {
             rows[i].passes = true;
             println!("{} passes", rows[i].id);
@@ -310,7 +344,7 @@ pub fn verify() -> Result {
     let mut failed = Vec::new();
     for (check, ids) in &by_check {
         let args = runnable(check).ok_or_else(|| format!("`{check}` is not runnable"))?;
-        if let Err(e) = run(&root(), "cargo", &args) {
+        if let Err(e) = run_check(&args) {
             failed.push(format!("{} ({e})", ids.join(", ")));
         }
     }
@@ -392,5 +426,28 @@ mod tests {
             format!("{{\"rows\": [\n{}\n]}}\n", written.join(",\n")),
             text(LEDGER)
         );
+    }
+
+    #[test]
+    fn core_ledger_check_runs_a_test() {
+        let ran = "running 2 tests\ntest a ... ok\ntest b ... ok\n\n\
+                   test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.01s\n\
+                   running 0 tests\n\n\
+                   test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+        assert_eq!(tests_passed(ran), 2);
+        let none = "running 0 tests\n\n\
+                    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s\n";
+        assert_eq!(tests_passed(none), 0);
+        assert_eq!(tests_passed(""), 0);
+        let err = run_check(&[
+            "test",
+            "-p",
+            "xtask",
+            "--",
+            "--exact",
+            "no_test_has_this_name",
+        ])
+        .unwrap_err();
+        assert!(err.ends_with("ran no test"), "{err}");
     }
 }
