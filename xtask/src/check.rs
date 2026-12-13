@@ -52,6 +52,7 @@ pub fn all(fast: bool) -> Result {
     step("ledger", ledger::validate)?;
     step("manual", manual::check)?;
     step("licences", licences)?;
+    step("fonts", fonts)?;
     step("ignored tests", no_ignored_tests)?;
     step("brands", brands)?;
     step("wall clock", no_wall_clock)?;
@@ -201,6 +202,48 @@ fn licences() -> Result {
 
 /// Fails, quoting the lines, when tracked files matching `paths` contain the
 /// extended regex `pattern`.
+/// Every font the product ships is under the SIL Open Font License 1.1
+/// with no Reserved Font Name, so subsetting and converting it stay free:
+/// `assets/fonts/<Family>-….<ext>` needs `licenses/OFL-<Family>.txt`.
+fn fonts() -> Result {
+    let dir = root().join("assets/fonts");
+    let entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut bad = Vec::new();
+    for entry in entries {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        let name = name.to_string_lossy();
+        let is_font = [".ttf", ".otf", ".woff", ".woff2"]
+            .iter()
+            .any(|ext| name.ends_with(ext));
+        if !is_font {
+            continue;
+        }
+        let family = name.split(['-', '.']).next().unwrap_or_default();
+        let licence = dir.join(format!("licenses/OFL-{family}.txt"));
+        let Ok(text) = std::fs::read_to_string(&licence) else {
+            bad.push(format!("{name}: no licenses/OFL-{family}.txt"));
+            continue;
+        };
+        let Some((head, _)) = text.split_once(
+            "This Font Software is licensed under the SIL Open Font License, Version 1.1.",
+        ) else {
+            bad.push(format!("{name}: OFL-{family}.txt is not the OFL 1.1"));
+            continue;
+        };
+        if head.to_lowercase().contains("reserved font name") {
+            bad.push(format!("{name}: OFL-{family}.txt reserves a font name"));
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "each font needs the OFL 1.1 with no Reserved Font Name: {}",
+            bad.join(", ")
+        ))
+    }
+}
+
 fn forbid(pattern: &str, paths: &[&str], why: &str) -> Result {
     let mut args = vec!["grep", "-n", "-E", pattern, "--"];
     args.extend(paths);
