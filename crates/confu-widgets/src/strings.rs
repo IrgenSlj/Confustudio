@@ -41,6 +41,13 @@ strings! {
     Play: "Play", "Play from where the playhead stands.";
     Pause: "Pause", "Pause where it is. Play carries on from there.";
     Stop: "Stop", "Stop and go back to the start. Stop again to silence every tail.";
+    Record: "Record", "Arm recording: Play then counts in one bar and records from the downbeat.";
+    Click: "Click", "A click on every beat while playing. The count-in always clicks.";
+    Count: "Count";
+    Rec: "Rec";
+    Armed: "Armed";
+    Position: "Transport position";
+    BpmIs: "{} BPM";
     Tempo: "Tempo", "Beats per minute. Drag it, or tap it and type.";
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";

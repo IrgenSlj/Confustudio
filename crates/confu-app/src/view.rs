@@ -30,7 +30,9 @@ use crate::app::Action;
 use crate::bar;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
+use crate::screen;
 use crate::seq::{self, Seq};
+use crate::settings::Settings;
 use crate::sheet::Sheet;
 use crate::speaker::Slide;
 use crate::strip::Strip;
@@ -164,6 +166,15 @@ pub struct Bench {
     pub zoom_in: bool,
 }
 
+/// What the screen's glass shows: the engine's last fresh status, and
+/// the settings that choose what of it shows.
+pub struct Glass<'a> {
+    /// The engine's status while fresh.
+    pub engine: Option<Status>,
+    /// The device's settings.
+    pub settings: &'a Settings,
+}
+
 /// What the dot display says this frame, and its grille's textures.
 pub struct Voice<'a> {
     /// The grille, drilled once a density.
@@ -184,7 +195,7 @@ pub fn show(
     tokens: &Tokens,
     icons: &Icons,
     bench: Bench,
-    (voice, engine, middle, keys): (Voice<'_>, Option<Status>, Middle<'_>, &mut Strip),
+    (voice, glass, middle, keys): (Voice<'_>, Glass<'_>, Middle<'_>, &mut Strip),
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
@@ -201,7 +212,17 @@ pub fn show(
             });
             speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
             transport(ui, &chassis, session, tokens, icons, &mut asks.actions);
-            if let Some(status) = engine {
+            let ticks = glass.engine.map_or(0.0, |status| status.ticks);
+            let place = (ticks, glass.settings);
+            screen::show(
+                ui,
+                chassis.glass(),
+                session,
+                place,
+                tokens,
+                &mut asks.actions,
+            );
+            if let Some(status) = glass.engine.filter(|_| glass.settings.cpu) {
                 cpu(ui, &chassis, &status, tokens);
             }
             band(ui, chassis.under, row, |ui| {
@@ -410,8 +431,17 @@ fn speaker(
     actions.extend(std::iter::repeat_n(step, by.unsigned_abs() as usize));
 }
 
+/// One transport key: its icon and name, lit amber when `on`, red when
+/// `red`.
+struct Button<'a> {
+    icon: &'a Icon,
+    text: Text,
+    on: bool,
+    red: bool,
+}
+
 /// The transport keys down the screen's left: Play or Pause, lit while
-/// playing, and Stop.
+/// playing, Stop, and Record, red while armed.
 fn transport(
     ui: &mut Ui,
     chassis: &Chassis,
@@ -420,35 +450,52 @@ fn transport(
     icons: &Icons,
     actions: &mut Vec<Action>,
 ) {
-    let playing = !matches!(session.transport().state(), State::Stopped);
-    let play = if playing {
+    let transport = session.transport();
+    let playing = !matches!(transport.state(), State::Stopped);
+    let armed = transport.armed();
+    let (icon, text) = if playing {
         (&icons.pause, Text::Pause)
     } else {
         (&icons.play, Text::Play)
     };
+    let key = |icon, text, on, red| Button {
+        icon,
+        text,
+        on,
+        red,
+    };
     let keys = [
-        (play, playing, Input::PlayPause),
-        ((&icons.stop, Text::Stop), false, Input::Stop),
+        (key(icon, text, playing, false), Input::PlayPause),
+        (key(&icons.stop, Text::Stop, false, false), Input::Stop),
+        (
+            key(&icons.record, Text::Record, false, armed),
+            Input::Arm(!armed),
+        ),
     ];
     let rects = chassis.keys();
-    for (index, ((icon, text), on, input)) in keys.into_iter().enumerate() {
-        let r = transport_key(ui, rects[index], index, icon, text, on, tokens);
+    for (index, (key, input)) in keys.into_iter().enumerate() {
+        let r = transport_key(ui, rects[index], index, &key, tokens);
         if pressed(ui, &r) {
             actions.push(Action::Transport(input));
         }
     }
 }
 
-/// A transport key: an icon on the glass, amber while held or `on`.
+/// A transport key: an icon on the glass, amber while held or on, its
+/// edge and icon red when the key says so.
 fn transport_key(
     ui: &mut Ui,
     rect: Rect,
     index: usize,
-    icon: &Icon,
-    text: Text,
-    on: bool,
+    key: &Button<'_>,
     tokens: &Tokens,
 ) -> Response {
+    let Button {
+        icon,
+        text,
+        on,
+        red,
+    } = *key;
     let (c, s) = (&tokens.colours, &tokens.sizes);
     let r = ui.interact(
         rect,
@@ -477,10 +524,10 @@ fn transport_key(
         _ => CornerRadius::same(rest),
     };
     let lit = on || r.is_pointer_button_down_on();
-    let (face, edge) = if lit {
-        (KEY_LIT, c.led)
-    } else {
-        (KEY_FACE, KEY_EDGE)
+    let (face, edge) = match (lit, red) {
+        (true, _) => (KEY_LIT, c.led),
+        (false, true) => (KEY_FACE, c.led_red),
+        (false, false) => (KEY_FACE, KEY_EDGE),
     };
     let painter = ui.painter();
     painter.rect(
@@ -493,10 +540,11 @@ fn transport_key(
     let tall = ICON_MOST.min(0.49 * (rect.width() - 2.0));
     let view = icon.view;
     let size = vec2(tall * view.width() / view.height(), tall);
+    let ink = if red { c.led_red } else { c.grey_200 };
     icon.paint(
         painter,
         Rect::from_center_size(rect.center(), size),
-        colour(c.grey_200),
+        colour(ink),
     );
     if r.has_focus() {
         let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));

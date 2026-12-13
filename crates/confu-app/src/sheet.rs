@@ -130,7 +130,10 @@ pub fn show(
                 Sheet::Settings => {
                     let cpu = device.settings.cpu;
                     if keys.key(ui, body, Text::CpuOnScreen, Some(cpu)).clicked() {
-                        actions.push(Action::Settings(Settings { cpu: !cpu }));
+                        actions.push(Action::Settings(Settings {
+                            cpu: !cpu,
+                            ..*device.settings
+                        }));
                     }
                 }
                 Sheet::Stats => {

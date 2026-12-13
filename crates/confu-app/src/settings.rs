@@ -15,11 +15,16 @@ pub const VERSION: u32 = 1;
 pub struct Settings {
     /// Whether the engine's load shows small on the screen.
     pub cpu: bool,
+    /// Whether the metronome clicks every beat while playing.
+    pub click: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { cpu: true }
+        Self {
+            cpu: true,
+            click: false,
+        }
     }
 }
 
@@ -33,12 +38,18 @@ impl Settings {
         if let Some(&Value::Bool(cpu)) = value.get("cpu") {
             settings.cpu = cpu;
         }
+        if let Some(&Value::Bool(click)) = value.get("click") {
+            settings.click = click;
+        }
         settings
     }
 
     /// The text that keeps them.
     pub fn write(&self) -> String {
-        format!("{{\"version\":{VERSION},\"cpu\":{}}}", self.cpu)
+        format!(
+            "{{\"version\":{VERSION},\"cpu\":{},\"click\":{}}}",
+            self.cpu, self.click
+        )
     }
 }
 
@@ -48,9 +59,12 @@ mod tests {
 
     #[test]
     fn settings_read_back_what_they_write() {
-        let off = Settings { cpu: false };
+        let off = Settings {
+            cpu: false,
+            click: true,
+        };
         assert_eq!(Settings::read(&off.write()), off);
-        assert_eq!(off.write(), r#"{"version":1,"cpu":false}"#);
+        assert_eq!(off.write(), r#"{"version":1,"cpu":false,"click":true}"#);
         assert_eq!(
             Settings::read(&Settings::default().write()),
             Settings::default()
@@ -60,7 +74,13 @@ mod tests {
     #[test]
     fn settings_keep_what_they_know_and_default_the_rest() {
         let newer = r#"{"version":9,"cpu":false,"dazzle":true}"#;
-        assert_eq!(Settings::read(newer), Settings { cpu: false });
+        let kept = Settings {
+            cpu: false,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::read(newer), kept);
+        // A text from before the click keeps it off.
+        assert_eq!(Settings::read(r#"{"version":1,"cpu":false}"#), kept);
         for broken in ["", "{", "[]", r#"{"cpu":"no"}"#, r#"{"version":1}"#] {
             assert_eq!(Settings::read(broken), Settings::default(), "{broken}");
         }

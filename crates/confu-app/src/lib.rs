@@ -12,6 +12,7 @@ mod locks;
 mod pads;
 pub mod page;
 pub mod play;
+mod screen;
 mod seq;
 pub mod settings;
 mod sheet;

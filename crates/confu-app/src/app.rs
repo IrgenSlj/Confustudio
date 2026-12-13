@@ -42,7 +42,7 @@ use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::Stats;
 use crate::strip::{self, Strip};
-use crate::view::{self, Area, Asks, Bench, Middle, Voice};
+use crate::view::{self, Area, Asks, Bench, Glass, Middle, Voice};
 use crate::wheel;
 
 /// What a view asks of the session.
@@ -516,7 +516,10 @@ impl App {
                 bench,
                 (
                     voice,
-                    engine.map(|(status, _)| status),
+                    Glass {
+                        engine: fresh.map(|(status, _)| status),
+                        settings: &self.settings,
+                    },
                     middle,
                     &mut self.strip,
                 ),
@@ -758,6 +761,10 @@ impl App {
             K::PlayPause => Action::Transport(Input::PlayPause),
             K::Restart => Action::Transport(Input::Restart),
             K::Arm => Action::Transport(Input::Arm(!self.session.transport().armed())),
+            K::Metronome => Action::Settings(Settings {
+                click: !self.settings.click,
+                ..self.settings
+            }),
             K::Undo => Action::Undo,
             K::Redo => Action::Redo,
             K::ZoomIn => Action::Zoom(stage::STEP),
@@ -1589,6 +1596,7 @@ impl App {
     fn sync(&mut self) {
         let track = self.session.selection().track();
         self.link.select(track, &mut self.out);
+        self.link.click(self.settings.click, &mut self.out);
         let rev = self.session.rev();
         if self.synced == Some(rev) {
             return;

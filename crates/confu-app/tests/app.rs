@@ -628,6 +628,57 @@ fn mute_and_tempo_reach_the_engine() {
     assert!(d.engine.tempo() > tempo, "{tempo} → {}", d.engine.tempo());
 }
 
+/// Record arms, red on the glass; Play then counts one bar in before it
+/// records from the downbeat, and disarmed, Play plays at once. The
+/// CLICK light, like Shift+K, switches the click the engine plays.
+#[test]
+fn armed_record_counts_one_bar_before() {
+    let mut d = Driver::new();
+    let reads = |d: &Driver, label: &str| {
+        let node = d.node(label);
+        node.value().unwrap_or_default().to_owned()
+    };
+    // Runs the engine `frames` on, and reports its clock to the app as
+    // the page does.
+    let run = |d: &mut Driver, frames: usize| {
+        d.hear(frames);
+        let (frame, playing) = (d.engine.frame(), d.engine.playing());
+        d.app.clock(frame, 48_000.0, playing);
+        d.frame(Vec::new());
+    };
+    let click = Text::Click.name();
+    assert!(!d.on(click), "the click starts off");
+    d.tap(click);
+    assert!(d.on(click));
+    assert!(d.engine.click(), "the engine clicks");
+
+    d.tap(Text::Record.name());
+    assert_eq!(reads(&d, Text::Transport.name()), Text::Armed.name());
+    d.tap(Text::Play.name());
+    run(&mut d, 4_800);
+    assert_eq!(reads(&d, Text::Transport.name()), Text::Count.name());
+    assert_eq!(reads(&d, Text::Position.name()), "1.1", "the count holds");
+    assert!(d.engine.counting_in());
+    // A bar of 4 beats at the song's tempo, and a beat into the song.
+    let beat = (48_000.0 * 60.0 / d.engine.tempo()).round() as usize;
+    run(&mut d, 5 * beat);
+    assert_eq!(reads(&d, Text::Transport.name()), Text::Rec.name());
+    assert_ne!(reads(&d, Text::Position.name()), "1.1", "it moves on");
+
+    d.tap(Text::Stop.name());
+    run(&mut d, 128);
+    d.tap(Text::Record.name());
+    assert_eq!(reads(&d, Text::Transport.name()), Text::Stop.name());
+    d.tap(Text::Play.name());
+    run(&mut d, 4_800);
+    assert_eq!(reads(&d, Text::Transport.name()), Text::Play.name());
+    assert!(!d.engine.counting_in(), "no count without the arm");
+
+    d.key("KeyK", Modifiers::SHIFT);
+    assert!(!d.on(click), "Shift+K switches it back");
+    assert!(!d.engine.click());
+}
+
 #[test]
 fn an_armed_count_in_ends_when_the_engines_clock_plays() {
     let mut d = Driver::new();
@@ -794,6 +845,20 @@ fn every_control_takes_a_finger() {
         seen += 1;
     }
     assert!(seen >= 10, "{seen} controls");
+    // One owner per finger: no two controls share a point.
+    let controls: Vec<_> = (d.nodes.iter().map(|(_, n)| n))
+        .filter(|n| n.supports_action(Action::Focus))
+        .map(|n| (d.name(n), n.bounds().expect("bounds")))
+        .collect();
+    for (i, (a, ra)) in controls.iter().enumerate() {
+        for (b, rb) in &controls[i + 1..] {
+            let inter = ra.intersect(*rb);
+            assert!(
+                inter.width() <= 0.0 || inter.height() <= 0.0,
+                "{a:?} overlaps {b:?}"
+            );
+        }
+    }
 }
 
 /// D3: keys run the transport and the history, by their place on the
@@ -1001,7 +1066,7 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     assert!(!d.on(Text::CpuOnScreen.name()));
     report(&mut d);
     assert!(!d.shows(Text::Cpu.name()), "the figure is off");
-    assert_eq!(d.kept, [r#"{"version":1,"cpu":false}"#]);
+    assert_eq!(d.kept, [r#"{"version":1,"cpu":false,"click":false}"#]);
     d.tap(Text::Close.name());
     d.frame(Vec::new());
     assert!(!d.shows(Text::CpuOnScreen.name()), "Close closes");
@@ -1373,7 +1438,12 @@ fn pattern_d4_the_transport_keys_stand_down_the_screen() {
     d.down(at);
     assert!(d.playing(), "on the press");
     d.up(at);
-    assert!(d.shows(Text::Pause.name()) && !d.shows(Text::Play.name()));
+    let named = |d: &Driver, label: &str| {
+        d.nodes
+            .iter()
+            .any(|(_, n)| d.name(n).as_deref() == Some(label))
+    };
+    assert!(named(&d, Text::Pause.name()) && !named(&d, Text::Play.name()));
     d.tap(Text::Stop.name());
     assert!(!d.playing());
 }

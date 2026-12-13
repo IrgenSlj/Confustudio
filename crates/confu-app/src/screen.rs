@@ -1,0 +1,384 @@
+//! The glass right of the transport column (D4), as the first version
+//! laid it: the head, with the selected track's name and where the
+//! transport stands, and the status line under it, with the tempo, the
+//! metronome's CLICK light and the transport's state. The details the
+//! first version folded away stay out: the CLICK light is always seen.
+
+use confu_engine::metronome::BEATS_PER_BAR;
+use confu_sdk::PPQ;
+use confu_session::{Session, State};
+use confu_song::Cue;
+use confu_widgets::strings::Text;
+use confu_widgets::style::colour;
+use confu_widgets::tokens::{Rgba, Tokens};
+use egui::accesskit;
+use egui::epaint::{CornerRadius, Mesh, StrokeKind};
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::{
+    Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, WidgetInfo,
+    pos2, vec2,
+};
+use std::sync::Arc;
+
+use crate::app::Action;
+use crate::seq::light;
+use crate::settings::Settings;
+use crate::view::tip;
+
+/// Around the glass's content, and between its parts: tight, one gap.
+const PAD: f32 = 12.0;
+/// The display's share of the glass; the control wheel takes the rest.
+const DISPLAY: f32 = 0.56;
+/// The head's type and its row, a thumb's reach.
+const BIG: f32 = 22.0;
+const HEAD: f32 = 34.0;
+/// The status line's type, its line height, and the space above it.
+const MID: f32 = 15.0;
+const LINE: f32 = 1.25;
+const LINE_GAP: f32 = 6.0;
+/// Between the status line's items, and inside the CLICK light's frame.
+const ITEM_GAP: f32 = 14.0;
+const CLICK_PAD: f32 = 4.0;
+/// The CLICK light off: faded, not gone.
+const CLICK_OFF: f32 = 0.45;
+/// Between a state's glyph and what follows it.
+const GLYPH_GAP: f32 = 6.0;
+/// The head's glyph is set smaller than its figures.
+const HEAD_GLYPH: f32 = 0.7;
+/// A glyph's size as a share of its type's.
+const GLYPH: f32 = 0.6;
+/// How far a recording glyph's red glow reaches, and how strong it starts.
+const GLOW: f32 = 8.0;
+const GLOW_FROM: f32 = 0.55;
+
+/// Where the transport stands, as the screen shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// The click counts in; recording starts on the downbeat.
+    Counting,
+    /// Armed and playing.
+    Recording,
+    /// Armed and stopped: Play counts in.
+    Armed,
+    /// Playing.
+    Playing,
+    /// Stopped.
+    Stopped,
+}
+
+impl Phase {
+    /// The session's transport, as the screen shows it.
+    pub fn of(session: &Session) -> Self {
+        let transport = session.transport();
+        let state = transport.state();
+        let playing = matches!(state, State::Playing | State::TapeStopping { .. });
+        match state {
+            State::CountingIn => Self::Counting,
+            _ if transport.armed() && playing => Self::Recording,
+            _ if transport.armed() => Self::Armed,
+            _ if playing => Self::Playing,
+            _ => Self::Stopped,
+        }
+    }
+
+    /// What a screen reader hears, and the word the screen shows.
+    fn words(self) -> (Text, Text) {
+        match self {
+            Self::Counting => (Text::Count, Text::Count),
+            Self::Recording => (Text::Rec, Text::Rec),
+            Self::Armed => (Text::Armed, Text::Rec),
+            Self::Playing => (Text::Play, Text::Play),
+            Self::Stopped => (Text::Stop, Text::Stop),
+        }
+    }
+
+    /// Red while recording is near: armed, counting in or recording.
+    fn red(self) -> bool {
+        matches!(self, Self::Counting | Self::Recording | Self::Armed)
+    }
+}
+
+/// The bar and the beat, from one, `ticks` into the song by the engine's
+/// clock.
+pub fn bar_beat(ticks: f64) -> (u64, u64) {
+    let beats = (ticks.max(0.0) / PPQ).floor() as u64;
+    (beats / BEATS_PER_BAR + 1, beats % BEATS_PER_BAR + 1)
+}
+
+/// Draws the glass's content: `ticks` is where the engine last said it
+/// stands.
+pub fn show(
+    ui: &Ui,
+    glass: Rect,
+    session: &Session,
+    (ticks, settings): (f64, &Settings),
+    tokens: &Tokens,
+    actions: &mut Vec<Action>,
+) {
+    let inner = glass.shrink(PAD);
+    let display = Rect::from_min_size(
+        inner.min,
+        vec2((inner.width() - PAD) * DISPLAY, inner.height()),
+    );
+    let phase = Phase::of(session);
+    let head = Rect::from_min_size(display.min, vec2(display.width(), HEAD));
+    let name_ends = position(ui, head, phase, ticks, tokens);
+    name(ui, head.with_max_x(name_ends - PAD), session, tokens);
+    let line = Rect::from_min_size(
+        pos2(display.left(), head.bottom() + LINE_GAP),
+        vec2(display.width(), MID * LINE),
+    );
+    status(ui, line, session, phase, settings, tokens, actions);
+}
+
+/// The selected track's name in its own light, marked when it is muted,
+/// cut short to fit.
+fn name(ui: &Ui, rect: Rect, session: &Session, tokens: &Tokens) {
+    let project = session.project();
+    let Some(track) = (session.selection().track())
+        .and_then(|seq| project.tracks().iter().find(|t| t.seq == seq))
+    else {
+        return;
+    };
+    let mut text = track.name.to_uppercase();
+    if session.mutes().muted(track.seq) {
+        text.push_str(" ·M");
+    }
+    let ink = colour(light(track, &tokens.colours)[1]);
+    let mut job = LayoutJob::single_section(
+        text,
+        TextFormat::simple(FontId::new(BIG, FontFamily::Monospace), ink),
+    );
+    job.wrap = TextWrapping::truncate_at_width(rect.width().max(0.0));
+    let galley = ui.painter().layout_job(job);
+    let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, ink);
+}
+
+/// The transport's glyph and the bar and beat, at the head's right end;
+/// returns where they begin.
+fn position(ui: &Ui, head: Rect, phase: Phase, ticks: f64, tokens: &Tokens) -> f32 {
+    let c = &tokens.colours;
+    let (bar, beat) = bar_beat(ticks);
+    let value = format!("{bar}.{beat}");
+    let ink = colour(c.led);
+    let galley = text(ui, &value, BIG, ink);
+    let figures = Rect::from_min_size(
+        pos2(
+            head.right() - galley.size().x,
+            head.center().y - galley.size().y / 2.0,
+        ),
+        galley.size(),
+    );
+    let size = BIG * HEAD_GLYPH * GLYPH;
+    let glyph_at = pos2(figures.left() - GLYPH_GAP - size / 2.0, head.center().y);
+    let painter = ui.painter();
+    painter.galley(figures.min, galley, ink);
+    let glyph_ink = if phase.red() { c.led_red } else { c.milk_100 };
+    paint_glyph(painter, glyph_at, size, phase, glyph_ink);
+    let group = Rect::from_min_max(
+        pos2(glyph_at.x - size / 2.0, head.top()),
+        pos2(head.right(), head.bottom()),
+    );
+    let r = ui.interact(group, ui.make_persistent_id("position"), Sense::hover());
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(accesskit::Role::Label);
+        node.set_label(Text::Position.name());
+        node.set_value(value);
+    });
+    group.left()
+}
+
+/// The tempo, the CLICK light and the transport's state, in a row.
+fn status(
+    ui: &Ui,
+    line: Rect,
+    session: &Session,
+    phase: Phase,
+    settings: &Settings,
+    tokens: &Tokens,
+    actions: &mut Vec<Action>,
+) {
+    let c = &tokens.colours;
+    let mut x = line.left();
+    let project = session.project();
+    if let Some(song) = project.song(Cue::first(project).song) {
+        let bpm = format!("{:.0}", song.tempo);
+        let galley = text(ui, &Text::BpmIs.with(&bpm), MID, colour(c.led));
+        let at = pos2(x, line.center().y - galley.size().y / 2.0);
+        x += galley.size().x + ITEM_GAP;
+        ui.painter().galley(at, galley, colour(c.led));
+    }
+    x = click(ui, line, x, settings, tokens, actions) + ITEM_GAP;
+    let (heard, shown) = phase.words();
+    let ink = if phase.red() { c.led_red } else { c.milk_100 };
+    let size = MID * GLYPH;
+    let glyph_at = pos2(x + size / 2.0, line.center().y);
+    let galley = text(ui, &shown.name().to_uppercase(), MID, colour(ink));
+    let word = pos2(
+        glyph_at.x + size / 2.0 + GLYPH_GAP,
+        line.center().y - galley.size().y / 2.0,
+    );
+    let end = word.x + galley.size().x;
+    let painter = ui.painter();
+    paint_glyph(painter, glyph_at, size, phase, ink);
+    painter.galley(word, galley, colour(ink));
+    let rect = Rect::from_min_max(pos2(x, line.top()), pos2(end, line.bottom()));
+    let r = ui.interact(
+        rect,
+        ui.make_persistent_id("transport state"),
+        Sense::hover(),
+    );
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(accesskit::Role::Label);
+        node.set_label(Text::Transport.name());
+        node.set_value(heard.name());
+    });
+}
+
+/// The metronome's light at `x` on the line: lit and framed when on,
+/// faded when off; a tap switches it. Returns where it ends.
+fn click(
+    ui: &Ui,
+    line: Rect,
+    x: f32,
+    settings: &Settings,
+    tokens: &Tokens,
+    actions: &mut Vec<Action>,
+) -> f32 {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let on = settings.click;
+    let ink = if on {
+        colour(c.led)
+    } else {
+        colour(c.milk_100).gamma_multiply(CLICK_OFF)
+    };
+    let galley = text(ui, &Text::Click.name().to_uppercase(), MID, ink);
+    let rect = Rect::from_min_size(
+        pos2(x, line.top()),
+        vec2(galley.size().x + 2.0 * CLICK_PAD, line.height()),
+    );
+    // The light is small; its hit area is a finger, around it.
+    let hit = Rect::from_center_size(
+        rect.center(),
+        rect.size().max(egui::Vec2::splat(s.touch_min)),
+    );
+    let r = ui.interact(hit, ui.make_persistent_id("click"), Sense::click());
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, Text::Click.name()));
+    let r = tip(r, Text::Click);
+    if r.clicked() {
+        actions.push(Action::Settings(Settings {
+            click: !on,
+            ..*settings
+        }));
+    }
+    let painter = ui.painter();
+    let corner = CornerRadius::same(2);
+    if on {
+        painter.rect_stroke(rect, corner, Stroke::new(1.0, ink), StrokeKind::Inside);
+    }
+    let at = pos2(
+        rect.left() + CLICK_PAD,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    painter.galley(at, galley, ink);
+    if r.has_focus() {
+        let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
+        painter.rect_stroke(rect.expand(2.0), corner, ring, StrokeKind::Outside);
+    }
+    rect.right()
+}
+
+/// One line of the values' type.
+fn text(ui: &Ui, text: &str, size: f32, ink: Color32) -> Arc<Galley> {
+    let font = FontId::new(size, FontFamily::Monospace);
+    ui.painter().layout_no_wrap(text.to_owned(), font, ink)
+}
+
+/// The transport's glyph, `size` across at `centre`: a quarter-filled
+/// ring counting in, a dot recording, a ring armed, a triangle playing,
+/// a square stopped. Drawn, not set, so it needs no font to carry it;
+/// near recording it glows.
+fn paint_glyph(painter: &Painter, centre: Pos2, size: f32, phase: Phase, ink: Rgba) {
+    let r = size / 2.0;
+    if phase.red() {
+        painter.add(halo(
+            centre,
+            r + GLOW,
+            colour(ink).gamma_multiply(GLOW_FROM),
+        ));
+    }
+    let ink = colour(ink);
+    let ring = Stroke::new((size * 0.14).max(1.0), ink);
+    match phase {
+        Phase::Counting => {
+            painter.circle_stroke(centre, r - ring.width / 2.0, ring);
+            painter.add(quarter(centre, r, ink));
+        }
+        Phase::Recording => {
+            painter.circle_filled(centre, r, ink);
+        }
+        Phase::Armed => {
+            painter.circle_stroke(centre, r - ring.width / 2.0, ring);
+        }
+        Phase::Playing => {
+            let points = vec![
+                pos2(centre.x - r * 0.8, centre.y - r),
+                pos2(centre.x + r, centre.y),
+                pos2(centre.x - r * 0.8, centre.y + r),
+            ];
+            painter.add(Shape::convex_polygon(points, ink, Stroke::NONE));
+        }
+        Phase::Stopped => {
+            let square = Rect::from_center_size(centre, vec2(size, size) * 0.85);
+            painter.rect_filled(square, 0.0, ink);
+        }
+    }
+}
+
+/// The upper right quarter of the disc at `centre`.
+fn quarter(centre: Pos2, r: f32, ink: Color32) -> Mesh {
+    const SIDES: u32 = 8;
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(centre, ink);
+    for i in 0..=SIDES {
+        let a = -core::f32::consts::FRAC_PI_2 * (1.0 - i as f32 / SIDES as f32);
+        mesh.colored_vertex(centre + r * vec2(a.cos(), a.sin()), ink);
+        if i > 0 {
+            mesh.add_triangle(0, i, i + 1);
+        }
+    }
+    mesh
+}
+
+/// A soft disc `reach` round `centre`, `ink` at the middle, clear at the
+/// edge: a light's glow on the glass.
+fn halo(centre: Pos2, reach: f32, ink: Color32) -> Mesh {
+    const SIDES: u32 = 24;
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(centre, ink);
+    for i in 0..SIDES {
+        let a = i as f32 / SIDES as f32 * core::f32::consts::TAU;
+        mesh.colored_vertex(
+            centre + reach * vec2(a.cos(), a.sin()),
+            Color32::TRANSPARENT,
+        );
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % SIDES);
+    }
+    mesh
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bars_and_beats_count_from_one_in_four_four() {
+        assert_eq!(bar_beat(0.0), (1, 1));
+        assert_eq!(bar_beat(PPQ - 0.5), (1, 1));
+        assert_eq!(bar_beat(PPQ), (1, 2));
+        assert_eq!(bar_beat(3.0 * PPQ), (1, 4));
+        assert_eq!(bar_beat(4.0 * PPQ), (2, 1));
+        assert_eq!(bar_beat(-1.0), (1, 1));
+    }
+}

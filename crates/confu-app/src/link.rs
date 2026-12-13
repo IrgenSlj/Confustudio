@@ -8,12 +8,13 @@
 //! like any other and take the same path.
 //!
 //! The player's mutes ride beside the song: the engine holds them, the song
-//! never does. So does the selected track, which MIDI on a channel no
-//! track claims plays (B6): told on change, and again to each new engine. A change goes out on its own, at the bar it is due, and
+//! never does. A change goes out on its own, at the bar it is due, and
 //! every load carries them, so a module built afresh starts as the player
 //! left it. The transport rides the same way: a resync restates the one
 //! the link last told the engine, so a press the engine never got still
-//! lands.
+//! lands. The selected track, which MIDI on a channel no track claims
+//! plays (B6), and the metronome's click are told on change, and again to
+//! each new engine and after each resync.
 
 use std::collections::BTreeSet;
 
@@ -138,6 +139,8 @@ pub struct Link {
     told: Told,
     /// The selected track the engine was told; `None` when it was not.
     selected: Option<Option<BlockId>>,
+    /// Whether the engine was told to click; `None` when it was not.
+    clicking: Option<bool>,
 }
 
 impl Default for Link {
@@ -148,6 +151,7 @@ impl Default for Link {
             silent: BTreeSet::new(),
             told: Told::Stopped(Some(0.0)),
             selected: None,
+            clicking: None,
         }
     }
 }
@@ -216,7 +220,7 @@ impl Link {
     /// dropped press may never have reached. A playing engine plays on
     /// where it is.
     pub fn resync(&mut self, out: &mut Outbox) {
-        self.selected = None;
+        self.forget();
         let Some((held, _)) = &self.held else { return };
         out.load(self.performed(held).to_live_value(&[]).to_string());
         out.records(|e| match self.told {
@@ -267,10 +271,28 @@ impl Link {
         }
     }
 
-    /// The song as a new engine starts from it, as patch JSON: as last
-    /// sent, the mutes with it. The selection follows in the next records.
-    pub fn fresh(&mut self) -> Option<String> {
+    /// Tells the engine whether to click; sends only a change.
+    pub fn click(&mut self, on: bool, out: &mut Outbox) {
+        if self.clicking != Some(on) {
+            out.records(|e| {
+                e.click(on);
+            });
+            self.clicking = Some(on);
+        }
+    }
+
+    /// Forgets what the engine was told beside the song, so the next
+    /// frame tells it again.
+    fn forget(&mut self) {
         self.selected = None;
+        self.clicking = None;
+    }
+
+    /// The song as a new engine starts from it, as patch JSON: as last
+    /// sent, the mutes with it. The selection and the click follow in the next
+    /// records.
+    pub fn fresh(&mut self) -> Option<String> {
+        self.forget();
         let (held, _) = self.held.as_ref()?;
         Some(self.performed(held).to_json())
     }
@@ -279,7 +301,7 @@ impl Link {
     /// for a new engine or a song opened.
     pub fn reset(&mut self) {
         self.held = None;
-        self.selected = None;
+        self.forget();
     }
 
     /// The patch the engine holds, if it holds one.
