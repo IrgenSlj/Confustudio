@@ -22,8 +22,9 @@ A question only the owner can answer goes in `rewrite/state.json` under
 `cargo xtask check` runs exactly what CI runs: format, layers, ledger shape,
 the manual, dependency and font licences, no ignored tests, a brand-name
 scan, clippy with warnings denied and the test suite. `--fast` skips clippy
-and tests. CI also runs the web host's JS tests (`cargo xtask web test`),
-`cargo xtask ledger verify` and `cargo xtask oracle legacy`.
+and tests. CI also runs `cargo deny check` (`deny.toml`), the web host's
+JS tests (`cargo xtask web test`) and `cargo xtask ledger verify`, which
+reruns every passing row's check, the oracle diffs included.
 
 ## Rules
 
