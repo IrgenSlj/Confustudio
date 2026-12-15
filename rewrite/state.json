@@ -1,6 +1,6 @@
 {
-  "milestone": "M4",
-  "tests": 1001,
+  "milestone": "M5",
+  "tests": 1002,
   "blocked": [
     {
       "row": "audio-host.device-cue-and-inputs",
