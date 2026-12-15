@@ -428,7 +428,7 @@ fn from_the_top(engine: &mut Engine) -> Vec<f32> {
 
 #[test]
 fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
-    use confu_song::{EngineState, diff};
+    use confu_song::{EngineState, carried_changes, diff};
     let tempo = Command::SetTempo {
         song: SongId(0),
         tempo: 140.0,
@@ -507,6 +507,11 @@ fn graph_edits_apply_live_and_land_on_the_same_sound_as_a_fresh_load() {
         let ops = diff(
             &EngineState::of(&pa).carried(&pb, &carry),
             &EngineState::of(&pb),
+        );
+        assert_eq!(
+            carried_changes(&pa, &pb, &carry),
+            ops,
+            "{name}: the changed carried modules alone"
         );
 
         let mut live = Engine::with_patch(

@@ -4,7 +4,8 @@
 //! - A failed command leaves the song untouched.
 //! - Every reachable song survives a JSON round trip and compiles to a patch
 //!   the engine accepts.
-//! - `diff(a, b)` moves an engine holding `a` to exactly `b`: in the model,
+//! - `diff(a, b)` moves an engine holding `a` to exactly `b` (and
+//!   `changes`, within one graph, sends the same records): in the model,
 //!   and in a real engine, which then renders bit-identically to one loaded
 //!   with `b` from scratch.
 //! - Undo restores the original bytes and redo the final ones, one step per
@@ -19,7 +20,7 @@ use confu_engine::{Engine, Patch};
 use confu_session::{Actor, History, LEASE_MS, Session, SessionError};
 use confu_song::{
     Command, EngineState, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot, SongId, Step,
-    StepEdit, Steps, TopologyEdit, TrackKind, condition_is_valid, diff,
+    StepEdit, Steps, TopologyEdit, TrackKind, changes, condition_is_valid, diff,
 };
 
 mod common;
@@ -392,12 +393,19 @@ fn diff_moves_the_model_exactly() {
             for _ in 0..1 + r.below(3) {
                 random_edit(&mut r, &b).apply(&mut b).unwrap();
             }
-            let (sa, sb) = (EngineState::of(&compile(&a)), EngineState::of(&compile(&b)));
+            let (pa, pb) = (compile(&a), compile(&b));
+            let (sa, sb) = (EngineState::of(&pa), EngineState::of(&pb));
             let ops = diff(&sa, &sb);
             let mut moved = sa.clone();
             moved.apply(&ops);
             assert_eq!(moved, sb, "seed {seed}");
             assert!(diff(&sb, &sb).is_empty());
+            assert!(pa.same_graph(&pb), "seed {seed}");
+            assert_eq!(
+                changes(&pa, &pb),
+                ops,
+                "seed {seed}: the changed modules alone"
+            );
             a = b;
         }
     }

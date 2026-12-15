@@ -8,7 +8,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::compile::{Patch, module_descriptor};
+use crate::compile::{Module, Patch, module_descriptor};
 
 /// One change to a running engine (a control record of the engine
 /// protocol: `SetParam`, `Tempo` or `WriteData`).
@@ -61,11 +61,16 @@ pub struct EngineState {
 impl EngineState {
     /// The state the engine is in after loading `patch`.
     pub fn of(patch: &Patch) -> Self {
+        Self::with(patch, patch.modules.iter())
+    }
+
+    /// The state of `patch`'s tempo and of `modules` alone.
+    fn with<'a>(patch: &Patch, modules: impl Iterator<Item = &'a Module>) -> Self {
         let mut state = Self {
             tempo: patch.tempo,
             ..Self::default()
         };
-        for m in &patch.modules {
+        for m in modules {
             let d = module_descriptor(m);
             for (i, p) in d.params.iter().enumerate() {
                 let value = m.params.get(p.id).copied().unwrap_or(f64::from(p.default));
@@ -87,7 +92,11 @@ impl EngineState {
     /// slots, the others start from `next`, and the tempo is `next`'s.
     /// [`diff`] it against the target state for the records to send.
     pub fn carried(&self, next: &Patch, carry: &[(u32, u32)]) -> Self {
-        let mut state = Self::of(next);
+        self.keep(Self::of(next), carry)
+    }
+
+    /// `state` with the `carry` modules' values taken from `self`.
+    fn keep(&self, mut state: Self, carry: &[(u32, u32)]) -> Self {
         for &(old, new) in carry {
             state.params.retain(|&(slot, _), _| slot != new);
             state.data.retain(|&(slot, _), _| slot != new);
@@ -141,6 +150,46 @@ impl EngineState {
             }
         }
     }
+}
+
+/// The records that move an engine holding `prev` to `next`, two patches
+/// of the same graph ([`Patch::same_graph`]): the [`diff`] of their states,
+/// built from the modules that differ alone, so an edit costs what it
+/// touched rather than the whole song. A module equal in both adds the
+/// same entries to either side, which `diff` would pass over.
+pub fn changes(prev: &Patch, next: &Patch) -> Vec<EngineOp> {
+    let differ = || {
+        prev.modules
+            .iter()
+            .zip(&next.modules)
+            .filter(|(a, b)| a != b)
+    };
+    diff(
+        &EngineState::with(prev, differ().map(|(a, _)| a)),
+        &EngineState::with(next, differ().map(|(_, b)| b)),
+    )
+}
+
+/// The records that move an engine holding `prev`, once it swapped in
+/// `next` live keeping the `carry` modules ([`Patch::carry`]), to `next`:
+/// the [`diff`] of [`EngineState::carried`] and `next`'s state, built from
+/// the carried modules whose values changed alone. Every other module
+/// starts as `next` has it.
+pub fn carried_changes(prev: &Patch, next: &Patch, carry: &[(u32, u32)]) -> Vec<EngineOp> {
+    fn at(patch: &Patch, slot: u32) -> Option<&Module> {
+        patch.modules.iter().find(|m| m.slot == slot)
+    }
+    let changed: Vec<(u32, u32)> = carry
+        .iter()
+        .copied()
+        .filter(|&(old, new)| match (at(prev, old), at(next, new)) {
+            (Some(a), Some(b)) => a.params != b.params || a.data != b.data,
+            _ => true,
+        })
+        .collect();
+    let target = EngineState::with(next, changed.iter().filter_map(|&(_, new)| at(next, new)));
+    let from = EngineState::with(prev, changed.iter().filter_map(|&(old, _)| at(prev, old)));
+    diff(&from.keep(target.clone(), &changed), &target)
 }
 
 /// The ops that turn the engine state `prev` into `next`, in a deterministic

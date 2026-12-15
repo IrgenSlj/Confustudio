@@ -21,6 +21,7 @@ confu-surface.workspace = true
 confu-widgets.workspace = true
 
 [dev-dependencies]
+confu-legacy.workspace = true
 confu-modules.workspace = true
 
 [lints]

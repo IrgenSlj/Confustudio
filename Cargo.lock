@@ -165,6 +165,7 @@ version = "0.1.0"
 dependencies = [
  "confu-engine",
  "confu-json",
+ "confu-legacy",
  "confu-modules",
  "confu-sdk",
  "confu-session",

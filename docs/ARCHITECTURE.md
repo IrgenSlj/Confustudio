@@ -466,7 +466,8 @@ played on it: songs are made of patterns, patterns of track sequences.
 **C12 Engine link.** The session keeps a running engine in step with the
 song. After the commands of a frame it compiles the project with the cue
 once and compares the engine state the last patch implied with the next
-(`confu_song::sync`). The same graph gets only what differs: tempo,
+(`confu_song::sync`), built from the modules that changed alone, so an
+edit costs what it touched. The same graph gets only what differs: tempo,
 params, footswitches and data writes. A changed graph gets a live patch,
 whose carried modules are bare `{slot, type}` and keep their state (B2).
 Undo, redo, scene recall and song switches take the same path, so all of

@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 
 use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
 use confu_session::Effect;
-use confu_song::{BlockId, EngineOp, EngineState, Patch, descriptor, diff};
+use confu_song::{BlockId, EngineOp, Patch, carried_changes, changes, descriptor};
 
 use crate::play::Live;
 
@@ -133,7 +133,7 @@ enum Told {
 /// What the engine holds, as far as the link has told it.
 #[derive(Debug)]
 pub struct Link {
-    held: Option<(Patch, EngineState)>,
+    held: Option<Patch>,
     /// The sequencers the engine holds silent, by block.
     silent: BTreeSet<BlockId>,
     told: Told,
@@ -161,23 +161,18 @@ impl Link {
     /// after it, a value change sends records, and a graph change a live
     /// patch and then the records that move the carried modules' values.
     pub fn sync(&mut self, next: Patch, out: &mut Outbox) {
-        let target = EngineState::of(&next);
         // A sequencer the song lost has no mute to keep.
         self.silent.retain(|seq| next.slots.contains_key(seq));
         match self.held.take() {
             None => out.load(self.performed(&next).to_json()),
-            Some((held, state)) => {
-                let state = if held.same_graph(&next) {
-                    state
-                } else {
-                    let carry = held.carry(&next);
-                    out.load(self.performed(&next).to_live_value(&carry).to_string());
-                    state.carried(&next, &carry)
-                };
-                out.ops(&diff(&state, &target));
+            Some(held) if held.same_graph(&next) => out.ops(&changes(&held, &next)),
+            Some(held) => {
+                let carry = held.carry(&next);
+                out.load(self.performed(&next).to_live_value(&carry).to_string());
+                out.ops(&carried_changes(&held, &next, &carry));
             }
         }
-        self.held = Some((next, target));
+        self.held = Some(next);
     }
 
     /// Sends what the transport decided, with the engine's playhead at the
@@ -221,7 +216,7 @@ impl Link {
     /// where it is.
     pub fn resync(&mut self, out: &mut Outbox) {
         self.forget();
-        let Some((held, _)) = &self.held else { return };
+        let Some(held) = &self.held else { return };
         out.load(self.performed(held).to_live_value(&[]).to_string());
         out.records(|e| match self.told {
             Told::Stopped(at) => {
@@ -244,7 +239,7 @@ impl Link {
     pub fn silence(&mut self, seqs: &BTreeSet<BlockId>, tick: Option<f64>, out: &mut Outbox) {
         let index = (descriptor("confu.seq").and_then(|d| d.param_index(MUTE)))
             .expect("the sequencer has a mute");
-        let slots = self.held.as_ref().map(|(patch, _)| &patch.slots);
+        let slots = self.held.as_ref().map(|patch| &patch.slots);
         out.records(|e| {
             for &seq in self.silent.symmetric_difference(seqs) {
                 let Some(&slot) = slots.and_then(|s| s.get(&seq)) else {
@@ -293,7 +288,7 @@ impl Link {
     /// records.
     pub fn fresh(&mut self) -> Option<String> {
         self.forget();
-        let (held, _) = self.held.as_ref()?;
+        let held = self.held.as_ref()?;
         Some(self.performed(held).to_json())
     }
 
@@ -306,7 +301,7 @@ impl Link {
 
     /// The patch the engine holds, if it holds one.
     pub fn patch(&self) -> Option<&Patch> {
-        self.held.as_ref().map(|(patch, _)| patch)
+        self.held.as_ref()
     }
 
     /// `patch` with the silent sequencers muted.

@@ -9,7 +9,8 @@
 //!   of the old value), captured at apply time and never written by hand.
 //! - [`compile`] turns a project into the [`Patch`] the engine runs, and
 //!   [`EngineState`] / [`diff`] move a running engine from one project
-//!   to another by sending only what changed.
+//!   to another by sending only what changed ([`changes`] and
+//!   [`carried_changes`] look only at the modules an edit touched).
 //!
 //! `no_std` (with `alloc`): no I/O and no clock, so everything is a pure
 //! function of its inputs and runs the same natively, in WASM and in tests.
@@ -52,7 +53,7 @@ pub use project::{
     Sequence, Song, SongId, Step, Steps, TEMPO_RANGE, TRACK_NAME, Track, TrackKind, VERSION,
     check_midi_channel, check_param_value, condition_is_valid, descriptor, topology_value,
 };
-pub use sync::{EngineOp, EngineState, diff};
+pub use sync::{EngineOp, EngineState, carried_changes, changes, diff};
 pub use topology::{
     Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, MAX_RETURNS, MISSING, Return,
     Topology, Voice,
