@@ -450,6 +450,17 @@ Each slice ships to main with its conformance files.
 A language model working as the artist's producer, mix engineer and studio
 manager, through this protocol only.
 
+For the first shared harness experiment, use the existing native control
+dispatcher from an external scripted driver. Inspect a fixture song and
+preview a tempo edit with a read grant. The driver binds the preview to
+the greeted connection's session, the observed base revision and the exact
+command. Compare the returned preview revision with the inspection
+revision. The host checks approval and the current session before
+submitting that command through `doc.execute`, which checks its base.
+Exercise an intervening human edit, session replacement, and an approved
+edit followed by undo. Use the existing control tests for the document
+oracle and keep the experiment outside the audio and Wasm build graphs.
+
 - **The artist decides taste.** Creative moves are proposals the artist
   auditions; chores (tidying, exports, gain staging to a stated target)
   may apply within grants.
