@@ -363,12 +363,19 @@ fn judge(results: &[(Mutant, Outcome)], equivalent: &[Equivalent]) -> Vec<String
         }
     }
     for e in equivalent {
-        let caught = results
+        let ended = results
             .iter()
-            .any(|(m, outcome)| e.matches(m) && *outcome != Outcome::Missed);
-        if caught {
+            .find(|(m, outcome)| e.matches(m) && *outcome != Outcome::Missed);
+        if let Some((_, outcome)) = ended {
+            // An equivalent mutant runs as long as the original: a timeout
+            // is more often a loaded machine than a stale entry.
+            let how = if *outcome == Outcome::Timeout {
+                "timed out: rerun its file alone to tell a loaded machine from a stale entry"
+            } else {
+                "no longer survives"
+            };
             problems.push(format!(
-                "{EQUIVALENT}: {} `{}` {} no longer survives",
+                "{EQUIVALENT}: {} `{}` {} {how}",
                 e.file, e.line, e.change
             ));
         }
@@ -862,6 +869,20 @@ mod tests {
                 "tests/mutants/record.json: a.rs `f 0` is not in the core"
             ]
         );
+    }
+
+    #[test]
+    fn an_equivalent_that_ends_is_judged_by_how() {
+        let m = &generate("x.rs", "fn f(a: u32) -> u32 {\n    a + 1\n}\n")[0];
+        let listed = [Equivalent {
+            file: "x.rs".into(),
+            line: "a + 1".into(),
+            change: "+ → -".into(),
+        }];
+        let judged = |o: Outcome| judge(&[(m.clone(), o)], &listed);
+        assert!(judged(Outcome::Missed).is_empty());
+        assert!(judged(Outcome::Caught)[0].ends_with("no longer survives"));
+        assert!(judged(Outcome::Timeout)[0].contains("rerun its file alone"));
     }
 
     #[test]
