@@ -9,9 +9,10 @@
 //! the same. A focused key plays its note the same ways.
 
 use confu_engine::status::{self, Status};
-use confu_session::Session;
+use confu_session::{Select, Session};
 use confu_song::{
-    BlockId, Command, PatternId, Project, Sequence, Step, StepEdit, Track, TrackKind, slot_of,
+    BlockId, Command, PatternId, Project, Sequence, Step, StepEdit, Steps, Track, TrackKind,
+    slot_of,
 };
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
@@ -27,7 +28,8 @@ use egui::{
 
 use crate::app::Action;
 use crate::keys;
-use crate::pads::{COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
+use crate::locks::{self, Axis, Lock};
+use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
 use crate::play::{self, Modes, Sounding};
 use crate::view::Asks;
 use crate::{bar, functions};
@@ -208,19 +210,30 @@ impl<'a> Focus<'a> {
         }
     }
 
-    /// The whole sequence with `step` lit at `velocity`, unless the
-    /// velocity keys stamp it otherwise, or cleared when `erase`: one value
-    /// of a slide, which replaces the sequence so the slide is one gesture
-    /// however many pads it crosses.
-    pub fn paint(&self, step: usize, erase: bool, velocity: f64, modes: &Modes) -> Command {
-        let mut steps = self.sequence.map(|s| s.steps.clone()).unwrap_or_default();
+    /// The sequence's steps, for slides to paint on.
+    pub fn steps(&self) -> Steps {
+        self.sequence.map(|s| s.steps.clone()).unwrap_or_default()
+    }
+
+    /// Lights `step` in `steps` at `velocity`, unless the velocity keys
+    /// stamp it otherwise, or clears it when `erase`; the command sets the
+    /// sequence to them. One value of a slide, which replaces the sequence
+    /// so the slide is one gesture however many pads it crosses.
+    pub fn paint(
+        &self,
+        steps: &mut Steps,
+        step: usize,
+        erase: bool,
+        velocity: f64,
+        modes: &Modes,
+    ) -> Command {
         if let Some(at) = steps.get_mut(step) {
             *at = (!erase).then(|| modes.stamp(self.track.default_step(), Some(velocity)));
         }
         Command::SetSteps {
             track: self.track.seq,
             pattern: self.pattern,
-            steps,
+            steps: steps.clone(),
         }
     }
 }
@@ -408,17 +421,190 @@ fn grey(c: Rgba) -> Rgba {
     }
 }
 
+/// The sequencer's own state: kept while another view shows, never
+/// saved. The selection it shows stays in the session.
+#[derive(Default)]
+pub struct State {
+    /// The fingers on the pads, and the pads the last frame drew: each
+    /// one's owner, where it lies in points, and its step, or its place
+    /// when the pads are keys.
+    pub(crate) pads: Pads,
+    pub(crate) zones: Vec<(u64, Rect, usize)>,
+    /// Whether the pads the last frame drew were keys.
+    pub(crate) keys: bool,
+    /// The pads' faces.
+    faces: Faces,
+    /// The fingers painting the pads: their slides are one stroke, so one
+    /// undo step.
+    paint: Vec<u64>,
+    /// The held pads dragging their steps' locks, and the step the lock
+    /// boxes show while steps are picked: the lit pad held or dragged
+    /// last, or else the first lit pick, so a dark one never stills them.
+    drags: Vec<Drag>,
+    pub(crate) held: Option<usize>,
+    /// The player picked the bar the pads show while the track plays it:
+    /// the pads stop following the playhead until it leaves the pattern.
+    pub(crate) pinned: bool,
+}
+
+/// A held pad's drag: its finger, its step and where the step stood as
+/// the drag began, and the lock it set last.
+#[derive(Debug)]
+struct Drag {
+    hold: u64,
+    step: usize,
+    start: Step,
+    last: Option<(Lock, i32)>,
+}
+
+impl State {
+    /// What the pads ask, as actions: an edit to the focused track's steps,
+    /// a change to the pick, or a stroke of a slide or a drag. The actions
+    /// apply after the batch, which reads the song as it stood before it:
+    /// the steps the batch's slides paint build on each other here.
+    pub(crate) fn ask(
+        &mut self,
+        session: &Session,
+        modes: &Modes,
+        asks: impl IntoIterator<Item = Ask>,
+        out: &mut Vec<Action>,
+    ) {
+        let mut painting = None;
+        for ask in asks {
+            let focus = Focus::of(session);
+            let command = focus.as_ref().and_then(|f| match ask {
+                Ask::Toggle(step) => Some(f.toggle(step, modes)),
+                Ask::Reset(step) => Some(f.reset(step)),
+                Ask::Paint {
+                    step,
+                    erase,
+                    velocity,
+                    ..
+                } => {
+                    let steps = painting.get_or_insert_with(|| f.steps());
+                    Some(f.paint(steps, step, erase, velocity, modes))
+                }
+                _ => None,
+            });
+            match (ask, command) {
+                (Ask::Paint { hold, .. }, Some(command)) => {
+                    if !self.paint.contains(&hold) {
+                        self.paint.push(hold);
+                    }
+                    out.push(Action::Stroke {
+                        key: paint_key(),
+                        command,
+                    });
+                }
+                (_, Some(command)) => out.push(Action::Edit(command)),
+                (Ask::Hold(step), _) => {
+                    // Its locks show in the boxes, if it plays.
+                    if focus.is_some_and(|f| f.step(step).is_some()) {
+                        self.held = Some(step);
+                    }
+                    out.push(Action::Select(Select::Pick(step, true)));
+                }
+                (Ask::Pick(step), _) => out.push(Action::Select(Select::Pick(step, true))),
+                (Ask::Flip(step), _) => {
+                    let on = !session.selection().picks().contains(step);
+                    out.push(Action::Select(Select::Pick(step, on)));
+                }
+                (Ask::Unpick, _) => out.push(Action::Select(Select::Unpick)),
+                (
+                    Ask::Drag {
+                        hold,
+                        step,
+                        axis,
+                        by,
+                    },
+                    _,
+                ) => self.drag(session, (hold, step), (axis, by), out),
+                (Ask::Done(hold), _) => {
+                    if let Some(at) = self.drags.iter().position(|d| d.hold == hold) {
+                        self.drags.remove(at);
+                        out.push(Action::StrokeEnd(drag_key(hold)));
+                    }
+                    if let Some(at) = self.paint.iter().position(|&h| h == hold) {
+                        self.paint.remove(at);
+                        if self.paint.is_empty() {
+                            out.push(Action::StrokeEnd(paint_key()));
+                        }
+                    }
+                }
+                // Calling one slide off calls off what the slides painted.
+                (Ask::Undone(hold), _) => {
+                    if let Some(at) = self.drags.iter().position(|d| d.hold == hold) {
+                        self.drags.remove(at);
+                        out.push(Action::StrokeCancel(drag_key(hold)));
+                    }
+                    if self.paint.contains(&hold) {
+                        self.paint.clear();
+                        out.push(Action::StrokeCancel(paint_key()));
+                    }
+                }
+                (Ask::Toggle(_) | Ask::Reset(_) | Ask::Paint { .. }, None) => {}
+            }
+        }
+    }
+
+    /// A held pad's drag of `by` points along `axis`: its step takes the
+    /// lock the drag sets from where it stood as the drag began, in one
+    /// stroke, and the dot display says it.
+    fn drag(
+        &mut self,
+        session: &Session,
+        (hold, step): (u64, usize),
+        (axis, by): (Axis, f32),
+        out: &mut Vec<Action>,
+    ) {
+        let Some(focus) = Focus::of(session) else {
+            return;
+        };
+        if !self.drags.iter().any(|d| d.hold == hold) {
+            let Some(start) = focus.step(step).cloned() else {
+                return;
+            };
+            let last = None;
+            self.drags.push(Drag {
+                hold,
+                step,
+                start,
+                last,
+            });
+            self.held = Some(step);
+        }
+        let Some(drag) = self.drags.iter_mut().find(|d| d.hold == hold) else {
+            return;
+        };
+        let set = locks::dragged(session.project(), focus.track, &drag.start, axis, by);
+        if drag.last.replace(set) == Some(set) {
+            return;
+        }
+        let (lock, value) = set;
+        let command = locks::edit(focus.track.seq, focus.pattern, drag.step, lock.edit(value));
+        out.push(Action::Say(lock.said(focus.track, value)));
+        let key = drag_key(hold);
+        out.push(Action::Stroke { key, command });
+    }
+}
+
+/// The pads' slides' one stroke.
+fn paint_key() -> u64 {
+    Id::unique("seq paint").value()
+}
+
+/// The drag by the finger `hold`.
+fn drag_key(hold: u64) -> u64 {
+    Id::unique(("seq drag", hold)).value()
+}
+
 /// What the sequencer draws with besides the song.
 pub struct Seq<'a> {
-    /// The fingers on the pads.
-    pub pads: &'a Pads,
-    /// The pads' faces.
-    pub faces: &'a mut Faces,
+    /// Its own state.
+    pub state: &'a mut State,
     /// The function keys' modes, and the keys sounding.
     pub modes: &'a Modes,
     pub sounding: &'a Sounding,
-    /// The step the lock boxes show, while steps are picked.
-    pub held: Option<usize>,
     /// The step under the focused track's playhead, in the pattern shown.
     pub playing: Option<usize>,
 }
@@ -450,7 +636,7 @@ pub fn show(
         ui,
         &grid,
         session,
-        (lit, seq.held, playing_bar),
+        (lit, seq.state.held, playing_bar),
         tokens,
         asks,
     );
@@ -459,7 +645,7 @@ pub fn show(
     };
     let bar = session.selection().bar();
     let picks = session.selection().picks();
-    seq.faces.fit(grid.pads[0].size());
+    seq.state.faces.fit(grid.pads[0].size());
     let light = light(focus.track, c);
     functions::show(
         ui,
@@ -482,7 +668,7 @@ pub fn show(
                 struck: seq.sounding.struck(i),
             };
             play_control(ui, rect, &key, asks);
-            draw_key(ui, rect, &key, light, tokens, seq.faces);
+            draw_key(ui, rect, &key, light, tokens, &mut seq.state.faces);
             asks.pads.push((id(i).value(), rect, i));
         }
         return;
@@ -495,11 +681,11 @@ pub fn show(
             within: step < focus.length(),
             on: focus.step(step),
             picked: picks.contains(step),
-            pressed: seq.pads.pressed(step),
+            pressed: seq.state.pads.pressed(step),
             now: seq.playing == Some(step),
         };
         control(ui, rect, &pad, (&focus, seq.modes), asks);
-        draw(ui, rect, &pad, light, tokens, seq.faces);
+        draw(ui, rect, &pad, light, tokens, &mut seq.state.faces);
         if pad.within {
             asks.pads.push((id(i).value(), rect, step));
         }
@@ -913,6 +1099,60 @@ mod tests {
         );
     }
 
+    /// D4: what the pads ask comes back as actions. Two fingers' slides
+    /// are one stroke, ended once both lift; a batch's steps build on each
+    /// other; a drag is its own stroke, and calling it off cancels it.
+    #[test]
+    fn the_pads_return_strokes_one_per_slide_set_and_one_per_drag() {
+        let session = session();
+        let focus = Focus::of(&session).expect("a focused track");
+        let dark: Vec<usize> = (0..PAGE).filter(|&n| focus.step(n).is_none()).collect();
+        let lit = (0..PAGE).find(|&n| focus.step(n).is_some()).expect("lit");
+        let paint = |hold, step| Ask::Paint {
+            hold,
+            step,
+            erase: false,
+            velocity: 0.9,
+        };
+        let (mut seq, modes) = (State::default(), Modes::default());
+        let mut ask = |asks: Vec<Ask>| {
+            let mut out = Vec::new();
+            seq.ask(&session, &modes, asks, &mut out);
+            out
+        };
+        let strokes = ask(vec![paint(1, dark[0]), paint(1, dark[1])]);
+        let [
+            Action::Stroke { key, .. },
+            Action::Stroke { key: same, command },
+        ] = &strokes[..]
+        else {
+            panic!("{strokes:?}");
+        };
+        assert_eq!(key, same, "one stroke");
+        let Command::SetSteps { steps, .. } = command else {
+            panic!("{command:?}");
+        };
+        assert!(steps[dark[0]].is_some() && steps[dark[1]].is_some());
+        let joined = ask(vec![paint(2, dark[2])]);
+        assert!(matches!(&joined[..], [Action::Stroke { key: k, .. }] if k == key));
+        assert!(ask(vec![Ask::Done(1)]).is_empty(), "another still paints");
+        assert_eq!(ask(vec![Ask::Done(2)]), [Action::StrokeEnd(*key)]);
+
+        let drag = |by| Ask::Drag {
+            hold: 3,
+            step: lit,
+            axis: Axis::Up,
+            by,
+        };
+        let dragged = ask(vec![drag(40.0)]);
+        let [Action::Say(_), Action::Stroke { key: dragging, .. }] = &dragged[..] else {
+            panic!("{dragged:?}");
+        };
+        assert_ne!(dragging, key);
+        assert!(ask(vec![drag(40.0)]).is_empty(), "the same lock again");
+        assert_eq!(ask(vec![Ask::Undone(3)]), [Action::StrokeCancel(*dragging)]);
+    }
+
     #[test]
     fn the_pads_switch_reset_and_paint_the_focused_steps() {
         let session = session();
@@ -940,7 +1180,9 @@ mod tests {
                 ..
             }
         ));
-        let Command::SetSteps { steps, .. } = focus.paint(dark, false, 0.9, &modes) else {
+        let Command::SetSteps { steps, .. } =
+            focus.paint(&mut focus.steps(), dark, false, 0.9, &modes)
+        else {
             panic!("a whole sequence");
         };
         assert_eq!(steps[dark].as_ref().map(|s| s.velocity), Some(0.9));
@@ -948,7 +1190,9 @@ mod tests {
             steps[lit],
             *focus.step(lit).map(|_| &steps[lit]).expect("kept")
         );
-        let Command::SetSteps { steps, .. } = focus.paint(lit, true, 0.9, &modes) else {
+        let Command::SetSteps { steps, .. } =
+            focus.paint(&mut focus.steps(), lit, true, 0.9, &modes)
+        else {
             panic!("a whole sequence");
         };
         assert!(steps[lit].is_none(), "erased");

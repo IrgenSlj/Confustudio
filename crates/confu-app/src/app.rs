@@ -12,7 +12,7 @@
 use confu_engine::status::{PLAYING, Status};
 use confu_sdk::PPQ;
 use confu_session::{Actor, Clip, Clock, Input, Select, Session, State};
-use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, Step, TrackKind, compile};
+use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, TrackKind, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
 use confu_widgets::strings::Text;
@@ -32,10 +32,9 @@ use crate::bar;
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
-use crate::locks::{self, Axis, Lock};
-use crate::pads::{Ask, COLUMNS, PAGE, Pads};
+use crate::pads::{Ask, COLUMNS, PAGE};
 use crate::play::{self, Function, Modes, Sound, Sounding};
-use crate::seq::{Faces, Focus, Kicks, Seq};
+use crate::seq::{self, Focus, Kicks, Seq};
 use crate::settings::Settings;
 use crate::sheet::{self, Sheet};
 use crate::speaker::{self, Deck, Speaker};
@@ -59,6 +58,20 @@ pub enum Action {
         /// Its value this frame, if it changed.
         command: Option<Command>,
     },
+    /// A step of a view's stroke `key`: the steps of one stroke are one
+    /// gesture (D2), and one undo step, until the view ends it.
+    Stroke {
+        /// The stroke, the same at every step; the view chooses it.
+        key: u64,
+        /// Its edit this step.
+        command: Command,
+    },
+    /// The stroke `key` ended: what it changed is one undo step.
+    StrokeEnd(u64),
+    /// The stroke `key` was called off: what it changed comes back.
+    StrokeCancel(u64),
+    /// Say this on the dot display.
+    Say(String),
     /// A step of the wheel on control `id`: the steps of one turn, none
     /// more than [`wheel::REST_MS`] apart, are one undo step.
     Turn {
@@ -179,8 +192,11 @@ pub struct App {
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue)>,
     /// egui's presses under way as of the last frame, each with its
-    /// gesture.
+    /// gesture, and those this frame's views reported.
     pressing: Vec<(u64, u64)>,
+    pressed: Vec<(u64, u64)>,
+    /// The views' strokes under way, each with its gesture.
+    strokes: Vec<(u64, u64)>,
     /// Who owns each finger.
     surface: Surface,
     /// The controls the last frame drew, and where the kernel finds them.
@@ -215,37 +231,21 @@ pub struct App {
     scale: f32,
     /// The view in the middle.
     area: Area,
-    /// The fingers on the pads, the pads the last frame drew (each one's
-    /// owner, where it lies in points, and its step), and their faces.
-    pads: Pads,
-    pad_zones: Vec<(u64, Rect, usize)>,
+    /// The sequencer's own state, kept while another view shows.
+    seq: seq::State,
     /// The wheel turning a control: its id, its gesture, and when it
     /// last stepped.
     turning: Option<(u64, u64, f64)>,
     /// The track strip's fingers and scroll, and its keys as last drawn.
     strip: Strip,
     strip_zones: Vec<(u64, Rect, BlockId, usize)>,
-    faces: Faces,
-    /// The slide painting the pads, if one is: every finger painting at
-    /// once paints one gesture, so the slides are one undo step.
-    paint: Option<Paint>,
-    /// The held pads dragging their steps' locks, and the step the lock
-    /// boxes show while steps are picked: the lit pad held or dragged
-    /// last, or else the first lit pick, so a dark one never stills them.
-    drags: Vec<Drag>,
-    held: Option<usize>,
-    /// The function keys' modes; the keys sounding; whether the pads the
-    /// last frame drew were keys; and the track the modes last saw, as
-    /// another turns Hold off.
+    /// The function keys' modes; the keys sounding; and the track the
+    /// modes last saw, as another turns Hold off.
     modes: Modes,
     sounding: Sounding,
-    keyboard: bool,
     moded: Option<BlockId>,
     /// The engine's last status, and when it came.
     engine: Option<(Status, f64)>,
-    /// The player picked the bar the pads show while the track plays it:
-    /// the pads stop following the playhead until it leaves the pattern.
-    pinned: bool,
     /// The device's settings; their text, changed since the last frame;
     /// and the sheet open over the device.
     settings: Settings,
@@ -255,24 +255,6 @@ pub struct App {
     stats: Stats,
     /// The person asked their system for less motion.
     still: bool,
-}
-
-/// A slide across the pads: its gesture, and the kernel's holds painting.
-#[derive(Debug)]
-struct Paint {
-    gesture: u64,
-    holds: Vec<u64>,
-}
-
-/// A held pad's drag: its gesture, its step and where the step stood as
-/// the drag began, and the lock it set last.
-#[derive(Debug)]
-struct Drag {
-    hold: u64,
-    gesture: u64,
-    step: usize,
-    start: Step,
-    last: Option<(Lock, i32)>,
 }
 
 /// A kernel hold on a control: the gesture it drives, and where the
@@ -315,6 +297,8 @@ impl App {
             out: Outbox::default(),
             synced: None,
             pressing: Vec::new(),
+            pressed: Vec::new(),
+            strokes: Vec::new(),
             surface: Surface::new(),
             controls: Vec::new(),
             zones: Vec::new(),
@@ -332,21 +316,14 @@ impl App {
             tapped: None,
             scale: 1.0,
             area: Area::default(),
-            pads: Pads::default(),
-            pad_zones: Vec::new(),
+            seq: seq::State::default(),
             turning: None,
             strip: Strip::default(),
             strip_zones: Vec::new(),
-            faces: Faces::default(),
-            paint: None,
-            drags: Vec::new(),
-            held: None,
             modes: Modes::default(),
             sounding: Sounding::default(),
-            keyboard: false,
             moded: None,
             engine: None,
-            pinned: false,
             settings: Settings::default(),
             kept: None,
             sheet: None,
@@ -423,14 +400,11 @@ impl App {
         for grip in &self.grips {
             self.session.hold(Actor::User, grip.gesture, now_ms);
         }
-        if let Some(paint) = &self.paint {
-            self.session.hold(Actor::User, paint.gesture, now_ms);
-        }
-        for drag in &self.drags {
-            self.session.hold(Actor::User, drag.gesture, now_ms);
+        for &(_, gesture) in &self.strokes {
+            self.session.hold(Actor::User, gesture, now_ms);
         }
         let mut held = Vec::new();
-        self.pads.tick(now_ms, &mut held);
+        self.seq.pads.tick(now_ms, &mut held);
         let picked = self.ask(held, now_ms) | self.strip.tick(now_ms);
         let sounded = self.sound(now_ms);
         // Losing the focus takes the fingers away: each hold cancels.
@@ -468,18 +442,21 @@ impl App {
         // The pads follow the playhead from bar to bar, but never turn
         // under a finger.
         match playing {
-            Some(step) if !self.pinned && self.pads.idle() => {
+            Some(step) if !self.seq.pinned && self.seq.pads.idle() => {
                 self.session.select(Select::Bar(step / PAGE));
             }
-            None => self.pinned = false,
+            None => self.seq.pinned = false,
             Some(_) => {}
         }
         let picks = self.session.selection().picks();
         let focus = Focus::of(&self.session);
         let lit = |step: usize| focus.as_ref().is_some_and(|f| f.step(step).is_some());
-        self.held = (self.held.filter(|&step| picks.contains(step) && lit(step)))
-            .or_else(|| picks.iter().find(|&step| lit(step)))
-            .or_else(|| picks.iter().next());
+        self.seq.held = (self
+            .seq
+            .held
+            .filter(|&step| picks.contains(step) && lit(step)))
+        .or_else(|| picks.iter().find(|&step| lit(step)))
+        .or_else(|| picks.iter().next());
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
@@ -500,11 +477,9 @@ impl App {
             let middle = Middle {
                 area: self.area,
                 seq: Seq {
-                    pads: &self.pads,
-                    faces: &mut self.faces,
+                    state: &mut self.seq,
                     modes: &self.modes,
                     sounding: &self.sounding,
-                    held: self.held,
                     playing,
                 },
             };
@@ -581,7 +556,7 @@ impl App {
                 policy: Policy::EachFinger,
                 ..plain(rect)
             }));
-        self.pad_zones = asks.pads;
+        self.seq.zones = asks.pads;
         // And every finger on a track key.
         self.zones
             .extend(asks.strip.iter().map(|&(owner, rect, ..)| Zone {
@@ -590,7 +565,7 @@ impl App {
                 ..plain(rect)
             }));
         self.strip_zones = asks.strip;
-        self.keyboard = asks.keys;
+        self.seq.keys = asks.keys;
         self.zones.extend(asks.over.into_iter().map(plain));
         let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
         if acted {
@@ -605,7 +580,7 @@ impl App {
             .unwrap_or(Duration::MAX);
         let resting = !self.pressing.is_empty()
             || !self.grips.is_empty()
-            || !self.pads.idle()
+            || !self.seq.pads.idle()
             || !self.strip.idle();
         // A key played from the keyboard lets go on time.
         let due = (self.sounding.due()).map(|t| (t - now_ms).max(0.0));
@@ -829,8 +804,20 @@ impl App {
     /// Applies the views' actions, then ends the presses the frame no
     /// longer reports. Returns whether anything changed.
     fn act(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
+        let changed = self.run(actions, now_ms);
+        let pressed = core::mem::take(&mut self.pressed);
+        for (id, gesture) in core::mem::replace(&mut self.pressing, pressed) {
+            if !self.pressing.iter().any(|p| p.0 == id) {
+                self.session.end(Actor::User, gesture);
+            }
+        }
+        self.session.expire(now_ms);
+        changed
+    }
+
+    /// Applies `actions` in order. Returns whether anything changed.
+    fn run(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
         let mut changed = false;
-        let mut pressing = Vec::new();
         for action in actions {
             // A refused edit changes nothing: the view drew a state the song
             // does not allow, and the next frame redraws it.
@@ -845,7 +832,7 @@ impl App {
                         Some(gesture) => gesture,
                         None => self.next_gesture(),
                     };
-                    pressing.push((id, gesture));
+                    self.pressed.push((id, gesture));
                     match command {
                         Some(command) => self
                             .session
@@ -856,6 +843,30 @@ impl App {
                             false
                         }
                     }
+                }
+                Action::Stroke { key, command } => {
+                    let open = self.strokes.iter().find(|s| s.0 == key).map(|s| s.1);
+                    let gesture = open.unwrap_or_else(|| {
+                        let gesture = self.next_gesture();
+                        self.strokes.push((key, gesture));
+                        gesture
+                    });
+                    (self.session)
+                        .update(Actor::User, gesture, command, now_ms)
+                        .unwrap_or(false)
+                }
+                Action::StrokeEnd(key) => {
+                    if let Some(gesture) = self.stroke(key) {
+                        self.session.end(Actor::User, gesture);
+                    }
+                    false
+                }
+                Action::StrokeCancel(key) => self.stroke(key).is_some_and(|gesture| {
+                    (self.session.cancel(Actor::User, gesture)).unwrap_or(false)
+                }),
+                Action::Say(said) => {
+                    self.speaker.say(&said, now_ms);
+                    true
                 }
                 Action::Turn { id, command } => self.turn(id, command, now_ms),
                 Action::Transport(input) => {
@@ -891,7 +902,7 @@ impl App {
                 Action::Fit => self.view(Stage::FIT),
                 Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
                 Action::Select(change) => {
-                    self.pinned |= matches!(change, Select::Bar(_));
+                    self.seq.pinned |= matches!(change, Select::Bar(_));
                     // On the device the pattern chosen is the one that
                     // plays; the engine starts it at loop end.
                     let cue = self.session.cue();
@@ -910,7 +921,7 @@ impl App {
                 Action::Paste => (self.session.paste(Actor::User, None, now_ms)).unwrap_or(false),
                 Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
                 Action::Function(function) => self.function(function, now_ms),
-                Action::Tap(key) => self.keyboard && self.strike(None, key, now_ms),
+                Action::Tap(key) => self.seq.keys && self.strike(None, key, now_ms),
                 Action::Audition => self.audition(now_ms),
                 Action::Sheet(open) => {
                     let changed = core::mem::replace(&mut self.sheet, open) != open;
@@ -930,13 +941,14 @@ impl App {
                 Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
             };
         }
-        for (id, gesture) in core::mem::replace(&mut self.pressing, pressing) {
-            if !self.pressing.iter().any(|p| p.0 == id) {
-                self.session.end(Actor::User, gesture);
-            }
-        }
-        self.session.expire(now_ms);
         changed
+    }
+
+    /// Takes the stroke `key` off the table: its gesture, if it was under
+    /// way.
+    fn stroke(&mut self, key: u64) -> Option<u64> {
+        let at = self.strokes.iter().position(|s| s.0 == key)?;
+        Some(self.strokes.remove(at).1)
     }
 
     /// What a function key does; a change of mode is said on the dot
@@ -964,7 +976,7 @@ impl App {
                     Function::Up => bar.checked_sub(1),
                     _ => Some(bar + 1).filter(|&to| to < bars),
                 };
-                self.pinned = true;
+                self.seq.pinned = true;
                 return to.is_some_and(|to| self.session.select(Select::Bar(to)));
             }
             Function::Hold => {
@@ -1238,14 +1250,14 @@ impl App {
         for record in out {
             match record {
                 Out::Begin { hold, owner, at } => {
-                    if let Some(&(.., step)) = self.pad_zones.iter().find(|p| p.0 == owner) {
-                        if self.keyboard {
+                    if let Some(&(.., step)) = self.seq.zones.iter().find(|p| p.0 == owner) {
+                        if self.seq.keys {
                             changed |= self.strike(Some(hold.0), step, now_ms);
                             continue;
                         }
                         let lit = Focus::of(&self.session).is_some_and(|f| f.step(step).is_some());
                         let at = pos2(at.x, at.y) / self.scale;
-                        let ask = self.pads.down(hold.0, step, lit, at, now_ms);
+                        let ask = self.seq.pads.down(hold.0, step, lit, at, now_ms);
                         changed |= self.ask(ask, now_ms);
                         continue;
                     }
@@ -1286,15 +1298,15 @@ impl App {
                         g.start = at;
                     }
                 }
-                Out::Move { hold, at } if self.pads.has(hold.0) => {
+                Out::Move { hold, at } if self.seq.pads.has(hold.0) => {
                     let at = pos2(at.x, at.y) / self.scale;
                     let focus = Focus::of(&self.session);
                     let over =
-                        (self.pad_zones.iter().find(|p| p.1.contains(at))).map(|&(.., step)| {
+                        (self.seq.zones.iter().find(|p| p.1.contains(at))).map(|&(.., step)| {
                             (step, focus.as_ref().is_some_and(|f| f.step(step).is_some()))
                         });
                     let mut asks = Vec::new();
-                    self.pads.moved(hold.0, over, at, now_ms, &mut asks);
+                    self.seq.pads.moved(hold.0, over, at, now_ms, &mut asks);
                     changed |= self.ask(asks, now_ms);
                 }
                 Out::Move { hold, at } if self.strip.has(hold.0) => {
@@ -1317,9 +1329,9 @@ impl App {
                     self.out.notes(&live);
                     changed = true;
                 }
-                Out::End { hold } if self.pads.has(hold.0) => {
+                Out::End { hold } if self.seq.pads.has(hold.0) => {
                     let picking = !self.session.selection().picks().is_empty();
-                    let ask = self.pads.up(hold.0, now_ms, picking);
+                    let ask = self.seq.pads.up(hold.0, now_ms, picking);
                     changed |= self.ask(ask, now_ms);
                 }
                 Out::End { hold } if self.strip.has(hold.0) => {
@@ -1330,8 +1342,8 @@ impl App {
                 Out::Cancel { hold } if self.strip.has(hold.0) => {
                     changed |= self.strip.cancel(hold.0);
                 }
-                Out::Cancel { hold } if self.pads.has(hold.0) => {
-                    let ask = self.pads.cancel(hold.0);
+                Out::Cancel { hold } if self.seq.pads.has(hold.0) => {
+                    let ask = self.seq.pads.cancel(hold.0);
                     changed |= self.ask(ask, now_ms);
                 }
                 Out::End { hold } => {
@@ -1436,144 +1448,9 @@ impl App {
     /// change to the pick, or a slide's paint. Returns whether anything
     /// changed.
     fn ask(&mut self, asks: impl IntoIterator<Item = Ask>, now_ms: f64) -> bool {
-        let mut changed = false;
-        for ask in asks {
-            let edit = |f: Focus<'_>| match ask {
-                Ask::Toggle(step) => Some(f.toggle(step, &self.modes)),
-                Ask::Reset(step) => Some(f.reset(step)),
-                Ask::Paint {
-                    step,
-                    erase,
-                    velocity,
-                    ..
-                } => Some(f.paint(step, erase, velocity, &self.modes)),
-                _ => None,
-            };
-            let command = Focus::of(&self.session).and_then(edit);
-            changed |= match (ask, command) {
-                (Ask::Paint { hold, .. }, Some(command)) => {
-                    let gesture = match &mut self.paint {
-                        Some(paint) => {
-                            if !paint.holds.contains(&hold) {
-                                paint.holds.push(hold);
-                            }
-                            paint.gesture
-                        }
-                        None => {
-                            let gesture = self.next_gesture();
-                            let holds = vec![hold];
-                            self.paint = Some(Paint { gesture, holds });
-                            gesture
-                        }
-                    };
-                    (self.session)
-                        .update(Actor::User, gesture, command, now_ms)
-                        .unwrap_or(false)
-                }
-                (_, Some(command)) => (self.session)
-                    .apply(Actor::User, None, command, now_ms)
-                    .unwrap_or(false),
-                (Ask::Hold(step), _) => {
-                    self.hold(step);
-                    self.session.select(Select::Pick(step, true))
-                }
-                (Ask::Pick(step), _) => self.session.select(Select::Pick(step, true)),
-                (Ask::Flip(step), _) => {
-                    let on = !self.session.selection().picks().contains(step);
-                    self.session.select(Select::Pick(step, on))
-                }
-                (Ask::Unpick, _) => self.session.select(Select::Unpick),
-                (
-                    Ask::Drag {
-                        hold,
-                        step,
-                        axis,
-                        by,
-                    },
-                    _,
-                ) => self.drag(hold, step, (axis, by), now_ms),
-                (Ask::Done(hold), _) => {
-                    if let Some(at) = self.drags.iter().position(|d| d.hold == hold) {
-                        self.session.end(Actor::User, self.drags.remove(at).gesture);
-                    }
-                    if let Some(paint) = &mut self.paint {
-                        paint.holds.retain(|&h| h != hold);
-                        if paint.holds.is_empty() {
-                            self.session.end(Actor::User, paint.gesture);
-                            self.paint = None;
-                        }
-                    }
-                    false
-                }
-                // Calling one slide off calls off what the slides painted.
-                (Ask::Undone(hold), _) => {
-                    let mut changed = false;
-                    if let Some(at) = self.drags.iter().position(|d| d.hold == hold) {
-                        let gesture = self.drags.remove(at).gesture;
-                        changed |= (self.session.cancel(Actor::User, gesture)).unwrap_or(false);
-                    }
-                    match self.paint.take() {
-                        Some(paint) if paint.holds.contains(&hold) => {
-                            changed |=
-                                (self.session.cancel(Actor::User, paint.gesture)).unwrap_or(false);
-                        }
-                        other => self.paint = other,
-                    }
-                    changed
-                }
-                (Ask::Toggle(_) | Ask::Reset(_) | Ask::Paint { .. }, None) => false,
-            };
-        }
-        changed
-    }
-
-    /// Shows `step`'s locks in the boxes, if it plays.
-    fn hold(&mut self, step: usize) {
-        let focus = Focus::of(&self.session);
-        if focus.is_some_and(|f| f.step(step).is_some()) {
-            self.held = Some(step);
-        }
-    }
-
-    /// A held pad's drag of `by` points along `axis`: its step takes the
-    /// lock the drag sets from where it stood as the drag began, one
-    /// gesture, and the dot display says it. Returns whether the song
-    /// changed.
-    fn drag(&mut self, hold: u64, step: usize, (axis, by): (Axis, f32), now_ms: f64) -> bool {
-        if !self.drags.iter().any(|d| d.hold == hold) {
-            let start = Focus::of(&self.session).and_then(|f| f.step(step).cloned());
-            let Some(start) = start else {
-                return false;
-            };
-            let gesture = self.next_gesture();
-            self.drags.push(Drag {
-                hold,
-                gesture,
-                step,
-                start,
-                last: None,
-            });
-            self.held = Some(step);
-        }
-        let Some(focus) = Focus::of(&self.session) else {
-            return false;
-        };
-        let Some(drag) = self.drags.iter_mut().find(|d| d.hold == hold) else {
-            return false;
-        };
-        let set = locks::dragged(self.session.project(), focus.track, &drag.start, axis, by);
-        if drag.last.replace(set) == Some(set) {
-            return false;
-        }
-        let (lock, value) = set;
-        let edit = lock.edit(value);
-        let command = locks::edit(focus.track.seq, focus.pattern, drag.step, edit);
-        let said = lock.said(focus.track, value);
-        let gesture = drag.gesture;
-        self.speaker.say(&said, now_ms);
-        (self.session)
-            .update(Actor::User, gesture, command, now_ms)
-            .unwrap_or(false)
+        let mut actions = Vec::new();
+        (self.seq).ask(&self.session, &self.modes, asks, &mut actions);
+        self.run(actions, now_ms)
     }
 
     fn release(&mut self, hold: Hold) -> Option<Grip> {
