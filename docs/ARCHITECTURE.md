@@ -514,9 +514,11 @@ milestone.
   is a mode, chosen by a `match`. Its own state lives on the App, kept
   while hidden and never saved; selection stays in the session, egui
   memory holds only widget internals. A mode draws from a read-only
-  context and returns actions, which the App applies after the pass;
-  each action's outcome (changed, same or refused) goes back to the mode,
-  and a refusal speaks through D7.
+  context and returns actions, which the App applies after the pass,
+  each to a typed outcome: changed, same or refused. A refusal speaks
+  through D7, and a refused stroke stays refused until its mode ends it.
+  A batch reads the song as it stood before it, so a mode whose asks in
+  one batch build on each other keeps the running value itself.
 - A mode names the finger zones it owns, and the kernel routes their
   records to it. A stroke is a key and a command: the App maps keys to
   session gestures, so one paint with several fingers is one undo step.

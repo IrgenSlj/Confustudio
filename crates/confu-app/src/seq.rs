@@ -29,6 +29,7 @@ use egui::{
 use crate::app::Action;
 use crate::keys;
 use crate::locks::{self, Axis, Lock};
+use crate::mode::Finger;
 use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
 use crate::play::{self, Modes, Sounding};
 use crate::view::Asks;
@@ -428,7 +429,7 @@ pub struct State {
     /// The fingers on the pads, and the pads the last frame drew: each
     /// one's owner, where it lies in points, and its step, or its place
     /// when the pads are keys.
-    pub(crate) pads: Pads,
+    pads: Pads,
     pub(crate) zones: Vec<(u64, Rect, usize)>,
     /// Whether the pads the last frame drew were keys.
     pub(crate) keys: bool,
@@ -458,11 +459,79 @@ struct Drag {
 }
 
 impl State {
+    /// Whether a finger landing on the zone `owner` lands on the pads.
+    pub(crate) fn owns(&self, owner: u64) -> bool {
+        self.zones.iter().any(|z| z.0 == owner)
+    }
+
+    /// Whether the finger `hold` is on the pads.
+    pub(crate) fn has(&self, hold: u64) -> bool {
+        self.pads.has(hold)
+    }
+
+    /// Whether no finger is on the pads.
+    pub(crate) fn idle(&self) -> bool {
+        self.pads.idle()
+    }
+
+    /// A finger on the pads, as actions: while the pads are keys, a key
+    /// plays under it; else the pads say what it asks (see [`Self::ask`]).
+    pub(crate) fn finger(
+        &mut self,
+        session: &Session,
+        modes: &Modes,
+        (finger, now_ms): (Finger, f64),
+        out: &mut Vec<Action>,
+    ) {
+        let focus = Focus::of(session);
+        let lit = |step| focus.as_ref().is_some_and(|f| f.step(step).is_some());
+        let mut asks = Vec::new();
+        match finger {
+            Finger::Down { hold, owner, at } => {
+                let Some(&(.., step)) = self.zones.iter().find(|z| z.0 == owner) else {
+                    return;
+                };
+                if self.keys {
+                    out.push(Action::Strike {
+                        finger: hold,
+                        key: step,
+                    });
+                    return;
+                }
+                asks.extend(self.pads.down(hold, step, lit(step), at, now_ms));
+            }
+            Finger::Move { hold, at } => {
+                let over = self.zones.iter().find(|z| z.1.contains(at));
+                let over = over.map(|&(.., step)| (step, lit(step)));
+                self.pads.moved(hold, over, at, now_ms, &mut asks);
+            }
+            Finger::Up { hold } => {
+                let picking = !session.selection().picks().is_empty();
+                asks.extend(self.pads.up(hold, now_ms, picking));
+            }
+            Finger::Cancel { hold } => asks.extend(self.pads.cancel(hold)),
+        }
+        self.ask(session, modes, asks, out);
+    }
+
+    /// Time passing: a press that rests long enough holds its pad.
+    pub(crate) fn tick(
+        &mut self,
+        session: &Session,
+        modes: &Modes,
+        now_ms: f64,
+        out: &mut Vec<Action>,
+    ) {
+        let mut asks = Vec::new();
+        self.pads.tick(now_ms, &mut asks);
+        self.ask(session, modes, asks, out);
+    }
+
     /// What the pads ask, as actions: an edit to the focused track's steps,
     /// a change to the pick, or a stroke of a slide or a drag. The actions
     /// apply after the batch, which reads the song as it stood before it:
     /// the steps the batch's slides paint build on each other here.
-    pub(crate) fn ask(
+    fn ask(
         &mut self,
         session: &Session,
         modes: &Modes,

@@ -11,7 +11,7 @@
 
 use confu_engine::status::{PLAYING, Status};
 use confu_sdk::PPQ;
-use confu_session::{Actor, Clip, Clock, Input, Select, Session, State};
+use confu_session::{Actor, Clip, Clock, Input, Select, Session, SessionError, State};
 use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, TrackKind, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
@@ -32,7 +32,8 @@ use crate::bar;
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
-use crate::pads::{Ask, COLUMNS, PAGE};
+use crate::mode::{Finger, Outcome};
+use crate::pads::{COLUMNS, PAGE};
 use crate::play::{self, Function, Modes, Sound, Sounding};
 use crate::seq::{self, Focus, Kicks, Seq};
 use crate::settings::Settings;
@@ -72,6 +73,13 @@ pub enum Action {
     StrokeCancel(u64),
     /// Say this on the dot display.
     Say(String),
+    /// Play the `key`th key, from the top left, while `finger` holds it.
+    Strike {
+        /// The kernel's finger.
+        finger: u64,
+        /// The key.
+        key: usize,
+    },
     /// A step of the wheel on control `id`: the steps of one turn, none
     /// more than [`wheel::REST_MS`] apart, are one undo step.
     Turn {
@@ -197,6 +205,8 @@ pub struct App {
     pressed: Vec<(u64, u64)>,
     /// The views' strokes under way, each with its gesture.
     strokes: Vec<(u64, u64)>,
+    /// The strokes the session refused, until their views end them.
+    refusing: Vec<u64>,
     /// Who owns each finger.
     surface: Surface,
     /// The controls the last frame drew, and where the kernel finds them.
@@ -299,6 +309,7 @@ impl App {
             pressing: Vec::new(),
             pressed: Vec::new(),
             strokes: Vec::new(),
+            refusing: Vec::new(),
             surface: Surface::new(),
             controls: Vec::new(),
             zones: Vec::new(),
@@ -404,8 +415,8 @@ impl App {
             self.session.hold(Actor::User, gesture, now_ms);
         }
         let mut held = Vec::new();
-        self.seq.pads.tick(now_ms, &mut held);
-        let picked = self.ask(held, now_ms) | self.strip.tick(now_ms);
+        (self.seq).tick(&self.session, &self.modes, now_ms, &mut held);
+        let picked = self.run(held, now_ms) | self.strip.tick(now_ms);
         let sounded = self.sound(now_ms);
         // Losing the focus takes the fingers away: each hold cancels.
         if (input.events.iter()).any(|e| matches!(e, Event::WindowFocused(false))) {
@@ -442,7 +453,7 @@ impl App {
         // The pads follow the playhead from bar to bar, but never turn
         // under a finger.
         match playing {
-            Some(step) if !self.seq.pinned && self.seq.pads.idle() => {
+            Some(step) if !self.seq.pinned && self.seq.idle() => {
                 self.session.select(Select::Bar(step / PAGE));
             }
             None => self.seq.pinned = false,
@@ -580,7 +591,7 @@ impl App {
             .unwrap_or(Duration::MAX);
         let resting = !self.pressing.is_empty()
             || !self.grips.is_empty()
-            || !self.seq.pads.idle()
+            || !self.seq.idle()
             || !self.strip.idle();
         // A key played from the keyboard lets go on time.
         let due = (self.sounding.due()).map(|t| (t - now_ms).max(0.0));
@@ -815,138 +826,187 @@ impl App {
         changed
     }
 
-    /// Applies `actions` in order. Returns whether anything changed.
+    /// Applies `actions` in order and says why any was refused. Returns
+    /// whether anything changed.
     fn run(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
         let mut changed = false;
         for action in actions {
-            // A refused edit changes nothing: the view drew a state the song
-            // does not allow, and the next frame redraws it.
-            changed |= match action {
-                Action::Edit(command) => self
-                    .session
-                    .apply(Actor::User, None, command, now_ms)
-                    .unwrap_or(false),
-                Action::Gesture { id, command } => {
-                    let open = self.pressing.iter().find(|p| p.0 == id).map(|p| p.1);
-                    let gesture = match open {
-                        Some(gesture) => gesture,
-                        None => self.next_gesture(),
-                    };
-                    self.pressed.push((id, gesture));
-                    match command {
-                        Some(command) => self
-                            .session
-                            .update(Actor::User, gesture, command, now_ms)
-                            .unwrap_or(false),
-                        None => {
-                            self.session.hold(Actor::User, gesture, now_ms);
-                            false
-                        }
-                    }
-                }
-                Action::Stroke { key, command } => {
-                    let open = self.strokes.iter().find(|s| s.0 == key).map(|s| s.1);
-                    let gesture = open.unwrap_or_else(|| {
-                        let gesture = self.next_gesture();
-                        self.strokes.push((key, gesture));
-                        gesture
-                    });
-                    (self.session)
-                        .update(Actor::User, gesture, command, now_ms)
-                        .unwrap_or(false)
-                }
-                Action::StrokeEnd(key) => {
-                    if let Some(gesture) = self.stroke(key) {
-                        self.session.end(Actor::User, gesture);
-                    }
-                    false
-                }
-                Action::StrokeCancel(key) => self.stroke(key).is_some_and(|gesture| {
-                    (self.session.cancel(Actor::User, gesture)).unwrap_or(false)
-                }),
-                Action::Say(said) => {
-                    self.speaker.say(&said, now_ms);
-                    true
-                }
-                Action::Turn { id, command } => self.turn(id, command, now_ms),
-                Action::Transport(input) => {
-                    let effects = self.session.transport_step(input);
-                    let playhead = self.playhead(now_ms);
-                    self.link.effects(&effects, playhead, &mut self.out);
-                    !effects.is_empty()
-                }
-                Action::Undo => {
-                    self.rest();
-                    self.session.undo(Actor::User).unwrap_or(false)
-                }
-                Action::Redo => {
-                    self.rest();
-                    self.session.redo(Actor::User).unwrap_or(false)
-                }
-                Action::Home => self.home(now_ms),
-                Action::Look => {
-                    let next = if self.tokens.theme == STAGE {
-                        STUDIO
-                    } else {
-                        STAGE
-                    };
-                    self.switched = Some(next);
-                    self.theme(next)
-                }
-                Action::Zoom(by) => {
-                    let mut stage = self.stage;
-                    let centre = (self.window / 2.0).to_pos2();
-                    stage.zoom_at(stage.zoom() * by, centre, self.window);
-                    self.view(stage)
-                }
-                Action::Fit => self.view(Stage::FIT),
-                Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
-                Action::Select(change) => {
-                    self.seq.pinned |= matches!(change, Select::Bar(_));
-                    // On the device the pattern chosen is the one that
-                    // plays; the engine starts it at loop end.
-                    let cue = self.session.cue();
-                    let cued = match change {
-                        Select::Pattern(pattern) => self.session.cue_to(Cue { pattern, ..cue }),
-                        _ => false,
-                    };
-                    self.session.select(change) | cued
-                }
-                Action::Length {
-                    length,
-                    every,
-                    turn,
-                } => self.length(length, every, turn, now_ms),
-                Action::Copy => self.copy(now_ms),
-                Action::Paste => (self.session.paste(Actor::User, None, now_ms)).unwrap_or(false),
-                Action::Clear => self.session.clear(Actor::User, now_ms).unwrap_or(false),
-                Action::Function(function) => self.function(function, now_ms),
-                Action::Tap(key) => self.seq.keys && self.strike(None, key, now_ms),
-                Action::Audition => self.audition(now_ms),
-                Action::Sheet(open) => {
-                    let changed = core::mem::replace(&mut self.sheet, open) != open;
-                    if changed && open == Some(Sheet::Stats) {
-                        self.stats.restart();
-                    }
-                    changed
-                }
-                Action::Settings(settings) => {
-                    let changed = core::mem::replace(&mut self.settings, settings) != settings;
-                    if changed {
-                        self.kept = Some(settings.write());
-                    }
-                    changed
-                }
-                Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
-                Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
+            changed |= match self.apply(action, now_ms) {
+                Outcome::Changed => true,
+                Outcome::Same => false,
+                Outcome::Refused(e) => self.refused(&e, now_ms),
             };
         }
         changed
     }
 
+    /// Says why the session refused an edit, once while it shows: another
+    /// hand holds a place it writes. Other refusals stay quiet: the view
+    /// drew a state the song does not allow, and the next frame redraws
+    /// it. Returns whether it said anything.
+    fn refused(&mut self, e: &SessionError, now_ms: f64) -> bool {
+        let SessionError::Held { holder } = e else {
+            return false;
+        };
+        let said = match holder {
+            Actor::User => Text::HeldByFinger,
+            Actor::Client(_) => Text::HeldByClient,
+        };
+        let said = said.name();
+        if self.speaker.status(now_ms) == Some(said) {
+            return false;
+        }
+        self.speaker.say(said, now_ms);
+        true
+    }
+
+    /// Applies one action. A stroke the session refused stays refused,
+    /// and quiet, until its view ends it.
+    fn apply(&mut self, action: Action, now_ms: f64) -> Outcome {
+        Outcome::of(match action {
+            Action::Edit(command) => self.session.apply(Actor::User, None, command, now_ms),
+            Action::Gesture { id, command } => {
+                let open = self.pressing.iter().find(|p| p.0 == id).map(|p| p.1);
+                let gesture = match open {
+                    Some(gesture) => gesture,
+                    None => self.next_gesture(),
+                };
+                self.pressed.push((id, gesture));
+                match command {
+                    Some(command) => self.session.update(Actor::User, gesture, command, now_ms),
+                    None => {
+                        self.session.hold(Actor::User, gesture, now_ms);
+                        Ok(false)
+                    }
+                }
+            }
+            Action::Stroke { key, command } => {
+                if self.refusing.contains(&key) {
+                    return Outcome::Same;
+                }
+                let open = self.strokes.iter().find(|s| s.0 == key).map(|s| s.1);
+                let gesture = open.unwrap_or_else(|| {
+                    let gesture = self.next_gesture();
+                    self.strokes.push((key, gesture));
+                    gesture
+                });
+                let done = self.session.update(Actor::User, gesture, command, now_ms);
+                if done.is_err() {
+                    self.refusing.push(key);
+                }
+                done
+            }
+            Action::StrokeEnd(key) => {
+                if let Some(gesture) = self.stroke(key) {
+                    self.session.end(Actor::User, gesture);
+                }
+                Ok(false)
+            }
+            Action::StrokeCancel(key) => match self.stroke(key) {
+                Some(gesture) => self.session.cancel(Actor::User, gesture),
+                None => Ok(false),
+            },
+            Action::Undo => {
+                self.rest();
+                self.session.undo(Actor::User)
+            }
+            Action::Redo => {
+                self.rest();
+                self.session.redo(Actor::User)
+            }
+            Action::Paste => self.session.paste(Actor::User, None, now_ms),
+            Action::Clear => self.session.clear(Actor::User, now_ms),
+            action => Ok(self.device(action, now_ms)),
+        })
+    }
+
+    /// Applies an action that leaves the song alone: device state, the
+    /// transport, or an edit with its own path. Returns whether anything
+    /// changed.
+    fn device(&mut self, action: Action, now_ms: f64) -> bool {
+        match action {
+            Action::Say(said) => {
+                self.speaker.say(&said, now_ms);
+                true
+            }
+            Action::Turn { id, command } => self.turn(id, command, now_ms),
+            Action::Transport(input) => {
+                let effects = self.session.transport_step(input);
+                let playhead = self.playhead(now_ms);
+                self.link.effects(&effects, playhead, &mut self.out);
+                !effects.is_empty()
+            }
+            Action::Home => self.home(now_ms),
+            Action::Look => {
+                let next = if self.tokens.theme == STAGE {
+                    STUDIO
+                } else {
+                    STAGE
+                };
+                self.switched = Some(next);
+                self.theme(next)
+            }
+            Action::Zoom(by) => {
+                let mut stage = self.stage;
+                let centre = (self.window / 2.0).to_pos2();
+                stage.zoom_at(stage.zoom() * by, centre, self.window);
+                self.view(stage)
+            }
+            Action::Fit => self.view(Stage::FIT),
+            Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
+            Action::Select(change) => {
+                self.seq.pinned |= matches!(change, Select::Bar(_));
+                // On the device the pattern chosen is the one that
+                // plays; the engine starts it at loop end.
+                let cue = self.session.cue();
+                let cued = match change {
+                    Select::Pattern(pattern) => self.session.cue_to(Cue { pattern, ..cue }),
+                    _ => false,
+                };
+                self.session.select(change) | cued
+            }
+            Action::Length {
+                length,
+                every,
+                turn,
+            } => self.length(length, every, turn, now_ms),
+            Action::Copy => self.copy(now_ms),
+            Action::Function(function) => self.function(function, now_ms),
+            Action::Tap(key) => self.seq.keys && self.strike(None, key, now_ms),
+            Action::Strike { finger, key } => self.strike(Some(finger), key, now_ms),
+            Action::Audition => self.audition(now_ms),
+            Action::Sheet(open) => {
+                let changed = core::mem::replace(&mut self.sheet, open) != open;
+                if changed && open == Some(Sheet::Stats) {
+                    self.stats.restart();
+                }
+                changed
+            }
+            Action::Settings(settings) => {
+                let changed = core::mem::replace(&mut self.settings, settings) != settings;
+                if changed {
+                    self.kept = Some(settings.write());
+                }
+                changed
+            }
+            Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
+            Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
+            Action::Edit(_)
+            | Action::Gesture { .. }
+            | Action::Stroke { .. }
+            | Action::StrokeEnd(_)
+            | Action::StrokeCancel(_)
+            | Action::Undo
+            | Action::Redo
+            | Action::Paste
+            | Action::Clear => unreachable!("applied by the session"),
+        }
+    }
+
     /// Takes the stroke `key` off the table: its gesture, if it was under
     /// way.
     fn stroke(&mut self, key: u64) -> Option<u64> {
+        self.refusing.retain(|&k| k != key);
         let at = self.strokes.iter().position(|s| s.0 == key)?;
         Some(self.strokes.remove(at).1)
     }
@@ -1249,18 +1309,18 @@ impl App {
         let mut changed = false;
         for record in out {
             match record {
+                Out::Begin { hold, owner, at } if self.seq.owns(owner) => {
+                    let at = pos2(at.x, at.y) / self.scale;
+                    changed |= self.finger(
+                        Finger::Down {
+                            hold: hold.0,
+                            owner,
+                            at,
+                        },
+                        now_ms,
+                    );
+                }
                 Out::Begin { hold, owner, at } => {
-                    if let Some(&(.., step)) = self.seq.zones.iter().find(|p| p.0 == owner) {
-                        if self.seq.keys {
-                            changed |= self.strike(Some(hold.0), step, now_ms);
-                            continue;
-                        }
-                        let lit = Focus::of(&self.session).is_some_and(|f| f.step(step).is_some());
-                        let at = pos2(at.x, at.y) / self.scale;
-                        let ask = self.seq.pads.down(hold.0, step, lit, at, now_ms);
-                        changed |= self.ask(ask, now_ms);
-                        continue;
-                    }
                     if let Some(&(.., track, from)) = self.strip_zones.iter().find(|k| k.0 == owner)
                     {
                         let at = pos2(at.x, at.y) / self.scale;
@@ -1298,16 +1358,9 @@ impl App {
                         g.start = at;
                     }
                 }
-                Out::Move { hold, at } if self.seq.pads.has(hold.0) => {
+                Out::Move { hold, at } if self.seq.has(hold.0) => {
                     let at = pos2(at.x, at.y) / self.scale;
-                    let focus = Focus::of(&self.session);
-                    let over =
-                        (self.seq.zones.iter().find(|p| p.1.contains(at))).map(|&(.., step)| {
-                            (step, focus.as_ref().is_some_and(|f| f.step(step).is_some()))
-                        });
-                    let mut asks = Vec::new();
-                    self.seq.pads.moved(hold.0, over, at, now_ms, &mut asks);
-                    changed |= self.ask(asks, now_ms);
+                    changed |= self.finger(Finger::Move { hold: hold.0, at }, now_ms);
                 }
                 Out::Move { hold, at } if self.strip.has(hold.0) => {
                     changed |= self.strip.moved(hold.0, pos2(at.x, at.y) / self.scale);
@@ -1329,10 +1382,8 @@ impl App {
                     self.out.notes(&live);
                     changed = true;
                 }
-                Out::End { hold } if self.seq.pads.has(hold.0) => {
-                    let picking = !self.session.selection().picks().is_empty();
-                    let ask = self.seq.pads.up(hold.0, now_ms, picking);
-                    changed |= self.ask(ask, now_ms);
+                Out::End { hold } if self.seq.has(hold.0) => {
+                    changed |= self.finger(Finger::Up { hold: hold.0 }, now_ms);
                 }
                 Out::End { hold } if self.strip.has(hold.0) => {
                     let shift = self.ctx.input(|i| i.modifiers.shift);
@@ -1342,9 +1393,8 @@ impl App {
                 Out::Cancel { hold } if self.strip.has(hold.0) => {
                     changed |= self.strip.cancel(hold.0);
                 }
-                Out::Cancel { hold } if self.seq.pads.has(hold.0) => {
-                    let ask = self.seq.pads.cancel(hold.0);
-                    changed |= self.ask(ask, now_ms);
+                Out::Cancel { hold } if self.seq.has(hold.0) => {
+                    changed |= self.finger(Finger::Cancel { hold: hold.0 }, now_ms);
                 }
                 Out::End { hold } => {
                     if let Some(g) = self.release(hold) {
@@ -1444,12 +1494,11 @@ impl App {
         moved
     }
 
-    /// Does what the pads ask: an edit to the focused track's steps, a
-    /// change to the pick, or a slide's paint. Returns whether anything
+    /// Does what a finger on the pads asks. Returns whether anything
     /// changed.
-    fn ask(&mut self, asks: impl IntoIterator<Item = Ask>, now_ms: f64) -> bool {
+    fn finger(&mut self, finger: Finger, now_ms: f64) -> bool {
         let mut actions = Vec::new();
-        (self.seq).ask(&self.session, &self.modes, asks, &mut actions);
+        (self.seq).finger(&self.session, &self.modes, (finger, now_ms), &mut actions);
         self.run(actions, now_ms)
     }
 
@@ -1582,4 +1631,38 @@ fn dress(ctx: &Context, tokens: &Tokens, still: bool) {
             (moving.animation_time, moving.scroll_animation)
         };
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// pattern.D4: an agent's gesture holds the focused track's steps, so
+    /// the pads' paint is refused and the status says why, once; the rest
+    /// of that stroke stays quiet, and the next stroke paints once the
+    /// agent lets go.
+    #[test]
+    fn a_held_track_refuses_a_paint_and_says_why() {
+        let mut app = App::new(Project::legacy_factory());
+        let focus = Focus::of(&app.session).expect("a focused track");
+        let paint = |step| focus.paint(&mut focus.steps(), step, false, 0.8, &app.modes);
+        let (first, second) = (paint(0), paint(1));
+        let agent = Actor::Client(1);
+        assert_eq!(app.session.update(agent, 7, first.clone(), 0.0), Ok(true));
+
+        let stroke = |command: &Command| Action::Stroke {
+            key: 3,
+            command: command.clone(),
+        };
+        let held = Outcome::Refused(SessionError::Held { holder: agent });
+        assert_eq!(app.apply(stroke(&second), 1.0), held);
+        assert_eq!(app.apply(stroke(&second), 2.0), Outcome::Same);
+        assert!(app.run(vec![Action::StrokeEnd(3), stroke(&second)], 3.0));
+        assert_eq!(app.speaker.status(3.0), Some(Text::HeldByClient.name()));
+        assert!(!app.run(vec![stroke(&second)], 4.0), "said once");
+
+        assert!(app.session.end(agent, 7));
+        app.run(vec![Action::StrokeEnd(3)], 5.0);
+        assert_eq!(app.apply(stroke(&second), 6.0), Outcome::Changed);
+    }
 }

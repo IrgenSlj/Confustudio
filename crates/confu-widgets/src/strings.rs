@@ -157,6 +157,8 @@ strings! {
     BarCopied: "Bar {} copied";
     StepCopied: "Step copied";
     StepsCopied: "{} steps copied";
+    HeldByFinger: "Another finger is changing this";
+    HeldByClient: "Someone connected is changing this";
 
     // The function keys beside the pads, and the keys the pads become.
     PadFunctions: "Pad functions";
