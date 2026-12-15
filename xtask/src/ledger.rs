@@ -32,6 +32,8 @@ pub struct Row {
     pub check: String,
     /// The milestone that delivers it.
     pub milestone: String,
+    /// Rows that must pass first: the plan's order. Written only when set.
+    pub needs: Vec<String>,
     /// Set only by `ledger pass`.
     pub passes: bool,
 }
@@ -68,6 +70,11 @@ impl Row {
             spec: spec?,
             check: check?,
             milestone: milestone?,
+            needs: if v.get("needs").is_some() {
+                v.texts("needs")?
+            } else {
+                Vec::new()
+            },
             passes: v.flag("passes")?,
         })
     }
@@ -88,6 +95,10 @@ impl Row {
                 .into_iter()
                 .zip(texts)
                 .map(|(k, t)| (k, Value::String(t.clone())))
+                .chain((!self.needs.is_empty()).then(|| {
+                    let ids = self.needs.iter().cloned().map(Value::String).collect();
+                    ("needs", Value::Array(ids))
+                }))
                 .chain([("passes", Value::Bool(self.passes))]),
         )
     }
@@ -250,6 +261,17 @@ pub fn validate() -> Result {
             problems.push(format!("{}: passes without a runnable check", row.id));
         }
     }
+    // The file is the plan: milestones in order, and within one, the order
+    // the rows are worked in.
+    for pair in rows.windows(2) {
+        if milestone_number(&pair[1].milestone).ok() < milestone_number(&pair[0].milestone).ok() {
+            problems.push(format!(
+                "{}: {} after {}, the ledger goes in milestone order",
+                pair[1].id, pair[1].milestone, pair[0].milestone
+            ));
+        }
+    }
+    problems.extend(need_problems(&rows));
     let state = load_state()?;
     milestone_number(&state.milestone)?;
     for b in &state.blocked {
@@ -265,6 +287,89 @@ pub fn validate() -> Result {
     } else {
         Err(format!("ledger:\n  {}", problems.join("\n  ")))
     }
+}
+
+/// The needs that name no row, point at a later milestone or at the row
+/// itself, close a cycle, or are failing under a passing row.
+fn need_problems(rows: &[Row]) -> Vec<String> {
+    let by_id: BTreeMap<&str, &Row> = rows.iter().map(|r| (r.id.as_str(), r)).collect();
+    let mut problems = Vec::new();
+    for row in rows {
+        for need in &row.needs {
+            let Some(other) = by_id.get(need.as_str()) else {
+                problems.push(format!("{}: needs `{need}`, which is not a row", row.id));
+                continue;
+            };
+            if need == &row.id {
+                problems.push(format!("{}: needs itself", row.id));
+            }
+            let later =
+                milestone_number(&other.milestone).ok() > milestone_number(&row.milestone).ok();
+            if later {
+                problems.push(format!(
+                    "{}: needs `{need}`, which comes later ({})",
+                    row.id, other.milestone
+                ));
+            }
+            if row.passes && !other.passes {
+                problems.push(format!("{}: passes before its need `{need}`", row.id));
+            }
+        }
+    }
+    // A cycle: some rows never come free however many rows pass.
+    let mut free: BTreeSet<&str> = BTreeSet::new();
+    loop {
+        let before = free.len();
+        for row in rows {
+            if row
+                .needs
+                .iter()
+                .all(|n| free.contains(n.as_str()) || !by_id.contains_key(n.as_str()))
+            {
+                free.insert(&row.id);
+            }
+        }
+        if free.len() == before {
+            break;
+        }
+    }
+    for row in rows.iter().filter(|r| !free.contains(r.id.as_str())) {
+        problems.push(format!("{}: its needs form a cycle", row.id));
+    }
+    problems
+}
+
+/// The failing rows that can be worked on now, in ledger order, and for
+/// each failing need, how many rows wait behind it
+/// (most first).
+fn ready<'a>(rows: &'a [Row], blocked: &BTreeSet<&str>) -> (Vec<&'a Row>, Vec<(&'a str, usize)>) {
+    let passing: BTreeSet<&str> = rows
+        .iter()
+        .filter(|r| r.passes)
+        .map(|r| r.id.as_str())
+        .collect();
+    let mut next = Vec::new();
+    let mut held: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in rows
+        .iter()
+        .filter(|r| !r.passes && !blocked.contains(r.id.as_str()))
+    {
+        let waiting: Vec<&str> = row
+            .needs
+            .iter()
+            .map(String::as_str)
+            .filter(|n| !passing.contains(n))
+            .collect();
+        if waiting.is_empty() {
+            next.push(row);
+        }
+        for need in waiting {
+            *held.entry(need).or_default() += 1;
+        }
+    }
+    let mut held: Vec<_> = held.into_iter().collect();
+    held.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+    (next, held)
 }
 
 /// Prints the milestone, progress per milestone, the next rows and blocked questions.
@@ -285,14 +390,16 @@ pub fn status() -> Result {
         .collect();
     println!("ledger    {}", line.join("  "));
     let blocked: BTreeSet<&str> = state.blocked.iter().map(|b| b.row.as_str()).collect();
-    let mut next: Vec<&Row> = rows
-        .iter()
-        .filter(|r| !r.passes && !blocked.contains(r.id.as_str()))
-        .collect();
-    next.sort_by_key(|r| milestone_number(&r.milestone).unwrap_or(9));
+    let (next, held) = ready(&rows, &blocked);
     println!("next");
     for row in next.iter().take(5) {
         println!("  {} {}  {}", row.milestone, row.id, row.behaviour);
+    }
+    if !held.is_empty() {
+        println!("held");
+        for (need, n) in held.iter().take(5) {
+            println!("  {n} behind {need}");
+        }
     }
     if !state.blocked.is_empty() {
         println!("blocked");
@@ -331,7 +438,9 @@ pub fn pass(ids: &[&str]) -> Result {
     Ok(())
 }
 
-/// Reruns every passing row's check (each distinct command once).
+/// Reruns every passing row's check. `cargo test` checks that build the
+/// same packages run as one invocation, and each still needs a passing
+/// test of its own targets and filters; any other check runs alone.
 pub fn verify() -> Result {
     let rows = load()?;
     let mut by_check: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -341,16 +450,52 @@ pub fn verify() -> Result {
             .or_default()
             .push(&row.id);
     }
-    let mut failed = Vec::new();
-    for (check, ids) in &by_check {
+    let mut batches: BTreeMap<_, Vec<(&str, TestCheck)>> = BTreeMap::new();
+    let mut alone = Vec::new();
+    for &check in by_check.keys() {
         let args = runnable(check).ok_or_else(|| format!("`{check}` is not runnable"))?;
+        match TestCheck::parse(&args) {
+            Some(t) => batches.entry(t.batch()).or_default().push((check, t)),
+            None => alone.push((check, args)),
+        }
+    }
+    let mut failed = Vec::new();
+    let why = |check: &str, e: String| format!("{} ({e})", by_check[check].join(", "));
+    for batch in batches.values() {
+        let checks: Vec<&TestCheck> = batch.iter().map(|(_, t)| t).collect();
+        let args = batch_args(&checks);
+        println!("cargo {}", args.join(" "));
+        let (ok, log) = capture(&args)?;
+        print!("{log}");
+        let ran = results(&log);
+        for (check, t) in batch {
+            if let Err(e) = t.judge(&ran) {
+                failed.push(why(check, e));
+            }
+        }
+        let strays: Vec<&str> = ran
+            .iter()
+            .filter(|r| !r.ok && !checks.iter().any(|t| t.counts(r)))
+            .map(|r| r.test.as_str())
+            .collect();
+        if !strays.is_empty() {
+            failed.push(format!(
+                "tests outside the rows' filters fail: {}",
+                strays.join(", ")
+            ));
+        } else if !ok && batch.iter().all(|(_, t)| t.judge(&ran).is_ok()) {
+            failed.push(format!("`cargo {}` failed", args.join(" ")));
+        }
+    }
+    for (check, args) in alone {
         if let Err(e) = run_check(&args) {
-            failed.push(format!("{} ({e})", ids.join(", ")));
+            failed.push(why(check, e));
         }
     }
     println!(
-        "{} checks for {} passing rows",
+        "{} checks in {} runs for {} passing rows",
         by_check.len(),
+        batches.len() + by_check.len() - batches.values().map(Vec::len).sum::<usize>(),
         rows.iter().filter(|r| r.passes).count()
     );
     if failed.is_empty() {
@@ -358,6 +503,210 @@ pub fn verify() -> Result {
     } else {
         Err(format!("passing rows now fail:\n  {}", failed.join("\n  ")))
     }
+}
+
+/// A test target a check names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Target<'a> {
+    Lib,
+    Test(&'a str),
+}
+
+/// A `cargo test` check taken apart: what it builds and which tests count.
+#[derive(Debug, PartialEq)]
+struct TestCheck<'a> {
+    release: bool,
+    packages: Vec<&'a str>,
+    /// Empty: every target of the packages.
+    targets: Vec<Target<'a>>,
+    /// Empty: every test.
+    filters: Vec<&'a str>,
+    exact: bool,
+}
+
+impl<'a> TestCheck<'a> {
+    /// `None` for anything but `cargo test` with the flags batching knows.
+    fn parse(args: &[&'a str]) -> Option<Self> {
+        let (&"test", rest) = args.split_first()? else {
+            return None;
+        };
+        let mut t = Self {
+            release: false,
+            packages: Vec::new(),
+            targets: Vec::new(),
+            filters: Vec::new(),
+            exact: false,
+        };
+        let mut words = rest.iter().copied();
+        let mut harness = false;
+        while let Some(w) = words.next() {
+            match (harness, w) {
+                (false, "--") => harness = true,
+                (false, "--release") => t.release = true,
+                (false, "-p") => t.packages.push(words.next()?),
+                (false, "--test") => t.targets.push(Target::Test(words.next()?)),
+                (false, "--lib") => t.targets.push(Target::Lib),
+                (true, "--exact") => t.exact = true,
+                (_, flag) if flag.starts_with('-') => return None,
+                (_, filter) => t.filters.push(filter),
+            }
+        }
+        t.packages.sort_unstable();
+        (!t.packages.is_empty()).then_some(t)
+    }
+
+    /// Checks with the same key share one invocation.
+    fn batch(&self) -> (bool, Vec<&'a str>, bool) {
+        (self.release, self.packages.clone(), self.exact)
+    }
+
+    /// Whether a test that ran falls under this check.
+    fn counts(&self, r: &Ran) -> bool {
+        let target = self.targets.is_empty()
+            || self.targets.iter().any(|t| match (t, &r.binary) {
+                (Target::Lib, Binary::Lib) => true,
+                (Target::Test(name), Binary::Test(b)) => name.replace('-', "_") == *b,
+                _ => false,
+            });
+        let filter = self.filters.is_empty()
+            || self.filters.iter().any(|f| {
+                if self.exact {
+                    r.test == *f
+                } else {
+                    r.test.contains(f)
+                }
+            });
+        target && filter
+    }
+
+    /// Passes when a test of its own passed and none failed.
+    fn judge(&self, ran: &[Ran]) -> Result {
+        let mine: Vec<&Ran> = ran.iter().filter(|r| self.counts(r)).collect();
+        let failing: Vec<&str> = mine
+            .iter()
+            .filter(|r| !r.ok)
+            .map(|r| r.test.as_str())
+            .collect();
+        if !failing.is_empty() {
+            Err(format!("failing: {}", failing.join(", ")))
+        } else if mine.is_empty() {
+            Err("ran no test".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// One invocation for a batch: the union of its targets and filters, or
+/// all of them when any check takes all.
+fn batch_args<'a>(checks: &[&TestCheck<'a>]) -> Vec<&'a str> {
+    let first = checks[0];
+    let mut args = vec!["test", "--no-fail-fast", "--color", "never"];
+    if first.release {
+        args.push("--release");
+    }
+    for p in &first.packages {
+        args.extend(["-p", p]);
+    }
+    if checks.iter().all(|c| !c.targets.is_empty()) {
+        let targets: BTreeSet<Target> = checks
+            .iter()
+            .flat_map(|c| c.targets.iter().copied())
+            .collect();
+        for t in targets {
+            match t {
+                Target::Lib => args.push("--lib"),
+                Target::Test(name) => args.extend(["--test", name]),
+            }
+        }
+    }
+    args.push("--");
+    if first.exact {
+        args.push("--exact");
+    }
+    if checks.iter().all(|c| !c.filters.is_empty()) {
+        let filters: BTreeSet<&str> = checks
+            .iter()
+            .flat_map(|c| c.filters.iter().copied())
+            .collect();
+        args.extend(filters);
+    }
+    args
+}
+
+/// Runs cargo with its output and the tests' in one stream, in order.
+fn capture(args: &[&str]) -> Result<(bool, String)> {
+    let (mut reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
+    let mut child = Command::new("cargo")
+        .args(args)
+        .current_dir(root())
+        .stdout(writer.try_clone().map_err(|e| e.to_string())?)
+        .stderr(writer)
+        .spawn()
+        .map_err(|e| format!("cargo: {e}"))?;
+    let mut log = String::new();
+    std::io::Read::read_to_string(&mut reader, &mut log).map_err(|e| e.to_string())?;
+    let status = child.wait().map_err(|e| e.to_string())?;
+    Ok((status.success(), log))
+}
+
+/// The binary a test ran in.
+#[derive(Debug, Clone, PartialEq)]
+enum Binary {
+    Lib,
+    Main,
+    Test(String),
+    Doc,
+}
+
+/// A test that ran, and whether it passed.
+#[derive(Debug, PartialEq)]
+struct Ran {
+    binary: Binary,
+    test: String,
+    ok: bool,
+}
+
+/// The tests in a `cargo test` log, each with the binary that ran it.
+fn results(log: &str) -> Vec<Ran> {
+    let mut binary = None;
+    let mut ran = Vec::new();
+    for line in log.lines() {
+        let line = line.trim();
+        if let Some(what) = line.strip_prefix("Running ") {
+            binary = Some(if what.starts_with("unittests src/lib.rs") {
+                Binary::Lib
+            } else if what.starts_with("unittests ") {
+                Binary::Main
+            } else {
+                let file = what.rsplit(['/', '\\']).next().unwrap_or("");
+                let name = file
+                    .trim_end_matches(')')
+                    .rsplit_once('-')
+                    .map_or(file, |(n, _)| n);
+                Binary::Test(name.to_string())
+            });
+        } else if line.starts_with("Doc-tests ") {
+            binary = Some(Binary::Doc);
+        } else if let Some((test, verdict)) = line
+            .strip_prefix("test ")
+            .and_then(|l| l.rsplit_once(" ... "))
+        {
+            let ok = match verdict {
+                "ok" => true,
+                "FAILED" => false,
+                _ => continue,
+            };
+            if let Some(binary) = binary.clone() {
+                ran.push(Ran {
+                    binary,
+                    test: test.to_string(),
+                    ok,
+                });
+            }
+        }
+    }
+    ran
 }
 
 /// Fails unless every row up to `m` passes; when the current milestone is
@@ -492,6 +841,7 @@ mod tests {
             spec: String::new(),
             check: String::new(),
             milestone: milestone.into(),
+            needs: Vec::new(),
             passes: true,
         };
         let rows = [
@@ -517,6 +867,116 @@ mod tests {
             unfinished(&rows, &[ask("core.c")], &[], 5).unwrap().len(),
             1
         );
+    }
+
+    #[test]
+    fn core_ledger_needs_order() {
+        let row = |id: &str, milestone: &str, needs: &[&str], passes: bool| Row {
+            id: id.into(),
+            area: "core".into(),
+            behaviour: String::new(),
+            source: String::new(),
+            decision: "new".into(),
+            spec: String::new(),
+            check: "cargo test".into(),
+            milestone: milestone.into(),
+            needs: needs.iter().map(|n| n.to_string()).collect(),
+            passes,
+        };
+        let rows = [
+            row("core.panel", "M5", &[], false),
+            row("core.drawer", "M5", &["core.panel"], false),
+            row("core.tabs", "M5", &["core.drawer"], false),
+            row("core.knob", "M5", &[], false),
+            row("core.mode", "M6", &["core.panel"], false),
+        ];
+        assert!(need_problems(&rows).is_empty());
+        let (next, held) = ready(&rows, &BTreeSet::new());
+        let ids: Vec<&str> = next.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["core.panel", "core.knob"]);
+        assert_eq!(held, [("core.panel", 2), ("core.drawer", 1)]);
+
+        let broken = [
+            row("core.a", "M5", &["core.b"], true),
+            row("core.b", "M6", &["core.a"], false),
+            row("core.c", "M5", &["core.gone", "core.c"], false),
+        ];
+        let problems = need_problems(&broken);
+        for expected in [
+            "core.a: needs `core.b`, which comes later (M6)",
+            "core.a: passes before its need `core.b`",
+            "core.c: needs `core.gone`, which is not a row",
+            "core.c: needs itself",
+            "core.a: its needs form a cycle",
+            "core.b: its needs form a cycle",
+        ] {
+            assert!(
+                problems.iter().any(|p| p == expected),
+                "{expected}: {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn core_ledger_verify_batches_checks() {
+        let parse = |c: &'static str| {
+            let words: Vec<&str> = c.split_whitespace().collect();
+            TestCheck::parse(&words)
+        };
+        let golden =
+            parse("test --release -p confu-render --test golden --test dsp_metrics").unwrap();
+        let latency = parse("test --release -p confu-render --test latency whole_samples").unwrap();
+        assert_eq!(golden.batch(), latency.batch());
+        assert_eq!(parse("test -p a -- --test-threads 1"), None);
+        assert_eq!(parse("xtask web"), None);
+        let exact = parse("test -p b -p a -- --exact m::t").unwrap();
+        assert_eq!(
+            (exact.packages.clone(), exact.exact),
+            (vec!["a", "b"], true)
+        );
+        assert_eq!(
+            batch_args(&[&golden, &latency]).join(" "),
+            "test --no-fail-fast --color never --release -p confu-render \
+             --test dsp_metrics --test golden --test latency --"
+        );
+        let lib = parse("test -p a --lib one").unwrap();
+        let two = parse("test -p a two").unwrap();
+        assert_eq!(
+            batch_args(&[&lib, &two]).join(" "),
+            "test --no-fail-fast --color never -p a -- one two"
+        );
+
+        let log = "   Compiling confu-render v0.1.0\n\
+                   \x20    Running tests/golden.rs (target/release/deps/golden-0a1b)\n\
+                   running 2 tests\n\
+                   test golden_kick ... ok\n\
+                   test golden_snare ... FAILED\n\
+                   \x20    Running tests/latency.rs (target/release/deps/latency-9f)\n\
+                   test engine_latency_whole_samples ... ok\n\
+                   test engine_latency_other ... ignored\n\
+                   \x20    Running unittests src/lib.rs (target/release/deps/confu_render-77)\n\
+                   test tests::whole_samples_too ... ok\n\
+                   \x20  Doc-tests confu_render\n\
+                   test src/lib.rs - f (line 3) ... ok\n";
+        let ran = results(log);
+        assert_eq!(ran.len(), 5);
+        assert_eq!(
+            ran[1],
+            Ran {
+                binary: Binary::Test("golden".into()),
+                test: "golden_snare".into(),
+                ok: false
+            }
+        );
+        assert_eq!(ran[3].binary, Binary::Lib);
+        assert_eq!(ran[4].binary, Binary::Doc);
+        assert_eq!(golden.judge(&ran).unwrap_err(), "failing: golden_snare");
+        assert!(latency.judge(&ran).is_ok());
+        // A filter counts only in the check's own targets.
+        let only = parse("test --release -p confu-render --test pitch whole_samples").unwrap();
+        assert_eq!(only.judge(&ran).unwrap_err(), "ran no test");
+        let all = parse("test --release -p confu-render whole_samples").unwrap();
+        assert!(all.judge(&ran).is_ok());
     }
 
     #[test]

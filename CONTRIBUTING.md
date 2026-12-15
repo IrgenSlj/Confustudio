@@ -5,7 +5,8 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 
 ## The loop
 
-1. `cargo xtask status` names the milestone and the next failing rows.
+1. `cargo xtask status` names the milestone and the rows ready next, in
+   plan order; take the first.
 2. Port or build what a row describes, with its test. The reference is
    `git show legacy-final:<path>`.
 3. Set the row's `check` to the cargo command that proves it, then

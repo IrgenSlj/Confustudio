@@ -1,6 +1,6 @@
 {
   "milestone": "M4",
-  "tests": 991,
+  "tests": 1001,
   "blocked": [
     {
       "row": "audio-host.device-cue-and-inputs",
@@ -25,6 +25,10 @@
     {
       "row": "device.floor-calibrates-ci",
       "question": "The floor device is your 2019 tablet (4 cores at 1.1 GHz, 8 GB). Which browser and version does it run? Its built-in browser updates itself and is new enough; say if you use another."
+    },
+    {
+      "row": "cutover.screen-readers",
+      "question": "Screen readers on touch: switched on in Settings and by a 'Screen reader' button only screen readers find (recommended: always on would send every touch through the page first), or always on?"
     }
   ]
 }

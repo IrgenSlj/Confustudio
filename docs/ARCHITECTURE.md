@@ -509,6 +509,19 @@ import-free module with our own WebGL2 painter and input forwarding
 milestone.
 - Views read session state each frame and emit commands; they never write
   the song.
+- Each middle view (SEQ, MIXER, ROLL, AUTOMATION, PROJECT) and each drawer
+  is a mode, chosen by a `match`. Its own state lives on the App, kept
+  while hidden and never saved; selection stays in the session, egui
+  memory holds only widget internals. A mode draws from a read-only
+  context and returns actions, which the App applies after the pass;
+  each action's outcome (changed, same or refused) goes back to the mode,
+  and a refusal speaks through D7.
+- A mode names the finger zones it owns, and the kernel routes their
+  records to it. A stroke is a key and a command: the App maps keys to
+  session gestures, so one paint with several fingers is one undo step.
+- Side panels and drawers lie over the device, which never moves.
+  Opening one is device state with no undo step; it owns the fingers
+  under it, and its content is a mode.
 - Widgets live in `confu-widgets` (knob, fader, pad, meter, LED, key,
   pedal, screen) and draw the existing art and fonts.
 - The device is a fixed scene that zooms and pans, as today.
@@ -519,7 +532,8 @@ milestone.
 - Layout and paint time are measured during playback.
 - Check: scenario scripts drive the app headless through the semantic
   layer (D6), pressing, dragging and typing by a control's label, and
-  compare the song and the engine edits.
+  compare the song and the engine edits. A mode harness runs one mode on
+  a fixed session and checks the actions it returns.
 
 **D5 Design tokens.** The token sheets in `assets/` hold colours,
 shadows, type, spacing, radii and motion per theme. They are CSS custom
@@ -537,7 +551,24 @@ typed groups:
   switches it and the host keeps it for the next visit.
 
 **D6 Semantic layer.** Every inventory control has a role, label and value.
-AccessKit provides it on native; on the web it is a hidden DOM mirror.
+AccessKit provides it on native; on the web it is our own hidden DOM
+mirror of the AccessKit tree.
+- The app sends only the nodes that changed since the last frame, with
+  ids mapped to small numbers; a still frame sends nothing.
+- The glue keeps one element per node, laid over the canvas at its
+  scale: a knob or fader is a native range input with its value text, a
+  pad or key a pressed-state button, a meter a meter that takes no
+  focus.
+- Meters, load and position change the mirror at most four times a
+  second and are never announced.
+- Tab walks the controls in tree order and leaves the page after the
+  last; focus follows both ways.
+- One live region, there from page load, speaks the status line and host
+  messages: debounced, joined, and a deliberate repeat still spoken.
+- Keyboard reach is always on. Touch exploration by a screen reader is
+  a setting, as it routes pointer events through the mirror.
+- Check: unit tests of the diff, glue tests on a small fake DOM, and a
+  browser journey that tabs through every control and out.
 
 **D7 Strings table.** Tips, errors and manual text live in one table. A
 tip may link to a manual section that Short shows; the manual check holds
@@ -676,7 +707,9 @@ dropped frames. Counts only rise; a debug panel and telemetry show the
 change between reads.
 
 **G4 One command.** `cargo xtask check` is the gate CI runs; CI adds
-`cargo deny`, the web tests and `ledger verify`.
+`cargo deny`, the web tests and `ledger verify`. A push's CI stays under
+ten minutes: `verify` runs the rows' cargo tests in one invocation per
+package set and still fails a row whose filter ran no test.
 
 **G5 Guards.**
 - Own, researched Rust implementations come first. A workspace member may
@@ -819,9 +852,12 @@ capability comes in where its milestone says so.
 
 **State files.** Git is the log; these hold only current truth.
 - `rewrite/ledger.json` lists every behaviour as `{id, area, behaviour,
-  source, decision: keep|change|drop|new, spec, check, milestone,
+  source, decision: keep|change|drop|new, spec, check, milestone, needs,
   passes}`. Only `cargo xtask ledger pass <id>` sets `passes`, after its
   check runs. CI reruns that check.
+- The ledger is the plan: rows go in milestone order and, within one, in
+  the order they are worked. `needs` lists the rows that must pass
+  first; `status` shows the rows ready now and what the rest wait on.
 - `rewrite/state.json` records `{milestone, blocked: [{row,
   question}]}`. It is overwritten, never appended.
 - `tests/oracle/` holds the manifest, approvals and fixtures. It is read
@@ -832,7 +868,7 @@ capability comes in where its milestone says so.
 **Session loop.**
 1. Run `xtask status`.
 2. Run `xtask check --fast`; a red tree is the first task.
-3. Pick the lowest failing row, parking owner questions in `blocked`.
+3. Take the first ready row, parking owner questions in `blocked`.
 4. Port it with its check.
 5. Run `ledger pass`, commit, push.
 
@@ -853,9 +889,9 @@ pattern ids.
 | M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11, H2; `confu-render` with H3, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
 | M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C11, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
 | M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
-| M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ | Ledger rows for those areas; owner plays a beat |
-| M6 Modes | MIXER, ROLL, AUTOMATION, FX, INSTRUMENTS, PROJECT; A3–A5 | Each area's ledger rows |
+| M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ; then in slices: first-load and edit-time measures, the mode contract (D4), side panels and drawers, knobs and step locks, tracks and keys, scenes, screen life, the web mirror (D6) | Ledger rows for those areas; owner plays a beat once panels, knobs and step locks land |
+| M6 Modes | In slices, each ending in something the owner plays: INSTRUMENTS; FX; MIXER with R128; perform and MIDI with A3; ROLL and AUTOMATION with A5; PROJECT and settings | Each area's ledger rows |
 | M7 Taps | B4 taps, B5, stems real time and offline (B12) | Stems null |
 | M8 Files | E1–E4, C10 journal, relink, settings | Kill-and-recover; legacy import |
-| M9 Parity | Ledger through M9 at 100%; budgets met on the floor device | The site root switches to the new app |
+| M9 Parity | Ledger through M9 at 100%; budgets met on the floor device; the owner's library and screen readers checked; the root switch and its revert | The site root switches to the new app |
 | M10 After the switch | MPE, more export formats, cue and inputs, treadle pedals | Each area's ledger rows |

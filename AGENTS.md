@@ -18,7 +18,7 @@ lands with the pattern its ledger row names.
 ## Commands
 
 ```bash
-cargo xtask status                # milestone, next failing rows, parked questions
+cargo xtask status                # milestone, rows ready next, parked questions
 cargo xtask check [--fast]        # the gate; --fast skips clippy and tests
 cargo test -p confu-engine NAME   # one crate, one test (test builds are optimised)
 cargo xtask ledger pass <id>      # run a row's check and mark it passing
