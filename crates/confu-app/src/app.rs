@@ -32,17 +32,17 @@ use crate::bar;
 use crate::control::Control;
 use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
-use crate::mode::{Finger, Outcome};
+use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::play::{self, Function, Modes, Sound, Sounding};
-use crate::seq::{self, Focus, Kicks, Seq};
+use crate::seq::{Focus, Kicks};
 use crate::settings::Settings;
 use crate::sheet::{self, Sheet};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::Stats;
 use crate::strip::{self, Strip};
-use crate::view::{self, Area, Asks, Bench, Glass, Middle, Voice};
+use crate::view::{self, Asks, Bench, Glass, Middle, Voice};
 use crate::wheel;
 
 /// What a view asks of the session.
@@ -160,6 +160,22 @@ const WHEEL_ZOOM: f32 = 0.01;
 /// A host reports its engine many times a second: a status older than
 /// this is from an engine that stopped, and shows nothing.
 const STALE_MS: f64 = 1000.0;
+
+/// What the modes read, borrowed field by field from the App `$app`, so
+/// a mode's own state may change beside it.
+macro_rules! cx {
+    ($app:ident, $now_ms:expr) => {
+        Cx {
+            session: &$app.session,
+            tokens: &$app.tokens,
+            modes: &$app.modes,
+            sounding: &$app.sounding,
+            engine: ($app.engine.as_ref())
+                .filter(|&&(_, at)| $now_ms - at < STALE_MS)
+                .map(|(status, _)| status),
+        }
+    };
+}
 /// A bar on the transport: every song is in four.
 const BAR_TICKS: f64 = 4.0 * PPQ;
 
@@ -239,10 +255,8 @@ pub struct App {
     /// Pixels a point in the last frame drawn: what its events and
     /// fingers landed on.
     scale: f32,
-    /// The view in the middle.
-    area: Area,
-    /// The sequencer's own state, kept while another view shows.
-    seq: seq::State,
+    /// Every mode's state, and the one in the middle.
+    views: Views,
     /// The wheel turning a control: its id, its gesture, and when it
     /// last stepped.
     turning: Option<(u64, u64, f64)>,
@@ -326,8 +340,7 @@ impl App {
             pointer: Pos2::ZERO,
             tapped: None,
             scale: 1.0,
-            area: Area::default(),
-            seq: seq::State::default(),
+            views: Views::default(),
             turning: None,
             strip: Strip::default(),
             strip_zones: Vec::new(),
@@ -415,7 +428,7 @@ impl App {
             self.session.hold(Actor::User, gesture, now_ms);
         }
         let mut held = Vec::new();
-        (self.seq).tick(&self.session, &self.modes, now_ms, &mut held);
+        (self.views).tick(&cx!(self, now_ms), now_ms, &mut held);
         let picked = self.run(held, now_ms) | self.strip.tick(now_ms);
         let sounded = self.sound(now_ms);
         // Losing the focus takes the fingers away: each hold cancels.
@@ -447,22 +460,21 @@ impl App {
         let wake = (self.speaker.wake(now_ms).into_iter())
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
             .min_by(f64::total_cmp);
-        let playing = Focus::of(&self.session)
-            .zip(fresh)
-            .and_then(|(focus, (status, _))| focus.playing(self.session.project(), &status));
+        let playing = cx!(self, now_ms).playing();
         // The pads follow the playhead from bar to bar, but never turn
         // under a finger.
         match playing {
-            Some(step) if !self.seq.pinned && self.seq.idle() => {
+            Some(step) if !self.views.seq.pinned && self.views.seq.idle() => {
                 self.session.select(Select::Bar(step / PAGE));
             }
-            None => self.seq.pinned = false,
+            None => self.views.seq.pinned = false,
             Some(_) => {}
         }
         let picks = self.session.selection().picks();
         let focus = Focus::of(&self.session);
         let lit = |step: usize| focus.as_ref().is_some_and(|f| f.step(step).is_some());
-        self.seq.held = (self
+        self.views.seq.held = (self
+            .views
             .seq
             .held
             .filter(|&step| picks.contains(step) && lit(step)))
@@ -486,13 +498,8 @@ impl App {
                 ring: self.speaker.ring(now_ms),
             };
             let middle = Middle {
-                area: self.area,
-                seq: Seq {
-                    state: &mut self.seq,
-                    modes: &self.modes,
-                    sounding: &self.sounding,
-                    playing,
-                },
+                views: &mut self.views,
+                cx: cx!(self, now_ms),
             };
             view::show(
                 ui,
@@ -567,7 +574,7 @@ impl App {
                 policy: Policy::EachFinger,
                 ..plain(rect)
             }));
-        self.seq.zones = asks.pads;
+        self.views.seq.zones = asks.pads;
         // And every finger on a track key.
         self.zones
             .extend(asks.strip.iter().map(|&(owner, rect, ..)| Zone {
@@ -576,7 +583,7 @@ impl App {
                 ..plain(rect)
             }));
         self.strip_zones = asks.strip;
-        self.seq.keys = asks.keys;
+        self.views.seq.keys = asks.keys;
         self.zones.extend(asks.over.into_iter().map(plain));
         let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
         if acted {
@@ -591,7 +598,7 @@ impl App {
             .unwrap_or(Duration::MAX);
         let resting = !self.pressing.is_empty()
             || !self.grips.is_empty()
-            || !self.seq.idle()
+            || !self.views.idle()
             || !self.strip.idle();
         // A key played from the keyboard lets go on time.
         let due = (self.sounding.due()).map(|t| (t - now_ms).max(0.0));
@@ -953,9 +960,9 @@ impl App {
                 self.view(stage)
             }
             Action::Fit => self.view(Stage::FIT),
-            Action::Area(area) => core::mem::replace(&mut self.area, area) != area,
+            Action::Area(area) => core::mem::replace(&mut self.views.area, area) != area,
             Action::Select(change) => {
-                self.seq.pinned |= matches!(change, Select::Bar(_));
+                self.views.seq.pinned |= matches!(change, Select::Bar(_));
                 // On the device the pattern chosen is the one that
                 // plays; the engine starts it at loop end.
                 let cue = self.session.cue();
@@ -972,7 +979,7 @@ impl App {
             } => self.length(length, every, turn, now_ms),
             Action::Copy => self.copy(now_ms),
             Action::Function(function) => self.function(function, now_ms),
-            Action::Tap(key) => self.seq.keys && self.strike(None, key, now_ms),
+            Action::Tap(key) => self.views.seq.keys && self.strike(None, key, now_ms),
             Action::Strike { finger, key } => self.strike(Some(finger), key, now_ms),
             Action::Audition => self.audition(now_ms),
             Action::Sheet(open) => {
@@ -1036,7 +1043,7 @@ impl App {
                     Function::Up => bar.checked_sub(1),
                     _ => Some(bar + 1).filter(|&to| to < bars),
                 };
-                self.seq.pinned = true;
+                self.views.seq.pinned = true;
                 return to.is_some_and(|to| self.session.select(Select::Bar(to)));
             }
             Function::Hold => {
@@ -1271,7 +1278,7 @@ impl App {
     /// and the sound stay as they are.
     fn home(&mut self, now_ms: f64) -> bool {
         self.view(Stage::FIT);
-        self.area = Area::default();
+        self.views.area = Area::default();
         let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
         self.speaker.say(text.name(), now_ms);
         self.ctx.memory_mut(|m| {
@@ -1309,7 +1316,7 @@ impl App {
         let mut changed = false;
         for record in out {
             match record {
-                Out::Begin { hold, owner, at } if self.seq.owns(owner) => {
+                Out::Begin { hold, owner, at } if self.views.owns(owner) => {
                     let at = pos2(at.x, at.y) / self.scale;
                     changed |= self.finger(
                         Finger::Down {
@@ -1358,7 +1365,7 @@ impl App {
                         g.start = at;
                     }
                 }
-                Out::Move { hold, at } if self.seq.has(hold.0) => {
+                Out::Move { hold, at } if self.views.has(hold.0) => {
                     let at = pos2(at.x, at.y) / self.scale;
                     changed |= self.finger(Finger::Move { hold: hold.0, at }, now_ms);
                 }
@@ -1382,7 +1389,7 @@ impl App {
                     self.out.notes(&live);
                     changed = true;
                 }
-                Out::End { hold } if self.seq.has(hold.0) => {
+                Out::End { hold } if self.views.has(hold.0) => {
                     changed |= self.finger(Finger::Up { hold: hold.0 }, now_ms);
                 }
                 Out::End { hold } if self.strip.has(hold.0) => {
@@ -1393,7 +1400,7 @@ impl App {
                 Out::Cancel { hold } if self.strip.has(hold.0) => {
                     changed |= self.strip.cancel(hold.0);
                 }
-                Out::Cancel { hold } if self.seq.has(hold.0) => {
+                Out::Cancel { hold } if self.views.has(hold.0) => {
                     changed |= self.finger(Finger::Cancel { hold: hold.0 }, now_ms);
                 }
                 Out::End { hold } => {
@@ -1498,7 +1505,7 @@ impl App {
     /// changed.
     fn finger(&mut self, finger: Finger, now_ms: f64) -> bool {
         let mut actions = Vec::new();
-        (self.seq).finger(&self.session, &self.modes, (finger, now_ms), &mut actions);
+        (self.views).finger(&cx!(self, now_ms), (finger, now_ms), &mut actions);
         self.run(actions, now_ms)
     }
 

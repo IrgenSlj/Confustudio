@@ -11,7 +11,7 @@ use confu_engine::load;
 use confu_engine::status::Status;
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
-use confu_song::{BlockId, Command, Project, Slot, TEMPO_RANGE, Track};
+use confu_song::{BlockId, Command, Project, TEMPO_RANGE};
 use confu_surface::Policy;
 use confu_widgets::dots::{Led, Panel};
 use confu_widgets::paint;
@@ -30,8 +30,8 @@ use crate::app::Action;
 use crate::bar;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
+use crate::mode::{Cx, Views};
 use crate::screen;
-use crate::seq::{self, Seq};
 use crate::settings::Settings;
 use crate::sheet::Sheet;
 use crate::speaker::Slide;
@@ -135,22 +135,12 @@ pub struct Asks {
     pub wheel: Vec2,
 }
 
-/// What the middle shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Area {
-    /// The focused track's steps on the pads.
-    #[default]
-    Sequencer,
-    /// A strip a track.
-    Mixer,
-}
-
-/// What the middle shows, and what the sequencer draws with.
+/// The modes, one of them in the middle, and what they read.
 pub struct Middle<'a> {
-    /// The view in the middle.
-    pub area: Area,
-    /// The sequencer's fingers and faces.
-    pub seq: Seq<'a>,
+    /// Every mode's state.
+    pub views: &'a mut Views,
+    /// What they read.
+    pub cx: Cx<'a>,
 }
 
 /// Where the device sits on the bench, and which bench keys show.
@@ -227,18 +217,7 @@ pub fn show(
             band(ui, chassis.under, row, |ui| {
                 tempo(ui, session, &mut asks.actions);
             });
-            match middle.area {
-                Area::Sequencer => seq::show(ui, chassis.middle, session, tokens, middle.seq, asks),
-                Area::Mixer => {
-                    let column = egui::Layout::top_down(egui::Align::Min);
-                    band(ui, chassis.middle, column, |ui| {
-                        let project = session.project();
-                        for track in project.tracks() {
-                            strip(ui, project, track, tokens, asks);
-                        }
-                    });
-                }
-            }
+            (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
             let look = (session, tokens, icons);
             crate::strip::show(ui, (chassis.strip, bench.scale), look, keys, asks);
             gear(ui, chassis.device, tokens, &mut asks.actions);
@@ -284,7 +263,7 @@ fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
 }
 
 /// A band of the chassis laid out by `layout`, its paint kept inside.
-fn band(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOnce(&mut Ui)) {
+pub(crate) fn band(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOnce(&mut Ui)) {
     let inside = egui::UiBuilder::new().max_rect(rect).layout(layout);
     ui.scope_builder(inside, |ui| {
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
@@ -580,36 +559,11 @@ fn tempo(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
     }
 }
 
-/// A track's name, its channel fader and its mute.
-fn strip(ui: &mut Ui, project: &Project, track: &Track, tokens: &Tokens, asks: &mut Asks) {
-    let Some(channel) = project.topology().voice(track.target).map(|v| v.channel) else {
-        return;
-    };
-    ui.horizontal(|ui| {
-        ui.label(&track.name);
-        if let Some(gain) = Param::of(project, Slot::MIXER, &format!("ch{}_gain", channel + 1)) {
-            let label = Text::Level.with(&track.name);
-            fader(ui, project, gain, label, tokens, asks);
-        }
-        if let Some(mute) = Param::of(project, Slot::MIXER, &format!("ch{}_mute", channel + 1)) {
-            let mut muted = mute.value(project) >= 0.5;
-            let r = ui
-                .toggle_value(&mut muted, Text::Mute.name())
-                .accessible_name(Text::MuteOf.with(&track.name));
-            let r = tip(r, Text::Mute);
-            if r.changed() {
-                asks.actions
-                    .push(Action::Edit(mute.set(if muted { 1.0 } else { 0.0 })));
-            }
-        }
-    });
-}
-
 /// A horizontal fader for `param` that fingers move through the gesture
 /// kernel, each from where the fader stands, never jumping to the touch;
 /// egui only gives it focus. Arrow keys, the wheel and assistive actions
 /// step it.
-fn fader(
+pub(crate) fn fader(
     ui: &mut Ui,
     project: &Project,
     param: Param,

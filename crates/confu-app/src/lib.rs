@@ -9,6 +9,7 @@ mod functions;
 pub mod keys;
 pub mod link;
 mod locks;
+mod mixer;
 mod mode;
 mod pads;
 pub mod page;

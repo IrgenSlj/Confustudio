@@ -29,9 +29,9 @@ use egui::{
 use crate::app::Action;
 use crate::keys;
 use crate::locks::{self, Axis, Lock};
-use crate::mode::Finger;
+use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
-use crate::play::{self, Modes, Sounding};
+use crate::play::{self, Modes};
 use crate::view::Asks;
 use crate::{bar, functions};
 
@@ -458,31 +458,23 @@ struct Drag {
     last: Option<(Lock, i32)>,
 }
 
-impl State {
-    /// Whether a finger landing on the zone `owner` lands on the pads.
-    pub(crate) fn owns(&self, owner: u64) -> bool {
+impl Mode for State {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        show(ui, rect, cx, self, asks);
+    }
+
+    fn owns(&self, owner: u64) -> bool {
         self.zones.iter().any(|z| z.0 == owner)
     }
 
-    /// Whether the finger `hold` is on the pads.
-    pub(crate) fn has(&self, hold: u64) -> bool {
+    fn has(&self, hold: u64) -> bool {
         self.pads.has(hold)
     }
 
-    /// Whether no finger is on the pads.
-    pub(crate) fn idle(&self) -> bool {
-        self.pads.idle()
-    }
-
-    /// A finger on the pads, as actions: while the pads are keys, a key
-    /// plays under it; else the pads say what it asks (see [`Self::ask`]).
-    pub(crate) fn finger(
-        &mut self,
-        session: &Session,
-        modes: &Modes,
-        (finger, now_ms): (Finger, f64),
-        out: &mut Vec<Action>,
-    ) {
+    /// While the pads are keys, a key plays under the finger; else the
+    /// pads say what it asks (see [`State::ask`]).
+    fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
+        let session = cx.session;
         let focus = Focus::of(session);
         let lit = |step| focus.as_ref().is_some_and(|f| f.step(step).is_some());
         let mut asks = Vec::new();
@@ -511,22 +503,22 @@ impl State {
             }
             Finger::Cancel { hold } => asks.extend(self.pads.cancel(hold)),
         }
-        self.ask(session, modes, asks, out);
+        self.ask(session, cx.modes, asks, out);
     }
 
-    /// Time passing: a press that rests long enough holds its pad.
-    pub(crate) fn tick(
-        &mut self,
-        session: &Session,
-        modes: &Modes,
-        now_ms: f64,
-        out: &mut Vec<Action>,
-    ) {
+    /// A press that rests long enough holds its pad.
+    fn tick(&mut self, cx: &Cx, now_ms: f64, out: &mut Vec<Action>) {
         let mut asks = Vec::new();
         self.pads.tick(now_ms, &mut asks);
-        self.ask(session, modes, asks, out);
+        self.ask(cx.session, cx.modes, asks, out);
     }
 
+    fn idle(&self) -> bool {
+        self.pads.idle()
+    }
+}
+
+impl State {
     /// What the pads ask, as actions: an edit to the focused track's steps,
     /// a change to the pick, or a stroke of a slide or a drag. The actions
     /// apply after the batch, which reads the song as it stood before it:
@@ -667,26 +659,10 @@ fn drag_key(hold: u64) -> u64 {
     Id::unique(("seq drag", hold)).value()
 }
 
-/// What the sequencer draws with besides the song.
-pub struct Seq<'a> {
-    /// Its own state.
-    pub state: &'a mut State,
-    /// The function keys' modes, and the keys sounding.
-    pub modes: &'a Modes,
-    pub sounding: &'a Sounding,
-    /// The step under the focused track's playhead, in the pattern shown.
-    pub playing: Option<usize>,
-}
-
 /// Draws the sequencer in `middle`.
-pub fn show(
-    ui: &mut Ui,
-    middle: Rect,
-    session: &Session,
-    tokens: &Tokens,
-    seq: Seq<'_>,
-    asks: &mut Asks,
-) {
+fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: &mut Asks) {
+    let (session, tokens, modes) = (cx.session, cx.tokens, cx.modes);
+    let playing = cx.playing();
     let c = &tokens.colours;
     let grid = Grid::of(middle);
     let painter = ui.painter();
@@ -700,12 +676,12 @@ pub fn show(
     tray(ui, &grid, c.recess);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
-    let playing_bar = seq.playing.map(|step| step / PAGE);
+    let playing_bar = playing.map(|step| step / PAGE);
     bar::show(
         ui,
         &grid,
         session,
-        (lit, seq.state.held, playing_bar),
+        (lit, state.held, playing_bar),
         tokens,
         asks,
     );
@@ -714,30 +690,23 @@ pub fn show(
     };
     let bar = session.selection().bar();
     let picks = session.selection().picks();
-    seq.state.faces.fit(grid.pads[0].size());
+    state.faces.fit(grid.pads[0].size());
     let light = light(focus.track, c);
-    functions::show(
-        ui,
-        &grid,
-        (&focus, bar),
-        seq.modes,
-        (tokens, light[1]),
-        asks,
-    );
-    asks.keys = seq.modes.keys(focus.track);
+    functions::show(ui, &grid, (&focus, bar), modes, (tokens, light[1]), asks);
+    asks.keys = modes.keys(focus.track);
     if asks.keys {
         for (i, &rect) in grid.pads.iter().enumerate() {
-            let semis = seq.modes.semitone(i);
+            let semis = modes.semitone(i);
             let key = Note {
                 index: i,
                 name: play::name(focus.track, semis).unwrap_or_default(),
-                chord: seq.modes.chords,
+                chord: modes.chords,
                 scale: play::on_scale(focus.track, semis),
                 root: play::is_root(semis),
-                struck: seq.sounding.struck(i),
+                struck: cx.sounding.struck(i),
             };
             play_control(ui, rect, &key, asks);
-            draw_key(ui, rect, &key, light, tokens, &mut seq.state.faces);
+            draw_key(ui, rect, &key, light, tokens, &mut state.faces);
             asks.pads.push((id(i).value(), rect, i));
         }
         return;
@@ -750,11 +719,11 @@ pub fn show(
             within: step < focus.length(),
             on: focus.step(step),
             picked: picks.contains(step),
-            pressed: seq.state.pads.pressed(step),
-            now: seq.playing == Some(step),
+            pressed: state.pads.pressed(step),
+            now: playing == Some(step),
         };
-        control(ui, rect, &pad, (&focus, seq.modes), asks);
-        draw(ui, rect, &pad, light, tokens, &mut seq.state.faces);
+        control(ui, rect, &pad, (&focus, modes), asks);
+        draw(ui, rect, &pad, light, tokens, &mut state.faces);
         if pad.within {
             asks.pads.push((id(i).value(), rect, step));
         }
