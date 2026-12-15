@@ -47,10 +47,11 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
-# The browser modules: release, without symbols (`cargo xtask web`).
+# The browser modules (`cargo xtask web`): release, with function names
+# for `cargo xtask web size`; the site's copies drop them.
 [profile.web]
 inherits = "release"
-strip = true
+strip = "debuginfo"
 
 # The interface's text: fonts read, shaped and drawn into the glyph atlas
 # once per size, not every frame, so these are built for size. Measured

@@ -642,7 +642,8 @@ native. The worklet stays single-threaded; stems, analysis and decoding run
 in workers with their own instances.
 
 **F4 Budgets**, recorded in CI:
-- first-load compressed size and cold time to the first note;
+- first-load compressed size, attributed to groups of crates by
+  `cargo xtask web size`, and cold time to the first note;
 - mixer open time and main-thread time per edit;
 - CPU per module in ns per sample and the worst block;
 - memory high-water.

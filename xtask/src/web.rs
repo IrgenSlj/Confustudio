@@ -1,6 +1,7 @@
 //! `cargo xtask web`: builds the engine and the interface for the browser,
 //! audits the modules, assembles the site and runs the host's tests.
 
+use crate::wasm::Module;
 use crate::{Result, output, root, run};
 use std::path::{Path, PathBuf};
 
@@ -82,15 +83,54 @@ pub fn cli(args: &[&str]) -> Result {
         ["test"] => test(None),
         ["test", row] => test(Some(row)),
         ["browser"] => browser(),
-        _ => Err("usage: cargo xtask web [--record | test [<row id>] | browser]".into()),
+        ["size"] => weigh(),
+        _ => Err("usage: cargo xtask web [--record | test [<row id>] | browser | size]".into()),
     }
+}
+
+/// Builds the site, then says where each module's bytes come from.
+fn weigh() -> Result {
+    let root = root();
+    build(false)?;
+    let fonts = crate::size::fonts(&root.join("assets/fonts"))?;
+    for m in MODULES {
+        crate::size::report(&m.file(), &read(&built(&root, m))?, &fonts)?;
+    }
+    Ok(())
+}
+
+/// Where the linker leaves `m`, with its function names.
+fn built(root: &Path, m: &Wasm) -> PathBuf {
+    root.join("target/wasm32-unknown-unknown/web")
+        .join(m.file())
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// What the modules' link adds to the target's flags (joined to those in
+/// `.cargo/config.toml`): relocated numbers at their shortest, names that
+/// say whose generic code is whose, and no machine's paths in panic
+/// messages. The names go before the site gets the module.
+fn link_flags() -> String {
+    let home = std::env::var("CARGO_HOME")
+        .unwrap_or_else(|_| format!("{}/.cargo", std::env::var("HOME").unwrap_or_default()));
+    format!(
+        "target.wasm32-unknown-unknown.rustflags = [\
+         \"-C\", \"link-arg=--compress-relocations\", \
+         \"-C\", \"symbol-mangling-version=v0\", \
+         {:?}]",
+        format!("--remap-path-prefix={home}=/cargo")
+    )
 }
 
 /// Builds and audits the modules, assembles `target/site/next`, and
 /// returns the site's directory.
 fn build(record: bool) -> Result<PathBuf> {
     let root = root();
-    let mut args = vec!["build", "--locked"];
+    let flags = link_flags();
+    let mut args = vec!["build", "--locked", "--config", &flags];
     for m in MODULES {
         args.extend(["-p", m.package]);
     }
@@ -99,13 +139,11 @@ fn build(record: bool) -> Result<PathBuf> {
     let site = root.join("target/site/next");
     std::fs::create_dir_all(&site).map_err(|e| format!("{}: {e}", site.display()))?;
     for m in MODULES {
-        let wasm = root
-            .join("target/wasm32-unknown-unknown/web")
-            .join(m.file());
-        let bytes = std::fs::read(&wasm).map_err(|e| format!("{}: {e}", wasm.display()))?;
+        let built = read(&built(&root, m))?;
+        let bytes = Module::parse(&built)?.served(&built);
         audit(m, &bytes)?;
         size(&root, m, bytes.len(), record)?;
-        copy(&wasm, &site.join(m.file()))?;
+        write(&site.join(m.file()), &bytes)?;
         println!("web: {} is {} bytes", m.file(), bytes.len());
     }
     for file in [
@@ -320,133 +358,11 @@ fn audit(m: &Wasm, bytes: &[u8]) -> Result {
     Ok(())
 }
 
-/// The parts of a WebAssembly binary the audit reads.
-#[derive(Debug, PartialEq)]
-struct Module {
-    imports: u32,
-    exports: Vec<String>,
-}
-
-const IMPORT_SECTION: u8 = 2;
-const EXPORT_SECTION: u8 = 7;
-
-impl Module {
-    fn parse(bytes: &[u8]) -> Result<Self> {
-        let mut r = Reader { bytes, at: 0 };
-        if r.take(4)? != b"\0asm" {
-            return Err("not a WebAssembly module".into());
-        }
-        if r.take(4)? != [1, 0, 0, 0] {
-            return Err("not a version 1 WebAssembly module".into());
-        }
-        let mut module = Module {
-            imports: 0,
-            exports: Vec::new(),
-        };
-        while r.at < bytes.len() {
-            let id = r.byte()?;
-            let len = r.leb()? as usize;
-            let mut section = Reader {
-                bytes: r.take(len)?,
-                at: 0,
-            };
-            match id {
-                IMPORT_SECTION => module.imports = section.leb()?,
-                EXPORT_SECTION => {
-                    for _ in 0..section.leb()? {
-                        let len = section.leb()? as usize;
-                        let name = String::from_utf8(section.take(len)?.to_vec())
-                            .map_err(|_| "an export name is not UTF-8".to_owned())?;
-                        section.byte()?; // kind
-                        section.leb()?; // index
-                        module.exports.push(name);
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(module)
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8]> {
-        let end = self
-            .at
-            .checked_add(len)
-            .filter(|end| *end <= self.bytes.len())
-            .ok_or("the module ends inside a section")?;
-        let part = &self.bytes[self.at..end];
-        self.at = end;
-        Ok(part)
-    }
-
-    fn byte(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-
-    /// An unsigned LEB128 `u32`.
-    fn leb(&mut self) -> Result<u32> {
-        let mut value = 0_u32;
-        for shift in (0..35).step_by(7) {
-            let byte = self.byte()?;
-            let bits = u32::from(byte & 0x7f);
-            if shift == 28 && bits > 0x0f {
-                return Err("a LEB128 number overflows 32 bits".into());
-            }
-            value |= bits << shift;
-            if byte & 0x80 == 0 {
-                return Ok(value);
-            }
-        }
-        Err("a LEB128 number runs past 5 bytes".into())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const HEADER: [u8; 8] = [0, b'a', b's', b'm', 1, 0, 0, 0];
-
-    fn section(id: u8, body: &[u8]) -> Vec<u8> {
-        let mut out = vec![id];
-        let mut len = body.len();
-        loop {
-            let byte = (len & 0x7f) as u8;
-            len >>= 7;
-            if len == 0 {
-                out.push(byte);
-                break;
-            }
-            out.push(byte | 0x80);
-        }
-        out.extend(body);
-        out
-    }
-
-    fn exports(names: &[&str]) -> Vec<u8> {
-        let mut body = vec![names.len() as u8];
-        for name in names {
-            body.push(name.len() as u8);
-            body.extend(name.as_bytes());
-            body.extend([0, 0]);
-        }
-        section(EXPORT_SECTION, &body)
-    }
-
-    fn module(sections: &[Vec<u8>]) -> Vec<u8> {
-        let mut out = HEADER.to_vec();
-        for s in sections {
-            out.extend(s);
-        }
-        out
-    }
+    use crate::wasm::IMPORT_SECTION;
+    use crate::wasm::tests::{exports, module, section};
 
     #[test]
     fn the_audit_passes_the_worklets_exports_and_the_linkers() {
@@ -481,14 +397,6 @@ mod tests {
     }
 
     #[test]
-    fn the_parser_refuses_what_is_not_a_whole_module() {
-        assert!(Module::parse(b"\0asx\x01\0\0\0").is_err());
-        assert!(Module::parse(&[0, b'a', b's', b'm', 2, 0, 0, 0]).is_err());
-        // A section longer than the module.
-        assert!(Module::parse(&module(&[vec![EXPORT_SECTION, 9, 0]])).is_err());
-    }
-
-    #[test]
     fn a_row_id_matches_only_itself() {
         assert_eq!(escape("pattern.D8"), "pattern\\.D8");
         assert_eq!(escape("a-b(c)+"), "a-b\\(c\\)\\+");
@@ -505,15 +413,5 @@ mod tests {
                    # pass 3\n";
         assert_eq!(passed(tap, "pattern.D8"), 2);
         assert_eq!(passed(tap, "pattern.F5"), 0);
-    }
-
-    #[test]
-    fn leb128_reads_multibyte_numbers_and_refuses_overflow() {
-        let read = |bytes: &[u8]| Reader { bytes, at: 0 }.leb();
-        assert_eq!(read(&[0xe5, 0x8e, 0x26]), Ok(624_485));
-        assert_eq!(read(&[0xff, 0xff, 0xff, 0xff, 0x0f]), Ok(u32::MAX));
-        assert!(read(&[0xff, 0xff, 0xff, 0xff, 0x1f]).is_err());
-        assert!(read(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x00]).is_err());
-        assert!(read(&[0x80]).is_err());
     }
 }

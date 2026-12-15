@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod check;
+mod demangle;
 mod json;
 mod layers;
 mod ledger;
@@ -11,6 +12,8 @@ mod mutants;
 mod oracle;
 mod realtime;
 mod sha256;
+mod size;
+mod wasm;
 mod web;
 
 use std::path::{Path, PathBuf};
