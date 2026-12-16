@@ -1,6 +1,7 @@
 //! The side keys out past the device's right edge: a tab a middle view,
-//! dark while its view shows, then the FX key, F over X on red. One
-//! height, from the under band's top to the middle's bottom.
+//! dark while its view shows, then the FX key, F over X on red, which
+//! opens the effects rack. One height, from the under band's top to the
+//! middle's bottom.
 
 use core::f32::consts::FRAC_PI_2;
 
@@ -14,6 +15,7 @@ use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, vec2};
 use crate::app::Action;
 use crate::chassis::Chassis;
 use crate::mode::Area;
+use crate::panel::Panels;
 use crate::view::{pressed, tip};
 
 /// The tabs, top to bottom, and the view each brings up.
@@ -38,18 +40,35 @@ const LINE: f32 = 3.0;
 /// line of this many letters apart.
 const RED: Rgba = Rgba::hex(0xb5_27_29_ff);
 const RED_EDGE: Rgba = Rgba::hex(0xfe_8f_76_ff);
+/// The line down the FX key's inner edge while the rack is open.
+const RED_PRESSED: Rgba = Rgba::hex(0x25_0f_0f_ff);
+const PRESSED: f32 = 4.0;
 const LETTER: f32 = 30.0;
 const LEADING: f32 = 0.8;
 
-/// Draws the side keys; a tab pressed brings up its view.
-pub fn show(ui: &Ui, chassis: &Chassis, area: Area, tokens: &Tokens, actions: &mut Vec<Action>) {
+/// Draws the side keys; a tab pressed brings up its view, the FX key
+/// opens or shuts the rack. Returns the FX key's id.
+pub fn show(
+    ui: &Ui,
+    chassis: &Chassis,
+    (area, open): (Area, Panels),
+    tokens: &Tokens,
+    actions: &mut Vec<Action>,
+) -> egui::Id {
     let keys: [Rect; TABS.len() + 1] = chassis.side();
     for ((view, text), rect) in TABS.into_iter().zip(keys) {
         if tab(ui, rect, text, view == area, tokens) {
             actions.push(Action::Area(view));
         }
     }
-    fx(ui, keys[TABS.len()], tokens);
+    let r = fx(ui, keys[TABS.len()], open.effects, tokens);
+    if pressed(ui, &r) {
+        actions.push(Action::Panels(Panels {
+            effects: !open.effects,
+            ..open
+        }));
+    }
+    r.id
 }
 
 /// A view's tab, its name down the key. Says whether it was pressed.
@@ -85,27 +104,32 @@ fn tab(ui: &Ui, rect: Rect, text: Text, lit: bool, tokens: &Tokens) -> bool {
     pressed(ui, &r)
 }
 
-/// The effects key.
-fn fx(ui: &Ui, rect: Rect, tokens: &Tokens) {
+/// The effects key, pressed while the rack is `open`.
+fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
     let r = ui.interact(reach(rect), ui.make_persistent_id("fx key"), Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::Fx.name()));
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, Text::Fx.name()));
     let r = tip(r, Text::Fx);
     if !ui.is_rect_visible(rect) {
-        return;
+        return r;
     }
     let painter = ui.painter();
     paint::rounded_box(painter, rect, CORNERS, RED, &tokens.shadows.raise);
     // The edge on three sides: the fourth meets the device.
-    let mut open = rect;
-    open.min.x += 1.0;
+    let mut outer = rect;
+    outer.min.x += 1.0;
     let edge = Stroke::new(1.0, colour(RED_EDGE));
-    (painter.with_clip_rect(open)).rect_stroke(rect, CORNERS, edge, StrokeKind::Inside);
+    (painter.with_clip_rect(outer)).rect_stroke(rect, CORNERS, edge, StrokeKind::Inside);
+    if open {
+        let line = Rect::from_min_size(rect.min, vec2(PRESSED, rect.height()));
+        painter.rect_filled(line, 0, colour(RED_PRESSED));
+    }
     for (letter, at) in ["F", "X"].into_iter().zip(letters(rect.center())) {
         let font = FontId::proportional(LETTER);
         let galley = painter.layout_no_wrap(letter.to_owned(), font, Color32::WHITE);
         painter.galley(at - galley.size() / 2.0, galley, Color32::WHITE);
     }
     ring(ui, &r, rect, tokens);
+    r
 }
 
 /// Where a side key at `rect` takes a finger.

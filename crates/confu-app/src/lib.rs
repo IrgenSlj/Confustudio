@@ -13,6 +13,7 @@ mod mixer;
 mod mode;
 mod pads;
 pub mod page;
+mod panel;
 pub mod play;
 mod screen;
 mod seq;

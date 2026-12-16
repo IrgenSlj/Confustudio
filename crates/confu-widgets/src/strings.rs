@@ -42,7 +42,7 @@ strings! {
     Pause: "Pause", "Pause where it is. Play carries on from there.";
     Stop: "Stop", "Stop and go back to the start. Stop again to silence every tail.";
     Record: "Record", "Arm recording: Play then counts in one bar and records from the downbeat.";
-    InstrumentKey: "Instrument controls";
+    InstrumentKey: "Instrument controls", "The instrument panel: the sound the track plays.";
     Fx: "FX", "The effects rack: the pedals the sound goes through.";
     Click: "Click", "A click on every beat while playing. The count-in always clicks.";
     Count: "Count";
@@ -60,6 +60,14 @@ strings! {
     // The engine's load, small on the screen.
     Cpu: "CPU", "How much of each audio block's time the engine needs. Past 90% it plays fewer voices to keep the sound whole. [More](#settings)";
     CpuIs: "CPU {}";
+
+    // The side panels.
+    InstrumentPanel: "Instrument";
+    EffectsRack: "Effects rack";
+    Effect: "Effect";
+    ClosePanel: "Close panel";
+    CloseEffects: "Close effects";
+    NoEffects: "No effects yet";
 
     // The settings sheet.
     CpuOnScreen: "CPU on screen", "Show the engine's load small at the screen's top right. [More](#settings)";

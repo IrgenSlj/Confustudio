@@ -573,6 +573,8 @@ pub struct Icons {
     pub drum: Icon,
     /// A melodic track: a saw wave.
     pub melodic: Icon,
+    /// A panel's close key.
+    pub close: Icon,
 }
 
 impl Icons {
@@ -586,6 +588,7 @@ impl Icons {
             keys: Icon::parse(include_str!("../../../assets/icons/keyboard-keys.svg"))?,
             drum: Icon::parse(include_str!("../../../assets/icons/drum.svg"))?,
             melodic: Icon::parse(include_str!("../../../assets/icons/saw.svg"))?,
+            close: Icon::parse(include_str!("../../../assets/icons/close.svg"))?,
         })
     }
 }

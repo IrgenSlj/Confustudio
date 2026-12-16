@@ -9,6 +9,7 @@ use egui::{Pos2, Rect, Ui};
 
 use crate::app::Action;
 use crate::mixer;
+use crate::panel::{self, Panels};
 use crate::play::{Modes, Sounding};
 use crate::seq::{self, Focus};
 use crate::view::Asks;
@@ -82,6 +83,12 @@ pub struct Views {
     pub seq: seq::State,
     /// The mixer.
     pub mixer: mixer::State,
+    /// Which side panels are open.
+    pub panels: Panels,
+    /// The instrument panel.
+    pub instrument: panel::Instrument,
+    /// The effects rack.
+    pub effects: panel::Effects,
 }
 
 impl Views {
@@ -93,12 +100,17 @@ impl Views {
         }
     }
 
-    fn each(&self) -> [&dyn Mode; 2] {
-        [&self.seq, &self.mixer]
+    fn each(&self) -> [&dyn Mode; 4] {
+        [&self.seq, &self.mixer, &self.instrument, &self.effects]
     }
 
-    fn all(&mut self) -> [&mut dyn Mode; 2] {
-        [&mut self.seq, &mut self.mixer]
+    fn all(&mut self) -> [&mut dyn Mode; 4] {
+        [
+            &mut self.seq,
+            &mut self.mixer,
+            &mut self.instrument,
+            &mut self.effects,
+        ]
     }
 
     /// Whether the zone `owner` is a mode's.

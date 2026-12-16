@@ -31,6 +31,7 @@ use crate::bar;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
 use crate::mode::{Cx, Views};
+use crate::panel::Panels;
 use crate::screen;
 use crate::settings::Settings;
 use crate::sheet::Sheet;
@@ -205,7 +206,15 @@ pub fn show(
                 wordmark(ui, tokens, &mut asks.actions);
             });
             speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
-            transport(ui, &chassis, session, tokens, icons, &mut asks.actions);
+            let open = middle.views.panels;
+            let instrument = transport(
+                ui,
+                &chassis,
+                (session, open),
+                tokens,
+                icons,
+                &mut asks.actions,
+            );
             let place = (glass.engine, glass.settings);
             screen::show(
                 ui,
@@ -224,8 +233,16 @@ pub fn show(
             (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
             let look = (session, tokens, icons);
             crate::strip::show(ui, (chassis.strip, bench.scale), look, keys, asks);
-            crate::side::show(ui, &chassis, middle.views.area, tokens, &mut asks.actions);
+            let fx = crate::side::show(
+                ui,
+                &chassis,
+                (middle.views.area, open),
+                tokens,
+                &mut asks.actions,
+            );
             gear(ui, chassis.device, tokens, &mut asks.actions);
+            let keys = (&icons.close, [instrument, fx]);
+            crate::panel::show(ui, (middle.views, &middle.cx), chassis.device, keys, asks);
         });
     bench_keys(ui, tokens, bench, asks);
 }
@@ -435,14 +452,15 @@ enum Tone {
 
 /// The transport keys down the screen's left: Play or Pause, lit while
 /// playing, Stop, Record, red while armed, and the instrument key.
+/// The transport keys. Returns the instrument key's id.
 fn transport(
     ui: &mut Ui,
     chassis: &Chassis,
-    session: &Session,
+    (session, open): (&Session, Panels),
     tokens: &Tokens,
     icons: &Icons,
     actions: &mut Vec<Action>,
-) {
+) -> egui::Id {
     let transport = session.transport();
     let playing = !matches!(transport.state(), State::Stopped);
     let armed = transport.armed();
@@ -472,17 +490,33 @@ fn transport(
             Some(Input::Arm(!armed)),
         ),
         (
-            key(&icons.keys, Text::InstrumentKey, false, Tone::Red),
+            key(&icons.keys, Text::InstrumentKey, open.instrument, Tone::Red),
             None,
         ),
     ];
     let rects = chassis.keys();
+    let mut instrument = egui::Id::NULL;
     for (index, (key, input)) in keys.into_iter().enumerate() {
         let r = transport_key(ui, rects[index], index, &key, tokens);
-        if let Some(input) = input.filter(|_| pressed(ui, &r)) {
-            actions.push(Action::Transport(input));
+        match input {
+            Some(input) if pressed(ui, &r) => actions.push(Action::Transport(input)),
+            Some(_) => {}
+            None => {
+                // A switch for assistive tools: pressed while its panel is open.
+                r.widget_info(|| {
+                    WidgetInfo::selected(egui::Role::Button, true, open.instrument, key.text.name())
+                });
+                if pressed(ui, &r) {
+                    actions.push(Action::Panels(Panels {
+                        instrument: !open.instrument,
+                        ..open
+                    }));
+                }
+                instrument = r.id;
+            }
         }
     }
+    instrument
 }
 
 /// A transport key: an icon on the glass, amber while held or on, or in

@@ -475,7 +475,13 @@ fn lock_box(
 }
 
 /// `text` set in `family` at `size`, spaced by `tracking` of it.
-fn word(text: &str, family: FontFamily, size: f32, tracking: f32, ink: Color32) -> LayoutJob {
+pub(crate) fn word(
+    text: &str,
+    family: FontFamily,
+    size: f32,
+    tracking: f32,
+    ink: Color32,
+) -> LayoutJob {
     LayoutJob::single_section(
         text.to_owned(),
         TextFormat {

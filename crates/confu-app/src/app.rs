@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{
-    ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, MouseWheelUnit,
+    ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, Key, MouseWheelUnit,
     PlatformOutput, Pos2, RawInput, Rect, TextStyle, TexturesDelta, TouchPhase, Vec2, ViewportId,
     pos2, vec2,
 };
@@ -34,6 +34,7 @@ use crate::keys::{self, Keymap};
 use crate::link::{Link, Message, Outbox};
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
+use crate::panel::Panels;
 use crate::play::{self, Function, Modes, Sound, Sounding};
 use crate::seq::{Focus, Kicks};
 use crate::settings::Settings;
@@ -105,6 +106,8 @@ pub enum Action {
     Fit,
     /// Show this view in the middle.
     Area(Area),
+    /// Open these side panels and shut the rest: no undo step.
+    Panels(Panels),
     /// Change what the person works on.
     Select(Select),
     /// Set the focused track's length, or every track's.
@@ -447,6 +450,24 @@ impl App {
             keyed = true;
             asks.actions.extend(self.keyed(command));
         }
+        // Escape shuts the side panels, when no sheet is over them.
+        let escape = |e: &Event| {
+            matches!(
+                e,
+                Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                    ..
+                }
+            )
+        };
+        if self.sheet.is_none()
+            && !typing
+            && self.views.panels.any()
+            && input.events.iter().any(escape)
+        {
+            asks.actions.push(Action::Panels(Panels::default()));
+        }
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's
         // controls.
@@ -765,6 +786,14 @@ impl App {
             K::Fit => Action::Fit,
             K::Show(keys::View::Sequencer) => Action::Area(Area::Sequencer),
             K::Show(keys::View::Mixer) => Action::Area(Area::Mixer),
+            K::Show(keys::View::Instrument) => Action::Panels(Panels {
+                instrument: !self.views.panels.instrument,
+                ..self.views.panels
+            }),
+            K::Show(keys::View::Effects) => Action::Panels(Panels {
+                effects: !self.views.panels.effects,
+                ..self.views.panels
+            }),
             K::Show(keys::View::Settings) => match self.sheet {
                 Some(Sheet::Settings) => Action::Sheet(None),
                 _ => Action::Sheet(Some(Sheet::Settings)),
@@ -961,6 +990,7 @@ impl App {
             }
             Action::Fit => self.view(Stage::FIT),
             Action::Area(area) => core::mem::replace(&mut self.views.area, area) != area,
+            Action::Panels(open) => core::mem::replace(&mut self.views.panels, open) != open,
             Action::Select(change) => {
                 self.views.seq.pinned |= matches!(change, Select::Bar(_));
                 // On the device the pattern chosen is the one that
@@ -1279,6 +1309,7 @@ impl App {
     fn home(&mut self, now_ms: f64) -> bool {
         self.view(Stage::FIT);
         self.views.area = Area::default();
+        self.views.panels = Panels::default();
         let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
         self.speaker.say(text.name(), now_ms);
         self.ctx.memory_mut(|m| {

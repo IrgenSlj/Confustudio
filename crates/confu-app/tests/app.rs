@@ -2554,3 +2554,97 @@ fn the_side_tabs_bring_up_their_views() {
     d.tap(Text::ShowSequencer.name());
     assert!(!d.on(mixer) && !d.shows(&d.level(0)));
 }
+
+/// D4 on a wide window: the instrument key and the FX key open their side
+/// panels, both at once, out beside a device that never moves. The key
+/// shuts its panel again, or the panel's X, which hands the focus back to
+/// the key; Escape shuts both, and none of it is an undo step.
+#[test]
+fn side_panels_open_on_their_keys_and_close_on_the_key_or_their_x() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let (instrument, rack) = (Text::InstrumentPanel.name(), Text::EffectsRack.name());
+    let (sound, fx) = (Text::InstrumentKey.name(), Text::Fx.name());
+    let device = |d: &Driver| [d.centre(Text::Play.name()), d.centre(fx)];
+    let still = device(&d);
+    assert!(!d.shows(instrument) && !d.shows(rack), "shut at start");
+    assert!(!d.on(sound) && !d.on(fx));
+
+    d.tap(sound);
+    d.tap(fx);
+    d.frame(Vec::new());
+    assert!(d.on(sound) && d.on(fx), "both keys read pressed");
+    for name in [instrument, rack] {
+        assert_eq!(d.node(name).role(), Role::Region, "{name}");
+    }
+    assert_eq!(device(&d), still, "the device never moves");
+    let bounds = |d: &Driver, name| d.node(name).bounds().expect("bounds");
+    let (left, right) = (bounds(&d, instrument), bounds(&d, rack));
+    let play = d.node(Text::Play.name()).bounds().expect("bounds");
+    let key = bounds(&d, fx);
+    assert!(left.x1 < play.x0, "the instrument at the left: {left:?}");
+    assert!(right.x0 > key.x1, "the rack past the side keys: {right:?}");
+    let project = d.app.session().project();
+    let track = &project.tracks()[0];
+    let voice = project.topology().voice(track.target).expect("a voice");
+    let machine = descriptor(voice.instrument.module)
+        .expect("registered")
+        .name;
+    assert!(d.shows(machine), "the panel names the track's machine");
+    for pedal in &voice.effects {
+        let name = descriptor(pedal.module).expect("registered").name;
+        assert!(d.shows(name), "the rack lists {name}");
+    }
+
+    d.tap(sound);
+    d.frame(Vec::new());
+    assert!(
+        !d.shows(instrument) && d.shows(rack),
+        "the key shuts its own"
+    );
+    assert!(!d.on(sound) && d.on(fx));
+
+    d.tap(Text::CloseEffects.name());
+    d.frame(Vec::new());
+    assert!(!d.shows(rack) && !d.on(fx), "the X shuts the rack");
+    assert_eq!(
+        d.focused().as_deref(),
+        Some(fx),
+        "the focus goes back to FX"
+    );
+
+    d.key("KeyI", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(instrument), "I opens the instrument");
+    d.tap(Text::ClosePanel.name());
+    d.frame(Vec::new());
+    assert!(!d.shows(instrument), "Close panel shuts it");
+    assert_eq!(d.focused().as_deref(), Some(sound));
+
+    d.key("KeyI", Modifiers::NONE);
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(instrument) && d.shows(rack), "I and T open both");
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(instrument) && !d.shows(rack), "Escape shuts both");
+    assert!(!d.can_undo(), "opening and shutting is no undo step");
+    assert_eq!(device(&d), still);
+
+    // Zoomed in, the panel lies over the device and takes the fingers
+    // under it: a tap there lights no pad.
+    d.key("KeyI", Modifiers::NONE);
+    let under = (0..6).find_map(|_| {
+        d.key("Equal", Modifiers::COMMAND);
+        d.frame(Vec::new());
+        let b = bounds(&d, instrument);
+        let inside = |p: &Pos2| {
+            let p = *p / d.scale();
+            (b.x0..b.x1).contains(&f64::from(p.x)) && (b.y0..b.y1).contains(&f64::from(p.y))
+        };
+        d.pads().into_iter().find(inside)
+    });
+    d.tap_at(under.expect("a pad under the panel"));
+    d.frame(Vec::new());
+    assert!(!d.can_undo(), "the pad under the panel stays dark");
+    assert!(d.shows(instrument));
+}

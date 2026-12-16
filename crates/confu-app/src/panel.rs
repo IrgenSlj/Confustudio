@@ -1,0 +1,321 @@
+//! The side panels (D4): the instrument out on the bench at the device's
+//! left, the effects rack at its right, past the side keys. They lie over
+//! the device where the bench is too narrow, and the device never moves.
+//! Open or shut is device state with no undo step; a panel owns the
+//! fingers under it, and what it holds is a mode.
+
+use confu_song::descriptor;
+use confu_widgets::paint;
+use confu_widgets::strings::Text;
+use confu_widgets::style::{colour, round};
+use confu_widgets::tokens::Tokens;
+use confu_widgets::vector::Icon;
+use egui::epaint::{CornerRadius, StrokeKind};
+use egui::text::LayoutJob;
+use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+
+use crate::app::Action;
+use crate::bar::word;
+use crate::mode::{Cx, Mode, Views};
+use crate::seq::Focus;
+use crate::stage::OUTBOARD;
+use crate::view::{Asks, tip};
+
+/// A panel's width, in device points.
+const WIDTH: f32 = 360.0;
+/// The bench between a panel and the device, or the side keys.
+const GAP: f32 = 60.0;
+/// The least bench kept between a panel and the window's edge.
+const MARGIN: f32 = 16.0;
+/// The header's height, and the inset of everything in the panel.
+const HEAD: f32 = 56.0;
+const INSET: f32 = 20.0;
+/// The close key's icon.
+const CROSS: f32 = 16.0;
+/// Rows of the panel's list.
+const ROW: f32 = 28.0;
+
+/// Which side panels are open: both may be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Panels {
+    /// The instrument, at the device's left.
+    pub instrument: bool,
+    /// The effects rack, at its right.
+    pub effects: bool,
+}
+
+impl Panels {
+    /// Whether either is open.
+    pub fn any(self) -> bool {
+        self.instrument || self.effects
+    }
+}
+
+/// A side, and what tells it apart.
+#[derive(Clone, Copy)]
+enum Side {
+    Instrument,
+    Effects,
+}
+
+impl Side {
+    /// Its region's name, the word in its head, and its close key's.
+    fn words(self) -> [Text; 3] {
+        match self {
+            Self::Instrument => [
+                Text::InstrumentPanel,
+                Text::InstrumentPanel,
+                Text::ClosePanel,
+            ],
+            Self::Effects => [Text::EffectsRack, Text::Effect, Text::CloseEffects],
+        }
+    }
+
+    /// The panels with this one shut.
+    fn shut(self, open: Panels) -> Panels {
+        match self {
+            Self::Instrument => Panels {
+                instrument: false,
+                ..open
+            },
+            Self::Effects => Panels {
+                effects: false,
+                ..open
+            },
+        }
+    }
+}
+
+/// Where the panel on `side` stands beside `device`, within `screen`.
+fn place(side: Side, device: Rect, screen: Rect) -> Rect {
+    let x = match side {
+        Side::Instrument => device.left() - GAP - WIDTH,
+        Side::Effects => device.right() + OUTBOARD + GAP,
+    };
+    let x = x.clamp(
+        screen.left() + MARGIN,
+        (screen.right() - MARGIN - WIDTH).max(screen.left() + MARGIN),
+    );
+    let top = device.top().max(screen.top() + MARGIN);
+    let bottom = device.bottom().min(screen.bottom() - MARGIN);
+    Rect::from_min_max(pos2(x, top), pos2(x + WIDTH, bottom.max(top + HEAD)))
+}
+
+/// Draws the open panels over the device. `keys` are the keys that open
+/// them, which take the focus back when an X shuts one.
+pub fn show(
+    ui: &Ui,
+    (views, cx): (&mut Views, &Cx<'_>),
+    device: Rect,
+    (close, keys): (&Icon, [Id; 2]),
+    asks: &mut Asks,
+) {
+    let open = views.panels;
+    let screen = ui.ctx().content_rect();
+    let sides = [
+        (Side::Instrument, open.instrument, keys[0]),
+        (Side::Effects, open.effects, keys[1]),
+    ];
+    for (side, shown, key) in sides {
+        if !shown {
+            continue;
+        }
+        let rect = place(side, device, screen);
+        let [region, kind, shut] = side.words();
+        egui::Area::new(Id::unique(("side panel", region)))
+            .order(egui::Order::Middle)
+            .fixed_pos(rect.min)
+            .constrain(false)
+            .show(ui.ctx(), |ui| {
+                let ui = &mut ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(rect)
+                        .id_salt(("panel", region))
+                        .sense(Sense::click())
+                        .accessibility_role(egui::accesskit::Role::Region)
+                        .accessibility_label(region.name()),
+                );
+                ui.set_min_size(rect.size());
+                // A region makes no response of its own: its bounds, for a
+                // screen reader to place it, are set here.
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    node.set_bounds(egui::accesskit::Rect {
+                        x0: rect.min.x.into(),
+                        y0: rect.min.y.into(),
+                        x1: rect.max.x.into(),
+                        y1: rect.max.y.into(),
+                    });
+                });
+                body(ui, rect, cx.tokens);
+                if head(ui, rect, (kind, shut), (close, cx)) {
+                    asks.actions.push(Action::Panels(side.shut(open)));
+                    ui.memory_mut(|m| m.request_focus(key));
+                }
+                let inside = rect.shrink2(vec2(INSET, 0.0));
+                let inside = Rect::from_min_max(pos2(inside.left(), rect.top() + HEAD), inside.max);
+                let mode: &mut dyn Mode = match side {
+                    Side::Instrument => &mut views.instrument,
+                    Side::Effects => &mut views.effects,
+                };
+                ui.scope_builder(UiBuilder::new().max_rect(inside).id_salt(region), |ui| {
+                    mode.show(cx, ui, inside, asks);
+                });
+            });
+        asks.over.push(rect);
+    }
+}
+
+/// The enclosure: the body's face with its shadow and four screws.
+fn body(ui: &Ui, rect: Rect, tokens: &Tokens) {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let painter = ui.painter();
+    let corners = CornerRadius::same(round(s.radius_edge));
+    paint::rounded_box(painter, rect, corners, c.body, &tokens.shadows.device);
+    let inset = s.space_3;
+    let corners = [
+        rect.left_top() + vec2(inset, inset),
+        rect.right_top() + vec2(-inset, inset),
+        rect.left_bottom() + vec2(inset, -inset),
+        rect.right_bottom() + vec2(-inset, -inset),
+    ];
+    for (n, at) in corners.into_iter().enumerate() {
+        paint::screw(painter, at, n as f32 * 0.7, tokens);
+    }
+}
+
+/// The head: the focused track's name, what the panel holds, and the X.
+/// Says whether the X was pressed.
+fn head(
+    ui: &mut Ui,
+    rect: Rect,
+    (kind, shut): (Text, Text),
+    (close, cx): (&Icon, &Cx<'_>),
+) -> bool {
+    let tokens = cx.tokens;
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD)).shrink2(vec2(INSET, 0.0));
+    let key = Rect::from_center_size(
+        pos2(
+            head.right() - s.touch_min / 2.0 + s.space_2,
+            head.center().y,
+        ),
+        vec2(s.touch_min, s.touch_min),
+    );
+    let painter = ui.painter().clone();
+    let ink = colour(c.ink);
+    if let Some(focus) = Focus::of(cx.session) {
+        let style = &tokens.styles.ui_16_bold;
+        let mut job = LayoutJob::simple_singleline(
+            focus.track.name.clone(),
+            egui::FontId::proportional(style.size),
+            ink,
+        );
+        job.wrap.max_width = (key.left() - head.left()) / 2.0;
+        job.wrap.max_rows = 1;
+        let galley = painter.layout_job(job);
+        painter.galley(
+            pos2(head.left(), head.center().y - galley.size().y / 2.0),
+            galley,
+            ink,
+        );
+    }
+    let label = &tokens.styles.label_11;
+    let job = word(
+        &kind.name().to_uppercase(),
+        FontFamily::Proportional,
+        label.size,
+        label.tracking,
+        colour(c.ink_muted),
+    );
+    let galley = painter.layout_job(job);
+    let at = pos2(
+        key.left() - s.space_2 - galley.size().x,
+        head.center().y - galley.size().y / 2.0,
+    );
+    painter.galley(at, galley, colour(c.ink_muted));
+    let r = ui.interact(key, ui.make_persistent_id(shut), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, shut.name()));
+    let r = tip(r, shut);
+    let size = vec2(CROSS, CROSS * close.view.height() / close.view.width());
+    close.paint(&painter, Rect::from_center_size(key.center(), size), ink);
+    if r.has_focus() {
+        let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
+        let corners = CornerRadius::same(round(s.radius_round));
+        painter.rect_stroke(key.shrink(4.0), corners, ring, StrokeKind::Inside);
+    }
+    painter.hline(
+        rect.x_range().shrink(INSET),
+        rect.top() + HEAD - 0.5,
+        Stroke::new(1.0, colour(c.edge)),
+    );
+    // On the release, not the press: a press would shut the panel under
+    // the finger, and its release, landing elsewhere, take the focus.
+    r.clicked()
+}
+
+/// One line of a panel's list, in its ink, read as written.
+fn line(ui: &mut Ui, rect: Rect, at: usize, text: &str, ink: egui::Color32, tokens: &Tokens) {
+    let style = &tokens.styles.ui_13;
+    let top = rect.top() + tokens.sizes.space_3 + at as f32 * ROW;
+    let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), ROW));
+    if row.bottom() > rect.bottom() {
+        return;
+    }
+    let left = egui::Layout::left_to_right(egui::Align::Center);
+    ui.scope_builder(UiBuilder::new().max_rect(row).layout(left), |ui| {
+        let words = egui::RichText::new(text).size(style.size).color(ink);
+        ui.add(egui::Label::new(words).truncate().selectable(false));
+    });
+}
+
+/// The focused track's instrument.
+#[derive(Default)]
+pub struct Instrument;
+
+impl Mode for Instrument {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, _asks: &mut Asks) {
+        let Some(focus) = Focus::of(cx.session) else {
+            return;
+        };
+        let topology = cx.session.project().topology();
+        let Some(voice) = topology.voice(focus.track.target) else {
+            return;
+        };
+        let module = voice.instrument.module;
+        let name = descriptor(module).map_or(module, |d| d.name);
+        let ink = colour(cx.tokens.colours.ink);
+        line(ui, rect, 0, name, ink, cx.tokens);
+    }
+}
+
+/// The focused track's pedals, in the order the sound goes through them.
+#[derive(Default)]
+pub struct Effects;
+
+impl Mode for Effects {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, _asks: &mut Asks) {
+        let Some(focus) = Focus::of(cx.session) else {
+            return;
+        };
+        let topology = cx.session.project().topology();
+        let Some(voice) = topology.voice(focus.track.target) else {
+            return;
+        };
+        let c = &cx.tokens.colours;
+        if voice.effects.is_empty() {
+            line(
+                ui,
+                rect,
+                0,
+                Text::NoEffects.name(),
+                colour(c.ink_muted),
+                cx.tokens,
+            );
+        }
+        for (at, block) in voice.effects.iter().enumerate() {
+            let name = descriptor(block.module).map_or(block.module, |d| d.name);
+            let ink = if block.bypass { c.ink_muted } else { c.ink };
+            line(ui, rect, at, name, colour(ink), cx.tokens);
+        }
+    }
+}
