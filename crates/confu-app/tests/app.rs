@@ -3188,3 +3188,69 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     d.frame(Vec::new());
     assert_eq!(colour(&d).as_deref(), Some("#33cc99"), "one undo step");
 }
+
+/// A real song edited through the designed controls and saved: a step
+/// placed accented and given a ratchet while held, the tempo a beat up,
+/// all kept through a save and a reload; then the bass's filter bank,
+/// the stage look and the mixer, with no edit lost.
+#[test]
+fn edits_and_saves_a_real_song_through_the_designed_controls() {
+    let window = vec2(1440.0, 900.0);
+    let mut d = Driver::sized(window);
+    assert!(d.step_at(2).is_none(), "step 3 starts off");
+    d.tap(Text::Accent.name());
+    assert!(d.on(Text::Accent.name()), "ACCENT stamps new steps");
+    d.tap_at(d.pad(2));
+    d.frame(Vec::new());
+    let step = d.step_at(2).expect("step 3 plays").clone();
+    assert!(step.accent, "placed accented");
+
+    let at = d.pad(2);
+    d.fingers(&[(1, Phase::Down, at)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, at)]);
+    d.frame(Vec::new());
+    assert_eq!(d.bank(), "Step", "a held step shows its own values");
+    d.focus_on("Held step ratchet");
+    d.key("ArrowUp", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.step_at(2).map(|s| s.ratchet), Some(2));
+    d.key("Escape", Modifiers::NONE);
+
+    let tempo = |d: &Driver| {
+        let project = d.app.session().project();
+        project.song(d.app.session().cue().song).map(|s| s.tempo)
+    };
+    let was = tempo(&d).expect("a tempo");
+    d.focus_on(Text::Tempo.name());
+    d.key("ArrowUp", Modifiers::NONE);
+    d.frame(Vec::new());
+    let now = tempo(&d).expect("a tempo");
+    assert!(now > was, "the tempo goes up: {was} → {now}");
+
+    // Saved and opened again, every edit is there.
+    let saved = d.app.session().project().to_json();
+    let mut d = Driver::with(Project::from_json(&saved).expect("a project"), window);
+    let step = d.step_at(2).expect("step 3 kept").clone();
+    assert!(step.accent && step.ratchet == 2, "the step kept: {step:?}");
+    assert_eq!(tempo(&d), Some(now), "the tempo kept");
+
+    d.focus_track("Bass");
+    for _ in 0..8 {
+        if d.bank() == "Filter" {
+            break;
+        }
+        d.tap("Next bank");
+        d.frame(Vec::new());
+    }
+    assert_eq!(d.bank(), "Filter");
+    assert!(d.shows("Cutoff"), "the filter bank shows the cutoff");
+
+    d.tap(Text::Studio.name());
+    assert_eq!(d.app.tokens().theme, STAGE);
+    d.key("KeyW", Modifiers::NONE);
+    d.frame(Vec::new());
+    let name = d.app.session().project().tracks()[0].name.clone();
+    assert!(d.shows(&format!("{name} mute")), "the mixer shows");
+    assert_eq!(d.app.session().project().to_json(), saved, "no edit lost");
+}
