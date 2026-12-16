@@ -27,6 +27,7 @@ use crate::face;
 use crate::mode::{Cx, Mode, Views};
 use crate::pedal;
 use crate::picker::{self, Picker};
+use crate::plain;
 use crate::seq::Focus;
 use crate::stage::{self, OUTBOARD};
 use crate::view::{Asks, tip};
@@ -43,8 +44,6 @@ const HEAD: f32 = 56.0;
 const INSET: f32 = 20.0;
 /// The close key's icon.
 const CROSS: f32 = 16.0;
-/// A row of the panel's list, in its text's sizes.
-const ROW: f32 = 28.0 / 13.0;
 /// A drawer's width, in window pixels.
 const DRAWER: f32 = 360.0;
 /// The veil's black, out of 255.
@@ -358,24 +357,8 @@ fn head(
     r.clicked()
 }
 
-/// One line of a panel's list, in its ink, read as written.
-fn line(ui: &mut Ui, rect: Rect, at: usize, text: &str, ink: egui::Color32, tokens: &Tokens) {
-    let style = &tokens.styles.ui_13;
-    let height = style.size * ROW;
-    let top = rect.top() + tokens.sizes.space_3 + at as f32 * height;
-    let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), height));
-    if row.bottom() > rect.bottom() {
-        return;
-    }
-    let left = egui::Layout::left_to_right(egui::Align::Center);
-    ui.scope_builder(UiBuilder::new().max_rect(row).layout(left), |ui| {
-        let words = egui::RichText::new(text).size(style.size).color(ink);
-        ui.add(egui::Label::new(words).truncate().selectable(false));
-    });
-}
-
 /// The focused track's instrument: Replace instrument, its actions, then
-/// its face, which the wheel or a finger scrolls.
+/// its face or plain sections, which the wheel or a finger scrolls.
 #[derive(Default)]
 pub struct Instrument {
     /// The track's name, colour and delete.
@@ -448,8 +431,14 @@ impl Mode for Instrument {
         let well = Rect::from_min_max(pos2(rect.left(), row.bottom() + s.space_3), rect.max);
         let block = &voice.instrument;
         let Some(face) = face::face(block.module) else {
-            let name = descriptor(block.module).map_or(block.module, |d| d.name);
-            line(ui, well, 0, name, colour(cx.tokens.colours.ink), cx.tokens);
+            let sections = plain::sections(project, focus.track);
+            let inside = well.shrink2(vec2(s.space_3, 0.0));
+            let tall = plain::height(&sections, inside.width());
+            let scroll = self.roll.roll(ui, well, tall + RACK_PAD, 1.0);
+            let at = pos2(inside.left(), inside.top() + s.space_3 - scroll);
+            let draw = (at, inside.width(), well);
+            let machine = descriptor(block.module).map_or(block.module, |d| d.name);
+            plain::show(ui, draw, (project, machine, &sections), cx.tokens, asks);
             return;
         };
         let u = well.width() / face::WIDTH;

@@ -388,6 +388,12 @@ strings! {
     Cancel: "Cancel";
     Replaced: "{} replaced";
     SharedKit: "This lane shares its drum kit: it can pick another drum voice";
+    SoundSource: "Sound source";
+    FilterSection: "Filter";
+    AmpEnvelope: "Amp envelope";
+    Oscillator: "Oscillator";
+    DrumVoice: "Drum voice";
+    Sample: "Sample";
     TrackColourOf: "Track colour: {}";
     Colour: "Colour";
     Palette: "Palette";

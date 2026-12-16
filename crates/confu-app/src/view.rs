@@ -740,6 +740,9 @@ pub(crate) fn fader(
     });
 }
 
+/// Steps a page key moves a slider.
+const PAGE: i32 = 10;
+
 /// Which arrow keys move a slider, and so which the focus keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sideways {
@@ -775,6 +778,9 @@ pub(crate) fn steer(
             Sideways::Upright => (Key::ArrowUp, Key::ArrowDown),
         };
         steps += ui.input(|i| count(i.num_presses(up), i.num_presses(down)));
+        // The page keys take ten steps.
+        let pages = ui.input(|i| count(i.num_presses(Key::PageUp), i.num_presses(Key::PageDown)));
+        steps += pages.saturating_mul(PAGE);
         // Home and End go to its ends; Delete takes its value away: a held
         // step's lock, or else back to the default.
         let (home, end, gone) = ui.input(|i| {

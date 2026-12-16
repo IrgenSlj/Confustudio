@@ -165,7 +165,7 @@ fn module(project: &Project, track: &Track) -> &'static str {
 }
 
 /// A page's sliders for `track`, as the first version listed them.
-fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slider> {
+pub(crate) fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slider> {
     use Text::*;
     let block = track.target;
     let named = |id: &str, label: Text, name: Option<String>| -> Option<Slider> {
