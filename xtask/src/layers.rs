@@ -3,11 +3,13 @@
 //! under `[package.metadata.agora]`, which is also what the ecosystem map reads.
 
 use crate::json::{self, Fields};
-use crate::{Result, output, root};
+use crate::{Result, output, root, touched};
 use std::collections::BTreeMap;
 
 struct Package {
     name: String,
+    /// The folder, relative to the root.
+    dir: String,
     layer: Option<u8>,
     dependencies: Vec<Dependency>,
 }
@@ -29,6 +31,12 @@ fn packages() -> Result<Vec<Package>> {
         .iter()
         .map(|p| {
             let name = p.text("name")?;
+            let manifest = p.text("manifest_path")?;
+            let dir = std::path::Path::new(&manifest)
+                .parent()
+                .and_then(|d| d.strip_prefix(root()).ok())
+                .map(|d| d.to_string_lossy().into_owned())
+                .ok_or_else(|| format!("{name}: {manifest} is outside the workspace"))?;
             let layer = match p.field("metadata")?.get("agora") {
                 Some(agora) => Some(
                     u8::try_from(agora.count("layer")?)
@@ -38,6 +46,7 @@ fn packages() -> Result<Vec<Package>> {
             };
             Ok(Package {
                 name,
+                dir,
                 layer,
                 dependencies: p
                     .list("dependencies")?
@@ -97,6 +106,25 @@ pub fn check() -> Result {
     }
 }
 
+/// The workspace's packages and the workspace crates each depends on.
+pub fn workspace() -> Result<Vec<touched::Package>> {
+    let packages = packages()?;
+    let names: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
+    Ok(packages
+        .iter()
+        .map(|p| touched::Package {
+            name: p.name.clone(),
+            dir: p.dir.clone(),
+            deps: p
+                .dependencies
+                .iter()
+                .filter(|d| names.contains(&d.name.as_str()))
+                .map(|d| d.name.clone())
+                .collect(),
+        })
+        .collect())
+}
+
 /// Workspace crates below the hosts (layers 0–5): they must build for
 /// wasm32 as well as natively (portable core).
 pub fn portable() -> Result<Vec<String>> {
@@ -114,6 +142,7 @@ mod tests {
     fn package(name: &str, layer: Option<u8>, deps: &[(&str, Option<&str>)]) -> Package {
         Package {
             name: name.into(),
+            dir: String::new(),
             layer,
             dependencies: deps
                 .iter()

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Nightly: every passing row, as a push reruns only those it reaches.
+  schedule:
+    - cron: "17 3 * * *"
 
 # On main a run finishes and only the newest push waits behind it, so
 # fast pushes still get a verdict; elsewhere a newer push cancels.
@@ -14,6 +17,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # A push reruns only the ledger rows its change reaches; the nightly
+  # and hand-started runs, and pull requests, rerun every passing row.
+  SINCE: ${{ github.event_name == 'push' && format('--since {0}', github.event.before) || '' }}
 
 jobs:
   # The debug build: the gate, the browser host and the rows it builds.
@@ -21,6 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The push's earlier commit, to see what it changed.
+          fetch-depth: 0
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -31,7 +40,7 @@ jobs:
       - name: Run the browser host's tests on the engine built for it
         run: cargo xtask web test
       - name: Rerun the checks of passing ledger rows built in debug
-        run: cargo xtask ledger verify debug
+        run: cargo xtask ledger verify debug $SINCE
         env:
           # The browser the journeys drive, and the flags this runner needs.
           CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
@@ -43,7 +52,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The legacy-final tag: passing oracle rows rebuild the legacy CLI.
+          # The legacy-final tag: passing oracle rows rebuild the legacy CLI;
+          # and the push's earlier commit.
           fetch-depth: 0
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
@@ -64,4 +74,4 @@ jobs:
       - name: Check the whole dependency graph (deny.toml)
         run: cargo deny --locked check
       - name: Rerun the checks of passing ledger rows built in release
-        run: cargo xtask ledger verify release
+        run: cargo xtask ledger verify release $SINCE

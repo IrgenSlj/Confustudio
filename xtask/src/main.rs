@@ -13,6 +13,7 @@ mod oracle;
 mod realtime;
 mod sha256;
 mod size;
+mod touched;
 mod wasm;
 mod web;
 
@@ -28,9 +29,10 @@ cargo xtask <task>
   status                 milestone, ledger progress, next row, blocked questions
   check [--fast]         everything CI runs (--fast: format, layers, ledger, guards, build)
   ledger pass <id>...    run the rows' checks (each once) and mark them passing
-  ledger verify [debug | release]
+  ledger verify [debug | release] [--since REV]
                          rerun the check of every passing row (release: the rows
-                         built in release and the oracle; debug: the others)
+                         built in release and the oracle; debug: the others);
+                         --since: only rows a change since REV can reach
   ledger fmt             rewrite the ledger one row per line
   milestone <Mn>         fail unless every row up to Mn passes; advance the state when it does
   oracle diff <id|all> [--bin PATH]
@@ -54,9 +56,7 @@ fn main() -> ExitCode {
         ["check"] => check::all(false),
         ["check", "--fast"] => check::all(true),
         ["ledger", "pass", ids @ ..] if !ids.is_empty() => ledger::pass(ids),
-        ["ledger", "verify"] => ledger::verify(ledger::Part::All),
-        ["ledger", "verify", "debug"] => ledger::verify(ledger::Part::Debug),
-        ["ledger", "verify", "release"] => ledger::verify(ledger::Part::Release),
+        ["ledger", "verify", rest @ ..] => ledger::verify_cli(rest),
         ["ledger", "fmt"] => ledger::normalize(),
         ["milestone", m] => ledger::milestone(m),
         ["oracle", "diff", id] => oracle::diff(id, None),

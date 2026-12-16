@@ -5,11 +5,11 @@
 //! reruns the checks of passing rows.
 
 use crate::json::{self, Fields, Value, object};
-use crate::{Result, oracle, root, run};
+use crate::{Result, oracle, root, run, touched};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 
-const LEDGER: &str = "rewrite/ledger.json";
+pub const LEDGER: &str = "rewrite/ledger.json";
 const STATE: &str = "rewrite/state.json";
 const DECISIONS: [&str; 4] = ["keep", "change", "drop", "new"];
 
@@ -438,9 +438,6 @@ pub fn pass(ids: &[&str]) -> Result {
     Ok(())
 }
 
-/// Reruns every passing row's check. `cargo test` checks that build the
-/// same packages run as one invocation, and each still needs a passing
-/// test of its own targets and filters; any other check runs alone.
 /// Which passing rows `verify` reruns, so CI can run the slow release
 /// builds in a job of their own.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -462,10 +459,74 @@ impl Part {
     }
 }
 
-pub fn verify(part: Part) -> Result {
+/// The workspace packages a check builds; `None`: any of them (the gate,
+/// layers, loom and the like).
+fn builds(check: &str) -> Option<Vec<&str>> {
+    let args = runnable(check)?;
+    if let Some(t) = TestCheck::parse(&args) {
+        return Some(t.packages);
+    }
+    match args.as_slice() {
+        ["xtask", "oracle", "diff", ..] => Some(vec!["confu-cli"]),
+        // It builds the legacy tag: only a change outside the crates reaches it.
+        ["xtask", "oracle", "legacy", ..] => Some(Vec::new()),
+        ["xtask", "web", ..] => Some(vec!["confu-web", "confu-app"]),
+        _ => None,
+    }
+}
+
+/// `ledger verify [debug | release] [--since REV]`.
+pub fn verify_cli(args: &[&str]) -> Result {
+    let (part, rest) = match args.split_first() {
+        Some((&"debug", rest)) => (Part::Debug, rest),
+        Some((&"release", rest)) => (Part::Release, rest),
+        _ => (Part::All, args),
+    };
+    let scope = match rest {
+        [] => touched::Scope::All("no --since".into()),
+        ["--since", rev] => touched::since(rev)?,
+        _ => return Err("usage: ledger verify [debug | release] [--since REV]".into()),
+    };
+    verify(part, &scope, rev_rows(rest)?)
+}
+
+/// The ids of rows whose line differs from the ledger at `--since REV`.
+fn rev_rows(rest: &[&str]) -> Result<BTreeSet<String>> {
+    let ["--since", rev] = rest else {
+        return Ok(BTreeSet::new());
+    };
+    let Ok(old) = crate::output(&root(), "git", &["show", &format!("{rev}:{LEDGER}")]) else {
+        return Ok(BTreeSet::new());
+    };
+    let old: Vec<String> = json::parse(&old)?
+        .list("rows")?
+        .iter()
+        .map(|r| r.to_string())
+        .collect();
+    json::read(LEDGER)?
+        .list("rows")?
+        .iter()
+        .filter(|r| !old.contains(&r.to_string()))
+        .map(|r| r.text("id"))
+        .collect()
+}
+
+/// Reruns the passing rows' checks that `scope` reaches, and the rows in
+/// `changed`. `cargo test` checks that build the same packages run as one
+/// invocation, and each still needs a passing test of its own targets and
+/// filters; any other check runs alone.
+fn verify(part: Part, scope: &touched::Scope, changed: BTreeSet<String>) -> Result {
+    if let touched::Scope::All(why) = scope {
+        println!("every passing row: {why}");
+    }
     let rows = load()?;
     let mut by_check: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for row in rows.iter().filter(|r| r.passes && part.takes(&r.check)) {
+    let picked = |r: &&Row| {
+        r.passes
+            && part.takes(&r.check)
+            && (changed.contains(&r.id) || scope.reaches(builds(&r.check).as_deref()))
+    };
+    for row in rows.iter().filter(picked) {
         by_check
             .entry(row.check.as_str())
             .or_default()
