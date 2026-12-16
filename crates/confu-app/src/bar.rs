@@ -334,7 +334,7 @@ fn drag_unit(lock: Lock) -> f32 {
         Lock::Note | Lock::Pitch => 8.0,
         Lock::Velocity | Lock::Chance => 2.0,
         Lock::Micro => 3.0,
-        Lock::Condition | Lock::Ratchet | Lock::Length => 14.0,
+        Lock::Condition | Lock::Ratchet | Lock::Length | Lock::Chord => 14.0,
     }
 }
 

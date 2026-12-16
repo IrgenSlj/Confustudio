@@ -3318,3 +3318,50 @@ fn track_edits_persist_and_undo_restores_the_exact_lane() {
     again.frame(Vec::new());
     assert!(again.shows("Pluck"), "the name saves with the song");
 }
+
+/// A held melodic step takes a chord on its Note bank, named as the
+/// first version named them, and keeps it through a save and a reload;
+/// a drum step has no chord.
+#[test]
+fn a_melodic_step_takes_a_chord_from_the_step_screen() {
+    let window = vec2(1440.0, 900.0);
+    let hold = |d: &mut Driver, n: usize| {
+        let at = d.pad(n);
+        d.fingers(&[(1, Phase::Down, at)]);
+        d.idle(400.0);
+        d.fingers(&[(1, Phase::Up, at)]);
+        d.frame(Vec::new());
+        d.tap("Note & condition bank");
+        d.frame(Vec::new());
+    };
+    let mut d = Driver::sized(window);
+    d.focus_track("Bass");
+    if d.step_at(2).is_none() {
+        d.tap_at(d.pad(2));
+    }
+    hold(&mut d, 2);
+    let chord = "Held step chord";
+    assert_eq!(d.node(chord).value(), Some("None"));
+    d.focus_on(chord);
+    for _ in 0..12 {
+        d.key("ArrowUp", Modifiers::NONE);
+    }
+    d.frame(Vec::new());
+    assert_eq!(d.node(chord).value(), Some("MIN7"));
+    assert_eq!(d.step_at(2).map(|s| s.chord.clone()), Some(vec![3, 7, 10]));
+
+    let saved = d.app.session().project().to_json();
+    let mut d = Driver::with(Project::from_json(&saved).expect("a project"), window);
+    d.focus_track("Bass");
+    hold(&mut d, 2);
+    assert_eq!(d.node(chord).value(), Some("MIN7"), "kept through a reload");
+    d.key("Escape", Modifiers::NONE);
+
+    d.focus_track("Kick");
+    if d.step_at(0).is_none() {
+        d.tap_at(d.pad(0));
+    }
+    hold(&mut d, 0);
+    assert!(d.shows("Held step condition"), "on the Note bank");
+    assert!(!d.shows(chord), "a drum step has no chord");
+}

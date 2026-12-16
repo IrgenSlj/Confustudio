@@ -293,9 +293,12 @@ strings! {
     HeldPitch: "Held step pitch";
     HeldLength: "Held note length";
     HeldCondition: "Held step condition";
+    HeldChord: "Held step chord";
     ChanceBox: "Prob";
     RatchetBox: "Ratch";
     LengthBox: "Len";
+    ChordBox: "Chord";
+    NoChord: "None";
     Hits: "{}X";
     HitsSaid: "{} hits";
     StepsLong: "{} steps";

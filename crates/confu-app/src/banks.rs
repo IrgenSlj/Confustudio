@@ -378,11 +378,11 @@ fn step(project: &Project, track: &Track, held: Held) -> Vec<Slider> {
     } else {
         project.pitch_base(track).map(|_| Lock::Pitch)
     };
-    let length = melodic.then_some(Lock::Length);
+    let voicing = melodic.then_some([Lock::Chord, Lock::Length]);
     let locks = [Lock::Velocity, Lock::Micro, Lock::Chance, Lock::Ratchet];
     (locks.into_iter())
         .chain(tune)
-        .chain(length)
+        .chain(voicing.into_iter().flatten())
         .chain([Lock::Condition])
         .map(|lock| Slider {
             target: Target::Step(Field::of(track, held, lock)),

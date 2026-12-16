@@ -32,7 +32,33 @@ pub enum Lock {
     Ratchet,
     /// A melodic note's own gate, by its place in [`LENGTHS`].
     Length,
+    /// A melodic step's chord, by its place in [`CHORDS`] after none.
+    Chord,
 }
+
+/// The chord qualities a step turns through after none, as the first
+/// version named them: the short name for the slider, the name read out,
+/// and the notes it stacks on the step's own, in semitones. A chord no
+/// quality names reads as none until it is turned.
+pub const CHORDS: [(&str, &str, &[i32]); 17] = [
+    ("MAJ", "Major", &[4, 7]),
+    ("MIN", "Minor", &[3, 7]),
+    ("SUS2", "Sus 2", &[2, 7]),
+    ("SUS4", "Sus 4", &[5, 7]),
+    ("DIM", "Dim", &[3, 6]),
+    ("AUG", "Aug", &[4, 8]),
+    ("5TH", "Power", &[7, 12]),
+    ("6", "6", &[4, 7, 9]),
+    ("MIN6", "Minor 6", &[3, 7, 9]),
+    ("7", "7", &[4, 7, 10]),
+    ("MAJ7", "Major 7", &[4, 7, 11]),
+    ("MIN7", "Minor 7", &[3, 7, 10]),
+    ("MIN7B5", "Half-dim", &[3, 6, 10]),
+    ("9", "9", &[4, 7, 10, 14]),
+    ("MAJ9", "Major 9", &[4, 7, 11, 14]),
+    ("MIN9", "Minor 9", &[3, 7, 10, 14]),
+    ("MIN11", "Minor 11", &[3, 7, 10, 14, 17]),
+];
 
 /// The note lengths a step turns through, in steps; the first plays the
 /// track's gate.
@@ -108,6 +134,10 @@ impl Lock {
                     .min_by(|a, b| off(a).total_cmp(&off(b)))
                     .unwrap_or(1) as i32
             }),
+            Lock::Chord => CHORDS
+                .iter()
+                .position(|(.., notes)| *notes == step.chord.as_slice())
+                .map_or(0, |at| at as i32 + 1),
         }
     }
 
@@ -132,6 +162,7 @@ impl Lock {
             Lock::Chance => 0..=100,
             Lock::Ratchet => 1..=MAX_RATCHET as i32,
             Lock::Length => 0..=LENGTHS.len() as i32 - 1,
+            Lock::Chord => 0..=CHORDS.len() as i32,
         }
     }
 
@@ -140,7 +171,7 @@ impl Lock {
         match self {
             Lock::Note | Lock::Pitch => 12,
             Lock::Velocity | Lock::Micro | Lock::Chance => 10,
-            Lock::Condition | Lock::Ratchet | Lock::Length => 1,
+            Lock::Condition | Lock::Ratchet | Lock::Length | Lock::Chord => 1,
         }
     }
 
@@ -157,6 +188,12 @@ impl Lock {
             Lock::Length => {
                 StepEdit::Length(LENGTHS.get(value as usize).filter(|&&l| l > 0.0).copied())
             }
+            Lock::Chord => StepEdit::Chord(
+                (value as usize)
+                    .checked_sub(1)
+                    .and_then(|at| CHORDS.get(at))
+                    .map_or_else(Vec::new, |(.., notes)| notes.to_vec()),
+            ),
         }
     }
 
@@ -171,6 +208,7 @@ impl Lock {
             Lock::Chance => Text::HeldChance,
             Lock::Ratchet => Text::HeldRatchet,
             Lock::Length => Text::HeldLength,
+            Lock::Chord => Text::HeldChord,
         }
     }
 
@@ -185,6 +223,7 @@ impl Lock {
             Lock::Chance => (Text::HeldChance, Text::ChanceBox),
             Lock::Ratchet => (Text::HeldRatchet, Text::RatchetBox),
             Lock::Length => (Text::HeldLength, Text::LengthBox),
+            Lock::Chord => (Text::HeldChord, Text::ChordBox),
         }
     }
 
@@ -215,6 +254,16 @@ impl Lock {
                     (Text::TrackGate.with(gate), Text::TrackGateSaid.with(gate))
                 }
             },
+            Lock::Chord => match (value as usize)
+                .checked_sub(1)
+                .and_then(|at| CHORDS.get(at))
+            {
+                Some((short, long, _)) => ((*short).to_owned(), (*long).to_owned()),
+                None => {
+                    let none = Text::NoChord.name();
+                    (none.to_owned(), none.to_owned())
+                }
+            },
         }
     }
 
@@ -230,6 +279,7 @@ impl Lock {
             Lock::Chance => Text::ChanceSaid.with(shown),
             Lock::Ratchet => Text::RatchetSaid.with(shown),
             Lock::Length => Text::NoteLengthSaid.with(shown),
+            Lock::Chord => Text::ChordSaid.with(spoken),
         }
     }
 }
