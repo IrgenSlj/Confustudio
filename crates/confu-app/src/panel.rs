@@ -451,7 +451,13 @@ impl Mode for Instrument {
         let u = well.width() / face::WIDTH;
         let scroll = self.roll.roll(ui, well, face.height + RACK_PAD, u);
         let at = pos2(well.left(), well.top() - scroll * u);
-        face::show(ui, (at, u, well), (project, block, face), cx.tokens, asks);
+        let order = cx.settings.order(block.module);
+        let look = (project, block, face);
+        if let Some(order) = face::show(ui, (at, u, well), look, order, cx.tokens, asks) {
+            let mut settings = cx.settings.clone();
+            settings.orders.insert(block.module.to_owned(), order);
+            asks.actions.push(Action::Settings(settings));
+        }
     }
 }
 

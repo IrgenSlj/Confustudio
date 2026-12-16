@@ -16,6 +16,7 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 
 use crate::app::Action;
 use crate::control::{Control, Param, Target};
+use crate::order;
 use crate::pedal::{Cap, decal, font, ring, screw, turn, under};
 use crate::view::{Asks, Sideways, pressed, steer};
 
@@ -523,23 +524,24 @@ pub fn face(module: &str) -> Option<&'static Face> {
 }
 
 /// Draws `block`'s face with its top left at `at`, `u` points a unit,
-/// clipped to `clip`; asks for the edits its controls make.
+/// clipped to `clip`, its sections in the player's `order`; asks for the
+/// edits its controls make. Returns the sections' names in their new
+/// order, when the player moved one by its grip.
 pub fn show(
     ui: &mut Ui,
     (at, u, clip): (egui::Pos2, f32, Rect),
     (project, block, face): (&Project, &Block, &Face),
+    order: &[String],
     tokens: &Tokens,
     asks: &mut Asks,
-) {
+) -> Option<Vec<String>> {
     let c = &tokens.colours;
     let place = |x: f32, y: f32| at + vec2(x, y) * u;
     let rect = Rect::from_min_size(at, vec2(WIDTH, face.height) * u);
     if !clip.intersects(rect) {
-        return;
+        return None;
     }
-    let Some(module) = descriptor(block.module) else {
-        return;
-    };
+    let module = descriptor(block.module)?;
     let painter = ui.painter_at(clip);
     let (body, well, ink) = if face.dark {
         (c.ink_950, c.ink_900, c.milk_100)
@@ -574,12 +576,31 @@ pub fn show(
         module.name,
         (Role::Group, module.name),
     );
-    let pages = module.block.pages.iter();
-    for (section, page) in face.sections.iter().zip(pages) {
-        let frame = Rect::from_min_size(
-            place(RIM, section.top),
-            vec2(WIDTH - 2.0 * RIM, section.height) * u,
-        );
+    // Each section keeps its height and the gap after it, in its new place.
+    let sections = face
+        .sections
+        .iter()
+        .enumerate()
+        .zip(module.block.pages.iter());
+    let sections = order::ordered(sections.collect(), |((_, _), page)| page.name, order);
+    let mut top = face.sections.first().map_or(0.0, |s| s.top);
+    let placed: Vec<(f32, &Section, &str)> = (sections.iter())
+        .map(|&((index, section), page)| {
+            let next = face.sections.get(index + 1);
+            let gap = next.map_or(0.0, |n| n.top - section.top - section.height);
+            let at = top;
+            top += section.height + gap;
+            (at, section, page.name)
+        })
+        .collect();
+    let slots: Vec<Rect> = (placed.iter())
+        .map(|&(top, section, _)| {
+            Rect::from_min_size(place(RIM, top), vec2(WIDTH - 2.0 * RIM, section.height) * u)
+        })
+        .collect();
+    let mut moved = None;
+    for (index, (&(top, section, name), &frame)) in placed.iter().zip(&slots).enumerate() {
+        let shift = (top - section.top) * u;
         if !clip.intersects(frame) {
             continue;
         }
@@ -594,10 +615,28 @@ pub fn show(
             frame.left() + HEAD_X * u,
             frame.top() + (HEAD_Y + HEAD / 2.0) * u,
         );
-        let galley = painter.layout_no_wrap(page.name.to_uppercase(), font(HEAD_TYPE * u), ink);
+        let galley = painter.layout_no_wrap(name.to_uppercase(), font(HEAD_TYPE * u), ink);
         let rule = head.x + galley.size().x + HEAD_X * u;
         painter.galley(pos2(head.x, head.y - galley.size().y / 2.0), galley, ink);
-        let end = frame.right() - HEAD_X * u;
+        let grip = Rect::from_min_size(
+            pos2(
+                frame.right() - (HEAD_X + HEAD) * u,
+                frame.top() + HEAD_Y * u,
+            ),
+            vec2(HEAD, HEAD) * u,
+        );
+        let end = if slots.len() > 1 {
+            grip.left() - HEAD_X / 2.0 * u
+        } else {
+            frame.right() - HEAD_X * u
+        };
+        if slots.len() > 1 {
+            let label = Text::MoveSection.with(name);
+            if let Some(to) = order::grip(ui, grip, (name, index, &slots), &label, tokens) {
+                let names: Vec<&str> = placed.iter().map(|&(_, _, name)| name).collect();
+                moved = Some(order::moved(&names, index, to));
+            }
+        }
         if rule < end {
             painter.line_segment(
                 [pos2(rule, head.y), pos2(end, head.y)],
@@ -617,18 +656,13 @@ pub fn show(
                 StrokeKind::Outside,
             );
         }
-        crate::sliders::node(
-            ui,
-            frame.intersect(clip),
-            page.name,
-            (Role::Group, page.name),
-        );
+        crate::sliders::node(ui, frame.intersect(clip), name, (Role::Group, name));
         for item in section.items {
             let Some(param) = Param::of(project, block.id, item.param) else {
                 continue;
             };
             let at = Rect::from_min_size(
-                place(item.at[0], item.at[1]),
+                place(item.at[0], item.at[1]) + vec2(0.0, shift),
                 vec2(item.size[0], item.size[1]) * u,
             );
             if !clip.intersects(at.expand(LEGEND * u)) {
@@ -659,6 +693,7 @@ pub fn show(
             }
         }
     }
+    moved
 }
 
 /// An upright fader: a slot, its cap at the value, its name under it.
@@ -856,10 +891,11 @@ mod tests {
     use crate::mode::{Cx, Mode};
     use crate::pedal::tests::{SLACK, drawn, sides};
     use crate::seq::Focus;
+    use crate::settings::Settings;
     use confu_json::Value;
     use confu_session::Actor;
     use confu_song::{Command, TopologyEdit};
-    use egui::accesskit;
+    use egui::{Event, accesskit};
 
     /// The focused track's instrument, drawn at the top left a point a
     /// unit, in a rect tall enough for any face.
@@ -874,13 +910,13 @@ mod tests {
             let voice = (project.topology().voice(focus.track.target)).expect("a voice");
             let block = &voice.instrument;
             let face = face(block.module).expect("a face");
-            show(
-                ui,
-                (rect.min, 1.0, rect),
-                (project, block, face),
-                cx.tokens,
-                asks,
-            );
+            let order = cx.settings.order(block.module);
+            let look = (project, block, face);
+            if let Some(order) = show(ui, (rect.min, 1.0, rect), look, order, cx.tokens, asks) {
+                let mut settings = cx.settings.clone();
+                settings.orders.insert(block.module.to_owned(), order);
+                asks.actions.push(Action::Settings(settings));
+            }
         }
     }
 
@@ -951,5 +987,124 @@ mod tests {
             let items: usize = face.sections.iter().map(|s| s.items.len()).sum();
             assert_eq!(count, items, "{name}: every control measured");
         }
+    }
+
+    #[test]
+    fn instruments_synth_face_keeps_section_order_player() {
+        let mut h = Harness::new();
+        let focus = Focus::of(&h.session).expect("a track in focus");
+        let project = h.session.project();
+        let voice = (project.topology().voice(focus.track.target)).expect("a voice");
+        let block = voice.instrument.id;
+        let edit = TopologyEdit::ReplaceInstrument {
+            block,
+            module: "confu.acid",
+        };
+        (h.session
+            .apply(Actor::User, None, Command::Topology(edit), 0.0))
+        .expect("the acid goes in");
+        let names = ["Voice", "Filter", "Accent", "Output"];
+        // The sections, top to bottom, and where each one's centre is.
+        let order = |h: &Harness| {
+            let mut at: Vec<(f64, &str)> = (names.iter())
+                .map(|&name| {
+                    let b = (h.find(name, accesskit::Role::Group))
+                        .and_then(|n| n.bounds())
+                        .expect("drawn");
+                    (b.y0, name)
+                })
+                .collect();
+            at.sort_by(|a, b| a.0.total_cmp(&b.0));
+            at.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+        };
+        let centre = |h: &Harness, name: &str, role| {
+            let b = (h.find(name, role).and_then(|n| n.bounds())).expect("drawn");
+            pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+        };
+        let settle = |h: &mut Harness, actions: &[Action]| {
+            let [Action::Settings(settings)] = actions else {
+                panic!("asked {actions:?}");
+            };
+            h.settings = settings.clone();
+            h.frame_in(&mut One, TALL, Vec::new());
+        };
+        h.frame_in(&mut One, TALL, Vec::new());
+        assert_eq!(order(&h), names);
+        // Alt and an arrow move the focused section, and its knobs with it.
+        let cutoff = centre(&h, "Cutoff", accesskit::Role::Slider);
+        let grip = Text::MoveSection.with("Filter");
+        let on = Event::AccessKitActionRequest(accesskit::ActionRequest {
+            action: accesskit::Action::Focus,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: h.node(&grip),
+            data: None,
+        });
+        h.frame_in(&mut One, TALL, vec![on]);
+        let alt_up = Event::Key {
+            key: egui::Key::ArrowUp,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        };
+        let actions = h.frame_in(&mut One, TALL, vec![alt_up]);
+        settle(&mut h, &actions);
+        assert_eq!(order(&h), ["Filter", "Voice", "Accent", "Output"]);
+        let voice = centre(&h, "Voice", accesskit::Role::Group);
+        assert!(centre(&h, "Cutoff", accesskit::Role::Slider).y < voice.y.min(cutoff.y));
+        // A drag drops a section on the one under the pointer.
+        let from = centre(
+            &h,
+            &Text::MoveSection.with("Output"),
+            accesskit::Role::Button,
+        );
+        let to = (h
+            .find("Voice", accesskit::Role::Group)
+            .and_then(|n| n.bounds()))
+        .map(|b| b.y0 as f32 + 10.0)
+        .expect("drawn");
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.frame_in(
+            &mut One,
+            TALL,
+            vec![Event::PointerMoved(from), press(from, true)],
+        );
+        for step in 1..=6 {
+            let y = from.y + (to - from.y) * step as f32 / 6.0;
+            h.frame_in(&mut One, TALL, vec![Event::PointerMoved(pos2(from.x, y))]);
+        }
+        let actions = h.frame_in(&mut One, TALL, vec![press(pos2(from.x, to), false)]);
+        settle(&mut h, &actions);
+        assert_eq!(order(&h), ["Filter", "Output", "Voice", "Accent"]);
+        // The order outlives a reload, and the face keeps its height.
+        h.settings = Settings::read(&h.settings.write());
+        h.frame_in(&mut One, TALL, Vec::new());
+        assert_eq!(order(&h), ["Filter", "Output", "Voice", "Accent"]);
+        let module = descriptor("confu.acid").expect("the acid").name;
+        let tall = (h
+            .find(module, accesskit::Role::Group)
+            .and_then(|n| n.bounds()))
+        .expect("drawn")
+        .height();
+        let last = (h
+            .find("Accent", accesskit::Role::Group)
+            .and_then(|n| n.bounds()))
+        .expect("drawn");
+        let face = face("confu.acid").expect("a face");
+        let bottom = face
+            .sections
+            .last()
+            .map(|s| s.top + s.height)
+            .expect("sections");
+        assert!(
+            (last.y1 - f64::from(bottom)).abs() <= SLACK,
+            "ends where it did"
+        );
+        assert!((tall - f64::from(face.height)).abs() <= SLACK);
     }
 }
