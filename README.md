@@ -103,7 +103,7 @@ The named instruments use playable faces in the left Instrument rack.
 
 ```bash
 cargo xtask status              # milestone, progress, next rows, open questions
-cargo xtask check               # everything CI runs
+cargo xtask check               # the local gate; CI adds deny, oracle, ledger verify
 cargo xtask ledger pass <id>    # run a row's check and mark it passing
 cargo xtask oracle legacy       # rebuild the legacy CLI and reproduce every hash
 ```
