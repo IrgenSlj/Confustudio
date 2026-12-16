@@ -2930,3 +2930,69 @@ fn a_drag_on_the_bank_rail_turns_it_as_it_goes() {
     d.frame(Vec::new());
     assert_eq!(selected(&d), "EQ gain bank", "two widths, three banks");
 }
+
+/// Legacy e2e: holding a step turns sound edits into that step's locks.
+/// The instrument's sliders lock the held step and say so; the track's
+/// own sound stays; Escape lets go; Delete takes the lock away; undo
+/// brings it back, and a drag is one step.
+#[test]
+fn holding_a_step_turns_sound_edits_into_its_locks() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let cutoff = |d: &Driver| {
+        let p = d.app.session().project();
+        let bass = &p.tracks()[d.track("Bass")];
+        p.param(bass.target, "cutoff")
+    };
+    let lock = |d: &Driver| {
+        let step = d.step_at(0).expect("step 1 plays");
+        step.locks
+            .iter()
+            .find(|(k, _)| k == "cutoff")
+            .map(|&(_, v)| v)
+    };
+    let own = cutoff(&d);
+    let base = d.node("Cutoff").value().map(str::to_owned);
+    let hold = |d: &mut Driver| {
+        let at = d.pad(0);
+        d.fingers(&[(1, Phase::Down, at)]);
+        d.idle(400.0);
+        d.fingers(&[(1, Phase::Up, at)]);
+        d.frame(Vec::new());
+    };
+    hold(&mut d);
+    assert_eq!(d.picks(), [0]);
+    let name = "Cutoff, step lock";
+    assert!(d.node(name).description().is_none(), "no lock yet");
+    d.focus_on(name);
+    d.key("End", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(lock(&d), Some(20_000.0));
+    assert_eq!(d.node(name).value(), Some("20.0 kHz"));
+    assert_eq!(d.node(name).description(), Some(Text::StepLocked.name()));
+    assert_eq!(cutoff(&d), own, "the track's own cutoff stays");
+
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.picks().is_empty(), "Escape lets go");
+    assert_eq!(d.node("Cutoff").value().map(str::to_owned), base);
+
+    hold(&mut d);
+    d.focus_on(name);
+    d.key("Delete", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(lock(&d), None, "Delete takes the lock away");
+    assert!(d.step_at(0).is_some(), "and leaves the step");
+    assert_eq!(d.picks(), [0]);
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(lock(&d), Some(20_000.0), "undo brings it back");
+
+    d.drag_by(name, vec2(0.0, 60.0));
+    let dragged = lock(&d).expect("a lock");
+    assert!(dragged < 20_000.0, "{dragged}");
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(lock(&d), Some(20_000.0), "a drag is one step");
+    assert_eq!(cutoff(&d), own);
+}

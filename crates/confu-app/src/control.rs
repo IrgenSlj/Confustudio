@@ -3,7 +3,7 @@
 //! which param its travel moves. The next touches land on what was drawn.
 
 use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Unit};
-use confu_song::{BlockId, Command, Project};
+use confu_song::{BlockId, Command, PatternId, Project, StepEdit};
 use confu_surface::{Point, Policy, Zone};
 use egui::Rect;
 
@@ -67,6 +67,20 @@ pub struct Param {
     pub block: BlockId,
     /// The param.
     pub descriptor: &'static ParamDescriptor,
+    /// The held step its edits lock instead, if any.
+    pub lock: Option<Held>,
+}
+
+/// A held step: while one is held, its instrument's params edit its
+/// locks, so the change plays only on that step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    /// The track's sequencer.
+    pub track: BlockId,
+    /// The pattern.
+    pub pattern: PatternId,
+    /// The step.
+    pub step: usize,
 }
 
 impl Param {
@@ -74,14 +88,29 @@ impl Param {
     pub fn of(project: &Project, block: BlockId, id: &str) -> Option<Self> {
         let descriptor = project.block_descriptor(block)?;
         let descriptor = descriptor.params.iter().find(|p| p.id == id)?;
-        Some(Self { block, descriptor })
+        let lock = None;
+        Some(Self {
+            block,
+            descriptor,
+            lock,
+        })
     }
 
-    /// Its value in `project`: the song's, or its default when unset.
+    /// Its value in `project`: the held step's lock, the song's, or its
+    /// default when unset.
     pub fn value(&self, project: &Project) -> f64 {
-        project
-            .param(self.block, self.descriptor.id)
+        (self.locked(project))
+            .or_else(|| project.param(self.block, self.descriptor.id))
             .unwrap_or_else(|| project.parameter_default(self.block, self.descriptor))
+    }
+
+    /// The held step's lock on it, if it has one.
+    pub fn locked(&self, project: &Project) -> Option<f64> {
+        let held = self.lock?;
+        let sequence = project.sequence(held.track, held.pattern)?;
+        let step = sequence.steps.get(held.step)?.as_ref()?;
+        let id = self.descriptor.id;
+        step.locks.iter().find(|(k, _)| k == id).map(|&(_, v)| v)
     }
 
     /// Its travel `0..=1` in `project`.
@@ -89,12 +118,32 @@ impl Param {
         f64::from(self.descriptor.to_normalized(self.value(project) as f32))
     }
 
-    /// The edit that sets it to `value`.
+    /// The edit that sets it to `value`: the held step's lock, if one is
+    /// held.
     pub fn set(&self, value: f64) -> Command {
-        Command::SetParam {
-            block: self.block,
-            id: self.descriptor.id.into(),
-            value: Some(value),
+        self.put(Some(value))
+    }
+
+    /// The edit that takes its value away: the held step's lock goes, or
+    /// else the param goes back to its default.
+    pub fn unset(&self) -> Command {
+        self.put(None)
+    }
+
+    fn put(&self, value: Option<f64>) -> Command {
+        let id = self.descriptor.id.into();
+        match self.lock {
+            Some(held) => Command::EditStep {
+                track: held.track,
+                pattern: held.pattern,
+                step: held.step,
+                edit: StepEdit::Lock(id, value),
+            },
+            None => Command::SetParam {
+                block: self.block,
+                id,
+                value,
+            },
         }
     }
 

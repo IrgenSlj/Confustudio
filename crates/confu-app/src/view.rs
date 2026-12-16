@@ -224,7 +224,9 @@ pub fn show(
                 tokens,
                 &mut asks.actions,
             );
-            let state = (middle.views.wheel, middle.views.area == Area::Mixer);
+            let mixer = middle.views.area == Area::Mixer;
+            let held = middle.views.seq.held.filter(|_| !mixer);
+            let state = (middle.views.wheel, mixer, held);
             let wheel = screen::wheel(chassis.glass());
             crate::sliders::show(ui, wheel, session, state, tokens, asks);
             if let Some(status) = glass.engine.filter(|_| glass.settings.cpu) {
@@ -737,6 +739,22 @@ pub(crate) fn steer(
             Sideways::Upright => (Key::ArrowUp, Key::ArrowDown),
         };
         steps += ui.input(|i| count(i.num_presses(up), i.num_presses(down)));
+        // Home and End go to its ends; Delete takes its value away: a held
+        // step's lock, or else back to the default.
+        let (home, end, gone) = ui.input(|i| {
+            let n = |key| i.num_presses(key) > 0;
+            (
+                n(Key::Home),
+                n(Key::End),
+                n(Key::Delete) || n(Key::Backspace),
+            )
+        });
+        if gone {
+            asks.actions.push(Action::Edit(param.unset()));
+        } else if home || end {
+            asks.actions
+                .push(Action::Edit(param.to(if end { 1.0 } else { 0.0 })));
+        }
     }
     let set_to = ui.input(|i| {
         let asked = |action| i.num_accesskit_action_requests(r.id, action);

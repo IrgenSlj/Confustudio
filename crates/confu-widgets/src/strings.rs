@@ -67,6 +67,11 @@ strings! {
     BankOf: "{} bank";
     PreviousBank: "Previous bank";
     NextBank: "Next bank";
+    // A slider while a step is held: the lock it sets, its short label
+    // marked, and what a screen reader adds to its name.
+    SlLocked: "{}·L";
+    StepLockOf: "{}, step lock";
+    StepLocked: "Locked on this step";
     BankPerform: "Perform";
     BankVoice: "Voice";
     BankLevel: "Level";

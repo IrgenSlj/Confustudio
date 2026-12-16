@@ -433,8 +433,8 @@ impl Keymap {
     /// text field is the field's; so are the keys a focused control moves
     /// with or presses with, when pressed alone. Holding a key repeats only
     /// the commands that step through something.
-    pub fn commands(&self, events: &mut Vec<Event>, typing: bool, focused: bool) -> Vec<Command> {
-        if typing {
+    pub fn commands(&self, events: &mut Vec<Event>, focus: Keyboard) -> Vec<Command> {
+        if focus == Keyboard::Typing {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -450,7 +450,12 @@ impl Keymap {
                 return true;
             };
             let combo = Combo::of(key, modifiers);
-            if focused && combo.plain() && CONTROL_KEYS.contains(&key) {
+            let kept = match focus {
+                Keyboard::Control => CONTROL_KEYS.contains(&key),
+                Keyboard::Value => CONTROL_KEYS.contains(&key) || VALUE_KEYS.contains(&key),
+                Keyboard::Free | Keyboard::Typing => false,
+            };
+            if kept && combo.plain() {
                 return true;
             }
             let Some(command) = self.command(combo) else {
@@ -486,6 +491,24 @@ pub(crate) fn take(i: &mut InputState, modifiers: Modifiers, key: Key) -> usize 
 pub(crate) fn presses(i: &mut InputState) -> usize {
     take(i, Modifiers::NONE, Key::Enter) + take(i, Modifiers::NONE, Key::Space)
 }
+
+/// What has the keyboard as a frame begins, and so which keys it keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keyboard {
+    /// Nothing: every key is the keymap's.
+    Free,
+    /// A field being typed in: it takes every key.
+    Typing,
+    /// A control: it keeps its own keys.
+    Control,
+    /// A control that moves a value: it keeps Delete and Backspace too,
+    /// which take its value away.
+    Value,
+}
+
+/// The keys a focused value control takes as well, to take its value
+/// away.
+const VALUE_KEYS: [Key; 2] = [Key::Delete, Key::Backspace];
 
 /// The keys a focused control takes for itself when pressed alone.
 const CONTROL_KEYS: [Key; 10] = [

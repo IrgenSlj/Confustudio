@@ -31,7 +31,7 @@ use egui::{
 use crate::banks::{self, BankId};
 use crate::bar;
 use crate::control::Control;
-use crate::keys::{self, Keymap};
+use crate::keys::{self, Keyboard, Keymap};
 use crate::link::{Link, Message, Outbox};
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
@@ -458,11 +458,18 @@ impl App {
         }
         let mut asks = Asks::default();
         // Keys go by what had the keyboard as the frame began: a field
-        // being typed in takes every key, a focused control its own.
+        // being typed in takes every key, a focused control its own, and
+        // one the kernel moves Delete too.
         let typing = self.ctx.text_edit_focused();
-        let focused = self.ctx.memory(|m| m.focused().is_some());
+        let focused = self.ctx.memory(|m| m.focused());
+        let focus = match focused {
+            _ if typing => Keyboard::Typing,
+            None => Keyboard::Free,
+            Some(id) if self.controls.iter().any(|c| c.owner == id.value()) => Keyboard::Value,
+            Some(_) => Keyboard::Control,
+        };
         let mut keyed = false;
-        for command in self.keys.commands(&mut input.events, typing, focused) {
+        for command in self.keys.commands(&mut input.events, focus) {
             keyed = true;
             asks.actions.extend(self.keyed(command));
         }
@@ -491,6 +498,13 @@ impl App {
                     fx
                 }
             });
+        } else if self.sheet.is_none()
+            && !typing
+            && !self.session.selection().picks().is_empty()
+            && input.events.iter().any(escape)
+        {
+            // Then it lets go of the held step and the picks.
+            asks.actions.push(Action::Select(Select::Unpick));
         }
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's

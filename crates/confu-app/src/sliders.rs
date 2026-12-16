@@ -8,6 +8,7 @@
 //! turns it. The wheel wraps.
 
 use confu_session::Session;
+use confu_song::BlockId;
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -21,8 +22,8 @@ use egui::{
 
 use crate::app::Action;
 use crate::banks::{self, Bank, BankId};
-use crate::control::Control;
-use crate::seq::light;
+use crate::control::{Control, Held, Param};
+use crate::seq::{Focus, light};
 use crate::view::{Asks, Sideways, pressed, steer};
 
 /// The carousel's height, a finger's reach, and the gap above its line.
@@ -74,12 +75,12 @@ pub struct Wheel {
 }
 
 /// Draws the wheel over `rect` for the selected track; `mixer` while the
-/// mixer shows.
+/// mixer shows. While a step is `held`, the instrument's sliders lock it.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     session: &Session,
-    (wheel, mixer): (Wheel, bool),
+    (wheel, mixer, held): (Wheel, bool, Option<usize>),
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
@@ -89,6 +90,17 @@ pub fn show(
         return;
     };
     let all = banks::of(project, track, mixer);
+    // Only a step that plays takes locks.
+    let held = held.and_then(|step| {
+        let focus = Focus::of(session)?;
+        focus.step(step)?;
+        let (track, pattern) = (focus.track.seq, focus.pattern);
+        Some(Held {
+            track,
+            pattern,
+            step,
+        })
+    });
     let Some(bank) = all.get(banks::place(&all, wheel.bank)) else {
         return;
     };
@@ -111,6 +123,7 @@ pub fn show(
         &mut group,
         well,
         (project, bank, wheel.swipe),
+        held.map(|h| (h, track.target)),
         led,
         tokens,
         asks,
@@ -131,11 +144,12 @@ fn turn(all: &[Bank], at: BankId, by: i32, asks: &mut Asks) {
 }
 
 /// The bank's four sliders across `well`, carried `swipe` points by a
-/// sideways drag.
+/// sideways drag; while a step is `held`, the instrument's lock it.
 fn sliders(
     ui: &mut Ui,
     well: Rect,
     (project, bank, swipe): (&confu_song::Project, &Bank, f32),
+    held: Option<(Held, BlockId)>,
     led: Color32,
     tokens: &Tokens,
     asks: &mut Asks,
@@ -150,21 +164,35 @@ fn sliders(
     };
     let font = FontId::new(TYPE, FontFamily::Monospace);
     for (i, slider) in bank.sliders.iter().enumerate() {
+        let lock = held.and_then(|(h, instrument)| (slider.param.block == instrument).then_some(h));
+        let param = Param {
+            lock,
+            ..slider.param
+        };
+        let locked = param.locked(project).is_some();
+        let mut label = slider.label.to_uppercase();
+        if locked {
+            label = Text::SlLocked.with(label);
+        }
+        let name = match lock {
+            Some(_) => Text::StepLockOf.with(&slider.name),
+            None => slider.name.clone(),
+        };
         let x = well.left() + i as f32 * (width + SLIDER_GAP) + swipe;
         let column = Rect::from_min_size(pos2(x, well.top()), vec2(width, well.height()));
         let painter = ui.painter_at(well);
         painter.text(
             column.center_top(),
             Align2::CENTER_TOP,
-            slider.label.to_uppercase(),
+            label,
             font.clone(),
             ink,
         );
-        let value = slider.param.value(project);
+        let value = param.value(project);
         painter.text(
             column.center_bottom(),
             Align2::CENTER_BOTTOM,
-            slider.param.reads(value),
+            param.reads(value),
             font.clone(),
             ink,
         );
@@ -178,27 +206,24 @@ fn sliders(
         );
         let id = Id::unique(("screen slider", i));
         let r = ui.interact(surface, id, Sense::focusable_noninteractive());
-        let travel = slider.param.travel(project);
-        r.widget_info(|| WidgetInfo::slider(true, value, &slider.name));
+        let travel = param.travel(project);
+        r.widget_info(|| WidgetInfo::slider(true, value, &name));
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_orientation(accesskit::Orientation::Vertical);
-            node.set_value(slider.param.reads(value));
+            node.set_value(param.reads(value));
+            if locked {
+                node.set_description(Text::StepLocked.name());
+            }
         });
-        steer(ui, &r, slider.param, travel, Sideways::Upright, asks);
-        paint(
-            ui,
-            (surface, &r),
-            (travel, slider.param.bipolar()),
-            ink,
-            tokens,
-        );
+        steer(ui, &r, param, travel, Sideways::Upright, asks);
+        paint(ui, (surface, &r), (travel, param.bipolar()), ink, tokens);
         let track = surface.shrink(INSET);
         asks.controls.push(Control {
             owner: r.id.value(),
             rect: surface,
             policy: Policy::Newest,
             per_point: [0.0, -1.0 / f64::from(track.height().max(1.0))],
-            param: slider.param,
+            param,
             swipes: true,
         });
     }
