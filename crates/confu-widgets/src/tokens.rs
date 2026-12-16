@@ -483,6 +483,8 @@ groups! {
         faceplate: Colour = "faceplate",
         raised: Colour = "raised",
         raised_side: Colour = "raised-side",
+        pad: Colour = "pad",
+        pad_ink: Colour = "pad-ink",
         well: Colour = "well",
         recess: Colour = "recess",
         key_bar: Colour = "key-bar",
@@ -732,11 +734,12 @@ styles! {
 }
 
 /// The pairs that carry text, and the marks that must stand out.
-const TEXT: [(&str, &str); 19] = [
+const TEXT: [(&str, &str); 20] = [
     ("ink", "surface"),
     ("ink", "body"),
     ("ink", "faceplate"),
     ("ink", "raised"),
+    ("pad-ink", "pad"),
     ("ink", "well"),
     ("ink-muted", "body"),
     ("ink-muted", "faceplate"),

@@ -5,6 +5,8 @@
   --faceplate: var(--milk-100);
   --raised: var(--milk-50);
   --raised-side: var(--milk-200);
+  --pad: var(--milk-50);
+  --pad-ink: var(--ink-900);
   --well: var(--grey-300);
   --recess: #bcb8ae;
   --key-bar: #242323;
@@ -97,12 +99,15 @@
      marine (hue 265.5 in OKLCH). Every grey on the device keeps its
      lightness and takes the navys' chroma for it. Keys and pads are a
      lighter blue, as Studio's are its lightest milk. The keys bar and
-     the function keys keep Studio's near-black. */
+     the function keys keep Studio's near-black. The step pads are near
+     white, so the empty ones read at a glance. */
   --surface: #0b152d;
   --body: #15203c;
   --faceplate: #1d2a49;
   --raised: #415990;
   --raised-side: #344878;
+  --pad: #c9d2e8;
+  --pad-ink: var(--ink-900);
   --well: #081023;
   --recess: #060c1d;
   --ink: var(--milk-100);

@@ -792,14 +792,14 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
             &painter,
             rect,
             CORNERS,
-            (grey(c.raised), Some(sheen)),
+            (grey(c.pad), Some(sheen)),
             &OUT_SHADOW,
         );
     } else {
         let beat = pad.index.is_multiple_of(BEAT);
         let mut shadow = PAD_SHADOW.to_vec();
         if beat {
-            let line = mix(c.ink, Rgba { a: 0, ..c.ink }, 1.0 - BEAT_LINE);
+            let line = mix(c.pad_ink, Rgba { a: 0, ..c.pad_ink }, 1.0 - BEAT_LINE);
             shadow.push(Layer {
                 inset: true,
                 offset: [0.0, 3.0],
@@ -808,7 +808,7 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
                 colour: line,
             });
         }
-        paint::faced_box(&painter, rect, CORNERS, (c.raised, Some(sheen)), &shadow);
+        paint::faced_box(&painter, rect, CORNERS, (c.pad, Some(sheen)), &shadow);
     }
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     if let Some(step) = pad.on.filter(|_| pad.within) {
@@ -840,7 +840,7 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
         outline(&painter, rect, ink);
     }
     let lit = pad.on.is_some() && pad.within;
-    let ink = colour(if lit { c.milk_50 } else { c.ink });
+    let ink = colour(if lit { c.milk_50 } else { c.pad_ink });
     let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
     painter.text(
         rect.min + NUMBER_INSET,
@@ -1006,7 +1006,7 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
         rect
     };
     let sheen = faces.sheen(ui.ctx(), c.sheen);
-    paint::faced_box(painter, rect, CORNERS, (c.raised, Some(sheen)), &PAD_SHADOW);
+    paint::faced_box(painter, rect, CORNERS, (c.pad, Some(sheen)), &PAD_SHADOW);
     let shown = match (key.struck, key.root, key.scale) {
         (true, ..) => KEY_STRUCK,
         (false, true, true) => KEY_ROOT_SCALE,
@@ -1021,7 +1021,11 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
         painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
     }
     // Milk reads only on a deep glow; a faint one keeps the dark ink.
-    let ink = colour(if shown >= KEY_ROOT { c.milk_50 } else { c.ink });
+    let ink = colour(if shown >= KEY_ROOT {
+        c.milk_50
+    } else {
+        c.pad_ink
+    });
     if key.root {
         let dot = Rect::from_min_size(rect.min + ROOT_INSET, Vec2::splat(ROOT_DOT));
         let glow = Layer {
