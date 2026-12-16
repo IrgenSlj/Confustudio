@@ -5,6 +5,7 @@ pub mod app;
 mod banks;
 mod bar;
 mod chassis;
+mod colour;
 pub mod control;
 mod functions;
 pub mod keys;

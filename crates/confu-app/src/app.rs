@@ -484,8 +484,10 @@ impl App {
                 }
             )
         };
+        let picking = self.views.instrument.picking();
         if self.sheet.is_none()
             && !typing
+            && !picking
             && self.views.panels.any()
             && input.events.iter().any(escape)
         {
@@ -500,6 +502,7 @@ impl App {
             });
         } else if self.sheet.is_none()
             && !typing
+            && !picking
             && !self.session.selection().picks().is_empty()
             && input.events.iter().any(escape)
         {

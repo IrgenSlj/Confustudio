@@ -12,7 +12,8 @@ use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use egui::accesskit::{
-    Action, ActionData, ActionRequest, AriaCurrent, Live, Node, NodeId, Role, Toggled, TreeId,
+    Action, ActionData, ActionRequest, AriaCurrent, Invalid, Live, Node, NodeId, Role, Toggled,
+    TreeId,
 };
 use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
@@ -231,6 +232,23 @@ impl Driver {
         // As the page reports them: the modifiers held change first.
         self.frame(vec![Event::ModifiersChanged(modifiers), event(true)]);
         self.frame(vec![event(false), Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    /// Types `text` as a keyboard does: each key down, its character,
+    /// then the key up.
+    fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            let key = Key::from_name(&c.to_ascii_uppercase().to_string());
+            let event = |pressed| Event::Key {
+                key: key.unwrap_or(Key::Space),
+                physical_key: key,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![event(true), Event::Text(c.to_string())]);
+            self.frame(vec![event(false)]);
+        }
     }
 
     /// Tabs to the control named `label`.
@@ -3077,4 +3095,96 @@ fn a_held_step_shows_its_own_values_first() {
     d.frame(Vec::new());
     assert_eq!(d.node(pitch).value(), Some("+1"));
     assert!(!d.shows("Held note length"));
+}
+
+/// The track's colour key, as the first version had it: a window of the
+/// palette, Auto and an RGB entry. A choice is one undo step and saves
+/// with the song; a bad hex reads invalid; Escape shuts the window and
+/// nothing else.
+#[test]
+fn the_colour_key_picks_a_palette_colour_or_rgb() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let bass = d.track("Bass");
+    let colour = |d: &Driver| d.app.session().project().tracks()[bass].colour.clone();
+    d.focus_track("Bass");
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    let auto = Text::TrackColourOf.with("Auto");
+    assert!(d.shows(&auto), "the key reads Auto");
+    assert!(!d.shows(Text::TrackColour.name()), "its window shut");
+
+    d.tap(&auto);
+    d.frame(Vec::new());
+    assert_eq!(d.node(Text::TrackColour.name()).role(), Role::Dialog);
+    assert_eq!(d.node(Text::Palette.name()).role(), Role::RadioGroup);
+    assert!(d.on("Auto"), "Auto chosen");
+    d.tap("Ember");
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::TrackColour.name()), "a choice shuts it");
+    assert_eq!(colour(&d).as_deref(), Some("ember"));
+    assert!(d.shows(&Text::TrackColourOf.with("Ember")));
+    assert_eq!(d.focused(), Some(Text::TrackColourOf.with("Ember")));
+
+    d.tap(&Text::TrackColourOf.with("Ember"));
+    d.tap("RGB");
+    d.frame(Vec::new());
+    let hex = Text::HexColour.name();
+    assert_eq!(
+        d.focused().as_deref(),
+        Some(hex),
+        "the entry takes the keys"
+    );
+    d.type_text("#zz0");
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.node(hex).invalid(), Some(Invalid::True), "a bad hex");
+    assert_eq!(colour(&d).as_deref(), Some("ember"), "and no change");
+    for _ in 0..4 {
+        d.key("Backspace", Modifiers::NONE);
+    }
+    d.type_text("3C9");
+    d.frame(Vec::new());
+    assert_eq!(d.node(hex).invalid(), None, "typing clears the mark");
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(
+        colour(&d).as_deref(),
+        Some("#33cc99"),
+        "three digits expand"
+    );
+    assert!(d.shows(&Text::TrackColourOf.with("#33cc99")));
+    assert!(d.sent().is_empty(), "the letters played no notes");
+
+    // It saves with the song.
+    let saved = d.app.session().project().to_json();
+    let project = Project::from_json(&saved).expect("a project");
+    let mut again = Driver::with(project, vec2(1440.0, 900.0));
+    again.focus_track("Bass");
+    again.tap(Text::InstrumentKey.name());
+    again.frame(Vec::new());
+    assert!(again.shows(&Text::TrackColourOf.with("#33cc99")));
+
+    // Escape shuts the window, not the panel, with no change.
+    let key = Text::TrackColourOf.with("#33cc99");
+    d.tap(&key);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::TrackColour.name()));
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(
+        !d.shows(Text::TrackColour.name()),
+        "Escape shuts the window"
+    );
+    assert!(d.shows(Text::InstrumentPanel.name()), "and not the panel");
+    assert_eq!(d.focused(), Some(key.clone()), "the focus back on the key");
+    assert_eq!(colour(&d).as_deref(), Some("#33cc99"));
+
+    d.tap(&key);
+    d.tap("Auto");
+    d.frame(Vec::new());
+    assert_eq!(colour(&d), None, "Auto gives the role's colour back");
+    assert!(d.shows(&auto));
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(colour(&d).as_deref(), Some("#33cc99"), "one undo step");
 }

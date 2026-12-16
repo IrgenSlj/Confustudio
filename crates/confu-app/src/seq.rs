@@ -242,11 +242,16 @@ impl<'a> Focus<'a> {
 
 /// A track's light: the cap its lit pads glow through, and its LED.
 pub fn light(track: &Track, c: &Colours) -> [Rgba; 2] {
+    tone(track.colour.as_deref(), track, c)
+}
+
+/// The cap and light `colour` would give `track`; `None` its role's.
+pub fn tone(colour: Option<&str>, track: &Track, c: &Colours) -> [Rgba; 2] {
     let hex = |s: &str| {
         let rgb = s.strip_prefix('#').filter(|h| h.len() == 6)?;
         Some(Rgba::hex(u32::from_str_radix(rgb, 16).ok()? << 8 | 0xff))
     };
-    match track.colour.as_deref() {
+    match colour {
         Some("green") => [c.green, c.green_led],
         Some("marine") => [c.marine, c.marine_led],
         Some("orange") => [c.orange, c.orange_led],

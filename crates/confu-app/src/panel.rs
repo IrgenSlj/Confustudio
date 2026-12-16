@@ -21,6 +21,7 @@ use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2,
 
 use crate::app::Action;
 use crate::bar::word;
+use crate::colour::Picker;
 use crate::mode::{Cx, Mode, Views};
 use crate::seq::Focus;
 use crate::stage::{self, OUTBOARD};
@@ -39,6 +40,8 @@ const INSET: f32 = 20.0;
 const CROSS: f32 = 16.0;
 /// A row of the panel's list, in its text's sizes.
 const ROW: f32 = 28.0 / 13.0;
+/// The colour key's width.
+const KEY: f32 = 104.0;
 /// A drawer's width, in window pixels.
 const DRAWER: f32 = 360.0;
 /// The veil's black, out of 255.
@@ -370,10 +373,20 @@ fn line(ui: &mut Ui, rect: Rect, at: usize, text: &str, ink: egui::Color32, toke
 
 /// The focused track's instrument.
 #[derive(Default)]
-pub struct Instrument;
+pub struct Instrument {
+    /// The track's colour key and its window.
+    colour: Picker,
+}
+
+impl Instrument {
+    /// Whether the colour window is open: Escape shuts it, not the panel.
+    pub fn picking(&self) -> bool {
+        self.colour.is_open()
+    }
+}
 
 impl Mode for Instrument {
-    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, _asks: &mut Asks) {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let Some(focus) = Focus::of(cx.session) else {
             return;
         };
@@ -385,6 +398,15 @@ impl Mode for Instrument {
         let name = descriptor(module).map_or(module, |d| d.name);
         let ink = colour(cx.tokens.colours.ink);
         line(ui, rect, 0, name, ink, cx.tokens);
+        // The track's colour key, on the line below.
+        let (s, style) = (&cx.tokens.sizes, &cx.tokens.styles.ui_13);
+        let top = rect.top() + s.space_3 + style.size * ROW;
+        let key = Rect::from_min_size(pos2(rect.left(), top), vec2(KEY, s.touch_min));
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && self.colour.is_open() {
+            self.colour.shut();
+        }
+        let room = ui.ctx().content_rect();
+        (self.colour).show(ui, (key, room), focus.track, cx.tokens, asks);
     }
 }
 
