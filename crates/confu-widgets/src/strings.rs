@@ -42,6 +42,8 @@ strings! {
     Pause: "Pause", "Pause where it is. Play carries on from there.";
     Stop: "Stop", "Stop and go back to the start. Stop again to silence every tail.";
     Record: "Record", "Arm recording: Play then counts in one bar and records from the downbeat.";
+    InstrumentKey: "Instrument controls";
+    Fx: "FX", "The effects rack: the pedals the sound goes through.";
     Click: "Click", "A click on every beat while playing. The count-in always clicks.";
     Count: "Count";
     Rec: "Rec";

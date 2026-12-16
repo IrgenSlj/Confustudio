@@ -10,8 +10,8 @@ use egui::{Pos2, Rect, Vec2, vec2};
 
 /// The device's design size, in its own points.
 pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
-/// How far its parts stand out past its right edge: the settings gear, and
-/// the room it slides out into under a pointer.
+/// How far its parts stand out past its right edge: the side keys, and
+/// the settings gear with the room it slides out into under a pointer.
 pub const OUTBOARD: f32 = 46.0;
 /// The device and what stands out from it: what fits and centres.
 const FRAME: Vec2 = vec2(DEVICE.x + OUTBOARD, DEVICE.y);

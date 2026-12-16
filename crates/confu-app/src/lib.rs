@@ -18,6 +18,7 @@ mod screen;
 mod seq;
 pub mod settings;
 mod sheet;
+mod side;
 pub mod speaker;
 pub mod stage;
 mod stats;

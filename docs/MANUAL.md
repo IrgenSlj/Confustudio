@@ -99,18 +99,20 @@ From top to bottom:
   middle and no ring shows. Tap it to hear the selected track, at the
   note of the step you picked if you picked one. Slide left along it
   to undo and right to redo.
-- **The transport**, left of the screen: Play, Stop and Record.
+- **The transport**, left of the screen: Play, Stop, Record and the red
+  instrument key.
 - **The screen** shows what is playing: a scope, meters, a spectrum, how
   hard a compressor works, and the filter and envelope of the selected
   sound.
 - **The perform strip**, under the screen: the stick, BPM, swing, FILL,
   REPEAT, ARP, KEEP and the scene fader.
 - **The main area** changes with the tabs **SEQ**, **MIXER**, **ROLL**,
-  **AUTOMATION** and **PROJECT**.
+  **AUTOMATION** and **PROJECT** on the device's right edge, under them
+  the red **FX** key.
 - **The track keys**, along the bottom: one per track, then the returns and
   **MST**, the master.
-- **The instrument rack** opens on the left and **the pedalboard** on the
-  right.
+- **The instrument rack** opens on the left from the instrument key, and
+  **the pedalboard** on the right from FX.
 - **Settings** sit behind the yellow gear on the side of the device.
 
 <!-- more -->

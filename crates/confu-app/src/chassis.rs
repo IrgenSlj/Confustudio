@@ -4,6 +4,8 @@
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
+use crate::stage::OUTBOARD;
+
 /// The chassis padding: top, sides, bottom.
 const PAD: [f32; 3] = [20.0, 26.0, 24.0];
 /// The bands' heights but the middle's, which takes what is left.
@@ -24,6 +26,9 @@ const KEYS_PAD: f32 = 4.0;
 const KEYS_GAP: f32 = 1.0;
 /// The transport keys, top to bottom: play, stop, record, instrument.
 pub const KEYS: usize = 4;
+
+/// Between the side keys.
+const SIDE_GAP: f32 = 3.0;
 
 /// Screws: their insets from each corner, and their slots' turns in
 /// degrees. The lower right one stands clear of the round corner.
@@ -131,6 +136,18 @@ impl Chassis {
             Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), height))
         })
     }
+
+    /// `N` side keys out past the device's right edge, top to bottom, one
+    /// height, from the under band's top to the middle's bottom.
+    pub fn side<const N: usize>(&self) -> [Rect; N] {
+        let (top, bottom) = (self.under.top(), self.middle.bottom());
+        let n = N as f32;
+        let height = (bottom - top - (n - 1.0) * SIDE_GAP) / n;
+        std::array::from_fn(|i| {
+            let y = top + i as f32 * (height + SIDE_GAP);
+            Rect::from_min_size(pos2(self.device.right(), y), vec2(OUTBOARD, height))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -196,5 +213,19 @@ mod tests {
             assert!(!housing.expand(SCREW / 2.0).contains(at));
         }
         assert!(housing.bottom() < c.screen.top());
+    }
+
+    #[test]
+    fn the_fx_key_ends_with_the_middle_and_matches_the_tabs() {
+        let c = Chassis::of(Rect::from_min_size(pos2(40.0, -30.0), DEVICE));
+        let keys: [Rect; 3] = c.side();
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        assert_eq!(keys[0].top(), c.under.top());
+        assert!(near(keys[2].bottom(), c.middle.bottom()), "{keys:?}");
+        for pair in keys.windows(2) {
+            assert!(near(pair[0].height(), pair[1].height()), "{pair:?}");
+            assert!(near(pair[1].top() - pair[0].bottom(), SIDE_GAP), "{pair:?}");
+        }
+        assert_eq!(keys[0].left(), c.device.right(), "out past the edge");
     }
 }

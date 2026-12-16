@@ -2518,3 +2518,39 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
     // The frames the pointer's coming over takes, without a slide.
     assert!(sliding(&mut d) <= 2, "the gear jumps out");
 }
+
+#[test]
+fn the_instrument_key_is_icon_only_and_the_fx_key_matches_the_tabs_on_every_layout() {
+    for window in [vec2(390.0, 640.0), vec2(1440.0, 900.0)] {
+        let d = Driver::sized(window);
+        let sound = d.node(Text::InstrumentKey.name());
+        assert_eq!(sound.role(), Role::Button);
+        assert_eq!(sound.value(), None, "an icon, no words");
+        let fx = d.node(Text::Fx.name());
+        assert_eq!(fx.role(), Role::Button);
+        let fx = fx.bounds().expect("bounds");
+        let mixer = d.node(Text::ShowMixer.name()).bounds().expect("bounds");
+        assert!(
+            (fx.height() - mixer.height()).abs() < 1.0,
+            "{fx:?} {mixer:?}"
+        );
+        assert!(fx.y0 > mixer.y1, "the last of the side keys");
+        // It ends with the middle: beside the pads, over the tracks.
+        let pads = d.pads().into_iter().map(|p| p / d.scale());
+        let (right, low) = pads.fold((0.0, 0.0), |(x, y), p| (p.x.max(x), p.y.max(y)));
+        assert!(fx.x0 > f64::from(right) && fx.y1 > f64::from(low), "{fx:?}");
+        let track = d.node(&d.app.session().project().tracks()[0].name);
+        assert!(fx.y1 < track.bounds().expect("bounds").y0, "{fx:?}");
+    }
+}
+
+#[test]
+fn the_side_tabs_bring_up_their_views() {
+    let mut d = Driver::new();
+    let mixer = Text::ShowMixer.name();
+    assert!(!d.on(mixer) && d.on(Text::ShowSequencer.name()));
+    d.tap(mixer);
+    assert!(d.on(mixer) && d.shows(&d.level(0)));
+    d.tap(Text::ShowSequencer.name());
+    assert!(!d.on(mixer) && !d.shows(&d.level(0)));
+}
