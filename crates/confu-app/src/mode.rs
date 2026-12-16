@@ -214,7 +214,7 @@ pub enum Finger {
 /// One mode run alone on a fixed song, with no engine: what it asks for and
 /// the accessibility tree it draws (D4). D6's tree tests start from here.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use confu_song::{Command, Project};
     use confu_widgets::strings::Text;
@@ -225,18 +225,18 @@ mod tests {
     /// Where a mode draws: the device's middle, in points.
     const MIDDLE: Rect = Rect::from_min_max(Pos2::new(40.0, 120.0), Pos2::new(840.0, 540.0));
 
-    struct Harness {
+    pub(crate) struct Harness {
         ctx: Context,
-        session: Session,
+        pub(crate) session: Session,
         tokens: Tokens,
         modes: Modes,
         sounding: Sounding,
         /// The newest tree's nodes.
-        nodes: Vec<(NodeId, Node)>,
+        pub(crate) nodes: Vec<(NodeId, Node)>,
     }
 
     impl Harness {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let ctx = Context::default();
             ctx.enable_accesskit();
             let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
@@ -253,6 +253,16 @@ mod tests {
 
         /// One frame of `mode` with `events`: the actions it asked for.
         fn frame(&mut self, mode: &mut dyn Mode, events: Vec<Event>) -> Vec<Action> {
+            self.frame_in(mode, MIDDLE, events)
+        }
+
+        /// One frame of `mode` drawn in `rect`.
+        pub(crate) fn frame_in(
+            &mut self,
+            mode: &mut dyn Mode,
+            rect: Rect,
+            events: Vec<Event>,
+        ) -> Vec<Action> {
             let cx = Cx {
                 session: &self.session,
                 tokens: &self.tokens,
@@ -262,13 +272,13 @@ mod tests {
             };
             let mut asks = Asks::default();
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(880.0, 600.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(880.0, 600.0)).union(rect)),
                 events,
                 ..RawInput::default()
             };
             let mut output = self
                 .ctx
-                .run_ui(input, |ui| mode.show(&cx, ui, MIDDLE, &mut asks));
+                .run_ui(input, |ui| mode.show(&cx, ui, rect, &mut asks));
             output.textures_delta.clear();
             if let Some(update) = output.platform_output.accesskit_update {
                 self.nodes = update.nodes;
@@ -277,7 +287,7 @@ mod tests {
         }
 
         /// A node's name: its own label, or a visible label beside it.
-        fn name(&self, node: &Node) -> Option<String> {
+        pub(crate) fn name(&self, node: &Node) -> Option<String> {
             node.label().map(str::to_owned).or_else(|| {
                 let by = node.labelled_by().first()?;
                 let (_, label) = self.nodes.iter().find(|(id, _)| id == by)?;

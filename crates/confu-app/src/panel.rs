@@ -23,9 +23,11 @@ use crate::actions::Actions;
 use crate::app::Action;
 use crate::bar::word;
 use crate::mode::{Cx, Mode, Views};
+use crate::pedal;
 use crate::seq::Focus;
 use crate::stage::{self, OUTBOARD};
 use crate::view::{Asks, tip};
+use crate::wheel;
 
 /// A panel's width, in device points.
 const WIDTH: f32 = 360.0;
@@ -409,16 +411,30 @@ impl Mode for Instrument {
     }
 }
 
-/// The focused track's pedals, in the order the sound goes through them.
+/// The focused track's pedals, in the order the sound goes through them,
+/// one under the other; the wheel or a finger on the board between them
+/// scrolls the rack.
 #[derive(Default)]
-pub struct Effects;
+pub struct Effects {
+    /// How far the rack is scrolled, in its units.
+    scroll: f32,
+}
+
+/// The inside's width, in device points: what a rack unit is measured by.
+const INSIDE: f32 = WIDTH - 2.0 * INSET;
+/// A pedal's left in the inside, and the board above the first, between
+/// two and below the last, in rack units.
+const RACK_LEFT: f32 = 35.5 - INSET;
+const RACK_PAD: f32 = 16.0;
+const RACK_GAP: f32 = 40.0;
 
 impl Mode for Effects {
-    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, _asks: &mut Asks) {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let Some(focus) = Focus::of(cx.session) else {
             return;
         };
-        let topology = cx.session.project().topology();
+        let project = cx.session.project();
+        let topology = project.topology();
         let Some(voice) = topology.voice(focus.track.target) else {
             return;
         };
@@ -432,11 +448,40 @@ impl Mode for Effects {
                 colour(c.ink_muted),
                 cx.tokens,
             );
+            return;
         }
-        for (at, block) in voice.effects.iter().enumerate() {
-            let name = descriptor(block.module).map_or(block.module, |d| d.name);
-            let ink = if block.bypass { c.ink_muted } else { c.ink };
-            line(ui, rect, at, name, colour(ink), cx.tokens);
+        let u = rect.width() / INSIDE;
+        let tall: f32 = (voice.effects.iter())
+            .map(|b| pedal::face(b.module).map_or(RACK_GAP, |f| f.height) + RACK_GAP)
+            .sum::<f32>()
+            - RACK_GAP
+            + 2.0 * RACK_PAD;
+        let board = ui.interact(rect, ui.scope_id().with("rack"), Sense::drag());
+        let most = (tall - rect.height() / u).max(0.0);
+        let range = (self.scroll * u, most * u);
+        let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point());
+        let by = (rolled - board.drag_delta().y) / u;
+        self.scroll = (self.scroll + by).clamp(0.0, most);
+        let mut top = RACK_PAD - self.scroll;
+        for block in &voice.effects {
+            let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
+            match pedal::face(block.module) {
+                Some(face) => {
+                    pedal::show(ui, (at, u, rect), (project, block, face), cx.tokens, asks);
+                    top += face.height + RACK_GAP;
+                }
+                None => {
+                    let name = descriptor(block.module).map_or(block.module, |d| d.name);
+                    ui.painter_at(rect).text(
+                        at,
+                        egui::Align2::LEFT_TOP,
+                        name,
+                        egui::FontId::proportional(cx.tokens.styles.ui_13.size),
+                        colour(c.ink),
+                    );
+                    top += 2.0 * RACK_GAP;
+                }
+            }
         }
     }
 }

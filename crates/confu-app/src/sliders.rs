@@ -425,7 +425,7 @@ fn arrow(ui: &Ui, rect: Rect, (by, text): (i32, Text), led: Color32, live: bool)
 }
 
 /// A child of `ui` over `rect` that a screen reader reads as `role`.
-fn node(ui: &mut Ui, rect: Rect, salt: &str, (role, label): (Role, &str)) -> Ui {
+pub(crate) fn node(ui: &mut Ui, rect: Rect, salt: &str, (role, label): (Role, &str)) -> Ui {
     let child = ui.new_child(
         UiBuilder::new()
             .max_rect(rect)

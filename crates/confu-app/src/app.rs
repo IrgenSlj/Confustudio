@@ -696,7 +696,14 @@ impl App {
             }));
         self.strip_zones = asks.strip;
         self.views.seq.keys = asks.keys;
-        self.zones.extend(asks.over.into_iter().map(plain));
+        self.zones.extend(asks.over.iter().map(|&rect| plain(rect)));
+        // A control drawn on something over the device, a pedal's knob,
+        // lies over that in turn.
+        let lies_on = |c: &&Control| (asks.over.iter()).any(|o| (*o * scale).contains_rect(c.rect));
+        let on_top: Vec<Zone> = (self.controls.iter().filter(lies_on))
+            .map(Control::zone)
+            .collect();
+        self.zones.extend(on_top);
         let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
         if acted {
             self.ctx.request_repaint();

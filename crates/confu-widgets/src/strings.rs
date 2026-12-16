@@ -151,6 +151,7 @@ strings! {
     ClosePanel: "Close panel";
     CloseEffects: "Close effects";
     NoEffects: "No effects yet";
+    Footswitch: "{} on";
 
     // The settings sheet.
     StatusOnScreen: "Status on screen", "Show a card on the screen with the engine's load, its dropouts and what the browser says. Its cross hides it. [More](#settings)";
