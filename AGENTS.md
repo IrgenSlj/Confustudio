@@ -27,6 +27,7 @@ cargo xtask ledger fmt            # rewrite the ledger one row per line
 cargo xtask web                   # build both WASM modules into target/site/next
 cargo xtask web test [ROW]        # the browser host's JS tests
 cargo xtask web browser           # the journeys in a real browser (CONFU_BROWSER)
+cargo xtask art                   # face art in its shipped sizes, target/art/compare.html
 cargo xtask oracle diff all       # compare current renders with the legacy hashes
 cargo xtask oracle legacy         # rebuild the legacy CLI, reproduce every hash
 cargo xtask mutants               # after an engine-core change (slow)
