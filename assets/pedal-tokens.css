@@ -54,4 +54,14 @@
   --cf-pedal-chrome: #c8ccd0;
   --cf-pedal-chrome-lo: #6b7076;
   --cf-pedal-chrome-edge: #4c5157;
+  /* each instrument face: its knob caps, from its print, and its print's
+     sky, the plain plate its art slot shows until the print is drawn */
+  --cf-face-piano-cap: #a3262c;    /* the stage curtain */
+  --cf-face-poly-cap: #d9a441;     /* the archer's gold */
+  --cf-face-mono-cap: #ef6a2b;     /* the rhino's orange */
+  --cf-face-acid-cap: #ff4fa3;     /* the pink heart */
+  --cf-face-piano-sky: #31251f;
+  --cf-face-poly-sky: #c2a891;
+  --cf-face-mono-sky: #53361f;
+  --cf-face-acid-sky: #be9f4a;
 }

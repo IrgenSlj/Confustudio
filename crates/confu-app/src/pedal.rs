@@ -349,7 +349,7 @@ pub fn show(
             ui,
             (body, clip, u),
             (project, param, knob.legend),
-            (ink, tokens),
+            (ink, Cap(CAP, colour(c.ink_900)), tokens),
             asks,
         );
     }
@@ -522,13 +522,20 @@ fn trails(
     ring(ui, &r, tokens);
 }
 
-/// A knob: its body, a pointer at its value, its legend below; the
-/// kernel turns it with a finger drawn up or down.
+/// A knob's cap: its share of the knob's width, and its colour.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cap(pub f32, pub Color32);
+
+/// A pedal knob's cap, inset a little over a tenth of the knob each side.
+const CAP: f32 = 1.0 - 2.0 * 0.106;
+
+/// A knob: its body, its cap with a pointer at its value, its legend
+/// below; the kernel turns it with a finger drawn up or down.
 pub(crate) fn turn(
     ui: &mut Ui,
     (body, clip, u): (Rect, Rect, f32),
     (project, param, legend): (&Project, Param, bool),
-    (ink, tokens): (Color32, &Tokens),
+    (ink, Cap(share, fill), tokens): (Color32, Cap, &Tokens),
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
@@ -539,18 +546,21 @@ pub(crate) fn turn(
     let centre = body.center();
     let radius = body.width() / 2.0;
     painter.circle_filled(centre, radius, Color32::from_black_alpha(46));
-    let cap = radius * 0.8;
+    let cap = radius * share;
     painter.circle(
         centre,
         cap,
-        colour(c.ink_900),
+        fill,
         Stroke::new(u, colour(tokens.pedal.chrome_edge)),
     );
     let angle = -SWEEP + 2.0 * SWEEP * travel;
     let way = vec2(angle.sin(), -angle.cos());
+    // The pointer is light on a dark cap and dark on a light one.
+    let light = egui::Rgba::from(fill).intensity() < 0.5;
+    let pointer = colour(if light { c.milk_50 } else { c.ink });
     painter.line_segment(
         [centre + way * cap * 0.35, centre + way * cap * 0.9],
-        Stroke::new(2.0 * u, colour(c.milk_50)),
+        Stroke::new(2.0 * u, pointer),
     );
     let name = param.descriptor.name;
     if legend {

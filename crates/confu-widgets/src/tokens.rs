@@ -710,6 +710,14 @@ groups! {
         chrome: Colour = "cf-pedal-chrome",
         chrome_lo: Colour = "cf-pedal-chrome-lo",
         chrome_edge: Colour = "cf-pedal-chrome-edge",
+        piano_cap: Colour = "cf-face-piano-cap",
+        poly_cap: Colour = "cf-face-poly-cap",
+        mono_cap: Colour = "cf-face-mono-cap",
+        acid_cap: Colour = "cf-face-acid-cap",
+        piano_sky: Colour = "cf-face-piano-sky",
+        poly_sky: Colour = "cf-face-poly-sky",
+        mono_sky: Colour = "cf-face-mono-sky",
+        acid_sky: Colour = "cf-face-acid-sky",
     }
 }
 

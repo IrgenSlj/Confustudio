@@ -16,7 +16,7 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 
 use crate::app::Action;
 use crate::control::{Control, Param, Target};
-use crate::pedal::{decal, font, ring, screw, turn, under};
+use crate::pedal::{Cap, decal, font, ring, screw, turn, under};
 use crate::view::{Asks, Sideways, pressed, steer};
 
 /// A face's width, in its units.
@@ -58,6 +58,8 @@ pub struct Face {
     pub height: f32,
     /// A dark enclosure, with light ink.
     pub dark: bool,
+    /// Its caps, print and sky.
+    pub kit: Kit,
     /// One section for each of its pages, in order.
     pub sections: &'static [Section],
 }
@@ -132,6 +134,45 @@ impl Item {
     }
 }
 
+/// Which instrument's kit a face wears: its knob caps and its print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kit {
+    /// The piano: a stage under spotlights.
+    Piano,
+    /// PolyPragmon: an archer drawing a bow.
+    Poly,
+    /// MonoCeros: a charging rhino.
+    Mono,
+    /// AcidLove: a melting smiley beside a heart.
+    Acid,
+}
+
+impl Kit {
+    /// Its knob caps: their share of the knob's width, and colour.
+    fn cap(self, tokens: &Tokens) -> Cap {
+        let p = &tokens.pedal;
+        let (inset, fill) = match self {
+            Kit::Piano => (0.17, p.piano_cap),
+            Kit::Poly => (0.17, p.poly_cap),
+            Kit::Mono => (0.12, p.mono_cap),
+            Kit::Acid => (0.17, p.acid_cap),
+        };
+        Cap(1.0 - 2.0 * inset, colour(fill))
+    }
+
+    /// The colour of its print's top: its art slot's plate until the
+    /// print is drawn.
+    fn sky(self, tokens: &Tokens) -> Color32 {
+        let p = &tokens.pedal;
+        colour(match self {
+            Kit::Piano => p.piano_sky,
+            Kit::Poly => p.poly_sky,
+            Kit::Mono => p.mono_sky,
+            Kit::Acid => p.acid_sky,
+        })
+    }
+}
+
 /// What a control is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -152,6 +193,7 @@ pub const FACES: &[Face] = &[
         kind: Text::ModelledGrand,
         height: 682.5,
         dark: true,
+        kit: Kit::Piano,
         sections: &[
             Section {
                 top: 197.5,
@@ -181,6 +223,7 @@ pub const FACES: &[Face] = &[
         kind: Text::PolySynth,
         height: 3894.5,
         dark: false,
+        kit: Kit::Poly,
         sections: &[
             Section {
                 top: 197.5,
@@ -309,6 +352,7 @@ pub const FACES: &[Face] = &[
         kind: Text::MonoSynth,
         height: 3530.0,
         dark: true,
+        kit: Kit::Mono,
         sections: &[
             Section {
                 top: 197.5,
@@ -428,6 +472,7 @@ pub const FACES: &[Face] = &[
         kind: Text::BassSynth,
         height: 1320.5,
         dark: false,
+        kit: Kit::Acid,
         sections: &[
             Section {
                 top: 197.5,
@@ -504,7 +549,7 @@ pub fn show(
     let ink = colour(ink);
     painter.rect_filled(rect, round(RADIUS * u), colour(body));
     let art = Rect::from_min_size(place(RIM, RIM), vec2(WIDTH - 2.0 * RIM, ART) * u);
-    painter.rect_filled(art, round((RADIUS - RIM) * u), colour(tokens.pedal.paper));
+    painter.rect_filled(art, round((RADIUS - RIM) * u), face.kit.sky(tokens));
     for x in [SCREW_INSET, WIDTH - SCREW_INSET - SCREW] {
         let centre = place(x + SCREW / 2.0, SCREW_INSET + SCREW / 2.0);
         screw(&painter, (centre, SCREW * u, 45.0), u, tokens);
@@ -594,7 +639,7 @@ pub fn show(
                     ui,
                     (at, clip, u),
                     (project, param, true),
-                    (ink, tokens),
+                    (ink, face.kit.cap(tokens), tokens),
                     asks,
                 ),
                 Kind::Fader => fader(ui, (at, clip, u), (project, param), (ink, tokens), asks),
