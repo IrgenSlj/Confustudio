@@ -79,6 +79,21 @@ opt-level = "s"
 [profile.web.package.unicode-segmentation]
 opt-level = "s"
 
+# The document: parsed, compiled and undone once per edit, not per frame
+# or per sample, so built for size too. Measured 2026-12-16: the
+# interface module 37 KB smaller gzipped, the engine 3 KB, its start and
+# the edit tests as fast.
+[profile.web.package.confu-song]
+opt-level = "s"
+[profile.web.package.confu-session]
+opt-level = "s"
+[profile.web.package.confu-json]
+opt-level = "s"
+[profile.web.package.confu-assets]
+opt-level = "s"
+[profile.web.package.confu-control]
+opt-level = "s"
+
 # The DSP tests render minutes of audio, so test builds are optimised.
 # Results keep their bits: Rust never reassociates or fuses float math.
 [profile.test]
