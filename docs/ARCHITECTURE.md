@@ -518,7 +518,10 @@ milestone.
   each to a typed outcome: changed, same or refused. A refusal speaks
   through D7, and a refused stroke stays refused until its mode ends it.
   A batch reads the song as it stood before it, so a mode whose asks in
-  one batch build on each other keeps the running value itself.
+  one batch build on each other keeps the running value itself. The
+  contract is `trait Mode` in `confu-app`; its test harness runs each mode
+  alone on a fixed song, with no engine, and reads the actions it returns
+  and the name of every control it draws.
 - A mode names the finger zones it owns, and the kernel routes their
   records to it. A stroke is a key and a command: the App maps keys to
   session gestures, so one paint with several fingers is one undo step.

@@ -190,3 +190,132 @@ pub enum Finger {
         hold: u64,
     },
 }
+
+/// One mode run alone on a fixed song, with no engine: what it asks for and
+/// the accessibility tree it draws (D4). D6's tree tests start from here.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use confu_song::{Command, Project};
+    use confu_widgets::strings::Text;
+    use confu_widgets::tokens::{STUDIO, Tokens};
+    use egui::accesskit::{self, ActionRequest, Node, NodeId, TreeId};
+    use egui::{Context, Event, RawInput, vec2};
+
+    /// Where a mode draws: the device's middle, in points.
+    const MIDDLE: Rect = Rect::from_min_max(Pos2::new(40.0, 120.0), Pos2::new(840.0, 540.0));
+
+    struct Harness {
+        ctx: Context,
+        session: Session,
+        tokens: Tokens,
+        modes: Modes,
+        sounding: Sounding,
+        /// The newest tree's nodes.
+        nodes: Vec<(NodeId, Node)>,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let ctx = Context::default();
+            ctx.enable_accesskit();
+            let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
+            crate::app::dress(&ctx, &tokens, true);
+            Self {
+                ctx,
+                session: Session::new(Project::legacy_factory()),
+                tokens,
+                modes: Modes::default(),
+                sounding: Sounding::default(),
+                nodes: Vec::new(),
+            }
+        }
+
+        /// One frame of `mode` with `events`: the actions it asked for.
+        fn frame(&mut self, mode: &mut dyn Mode, events: Vec<Event>) -> Vec<Action> {
+            let cx = Cx {
+                session: &self.session,
+                tokens: &self.tokens,
+                modes: &self.modes,
+                sounding: &self.sounding,
+                engine: None,
+            };
+            let mut asks = Asks::default();
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(880.0, 600.0))),
+                events,
+                ..RawInput::default()
+            };
+            let mut output = self
+                .ctx
+                .run_ui(input, |ui| mode.show(&cx, ui, MIDDLE, &mut asks));
+            output.textures_delta.clear();
+            if let Some(update) = output.platform_output.accesskit_update {
+                self.nodes = update.nodes;
+            }
+            asks.actions
+        }
+
+        /// A node's name: its own label, or a visible label beside it.
+        fn name(&self, node: &Node) -> Option<String> {
+            node.label().map(str::to_owned).or_else(|| {
+                let by = node.labelled_by().first()?;
+                let (_, label) = self.nodes.iter().find(|(id, _)| id == by)?;
+                label.value().map(str::to_owned)
+            })
+        }
+
+        /// The node named `label`.
+        fn node(&self, label: &str) -> NodeId {
+            (self.nodes.iter())
+                .find(|(_, n)| self.name(n).as_deref() == Some(label))
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("no control labelled {label:?}"))
+        }
+    }
+
+    #[test]
+    fn pattern_d4_every_mode_names_each_control_it_draws() {
+        let mut h = Harness::new();
+        let takes = [
+            accesskit::Action::Click,
+            accesskit::Action::SetValue,
+            accesskit::Action::Increment,
+            accesskit::Action::Decrement,
+        ];
+        for (n, mode) in Views::default().all().into_iter().enumerate() {
+            h.frame(mode, Vec::new());
+            let controls =
+                (h.nodes.iter()).filter(|(_, node)| takes.iter().any(|&a| node.supports_action(a)));
+            let nameless: Vec<_> = controls
+                .filter(|(_, node)| h.name(node).is_none_or(|s| s.is_empty()))
+                .map(|(_, node)| (node.role(), node.value().map(str::to_owned)))
+                .collect();
+            assert!(!h.nodes.is_empty(), "mode {n} draws a tree");
+            assert!(
+                nameless.is_empty(),
+                "mode {n} has nameless controls: {nameless:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pattern_d4_a_screen_reader_click_on_a_pad_toggles_its_step() {
+        let mut h = Harness::new();
+        let mut seq = seq::State::default();
+        assert!(
+            h.frame(&mut seq, Vec::new()).is_empty(),
+            "drawing asks nothing"
+        );
+        let click = Event::AccessKitActionRequest(ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: h.node(&Text::Pad.with(3)),
+            data: None,
+        });
+        let asked = h.frame(&mut seq, vec![click]);
+        let focus = Focus::of(&h.session).expect("a track in focus");
+        let toggle: Command = focus.toggle(2, &h.modes);
+        assert_eq!(asked, vec![Action::Edit(toggle)]);
+    }
+}

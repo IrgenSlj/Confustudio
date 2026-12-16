@@ -1626,7 +1626,7 @@ fn fonts() -> FontDefinitions {
 
 /// Styles egui's own widgets from `tokens`; `still`, nothing of theirs
 /// moves.
-fn dress(ctx: &Context, tokens: &Tokens, still: bool) {
+pub(crate) fn dress(ctx: &Context, tokens: &Tokens, still: bool) {
     let moving = egui::Style::default();
     ctx.all_styles_mut(|s| {
         style::apply(s, tokens);
