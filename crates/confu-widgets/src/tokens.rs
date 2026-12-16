@@ -237,6 +237,8 @@ pub enum Note {
 trait Kind {
     type Out;
     fn read(text: &str) -> Option<Self::Out>;
+    /// Scales `value` by `k` where it is a length.
+    fn scale(_value: &mut Self::Out, _k: f32) {}
 }
 
 struct Colour;
@@ -281,6 +283,9 @@ impl Kind for Length {
             Some(n) => number(n),
             None => (number(text)? == 0.0).then_some(0.0),
         }
+    }
+    fn scale(value: &mut f32, k: f32) {
+        *value *= k;
     }
 }
 
@@ -381,6 +386,13 @@ impl Kind for Shadow {
             })
             .collect()
     }
+    fn scale(value: &mut Vec<Layer>, k: f32) {
+        for layer in value {
+            layer.offset = layer.offset.map(|n| n * k);
+            layer.blur *= k;
+            layer.spread *= k;
+        }
+    }
 }
 
 impl Kind for Edges {
@@ -398,6 +410,9 @@ impl Kind for Edges {
             [top, right, bottom, left] => Some([top, right, bottom, left]),
             _ => None,
         }
+    }
+    fn scale(value: &mut [f32; 4], k: f32) {
+        *value = value.map(|n| n * k);
     }
 }
 
@@ -469,6 +484,10 @@ macro_rules! groups {
 
                 fn read(values: &Values) -> Result<Self, Error> {
                     Ok(Self { $($field: values.get::<$kind>($css)?,)* })
+                }
+
+                fn scale(&mut self, k: f32) {
+                    $(<$kind as Kind>::scale(&mut self.$field, k);)*
                 }
             }
         )*
@@ -713,6 +732,10 @@ macro_rules! styles {
             fn read(values: &Values) -> Result<Self, Error> {
                 Ok(Self { $($field: values.style($class)?,)* })
             }
+
+            fn scale(&mut self, k: f32) {
+                $(self.$field.size *= k;)*
+            }
         }
     };
 }
@@ -785,6 +808,21 @@ impl Tokens {
     /// The built-in sheets' `theme`.
     pub fn built_in(theme: &str) -> Result<Tokens, Error> {
         Tokens::read(&BUILT_IN, theme).map(|(tokens, _)| tokens)
+    }
+
+    /// The same look with every length `k` times as long: what draws
+    /// at the window's own size inside a scaled device.
+    pub fn scaled(&self, k: f32) -> Tokens {
+        let mut t = self.clone();
+        t.colours.scale(k);
+        t.shadows.scale(k);
+        t.sizes.scale(k);
+        t.motion.scale(k);
+        t.faces.scale(k);
+        t.pedal.scale(k);
+        t.speaker.scale(k);
+        t.styles.scale(k);
+        t
     }
 
     /// `theme` from `sheets` in order, a skin last, with what deserves a

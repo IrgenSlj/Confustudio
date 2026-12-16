@@ -3,6 +3,11 @@
 //! the device where the bench is too narrow, and the device never moves.
 //! Open or shut is device state with no undo step; a panel owns the
 //! fingers under it, and what it holds is a mode.
+//!
+//! A narrow window has no bench beside the device: there a panel is a
+//! drawer at the window's own size, full height from the window's left
+//! or up to the side keys, one at a time. A veil over the rest holds the
+//! device still until a tap on it or Escape shuts the drawer.
 
 use confu_song::descriptor;
 use confu_widgets::paint;
@@ -18,7 +23,7 @@ use crate::app::Action;
 use crate::bar::word;
 use crate::mode::{Cx, Mode, Views};
 use crate::seq::Focus;
-use crate::stage::OUTBOARD;
+use crate::stage::{self, OUTBOARD};
 use crate::view::{Asks, tip};
 
 /// A panel's width, in device points.
@@ -32,8 +37,12 @@ const HEAD: f32 = 56.0;
 const INSET: f32 = 20.0;
 /// The close key's icon.
 const CROSS: f32 = 16.0;
-/// Rows of the panel's list.
-const ROW: f32 = 28.0;
+/// A row of the panel's list, in its text's sizes.
+const ROW: f32 = 28.0 / 13.0;
+/// A drawer's width, in window pixels.
+const DRAWER: f32 = 360.0;
+/// The veil's black, out of 255.
+const VEIL: u8 = 110;
 
 /// Which side panels are open: both may be.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,6 +68,14 @@ enum Side {
 }
 
 impl Side {
+    /// Its drawer's name.
+    fn drawer(self) -> Text {
+        match self {
+            Self::Instrument => Text::InstrumentDrawer,
+            Self::Effects => Text::EffectsDrawer,
+        }
+    }
+
     /// Its region's name, the word in its head, and its close key's.
     fn words(self) -> [Text; 3] {
         match self {
@@ -101,17 +118,91 @@ fn place(side: Side, device: Rect, screen: Rect) -> Rect {
     Rect::from_min_max(pos2(x, top), pos2(x + WIDTH, bottom.max(top + HEAD)))
 }
 
-/// Draws the open panels over the device. `keys` are the keys that open
-/// them, which take the focus back when an X shuts one.
+/// Where the drawer on `side` lies: full height, `k` points a pixel,
+/// never past the side keys at the device's right.
+fn drawer(side: Side, device: Rect, screen: Rect, k: f32) -> Rect {
+    let right = device.right().min(screen.right());
+    let width = (DRAWER * k).min(right - screen.left()).max(HEAD * k);
+    let x = match side {
+        Side::Instrument => screen.left(),
+        Side::Effects => right - width,
+    };
+    Rect::from_min_size(pos2(x, screen.top()), vec2(width, screen.height()))
+}
+
+/// A child of `ui` over `rect` that a screen reader reads as `role`.
+fn node(ui: &mut Ui, rect: Rect, salt: Text, (role, label): (egui::accesskit::Role, Text)) -> Ui {
+    let child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .id_salt((salt, label))
+            .sense(Sense::click())
+            .accessibility_role(role)
+            .accessibility_label(label.name()),
+    );
+    // A region makes no response of its own: its bounds, for a screen
+    // reader to place it, are set here.
+    child
+        .ctx()
+        .accesskit_node_builder(child.unique_id(), |node| {
+            node.set_bounds(egui::accesskit::Rect {
+                x0: rect.min.x.into(),
+                y0: rect.min.y.into(),
+                x1: rect.max.x.into(),
+                y1: rect.max.y.into(),
+            });
+        });
+    child
+}
+
+/// The veil over the window under a drawer: it holds every finger and
+/// key off the device, and a tap on it shuts the drawer.
+fn veil(ui: &Ui, screen: Rect, (key, refocus): (Id, &mut Option<Id>), asks: &mut Asks) {
+    egui::Area::new(Id::unique("drawer veil"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .constrain(false)
+        .show(ui.ctx(), |ui| {
+            let layer = ui.layer_id();
+            ui.ctx().memory_mut(|m| m.set_modal_layer(layer));
+            let r = ui.interact(screen, ui.make_persistent_id("veil"), Sense::click());
+            let black = egui::Color32::from_black_alpha(VEIL);
+            ui.painter().rect_filled(screen, 0.0, black);
+            if r.clicked() {
+                asks.actions.push(Action::Panels(Panels::default()));
+                *refocus = Some(key);
+            }
+        });
+    asks.over.push(screen);
+}
+
+/// Draws the open panels over the device, or on a narrow window, at
+/// `scale` pixels a point, the drawer. `keys` are the keys that open
+/// them, which take the focus back when a panel shuts.
 pub fn show(
     ui: &Ui,
     (views, cx): (&mut Views, &Cx<'_>),
-    device: Rect,
+    (device, scale): (Rect, f32),
     (close, keys): (&Icon, [Id; 2]),
     asks: &mut Asks,
 ) {
+    views.keys = Some(keys);
     let open = views.panels;
+    if !open.any() {
+        if let Some(key) = views.refocus.take() {
+            ui.memory_mut(|m| m.request_focus(key));
+        }
+        return;
+    }
     let screen = ui.ctx().content_rect();
+    let narrow = stage::narrow(screen.size() * scale);
+    let k = if narrow { 1.0 / scale } else { 1.0 };
+    let tokens = narrow.then(|| cx.tokens.scaled(k));
+    let cx = &Cx {
+        tokens: tokens.as_ref().unwrap_or(cx.tokens),
+        ..*cx
+    };
+    let mut refocus = None;
     let sides = [
         (Side::Instrument, open.instrument, keys[0]),
         (Side::Effects, open.effects, keys[1]),
@@ -120,39 +211,39 @@ pub fn show(
         if !shown {
             continue;
         }
-        let rect = place(side, device, screen);
+        let (rect, order) = if narrow {
+            veil(ui, screen, (key, &mut refocus), asks);
+            (drawer(side, device, screen, k), egui::Order::Foreground)
+        } else {
+            (place(side, device, screen), egui::Order::Middle)
+        };
         let [region, kind, shut] = side.words();
         egui::Area::new(Id::unique(("side panel", region)))
-            .order(egui::Order::Middle)
+            .order(order)
             .fixed_pos(rect.min)
             .constrain(false)
             .show(ui.ctx(), |ui| {
-                let ui = &mut ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect)
-                        .id_salt(("panel", region))
-                        .sense(Sense::click())
-                        .accessibility_role(egui::accesskit::Role::Region)
-                        .accessibility_label(region.name()),
-                );
+                let role = egui::accesskit::Role::Region;
+                let ui = &mut if narrow {
+                    let dialog = (egui::accesskit::Role::Dialog, side.drawer());
+                    node(
+                        &mut node(ui, rect, region, dialog),
+                        rect,
+                        region,
+                        (role, region),
+                    )
+                } else {
+                    node(ui, rect, region, (role, region))
+                };
                 ui.set_min_size(rect.size());
-                // A region makes no response of its own: its bounds, for a
-                // screen reader to place it, are set here.
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-                    node.set_bounds(egui::accesskit::Rect {
-                        x0: rect.min.x.into(),
-                        y0: rect.min.y.into(),
-                        x1: rect.max.x.into(),
-                        y1: rect.max.y.into(),
-                    });
-                });
                 body(ui, rect, cx.tokens);
-                if head(ui, rect, (kind, shut), (close, cx)) {
+                if head(ui, (rect, k), (kind, shut), (close, cx)) {
                     asks.actions.push(Action::Panels(side.shut(open)));
-                    ui.memory_mut(|m| m.request_focus(key));
+                    refocus = Some(key);
                 }
-                let inside = rect.shrink2(vec2(INSET, 0.0));
-                let inside = Rect::from_min_max(pos2(inside.left(), rect.top() + HEAD), inside.max);
+                let inside = rect.shrink2(vec2(INSET * k, 0.0));
+                let top = rect.top() + HEAD * k;
+                let inside = Rect::from_min_max(pos2(inside.left(), top), inside.max);
                 let mode: &mut dyn Mode = match side {
                     Side::Instrument => &mut views.instrument,
                     Side::Effects => &mut views.effects,
@@ -163,6 +254,7 @@ pub fn show(
             });
         asks.over.push(rect);
     }
+    views.refocus = refocus.or(views.refocus);
 }
 
 /// The enclosure: the body's face with its shadow and four screws.
@@ -187,13 +279,14 @@ fn body(ui: &Ui, rect: Rect, tokens: &Tokens) {
 /// Says whether the X was pressed.
 fn head(
     ui: &mut Ui,
-    rect: Rect,
+    (rect, k): (Rect, f32),
     (kind, shut): (Text, Text),
     (close, cx): (&Icon, &Cx<'_>),
 ) -> bool {
     let tokens = cx.tokens;
     let (c, s) = (&tokens.colours, &tokens.sizes);
-    let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD)).shrink2(vec2(INSET, 0.0));
+    let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD * k));
+    let head = head.shrink2(vec2(INSET * k, 0.0));
     let key = Rect::from_center_size(
         pos2(
             head.right() - s.touch_min / 2.0 + s.space_2,
@@ -236,17 +329,17 @@ fn head(
     let r = ui.interact(key, ui.make_persistent_id(shut), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, shut.name()));
     let r = tip(r, shut);
-    let size = vec2(CROSS, CROSS * close.view.height() / close.view.width());
+    let size = vec2(1.0, close.view.height() / close.view.width()) * CROSS * k;
     close.paint(&painter, Rect::from_center_size(key.center(), size), ink);
     if r.has_focus() {
         let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
         let corners = CornerRadius::same(round(s.radius_round));
-        painter.rect_stroke(key.shrink(4.0), corners, ring, StrokeKind::Inside);
+        painter.rect_stroke(key.shrink(4.0 * k), corners, ring, StrokeKind::Inside);
     }
     painter.hline(
-        rect.x_range().shrink(INSET),
-        rect.top() + HEAD - 0.5,
-        Stroke::new(1.0, colour(c.edge)),
+        rect.x_range().shrink(INSET * k),
+        rect.top() + HEAD * k - 0.5 * k,
+        Stroke::new(k, colour(c.edge)),
     );
     // On the release, not the press: a press would shut the panel under
     // the finger, and its release, landing elsewhere, take the focus.
@@ -256,8 +349,9 @@ fn head(
 /// One line of a panel's list, in its ink, read as written.
 fn line(ui: &mut Ui, rect: Rect, at: usize, text: &str, ink: egui::Color32, tokens: &Tokens) {
     let style = &tokens.styles.ui_13;
-    let top = rect.top() + tokens.sizes.space_3 + at as f32 * ROW;
-    let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), ROW));
+    let height = style.size * ROW;
+    let top = rect.top() + tokens.sizes.space_3 + at as f32 * height;
+    let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), height));
     if row.bottom() > rect.bottom() {
         return;
     }

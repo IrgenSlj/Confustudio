@@ -419,11 +419,14 @@ impl App {
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
         let root = input.viewports.entry(ViewportId::ROOT).or_default();
         root.native_pixels_per_point = Some(root.native_pixels_per_point.unwrap_or(1.0) * scale);
+        // A drawer's veil covers the zoom keys too.
+        let narrow = stage::narrow(self.window);
+        let bare = !(narrow && self.views.panels.any());
         let bench = Bench {
             device: self.stage.device(self.window) / scale,
             scale,
-            fit: self.stage.zoom() > 1.0,
-            zoom_in: stage::narrow(self.window) && self.stage.zoom() < stage::MAX_ZOOM,
+            fit: bare && self.stage.zoom() > 1.0,
+            zoom_in: bare && narrow && self.stage.zoom() < stage::MAX_ZOOM,
         };
         // A resting finger still holds its control, and its pad.
         for grip in &self.grips {
@@ -469,6 +472,14 @@ impl App {
             && input.events.iter().any(escape)
         {
             asks.actions.push(Action::Panels(Panels::default()));
+            // The focus goes back to the key of the panel it was in.
+            self.views.refocus = (self.views.keys).map(|[instrument, fx]| {
+                if self.views.panels.instrument {
+                    instrument
+                } else {
+                    fx
+                }
+            });
         }
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's
@@ -992,7 +1003,15 @@ impl App {
             }
             Action::Fit => self.view(Stage::FIT),
             Action::Area(area) => core::mem::replace(&mut self.views.area, area) != area,
-            Action::Panels(open) => core::mem::replace(&mut self.views.panels, open) != open,
+            Action::Panels(mut open) => {
+                // A narrow window has room for one drawer: the newest.
+                let was = self.views.panels;
+                if open.instrument && open.effects && stage::narrow(self.window) {
+                    open.instrument = !was.instrument;
+                    open.effects = was.instrument;
+                }
+                core::mem::replace(&mut self.views.panels, open) != open
+            }
             Action::Select(change) => {
                 self.views.seq.pinned |= matches!(change, Select::Bar(_));
                 // On the device the pattern chosen is the one that

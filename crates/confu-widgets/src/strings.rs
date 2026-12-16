@@ -64,6 +64,8 @@ strings! {
     // The side panels.
     InstrumentPanel: "Instrument";
     EffectsRack: "Effects rack";
+    InstrumentDrawer: "Instrument drawer";
+    EffectsDrawer: "Effects drawer";
     Effect: "Effect";
     ClosePanel: "Close panel";
     CloseEffects: "Close effects";

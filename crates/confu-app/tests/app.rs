@@ -2634,6 +2634,69 @@ fn the_side_tabs_bring_up_their_views() {
 /// shuts its panel again, or the panel's X, which hands the focus back to
 /// the key; Escape shuts both, and none of it is an undo step.
 #[test]
+fn portrait_drawers_open_at_native_size_without_moving_the_device() {
+    let window = vec2(390.0, 640.0);
+    let mut d = Driver::sized(window);
+    let (instrument, rack) = (Text::InstrumentPanel.name(), Text::EffectsRack.name());
+    let (sound, fx) = (Text::InstrumentKey.name(), Text::Fx.name());
+    let device = |d: &Driver| [d.centre(Text::Play.name()), d.centre(fx)];
+    let still = device(&d);
+    // In pixels, as the page measures.
+    let bounds = |d: &Driver, name| {
+        let b = d.node(name).bounds().expect("bounds");
+        let k = f64::from(d.scale());
+        (b.x0 * k, b.x1 * k)
+    };
+
+    d.tap(sound);
+    d.frame(Vec::new());
+    let drawer = Text::InstrumentDrawer.name();
+    assert_eq!(d.node(drawer).role(), Role::Dialog);
+    let (left, right) = bounds(&d, instrument);
+    assert!(left.abs() < 0.5, "from the window's left: {left}");
+    assert!(
+        right - left > 300.0,
+        "at the window's own size: {}",
+        right - left
+    );
+    // The drawer holds the fingers under it: a pad there stays dark.
+    let under = d.pads().into_iter().find(|p| f64::from(p.x) < right - 8.0);
+    d.tap_at(under.expect("a pad under the drawer"));
+    d.frame(Vec::new());
+    assert!(!d.can_undo() && d.shows(drawer), "the device is held still");
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(drawer) && !d.shows(instrument), "Escape shuts it");
+    assert_eq!(d.focused().as_deref(), Some(sound), "the focus goes back");
+
+    d.tap(fx);
+    d.frame(Vec::new());
+    assert_eq!(d.node(Text::EffectsDrawer.name()).role(), Role::Dialog);
+    let (_, right) = bounds(&d, rack);
+    let (key, _) = bounds(&d, fx);
+    assert!(
+        right <= key + 0.5,
+        "short of the side keys: {right} > {key}"
+    );
+    d.key("KeyI", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(
+        d.shows(instrument) && !d.shows(rack),
+        "one drawer at a time"
+    );
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(rack) && !d.shows(instrument));
+    // The veil over the rest shuts the drawer: above the side keys.
+    d.tap_at(pos2(window.x - 6.0, 6.0));
+    d.frame(Vec::new());
+    assert!(!d.shows(rack) && !d.on(fx), "a tap on the veil shuts it");
+    assert_eq!(d.focused().as_deref(), Some(fx));
+    assert!(!d.can_undo(), "no undo step");
+    assert_eq!(device(&d), still, "the device never moves");
+}
+
+#[test]
 fn side_panels_open_on_their_keys_and_close_on_the_key_or_their_x() {
     let mut d = Driver::sized(vec2(1440.0, 900.0));
     let (instrument, rack) = (Text::InstrumentPanel.name(), Text::EffectsRack.name());

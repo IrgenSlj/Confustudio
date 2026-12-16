@@ -85,6 +85,12 @@ pub struct Views {
     pub mixer: mixer::State,
     /// Which side panels are open.
     pub panels: Panels,
+    /// The keys that open them, as last drawn: a panel shut takes the
+    /// focus back to its key.
+    pub keys: Option<[egui::Id; 2]>,
+    /// The key to take the focus once its panel has shut: a drawer's
+    /// veil keeps it in the drawer while it shows.
+    pub refocus: Option<egui::Id>,
     /// The instrument panel.
     pub instrument: panel::Instrument,
     /// The effects rack.

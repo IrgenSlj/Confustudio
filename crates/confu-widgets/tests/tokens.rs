@@ -365,3 +365,16 @@ fn pattern_d5_egui_wears_the_theme() {
         assert_eq!(s.text_styles[&egui::TextStyle::Monospace].size, 13.0);
     }
 }
+
+#[test]
+fn scaled_tokens_stretch_lengths_alone() {
+    let tokens = Tokens::built_in("stage").expect("built in");
+    let big = tokens.scaled(2.0);
+    assert_eq!(big.sizes.space_3, tokens.sizes.space_3 * 2.0);
+    assert_eq!(big.styles.ui_13.size, tokens.styles.ui_13.size * 2.0);
+    assert_eq!(big.styles.ui_13.leading, tokens.styles.ui_13.leading);
+    let (a, b) = (&tokens.shadows.device[0], &big.shadows.device[0]);
+    assert_eq!((b.blur, b.offset[1]), (a.blur * 2.0, a.offset[1] * 2.0));
+    assert_eq!(big.colours, tokens.colours);
+    assert_eq!(big.motion, tokens.motion);
+}

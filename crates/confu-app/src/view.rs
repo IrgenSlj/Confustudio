@@ -242,7 +242,8 @@ pub fn show(
             );
             gear(ui, chassis.device, tokens, &mut asks.actions);
             let keys = (&icons.close, [instrument, fx]);
-            crate::panel::show(ui, (middle.views, &middle.cx), chassis.device, keys, asks);
+            let at = (chassis.device, bench.scale);
+            crate::panel::show(ui, (middle.views, &middle.cx), at, keys, asks);
         });
     bench_keys(ui, tokens, bench, asks);
 }
