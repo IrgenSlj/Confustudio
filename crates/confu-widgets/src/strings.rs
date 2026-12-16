@@ -305,6 +305,9 @@ strings! {
     RatchetSaid: "Ratch {}";
     NoteLengthSaid: "Len {}";
     TrackColour: "Track colour";
+    TrackName: "Track name";
+    DeleteTrack: "Delete track";
+    ConfirmDelete: "Confirm delete";
     TrackColourOf: "Track colour: {}";
     Colour: "Colour";
     Palette: "Palette";

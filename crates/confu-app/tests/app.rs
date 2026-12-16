@@ -3254,3 +3254,67 @@ fn edits_and_saves_a_real_song_through_the_designed_controls() {
     assert!(d.shows(&format!("{name} mute")), "the mixer shows");
     assert_eq!(d.app.session().project().to_json(), saved, "no edit lost");
 }
+
+/// The track's actions in the instrument panel: its name typed and
+/// kept, Delete track asked twice, and undo giving back the exact lane,
+/// its place, steps and voice; the name saves with the song.
+#[test]
+fn track_edits_persist_and_undo_restores_the_exact_lane() {
+    let window = vec2(1440.0, 900.0);
+    let mut d = Driver::sized(window);
+    d.focus_track("Bass");
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    let field = Text::TrackName.name();
+    assert_eq!(d.node(field).value(), Some("Bass"));
+    d.tap(field);
+    d.frame(Vec::new());
+    assert_eq!(d.focused().as_deref(), Some(field));
+    d.key("KeyA", Modifiers::COMMAND);
+    d.type_text("Pluck");
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    let bass = d.track("Pluck");
+    assert!(d.on("Pluck"), "renamed, still selected");
+    assert!(d.sent().is_empty(), "the letters played no notes");
+
+    // Escape takes a delete asked back; the panel stays.
+    d.tap(Text::DeleteTrack.name());
+    d.frame(Vec::new());
+    assert!(d.shows(Text::ConfirmDelete.name()), "asked once more");
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::DeleteTrack.name()), "taken back");
+    assert!(d.shows(Text::InstrumentPanel.name()), "the panel stays");
+
+    let before = d.app.session().project().clone();
+    let count = before.tracks().len();
+    d.tap(Text::DeleteTrack.name());
+    d.frame(Vec::new());
+    d.tap(Text::ConfirmDelete.name());
+    d.frame(Vec::new());
+    let after = d.app.session().project();
+    assert_eq!(after.tracks().len(), count - 1);
+    assert!(!d.shows("Pluck"), "deleted");
+    assert!(
+        after
+            .topology()
+            .voice(before.tracks()[bass].target)
+            .is_none(),
+        "its voice went with it"
+    );
+
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(
+        *d.app.session().project(),
+        before,
+        "undo gives the exact lane back"
+    );
+    assert_eq!(d.track("Pluck"), bass, "in its place");
+
+    let saved = d.app.session().project().to_json();
+    let mut again = Driver::with(Project::from_json(&saved).expect("a project"), window);
+    again.frame(Vec::new());
+    assert!(again.shows("Pluck"), "the name saves with the song");
+}

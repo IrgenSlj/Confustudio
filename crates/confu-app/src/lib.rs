@@ -1,6 +1,7 @@
 //! The interface: the open song, its screens, and the link that keeps a
 //! running engine in step with it (see docs/ARCHITECTURE.md, D4 and C12).
 
+mod actions;
 pub mod app;
 mod banks;
 mod bar;
