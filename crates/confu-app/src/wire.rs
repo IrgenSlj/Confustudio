@@ -18,6 +18,22 @@ use confu_surface::{Phase, Point, Touch};
 use crate::app::Frame;
 use crate::link::Message;
 
+/// The slots of the status card's lines, in the order it shows them.
+pub mod note {
+    /// The transport and the engine's load.
+    pub const STATE: u16 = 0;
+    /// The last thing the page told, such as an engine that stopped.
+    pub const TOLD: u16 = 1;
+    /// How long a press takes to sound.
+    pub const PRESS: u16 = 2;
+    /// The MIDI devices.
+    pub const MIDI: u16 = 3;
+    /// The engine's build and the audio's rate.
+    pub const ENGINE: u16 = 4;
+    /// What the browser lacks.
+    pub const HOST: u16 = 5;
+}
+
 /// Input kinds, page to app.
 pub mod input {
     /// `width, height: f32` in CSS pixels, `pixels_per_point: f32`.
@@ -56,6 +72,9 @@ pub mod input {
     /// The page's hidden "Screen reader" button switched touch through
     /// the mirror: `on: u32`.
     pub const READER: u16 = 14;
+    /// One line of what the page says about itself, for the status card:
+    /// `slot: u32` (one of [`note`]), then UTF-8 text.
+    pub const NOTE: u16 = 15;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -203,6 +222,8 @@ pub enum Host {
     Act(u32, u32, f64),
     /// The screen reader switched on or off, for [`crate::App::reader`].
     Reader(bool),
+    /// A line the page says in a slot, for [`crate::App::note`].
+    Note(u32, String),
 }
 
 impl Page {
@@ -329,6 +350,7 @@ impl Page {
             input::MOTION => host.push(Host::Motion(f.u32()? != 0)),
             input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
             input::READER => host.push(Host::Reader(f.u32()? != 0)),
+            input::NOTE => host.push(Host::Note(f.u32()?, f.text()?.to_owned())),
             _ => {}
         }
         Some(())
@@ -869,7 +891,11 @@ mod tests {
             .push(input::TRANSPORT, &input::STOP.to_le_bytes())
             .push(input::WORK, &1.5f32.to_le_bytes())
             .push(input::MOTION, &1_u32.to_le_bytes())
-            .push(input::READER, &1_u32.to_le_bytes());
+            .push(input::READER, &1_u32.to_le_bytes())
+            .push(
+                input::NOTE,
+                &[&2_u32.to_le_bytes()[..], "MIDI: Keys.".as_bytes()].concat(),
+            );
         let (input, host, malformed) = read(&mut page, &r);
         assert_eq!(malformed, None);
         assert_eq!(
@@ -891,6 +917,7 @@ mod tests {
                 Host::Work(1.5),
                 Host::Motion(true),
                 Host::Reader(true),
+                Host::Note(2, "MIDI: Keys.".to_owned()),
             ]
         );
     }
@@ -1153,9 +1180,13 @@ mod tests {
     fn the_page_reads_the_record_kinds_written_here() {
         let here = include_str!("wire.rs");
         let page = include_str!("../../confu-web/js/ui.js");
-        for (module, table) in [("input", "IN"), ("output", "OUT")] {
+        for (module, table, least) in [
+            ("input", "IN", 8),
+            ("output", "OUT", 8),
+            ("note", "NOTE", 5),
+        ] {
             let kinds = kinds_here(here, module);
-            assert!(kinds.len() > 8, "{module}: {kinds:?}");
+            assert!(kinds.len() > least, "{module}: {kinds:?}");
             assert_eq!(kinds, kinds_there(page, table), "{table}");
         }
     }

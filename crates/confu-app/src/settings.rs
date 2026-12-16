@@ -15,8 +15,8 @@ pub const VERSION: u32 = 1;
 /// The device's settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
-    /// Whether the engine's load shows small on the screen.
-    pub cpu: bool,
+    /// Whether the status card shows on the screen.
+    pub status: bool,
     /// Whether the metronome clicks every beat while playing.
     pub click: bool,
     /// Which key runs which command.
@@ -28,7 +28,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            cpu: true,
+            status: true,
             click: false,
             keys: Keymap::defaults(),
             reader: false,
@@ -43,8 +43,8 @@ impl Settings {
         let Ok(value) = confu_json::parse(text) else {
             return settings;
         };
-        if let Some(&Value::Bool(cpu)) = value.get("cpu") {
-            settings.cpu = cpu;
+        if let Some(&Value::Bool(status)) = value.get("status") {
+            settings.status = status;
         }
         if let Some(&Value::Bool(click)) = value.get("click") {
             settings.click = click;
@@ -74,8 +74,8 @@ impl Settings {
     /// differ from the defaults, the screen reader only when on.
     pub fn write(&self) -> String {
         let mut text = format!(
-            "{{\"version\":{VERSION},\"cpu\":{},\"click\":{}",
-            self.cpu, self.click
+            "{{\"version\":{VERSION},\"status\":{},\"click\":{}",
+            self.status, self.click
         );
         if self.reader {
             text.push_str(",\"reader\":true");
@@ -104,12 +104,12 @@ mod tests {
     #[test]
     fn settings_read_back_what_they_write() {
         let off = Settings {
-            cpu: false,
+            status: false,
             click: true,
             ..Settings::default()
         };
         assert_eq!(Settings::read(&off.write()), off);
-        assert_eq!(off.write(), r#"{"version":1,"cpu":false,"click":true}"#);
+        assert_eq!(off.write(), r#"{"version":1,"status":false,"click":true}"#);
         let reader = Settings {
             reader: true,
             ..Settings::default()
@@ -123,14 +123,14 @@ mod tests {
 
     #[test]
     fn settings_keep_what_they_know_and_default_the_rest() {
-        let newer = r#"{"version":9,"cpu":false,"dazzle":true}"#;
+        let newer = r#"{"version":9,"status":false,"dazzle":true}"#;
         let kept = Settings {
-            cpu: false,
+            status: false,
             ..Settings::default()
         };
         assert_eq!(Settings::read(newer), kept);
         // A text from before the click keeps it off.
-        assert_eq!(Settings::read(r#"{"version":1,"cpu":false}"#), kept);
+        assert_eq!(Settings::read(r#"{"version":1,"status":false}"#), kept);
         // Keys moved: kept by the commands they left and joined.
         let mut moved = Settings::default();
         let mixer = Command::Show(View::Mixer);
@@ -142,14 +142,14 @@ mod tests {
         let text = moved.write();
         assert_eq!(
             text,
-            r#"{"version":1,"cpu":true,"click":false,"keys":{"Show(Sequencer)":[],"Show(Mixer)":["KeyQ"]}}"#
+            r#"{"version":1,"status":true,"click":false,"keys":{"Show(Sequencer)":[],"Show(Mixer)":["KeyQ"]}}"#
         );
         assert_eq!(Settings::read(&text), moved);
         // A key or command this build does not know is left out, and so
         // is a note key, which no command may take.
         let odd = r#"{"keys":{"Show(Mixer)":["KeyZ"],"Dazzle":["KeyQ"],"Fit":[3]}}"#;
         assert_eq!(Settings::read(odd), Settings::default());
-        for broken in ["", "{", "[]", r#"{"cpu":"no"}"#, r#"{"version":1}"#] {
+        for broken in ["", "{", "[]", r#"{"status":"no"}"#, r#"{"version":1}"#] {
             assert_eq!(Settings::read(broken), Settings::default(), "{broken}");
         }
     }

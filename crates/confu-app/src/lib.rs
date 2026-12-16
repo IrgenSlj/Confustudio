@@ -6,6 +6,7 @@ pub mod app;
 mod band;
 mod banks;
 mod bar;
+mod card;
 mod chassis;
 mod colour;
 pub mod control;

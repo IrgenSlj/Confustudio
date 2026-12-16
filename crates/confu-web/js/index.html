@@ -14,9 +14,10 @@
      draws the focus. */
   #mirror { position: absolute; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
   .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  /* One line, whatever it says, so the device above never moves: a
-     longer line scrolls sideways. */
-  footer { padding: 4px 8px; display: flex; gap: 16px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  /* Shown only when the interface cannot start: else its lines show in
+     the device's status card. */
+  footer { padding: 8px; }
+  footer span { display: block; }
 </style>
 </head>
 <body>
@@ -25,8 +26,9 @@
   <div id="mirror" role="region" aria-label="CONFUstudio"></div>
 </main>
 <div id="said" class="unseen" aria-live="polite"></div>
-<footer>
-  <span id="state">Opening the song.</span>
+<footer hidden>
+  <span id="state"></span>
+  <span id="told"></span>
   <span id="press"></span>
   <span id="midi"></span>
   <span id="engine"></span>
@@ -37,15 +39,22 @@ import { Audio } from './host.js';
 import { Life, capabilities, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
-import { Interface, TRANSPORT } from './ui.js';
+import { Interface, NOTE, TRANSPORT } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
-const say = (text) => ($('state').textContent = text);
+// Each line the page says about itself, kept in the footer and shown in
+// the device's status card.
+const line = (id, slot) => (text) => {
+  $(id).textContent = text;
+  ui?.note(slot, text);
+};
+const say = line('state', NOTE.STATE);
+const told = line('told', NOTE.TOLD);
 // What a listener needs to hear goes to the live region too; the
 // playback telemetry is only shown.
 const speech = new Speech($('said'));
 const tell = (text) => {
-  say(text);
+  told(text);
   speech.say(text);
 };
 let audio;
@@ -59,7 +68,7 @@ const missing = {
 };
 const can = capabilities();
 const lacks = Object.keys(missing).filter((name) => !can.includes(name)).map((name) => missing[name]);
-$('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.` : '';
+const lacking = lacks.length ? `This browser has no ${lacks.join(', ')}.` : '';
 
 // The interface draws at once and the engine starts behind it; its audio
 // waits for the first touch or key anywhere, as a browser asks. Records
@@ -75,6 +84,7 @@ const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } c
 const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
 const song = unable ? '' : await (await fetch('song.json', { cache: 'no-cache' })).text();
 let ui;
+line('host', NOTE.HOST)(lacking);
 if (unable) tell(unable);
 else try {
   // A theme by name in the address, else the look the device last
@@ -85,11 +95,12 @@ else try {
   ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);
-  say('Stopped.');
+  for (const id of ['state', 'told', 'press', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);
   $('ui').focus({ preventScroll: true });
 } catch (error) {
   tell(`The interface did not start: ${error.message}`);
 }
+if (!ui) document.querySelector('footer').hidden = false;
 
 let context;
 let starting = false;
@@ -105,8 +116,8 @@ const begin = async () => {
       state: () => ui.patch(),
     });
     const h = audio.hello;
-    $('engine').textContent = `Engine ${h.engine.join('.')}, protocol ${h.protocol}, ${h.sampleRate} Hz, `
-      + `blocks of ${h.maxBlock}${h.flags & 1 ? ', SIMD' : ''}.`;
+    line('engine', NOTE.ENGINE)(`Engine ${h.engine.join('.')}, protocol ${h.protocol}, ${h.sampleRate} Hz, `
+      + `blocks of ${h.maxBlock}${h.flags & 1 ? ', SIMD' : ''}.`);
     const life = new Life({
       onplay: () => audio.status?.playing || ui.transport(TRANSPORT.PLAY_PAUSE),
       onstop: () => audio.status?.playing && ui.transport(TRANSPORT.PLAY_PAUSE),
@@ -132,7 +143,7 @@ const begin = async () => {
     };
     audio.onfailure = (error) => tell(`The audio stopped: ${error.message}. Reload the page.`);
     audio.onwarning = tell;
-    audio.onpress = (ms) => ($('press').textContent = `Press to sound: ${Math.round(ms)} ms.`);
+    audio.onpress = (ms) => line('press', NOTE.PRESS)(`Press to sound: ${Math.round(ms)} ms.`);
     ui.onload = (patch) => audio.load(patch).catch((error) => tell(`The engine refused the song: ${error.message}`));
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);
@@ -145,10 +156,10 @@ const begin = async () => {
       send: (bytes) => audio.edit(bytes),
       frameAt: (timeStamp) => audio.frameAt(timeStamp),
       store: { get: () => kept(MIDI), set: keep(MIDI) },
-      onchange: (names) => ($('midi').textContent = names.length ? `MIDI: ${names.join(', ')}.` : ''),
+      onchange: (names) => line('midi', NOTE.MIDI)(names.length ? `MIDI: ${names.join(', ')}.` : ''),
     }).then((opened) => {
       midi = opened.midi;
-      if (opened.why) $('midi').textContent = opened.why;
+      if (opened.why) line('midi', NOTE.MIDI)(opened.why);
     });
   } catch (error) {
     tell(`The engine did not start: ${error.message}`);

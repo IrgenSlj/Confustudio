@@ -144,11 +144,14 @@ pub fn show(
             );
             match sheet {
                 Sheet::Settings => {
-                    let cpu = device.settings.cpu;
+                    let status = device.settings.status;
                     let first = Rect::from_min_size(body.min, vec2(body.width(), row));
-                    if keys.key(ui, first, Text::CpuOnScreen, Some(cpu)).clicked() {
+                    if keys
+                        .key(ui, first, Text::StatusOnScreen, Some(status))
+                        .clicked()
+                    {
                         actions.push(Action::Settings(Settings {
-                            cpu: !cpu,
+                            status: !status,
                             ..device.settings.clone()
                         }));
                     }

@@ -6,7 +6,9 @@
 import { Mirror } from './mirror.js';
 import { stopwatch } from './stopwatch.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15 };
+/** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
+export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
@@ -413,6 +415,19 @@ export class Interface {
         this.request();
       },
     });
+  }
+
+  /** Says `text` in the status card's `slot` (`NOTE`), when it changed. */
+  note(slot, text) {
+    this.notes ??= [];
+    if (this.notes[slot] === text) return;
+    this.notes[slot] = text;
+    const bytes = new TextEncoder().encode(text);
+    this.records.push(IN.NOTE, 4 + bytes.length, (v, at) => {
+      v.setUint32(at, slot, true);
+      this.records.bytes.set(bytes, at + 4);
+    });
+    this.request();
   }
 
   /** The page asks a control, by its mirror's number, to act (`ACT`). */

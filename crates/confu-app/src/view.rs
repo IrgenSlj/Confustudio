@@ -6,8 +6,6 @@
 
 use core::time::Duration;
 
-use confu_engine::Step;
-use confu_engine::load;
 use confu_engine::status::{self, Status};
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
@@ -22,12 +20,13 @@ use confu_widgets::vector::{Icon, Icons};
 use egui::accesskit::{self, ActionData};
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
-    Align2, Event, EventFilter, FontFamily, FontId, Key, PointerButton, Pos2, Rect, Response,
-    Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Event, EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 
 use crate::app::Action;
 use crate::bar;
+use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param, Target};
 use crate::mode::{Area, Cx, Views};
@@ -89,10 +88,6 @@ const ICON_MOST: f32 = 56.0;
 /// How far the Zoom in key moves in.
 const ZOOM_IN: f32 = 1.5;
 
-/// The engine's load at the display's foot, this far in from both
-/// edges, and its ink's opacity while the load is easy.
-const CPU_INSET: f32 = 10.0;
-const CPU_OPACITY: f32 = 0.55;
 /// The settings gear: a ring of small teeth and a hole, its centre on
 /// the right edge this far down, turned a little; only its outer half
 /// shows, the rest under the edge.
@@ -165,6 +160,8 @@ pub struct Glass<'a> {
     pub engine: Option<Status>,
     /// The device's settings.
     pub settings: &'a Settings,
+    /// What the page says about itself, for the status card.
+    pub notes: &'a Notes,
     /// The screensaver, the host's clock in milliseconds, and whether
     /// motion is reduced.
     pub saver: (&'a mut Saver, f64, bool),
@@ -236,9 +233,9 @@ pub fn show(
                 let state = (middle.views.wheel, mixer, held);
                 let wheel = screen::wheel(chassis.glass());
                 crate::sliders::show(ui, wheel, session, state, tokens, asks);
-                if let Some(status) = glass.engine.filter(|_| glass.settings.cpu) {
-                    cpu(ui, &chassis, &status, tokens);
-                }
+                let card = (glass.engine.as_ref(), glass.notes, glass.settings.status);
+                let display = screen::display(chassis.glass());
+                crate::card::show(ui, display, card, tokens, &mut asks.actions);
                 saver.ripple(ui, now, still);
             }
             band(ui, chassis.under, row, |ui| {
@@ -883,38 +880,6 @@ pub(crate) fn pressed(ui: &Ui, r: &Response) -> bool {
     });
     (landed && (r.is_pointer_button_down_on() || r.clicked()))
         || (r.clicked() && !r.clicked_by(PointerButton::Primary))
-}
-
-/// The engine's load, small at the glass's top right: muted while it is
-/// easy, amber from where the engine starts to ease off, or while it has.
-fn cpu(ui: &Ui, chassis: &Chassis, status: &Status, tokens: &Tokens) {
-    let c = &tokens.colours;
-    let percent = (status.load * 100.0).round().clamp(0.0, 999.0);
-    let value = format!("{percent:.0}%");
-    let strained = status.load >= load::HIGH || status.step() != Step::Full;
-    let ink = if strained {
-        colour(c.orange_led)
-    } else {
-        colour(c.screen_ink).gamma_multiply(CPU_OPACITY)
-    };
-    let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
-    let painter = ui.painter();
-    let galley = painter.layout_no_wrap(Text::CpuIs.with(&value), font, ink);
-    // The display's foot, clear of the slider wheel.
-    let display = screen::display(chassis.glass());
-    let corner = display.right_bottom() - vec2(CPU_INSET, CPU_INSET);
-    let rect = Align2::RIGHT_BOTTOM.anchor_size(corner, galley.size());
-    painter.galley(rect.min, galley, ink);
-    let r = ui.interact(rect, ui.make_persistent_id("cpu"), Sense::hover());
-    ui.ctx().accesskit_node_builder(r.id, |node| {
-        node.set_role(accesskit::Role::Meter);
-        node.set_label(Text::Cpu.name());
-        node.set_min_numeric_value(0.0);
-        node.set_max_numeric_value(100.0);
-        node.set_numeric_value(f64::from(percent));
-        node.set_value(value);
-    });
-    tip(r, Text::Cpu);
 }
 
 /// The settings gear, half out from under the device's right edge: a

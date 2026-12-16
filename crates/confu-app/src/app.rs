@@ -30,6 +30,7 @@ use egui::{
 
 use crate::banks::{self, BankId};
 use crate::bar;
+use crate::card::Notes;
 use crate::control::{Control, Held};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
@@ -106,6 +107,9 @@ pub enum Action {
     Look,
     /// Switch the window to full screen and back.
     Full,
+    /// Close the status card: off in the settings, what the page told let
+    /// go.
+    Dismiss,
     /// Zoom the device by this much about the window's centre.
     Zoom(f32),
     /// Show the whole device.
@@ -302,6 +306,8 @@ pub struct App {
     moded: Option<BlockId>,
     /// The engine's last status, and when it came.
     engine: Option<(Status, f64)>,
+    /// What the page says about itself, for the status card.
+    notes: Notes,
     /// The device's settings; their text, changed since the last frame;
     /// and the sheet open over the device.
     settings: Settings,
@@ -384,6 +390,7 @@ impl App {
             sounding: Sounding::default(),
             moded: None,
             engine: None,
+            notes: Notes::default(),
             settings: Settings::default(),
             kept: None,
             sheet: None,
@@ -554,7 +561,7 @@ impl App {
         let rest = self.rests(now_ms, rolling);
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
         let fresh = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
-        let engine = fresh.filter(|_| self.settings.cpu);
+        let engine = fresh.filter(|_| self.settings.status);
         if self.sheet == Some(Sheet::Stats) {
             self.stats.frame(now_ms);
         }
@@ -611,6 +618,7 @@ impl App {
                     Glass {
                         engine: fresh.map(|(status, _)| status),
                         settings: &self.settings,
+                        notes: &self.notes,
                         saver: (&mut self.saver, now_ms, self.still),
                     },
                     middle,
@@ -818,6 +826,15 @@ impl App {
     /// the stats.
     pub fn work(&mut self, ms: f32) {
         self.stats.work(ms);
+    }
+
+    /// The page says `text` in the status card's `slot` (one of
+    /// [`crate::wire::note`]).
+    pub fn note(&mut self, slot: u32, text: String) {
+        let shown = self.settings.status || slot == u32::from(crate::wire::note::TOLD);
+        if self.notes.set(slot, text) && shown {
+            self.ctx.request_repaint();
+        }
     }
 
     /// The page's hidden "Screen reader" button switched a screen
@@ -1140,6 +1157,15 @@ impl App {
                 !effects.is_empty()
             }
             Action::Home => self.home(now_ms),
+            Action::Dismiss => {
+                self.notes.dismiss();
+                let off = Settings {
+                    status: false,
+                    ..self.settings.clone()
+                };
+                self.set(off);
+                true
+            }
             Action::Full => {
                 self.full = true;
                 false

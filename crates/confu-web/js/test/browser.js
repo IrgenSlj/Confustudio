@@ -132,8 +132,9 @@ class Page {
     }
   }
 
+  /** The page's status line and what it last told. */
   say() {
-    return this.eval(`document.getElementById('state').textContent`);
+    return this.eval(`['state', 'told'].map((id) => document.getElementById(id).textContent).join(' ')`);
   }
 
   /** Waits until `expression` is true, or fails saying what the page says.
@@ -165,7 +166,7 @@ class Page {
     return peak;
   }
 
-  /** The footer's figures. */
+  /** The status line's figures. */
   async figures() {
     const said = await this.say();
     const figure = (name) => Number(new RegExp(`${name} (\\d+)`).exec(said)?.[1] ?? NaN);
@@ -336,7 +337,7 @@ async function journey(name, run) {
 const RUNNING = `document.getElementById('engine').textContent !== ''`;
 const PLAYING = `document.getElementById('state').textContent.startsWith('Playing')`;
 const STOPPED = `document.getElementById('state').textContent.startsWith('Stopped')`;
-const UNHURT = `!/Recovered|refused|stopped|did not start/.test(document.getElementById('state').textContent)`;
+const UNHURT = `document.getElementById('told').textContent === ''`;
 
 /** The canvas's box, which frames the device. */
 const FRAME = `(() => { const r = document.getElementById('ui').getBoundingClientRect(); return r.width + 'x' + r.height; })()`;
@@ -354,7 +355,8 @@ async function boot(page, url) {
   await page.until(PLAYING, 'Space plays');
   await page.until(`${HEARD} > ${SOUND}`, 'the song reaches the speakers');
   // The longer line under the device never moves it.
-  await page.until(`/Load \\d/.test(document.getElementById('state').textContent)`, 'the footer reads the load');
+  await page.until(`/Load \\d/.test(document.getElementById('state').textContent)`, 'the status reads the load');
+  await page.until(`!!document.querySelector('#mirror [aria-label="Close the status"]')`, 'the status card shows on the screen');
   const playing = await page.eval(FRAME);
   if (playing !== frame) throw new Error(`the device's frame moved from ${frame} to ${playing} when the song played`);
 }
@@ -412,7 +414,7 @@ async function stop(page) {
   await page.until(`${HEARD} < ${SILENCE}`, 'the speakers fall silent', 10_000);
 }
 
-/** The load the footer reads after `WINDOW` seconds of play. */
+/** The load the status line reads after `WINDOW` seconds of play. */
 async function loadOver(page) {
   await new Promise((done) => setTimeout(done, WINDOW * 1000));
   return (await page.figures()).load;
@@ -442,7 +444,7 @@ try {
         await page.slow(SLOWDOWN);
         const slow = await loadOver(page);
         slowed = slow >= plain * (SLOWDOWN / 2) && slow - plain >= 2;
-        if (!Number.isFinite(plain) || !Number.isFinite(slow)) throw new Error(`the footer reads no load: "${await page.say()}"`);
+        if (!Number.isFinite(plain) || !Number.isFinite(slow)) throw new Error(`the status reads no load: "${await page.say()}"`);
         return `load ${plain}% plain, ${slow}% slowed: ${slowed ? 'it reaches the audio thread' : 'it does not reach the audio thread, so no slowed run'}`;
       });
       if (slowed) await journey(`the edit and its undo at a ${SLOWDOWN}x slowdown`, () => editAndUndo(page, mod));

@@ -974,11 +974,14 @@ this manual.
   on the device shows whether it is on (Shift K). It plays beside the music
   and is never recorded or exported. A count-in clicks one bar, then the
   music starts exactly on the next downbeat.
-- **CPU**: the small figure at the screen's top right is how hard the
-  sound engine works, the share of each audio block's time it needs. It
-  turns amber past 90%, where the engine plays fewer voices to keep the
-  sound whole. Switch it off here with **CPU on screen**. Settings stay
-  with this browser, apart from every song.
+- **Status**: a card at the foot of the screen says where the song is
+  and how hard the sound engine works: its load, the share of each audio
+  block's time it needs, turns amber past 90%, where the engine plays
+  fewer voices to keep the sound whole. It also counts dropouts and names
+  your MIDI devices. Its cross hides it; bring it back here with **Status
+  on screen**. A message about the audio, such as an engine that
+  stopped, shows even with it hidden. Settings stay with this browser,
+  apart from every song.
 - **Stats**: hold the gear for half a second to see how GB-1 keeps up:
   the engine's load over the last few seconds, how smoothly the screen
   draws, and a count of anything that went wrong since the audio started,

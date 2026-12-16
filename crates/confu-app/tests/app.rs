@@ -2,6 +2,7 @@
 //! by their accessible labels, pressed and dragged with a pointer or with
 //! fingers, and what reaches a real engine is read back.
 
+use confu_app::wire::note;
 use confu_app::{App, Message, speaker};
 use confu_engine::status::Status;
 use confu_engine::{Engine, Patch, protocol};
@@ -1200,10 +1201,10 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     assert!(d.shows("Mixer: Q. Change"), "Escape keeps the key");
     // Escape again goes back to the settings, then closes them.
     d.key("Escape", Modifiers::NONE);
-    assert!(d.shows(Text::CpuOnScreen.name()));
+    assert!(d.shows(Text::StatusOnScreen.name()));
     d.key("Escape", Modifiers::NONE);
     d.frame(Vec::new());
-    assert!(!d.shows(Text::CpuOnScreen.name()));
+    assert!(!d.shows(Text::StatusOnScreen.name()));
     d.key("Q", Modifiers::NONE);
     assert!(d.on(mixer), "Q shows the mixer now");
     let kept = d.kept.last().expect("the keys kept").clone();
@@ -1223,7 +1224,7 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     assert!(next.shows("Mixer: W. Change") && next.shows("Sequencer: Q. Change"));
     assert_eq!(
         next.kept.last().map(String::as_str),
-        Some(r#"{"version":1,"cpu":true,"click":false}"#)
+        Some(r#"{"version":1,"status":true,"click":false}"#)
     );
 }
 
@@ -1331,24 +1332,50 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     };
     report(&mut d);
     assert!(d.shows(Text::Cpu.name()));
-    assert!(!d.shows(Text::CpuOnScreen.name()), "closed at start");
+    assert!(!d.shows(Text::StatusOnScreen.name()), "closed at start");
     d.tap(Text::ShowSettings.name());
     d.frame(Vec::new());
-    assert!(d.on(Text::CpuOnScreen.name()));
-    d.tap(Text::CpuOnScreen.name());
-    assert!(!d.on(Text::CpuOnScreen.name()));
+    assert!(d.on(Text::StatusOnScreen.name()));
+    d.tap(Text::StatusOnScreen.name());
+    assert!(!d.on(Text::StatusOnScreen.name()));
     report(&mut d);
     assert!(!d.shows(Text::Cpu.name()), "the figure is off");
-    assert_eq!(d.kept, [r#"{"version":1,"cpu":false,"click":false}"#]);
+    assert_eq!(d.kept, [r#"{"version":1,"status":false,"click":false}"#]);
     d.tap(Text::Close.name());
     d.frame(Vec::new());
-    assert!(!d.shows(Text::CpuOnScreen.name()), "Close closes");
+    assert!(!d.shows(Text::StatusOnScreen.name()), "Close closes");
 
     let mut next = Driver::new();
     next.app.settings(&d.kept[0]);
     report(&mut next);
     assert!(!next.shows(Text::Cpu.name()), "kept off");
     assert!(next.kept.is_empty(), "nothing changed to keep");
+}
+
+/// The page's lines show in a card at the screen's foot, whose cross
+/// switches it off and keeps that. What the page told shows even then,
+/// until the cross lets it go.
+#[test]
+fn settings_status_card_closes_and_what_was_told_still_shows() {
+    let mut d = Driver::new();
+    let card = |d: &mut Driver| {
+        d.frame(Vec::new());
+        d.shows(Text::CloseStatus.name())
+    };
+    assert!(!card(&mut d), "nothing said, no card");
+    d.app.note(u32::from(note::MIDI), "MIDI: Keys.".to_owned());
+    assert!(card(&mut d));
+    d.tap(Text::CloseStatus.name());
+    assert!(!card(&mut d), "the cross closes it");
+    assert_eq!(d.kept, [r#"{"version":1,"status":false,"click":false}"#]);
+    d.app
+        .note(u32::from(note::STATE), "Playing at 1.1.".to_owned());
+    assert!(!card(&mut d), "the status stays off");
+    d.app
+        .note(u32::from(note::TOLD), "The audio stopped.".to_owned());
+    assert!(card(&mut d), "what the page tells still shows");
+    d.tap(Text::CloseStatus.name());
+    assert!(!card(&mut d), "until the cross lets it go");
 }
 
 /// Settings switches a screen reader's touch through the web mirror, and
@@ -1363,7 +1390,7 @@ fn settings_switch_the_screen_reader() {
     assert!(d.on(Text::ScreenReader.name()));
     assert_eq!(
         d.kept,
-        [r#"{"version":1,"cpu":true,"click":false,"reader":true}"#]
+        [r#"{"version":1,"status":true,"click":false,"reader":true}"#]
     );
     d.app.reader(false);
     d.frame(Vec::new());
@@ -1404,7 +1431,7 @@ fn settings_gear_held_opens_the_stats() {
     d.up(gear);
     d.frame(Vec::new());
     assert!(d.shows(Text::Stats.name()), "the release adds nothing");
-    assert!(!d.shows(Text::CpuOnScreen.name()));
+    assert!(!d.shows(Text::StatusOnScreen.name()));
     let engine = d.node(Text::Engine.name()).value().map(str::to_owned);
     assert_eq!(engine.as_deref(), Some("Load 42%  Worst 60%"));
     assert!(d.shows("Underruns: 2"), "a dropout counts");
@@ -1419,7 +1446,7 @@ fn settings_gear_held_opens_the_stats() {
 
     d.tap(Text::ShowSettings.name());
     d.frame(Vec::new());
-    assert!(d.shows(Text::CpuOnScreen.name()), "a tap opens Settings");
+    assert!(d.shows(Text::StatusOnScreen.name()), "a tap opens Settings");
     assert!(!d.shows(Text::Stats.name()));
 }
 
@@ -1433,7 +1460,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     d.key("KeyU", Modifiers::NONE);
     // A sheet sizes itself unseen in its first frame.
     d.frame(Vec::new());
-    assert!(d.shows(Text::CpuOnScreen.name()), "U opens");
+    assert!(d.shows(Text::StatusOnScreen.name()), "U opens");
     let mut met = Vec::new();
     for _ in 0..5 {
         d.key("Tab", Modifiers::NONE);
@@ -1444,7 +1471,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
         met,
         [
             "Close",
-            "CPU on screen",
+            "Status on screen",
             "Screen reader",
             "Keyboard",
             "Preview screensaver"
@@ -1454,16 +1481,16 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     d.frame(Vec::new());
     assert!(!d.playing(), "the tap never reached Play");
     assert!(
-        !d.shows(Text::CpuOnScreen.name()),
+        !d.shows(Text::StatusOnScreen.name()),
         "a tap beside it closes it"
     );
     d.key("KeyU", Modifiers::NONE);
     d.key("KeyU", Modifiers::NONE);
-    assert!(!d.shows(Text::CpuOnScreen.name()), "U closes");
+    assert!(!d.shows(Text::StatusOnScreen.name()), "U closes");
     d.key("KeyU", Modifiers::NONE);
     d.key("Escape", Modifiers::NONE);
     d.frame(Vec::new());
-    assert!(!d.shows(Text::CpuOnScreen.name()), "Escape closes");
+    assert!(!d.shows(Text::StatusOnScreen.name()), "Escape closes");
     d.tap(Text::Play.name());
     assert!(d.playing(), "the device works again");
 }
@@ -1545,7 +1572,10 @@ fn the_screensaver_teaches_stopped_and_playing_and_wakes_without_stopping() {
     // and the wheel's bank has it.
     preview(&mut d);
     assert!(d.shows(wake), "Preview shows it");
-    assert!(!d.shows(Text::CpuOnScreen.name()), "and shuts the settings");
+    assert!(
+        !d.shows(Text::StatusOnScreen.name()),
+        "and shuts the settings"
+    );
     assert_eq!(d.focused().as_deref(), Some(wake));
     assert_eq!(
         tip(&d).as_deref(),

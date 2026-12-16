@@ -153,7 +153,8 @@ strings! {
     NoEffects: "No effects yet";
 
     // The settings sheet.
-    CpuOnScreen: "CPU on screen", "Show the engine's load small at the screen's top right. [More](#settings)";
+    StatusOnScreen: "Status on screen", "Show a card on the screen with the engine's load, its dropouts and what the browser says. Its cross hides it. [More](#settings)";
+    CloseStatus: "Close the status";
     ScreenReader: "Screen reader", "Let a screen reader's touch reach the controls. [More](#settings)";
     On: "On";
     Off: "Off";
