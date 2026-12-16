@@ -381,6 +381,13 @@ strings! {
     TrackName: "Track name";
     DeleteTrack: "Delete track";
     ConfirmDelete: "Confirm delete";
+    ReplaceInstrument: "Replace instrument";
+    ReplaceMachine: "Replace machine";
+    MachinePicker: "Machine picker";
+    ConfirmReplace: "Confirm replace";
+    Cancel: "Cancel";
+    Replaced: "{} replaced";
+    SharedKit: "This lane shares its drum kit: it can pick another drum voice";
     TrackColourOf: "Track colour: {}";
     Colour: "Colour";
     Palette: "Palette";

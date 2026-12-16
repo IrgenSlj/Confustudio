@@ -2,7 +2,10 @@
 //! it in the instrument panel. Two columns of tiles at its sizes, each a
 //! card with its print or its icon and its name; Kick – Clap opens the
 //! drum voices. A choice adds the track on a free mixer channel, as one
-//! undo step, and shows its instrument.
+//! undo step, and shows its instrument. Opened by Replace instrument, a
+//! choice asks Confirm replace first, then swaps the focused track's
+//! machine in place, as one undo step: what it plays now and Import stay
+//! off, and a lane sharing its drum kit picks only another drum voice.
 
 use confu_song::{
     Block, BlockId, Command, Project, TRACK_NAME, TopologyEdit, Track, TrackKind, Voice, descriptor,
@@ -48,6 +51,10 @@ const NAME_TYPE: f32 = 13.0;
 const NOTE_TYPE: f32 = 11.0;
 /// A text key's height: a drum voice, Back and Close.
 const KEY: f32 = 44.0;
+/// Confirm replace and Cancel, over the heading while a choice waits.
+const ASK: f32 = 2.0 * KEY + 4.0 + ROW_GAP;
+/// The shared kit's line under the tiles.
+const LINE: f32 = 24.0;
 
 /// What a tile is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -224,21 +231,41 @@ impl Tile {
     }
 }
 
+/// What a press chose: a melodic tile, or a drum voice by its note.
+#[derive(Clone, Copy)]
+enum Choice {
+    Machine(&'static Tile),
+    Drum(u32),
+}
+
 /// The picker, while it shows.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Picker {
     /// Whether it shows.
     open: bool,
     /// Whether the drum voices show in place of the tiles.
     drums: bool,
+    /// Whether a choice replaces the focused track's machine.
+    replacing: bool,
+    /// The choice that waits on Confirm replace.
+    pending: Option<Choice>,
 }
 
 impl Picker {
-    /// Shows it, at its tiles.
+    /// Shows it, at its tiles, to add a track.
     pub fn open(&mut self) {
         *self = Self {
             open: true,
-            drums: false,
+            ..Self::default()
+        };
+    }
+
+    /// Shows it, at its tiles, to replace the focused track's machine.
+    pub fn replace(&mut self) {
+        *self = Self {
+            open: true,
+            replacing: true,
+            ..Self::default()
         };
     }
 
@@ -247,39 +274,93 @@ impl Picker {
         self.open
     }
 
-    /// Escape: from the drum voices back to the tiles, else shuts it.
+    /// Escape: takes back a choice that waits, else goes from the drum
+    /// voices back to the tiles, else shuts it.
     pub fn escape(&mut self) {
-        if self.drums {
+        if self.pending.is_some() {
+            self.pending = None;
+        } else if self.drums {
             self.drums = false;
         } else {
             self.open = false;
         }
     }
 
-    /// How tall it stands, in its units.
-    pub fn height(&self) -> f32 {
+    /// How tall it stands, in its units, over `project`'s `track`.
+    pub fn height(&self, project: &Project, track: Option<&Track>) -> f32 {
         let rows = if self.drums {
             (DRUMS.len() + 2).div_ceil(2) as f32 * (KEY + ROW_GAP)
         } else {
             rows().map(|(_, tall)| tall + ROW_GAP).sum()
         };
-        TOP + rows + KEY
+        let ask = if self.pending.is_some() { ASK } else { 0.0 };
+        let line = if self.shared(project, track) {
+            LINE
+        } else {
+            0.0
+        };
+        ask + TOP + rows + line + KEY
     }
 
-    /// Draws it from `at`, `u` points a unit, within `clip`; a choice
-    /// adds the track and shuts it.
+    /// Whether it replaces `track`, which shares its instrument.
+    fn shared(&self, project: &Project, track: Option<&Track>) -> bool {
+        let shares =
+            |t: &Track| (project.tracks().iter()).any(|o| o.seq != t.seq && o.target == t.target);
+        self.replacing && track.is_some_and(shares)
+    }
+
+    /// Draws it from `at`, `u` points a unit, within `clip`, over the
+    /// focused `track`; a choice adds a track and shuts it, or asks to
+    /// replace the track's machine.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         (at, u, clip): (egui::Pos2, f32, Rect),
-        project: &Project,
+        (project, track): (&Project, Option<&Track>),
         (tokens, icons): (&Tokens, &Icons),
         asks: &mut Asks,
     ) {
+        let height = self.height(project, track);
+        let shared = self.shared(project, track);
+        let target = track.filter(|_| self.replacing);
+        if let (Some(choice), Some(track)) = (self.pending, target) {
+            let confirm = Rect::from_min_size(at, vec2(WIDTH, KEY) * u);
+            if text_key(
+                ui,
+                (confirm, clip, u),
+                Text::ConfirmReplace.name(),
+                (true, true),
+                tokens,
+            ) {
+                if let Some(command) = swap(track, choice) {
+                    asks.actions.push(Action::Edit(command));
+                    asks.actions
+                        .push(Action::Say(Text::Replaced.with(&track.name)));
+                }
+                self.open = false;
+                return;
+            }
+            let cancel = confirm.translate(vec2(0.0, (KEY + 4.0) * u));
+            if text_key(
+                ui,
+                (cancel, clip, u),
+                Text::Cancel.name(),
+                (true, false),
+                tokens,
+            ) {
+                self.pending = None;
+            }
+        }
+        let at = at + vec2(0.0, if self.pending.is_some() { ASK * u } else { 0.0 });
         let place = |x: f32, y: f32| at + vec2(x, y) * u;
         let c = &tokens.colours;
         let painter = ui.painter_at(clip);
-        let heading = Text::AddTrack.name().to_uppercase();
+        let heading = if self.replacing {
+            Text::ReplaceMachine
+        } else {
+            Text::AddTrack
+        };
+        let heading = heading.name().to_uppercase();
         let galley = painter.layout_no_wrap(heading, font(HEAD_TYPE * u), colour(c.ink));
         let words = place(0.0, HEAD / 2.0) - vec2(0.0, galley.size().y / 2.0);
         let rule = words.x + galley.size().x + 8.0 * u;
@@ -289,12 +370,12 @@ impl Picker {
             [pos2(rule, y), pos2(place(WIDTH, 0.0).x, y)],
             Stroke::new(u, colour(c.edge)),
         );
-        let all = Rect::from_min_size(at, vec2(WIDTH, self.height()) * u);
+        let all = Rect::from_min_size(at, vec2(WIDTH, height) * u);
         let mut node = crate::sliders::node(
             ui,
             all.intersect(clip),
             "machine picker",
-            (Role::Group, Text::AddTrack.name()),
+            (Role::Group, Text::MachinePicker.name()),
         );
         let ui = &mut node;
         let mut chose = None;
@@ -305,12 +386,11 @@ impl Picker {
                 let x = (i % 2) as f32 * (TILE[0] + GAP);
                 let y = TOP + (i / 2) as f32 * (KEY + ROW_GAP);
                 let rect = Rect::from_min_size(place(x, y), vec2(TILE[0], KEY) * u);
-                if text_key(ui, (rect, clip, u), words, true, tokens) {
-                    match u8::try_from(i)
-                        .ok()
-                        .filter(|&n| usize::from(n) < DRUMS.len())
-                    {
-                        Some(note) => chose = Some((None, u32::from(note))),
+                let note = (u32::try_from(i).ok()).filter(|&n| (n as usize) < DRUMS.len());
+                let enabled = note.is_none_or(|n| target.is_none_or(|t| keeps(t, shared, n)));
+                if text_key(ui, (rect, clip, u), words, (enabled, false), tokens) {
+                    match note {
+                        Some(note) => chose = Some(Choice::Drum(note)),
                         None => self.drums = false,
                     }
                 }
@@ -322,9 +402,17 @@ impl Picker {
                 for (i, tile) in row.iter().enumerate() {
                     let x = i as f32 * (TILE[0] + GAP);
                     let rect = Rect::from_min_size(place(x, y), vec2(TILE[0], tall) * u);
-                    if self.tile(ui, (rect, clip, u), tile, (tokens, icons)) {
+                    let enabled = match (tile.pick, target) {
+                        (Pick::Proposed, _) => false,
+                        (Pick::Melodic { module, .. }, Some(track)) => {
+                            let playing = project.topology().voice(track.target);
+                            !shared && playing.is_none_or(|v| v.instrument.module != module)
+                        }
+                        _ => true,
+                    };
+                    if self.tile(ui, (rect, clip, u), tile, enabled, (tokens, icons)) {
                         match tile.pick {
-                            Pick::Melodic { .. } => chose = Some((Some(tile), 0)),
+                            Pick::Melodic { .. } => chose = Some(Choice::Machine(tile)),
                             Pick::Drums => self.drums = true,
                             Pick::Proposed => {}
                         }
@@ -334,21 +422,50 @@ impl Picker {
             }
             bottom = y;
         }
+        if shared {
+            let words = place(0.0, bottom + LINE / 2.0);
+            let ink = colour(c.ink_muted);
+            let font = font(NOTE_TYPE * u);
+            painter.text(
+                words,
+                Align2::LEFT_CENTER,
+                Text::SharedKit.name(),
+                font,
+                ink,
+            );
+            bottom += LINE;
+        }
         let close = Rect::from_min_size(place(0.0, bottom), vec2(WIDTH, KEY) * u);
-        if text_key(ui, (close, clip, u), Text::Close.name(), true, tokens) {
+        if text_key(
+            ui,
+            (close, clip, u),
+            Text::Close.name(),
+            (true, false),
+            tokens,
+        ) {
             self.open = false;
         }
-        let Some((tile, note)) = chose else {
+        let Some(choice) = chose else {
             return;
         };
-        let added = match tile.map(|t| t.pick) {
-            Some(Pick::Melodic {
-                module,
-                track,
-                lane,
-                ..
-            }) => add(project, module, track, melodic(lane)),
-            _ => add(
+        if self.replacing {
+            self.pending = Some(choice);
+            return;
+        }
+        let added = match choice {
+            Choice::Machine(tile) => {
+                let Pick::Melodic {
+                    module,
+                    track,
+                    lane,
+                    ..
+                } = tile.pick
+                else {
+                    return;
+                };
+                add(project, module, track, melodic(lane))
+            }
+            Choice::Drum(note) => add(
                 project,
                 "confu.drums",
                 DRUMS[note as usize].name(),
@@ -369,10 +486,10 @@ impl Picker {
         ui: &Ui,
         (rect, clip, u): (Rect, Rect, f32),
         tile: &Tile,
+        enabled: bool,
         (tokens, icons): (&Tokens, &Icons),
     ) -> bool {
         let c = &tokens.colours;
-        let enabled = tile.pick != Pick::Proposed;
         let mut painter = ui.painter_at(clip);
         if !enabled {
             painter.multiply_opacity(0.45);
@@ -430,25 +547,28 @@ fn rows() -> impl Iterator<Item = (&'static [Tile], f32)> {
     })
 }
 
-/// A key with words on it, as wide as `rect`. Whether it was pressed.
+/// A key with words on it, as wide as `rect`, red while it asks to
+/// confirm. Whether it was pressed.
 fn text_key(
     ui: &Ui,
     (rect, clip, u): (Rect, Rect, f32),
     words: &str,
-    enabled: bool,
+    (enabled, asking): (bool, bool),
     tokens: &Tokens,
 ) -> bool {
     let c = &tokens.colours;
-    let painter = ui.painter_at(clip);
+    let mut painter = ui.painter_at(clip);
+    if !enabled {
+        painter.multiply_opacity(0.45);
+    }
     let edge = Stroke::new(u, colour(c.edge));
-    painter.rect(
-        rect,
-        round(8.0 * u),
-        colour(c.raised),
-        edge,
-        StrokeKind::Inside,
-    );
-    let ink: Color32 = colour(c.ink);
+    let (fill, ink) = if asking {
+        (c.led_red, c.milk_50)
+    } else {
+        (c.raised, c.ink)
+    };
+    painter.rect(rect, round(8.0 * u), colour(fill), edge, StrokeKind::Inside);
+    let ink: Color32 = colour(ink);
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -464,6 +584,56 @@ fn text_key(
     r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, words));
     ring(ui, &r, tokens);
     enabled && pressed(ui, &r)
+}
+
+/// Whether a replacement may give `track` the drum voice `note`: not the
+/// one it plays, and, sharing its instrument, only while it is a drum.
+fn keeps(track: &Track, shared: bool, note: u32) -> bool {
+    match track.kind {
+        TrackKind::Drum { note: now } => now != note,
+        TrackKind::Melodic { .. } => !shared,
+    }
+}
+
+/// The edit that gives `track` the machine `choice`, as one undo step:
+/// its place, channel and pedals stay. A drum lane turned melodic keeps
+/// the tile's lane setting; a melodic lane keeps its own.
+fn swap(track: &Track, choice: Choice) -> Option<Command> {
+    let edit = |e| Command::Topology(e);
+    match choice {
+        Choice::Drum(note) => Some(edit(TopologyEdit::ReplaceTrackMachine {
+            track: track.seq,
+            kind: TrackKind::Drum { note },
+        })),
+        Choice::Machine(tile) => {
+            let Pick::Melodic { module, lane, .. } = tile.pick else {
+                return None;
+            };
+            let mut commands = Vec::new();
+            if matches!(track.kind, TrackKind::Drum { .. }) {
+                commands.push(edit(TopologyEdit::ReplaceTrackMachine {
+                    track: track.seq,
+                    kind: melodic(lane),
+                }));
+            }
+            commands.push(edit(TopologyEdit::ReplaceInstrument {
+                block: track.target,
+                module,
+            }));
+            commands.extend(voicing(module, track.target));
+            Some(Command::Batch(commands))
+        }
+    }
+}
+
+/// A new instrument's own starting settings: the acid line starts with
+/// its own voicing, as the first version's did.
+fn voicing(module: &str, instrument: BlockId) -> Option<Command> {
+    (module == "confu.acid").then(|| Command::SetParam {
+        block: instrument,
+        id: "voicing".into(),
+        value: Some(1.0),
+    })
 }
 
 /// A melodic lane from its setting.
@@ -509,17 +679,9 @@ fn add(
             group: None,
         }),
     });
-    // The acid line starts with its own voicing, as the first version's did.
-    let command = match module {
-        "confu.acid" => Command::Batch(vec![
-            insert,
-            Command::SetParam {
-                block: instrument,
-                id: "voicing".into(),
-                value: Some(1.0),
-            },
-        ]),
-        _ => insert,
+    let command = match voicing(module, instrument) {
+        Some(set) => Command::Batch(vec![insert, set]),
+        None => insert,
     };
     Some((command, seq))
 }
@@ -637,5 +799,111 @@ mod tests {
         );
         let voicing = read.param(voice.instrument.id, "voicing");
         assert_eq!(voicing, Some(1.0), "the acid's own voicing");
+    }
+
+    #[test]
+    fn instruments_replace_instrument() {
+        let mut h = Harness::new();
+        let mut panel = Instrument::default();
+        // Kick shares the drum kit: only another drum voice may go in.
+        let kick = (h.session.project().tracks().iter())
+            .find(|t| t.name == "Kick")
+            .map(|t| t.seq)
+            .expect("a kick");
+        h.session.select(Select::Track(kick));
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let events = h.click(Text::ReplaceInstrument.name());
+        h.frame_in(&mut panel, TALL, events);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert!(h.find(Text::MachinePicker.name(), Role::Group).is_some());
+        let off = |h: &Harness, name: &str| h.find(name, Role::Button).map(|n| n.is_disabled());
+        for name in ["Piano", "AcidLove", "Import instrument or track"] {
+            assert_eq!(off(&h, name), Some(true), "{name} stays off");
+        }
+        let events = h.click(Text::KickClap.name());
+        h.frame_in(&mut panel, TALL, events);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(off(&h, "Kick"), Some(true), "the voice it plays");
+        // A choice asks first; Cancel takes it back.
+        let events = h.click("Snare");
+        h.frame_in(&mut panel, TALL, events);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let events = h.click(Text::Cancel.name());
+        assert!(h.frame_in(&mut panel, TALL, events).is_empty(), "no edit");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert!(h.find(Text::ConfirmReplace.name(), Role::Button).is_none());
+        let events = h.click("Snare");
+        h.frame_in(&mut panel, TALL, events);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let events = h.click(Text::ConfirmReplace.name());
+        let actions = h.frame_in(&mut panel, TALL, events);
+        let [Action::Edit(command), Action::Say(said)] = &actions[..] else {
+            panic!("asked {actions:?}");
+        };
+        assert_eq!(said, "Kick replaced");
+        (h.session.apply(Actor::User, None, command.clone(), 0.0)).expect("the swap goes in");
+        let track = (h.session.project().tracks().iter()).find(|t| t.seq == kick);
+        let kind = track.map(|t| t.kind.clone());
+        assert_eq!(kind, Some(TrackKind::Drum { note: 1 }), "a snare now");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert!(
+            h.find(Text::MachinePicker.name(), Role::Group).is_none(),
+            "shut"
+        );
+
+        // The bass has its own voice: any other instrument may go in.
+        let before = h.session.project().clone();
+        let bass = (before.tracks().iter())
+            .find(|t| t.name == "Bass")
+            .expect("a bass");
+        let (seq, place) = (
+            bass.seq,
+            before.tracks().iter().position(|t| t.seq == bass.seq),
+        );
+        let voice = before
+            .topology()
+            .voice(bass.target)
+            .expect("its voice")
+            .clone();
+        h.session.select(Select::Track(seq));
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let events = h.click(Text::ReplaceInstrument.name());
+        h.frame_in(&mut panel, TALL, events);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let playing = descriptor(voice.instrument.module).map(|d| d.name);
+        for tile in TILES
+            .iter()
+            .filter(|t| matches!(t.pick, Pick::Melodic { .. }))
+        {
+            let name = tile.name();
+            let want = Some(playing == Some(name));
+            assert_eq!(off(&h, name), want, "{name}: off only while it plays");
+        }
+        let events = h.click("AcidLove");
+        h.frame_in(&mut panel, TALL, events);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let events = h.click(Text::ConfirmReplace.name());
+        for action in h.frame_in(&mut panel, TALL, events) {
+            if let Action::Edit(command) = action {
+                (h.session.apply(Actor::User, None, command, 0.0)).expect("the swap goes in");
+            }
+        }
+        let project = h.session.project();
+        let now = project
+            .topology()
+            .voice(voice.instrument.id)
+            .expect("the voice");
+        assert_eq!(now.instrument.module, "confu.acid");
+        assert_eq!((now.channel, &now.effects), (voice.channel, &voice.effects));
+        assert_eq!(
+            project.tracks().len(),
+            before.tracks().len(),
+            "no track more"
+        );
+        assert_eq!(project.tracks().iter().position(|t| t.seq == seq), place);
+        assert_eq!(project.param(voice.instrument.id, "voicing"), Some(1.0));
+        // One undo gives the bass back as it was.
+        (h.session.undo(Actor::User)).expect("undo");
+        assert_eq!(h.session.project().to_json(), before.to_json());
     }
 }

@@ -19,7 +19,7 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::LayoutJob;
 use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
-use crate::actions::Actions;
+use crate::actions::{self, Actions};
 use crate::app::Action;
 use crate::bar::word;
 use crate::board::{self, Board};
@@ -374,15 +374,15 @@ fn line(ui: &mut Ui, rect: Rect, at: usize, text: &str, ink: egui::Color32, toke
     });
 }
 
-/// The focused track's instrument: its actions, then its face, which the
-/// wheel or a finger scrolls.
+/// The focused track's instrument: Replace instrument, its actions, then
+/// its face, which the wheel or a finger scrolls.
 #[derive(Default)]
 pub struct Instrument {
     /// The track's name, colour and delete.
     actions: Actions,
     /// How far the face is scrolled.
     roll: Roll,
-    /// The machine picker, while it shows in place of the face.
+    /// The machine picker, while it shows in place of the rest.
     picker: Picker,
 }
 
@@ -402,22 +402,26 @@ impl Instrument {
 impl Mode for Instrument {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let project = cx.session.project();
+        let focus = Focus::of(cx.session);
+        let track = focus.as_ref().map(|f| f.track);
         if self.picker.is_open() {
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.picker.escape();
             }
             let well = rect.shrink2(vec2(0.0, cx.tokens.sizes.space_3));
             let u = well.width() / picker::WIDTH;
-            let scroll = self.roll.roll(ui, well, self.picker.height() + RACK_PAD, u);
+            let tall = self.picker.height(project, track);
+            let scroll = self.roll.roll(ui, well, tall + RACK_PAD, u);
             let at = pos2(well.left(), well.top() - scroll * u);
             let look = (cx.tokens, cx.icons);
-            self.picker.show(ui, (at, u, well), project, look, asks);
+            self.picker
+                .show(ui, (at, u, well), (project, track), look, asks);
             if !self.picker.is_open() {
                 self.roll = Roll::default();
             }
             return;
         }
-        let Some(focus) = Focus::of(cx.session) else {
+        let Some(focus) = focus else {
             return;
         };
         let topology = project.topology();
@@ -425,10 +429,17 @@ impl Mode for Instrument {
             return;
         };
         let s = &cx.tokens.sizes;
-        let row = Rect::from_min_size(
+        let replace = Rect::from_min_size(
             pos2(rect.left(), rect.top() + s.space_3),
             vec2(rect.width(), s.touch_min),
         );
+        let words = ("replace instrument", Text::ReplaceInstrument.name());
+        if actions::key(ui, replace, words, (true, false), cx.tokens).clicked() {
+            self.picker.replace();
+            self.roll = Roll::default();
+            return;
+        }
+        let row = replace.translate(vec2(0.0, s.touch_min));
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.actions.escape();
         }

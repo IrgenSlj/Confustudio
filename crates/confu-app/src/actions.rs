@@ -115,7 +115,6 @@ impl Actions {
         tokens: &Tokens,
         asks: &mut Asks,
     ) {
-        let (c, s) = (&tokens.colours, &tokens.sizes);
         if self.deleting.is_some_and(|seq| seq != track.seq) {
             self.deleting = None;
         }
@@ -126,32 +125,13 @@ impl Actions {
             Text::DeleteTrack
         };
         let enabled = project.tracks().len() > 1;
-        let r = ui.interact(rect, Id::unique("delete track"), Sense::click());
-        r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, text.name()));
-        if ui.is_rect_visible(rect) {
-            let painter = ui.painter();
-            let face = rect.shrink2(vec2(0.0, s.space_2));
-            let (fill, ink) = if asking {
-                (c.led_red, c.milk_50)
-            } else {
-                (c.raised, if enabled { c.ink } else { c.ink_muted })
-            };
-            let edge = Stroke::new(1.0, colour(c.edge));
-            painter.rect(face, s.radius_round, colour(fill), edge, StrokeKind::Inside);
-            let size = tokens.styles.ui_13.size;
-            let font = FontId::proportional(size);
-            painter.text(
-                face.center(),
-                Align2::CENTER_CENTER,
-                text.name(),
-                font,
-                colour(ink),
-            );
-            if r.has_focus() {
-                let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
-                painter.rect_stroke(face.expand(2.0), s.radius_round, ring, StrokeKind::Outside);
-            }
-        }
+        let r = key(
+            ui,
+            rect,
+            ("delete track", text.name()),
+            (enabled, asking),
+            tokens,
+        );
         if !enabled || !r.clicked() {
             return;
         }
@@ -174,4 +154,42 @@ impl Actions {
         };
         asks.actions.push(Action::Edit(command));
     }
+}
+
+/// A key with words on it, `id` and `words`, filling `rect` less its
+/// margins; red while it asks to confirm. Its response.
+pub fn key(
+    ui: &Ui,
+    rect: Rect,
+    (id, words): (&str, &str),
+    (enabled, asking): (bool, bool),
+    tokens: &Tokens,
+) -> egui::Response {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let r = ui.interact(rect, Id::unique(id), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, words));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let face = rect.shrink2(vec2(0.0, s.space_2));
+        let (fill, ink) = if asking {
+            (c.led_red, c.milk_50)
+        } else {
+            (c.raised, if enabled { c.ink } else { c.ink_muted })
+        };
+        let edge = Stroke::new(1.0, colour(c.edge));
+        painter.rect(face, s.radius_round, colour(fill), edge, StrokeKind::Inside);
+        let font = FontId::proportional(tokens.styles.ui_13.size);
+        painter.text(
+            face.center(),
+            Align2::CENTER_CENTER,
+            words,
+            font,
+            colour(ink),
+        );
+        if r.has_focus() {
+            let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
+            painter.rect_stroke(face.expand(2.0), s.radius_round, ring, StrokeKind::Outside);
+        }
+    }
+    r
 }
