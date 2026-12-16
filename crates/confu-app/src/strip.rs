@@ -549,16 +549,14 @@ pub fn move_to(track: BlockId, to: usize) -> Action {
 fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&Tokens, &Icons)) {
     let (tokens, icons) = look;
     let (c, s) = (&tokens.colours, &tokens.styles);
-    let [cap, led] = light(face.track, c);
+    let [_, led] = light(face.track, c);
     let mut painter = painter.clone();
     if face.off {
         painter.multiply_opacity(OFF);
     }
-    let (fill, ink) = if face.current {
-        (cap, colour(c.milk_50))
-    } else {
-        (c.raised, colour(c.ink))
-    };
+    // The pads' own material, alike on every key: the ring marks the
+    // current track.
+    let (fill, ink) = (c.pad, colour(c.pad_ink));
     let mut shadow = tokens.shadows.raise.to_vec();
     if face.lifted {
         shadow.insert(0, LIFT);

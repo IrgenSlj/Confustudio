@@ -39,7 +39,7 @@ use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 use confu_assets::{Key, MAX_PROJECT_BYTES, Sample};
 
 use confu_sdk::{
-    Event, EventKind, EventQueue, Flags, Module, ModuleDescriptor, ModuleFactory, ModuleKind,
+    Event, EventKind, EventQueue, Expr, Flags, Module, ModuleDescriptor, ModuleFactory, ModuleKind,
     NoteId, PrepareContext, ProcessContext, Quality, Transport,
 };
 
@@ -479,6 +479,14 @@ impl Engine {
             EventKind::NoteOff { id, pitch }
         };
         self.live(slot, self.frame, kind)
+    }
+
+    /// Shapes the live note at `pitch` on `slot` (see [`Engine::note`]) on
+    /// the next block's first frame: `expr` to `value`, absolute. Returns
+    /// `false` as [`Engine::live`] does, or for a value that is not finite.
+    pub fn note_expr(&mut self, slot: usize, pitch: f32, expr: Expr, value: f32) -> bool {
+        let id = NoteId::live(pitch);
+        self.live(slot, self.frame, EventKind::NoteExpr { id, expr, value })
     }
 
     /// Plays a live note event (a start, release, choke or expression) on
@@ -1517,6 +1525,7 @@ fn deliver(
             }
             *velocity = velocity.clamp(0.0, 1.0);
         }
+        EventKind::NoteExpr { value, .. } if !value.is_finite() => return false,
         EventKind::NoteOff { .. } | EventKind::NoteChoke { .. } | EventKind::NoteExpr { .. } => {}
         _ => return false,
     }

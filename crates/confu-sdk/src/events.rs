@@ -100,7 +100,8 @@ pub enum Expr {
     Timbre,
     /// `-1.0..=1.0`.
     Pan,
-    /// Linear gain, `0.0..=1.0`.
+    /// Scales the note's velocity, `0.0..=2.0`: 1.0 plays it as it
+    /// started.
     Gain,
 }
 

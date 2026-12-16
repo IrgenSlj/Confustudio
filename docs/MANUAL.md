@@ -188,9 +188,10 @@ The sixteen pads are sixteen steps of the selected track. The first pad
 of each beat has a line along its top and its bar and beat in a corner,
 1.1 to 1.4. Tap a pad to light it, tap again to clear it. Slide across
 pads to paint: starting from a dark pad paints, starting from a lit one
-erases. Hold a pad to edit its step: drag up and down for how hard it
-plays, sideways for its note along the scale (on drums its tuning, or its
-timing on a drum without one).
+erases. Hold a pad to edit its step: drag up and down for its note along the
+scale (on drums its tuning), sideways for how hard it plays. On a drum
+without tuning, up and down is how hard and sideways its timing. A drag
+here or on a lock box is fine at first and quickens the further it goes.
 
 <!-- more -->
 
@@ -232,7 +233,9 @@ the knobs under the screen edit its step:
   **Hold** keeps played notes sounding until it goes off, or until you
   pick another track. **Chromatic** turns a melodic track's pads into keys
   a semitone apart, the track's root bottom left: keys on the track's
-  scale glow, the root brightest, with a dot. **Chords** makes each key
+  scale glow, the root brightest, with a dot. Hold a key and rock it up
+  and down to bend the note, a tone at most either way, for a vibrato;
+  slide sideways to play it softer or harder. **Chords** makes each key
   play a chord. **Accent** and **Vel 90** set how new steps and played
   notes land: at full velocity and accented, or at 90%. With neither,
   painted steps follow how fast you slide.

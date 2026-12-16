@@ -17,15 +17,18 @@ use confu_dsp::{
     voice::{Fade, Start, Voices},
 };
 use confu_sdk::{
-    Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
-    ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Segment, Smoothing,
-    Unit, segments,
+    Block, Curve, Event, EventKind, Expr, Family, Module, ModuleDescriptor, ModuleKind, Notch,
+    NoteId, Page, ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext,
+    Segment, Smoothing, Unit, segments,
 };
 
 /// Voices.
 pub const VOICES: usize = 8;
 /// Samples between filter updates.
 pub const CONTROL_RATE: u32 = 16;
+/// How fast a note's own bend and level follow their expression: quick
+/// enough for a finger's vibrato, slow enough that touch steps never zip.
+const EXPRESSION_MS: f32 = 12.0;
 
 const WAVEFORM: usize = 0;
 const PULSE_WIDTH: usize = 1;
@@ -243,6 +246,10 @@ struct Voice {
     /// control tick; equal to `pitch` when nothing glides.
     sounding: f32,
     glide_step: f32,
+    /// The note's own bend in octaves and the scale on its velocity, as
+    /// its expression asks and as they follow it.
+    bend: [f32; 2],
+    gain: [f32; 2],
 }
 
 impl Voice {
@@ -258,6 +265,8 @@ impl Voice {
             velocity: 0.0,
             sounding: 0.0,
             glide_step: 0.0,
+            bend: [0.0; 2],
+            gain: [1.0; 2],
         }
     }
 
@@ -282,6 +291,10 @@ pub struct Synth {
     last_pitch: Option<f32>,
     /// AC coupling: pulse waves away from 50% carry DC.
     dc: DcBlocker,
+    /// The note each voice plays, for its expression.
+    ids: [Option<NoteId>; VOICES],
+    /// How far a control tick moves a note's bend and gain to their aim.
+    follow: f32,
 }
 
 impl Default for Synth {
@@ -314,6 +327,8 @@ impl Synth {
             last_pitch: None,
             dc: DcBlocker::default(),
             vibrato_phase: 0.0,
+            ids: [None; VOICES],
+            follow: follow(48_000.0),
         };
         s.apply_params();
         s
@@ -333,7 +348,8 @@ impl Synth {
         }
     }
 
-    fn note_on(&mut self, pitch: f32, velocity: f32) {
+    /// Plays a note; returns its voice.
+    fn note_on(&mut self, pitch: f32, velocity: f32) -> usize {
         let voices = &self.voices;
         match self.alloc.note_on(
             pitch,
@@ -341,16 +357,36 @@ impl Synth {
             |i| voices[i].active(),
             |i| voices[i].amp.value(),
         ) {
-            Start::Fresh(i) | Start::Retrigger(i) => self.start(i, pitch, velocity),
+            Start::Fresh(i) | Start::Retrigger(i) => {
+                self.start(i, pitch, velocity);
+                i
+            }
             // The note starts when the old one has faded (see `render`).
-            Start::Stealing(_) => {}
+            Start::Stealing(i) => i,
+        }
+    }
+
+    /// Shapes the note `id` as it sounds: its own bend or velocity scale.
+    fn express(&mut self, id: NoteId, expr: Expr, value: f32) {
+        for (v, _) in (self.voices.iter_mut().zip(&self.ids)).filter(|(_, n)| **n == Some(id)) {
+            match expr {
+                Expr::Pitch => v.bend[0] = value,
+                Expr::Gain => v.gain[0] = value.clamp(0.0, 2.0),
+                _ => {}
+            }
         }
     }
 
     /// Starts a note on voice `i` (fresh, retriggered, or after a steal).
     fn start(&mut self, i: usize, pitch: f32, velocity: f32) {
         let v = &mut self.voices[i];
+        // A new note starts unbent at its own velocity; a struck one eases
+        // back from where it was.
+        v.bend[0] = 0.0;
+        v.gain[0] = 1.0;
         if !v.active() {
+            v.bend[1] = 0.0;
+            v.gain[1] = 1.0;
             // Both oscillators start in phase, so every note opens with the
             // same full-strength transient and detune then spreads them. Half
             // a cycle apart, two saws at zero detune sound an octave up and
@@ -396,9 +432,12 @@ impl Synth {
     fn event(&mut self, e: &Event) {
         match e.kind {
             EventKind::NoteOn {
-                pitch, velocity, ..
+                id,
+                pitch,
+                velocity,
             } if velocity > 0.0 => {
-                self.note_on(pitch, velocity);
+                let i = self.note_on(pitch, velocity);
+                self.ids[i] = Some(id);
             }
             EventKind::NoteOn { pitch, .. } | EventKind::NoteOff { pitch, .. } => {
                 self.note_off(pitch)
@@ -410,7 +449,8 @@ impl Synth {
                     voices[i].filter_env.gate_off();
                 });
             }
-            // Params are applied by the host; per-note ids arrive with M6.
+            EventKind::NoteExpr { id, expr, value } => self.express(id, expr, value),
+            // Params are applied by the host.
             _ => {}
         }
     }
@@ -479,7 +519,16 @@ impl Synth {
                             v.sounding + v.glide_step.copysign(gap)
                         };
                     }
-                    let hz = math::pitch_to_hz(v.sounding + expression);
+                    for aim in [&mut v.bend, &mut v.gain] {
+                        let gap = aim[0] - aim[1];
+                        // Snapped once close: the gap never turns subnormal.
+                        aim[1] = if gap.abs() < 1e-6 {
+                            aim[0]
+                        } else {
+                            aim[1] + gap * self.follow
+                        };
+                    }
+                    let hz = math::pitch_to_hz(v.sounding + expression + v.bend[1]);
                     v.display_hz = hz;
                     v.osc[0].set_frequency(hz * math::exp2(-detune / 12.0), sr);
                     v.osc[1].set_frequency(hz * math::exp2(detune / 12.0), sr);
@@ -489,12 +538,20 @@ impl Synth {
                 }
                 v.filter_env.tick();
                 let x = 0.5 * (v.osc[0].tick() + v.osc[1].tick());
-                let gain = v.amp.tick() * (0.3 + 0.7 * v.velocity) * fade;
+                let velocity = (v.velocity * v.gain[1]).min(1.0);
+                let gain = v.amp.tick() * (0.3 + 0.7 * velocity) * fade;
                 sum += v.ladder.tick(x) * makeup * gain;
             }
             *sample = self.dc.tick(0.6 * level * sum);
         }
     }
+}
+
+/// The share of the gap a note's expression closes each control tick at
+/// `sample_rate`, for [`EXPRESSION_MS`].
+fn follow(sample_rate: f32) -> f32 {
+    let ticks = EXPRESSION_MS * 0.001 * sample_rate / CONTROL_RATE as f32;
+    1.0 - math::exp(-1.0 / ticks.max(1.0))
 }
 
 /// Gain in dB at `freq_hz` of a voice's filter with the filter envelope at
@@ -562,6 +619,7 @@ impl Module for Synth {
 
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
+        self.follow = follow(ctx.sample_rate);
         self.alloc.set_sample_rate(ctx.sample_rate);
         self.dc.set(10.0, ctx.sample_rate);
         self.smoothers =
@@ -578,6 +636,7 @@ impl Module for Synth {
             *v = Voice::new();
         }
         self.alloc.reset();
+        self.ids = [None; VOICES];
         self.control = 0;
         self.vibrato_phase = 0.0;
         self.last_pitch = None;
@@ -650,6 +709,50 @@ mod tests {
             out[0]
         );
         assert!(out[1] > 0.0 && out[1] <= 1.0);
+    }
+
+    #[test]
+    fn a_note_bends_and_swells_by_its_own_expression_alone() {
+        let mut synth = Synth::new();
+        let (a, b) = (NoteId::live(0.0), NoteId::live(0.5));
+        let on = |id, pitch| Event {
+            offset: 0,
+            kind: EventKind::NoteOn {
+                id,
+                pitch,
+                velocity: 0.5,
+            },
+            flags: confu_sdk::Flags::LIVE,
+        };
+        synth.event(&on(a, 0.0));
+        synth.event(&on(b, 0.5));
+        let mut buffer = [0.0; 4_800]; // 100 ms
+        synth.render(&mut buffer);
+        let hz = |s: &Synth| s.voices.map(|v| v.display_hz);
+        let [c4, fs4, ..] = hz(&synth);
+        let shape = |expr, value| Event {
+            offset: 0,
+            kind: EventKind::NoteExpr { id: a, expr, value },
+            flags: confu_sdk::Flags::LIVE,
+        };
+        synth.event(&shape(Expr::Pitch, 2.0 / 12.0));
+        synth.event(&shape(Expr::Gain, 2.0));
+        synth.render(&mut buffer[..96]);
+        let early = hz(&synth)[0];
+        assert!(early > c4 && early < c4 * 1.1, "it eases there: {early}");
+        synth.render(&mut buffer);
+        let [bent, still, ..] = hz(&synth);
+        let tone = c4 * math::exp2(2.0 / 12.0);
+        assert!((bent - tone).abs() < 0.01, "a tone up: {bent} for {tone}");
+        assert_eq!(still, fs4, "the other note stays");
+        let gain = synth.voices[0].gain[1];
+        assert!((gain - 2.0).abs() < 0.01, "twice the velocity: {gain}");
+        // Struck again, it starts plain.
+        synth.event(&on(a, 0.0));
+        assert_eq!(
+            (synth.voices[0].bend[0], synth.voices[0].gain[0]),
+            (0.0, 1.0)
+        );
     }
 
     #[test]

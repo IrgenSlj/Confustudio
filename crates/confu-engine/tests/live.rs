@@ -2,7 +2,7 @@
 //! messages carry the engine frame each note reached the module on.
 
 use confu_engine::{Engine, LIVE_EVENTS, Patch, repeat::Pattern};
-use confu_sdk::{EventKind, NoteId, PPQ};
+use confu_sdk::{EventKind, Expr, NoteId, PPQ};
 
 /// Slot 0 sends what it receives to host port 1, channel 1.
 fn engine() -> Engine {
@@ -220,4 +220,38 @@ fn a_waiting_note_follows_its_module_through_a_live_edit() {
     assert!(e.live(0, 2_000, on(1, 0.0)));
     e.load(&outs(1, 2));
     assert_eq!(run(&mut e, 2_048), [(1_024, 0x80, D4), (1_024, 0x80, C4)]);
+}
+
+/// A pad's held note bends by its pitch alone: the sound moves, and a
+/// value that is not finite, or an empty slot, is refused.
+#[test]
+fn a_live_note_bends_by_its_pitch() {
+    let patch = Patch::from_json(
+        r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.synth"}],"output":[0,"out"]}"#,
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let played = |bend: Option<f32>| {
+        let mut e = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+        assert!(e.note(0, true, 0.0, 0.8));
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        e.process(&mut l, &mut r);
+        if let Some(octaves) = bend {
+            assert!(e.note_expr(0, 0.0, Expr::Pitch, octaves));
+        }
+        assert!(!e.note_expr(0, 0.0, Expr::Pitch, f32::NAN), "not finite");
+        assert!(!e.note_expr(1, 0.0, Expr::Pitch, 0.5), "an empty slot");
+        let mut heard = Vec::new();
+        for _ in 0..40 {
+            e.process(&mut l, &mut r);
+            heard.extend_from_slice(&l);
+        }
+        heard
+    };
+    assert_eq!(played(None), played(Some(0.0)), "unbent, as played");
+    assert_ne!(
+        played(None),
+        played(Some(1.0 / 12.0)),
+        "a semitone moves it"
+    );
 }

@@ -375,7 +375,7 @@ fn lock_box(
         }
         if r.dragged() {
             let from: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(value);
-            let by = -r.total_drag_delta().map_or(0.0, |d| d.y) / drag_unit(lock);
+            let by = locks::quickened(-r.total_drag_delta().map_or(0.0, |d| d.y)) / drag_unit(lock);
             asks.actions.push(Action::Gesture {
                 id: r.id.value(),
                 command: turn(within(from + by.round() as i32)),

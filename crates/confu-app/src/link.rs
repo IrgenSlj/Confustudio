@@ -19,10 +19,11 @@
 use std::collections::BTreeSet;
 
 use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
+use confu_sdk::Expr;
 use confu_session::Effect;
 use confu_song::{BlockId, EngineOp, Patch, carried_changes, changes, descriptor};
 
-use crate::play::Live;
+use crate::play::{Live, Shape};
 
 /// One message to the engine.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +74,16 @@ impl Outbox {
         self.records(|e| {
             for n in notes {
                 e.note(n.slot, n.on, n.pitch, n.velocity);
+            }
+        });
+    }
+
+    /// Sends how held notes sound now.
+    pub fn shapes(&mut self, shapes: &[Shape]) {
+        self.records(|e| {
+            for s in shapes {
+                e.note_expr(s.slot, s.pitch, Expr::Pitch, s.bend);
+                e.note_expr(s.slot, s.pitch, Expr::Gain, s.gain);
             }
         });
     }

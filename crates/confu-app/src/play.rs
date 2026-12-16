@@ -8,6 +8,10 @@
 //! key plays. With Chords a key plays a triad of the scale on it, or a
 //! power chord off it. Each finger holds its own notes, and Hold keeps
 //! them sounding after it lifts, until Hold goes off.
+//!
+//! A held key is played on as it sounds: up and down bend it, a tone at
+//! most either way, so a rocking finger sings a vibrato; left and right
+//! play it softer and harder.
 
 use confu_song::{Step, Track, TrackKind};
 use core::ops::RangeInclusive;
@@ -20,6 +24,15 @@ pub const FIXED: f64 = 0.9;
 pub const PLAYED: f64 = 0.8;
 /// A key pressed from the keyboard sounds this long: no release comes.
 pub const TAP_MS: f64 = 160.0;
+/// A held key's bend: none within the first points of a press's wobble,
+/// then a semitone for each further [`BEND_DRAG`], to [`BEND_REACH`].
+const BEND_STILL: f32 = 3.0;
+const BEND_DRAG: f32 = 30.0;
+const BEND_REACH: f32 = 2.0;
+/// Points across a held key from silent to full velocity.
+const VELOCITY_DRAG: f32 = 160.0;
+/// The softest a drag plays a held key.
+const SOFTEST: f32 = 0.05;
 /// The notes a key can play: the MIDI range.
 const NOTES: RangeInclusive<i32> = 0..=127;
 /// MIDI's C4, where the engine's pitch is 0.
@@ -241,6 +254,19 @@ pub struct Live {
     pub velocity: f32,
 }
 
+/// How a held note sounds now, for the engine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    /// The instrument's slot.
+    pub slot: u16,
+    /// The note's start pitch, which names it.
+    pub pitch: f32,
+    /// Octaves it bends.
+    pub bend: f32,
+    /// The scale on its velocity: 1.0 as it started.
+    pub gain: f32,
+}
+
 /// What a press sounds: notes on one instrument.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
@@ -263,6 +289,9 @@ struct Press {
     /// The key, or none for an audition.
     pad: Option<usize>,
     sound: Sound,
+    /// Where the finger came down and how hard the notes started.
+    origin: [f32; 2],
+    velocity: f32,
 }
 
 /// The notes the keys hold. A note sounds while any press or the latch
@@ -276,17 +305,39 @@ pub struct Sounding {
 }
 
 impl Sounding {
-    /// `finger` struck the `pad`th key, which sounds `sound` at
+    /// `finger` struck the `pad`th key at `at`, which sounds `sound` at
     /// `velocity`.
     pub fn press(
         &mut self,
-        finger: u64,
+        (finger, at): (u64, [f32; 2]),
         pad: usize,
         sound: Sound,
         velocity: f32,
         out: &mut Vec<Live>,
     ) {
         self.start(By::Finger(finger), Some(pad), sound, velocity, out);
+        if let Some(p) = self.presses.last_mut() {
+            p.origin = at;
+        }
+    }
+
+    /// `finger`, holding a key, moved to `at`: its notes bend with the
+    /// rise and play harder to the right.
+    pub fn bend(&self, finger: u64, at: [f32; 2], out: &mut Vec<Shape>) {
+        let Some(p) = self.presses.iter().find(|p| p.by == By::Finger(finger)) else {
+            return;
+        };
+        let (across, rise) = (at[0] - p.origin[0], p.origin[1] - at[1]);
+        let semis = ((rise.abs() - BEND_STILL).max(0.0) / BEND_DRAG).min(BEND_REACH);
+        let bend = semis.copysign(rise) / 12.0;
+        let velocity = (p.velocity + across / VELOCITY_DRAG).clamp(SOFTEST, 1.0);
+        let gain = velocity / p.velocity.max(SOFTEST);
+        out.extend(p.sound.pitches.iter().map(|&pitch| Shape {
+            slot: p.sound.slot,
+            pitch,
+            bend,
+            gain,
+        }));
     }
 
     /// The keyboard struck the `pad`th key at `now_ms`: it sounds for
@@ -324,7 +375,13 @@ impl Sounding {
             pitch,
             velocity,
         }));
-        self.presses.push(Press { by, pad, sound });
+        self.presses.push(Press {
+            by,
+            pad,
+            sound,
+            origin: [0.0; 2],
+            velocity,
+        });
     }
 
     /// `finger` lifted: its notes stay latched under `hold`, else go
@@ -504,8 +561,8 @@ mod tests {
     fn each_finger_holds_its_notes_and_the_last_lets_a_shared_one_go() {
         let mut s = Sounding::default();
         let mut out = Vec::new();
-        s.press(1, 12, sound(&[0.0, 0.25, 0.5]), 0.8, &mut out);
-        s.press(2, 13, sound(&[0.25, 0.5, 0.75]), 0.8, &mut out);
+        s.press((1, [0.0; 2]), 12, sound(&[0.0, 0.25, 0.5]), 0.8, &mut out);
+        s.press((2, [0.0; 2]), 13, sound(&[0.25, 0.5, 0.75]), 0.8, &mut out);
         assert_eq!(
             out.iter().filter(|n| n.on).count(),
             6,
@@ -525,7 +582,7 @@ mod tests {
     fn hold_latches_lifted_notes_until_it_goes_off() {
         let mut s = Sounding::default();
         let mut out = Vec::new();
-        s.press(1, 0, sound(&[0.0]), 0.8, &mut out);
+        s.press((1, [0.0; 2]), 0, sound(&[0.0]), 0.8, &mut out);
         s.lift(1, true, &mut out);
         s.tap(1, sound(&[0.5]), 0.8, 100.0, &mut out);
         assert_eq!(s.due(), Some(100.0 + TAP_MS));
@@ -533,7 +590,7 @@ mod tests {
         assert!(s.struck(1), "a tap sounds its time");
         s.tick(100.0 + TAP_MS, true, &mut out);
         assert!(offs(&out).is_empty(), "both latched");
-        s.press(2, 0, sound(&[0.0]), 0.8, &mut out);
+        s.press((2, [0.0; 2]), 0, sound(&[0.0]), 0.8, &mut out);
         s.unlatch(&mut out);
         assert_eq!(offs(&out), [0.5], "a finger still holds the other");
         out.clear();
@@ -546,7 +603,7 @@ mod tests {
     fn an_audition_plays_its_time_under_hold_and_lights_no_key() {
         let mut s = Sounding::default();
         let mut out = Vec::new();
-        s.press(1, 0, sound(&[0.0]), 0.5, &mut out);
+        s.press((1, [0.0; 2]), 0, sound(&[0.0]), 0.5, &mut out);
         s.audition(sound(&[0.0]), 100.0, &mut out);
         assert_eq!(out[1].velocity, PLAYED as f32, "a strike of its own");
         assert!(s.struck(0) && !s.struck(1));
@@ -557,5 +614,37 @@ mod tests {
         s.lift(1, false, &mut out);
         assert_eq!(offs(&out), [0.0], "Hold kept no audition");
         assert_eq!(s.due(), None);
+    }
+
+    #[test]
+    fn a_held_key_bends_with_the_rise_and_plays_harder_to_the_right() {
+        let mut s = Sounding::default();
+        let mut out = Vec::new();
+        s.press((1, [100.0, 100.0]), 0, sound(&[0.0, 0.25]), 0.5, &mut out);
+        let shaped = |at| {
+            let mut shapes = Vec::new();
+            s.bend(1, at, &mut shapes);
+            shapes
+        };
+        let still = shaped([100.0, 98.0]);
+        assert_eq!(still.len(), 2, "each of its notes");
+        assert_eq!(
+            (still[0].bend, still[0].gain),
+            (0.0, 1.0),
+            "a wobble is still"
+        );
+        let up = shaped([100.0, 100.0 - BEND_STILL - BEND_DRAG]);
+        assert_eq!(up[1].pitch, 0.25);
+        assert!((up[0].bend - 1.0 / 12.0).abs() < 1e-6, "a semitone up");
+        let down = shaped([100.0, 900.0]);
+        assert_eq!(down[0].bend, -BEND_REACH / 12.0, "a tone down at most");
+        let right = shaped([100.0 + VELOCITY_DRAG / 2.0, 100.0]);
+        assert_eq!(right[0].gain, 2.0, "full from half");
+        let left = shaped([-900.0, 100.0]);
+        assert_eq!(left[0].gain, SOFTEST / 0.5, "softest, never silent");
+        assert!(shaped([0.0, 0.0]).len() == 2);
+        let mut none = Vec::new();
+        s.bend(2, [0.0, 0.0], &mut none);
+        assert!(none.is_empty(), "another finger holds nothing");
     }
 }

@@ -80,6 +80,8 @@ pub enum Action {
         finger: u64,
         /// The key.
         key: usize,
+        /// Where the finger came down.
+        at: Pos2,
     },
     /// A step of the wheel on control `id`: the steps of one turn, none
     /// more than [`wheel::REST_MS`] apart, are one undo step.
@@ -1010,7 +1012,9 @@ impl App {
             Action::Copy => self.copy(now_ms),
             Action::Function(function) => self.function(function, now_ms),
             Action::Tap(key) => self.views.seq.keys && self.strike(None, key, now_ms),
-            Action::Strike { finger, key } => self.strike(Some(finger), key, now_ms),
+            Action::Strike { finger, key, at } => {
+                self.strike(Some((finger, [at.x, at.y])), key, now_ms)
+            }
             Action::Audition => self.audition(now_ms),
             Action::Sheet(open) => {
                 let changed = core::mem::replace(&mut self.sheet, open) != open;
@@ -1146,7 +1150,7 @@ impl App {
 
     /// Plays the `key`th key: held by `finger`, or for a tap's length.
     /// Returns whether it played.
-    fn strike(&mut self, finger: Option<u64>, key: usize, now_ms: f64) -> bool {
+    fn strike(&mut self, finger: Option<(u64, [f32; 2])>, key: usize, now_ms: f64) -> bool {
         let Some((sound, said)) = self.played(key) else {
             return false;
         };
@@ -1395,6 +1399,13 @@ impl App {
                         g.from = g.control.param.travel(self.session.project());
                         g.start = at;
                     }
+                }
+                // A held key plays on: bent, softer or harder.
+                Out::Move { hold, at } if self.sounding.has(hold.0) => {
+                    let at = pos2(at.x, at.y) / self.scale;
+                    let mut shapes = Vec::new();
+                    self.sounding.bend(hold.0, [at.x, at.y], &mut shapes);
+                    self.out.shapes(&shapes);
                 }
                 Out::Move { hold, at } if self.views.has(hold.0) => {
                     let at = pos2(at.x, at.y) / self.scale;

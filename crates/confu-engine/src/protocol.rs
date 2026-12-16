@@ -23,12 +23,14 @@
 //! | 13   | `Midi`      | `u8 port, u8 status, u8 data1, u8 data2, u64 frame` |
 //! | 14   | `Select`    | `u16 some, u16 0, u32 track`                     |
 //! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 0` |
+//! | 16   | `NoteExpr`  | `u16 slot, u8 expr, u8 0, f32 pitch, f32 value`  |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
 //! restore a rebuilt engine, pinned to the same fixture.
 
 use crate::Engine;
+use confu_sdk::Expr;
 
 /// A decoded record.
 #[derive(Clone, Debug, PartialEq)]
@@ -121,6 +123,17 @@ pub enum Op<'a> {
         /// A MIDI route's track; `None` selects nothing.
         track: Option<u32>,
     },
+    /// Shape one live note as it sounds ([`Engine::note_expr`]).
+    NoteExpr {
+        /// Slot.
+        slot: u16,
+        /// Which dimension: [`Expr`] in declaration order, from 0.
+        expr: Expr,
+        /// The note's start pitch, which names it.
+        pitch: f32,
+        /// Absolute value.
+        value: f32,
+    },
     /// A MIDI input port's settings ([`Engine::set_midi_input`]).
     MidiInput {
         /// Input port, from 0.
@@ -141,10 +154,19 @@ pub enum Op<'a> {
     },
 }
 
+/// The [`Expr`] dimensions by their `NoteExpr` code.
+const EXPRS: [Expr; 5] = [
+    Expr::Pitch,
+    Expr::Pressure,
+    Expr::Timbre,
+    Expr::Pan,
+    Expr::Gain,
+];
+
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::MIDI_INPUT;
+pub const VERSION: u16 = code::NOTE_EXPR;
 
 /// Record type codes.
 pub mod code {
@@ -178,6 +200,8 @@ pub mod code {
     pub const SELECT: u16 = 14;
     /// `MidiInput`.
     pub const MIDI_INPUT: u16 = 15;
+    /// `NoteExpr`.
+    pub const NOTE_EXPR: u16 = 16;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -287,6 +311,15 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     notes: p[1] != 0,
                     auto: p[2].checked_sub(1),
                 },
+                (code::NOTE_EXPR, 12) => match EXPRS.get(usize::from(p[2])) {
+                    Some(&expr) => Op::NoteExpr {
+                        slot: u16_at(p, 0),
+                        expr,
+                        pitch: f32_at(p, 4),
+                        value: f32_at(p, 8),
+                    },
+                    None => continue, // a newer host's dimension: skip
+                },
                 (code::SET_PARAM..=VERSION, _) => {
                     failed = true;
                     return Some(Err(start));
@@ -355,6 +388,14 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 message,
             } => engine.receive_midi(port, frame, message),
             Op::Select { track } => engine.select_track(track),
+            Op::NoteExpr {
+                slot,
+                expr,
+                pitch,
+                value,
+            } => {
+                engine.note_expr(slot.into(), pitch, expr, value);
+            }
             Op::MidiInput { port, notes, auto } => {
                 // Out of range (a newer host's port): ignored.
                 engine.set_midi_input(port, notes, auto);
@@ -481,6 +522,17 @@ impl Encoder {
         self
     }
 
+    /// Appends a `NoteExpr`.
+    pub fn note_expr(&mut self, slot: u16, pitch: f32, expr: Expr, value: f32) -> &mut Self {
+        self.header(code::NOTE_EXPR, 12);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        let code = EXPRS.iter().position(|&e| e == expr).unwrap_or(0) as u8;
+        self.bytes.extend_from_slice(&[code, 0]);
+        self.bytes.extend_from_slice(&pitch.to_le_bytes());
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self
+    }
+
     /// Appends a `Repeat` (pattern code 0 repeats every held note).
     pub fn repeat(&mut self, slot: u16, interval: f32, pattern: u16) -> &mut Self {
         self.header(code::REPEAT, 8);
@@ -553,11 +605,21 @@ mod tests {
             .select(Some(7))
             .select(None)
             .midi_input(2, true, Some(9))
-            .midi_input(0, false, None);
+            .midi_input(0, false, None)
+            .note_expr(4, 0.25, Expr::Gain, 1.5);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 18);
+        assert_eq!(ops.len(), 19);
         assert_eq!(
-            ops[12..],
+            ops[18],
+            Op::NoteExpr {
+                slot: 4,
+                expr: Expr::Gain,
+                pitch: 0.25,
+                value: 1.5
+            }
+        );
+        assert_eq!(
+            ops[12..18],
             [
                 Op::Midi {
                     port: 1,

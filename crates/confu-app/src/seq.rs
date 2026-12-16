@@ -487,6 +487,7 @@ impl Mode for State {
                     out.push(Action::Strike {
                         finger: hold,
                         key: step,
+                        at,
                     });
                     return;
                 }

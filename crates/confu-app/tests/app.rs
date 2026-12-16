@@ -5,6 +5,7 @@
 use confu_app::{App, Message, speaker};
 use confu_engine::status::Status;
 use confu_engine::{Engine, Patch, protocol};
+use confu_sdk::Expr;
 use confu_session::{Actor, Input, Session, State};
 use confu_song::{Command, PatternId, Project, Slot, Step, TrackKind, descriptor};
 use confu_surface::{Phase, Point, Touch};
@@ -38,6 +39,8 @@ struct Driver {
     window: Vec2,
     /// The notes sent the engine: slot, on, pitch, velocity.
     notes: Vec<(u16, bool, f32, f32)>,
+    /// The held notes' shapes sent: slot, dimension, pitch, value.
+    shapes: Vec<(u16, Expr, f32, f32)>,
     /// The selected tracks the engine was told, in order.
     selected: Vec<Option<u32>>,
 }
@@ -72,6 +75,7 @@ impl Driver {
             kept: Vec::new(),
             window,
             notes: Vec::new(),
+            shapes: Vec::new(),
             selected: Vec::new(),
         };
         // The first frame lays out; presses hit what it laid out.
@@ -121,6 +125,12 @@ impl Driver {
                                 velocity,
                             } => self.notes.push((slot, on, pitch, velocity)),
                             protocol::Op::Select { track } => self.selected.push(track),
+                            protocol::Op::NoteExpr {
+                                slot,
+                                expr,
+                                pitch,
+                                value,
+                            } => self.shapes.push((slot, expr, pitch, value)),
                             _ => {}
                         }
                     }
@@ -1059,6 +1069,27 @@ fn home_greets_and_keeps_the_sound() {
     assert_eq!(*d.app.session().project(), song);
 }
 
+/// D4: CONFU brings the device home from wherever it was: the sequencer
+/// back on show, both side panels shut, the music playing on.
+#[test]
+fn home_shows_the_sequencer_with_the_panels_shut() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let (instrument, rack) = (Text::InstrumentPanel.name(), Text::EffectsRack.name());
+    d.tap(Text::Play.name());
+    d.tap(Text::ShowMixer.name());
+    d.tap(Text::InstrumentKey.name());
+    d.tap(Text::Fx.name());
+    d.frame(Vec::new());
+    assert!(d.on(Text::ShowMixer.name()), "the mixer on show");
+    assert!(d.shows(instrument) && d.shows(rack));
+
+    d.tap(Text::Confu.name());
+    d.frame(Vec::new());
+    assert!(d.on(Text::ShowSequencer.name()), "the sequencer again");
+    assert!(!d.shows(instrument) && !d.shows(rack), "both panels shut");
+    assert!(d.playing(), "the music plays on");
+}
+
 /// Home lets go of the focus, so the keys go back to the device.
 #[test]
 fn home_lets_go_of_the_focus() {
@@ -1669,25 +1700,30 @@ fn pitch_lock(d: &Driver, n: usize) -> Option<i32> {
 }
 
 /// S1: a held lit pad's drag edits its step, one undo step a drag: up and
-/// down its velocity; sideways a melodic step's note along the scale, a
-/// tuned drum's pitch, or else its timing.
+/// down a melodic step's note along the scale or a tuned drum's pitch,
+/// else its velocity; sideways the velocity, or untuned the timing. A drag
+/// quickens the further it goes.
 #[test]
 fn a_held_pads_drag_edits_its_step() {
     let mut d = Driver::new();
     d.focus_track("Kick");
     let before = d.step_at(0).expect("a lit kick");
-    hold_and_drag(&mut d, 0, vec2(0.0, -16.0));
+    hold_and_drag(&mut d, 0, vec2(14.0, 0.0));
     assert_eq!(
         d.step_at(0).map(|s| s.velocity),
         Some(0.95),
-        "1.6 points a point"
+        "a point every 1.6 points, quickened"
     );
     assert_eq!(d.said(), Some(Text::VelocitySaid.with(95)));
     d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(d.step_at(0), Some(before), "one undo step");
 
-    hold_and_drag(&mut d, 4, vec2(36.0, 0.0));
-    assert_eq!(pitch_lock(&d, 4), Some(2), "a semitone every 18 points");
+    hold_and_drag(&mut d, 4, vec2(0.0, -27.0));
+    assert_eq!(
+        pitch_lock(&d, 4),
+        Some(2),
+        "a semitone every 18 points, quickened"
+    );
     assert_eq!(pitch_lock(&d, 0), None, "the held pad's step only");
 
     d.focus_track("Clap");
@@ -1697,9 +1733,15 @@ fn a_held_pads_drag_edits_its_step() {
         Some(-0.02),
         "untuned: the timing"
     );
+    hold_and_drag(&mut d, 12, vec2(0.0, -14.0));
+    assert_eq!(
+        d.step_at(12).map(|s| s.velocity),
+        Some(0.95),
+        "untuned: velocity up"
+    );
 
     d.focus_track("Bass");
-    hold_and_drag(&mut d, 0, vec2(52.0, 0.0));
+    hold_and_drag(&mut d, 0, vec2(0.0, -40.0));
     // From A along A minor: B, then C.
     assert_eq!(d.step_at(0).and_then(|s| s.note), Some(3));
     assert_eq!(d.said(), Some(Text::NoteSaid.with("C2")));
@@ -2244,6 +2286,38 @@ fn a_key_plays_while_held_and_chords_play_three() {
     assert_eq!(semis, vec![0, 3, 7], "the minor triad");
     d.fingers(&[(6, Phase::Cancel, low)]);
     assert_eq!(d.sent().len(), 3, "a cancel lets go");
+}
+
+/// S1: a held key plays on as it sounds: up and down bend it, left and
+/// right play it softer and harder; no edit, and the pads stay keys.
+#[test]
+fn a_held_key_bends_up_and_down_and_swells_across() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let low = d.pads()[12];
+    d.tap(Text::ChromaticPads.name());
+    d.frame(Vec::new());
+    d.sent();
+    d.fingers(&[(5, Phase::Down, low)]);
+    let (slot, _, pitch, _) = d.sent()[0];
+    d.fingers(&[(5, Phase::Move, low + vec2(0.0, -40.0))]);
+    let shapes = std::mem::take(&mut d.shapes);
+    let bend = shapes.iter().find(|s| s.1 == Expr::Pitch).expect("a bend");
+    assert_eq!((bend.0, bend.2), (slot, pitch), "the note held");
+    assert!(
+        bend.3 > 0.0 && bend.3 <= 2.0 / 12.0,
+        "up, a tone at most: {}",
+        bend.3
+    );
+    d.fingers(&[(5, Phase::Move, low + vec2(-60.0, 40.0))]);
+    let shapes = std::mem::take(&mut d.shapes);
+    let value = |e| shapes.iter().find(|s| s.1 == e).expect("sent").3;
+    assert!(value(Expr::Pitch) < 0.0, "down");
+    assert!(value(Expr::Gain) < 1.0, "softer");
+    d.fingers(&[(5, Phase::Up, low)]);
+    assert_eq!(d.sent(), vec![(slot, false, pitch, 0.0)]);
+    assert!(!d.can_undo(), "playing is no edit");
+    assert_eq!(d.keys().len(), 16);
 }
 
 /// S1: under Hold, lifted keys keep sounding until Hold goes off or
