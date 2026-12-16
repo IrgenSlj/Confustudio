@@ -2844,6 +2844,7 @@ fn stopped_screen_sliders_slide_swipe_and_turn_banks() {
     d.tap("Next bank");
     assert_eq!(bank(&d), "Voice");
     d.tap("Perform bank");
+    d.frame(Vec::new());
     assert_eq!(bank(&d), "Perform");
     d.tap("Previous bank");
     assert_ne!(bank(&d), "Perform", "the wheel wraps");
@@ -2860,7 +2861,9 @@ fn stopped_screen_sliders_slide_swipe_and_turn_banks() {
     );
 
     d.tap("Voice bank");
+    d.frame(Vec::new());
     d.tap("Perform bank");
+    d.frame(Vec::new());
     assert_eq!(bank(&d), "Perform");
     let at = d.centre("Kick Tune");
     d.wheel(at, vec2(-60.0, 0.0));
@@ -2885,4 +2888,45 @@ fn stopped_screen_sliders_slide_swipe_and_turn_banks() {
     assert_eq!(tempo(&d), bpm.round() + 2.0, "a notch a beat a minute");
     d.wheel(at, vec2(0.0, -40.0));
     assert_eq!(tempo(&d), bpm.round() + 1.0);
+}
+
+/// A drag along the bank rail turns it while the finger goes, one bank
+/// each most of a bank's width, and edits no sound; the tab let go on is
+/// not picked.
+#[test]
+fn a_drag_on_the_bank_rail_turns_it_as_it_goes() {
+    let mut d = Driver::new();
+    let selected = |d: &Driver| {
+        let tab = (d.nodes.iter().map(|(_, n)| n))
+            .find(|n| n.role() == Role::Tab && n.is_selected() == Some(true));
+        d.name(tab.expect("a bank showing")).expect("a name")
+    };
+    let tune = |d: &Driver| d.node("Kick Tune").numeric_value();
+    let (name, before) = (selected(&d), tune(&d));
+    assert_eq!(name, "Perform bank");
+    let b = d.node(&name).bounds().expect("bounds");
+    let width = b.width() as f32 * d.scale();
+    let at = d.centre(&name);
+    d.down(at);
+    for k in 1..=4 {
+        d.moved(at - vec2(width * 0.83 * k as f32 / 4.0, 0.0));
+    }
+    d.frame(Vec::new());
+    assert_eq!(
+        selected(&d),
+        "Voice bank",
+        "it turns before the finger lifts"
+    );
+    d.up(at - vec2(width * 0.83, 0.0));
+    d.frame(Vec::new());
+    assert_eq!(selected(&d), "Voice bank", "the release picks no tab");
+    d.tap(&name);
+    d.frame(Vec::new());
+    assert_eq!(selected(&d), name);
+    assert_eq!(tune(&d), before, "the sound stays");
+    assert!(!d.can_undo());
+
+    d.drag_by(&name, vec2(-width * 2.0, 0.0));
+    d.frame(Vec::new());
+    assert_eq!(selected(&d), "EQ gain bank", "two widths, three banks");
 }

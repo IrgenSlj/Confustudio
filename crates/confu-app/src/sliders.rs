@@ -28,6 +28,8 @@ use crate::view::{Asks, Sideways, pressed, steer};
 /// The carousel's height, a finger's reach, and the gap above its line.
 const WHEEL: f32 = 48.0;
 const WHEEL_GAP: f32 = 4.0;
+/// Of a bank's width, how far a drag along the rail goes to turn it.
+const STRIDE: f32 = 0.65;
 /// An LED arrow's reach across, and the gaps about the rail.
 const ARROW: f32 = 48.0;
 const GAP: f32 = 4.0;
@@ -282,6 +284,7 @@ fn rail(
     let turned = crate::wheel::banks(&list, (list.scope_id(), strip), true);
     turn(all, at, turned, asks);
     let width = strip.width() / 3.0;
+    turn(all, at, rotate(&list, strip, width), asks);
     let current = banks::place(all, at);
     let painter = list.painter_at(strip);
     for (i, bank) in all.iter().enumerate() {
@@ -298,8 +301,11 @@ fn rail(
             Id::unique(("bank tab", i)),
             Sense::click(),
         );
-        r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, &name));
-        if pressed(&list, &r) && !on {
+        r.widget_info(|| WidgetInfo::labeled(Role::Tab, true, &name));
+        list.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_selected(on));
+        // On the release, as a tap: a drag turns the rail instead.
+        if r.clicked() && !on {
             asks.actions.push(Action::Bank(bank.id));
         }
         let face = Rect::from_center_size(tab.center(), vec2(width, TAB)).shrink(2.0);
@@ -328,6 +334,26 @@ fn rail(
             painter.rect_stroke(face, TAB_ROUND, ring, StrokeKind::Inside);
         }
     }
+}
+
+/// Banks a drag along the rail turns this frame: one each time the
+/// finger goes most of a bank's width, on as it goes left, while it goes.
+fn rotate(ui: &Ui, strip: Rect, width: f32) -> i32 {
+    let r = ui.interact(strip, Id::unique("bank rail"), Sense::DRAG);
+    let key = r.id.with("from");
+    let Some(at) = r.interact_pointer_pos().filter(|_| r.dragged()) else {
+        ui.data_mut(|d| d.remove::<f32>(key));
+        return 0;
+    };
+    let from = ui.data(|d| d.get_temp::<f32>(key));
+    let from = from.or_else(|| ui.input(|i| i.pointer.press_origin()).map(|p| p.x));
+    let Some(from) = from else {
+        return 0;
+    };
+    let stride = width * STRIDE;
+    let steps = ((from - at.x) / stride).trunc();
+    ui.data_mut(|d| d.insert_temp(key, from - steps * stride));
+    steps as i32
 }
 
 /// An LED arrow: turns one bank on a press, and on while held. Returns
