@@ -418,6 +418,9 @@ impl Mode for Instrument {
 pub struct Effects {
     /// How far the rack is scrolled, in its units.
     scroll: f32,
+    /// Where it was scrolled when a finger took it: the finger moves it
+    /// by how far it has gone since, not by where the pointer last was.
+    held: f32,
 }
 
 /// The inside's width, in device points: what a rack unit is measured by.
@@ -456,12 +459,18 @@ impl Mode for Effects {
             .sum::<f32>()
             - RACK_GAP
             + 2.0 * RACK_PAD;
-        let board = ui.interact(rect, ui.scope_id().with("rack"), Sense::drag());
+        let board = ui.interact(rect, ui.scope_id().with("rack"), Sense::DRAG);
         let most = (tall - rect.height() / u).max(0.0);
         let range = (self.scroll * u, most * u);
         let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point());
-        let by = (rolled - board.drag_delta().y) / u;
-        self.scroll = (self.scroll + by).clamp(0.0, most);
+        if board.drag_started() {
+            self.held = self.scroll;
+        }
+        self.scroll = match board.total_drag_delta().filter(|_| board.dragged()) {
+            Some(gone) => self.held - gone.y / u,
+            None => self.scroll + rolled / u,
+        }
+        .clamp(0.0, most);
         let mut top = RACK_PAD - self.scroll;
         for block in &voice.effects {
             let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);

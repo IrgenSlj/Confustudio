@@ -151,7 +151,23 @@ strings! {
     ClosePanel: "Close panel";
     CloseEffects: "Close effects";
     NoEffects: "No effects yet";
-    Footswitch: "{} on";
+    Trails: "Trails";
+    TrailsOf: "{} trails";
+
+    // What each pedal does, under its name.
+    Compressor: "Compressor";
+    Ducker: "Ducker";
+    EightBandEq: "Eight-band EQ";
+    Saturator: "Saturator";
+    Overdrive: "Overdrive";
+    Distortion: "Distortion";
+    Fuzz: "Fuzz";
+    EnsembleChorus: "Ensemble chorus";
+    TapeEcho: "Tape echo";
+    Limiter: "Limiter";
+    HouseDelay: "House delay";
+    HouseReverb: "House reverb";
+    PerformanceFx: "Performance FX";
 
     // The settings sheet.
     StatusOnScreen: "Status on screen", "Show a card on the screen with the engine's load, its dropouts and what the browser says. Its cross hides it. [More](#settings)";
