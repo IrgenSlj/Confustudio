@@ -1351,6 +1351,32 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     assert!(next.kept.is_empty(), "nothing changed to keep");
 }
 
+/// Settings switches a screen reader's touch through the web mirror, and
+/// the page's hidden button does the same; both are kept (pattern.D6).
+#[test]
+fn settings_switch_the_screen_reader() {
+    let mut d = Driver::new();
+    d.tap(Text::ShowSettings.name());
+    d.frame(Vec::new());
+    assert!(!d.on(Text::ScreenReader.name()), "off at start");
+    d.tap(Text::ScreenReader.name());
+    assert!(d.on(Text::ScreenReader.name()));
+    assert_eq!(
+        d.kept,
+        [r#"{"version":1,"cpu":true,"click":false,"reader":true}"#]
+    );
+    d.app.reader(false);
+    d.frame(Vec::new());
+    assert!(
+        !d.on(Text::ScreenReader.name()),
+        "the page's button turns it off"
+    );
+    assert_eq!(d.kept.len(), 2);
+    d.app.reader(false);
+    d.frame(Vec::new());
+    assert_eq!(d.kept.len(), 2, "no change, nothing to keep");
+}
+
 /// A hold on the gear opens the stats, a tap Settings. The stats read the
 /// engine's report, count what went wrong, and time the interface's
 /// frames while they are open.
@@ -1409,14 +1435,20 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     d.frame(Vec::new());
     assert!(d.shows(Text::CpuOnScreen.name()), "U opens");
     let mut met = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         d.key("Tab", Modifiers::NONE);
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
     }
     assert_eq!(
         met,
-        ["Close", "CPU on screen", "Keyboard", "Preview screensaver"]
+        [
+            "Close",
+            "CPU on screen",
+            "Screen reader",
+            "Keyboard",
+            "Preview screensaver"
+        ]
     );
     d.tap_at(play);
     d.frame(Vec::new());

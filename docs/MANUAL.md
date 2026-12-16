@@ -986,6 +986,9 @@ this manual.
   is playing fewer voices or a draft sound to keep up. Amber marks
   trouble.
 - **Knob caps**: swap the look of the knobs.
+- **Screen reader**: a screen reader always reads every control, and Tab
+  walks them. Switch this on to explore them by touch too; a screen
+  reader also finds a hidden **Screen reader** button that does the same.
 - **Keyboard**: rebind any command. Keys that play notes are fixed.
 - **MIDI input**: play GB-1 from a keyboard or controller.
 - **Tape stop on Stop**: off, or the length of a [tape stop](#punch-fx)

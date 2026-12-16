@@ -53,6 +53,9 @@ pub mod input {
     /// The page acts on a node of the web mirror: `id, action: u32,
     /// value: f64` (see [`crate::mirror::act`]).
     pub const ACT: u16 = 13;
+    /// The page's hidden "Screen reader" button switched touch through
+    /// the mirror: `on: u32`.
+    pub const READER: u16 = 14;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -198,6 +201,8 @@ pub enum Host {
     /// The page acted on a node of its mirror, for
     /// [`crate::mirror::Mirror::event`]: `id, action, value`.
     Act(u32, u32, f64),
+    /// The screen reader switched on or off, for [`crate::App::reader`].
+    Reader(bool),
 }
 
 impl Page {
@@ -323,6 +328,7 @@ impl Page {
             input::WORK => host.push(Host::Work(f.f32()?)),
             input::MOTION => host.push(Host::Motion(f.u32()? != 0)),
             input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
+            input::READER => host.push(Host::Reader(f.u32()? != 0)),
             _ => {}
         }
         Some(())
@@ -862,7 +868,8 @@ mod tests {
             .push(input::STATUS, &status.encode())
             .push(input::TRANSPORT, &input::STOP.to_le_bytes())
             .push(input::WORK, &1.5f32.to_le_bytes())
-            .push(input::MOTION, &1_u32.to_le_bytes());
+            .push(input::MOTION, &1_u32.to_le_bytes())
+            .push(input::READER, &1_u32.to_le_bytes());
         let (input, host, malformed) = read(&mut page, &r);
         assert_eq!(malformed, None);
         assert_eq!(
@@ -882,7 +889,8 @@ mod tests {
                 Host::Status(Box::new(status)),
                 Host::Transport(Input::Stop),
                 Host::Work(1.5),
-                Host::Motion(true)
+                Host::Motion(true),
+                Host::Reader(true),
             ]
         );
     }

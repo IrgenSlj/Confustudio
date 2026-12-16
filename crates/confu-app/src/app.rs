@@ -820,6 +820,18 @@ impl App {
         self.stats.work(ms);
     }
 
+    /// The page's hidden "Screen reader" button switched a screen
+    /// reader's touch through the mirror on or off: kept in the settings.
+    pub fn reader(&mut self, on: bool) {
+        let settings = Settings {
+            reader: on,
+            ..self.settings.clone()
+        };
+        if self.set(settings) {
+            self.ctx.request_repaint();
+        }
+    }
+
     /// Whether the person asked their system for less motion, from the
     /// host's clock `now_ms`: the dot display holds its lines still and
     /// no ring of light sets out, and what would slide or fade jumps.

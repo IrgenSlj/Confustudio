@@ -6,7 +6,7 @@
 import { Mirror } from './mirror.js';
 import { stopwatch } from './stopwatch.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
@@ -16,6 +16,14 @@ const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, 
 const KIND = { mouse: 0, pen: 1, touch: 2 };
 /** Transport inputs from outside the canvas, such as media keys. */
 export const TRANSPORT = { PLAY_PAUSE: 0, STOP: 1, RESTART: 2 };
+/** Whether kept settings switch the screen reader on. */
+function reading(settings) {
+  try {
+    return JSON.parse(settings).reader === true;
+  } catch {
+    return false;
+  }
+}
 const MAC = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.platform ?? '');
 
 /** Input records for the next frame. */
@@ -369,6 +377,7 @@ export class Interface {
     if (settings) module.settings(settings);
     const ui = new Interface(canvas, module);
     if (mirror) ui.mirrorTo(mirror, speech);
+    if (settings) ui.mirror?.reader(reading(settings));
     ui.listen();
     return ui;
   }
@@ -395,7 +404,15 @@ export class Interface {
   /** Mirrors the controls in elements under `root` (mirror.js), saying
    * what the status line says through `speech`. Before `listen`. */
   mirrorTo(root, speech) {
-    this.mirror = new Mirror(root, { act: (id, action, value) => this.act(id, action, value), speech, canvas: this.canvas });
+    this.mirror = new Mirror(root, {
+      act: (id, action, value) => this.act(id, action, value),
+      speech,
+      canvas: this.canvas,
+      onreader: (on) => {
+        this.records.push(IN.READER, 4, (v, at) => v.setUint32(at, on ? 1 : 0, true));
+        this.request();
+      },
+    });
   }
 
   /** The page asks a control, by its mirror's number, to act (`ACT`). */
@@ -484,7 +501,12 @@ export class Interface {
         case OUT.ENGINE_LOAD: this.onload?.(text()); break;
         case OUT.ENGINE_RECORDS: sent = this.onrecords?.(bytes().slice().buffer) || sent; break;
         case OUT.THEME: this.ontheme?.(text()); break;
-        case OUT.SETTINGS: this.onsettings?.(text()); break;
+        case OUT.SETTINGS: {
+          const kept = text();
+          this.mirror?.reader(reading(kept));
+          this.onsettings?.(kept);
+          break;
+        }
         case OUT.MIRROR_NODE:
         case OUT.MIRROR_GONE:
         case OUT.MIRROR_FOCUS: this.mirror?.record(kind, v, at, size); break;

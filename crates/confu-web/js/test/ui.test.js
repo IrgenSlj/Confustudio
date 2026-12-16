@@ -624,6 +624,30 @@ test('pattern.D6: the focus is one between the page and the interface, and Tab i
   assert.equal(canvas.tabIndex, -1, 'Tab leaves the page after the last control');
 });
 
+test('pattern.D6: a hidden button switches a screen reader\'s touch through the controls; a pad is a pressed-state button', (t) => {
+  const { ui, doc, root } = page(t);
+  const kept = [];
+  ui.onsettings = (text) => kept.push(text);
+  ui.frame(0);
+  ui.frame(16);
+  const button = doc.body.children.find((el) => el.textContent === 'Screen reader');
+  assert.equal(button.tabIndex, -1, 'Tab never meets it');
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  const tune = named(root, 'Kick Tune');
+  assert.match(tune.style.cssText, /pointer-events:none/, 'off, the canvas keeps every touch');
+  const pad = named(root, 'Step 1');
+  assert.equal(pad.tagName, 'BUTTON');
+  assert.ok(['true', 'false'].includes(pad.getAttribute('aria-pressed')), 'a pad says whether it is on');
+  button.click();
+  ui.frame(32);
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.match(tune.style.cssText, /pointer-events:auto/, 'on, a touch on a control reaches its element');
+  assert.equal(JSON.parse(kept.at(-1)).reader, true, 'kept in the settings');
+  button.click();
+  ui.frame(48);
+  assert.match(tune.style.cssText, /pointer-events:none/);
+});
+
 test('pattern.D6: what the device says is gathered, and a repeat is said again', () => {
   const region = { textContent: '' };
   let later;

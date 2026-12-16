@@ -154,6 +154,7 @@ strings! {
 
     // The settings sheet.
     CpuOnScreen: "CPU on screen", "Show the engine's load small at the screen's top right. [More](#settings)";
+    ScreenReader: "Screen reader", "Let a screen reader's touch reach the controls. [More](#settings)";
     On: "On";
     Off: "Off";
     Close: "Close";

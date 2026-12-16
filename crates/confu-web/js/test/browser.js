@@ -169,8 +169,10 @@ class Page {
   /** Presses and releases a key by its code, with modifiers as the
    * protocol counts them: 1 Alt, 2 Control, 4 Meta, 8 Shift. */
   async key(code, key, modifiers = 0) {
+    // A key code lets the browser do its own part, like Tab's walk.
+    const windowsVirtualKeyCode = { Tab: 9 }[code];
     for (const type of ['rawKeyDown', 'keyUp']) {
-      await this.send('Input.dispatchKeyEvent', { type, code, key, modifiers });
+      await this.send('Input.dispatchKeyEvent', { type, code, key, modifiers, windowsVirtualKeyCode });
     }
   }
 
@@ -243,6 +245,35 @@ async function editAndUndo(page, mod) {
   return `the engine has had ${load} loads and ${edit} edits`;
 }
 
+/** Tab walks every mirrored control in order, then leaves the page;
+ * Shift+Tab comes back to the last (input.tab-leaves-canvas). */
+async function tabOut(page) {
+  const FOCUSED = `(() => { const el = document.activeElement; return el?.closest('#mirror') ? el.getAttribute('aria-label') ?? el.textContent : null; })()`;
+  const controls = await page.eval(`[...document.querySelectorAll('#mirror *')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label') ?? el.textContent)`);
+  if (controls.length < 40) throw new Error(`only ${controls.length} controls to walk`);
+  await page.eval(`document.activeElement?.blur(), true`);
+  const walked = [];
+  // Past the last control the browser takes the focus; headless, with no
+  // address bar to take it, it wraps to the first.
+  for (let i = 0; i < controls.length; i++) {
+    await page.key('Tab', 'Tab');
+    walked.push(await page.eval(FOCUSED));
+  }
+  if (walked.join('|') !== controls.join('|')) {
+    const at = walked.findIndex((name, i) => name !== controls[i]);
+    throw new Error(`Tab walked ${walked.length} of ${controls.length}; at ${at} it found "${walked[at]}", not "${controls[at]}"`);
+  }
+  await page.key('Tab', 'Tab');
+  const past = await page.eval(FOCUSED);
+  if (past !== null && past !== controls[0]) throw new Error(`Tab after the last control went to "${past}"`);
+  // Shift+Tab leaves before the first control, or from outside comes back
+  // to the last.
+  await page.key('Tab', 'Tab', 8);
+  const back = await page.eval(FOCUSED);
+  if (back !== controls.at(-1) && !(past !== null && back === null)) throw new Error(`Shift+Tab went to "${back}"`);
+  return `${controls.length} controls, then ${past === null ? 'out of the page' : 'round to the first'}`;
+}
+
 async function stop(page) {
   await page.key('Space', ' ');
   await page.until(STOPPED, 'Space stops');
@@ -281,6 +312,15 @@ try {
     });
     if (slowed) await journey(`the edit and its undo at a ${SLOWDOWN}x slowdown`, () => editAndUndo(page, mod));
     await page.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    // Escape lets the interface's focus go, so Space is the transport's.
+    await journey('Tab walks every control and leaves the page', () =>
+      tabOut(page).finally(async () => {
+        // Coming back, the interface's focus returns to where it was; a
+        // frame later, Escape lets it go.
+        await page.eval(`document.getElementById('ui').focus(), new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+        await page.key('Escape', 'Escape');
+        await page.until(`document.activeElement === document.getElementById('ui')`, 'Escape gives the canvas the keys');
+      }));
     await journey('stop, and the speakers fall silent', () => stop(page));
     await journey('reload, and the song plays again', async () => {
       const { dropouts, late } = await page.figures();

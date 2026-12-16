@@ -3,7 +3,9 @@
 // Tab key. The interface sends what changed each frame (`mirror.rs`); the
 // elements act back on its controls by number.
 //
-// The mirror takes no pointer: the canvas keeps every touch. Keys on a
+// The mirror takes no pointer until the screen reader is switched on, in
+// Settings or by a "Screen reader" button only a screen reader finds: then
+// its touch reaches the elements, and through them the controls. Keys on a
 // mirrored control go to the interface as the canvas's do, except Tab,
 // which the browser walks through the elements in the tree's order and
 // out of the page after the last. Focus follows both ways.
@@ -86,7 +88,7 @@ export class Speech {
 export class Mirror {
   /** `root` lies over the canvas; `act(id, action, value)` reaches the
    * interface; `speech` speaks the status line. */
-  constructor(root, { act, speech, canvas }) {
+  constructor(root, { act, speech, canvas, onreader }) {
     this.root = root;
     this.act = act;
     this.speech = speech;
@@ -94,12 +96,29 @@ export class Mirror {
     this.doc = root.ownerDocument;
     this.nodes = new Map();
     this.focus = 0;
+    this.reading = false;
+    // Out of Tab's walk, so only a screen reader finds it.
+    const button = (this.switch = this.doc.createElement('button'));
+    button.type = 'button';
+    button.tabIndex = -1;
+    button.textContent = 'Screen reader';
+    button.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;margin:0;padding:0;opacity:0;pointer-events:auto';
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => onreader?.(!this.reading));
+    root.parentNode?.insertBefore(button, root);
     // Focus moved by the interface, not by the person.
     this.moving = false;
     root.addEventListener('focusin', (e) => {
       const id = Number(e.target.dataset?.id);
       if (id && !this.moving) this.act(id, ACT.FOCUS, 0);
     });
+  }
+
+  /** Whether a screen reader's touch reaches the elements. */
+  reader(on) {
+    this.reading = on;
+    this.switch.setAttribute('aria-pressed', String(on));
+    for (const { el, n } of this.nodes.values()) if (el) this.dress(el, n);
   }
 
   /** Applies one record of the frame. */
@@ -153,7 +172,10 @@ export class Mirror {
     const group = n.kind === KIND.GROUP || n.kind === KIND.TABS;
     // A group holds its controls without boxing them: they lie where
     // they show, over the canvas.
-    el.style.cssText = group ? 'position:static' : `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;margin:0;padding:0`;
+    // Switched on, a touch on a control reaches its element; the space
+    // between still reaches the canvas.
+    const touch = this.reading ? 'auto' : 'none';
+    el.style.cssText = group ? 'position:static' : `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;margin:0;padding:0;pointer-events:${touch}`;
     const set = (name, value) => (value === undefined ? el.removeAttribute(name) : el.setAttribute(name, value));
     const flag = (f) => (n.flags & f) !== 0;
     set('aria-label', n.name || undefined);

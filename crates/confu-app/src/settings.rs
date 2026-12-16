@@ -21,6 +21,8 @@ pub struct Settings {
     pub click: bool,
     /// Which key runs which command.
     pub keys: Keymap,
+    /// Whether a screen reader's touch reaches the web mirror (D6).
+    pub reader: bool,
 }
 
 impl Default for Settings {
@@ -29,6 +31,7 @@ impl Default for Settings {
             cpu: true,
             click: false,
             keys: Keymap::defaults(),
+            reader: false,
         }
     }
 }
@@ -45,6 +48,9 @@ impl Settings {
         }
         if let Some(&Value::Bool(click)) = value.get("click") {
             settings.click = click;
+        }
+        if let Some(&Value::Bool(reader)) = value.get("reader") {
+            settings.reader = reader;
         }
         if let Some(Value::Object(keys)) = value.get("keys") {
             let changes: Vec<(String, Vec<String>)> = (keys.iter())
@@ -65,12 +71,15 @@ impl Settings {
     }
 
     /// The text that keeps them. The keys are kept only where they
-    /// differ from the defaults.
+    /// differ from the defaults, the screen reader only when on.
     pub fn write(&self) -> String {
         let mut text = format!(
             "{{\"version\":{VERSION},\"cpu\":{},\"click\":{}",
             self.cpu, self.click
         );
+        if self.reader {
+            text.push_str(",\"reader\":true");
+        }
         let changes = self.keys.changes();
         if !changes.is_empty() {
             let each = changes.iter().map(|(command, combos)| {
@@ -101,6 +110,11 @@ mod tests {
         };
         assert_eq!(Settings::read(&off.write()), off);
         assert_eq!(off.write(), r#"{"version":1,"cpu":false,"click":true}"#);
+        let reader = Settings {
+            reader: true,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::read(&reader.write()), reader);
         assert_eq!(
             Settings::read(&Settings::default().write()),
             Settings::default()
