@@ -11,13 +11,14 @@ use confu_song::{Command, PatternId, Project, Slot, Step, TrackKind, descriptor}
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
+use confu_widgets::vector::{Icon, Icons};
 use egui::accesskit::{
     Action, ActionData, ActionRequest, AriaCurrent, Invalid, Live, Node, NodeId, Role, Toggled,
     TreeId,
 };
 use egui::{
-    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
-    TouchPhase, Vec2, pos2, vec2,
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    RawInput, Rect, TouchPhase, Vec2, pos2, vec2,
 };
 
 /// The mouse's contact, as the page names it.
@@ -44,6 +45,8 @@ struct Driver {
     shapes: Vec<(u16, Expr, f32, f32)>,
     /// The selected tracks the engine was told, in order.
     selected: Vec<Option<u32>>,
+    /// The last frame's meshes, in paint order.
+    painted: Vec<egui::ClippedPrimitive>,
 }
 
 impl Driver {
@@ -78,6 +81,7 @@ impl Driver {
             notes: Vec::new(),
             shapes: Vec::new(),
             selected: Vec::new(),
+            painted: Vec::new(),
         };
         // The first frame lays out; presses hit what it laid out.
         d.frame(Vec::new());
@@ -109,6 +113,7 @@ impl Driver {
             self.focus = Some(update.focus);
         }
         self.again = frame.again;
+        self.painted = frame.primitives;
         self.themes.extend(frame.theme);
         self.kept.extend(frame.settings);
         for message in self.app.messages() {
@@ -139,6 +144,33 @@ impl Driver {
                 }
             }
         }
+    }
+
+    /// The glyph on the control named `label`: the last colour painted
+    /// opaque inside its edge, the box of the points in that colour, and
+    /// every opaque colour there.
+    fn ink(&self, label: &str) -> (Rect, Vec<Color32>) {
+        let b = self.node(label).bounds().expect("bounds");
+        let inside = Rect::from_min_max(
+            pos2(b.x0 as f32, b.y0 as f32),
+            pos2(b.x1 as f32, b.y1 as f32),
+        )
+        .shrink(3.0);
+        let opaque: Vec<_> = (self.painted.iter())
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
+                _ => None,
+            })
+            .flatten()
+            .filter(|v| v.color.a() == 255 && inside.contains(v.pos))
+            .collect();
+        let Some(last) = opaque.last().map(|v| v.color) else {
+            return (Rect::NOTHING, Vec::new());
+        };
+        let drawn = (opaque.iter().filter(|v| v.color == last)).fold(Rect::NOTHING, |r, v| {
+            r.union(Rect::from_min_max(v.pos, v.pos))
+        });
+        (drawn, opaque.iter().map(|v| v.color).collect())
     }
 
     /// The control named `label`, by its own label or a visible label
@@ -2715,6 +2747,57 @@ fn the_instrument_key_is_icon_only_and_the_fx_key_matches_the_tabs_on_every_layo
         assert!(fx.x0 > f64::from(right) && fx.y1 > f64::from(low), "{fx:?}");
         let track = d.node(&d.app.session().project().tracks()[0].name);
         assert!(fx.y1 < track.bounds().expect("bounds").y0, "{fx:?}");
+    }
+}
+
+/// Play, Stop and Record set their glyphs as tall as the instrument key's
+/// on every layout, as the first version's image boxes were, and arming
+/// turns Record's glyph red at full strength; disarming takes it back.
+#[test]
+fn the_transport_glyphs_match_the_instrument_key_and_record_turns_red() {
+    let icons = Icons::built_in().expect("icons");
+    for window in [vec2(390.0, 640.0), vec2(1440.0, 900.0)] {
+        let mut d = Driver::sized(window);
+        // The box each glyph is set in, in pixels, from the part of it
+        // the art inks.
+        let set = |d: &Driver, text: Text, icon: &Icon| {
+            let (drawn, _) = d.ink(text.name());
+            drawn.height() * icon.view.height() / icon.inked().height() * d.scale()
+        };
+        let keyboard = set(&d, Text::InstrumentKey, &icons.keys);
+        assert!(keyboard > 8.0, "{keyboard}");
+        for (text, icon) in [
+            (Text::Play, &icons.play),
+            (Text::Stop, &icons.stop),
+            (Text::Record, &icons.record),
+        ] {
+            let glyph = set(&d, text, icon);
+            assert!(
+                (glyph - keyboard).abs() < 2.0,
+                "{}: {glyph} against {keyboard}",
+                text.name()
+            );
+        }
+        let red = |c: Color32| u16::from(c.r()) > 2 * u16::from(c.g().max(c.b()).max(24));
+        let glyph = |d: &Driver| {
+            let (drawn, colours) = d.ink(Text::Record.name());
+            let ink = *colours.last().expect("a glyph");
+            (drawn, ink)
+        };
+        let record = Text::Record.name();
+        assert!(!red(glyph(&d).1), "red before it is armed");
+        let idle = glyph(&d).0;
+        d.tap(record);
+        d.frame(Vec::new());
+        let (drawn, ink) = glyph(&d);
+        assert!(red(ink) && ink.a() == 255, "{ink:?}");
+        assert!(
+            (drawn.height() - idle.height()).abs() < 0.5,
+            "{drawn:?} {idle:?}"
+        );
+        d.tap(record);
+        d.frame(Vec::new());
+        assert!(!red(glyph(&d).1), "red once disarmed");
     }
 }
 

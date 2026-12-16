@@ -95,6 +95,15 @@ impl Icon {
         if read { Ok(icon) } else { Err(Error::Path) }
     }
 
+    /// The box its outlines cover, in its view's units: the view less any
+    /// margin the art leaves.
+    pub fn inked(&self) -> Rect {
+        let points = (self.outlines.iter()).chain(self.lines.iter().map(|l| &l.points));
+        points
+            .flatten()
+            .fold(Rect::NOTHING, |r, &p| r.union(Rect::from_min_max(p, p)))
+    }
+
     /// Draws the icon filling `rect`, keeping its proportions, centred.
     pub fn paint(&self, painter: &Painter, rect: Rect, colour: Color32) {
         let scale = (rect.width() / self.view.width()).min(rect.height() / self.view.height());
