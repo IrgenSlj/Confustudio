@@ -87,7 +87,7 @@ function launch(profile) {
     '--window-size=1000,1400',
     ...flags,
     'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   return new Promise((done, fail) => {
     let said = '';
     child.on('error', fail);
@@ -308,10 +308,20 @@ try {
   results.push(false);
   console.log(`not ok - audio-host.browser-journeys: ${error.message}`);
 } finally {
-  if (browser) await new Promise((done) => browser.child.once('exit', done).kill());
+  // The browser leads its own process group: stopping the group stops its
+  // helpers too, which can outlive the main process and still write here.
+  if (browser && browser.child.exitCode === null && browser.child.signalCode === null) {
+    const exited = new Promise((done) => browser.child.once('exit', done));
+    try { process.kill(-browser.child.pid); } catch { browser.child.kill(); }
+    await exited;
+  }
   server.close();
-  // The browser's helper processes can outlive the main one and still write here.
-  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  // A profile a late helper still holds is only left in the temp folder.
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (error) {
+    console.log(`# the browser profile stays in ${profile}: ${error.code}`);
+  }
 }
 const failed = results.filter((ok) => !ok).length;
 console.log(`${results.length - failed} of ${results.length} journeys pass`);
