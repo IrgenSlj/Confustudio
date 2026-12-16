@@ -362,8 +362,13 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
         });
 }
 
-/// The name, its two words two keys: CONFU brings the device home, studio
-/// switches the look.
+/// How long CONFU is held, in seconds, to switch full screen on its
+/// release.
+pub const FULL_HOLD_S: f64 = 0.5;
+
+/// The name, its two words two keys: CONFU brings the device home and,
+/// held, switches full screen on its release (a page may only do it in
+/// the gesture); studio switches the look.
 fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
     let ink = colour(tokens.colours.ink);
     ui.scope(|ui| {
@@ -376,11 +381,36 @@ fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
                 .family(egui::FontFamily::Name(face.into()))
                 .color(ink);
             let r = tip(ui.add(egui::Button::new(word).frame(false)), text);
+            if text == Text::Confu && held(ui, &r, FULL_HOLD_S) {
+                actions.push(Action::Full);
+            }
             if pressed(ui, &r) {
                 actions.push(action);
             }
         }
     });
+}
+
+/// Whether a press on `r` that lasted `hold` seconds or more ended in
+/// this frame. While it lasts, a frame is due when it would count.
+fn held(ui: &Ui, r: &Response, hold: f64) -> bool {
+    let id = r.id.with("held");
+    let now = ui.input(|i| i.time);
+    let since = ui.data(|d| d.get_temp::<f64>(id));
+    // egui lets a press go from its control once it is too long for a
+    // click: the button's own state carries it from there.
+    let down = ui.input(|i| i.pointer.primary_down());
+    if (since.is_some() || r.is_pointer_button_down_on()) && down {
+        let since = since.unwrap_or(now);
+        ui.data_mut(|d| d.insert_temp(id, since));
+        let left = hold - (now - since);
+        if left > 0.0 {
+            ui.ctx().request_repaint_after_secs(left as f32);
+        }
+        return false;
+    }
+    ui.data_mut(|d| d.remove_temp::<f64>(id));
+    since.is_some_and(|since| now - since >= hold)
 }
 
 /// The dot display at the head's right: its housing, the grille lit with

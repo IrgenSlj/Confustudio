@@ -104,6 +104,8 @@ pub enum Action {
     Home,
     /// Switch between the studio and stage looks.
     Look,
+    /// Switch the window to full screen and back.
+    Full,
     /// Zoom the device by this much about the window's centre.
     Zoom(f32),
     /// Show the whole device.
@@ -226,6 +228,8 @@ pub struct Frame {
     pub settings: Option<String>,
     /// A key ran a command: the page keeps it from its own shortcuts.
     pub keyed: bool,
+    /// The window switches to full screen, or back from it.
+    pub full: bool,
 }
 
 /// The open project, its interface and its engine link.
@@ -270,6 +274,8 @@ pub struct App {
     rolling: bool,
     /// A look switched to since the last frame.
     switched: Option<&'static str>,
+    /// Full screen was asked for since the last frame.
+    full: bool,
     /// Where the device sits on the bench.
     stage: Stage,
     /// The window and the pointer in the page's pixels.
@@ -364,6 +370,7 @@ impl App {
             saver: Saver::default(),
             rolling: false,
             switched: None,
+            full: false,
             stage: Stage::FIT,
             window: Vec2::ZERO,
             pointer: Pos2::ZERO,
@@ -716,6 +723,7 @@ impl App {
             theme: self.switched.take(),
             settings: self.kept.take(),
             keyed,
+            full: core::mem::take(&mut self.full),
         }
     }
 
@@ -1120,6 +1128,10 @@ impl App {
                 !effects.is_empty()
             }
             Action::Home => self.home(now_ms),
+            Action::Full => {
+                self.full = true;
+                false
+            }
             Action::Look => {
                 let next = if self.tokens.theme == STAGE {
                     STUDIO

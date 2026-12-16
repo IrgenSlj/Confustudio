@@ -36,6 +36,8 @@ struct Driver {
     again: Option<f64>,
     /// The looks the page was told to keep, in order, and the settings.
     themes: Vec<&'static str>,
+    /// Times the page was asked to switch full screen.
+    fulls: u32,
     kept: Vec<String>,
     /// The window, in the page's pixels.
     window: Vec2,
@@ -76,6 +78,7 @@ impl Driver {
             focus: None,
             again: None,
             themes: Vec::new(),
+            fulls: 0,
             kept: Vec::new(),
             window,
             notes: Vec::new(),
@@ -115,6 +118,7 @@ impl Driver {
         self.again = frame.again;
         self.painted = frame.primitives;
         self.themes.extend(frame.theme);
+        self.fulls += u32::from(frame.full);
         self.kept.extend(frame.settings);
         for message in self.app.messages() {
             match message {
@@ -1074,6 +1078,25 @@ fn a_theme_is_worn_by_name() {
     assert!(!d.app.theme("no such theme"));
     assert_eq!(d.app.tokens().theme, STAGE);
     assert!(d.app.theme(STUDIO));
+}
+
+/// CONFU held switches full screen on its release, each hold once; a tap
+/// only brings the device home.
+#[test]
+fn device_wordmark_hold_full_screen() {
+    let mut d = Driver::new();
+    let at = d.centre(Text::Confu.name());
+    d.tap_at(at);
+    assert_eq!(d.fulls, 0, "a tap is home");
+    d.down(at);
+    while d.time < 1.0 {
+        d.frame(Vec::new());
+    }
+    assert_eq!(d.fulls, 0, "not while it is held");
+    d.up(at);
+    assert_eq!(d.fulls, 1);
+    d.frame(Vec::new());
+    assert_eq!(d.fulls, 1, "once");
 }
 
 /// The wordmark's studio switches the look and back; the page is told

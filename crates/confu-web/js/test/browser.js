@@ -166,16 +166,6 @@ class Page {
     }
   }
 
-  async click(selector) {
-    const { x, y } = await this.eval(`(() => {
-      const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    })()`);
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-    }
-  }
-
   /** Presses and releases a key by its code, with modifiers as the
    * protocol counts them: 1 Alt, 2 Control, 4 Meta, 8 Shift. */
   async key(code, key, modifiers = 0) {
@@ -217,8 +207,7 @@ async function journey(name, run) {
   }
 }
 
-const IDLE = `document.getElementById('start').disabled === false`;
-const RUNNING = `document.getElementById('veil').hidden && document.getElementById('engine').textContent !== ''`;
+const RUNNING = `document.getElementById('engine').textContent !== ''`;
 const PLAYING = `document.getElementById('state').textContent.startsWith('Playing')`;
 const STOPPED = `document.getElementById('state').textContent.startsWith('Stopped')`;
 const UNHURT = `!/Recovered|refused|stopped|did not start/.test(document.getElementById('state').textContent)`;
@@ -229,9 +218,8 @@ async function boot(page, url) {
   // The page before this one never passes for it.
   await page.eval('globalThis.__left = true');
   await page.send('Page.navigate', { url });
-  await page.until(`!globalThis.__left && ${IDLE}`, 'the interface opens the song', 10_000);
-  await page.click('#start');
-  await page.until(RUNNING, 'a press starts the engine', 10_000);
+  await page.until(`!globalThis.__left && ${RUNNING}`, 'the engine starts behind the interface, with no window to press', 10_000);
+  // The first key both starts the audio and plays.
   await page.key('Space', ' ');
   await page.until(PLAYING, 'Space plays');
   await page.until(`${HEARD} > ${SOUND}`, 'the song reaches the speakers');

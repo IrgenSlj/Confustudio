@@ -10,7 +10,7 @@ export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, 
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
-  MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15,
+  MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -98,6 +98,16 @@ out vec4 colour;
 void main() {
   colour = v_rgba * texture(u_texture, v_uv);
 }`;
+
+/** Switches the page to full screen, or back. */
+export function fullScreen(doc = globalThis.document) {
+  const quiet = (p) => p?.catch?.(() => {});
+  if (doc.fullscreenElement ?? doc.webkitFullscreenElement) quiet((doc.exitFullscreen ?? doc.webkitExitFullscreen)?.call(doc));
+  else {
+    const page = doc.documentElement;
+    quiet((page.requestFullscreen ?? page.webkitRequestFullscreen)?.call(page));
+  }
+}
 
 /** Draws the app's meshes. A browser may take the GPU context away, as
  * when the tab goes to the background; the painter keeps each texture's
@@ -370,6 +380,7 @@ export class Interface {
     painter.onrestored = () => this.request();
     this.records = new Records();
     this.onload = this.onrecords = this.onpress = this.ontheme = this.onsettings = undefined;
+    this.onfull = fullScreen;
     this.time = 0;
     // Milliseconds until the last frame wants another: zero for the next
     // display frame, infinity for none.
@@ -477,6 +488,9 @@ export class Interface {
         case OUT.MIRROR_NODE:
         case OUT.MIRROR_GONE:
         case OUT.MIRROR_FOCUS: this.mirror?.record(kind, v, at, size); break;
+        // The frame runs in the release's own handler, which lets the page
+        // switch.
+        case OUT.FULL_SCREEN: this.onfull?.(); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);
           this.wait = v.getFloat32(at + 4, true);
@@ -598,10 +612,14 @@ export class Interface {
     // The canvas's own device pixels where the browser reports them, so
     // nothing is resampled; they change with the window and with the
     // screen's scale, as when the window moves to another display.
+    // A new size clears the canvas: the frame for it paints now, before
+    // the browser shows the cleared one.
     const size = (width, height, pixels) => {
       const ratio = globalThis.devicePixelRatio || 1;
-      c.width = Math.max(1, pixels?.inlineSize ?? Math.round(width * ratio));
-      c.height = Math.max(1, pixels?.blockSize ?? Math.round(height * ratio));
+      const w = Math.max(1, pixels?.inlineSize ?? Math.round(width * ratio));
+      const h = Math.max(1, pixels?.blockSize ?? Math.round(height * ratio));
+      const cleared = c.width !== w || c.height !== h;
+      if (cleared) [c.width, c.height] = [w, h];
       // The canvas's own pixels a CSS pixel, which may not be the window's
       // ratio (an emulated screen reports one and sizes by the other):
       // the interface draws at what the canvas holds.
@@ -611,7 +629,11 @@ export class Interface {
         v.setFloat32(at + 4, height, true);
         v.setFloat32(at + 8, ppp, true);
       });
-      this.request();
+      if (!cleared) return this.request();
+      cancelAnimationFrame(this.pending);
+      this.pending = 0;
+      this.frame(this.time);
+      this.follow();
     };
     const observer = new ResizeObserver(([e]) => size(e.contentRect.width, e.contentRect.height, e.devicePixelContentBoxSize?.[0]));
     try {

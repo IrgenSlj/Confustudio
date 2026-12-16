@@ -14,9 +14,6 @@
   #mirror { position: absolute; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
   .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   footer { padding: 4px 8px; display: flex; gap: 16px; flex-wrap: wrap; }
-  #veil { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.55); }
-  #veil[hidden] { display: none; }
-  #veil button { font: inherit; font-size: 16px; padding: 12px 24px; }
 </style>
 </head>
 <body>
@@ -32,7 +29,6 @@
   <span id="engine"></span>
   <span id="host"></span>
 </footer>
-<div id="veil"><button id="start" disabled>Start audio</button></div>
 <script type="module">
 import { Audio } from './host.js';
 import { Life, capabilities, onGesture, unsupported } from './life.js';
@@ -62,9 +58,10 @@ const can = capabilities();
 const lacks = Object.keys(missing).filter((name) => !can.includes(name)).map((name) => missing[name]);
 $('host').textContent = lacks.length ? `This browser has no ${lacks.join(', ')}.` : '';
 
-// The interface draws at once; the audio waits for a press, as a browser
-// asks. Until it runs, the veil keeps presses off the canvas: a play with
-// no engine would leave the two apart.
+// The interface draws at once and the engine starts behind it; its audio
+// waits for the first touch or key anywhere, as a browser asks. Records
+// sent before the engine runs reach it after the song, so a play pressed
+// first still plays.
 // A browser that lacks what the engine and the interface need hears it in
 // one plain sentence, before either is tried.
 const unable = unsupported();
@@ -86,15 +83,20 @@ else try {
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);
   say('Stopped.');
-  $('start').disabled = false;
+  $('ui').focus({ preventScroll: true });
 } catch (error) {
   tell(`The interface did not start: ${error.message}`);
 }
 
-$('start').onclick = async () => {
-  $('start').disabled = true;
+let context;
+let starting = false;
+const early = [];
+const begin = async () => {
+  starting = true;
   try {
-    audio = await Audio.start(new AudioContext({ latencyHint: 'interactive' }), {
+    ui.onrecords = (bytes) => early.push(bytes);
+    context ??= new AudioContext({ latencyHint: 'interactive' });
+    audio = await Audio.start(context, {
       wasm: 'confu_web.wasm',
       worklet: 'worklet.js',
       state: () => ui.patch(),
@@ -131,7 +133,9 @@ $('start').onclick = async () => {
     ui.onload = (patch) => audio.load(patch).catch((error) => tell(`The engine refused the song: ${error.message}`));
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);
-    await audio.load(ui.patch());
+    const loaded = audio.load(ui.patch());
+    for (const bytes of early.splice(0)) audio.edit(bytes);
+    await loaded;
     // A keyboard plays once the browser lets it; the audio does not wait.
     const MIDI = 'confu.midi';
     Midi.open(navigator, {
@@ -143,14 +147,21 @@ $('start').onclick = async () => {
       midi = opened.midi;
       if (opened.why) $('midi').textContent = opened.why;
     });
-    $('veil').hidden = true;
-    $('ui').focus({ preventScroll: true });
   } catch (error) {
     tell(`The engine did not start: ${error.message}`);
-    $('start').disabled = false;
+    early.length = 0;
+    starting = false;
   }
 };
-onGesture(document, () => audio?.interrupted && audio.resume().catch(() => {}));
+if (ui) begin();
+// A gesture starts the audio, gives it back after an interruption, and
+// tries a failed start again.
+onGesture(document, () => {
+  if (!ui) return;
+  if (!audio && !starting) begin();
+  const state = context?.state;
+  if (state && state !== 'running' && state !== 'closed' && !audio?.output.busy) (audio ?? context).resume().catch(() => {});
+});
 </script>
 </body>
 </html>

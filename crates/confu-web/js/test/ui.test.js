@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio, records } from '../host.js';
-import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, modifiers } from '../ui.js';
+import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, fullScreen, modifiers } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 import { Document } from './fake-dom.js';
 import { GATHER_MS, Speech } from '../mirror.js';
@@ -22,6 +22,7 @@ const interfaceModule = new WebAssembly.Module(read('confu_app.wasm'));
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 // Frames run when a test asks, not on a display's.
 globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
 
 class Painter {
   constructor() {
@@ -214,6 +215,57 @@ test('the interface draws at the pixels the canvas holds, whatever the window sa
   // No count at all: the window's ratio.
   assert.ok(Math.abs(painted(undefined) - 2 * fit) < 1e-4);
   assert.deepEqual([canvas.width, canvas.height], [1600, 1200]);
+});
+
+test('audio-host.resize-paints-at-once: a new size paints at once, so the cleared canvas never shows; the same size leaves the canvas be', (t) => {
+  const canvas = { style: {}, addEventListener() {}, focus() {} };
+  let resized;
+  const was = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(f) {
+      resized = f;
+    }
+    observe() {}
+  };
+  t.after(() => (globalThis.ResizeObserver = was));
+  const ui = open(canvas);
+  ui.listen();
+  const paints = () => ui.painter.log.filter(([what]) => what === 'paint').length;
+  const box = (inlineSize) => [{ contentRect: { width: inlineSize / 2, height: 300 }, devicePixelContentBoxSize: [{ inlineSize, blockSize: 600 }] }];
+  resized(box(1600));
+  assert.equal(paints(), 1, 'painted in the observer');
+  assert.deepEqual([canvas.width, canvas.height], [1600, 600]);
+  let set = 0;
+  Object.defineProperty(canvas, 'width', { get: () => 1600, set: () => set++ });
+  resized(box(1600));
+  assert.equal(set, 0, 'the same size is not set again: setting it clears the canvas');
+  assert.equal(paints(), 1, 'nothing cleared, so the next display frame paints');
+});
+
+test('a full screen record switches the page, and the next one switches it back', () => {
+  const frame = new Uint8Array(28);
+  const v = new DataView(frame.buffer);
+  v.setUint16(0, OUT.FULL_SCREEN, true);
+  v.setUint16(8, OUT.FRAME, true);
+  v.setUint32(12, 12, true);
+  v.setFloat32(16, 1, true);
+  const ui = new Interface({ style: {} }, { frame: () => frame }, new Painter());
+  let element;
+  const page = { requestFullscreen: async () => { element = page; } };
+  const doc = {
+    documentElement: page,
+    get fullscreenElement() { return element; },
+    exitFullscreen: async () => { element = undefined; },
+  };
+  ui.onfull = () => fullScreen(doc);
+  ui.frame(0);
+  assert.equal(doc.fullscreenElement, page);
+  ui.frame(16);
+  assert.equal(doc.fullscreenElement, undefined);
+  // A browser that refuses is no error.
+  page.requestFullscreen = () => Promise.reject(new Error('no gesture'));
+  fullScreen(doc);
+  fullScreen({ documentElement: {} });
 });
 
 test('a texture freed in a frame stays until that frame is painted', () => {

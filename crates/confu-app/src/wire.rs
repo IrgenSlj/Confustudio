@@ -133,6 +133,8 @@ pub mod output {
     /// The mirror's node that has the keyboard: `id: u32`, zero for none
     /// it shows.
     pub const MIRROR_FOCUS: u16 = 15;
+    /// The window switches to full screen, or back: no body.
+    pub const FULL_SCREEN: u16 = 16;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -602,6 +604,9 @@ pub fn write(mut frame: Frame, messages: &[Message], mirror: &[u8], out: &mut Ve
             b.extend_from_slice(settings.as_bytes())
         });
     }
+    if frame.full {
+        record(out, output::FULL_SCREEN, |_| {});
+    }
     out.extend_from_slice(mirror);
     record(out, output::FRAME, |b| {
         b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
@@ -1052,6 +1057,7 @@ mod tests {
             theme: Some("stage"),
             settings: Some("{}".to_owned()),
             keyed: true,
+            full: true,
         };
         let mut out = Vec::new();
         write(frame, &[Message::Records(vec![1, 2, 3, 4])], &[], &mut out);
@@ -1067,6 +1073,7 @@ mod tests {
                 output::ENGINE_RECORDS,
                 output::THEME,
                 output::SETTINGS,
+                output::FULL_SCREEN,
                 output::FRAME
             ]
         );
@@ -1085,8 +1092,9 @@ mod tests {
         assert_eq!(list[4].1, [1, 2, 3, 4]);
         assert_eq!(list[5].1, b"stage");
         assert_eq!(list[6].1, b"{}");
+        assert!(list[7].1.is_empty());
         assert_eq!(
-            list[7].1,
+            list[8].1,
             [
                 2.0_f32.to_le_bytes(),
                 41.5_f32.to_le_bytes(),
