@@ -3,7 +3,9 @@
 //! Plain `extern "C"` exports and no imports, like the engine's module:
 //! the page instantiates it with `{}`, and `cargo xtask web` refuses a
 //! build that imports anything. Every pointer is an offset into the
-//! module's memory. The records are in [`crate::wire`].
+//! module's memory. The records are in [`crate::wire`]; each frame's also
+//! carry what changed in the controls' tree, for the page's mirror
+//! ([`crate::mirror`]).
 //!
 //! From the page:
 //!
@@ -23,6 +25,7 @@
 use confu_song::Project;
 
 use crate::app::App;
+use crate::mirror::Mirror;
 use crate::wire::{self, Host, Page};
 
 /// The page's app, and the buffers it shares with the page.
@@ -32,6 +35,9 @@ pub struct Ui {
     input: Vec<u8>,
     output: Vec<u8>,
     host: Vec<Host>,
+    mirror: Mirror,
+    /// The mirror's records for the frame being written.
+    mirrored: Vec<u8>,
 }
 
 /// An interface with no song. Allocates.
@@ -43,6 +49,8 @@ pub extern "C" fn ui_create() -> *mut Ui {
         input: Vec::new(),
         output: Vec::new(),
         host: Vec::new(),
+        mirror: Mirror::default(),
+        mirrored: Vec::new(),
     }))
 }
 
@@ -157,7 +165,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
     ui.host.clear();
     // The page wrote these records: one it cannot read is a bug there, and
     // the frame goes on with the records before it.
-    let (input, _) = ui.page.read(bytes, seconds, &mut ui.host);
+    let (mut input, _) = ui.page.read(bytes, seconds, &mut ui.host);
     for record in ui.host.drain(..) {
         match record {
             Host::Clock {
@@ -170,10 +178,22 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Work(ms) => app.work(ms),
             Host::Motion(reduced) => app.motion(reduced, seconds * 1000.0),
             Host::Touch(touch) => app.touch(touch, seconds * 1000.0),
+            Host::Act(id, action, value) => input.events.extend(ui.mirror.event(id, action, value)),
         }
     }
-    let frame = app.frame(input);
-    wire::write(frame, &app.messages(), &mut ui.output);
+    let mut frame = app.frame(input);
+    ui.mirrored.clear();
+    if let Some(update) = frame.platform.accesskit_update.take()
+        && let Some(due) = ui.mirror.write(
+            &update,
+            seconds * 1000.0,
+            ui.page.pixels(),
+            &mut ui.mirrored,
+        )
+    {
+        frame.again = Some(frame.again.map_or(due, |ms| ms.min(due)));
+    }
+    wire::write(frame, &app.messages(), &ui.mirrored, &mut ui.output);
     u32::try_from(ui.output.len()).unwrap_or(0)
 }
 

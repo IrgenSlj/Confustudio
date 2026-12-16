@@ -7,7 +7,12 @@
 <style>
   html, body { margin: 0; height: 100%; background: #1b1b1b; color: #ddd; font: 13px system-ui, sans-serif; }
   body { display: flex; flex-direction: column; height: 100dvh; }
-  canvas { flex: 1; min-height: 0; width: 100%; display: block; outline: none; }
+  main { flex: 1; min-height: 0; position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  /* The controls' mirror: read by a screen reader, walked by Tab, never
+     seen or pressed; the canvas draws the focus. */
+  #mirror { position: absolute; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   footer { padding: 4px 8px; display: flex; gap: 16px; flex-wrap: wrap; }
   #veil { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.55); }
   #veil[hidden] { display: none; }
@@ -15,9 +20,13 @@
 </style>
 </head>
 <body>
-<canvas id="ui" aria-label="CONFUstudio"></canvas>
+<main>
+  <canvas id="ui" aria-hidden="true"></canvas>
+  <div id="mirror" role="region" aria-label="CONFUstudio"></div>
+</main>
+<div id="said" class="unseen" aria-live="polite"></div>
 <footer>
-  <span id="state" role="status">Opening the song.</span>
+  <span id="state">Opening the song.</span>
   <span id="press"></span>
   <span id="midi"></span>
   <span id="engine"></span>
@@ -27,11 +36,19 @@
 <script type="module">
 import { Audio } from './host.js';
 import { Life, capabilities, onGesture, unsupported } from './life.js';
+import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
 import { Interface, TRANSPORT } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (text) => ($('state').textContent = text);
+// What a listener needs to hear goes to the live region too; the
+// playback telemetry is only shown.
+const speech = new Speech($('said'));
+const tell = (text) => {
+  say(text);
+  speech.say(text);
+};
 let audio;
 let midi;
 
@@ -58,20 +75,20 @@ const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } c
 const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
 const song = unable ? '' : await (await fetch('song.json', { cache: 'no-cache' })).text();
 let ui;
-if (unable) say(unable);
+if (unable) tell(unable);
 else try {
   // A theme by name in the address, else the look the device last
   // switched to.
   const LOOK = 'confu.theme';
   const SETTINGS = 'confu.settings';
   const theme = new URLSearchParams(location.search).get('theme') ?? kept(LOOK);
-  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme, settings: kept(SETTINGS) });
+  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);
   say('Stopped.');
   $('start').disabled = false;
 } catch (error) {
-  say(`The interface did not start: ${error.message}`);
+  tell(`The interface did not start: ${error.message}`);
 }
 
 $('start').onclick = async () => {
@@ -103,15 +120,15 @@ $('start').onclick = async () => {
       ui.resync();
       midi?.restate();
     };
-    audio.oninterrupted = (on) => on && say('The device took the audio. Tap anywhere to resume.');
+    audio.oninterrupted = (on) => on && tell('The device took the audio. Tap anywhere to resume.');
     audio.onrebuild = (reason) => {
-      say(`Recovered: ${reason}.`);
+      tell(`Recovered: ${reason}.`);
       midi?.restate();
     };
-    audio.onfailure = (error) => say(`The audio stopped: ${error.message}. Reload the page.`);
-    audio.onwarning = say;
+    audio.onfailure = (error) => tell(`The audio stopped: ${error.message}. Reload the page.`);
+    audio.onwarning = tell;
     audio.onpress = (ms) => ($('press').textContent = `Press to sound: ${Math.round(ms)} ms.`);
-    ui.onload = (patch) => audio.load(patch).catch((error) => say(`The engine refused the song: ${error.message}`));
+    ui.onload = (patch) => audio.load(patch).catch((error) => tell(`The engine refused the song: ${error.message}`));
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);
     await audio.load(ui.patch());
@@ -129,7 +146,7 @@ $('start').onclick = async () => {
     $('veil').hidden = true;
     $('ui').focus({ preventScroll: true });
   } catch (error) {
-    say(`The engine did not start: ${error.message}`);
+    tell(`The engine did not start: ${error.message}`);
     $('start').disabled = false;
   }
 };

@@ -219,8 +219,8 @@ test('audio-host.unsupported-browser-says-why: a browser that lacks a requiremen
     'This browser lacks AudioWorklet and WebGL2; the studio needs a browser from 2023 or later.');
   assert.equal(unsupported({}), `This browser lacks ${REQUIRED[0]}, ${REQUIRED[1]} and ${REQUIRED[2]}; `
     + 'the studio needs a browser from 2023 or later.');
-  // The page says it before it starts either module.
+  // The page says it, aloud too, before it starts either module.
   const page = readFileSync(new URL('crates/confu-web/js/index.html', repo), 'utf8');
-  const said = page.indexOf('if (unable) say(unable);');
+  const said = page.indexOf('if (unable) tell(unable);');
   assert.ok(said > 0 && said < page.indexOf('Interface.start(') && said < page.indexOf('Audio.start('));
 });

@@ -3,12 +3,14 @@
 // forwarded as records, and its engine messages handed to the audio host.
 // The record layouts live in crates/confu-app/src/wire.rs.
 
+import { Mirror } from './mirror.js';
 import { stopwatch } from './stopwatch.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
+  MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -340,8 +342,10 @@ export class Module {
 export class Interface {
   /** Fetches the interface module, opens `song` (JSON) and draws it on
    * `canvas` in `theme`, or the first theme, with the `settings` (JSON) the
-   * page kept, taking its input. */
-  static async start(canvas, { wasm, song, theme, settings }) {
+   * page kept, taking its input. Its controls are mirrored in `mirror`,
+   * an element over the canvas, and what it says goes to `speech`, the
+   * page's live region (mirror.js). */
+  static async start(canvas, { wasm, song, theme, settings, mirror, speech }) {
     const response = await fetch(wasm, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
     // Compiled as it downloads, and kept compiled by the browser, where the
@@ -354,6 +358,7 @@ export class Interface {
     if (theme && !module.theme(theme)) console.warn(`No theme named ${theme}.`);
     if (settings) module.settings(settings);
     const ui = new Interface(canvas, module);
+    if (mirror) ui.mirrorTo(mirror, speech);
     ui.listen();
     return ui;
   }
@@ -373,6 +378,23 @@ export class Interface {
     this.pending = this.timer = 0;
     /** The engine's latest clock and status, for the next frame. */
     this.transportClock = this.engine = undefined;
+    this.mirror = undefined;
+  }
+
+  /** Mirrors the controls in elements under `root` (mirror.js), saying
+   * what the status line says through `speech`. Before `listen`. */
+  mirrorTo(root, speech) {
+    this.mirror = new Mirror(root, { act: (id, action, value) => this.act(id, action, value), speech, canvas: this.canvas });
+  }
+
+  /** The page asks a control, by its mirror's number, to act (`ACT`). */
+  act(id, action, value) {
+    this.records.push(IN.ACT, 16, (v, at) => {
+      v.setUint32(at, id, true);
+      v.setUint32(at + 4, action, true);
+      v.setFloat64(at + 8, value, true);
+    });
+    this.request();
   }
 
   /** The engine's transport, from its status: every status asks for a
@@ -452,6 +474,9 @@ export class Interface {
         case OUT.ENGINE_RECORDS: sent = this.onrecords?.(bytes().slice().buffer) || sent; break;
         case OUT.THEME: this.ontheme?.(text()); break;
         case OUT.SETTINGS: this.onsettings?.(text()); break;
+        case OUT.MIRROR_NODE:
+        case OUT.MIRROR_GONE:
+        case OUT.MIRROR_FOCUS: this.mirror?.record(kind, v, at, size); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);
           this.wait = v.getFloat32(at + 4, true);
@@ -494,7 +519,10 @@ export class Interface {
   listen() {
     const c = this.canvas;
     c.style.touchAction = 'none';
-    c.tabIndex = 0;
+    // With a mirror, Tab walks its elements and leaves the page after the
+    // last; the canvas still takes the focus a press gives it.
+    const mirror = this.mirror?.root;
+    c.tabIndex = mirror ? -1 : 0;
     const pointer = (e) => {
       const phase = PHASE[e.type];
       if (e.type === 'pointerdown') {
@@ -527,6 +555,7 @@ export class Interface {
       this.request();
     }, { passive: false });
     const key = (e) => {
+      if (mirror && e.key === 'Tab') return;
       // The key's place on the keyboard, then what it types.
       const code = new TextEncoder().encode(e.code ?? '');
       const name = new TextEncoder().encode(e.key);
@@ -540,17 +569,25 @@ export class Interface {
       });
       if (e.type === 'keydown' && [...e.key].length === 1 && !e.ctrlKey && !e.metaKey) this.records.text(IN.TEXT, e.key);
       this.pump(e);
-      // Keys the interface uses stay out of the page's own shortcuts.
-      if (this.keyed || e.key === 'Tab' || e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
+      // Keys the interface uses stay out of the page's own shortcuts. On a
+      // mirrored control every key is the interface's: the element's own
+      // press would act twice.
+      if (this.keyed || e.key === 'Tab' || e.key === ' ' || e.key.startsWith('Arrow') || (mirror && e.target !== c)) e.preventDefault();
     };
-    c.addEventListener('keydown', key);
-    c.addEventListener('keyup', key);
-    const focus = (on) => () => {
+    // The interface keeps the keyboard while the focus moves between the
+    // canvas and its mirror.
+    const ours = (el) => el === c || (el && mirror?.contains(el));
+    const focus = (on) => (e) => {
+      if (ours(e.relatedTarget)) return;
       this.records.push(IN.FOCUS, 4, (v, at) => v.setUint32(at, on ? 1 : 0, true));
       this.request();
     };
-    c.addEventListener('focus', focus(true));
-    c.addEventListener('blur', focus(false));
+    for (const target of mirror ? [c, mirror] : [c]) {
+      target.addEventListener('keydown', key);
+      target.addEventListener('keyup', key);
+      target.addEventListener('focusin', focus(true));
+      target.addEventListener('focusout', focus(false));
+    }
     c.addEventListener('paste', (e) => {
       const text = e.clipboardData?.getData('text/plain');
       if (text) {

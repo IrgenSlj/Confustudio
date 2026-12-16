@@ -9,6 +9,8 @@ import { test } from 'node:test';
 import { Audio, records } from '../host.js';
 import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, modifiers } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+import { Document } from './fake-dom.js';
+import { GATHER_MS, Speech } from '../mirror.js';
 
 const site = process.env.CONFU_SITE;
 assert.ok(site, 'run through `cargo xtask web test`');
@@ -480,4 +482,135 @@ test('a buffer smaller than the canvas still takes every point', () => {
   assert.deepEqual(calls('viewport'), [[0, 0, 2000, 1500]]);
   assert.deepEqual(calls('uniform2f').map(([, ...size]) => size), [[2000, 1500]]);
   assert.deepEqual(calls('scissor').at(-1), [10, 1500 - 70, 100, 50], 'the clip in buffer pixels');
+});
+
+/** The interface over a canvas in a page, its controls mirrored. */
+function page(t) {
+  const was = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { observe() {} };
+  t.after(() => (globalThis.ResizeObserver = was));
+  const doc = new Document();
+  const canvas = doc.createElement('canvas');
+  const root = doc.createElement('div');
+  doc.body.appendChild(canvas);
+  doc.body.appendChild(root);
+  const said = [];
+  const ui = open(canvas);
+  ui.mirrorTo(root, { say: (text) => said.push(text) });
+  ui.listen();
+  return { ui, doc, canvas, root, said };
+}
+
+/** The mirror's element named `name`. */
+const named = (root, name) => root.all().find((el) => (el.getAttribute('aria-label') ?? el.textContent) === name);
+
+test('pattern.D6: the page mirrors the controls in the order Tab walks them, and a still frame changes none', (t) => {
+  const { ui, doc, root } = page(t);
+  // The first frame lays out; the second places what the layout found.
+  ui.frame(0);
+  ui.frame(16);
+  const walked = root.all().filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label'));
+  assert.deepEqual(walked.slice(0, 6), ['CONFU', 'studio', 'Dot display', 'Play', 'Stop', 'Record']);
+  const tune = named(root, 'Kick Tune');
+  assert.equal(tune.tagName, 'INPUT');
+  assert.equal(tune.type, 'range');
+  assert.ok(tune.getAttribute('aria-valuetext'), 'it reads as it shows');
+  assert.equal(named(root, 'Transport position: 1.1').tabIndex, -1, 'a readout is read, not walked');
+  const tabs = named(root, 'Slider banks');
+  assert.equal(tabs.getAttribute('role'), 'tablist');
+  assert.deepEqual(tabs.children.map((el) => el.getAttribute('aria-selected')), ['true', 'false']);
+  const changes = doc.changes;
+  ui.frame(32);
+  ui.frame(300);
+  assert.equal(doc.changes, changes, 'a still frame moves nothing');
+  // Where it shows, in the page's pixels: the canvas is 800 by 600.
+  const zoom = named(root, 'Zoom in').style.cssText.match(/[\d.]+/g).map(Number);
+  assert.ok(zoom[0] + zoom[2] <= 800 && zoom[1] + zoom[3] <= 600, `${zoom}`);
+});
+
+test('pattern.D6: a screen reader\'s press and value act on the control they name', (t) => {
+  const { ui, root } = page(t);
+  const kept = [];
+  ui.ontheme = (name) => kept.push(name);
+  ui.frame(0);
+  named(root, 'studio').click();
+  ui.frame(16);
+  assert.deepEqual(kept, ['stage']);
+  const tune = named(root, 'Kick Tune');
+  const was = tune.getAttribute('aria-valuetext');
+  tune.value = tune.max;
+  tune.dispatch('input');
+  ui.frame(32);
+  // A value that moves while another control has the focus is sent at
+  // the next quarter second.
+  ui.frame(300);
+  assert.equal(tune.value, tune.max);
+  assert.notEqual(tune.getAttribute('aria-valuetext'), was);
+});
+
+test('pattern.D6: the focus is one between the page and the interface, and Tab is the browser\'s', (t) => {
+  const { ui, doc, canvas, root } = page(t);
+  const kept = [];
+  ui.ontheme = (name) => kept.push(name);
+  ui.frame(0);
+  const studio = named(root, 'studio');
+  studio.focus();
+  ui.frame(16);
+  // Its keys are the interface's, and only once.
+  const key = (el, code, name) => {
+    const kept = el.dispatch('keydown', { code, key: name, repeat: false });
+    el.dispatch('keyup', { code, key: name, repeat: false });
+    return kept;
+  };
+  assert.equal(key(studio, 'Space', ' '), true);
+  assert.deepEqual(kept, ['stage'], 'the interface pressed the control it focused');
+  assert.equal(key(studio, 'Tab', 'Tab'), false, 'Tab walks the page');
+  // The interface letting its focus go hands the keys to the canvas.
+  key(studio, 'Escape', 'Escape');
+  ui.frame(32);
+  assert.equal(doc.activeElement, canvas);
+  assert.equal(canvas.tabIndex, -1, 'Tab leaves the page after the last control');
+});
+
+test('pattern.D6: what the device says is gathered, and a repeat is said again', () => {
+  const region = { textContent: '' };
+  let later;
+  const speech = new Speech(region, { setTimeout: (f, ms) => ((later = [f, ms]), 1) });
+  speech.say('Saved.');
+  speech.say('');
+  speech.say('Track 2.');
+  assert.equal(region.textContent, '', 'not yet');
+  assert.equal(later[1], GATHER_MS);
+  later[0]();
+  assert.equal(region.textContent, 'Saved. Track 2.');
+  speech.say('Saved. Track 2.');
+  later[0]();
+  assert.notEqual(region.textContent, 'Saved. Track 2.');
+  assert.equal(region.textContent.trim(), 'Saved. Track 2.');
+});
+
+test('input.tab-leaves-canvas: Tab walks every control and leaves after the last; playing says nothing', (t) => {
+  const { ui, doc, canvas, root, said } = page(t);
+  let time = 0;
+  ui.frame(time);
+  ui.frame((time += 16));
+  assert.equal(canvas.tabIndex, -1, 'past the last control, Tab leaves the page');
+  const walked = root.all().filter((el) => el.tabIndex === 0);
+  assert.ok(walked.length > 40, `${walked.length} controls`);
+  for (const el of walked) {
+    el.focus();
+    ui.frame((time += 16));
+    ui.frame((time += 16));
+    const name = el.getAttribute('aria-label');
+    assert.equal(doc.activeElement, el, `${name} keeps the focus Tab gave it`);
+    const kept = el.dispatch('keydown', { code: 'Tab', key: 'Tab', shiftKey: false, repeat: false });
+    assert.equal(kept, false, `Tab from ${name} is the browser's`);
+  }
+  // Two seconds of play move the position, and nothing is said.
+  doc.body.focus();
+  for (let ms = 0; ms <= 2000; ms += 50) {
+    ui.clock(48 * ms, 48000, true);
+    ui.frame((time += 50));
+  }
+  assert.deepEqual(said.filter(Boolean), []);
 });

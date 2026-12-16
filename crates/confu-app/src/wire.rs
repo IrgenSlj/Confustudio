@@ -50,6 +50,9 @@ pub mod input {
     /// Whether the person asked their system for less motion:
     /// `reduced: u32`.
     pub const MOTION: u16 = 12;
+    /// The page acts on a node of the web mirror: `id, action: u32,
+    /// value: f64` (see [`crate::mirror::act`]).
+    pub const ACT: u16 = 13;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -123,6 +126,13 @@ pub mod output {
     /// The device's settings as JSON, for the page to keep and hand back
     /// at start (see [`crate::settings`]).
     pub const SETTINGS: u16 = 12;
+    /// A node of the web mirror, new or changed (see [`crate::mirror`]).
+    pub const MIRROR_NODE: u16 = 13;
+    /// The web mirror's nodes that went: `id: u32` each.
+    pub const MIRROR_GONE: u16 = 14;
+    /// The mirror's node that has the keyboard: `id: u32`, zero for none
+    /// it shows.
+    pub const MIRROR_FOCUS: u16 = 15;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -138,6 +148,13 @@ pub struct Page {
     mouse: Option<u32>,
     /// The modifier keys held, as the last record told.
     held: Modifiers,
+}
+
+impl Page {
+    /// The device's pixels a CSS pixel, as the last resize told.
+    pub fn pixels(&self) -> f64 {
+        f64::from(self.pixels_per_point)
+    }
 }
 
 impl Default for Page {
@@ -176,6 +193,9 @@ pub enum Host {
     /// A finger, a pen, or the mouse with its main button down, for
     /// [`crate::App::touch`].
     Touch(Touch),
+    /// The page acted on a node of its mirror, for
+    /// [`crate::mirror::Mirror::event`]: `id, action, value`.
+    Act(u32, u32, f64),
 }
 
 impl Page {
@@ -300,6 +320,7 @@ impl Page {
             input::STATUS => host.push(Host::Status(Box::new(Status::decode(f.rest())?))),
             input::WORK => host.push(Host::Work(f.f32()?)),
             input::MOTION => host.push(Host::Motion(f.u32()? != 0)),
+            input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
             _ => {}
         }
         Some(())
@@ -468,9 +489,10 @@ impl<'a> Fields<'a> {
     }
 }
 
-/// Writes a frame and the engine's messages as records into `out`. The
-/// frame's texture changes go with it: the page applies them.
-pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
+/// Writes a frame, the engine's messages and the mirror's records as
+/// records into `out`. The frame's texture changes go with it: the page
+/// applies them.
+pub fn write(mut frame: Frame, messages: &[Message], mirror: &[u8], out: &mut Vec<u8>) {
     out.clear();
     // In id order, so a frame's bytes depend on nothing but the frame.
     let mut set: Vec<_> = frame.textures.set.iter().collect();
@@ -580,6 +602,7 @@ pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
             b.extend_from_slice(settings.as_bytes())
         });
     }
+    out.extend_from_slice(mirror);
     record(out, output::FRAME, |b| {
         b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
         let wait = frame.again.map_or(f32::INFINITY, |ms| ms as f32);
@@ -588,7 +611,7 @@ pub fn write(mut frame: Frame, messages: &[Message], out: &mut Vec<u8>) {
     });
 }
 
-fn record(out: &mut Vec<u8>, kind: u16, body: impl FnOnce(&mut Vec<u8>)) {
+pub(crate) fn record(out: &mut Vec<u8>, kind: u16, body: impl FnOnce(&mut Vec<u8>)) {
     let start = out.len();
     out.extend_from_slice(&kind.to_le_bytes());
     out.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
@@ -1031,7 +1054,7 @@ mod tests {
             keyed: true,
         };
         let mut out = Vec::new();
-        write(frame, &[Message::Records(vec![1, 2, 3, 4])], &mut out);
+        write(frame, &[Message::Records(vec![1, 2, 3, 4])], &[], &mut out);
         let list = records(&out);
         let kinds: Vec<u16> = list.iter().map(|(k, _)| *k).collect();
         assert_eq!(

@@ -154,6 +154,7 @@ fn build(record: bool) -> Result<PathBuf> {
         "output.js",
         "worklet.js",
         "ui.js",
+        "mirror.js",
         "stopwatch.js",
     ] {
         copy(
