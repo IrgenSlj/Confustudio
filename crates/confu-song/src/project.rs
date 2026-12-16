@@ -65,7 +65,7 @@ pub const DEFAULT_LENGTH: u32 = 16;
 /// Most patterns in a project: one sequencer slot each.
 pub const MAX_PATTERNS: usize = seq::PATTERNS;
 /// Most songs in a project.
-pub const MAX_SONGS: usize = 16;
+pub const MAX_SONGS: usize = 64;
 /// Longest pattern name, in characters: what a pad label shows.
 pub const PATTERN_NAME: usize = 8;
 /// Longest song name, in characters.

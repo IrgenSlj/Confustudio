@@ -50,7 +50,7 @@ use confu_sdk::{
 pub const STEPS: usize = 64;
 /// Patterns per sequencer: the whole bank, so an edit reaches any pattern
 /// without rebuilding the sequencer.
-pub const PATTERNS: usize = 128;
+pub const PATTERNS: usize = 64;
 /// Locks per step.
 pub const LOCKS: usize = 4;
 /// Extra notes a step can stack on its own (a six-note chord).
@@ -132,7 +132,7 @@ const PARAMS: [ParamDescriptor; 9] = [
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 7,
+    version: 8,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
@@ -1502,10 +1502,10 @@ mod tests {
     #[test]
     fn pattern_c11_lengths_write_per_pattern_and_clamp() {
         let mut s = Seq::new();
-        assert!(s.write_data(LENGTH_BASE + 126, &[70.0, -3.0]));
-        assert_eq!(s.lengths[126..], [64, 0]);
+        assert!(s.write_data(LENGTH_BASE + PATTERNS - 2, &[70.0, -3.0]));
+        assert_eq!(s.lengths[PATTERNS - 2..], [64, 0]);
         assert!(
-            !s.write_data(LENGTH_BASE + 127, &[1.0, 2.0]),
+            !s.write_data(LENGTH_BASE + PATTERNS - 1, &[1.0, 2.0]),
             "past the bank"
         );
         assert!(s.write_data(LENGTH_BASE + 5, &[f32::NAN]));

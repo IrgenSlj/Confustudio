@@ -18,9 +18,9 @@ use confu_song::{
 /// The patterns a v17 track held.
 const V17_PATTERNS: usize = 16;
 
-// Every combination a v17 song can ask for fits the bank: its patterns, and
-// at most one more per row.
-const _: () = assert!(V17_PATTERNS + SONG_ROWS <= MAX_PATTERNS);
+// A v17 song's own patterns fit the bank; its rows' combinations are
+// counted as they come.
+const _: () = assert!(V17_PATTERNS <= MAX_PATTERNS);
 
 /// The legacy factory song as v17 saved it: v1 files fill it in.
 const FACTORY_V17: &str = include_str!("legacy-factory-v17.json");
@@ -102,8 +102,8 @@ const V17: u32 = 17;
 ///   across patterns. LFOs stay on the track.
 /// - A row that sent tracks to other patterns plays a new pattern holding
 ///   that combination, named after the row; equal combinations share one.
-///   A song of more than [`SONG_ROWS`] rows is refused, so every
-///   combination fits the bank.
+///   A song of more than [`SONG_ROWS`] rows, or whose combinations
+///   overflow the bank of [`MAX_PATTERNS`], is refused.
 /// - Tempo, swing and the rows become the project's one song.
 fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
     struct Lane<'a> {
@@ -213,6 +213,12 @@ fn v17_to_v18(value: &Value) -> Result<Value, ProjectError> {
             *id
         } else {
             let id = bank.len();
+            if id >= MAX_PATTERNS {
+                return Err(root.error(&format!(
+                    "row {} needs a pattern beyond the bank of {MAX_PATTERNS}",
+                    r + 1
+                )));
+            }
             bank.push(pattern(id, format!("Row {}", r + 1), &|i| combination[i]));
             combinations.push((combination, id));
             id
@@ -1107,8 +1113,8 @@ mod tests {
         assert_eq!(crate::open(&project.to_json()), Ok(project));
     }
 
-    /// C11: a row naming a track or a pattern the song cannot have, or a
-    /// song of too many rows, is refused; every song v17 could hold fits.
+    /// C11: a row naming a track or a pattern the song cannot have, a song
+    /// of too many rows, or one whose rows overflow the bank, is refused.
     #[test]
     fn pattern_c11_a_v17_song_the_bank_cannot_hold_is_refused() {
         let unknown = v17(r#""arrangement":[{"pattern":1,"bars":2,"lanes":{"9":0}}]"#);
@@ -1128,6 +1134,22 @@ mod tests {
         };
         assert_eq!(crate::open(&rows(15)).unwrap().patterns().len(), 31);
         assert!(crate::open(&rows(SONG_ROWS + 1)).is_err());
+        // Two tracks apart in every row: the bank fills at 16 + 48.
+        let apart = |n: usize| {
+            let rows: Vec<_> = (0..n)
+                .map(|r| {
+                    let lanes = format!(r#"{{"5":{},"6":{}}}"#, r % 15, r / 15);
+                    format!(r#"{{"pattern":15,"bars":1,"lanes":{lanes}}}"#)
+                })
+                .collect();
+            v17(&format!(r#""arrangement":[{}]"#, rows.join(",")))
+        };
+        let full = MAX_PATTERNS - 16;
+        assert_eq!(
+            crate::open(&apart(full)).unwrap().patterns().len(),
+            MAX_PATTERNS
+        );
+        assert!(crate::open(&apart(full + 1)).is_err());
     }
 
     /// The frozen v17 factory that v1 saves fill in is the legacy factory.

@@ -425,14 +425,14 @@ played on it: songs are made of patterns, patterns of track sequences.
   it only through its steps' locks and its lanes; scenes are recalled by
   hand. No kit per pattern: one sound keeps every switch instant and lets
   any pattern follow any other.
-- The pattern bank holds 1 to 128 patterns in display order.
+- The pattern bank holds 1 to 64 patterns in display order.
   Each has a stable ID (smallest free first), a name of up to 8
   characters and a sequence per track: length, steps and automation
   lanes. A track a pattern does not hold rests there; that default
   (16 empty steps, no lanes) is never stored. Patterns never share
   sequences: a duplicate is a copy, whose steps are shared only until
   written (C2).
-- 1 to 16 songs, each with a stable ID, a name of up to 32 characters, a
+- 1 to 64 songs, each with a stable ID, a name of up to 32 characters, a
   tempo, a swing and up to 64 rows of (pattern, bars). A pattern played on
   its own takes the selected song's tempo and swing. Removing a pattern
   removes the rows that play it.
