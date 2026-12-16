@@ -11,7 +11,7 @@
 
 use confu_engine::status::{PLAYING, Status};
 use confu_sdk::PPQ;
-use confu_session::{Actor, Clip, Clock, Input, Select, Session, SessionError, State};
+use confu_session::{Actor, Clip, Clock, Effect, Input, Select, Session, SessionError, State};
 use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, TrackKind, compile};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
@@ -31,7 +31,7 @@ use egui::{
 use crate::banks::{self, BankId};
 use crate::bar;
 use crate::control::{Control, Held};
-use crate::keys::{self, Keyboard, Keymap};
+use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
@@ -141,6 +141,8 @@ pub enum Action {
     Audition,
     /// Open a sheet over the device, or close the one open.
     Sheet(Option<Sheet>),
+    /// Give a command one key, taken from whatever command had it.
+    Bind(keys::Command, keys::Combo),
     /// Change the device's settings.
     Settings(Settings),
     /// Mute the tracks, by their sequencers, or let them play: at the next
@@ -222,8 +224,6 @@ pub struct App {
     /// The design the views draw with.
     tokens: Tokens,
     icons: Icons,
-    /// Which key runs which command.
-    keys: Keymap,
     link: Link,
     out: Outbox,
     /// The session revision and the cue the engine was last brought to.
@@ -332,7 +332,6 @@ impl App {
             ctx,
             tokens,
             icons: Icons::built_in().expect("the built-in icons read"),
-            keys: Keymap::defaults(),
             link: Link::default(),
             out: Outbox::default(),
             synced: None,
@@ -468,8 +467,22 @@ impl App {
             Some(id) if self.controls.iter().any(|c| c.owner == id.value()) => Keyboard::Value,
             Some(_) => Keyboard::Control,
         };
+        // A key awaited on the key list is that command's.
+        if let Some(Sheet::Keyboard {
+            listening: Some(command),
+        }) = self.sheet
+            && let Some(combo) = keys::listen(&mut input.events)
+        {
+            asks.actions.push(
+                if combo == keys::Combo::of(Key::Escape, egui::Modifiers::NONE) {
+                    Action::Sheet(Some(Sheet::Keyboard { listening: None }))
+                } else {
+                    Action::Bind(command, combo)
+                },
+            );
+        }
         let mut keyed = false;
-        for command in self.keys.commands(&mut input.events, focus) {
+        for command in self.settings.keys.commands(&mut input.events, focus) {
             keyed = true;
             asks.actions.extend(self.keyed(command));
         }
@@ -815,7 +828,7 @@ impl App {
             K::Arm => Action::Transport(Input::Arm(!self.session.transport().armed())),
             K::Metronome => Action::Settings(Settings {
                 click: !self.settings.click,
-                ..self.settings
+                ..self.settings.clone()
             }),
             K::Undo => Action::Undo,
             K::Redo => Action::Redo,
@@ -1008,6 +1021,9 @@ impl App {
                 let effects = self.session.transport_step(input);
                 let playhead = self.playhead(now_ms);
                 self.link.effects(&effects, playhead, &mut self.out);
+                if effects.contains(&Effect::Silence) {
+                    self.speaker.say(Text::SoundOff.name(), now_ms);
+                }
                 !effects.is_empty()
             }
             Action::Home => self.home(now_ms),
@@ -1075,12 +1091,23 @@ impl App {
                 }
                 changed
             }
-            Action::Settings(settings) => {
-                let changed = core::mem::replace(&mut self.settings, settings) != settings;
-                if changed {
-                    self.kept = Some(settings.write());
-                }
-                changed
+            Action::Settings(settings) => self.set(settings),
+            Action::Bind(command, combo) => {
+                let mut settings = self.settings.clone();
+                let said = match settings.keys.bind(command, combo) {
+                    Err(combo) => Text::KeyKept.with(combo.label()),
+                    Ok(taken) => {
+                        let set = format!("{}: {}", command.name(), combo.label());
+                        match taken {
+                            Some(from) => format!("{set}, {}", Text::KeyTaken.with(from.name())),
+                            None => set,
+                        }
+                    }
+                };
+                self.speaker.say(&said, now_ms);
+                self.sheet = Some(Sheet::Keyboard { listening: None });
+                self.set(settings);
+                true
             }
             Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
             Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
@@ -1357,6 +1384,17 @@ impl App {
         };
         self.speaker.say(&said, now_ms);
         true
+    }
+
+    /// Takes `settings` and, when they changed, keeps their text for the
+    /// page.
+    fn set(&mut self, settings: Settings) -> bool {
+        let changed = self.settings != settings;
+        if changed {
+            self.kept = Some(settings.write());
+            self.settings = settings;
+        }
+        changed
     }
 
     /// Brings the device home at `now_ms`: fitted, the focus let go and a

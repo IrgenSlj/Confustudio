@@ -24,6 +24,7 @@
 //! | 14   | `Select`    | `u16 some, u16 0, u32 track`                     |
 //! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 0` |
 //! | 16   | `NoteExpr`  | `u16 slot, u8 expr, u8 0, f32 pitch, f32 value`  |
+//! | 17   | `Silence`   | —                                                |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -59,6 +60,9 @@ pub enum Op<'a> {
     Play,
     /// Stop the transport.
     Stop,
+    /// Cut every sound at once: voices, tails and anything scheduled
+    /// ([`Engine::reset`]).
+    Silence,
     /// Move the playhead.
     Seek {
         /// Ticks (960 per quarter note).
@@ -166,7 +170,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::NOTE_EXPR;
+pub const VERSION: u16 = code::SILENCE;
 
 /// Record type codes.
 pub mod code {
@@ -202,6 +206,8 @@ pub mod code {
     pub const MIDI_INPUT: u16 = 15;
     /// `NoteExpr`.
     pub const NOTE_EXPR: u16 = 16;
+    /// `Silence`.
+    pub const SILENCE: u16 = 17;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -262,6 +268,7 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 },
                 (code::PLAY, 0) => Op::Play,
                 (code::STOP, 0) => Op::Stop,
+                (code::SILENCE, 0) => Op::Silence,
                 (code::SEEK, 8) => Op::Seek { tick: f64_at(p, 0) },
                 (code::TEMPO, 8) => Op::Tempo { bpm: f64_at(p, 0) },
                 (code::WRITE_DATA, l)
@@ -402,6 +409,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             }
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
+            Op::Silence => engine.reset(),
             Op::Seek { tick } => engine.seek(tick),
             Op::Tempo { bpm } => engine.set_tempo(bpm),
             Op::WriteData {
@@ -554,6 +562,12 @@ impl Encoder {
         self
     }
 
+    /// Appends a `Silence`.
+    pub fn silence(&mut self) -> &mut Self {
+        self.header(code::SILENCE, 0);
+        self
+    }
+
     /// Appends a `Seek`.
     pub fn seek(&mut self, tick: f64) -> &mut Self {
         self.header(code::SEEK, 8);
@@ -606,9 +620,11 @@ mod tests {
             .select(None)
             .midi_input(2, true, Some(9))
             .midi_input(0, false, None)
-            .note_expr(4, 0.25, Expr::Gain, 1.5);
+            .note_expr(4, 0.25, Expr::Gain, 1.5)
+            .silence();
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 19);
+        assert_eq!(ops.len(), 20);
+        assert_eq!(ops[19], Op::Silence);
         assert_eq!(
             ops[18],
             Op::NoteExpr {

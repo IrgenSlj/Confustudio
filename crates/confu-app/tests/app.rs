@@ -1095,6 +1095,80 @@ fn home_greets_and_keeps_the_sound() {
     assert_eq!(*d.app.session().project(), song);
 }
 
+/// D3: keys pick views and tracks; the key list, opened from the
+/// settings, moves a key from one command to another and puts every key
+/// back; a second Stop cuts the tails the first let ring.
+#[test]
+fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_second_stop_silences()
+{
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let (mixer, sequencer) = (Text::ShowMixer.name(), Text::ShowSequencer.name());
+    d.key("W", Modifiers::NONE);
+    assert!(d.on(mixer), "W shows the mixer");
+    d.key("Q", Modifiers::NONE);
+    assert!(d.on(sequencer), "Q the sequencer");
+    d.key("2", Modifiers::NONE);
+    let second = d.app.session().project().tracks()[1].seq;
+    assert_eq!(d.app.session().selection().track(), Some(second));
+
+    d.key("Space", Modifiers::NONE);
+    assert!(d.playing());
+    let beat = d.sixteenth() * 4;
+    assert!(d.hear(beat) > 0.0);
+    d.tap(Text::Stop.name());
+    assert!(!d.playing());
+    assert!(d.hear(128) > 0.0, "a tail rings on after the first Stop");
+    d.tap(Text::Stop.name());
+    assert_eq!(d.said().as_deref(), Some(Text::SoundOff.name()));
+    assert_eq!(d.hear(beat), 0.0, "the second cuts it");
+
+    // U opens the settings, and its Keyboard key the key list.
+    d.key("U", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.tap(Text::Keyboard.name());
+    d.frame(Vec::new());
+    d.tap("Mixer: W. Change");
+    d.frame(Vec::new());
+    assert!(d.shows("Mixer: Press a key. Change"));
+    d.key("Q", Modifiers::NONE);
+    assert_eq!(d.said().as_deref(), Some("Mixer: Q, taken from Sequencer"));
+    assert!(d.shows("Mixer: Q. Change") && d.shows("Sequencer: no key. Change"));
+    // A note key stays the notes'; Escape stops listening.
+    d.tap("Mixer: Q. Change");
+    d.key("Z", Modifiers::NONE);
+    assert_eq!(d.said().as_deref(), Some("Z is kept for playing"));
+    d.tap("Mixer: Q. Change");
+    d.key("Escape", Modifiers::NONE);
+    assert!(d.shows("Mixer: Q. Change"), "Escape keeps the key");
+    // Escape again goes back to the settings, then closes them.
+    d.key("Escape", Modifiers::NONE);
+    assert!(d.shows(Text::CpuOnScreen.name()));
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::CpuOnScreen.name()));
+    d.key("Q", Modifiers::NONE);
+    assert!(d.on(mixer), "Q shows the mixer now");
+    let kept = d.kept.last().expect("the keys kept").clone();
+    assert!(kept.contains(r#""Show(Mixer)":["KeyQ"]"#), "{kept}");
+
+    // A later visit keeps them, and Reset keys puts them back.
+    let mut next = Driver::sized(vec2(1440.0, 900.0));
+    next.app.settings(&kept);
+    next.key("Q", Modifiers::NONE);
+    assert!(next.on(mixer));
+    next.key("U", Modifiers::NONE);
+    next.frame(Vec::new());
+    next.tap(Text::Keyboard.name());
+    next.frame(Vec::new());
+    next.tap(Text::ResetKeys.name());
+    next.frame(Vec::new());
+    assert!(next.shows("Mixer: W. Change") && next.shows("Sequencer: Q. Change"));
+    assert_eq!(
+        next.kept.last().map(String::as_str),
+        Some(r#"{"version":1,"cpu":true,"click":false}"#)
+    );
+}
+
 /// D4: CONFU brings the device home from wherever it was: the sequencer
 /// back on show, both side panels shut, the music playing on.
 #[test]
@@ -1277,12 +1351,12 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     d.frame(Vec::new());
     assert!(d.shows(Text::CpuOnScreen.name()), "U opens");
     let mut met = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..4 {
         d.key("Tab", Modifiers::NONE);
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
     }
-    assert_eq!(met, ["Close", "CPU on screen", "Close"]);
+    assert_eq!(met, ["Close", "CPU on screen", "Keyboard", "Close"]);
     d.tap_at(play);
     d.frame(Vec::new());
     assert!(!d.playing(), "the tap never reached Play");

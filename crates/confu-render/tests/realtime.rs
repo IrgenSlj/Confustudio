@@ -95,6 +95,8 @@ fn a_full_song_renders_without_allocating() {
         .tempo(140.0)
         .write_data(0, 3, &[0.0, 1.0, 1.0, 0.0, 0.5])
         .seek(0.0);
+    let mut cut = confu_engine::protocol::Encoder::default();
+    cut.silence();
     let count = allocations_in(|| {
         // 16 s at 120 BPM: eight bars, with host control traffic.
         for second in 0..16 {
@@ -105,8 +107,16 @@ fn a_full_song_renders_without_allocating() {
         }
         engine.stop();
         engine.process(&mut left, &mut right);
+        // A second Stop cuts the tails the first let ring.
+        confu_engine::protocol::apply(&mut engine, &cut.bytes).unwrap();
+        engine.process(&mut left, &mut right);
     });
     assert_eq!(count, 0, "the engine allocated {count} times");
+    let peak = left
+        .iter()
+        .chain(&right)
+        .fold(0.0_f32, |m, v| m.max(v.abs()));
+    assert!(peak < 1e-6, "a tail rang on after the cut: {peak}");
 }
 
 const BEAT: &str = include_str!("../../../examples/beat.json");
@@ -152,7 +162,7 @@ fn modulation_evaluates_without_allocating() {
 }
 
 #[test]
-fn every_module_processes_without_allocating() {
+fn every_module_processes_and_resets_without_allocating() {
     for descriptor in confu_modules::REGISTRY {
         let mut module = confu_modules::create(descriptor.id).unwrap();
         module.prepare(&PrepareContext {
@@ -212,6 +222,8 @@ fn every_module_processes_without_allocating() {
                 };
                 module.process(&mut ctx);
             }
+            // A Silence record resets every module on the audio thread.
+            module.reset(&params);
         });
         assert_eq!(count, 0, "{} allocated {count} times", descriptor.id);
     }

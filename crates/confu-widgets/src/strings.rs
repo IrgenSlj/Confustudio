@@ -41,6 +41,7 @@ strings! {
     Play: "Play", "Play from where the playhead stands.";
     Pause: "Pause", "Pause where it is. Play carries on from there.";
     Stop: "Stop", "Stop and go back to the start. Stop again to silence every tail.";
+    SoundOff: "All sound off";
     Record: "Record", "Arm recording: Play then counts in one bar and records from the downbeat.";
     InstrumentKey: "Instrument controls", "The instrument panel: the sound the track plays.";
     Fx: "FX", "The effects rack: the pedals the sound goes through.";
@@ -156,6 +157,13 @@ strings! {
     On: "On";
     Off: "Off";
     Close: "Close";
+    Keyboard: "Keyboard", "Which key runs which command, and changing them.";
+    ResetKeys: "Reset keys", "Every key back to where it started.";
+    Change: "Change";
+    PressAKey: "Press a key";
+    NoKey: "no key";
+    KeyTaken: "taken from {}";
+    KeyKept: "{} is kept for playing";
 
     // The stats sheet.
     Stats: "Stats";

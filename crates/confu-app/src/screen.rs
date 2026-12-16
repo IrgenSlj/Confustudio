@@ -329,7 +329,7 @@ fn click(
     if r.clicked() {
         actions.push(Action::Settings(Settings {
             click: !on,
-            ..*settings
+            ..settings.clone()
         }));
     }
     let painter = ui.painter();

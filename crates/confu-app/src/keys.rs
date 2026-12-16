@@ -381,6 +381,25 @@ impl Combo {
     pub fn plain(self) -> bool {
         self.mods == 0
     }
+
+    /// Whether a command may take it: a key with a code, and not one of
+    /// the [`RESERVED`] keys alone.
+    pub fn free(self) -> bool {
+        code(self.key).is_some() && !(self.plain() && RESERVED.contains(&self.key))
+    }
+
+    /// How the key list writes it: `Q`, `1`, `Shift+Space`.
+    pub fn label(self) -> String {
+        let written = self.to_string();
+        let mut parts: Vec<&str> = written.split('+').collect();
+        let key = parts.pop().unwrap_or_default();
+        let key = key
+            .strip_prefix("Key")
+            .or_else(|| key.strip_prefix("Digit"))
+            .unwrap_or(key);
+        parts.push(key);
+        parts.join("+")
+    }
 }
 
 impl fmt::Display for Combo {
@@ -396,6 +415,7 @@ impl fmt::Display for Combo {
 
 /// The keymap: each combo runs at most one command, the first that lists
 /// it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keymap {
     bindings: Vec<(Combo, Command)>,
 }
@@ -426,6 +446,56 @@ impl Keymap {
             .iter()
             .filter(move |(_, c)| *c == command)
             .map(|&(combo, _)| combo)
+    }
+
+    /// Gives `command` the one key `combo`, taking it from the command
+    /// that had it, which it returns. A key no command may take (see
+    /// [`RESERVED`]) changes nothing and reads as `Err`.
+    pub fn bind(&mut self, command: Command, combo: Combo) -> Result<Option<Command>, Combo> {
+        if !combo.free() {
+            return Err(combo);
+        }
+        let taken = self.command(combo).filter(|&c| c != command);
+        self.set(command, &[combo]);
+        Ok(taken)
+    }
+
+    /// `command` with exactly `combos`, taken from whatever had them.
+    fn set(&mut self, command: Command, combos: &[Combo]) {
+        (self.bindings).retain(|(combo, c)| *c != command && !combos.contains(combo));
+        (self.bindings).extend(combos.iter().map(|&combo| (combo, command)));
+    }
+
+    /// Each command whose keys differ from its defaults, with its keys, in
+    /// the key list's order: what a saved keymap keeps.
+    pub fn changes(&self) -> Vec<(Command, Vec<Combo>)> {
+        let defaults = Self::defaults();
+        Command::all()
+            .filter_map(|command| {
+                let mine: Vec<Combo> = self.combos(command).collect();
+                let default: Vec<Combo> = defaults.combos(command).collect();
+                (mine != default).then_some((command, mine))
+            })
+            .collect()
+    }
+
+    /// The defaults with `changes` made, in order. A change naming a
+    /// command or key this build does not know, or a key no command may
+    /// take, is left out.
+    pub fn with(changes: &[(String, Vec<String>)]) -> Self {
+        let mut keymap = Self::defaults();
+        for (id, keys) in changes {
+            let Some(command) = Command::all().find(|c| c.id() == *id) else {
+                continue;
+            };
+            let combos: Option<Vec<Combo>> = (keys.iter())
+                .map(|k| Combo::parse(k).filter(|c| c.free()))
+                .collect();
+            if let Some(combos) = combos {
+                keymap.set(command, &combos);
+            }
+        }
+        keymap
     }
 
     /// The commands this frame's key presses run, in order, taken from
@@ -487,6 +557,30 @@ pub(crate) fn take(i: &mut InputState, modifiers: Modifiers, key: Key) -> usize 
     count
 }
 
+/// The first key pressed this frame, for a command to take: every key
+/// and every character typed is taken from `events`, so nothing else acts
+/// on them while a key is awaited.
+pub fn listen(events: &mut Vec<Event>) -> Option<Combo> {
+    let mut first = None;
+    events.retain(|event| match *event {
+        Event::Key {
+            physical_key: Some(key),
+            pressed,
+            repeat,
+            modifiers,
+            ..
+        } => {
+            if pressed && !repeat && first.is_none() {
+                first = Some(Combo::of(key, modifiers));
+            }
+            false
+        }
+        Event::Key { .. } | Event::Text(_) => false,
+        _ => true,
+    });
+    first
+}
+
 /// Presses of Enter or Space alone: what presses a focused control.
 pub(crate) fn presses(i: &mut InputState) -> usize {
     take(i, Modifiers::NONE, Key::Enter) + take(i, Modifiers::NONE, Key::Space)
@@ -525,6 +619,31 @@ const CONTROL_KEYS: [Key; 10] = [
 ];
 
 impl Command {
+    /// Every command a key can run, in the key list's order: the table's,
+    /// then the tracks'.
+    pub fn all() -> impl Iterator<Item = Command> {
+        (TABLE.iter().map(|b| b.command)).chain((1..=DIGIT_TRACKS).map(Command::Track))
+    }
+
+    /// What the key list calls it.
+    pub fn name(self) -> String {
+        match self {
+            Command::Track(n) => Text::SelectTrack.with(n),
+            _ => (TABLE.iter().find(|b| b.command == self))
+                .map_or_else(String::new, |b| b.name.name().to_owned()),
+        }
+    }
+
+    /// The heading the key list puts it under.
+    pub fn group(self) -> Text {
+        (TABLE.iter().find(|b| b.command == self)).map_or(Text::Tracks, |b| b.group)
+    }
+
+    /// The name a saved keymap knows it by: `Show(Mixer)`, `Track(3)`.
+    pub fn id(self) -> String {
+        format!("{self:?}")
+    }
+
     /// Whether holding its key runs it again.
     pub fn repeats(self) -> bool {
         matches!(

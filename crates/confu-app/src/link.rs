@@ -210,11 +210,12 @@ impl Link {
                             *at = Some(0.0);
                         }
                     }
-                    // The engine has no cut yet (row
-                    // input.keys-pick-views-tracks-keyboard-page): tails
-                    // ring out. The app sets no tape stop, so the transport
-                    // never asks for one.
-                    Effect::Silence | Effect::TapeStop { .. } | Effect::TapeRelease { .. } => {}
+                    Effect::Silence => {
+                        e.silence();
+                    }
+                    // The app sets no tape stop, so the transport never
+                    // asks for one.
+                    Effect::TapeStop { .. } | Effect::TapeRelease { .. } => {}
                 }
             }
         });

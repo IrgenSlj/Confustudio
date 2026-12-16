@@ -19,6 +19,7 @@ use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Layer, Rgba, Tokens};
 
 use crate::app::Action;
+use crate::keys::Command;
 use crate::settings::Settings;
 use crate::stats::{self, Ring, Stats};
 use crate::view::tip;
@@ -30,7 +31,15 @@ pub enum Sheet {
     Settings,
     /// How the engine and the interface keep up.
     Stats,
+    /// Which key runs which command, opened from the settings; while
+    /// `listening`, the next key pressed goes to that command.
+    Keyboard { listening: Option<Command> },
 }
+
+/// The key list's most rows shown at once, and a heading's height, in
+/// pixels.
+const KEY_ROWS: f32 = 8.0;
+const HEADING: f32 = 28.0;
 
 /// A sheet's widest, and the least room it leaves at the window's sides,
 /// in pixels.
@@ -93,8 +102,15 @@ pub fn show(
     // A row a finger's height for the title with Close, then the body.
     let row = px(s.touch_min);
     let (title, body) = match sheet {
-        Sheet::Settings => (Text::ShowSettings, row),
+        Sheet::Settings => (Text::ShowSettings, 2.0 * row + gap),
         Sheet::Stats => (Text::Stats, px(GLASS)),
+        Sheet::Keyboard { .. } => {
+            let tall = ui.ctx().content_rect().height() - 2.0 * px(SIDES) - 4.0 * gap - 2.0 * row;
+            (
+                Text::Keyboard,
+                (KEY_ROWS * row).min(tall).max(row) + gap + row,
+            )
+        }
     };
     let size = vec2(width, row + body + 3.0 * gap);
     let shown = egui::Modal::new(Id::unique("sheet"))
@@ -129,10 +145,29 @@ pub fn show(
             match sheet {
                 Sheet::Settings => {
                     let cpu = device.settings.cpu;
-                    if keys.key(ui, body, Text::CpuOnScreen, Some(cpu)).clicked() {
+                    let first = Rect::from_min_size(body.min, vec2(body.width(), row));
+                    if keys.key(ui, first, Text::CpuOnScreen, Some(cpu)).clicked() {
                         actions.push(Action::Settings(Settings {
                             cpu: !cpu,
-                            ..*device.settings
+                            ..device.settings.clone()
+                        }));
+                    }
+                    let next = first.translate(vec2(0.0, row + gap));
+                    if keys.key(ui, next, Text::Keyboard, None).clicked() {
+                        let keyboard = Sheet::Keyboard { listening: None };
+                        actions.push(Action::Sheet(Some(keyboard)));
+                    }
+                }
+                Sheet::Keyboard { listening } => {
+                    let list =
+                        Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - row - gap));
+                    key_list(ui, list, device, (&keys, listening), actions);
+                    let reset =
+                        Rect::from_min_max(pos2(body.left(), list.bottom() + gap), body.max);
+                    if keys.key(ui, reset, Text::ResetKeys, None).clicked() {
+                        actions.push(Action::Settings(Settings {
+                            keys: crate::keys::Keymap::defaults(),
+                            ..device.settings.clone()
                         }));
                     }
                 }
@@ -145,8 +180,71 @@ pub fn show(
             closed
         });
     if shown.inner || shown.should_close() {
-        actions.push(Action::Sheet(None));
+        // The key list goes back to the settings it opened from.
+        let back = matches!(sheet, Sheet::Keyboard { .. }).then_some(Sheet::Settings);
+        actions.push(Action::Sheet(back));
     }
+}
+
+/// Every command with its keys, under its group's heading, scrolled in
+/// `rect`: pressing one listens for its new key.
+fn key_list(
+    ui: &mut Ui,
+    rect: Rect,
+    device: &Device<'_>,
+    (keys, listening): (&Keys<'_>, Option<Command>),
+    actions: &mut Vec<Action>,
+) {
+    let (c, s) = (&keys.tokens.colours, &keys.tokens.sizes);
+    let px = |v: f32| v * keys.point;
+    let row = px(s.touch_min);
+    let font = FontId::new(
+        px(keys.tokens.styles.label_11.size),
+        FontFamily::Proportional,
+    );
+    let muted = colour(c.ink).gamma_multiply(MUTED);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(rect.height())
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, px(s.space_2));
+                let width = ui.available_width();
+                let mut group = None;
+                for command in Command::all() {
+                    if group != Some(command.group()) {
+                        group = Some(command.group());
+                        let (head, _) =
+                            ui.allocate_exact_size(vec2(width, px(HEADING)), Sense::hover());
+                        let name = command.group().name().to_uppercase();
+                        let at = head.left_bottom() + vec2(px(s.space_3), -px(s.space_2));
+                        ui.painter()
+                            .text(at, Align2::LEFT_BOTTOM, name, font.clone(), muted);
+                    }
+                    let (at, _) = ui.allocate_exact_size(vec2(width, row), Sense::hover());
+                    let combos: Vec<String> = device
+                        .settings
+                        .keys
+                        .combos(command)
+                        .map(|c| c.label())
+                        .collect();
+                    let shown = if listening == Some(command) {
+                        Text::PressAKey.name().to_owned()
+                    } else if combos.is_empty() {
+                        Text::NoKey.name().to_owned()
+                    } else {
+                        combos.join(", ")
+                    };
+                    let name = command.name();
+                    if keys.binding(ui, at, command, (&name, &shown)).clicked() {
+                        let next = Sheet::Keyboard {
+                            listening: Some(command),
+                        };
+                        actions.push(Action::Sheet(Some(next)));
+                    }
+                }
+            });
+    });
 }
 
 /// The stats on the screen's glass: the engine's load and the
@@ -402,6 +500,66 @@ impl Keys<'_> {
             let ring = Stroke::new(px(s.stroke_bold), colour(c.focus));
             let around = face.expand(px(ON_RING));
             painter.rect_stroke(around, corners, ring, StrokeKind::Outside);
+        }
+        r
+    }
+}
+
+impl Keys<'_> {
+    /// A command's row in the key list: its name at the left and its keys
+    /// at the right, on a key that listens for a new one.
+    fn binding(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        command: Command,
+        (name, keys): (&str, &str),
+    ) -> Response {
+        let (c, s) = (&self.tokens.colours, &self.tokens.sizes);
+        let px = |v: f32| v * self.point;
+        let r = ui.interact(rect, ui.make_persistent_id(command.id()), Sense::click());
+        let label = format!("{name}: {keys}. {}", Text::Change.name());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        let pressed = r.is_pointer_button_down_on();
+        let face = rect.translate(vec2(0.0, if pressed { px(SINK) } else { 0.0 }));
+        let corners = CornerRadius::same(round(px(s.radius_edge)));
+        let shadow = if pressed {
+            &self.tokens.shadows.press
+        } else {
+            &self.tokens.shadows.raise
+        };
+        let painter = ui.painter();
+        paint::rounded_box(
+            painter,
+            face,
+            corners,
+            c.raised,
+            &scaled(shadow, self.point),
+        );
+        let font = FontId::new(
+            px(self.tokens.styles.label_11.size),
+            FontFamily::Proportional,
+        );
+        let ink = colour(c.ink);
+        let inside = face.shrink2(vec2(px(s.space_3), 0.0));
+        painter.text(
+            inside.left_center(),
+            Align2::LEFT_CENTER,
+            name.to_uppercase(),
+            font.clone(),
+            ink,
+        );
+        let mono = FontId::new(px(self.tokens.styles.value_11.size), FontFamily::Monospace);
+        painter.text(
+            inside.right_center(),
+            Align2::RIGHT_CENTER,
+            keys.to_uppercase(),
+            mono,
+            ink,
+        );
+        if r.has_focus() {
+            let ring = Stroke::new(px(s.stroke_bold), colour(c.focus));
+            painter.rect_stroke(face.expand(px(ON_RING)), corners, ring, StrokeKind::Outside);
         }
         r
     }

@@ -6,17 +6,21 @@
 
 use confu_json::Value;
 
+use crate::keys::Keymap;
+
 /// The version this build writes. A change to a field's meaning bumps it
 /// and adds a step to [`Settings::read`].
 pub const VERSION: u32 = 1;
 
 /// The device's settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// Whether the engine's load shows small on the screen.
     pub cpu: bool,
     /// Whether the metronome clicks every beat while playing.
     pub click: bool,
+    /// Which key runs which command.
+    pub keys: Keymap,
 }
 
 impl Default for Settings {
@@ -24,6 +28,7 @@ impl Default for Settings {
         Self {
             cpu: true,
             click: false,
+            keys: Keymap::defaults(),
         }
     }
 }
@@ -41,27 +46,58 @@ impl Settings {
         if let Some(&Value::Bool(click)) = value.get("click") {
             settings.click = click;
         }
+        if let Some(Value::Object(keys)) = value.get("keys") {
+            let changes: Vec<(String, Vec<String>)> = (keys.iter())
+                .filter_map(|(id, combos)| {
+                    let Value::Array(combos) = combos else {
+                        return None;
+                    };
+                    let combos = (combos.iter()).map(|c| match c {
+                        Value::String(c) => Some(c.clone()),
+                        _ => None,
+                    });
+                    Some((id.clone(), combos.collect::<Option<_>>()?))
+                })
+                .collect();
+            settings.keys = Keymap::with(&changes);
+        }
         settings
     }
 
-    /// The text that keeps them.
+    /// The text that keeps them. The keys are kept only where they
+    /// differ from the defaults.
     pub fn write(&self) -> String {
-        format!(
-            "{{\"version\":{VERSION},\"cpu\":{},\"click\":{}}}",
+        let mut text = format!(
+            "{{\"version\":{VERSION},\"cpu\":{},\"click\":{}",
             self.cpu, self.click
-        )
+        );
+        let changes = self.keys.changes();
+        if !changes.is_empty() {
+            let each = changes.iter().map(|(command, combos)| {
+                let combos: Vec<String> = combos.iter().map(|c| format!("\"{c}\"")).collect();
+                format!("\"{}\":[{}]", command.id(), combos.join(","))
+            });
+            text.push_str(&format!(
+                ",\"keys\":{{{}}}",
+                each.collect::<Vec<_>>().join(",")
+            ));
+        }
+        text.push('}');
+        text
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::{Combo, Command, View};
 
     #[test]
     fn settings_read_back_what_they_write() {
         let off = Settings {
             cpu: false,
             click: true,
+            ..Settings::default()
         };
         assert_eq!(Settings::read(&off.write()), off);
         assert_eq!(off.write(), r#"{"version":1,"cpu":false,"click":true}"#);
@@ -81,6 +117,24 @@ mod tests {
         assert_eq!(Settings::read(newer), kept);
         // A text from before the click keeps it off.
         assert_eq!(Settings::read(r#"{"version":1,"cpu":false}"#), kept);
+        // Keys moved: kept by the commands they left and joined.
+        let mut moved = Settings::default();
+        let mixer = Command::Show(View::Mixer);
+        let q = Combo::parse("KeyQ").unwrap();
+        assert_eq!(
+            moved.keys.bind(mixer, q),
+            Ok(Some(Command::Show(View::Sequencer)))
+        );
+        let text = moved.write();
+        assert_eq!(
+            text,
+            r#"{"version":1,"cpu":true,"click":false,"keys":{"Show(Sequencer)":[],"Show(Mixer)":["KeyQ"]}}"#
+        );
+        assert_eq!(Settings::read(&text), moved);
+        // A key or command this build does not know is left out, and so
+        // is a note key, which no command may take.
+        let odd = r#"{"keys":{"Show(Mixer)":["KeyZ"],"Dazzle":["KeyQ"],"Fit":[3]}}"#;
+        assert_eq!(Settings::read(odd), Settings::default());
         for broken in ["", "{", "[]", r#"{"cpu":"no"}"#, r#"{"version":1}"#] {
             assert_eq!(Settings::read(broken), Settings::default(), "{broken}");
         }
