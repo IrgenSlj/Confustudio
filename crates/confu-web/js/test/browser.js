@@ -310,7 +310,8 @@ try {
 } finally {
   if (browser) await new Promise((done) => browser.child.once('exit', done).kill());
   server.close();
-  rmSync(profile, { recursive: true, force: true });
+  // The browser's helper processes can outlive the main one and still write here.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 const failed = results.filter((ok) => !ok).length;
 console.log(`${results.length - failed} of ${results.length} journeys pass`);
