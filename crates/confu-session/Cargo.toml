@@ -20,3 +20,6 @@ confu-graph.workspace = true
 confu-legacy.workspace = true
 confu-modules.workspace = true
 confu-sdk.workspace = true
+
+[package.metadata.agora]
+layer = 4

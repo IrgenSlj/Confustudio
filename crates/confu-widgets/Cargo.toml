@@ -13,3 +13,6 @@ egui.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.agora]
+layer = 7

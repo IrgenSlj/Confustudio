@@ -18,3 +18,6 @@ workspace = true
 [dev-dependencies]
 confu-legacy.workspace = true
 proptest = "1"
+
+[package.metadata.agora]
+layer = 5

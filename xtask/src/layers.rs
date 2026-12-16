@@ -1,36 +1,14 @@
 //! Crate layers (docs/PLATFORM.md#crate-layers): a crate depends only on its
-//! own layer or lower ones. Every workspace crate must be listed here.
+//! own layer or lower ones. Each crate states its layer in its Cargo.toml,
+//! under `[package.metadata.agora]`, which is also what the ecosystem map reads.
 
 use crate::json::{self, Fields};
 use crate::{Result, output, root};
 use std::collections::BTreeMap;
 
-const LAYERS: &[(&str, u8)] = &[
-    ("confu-assets", 0),
-    ("confu-dsp", 0),
-    ("confu-json", 0),
-    ("confu-rt", 0),
-    ("confu-sdk", 1),
-    ("confu-graph", 1),
-    ("confu-modules", 2),
-    ("confu-media", 2),
-    ("confu-engine", 3),
-    ("confu-song", 4),
-    ("confu-session", 4),
-    ("confu-legacy", 4),
-    ("confu-control", 5),
-    ("confu-surface", 5),
-    ("confu-render", 5),
-    ("confu-web", 6),
-    ("confu-cli", 6),
-    ("confu-host-native", 6),
-    ("confu-plugin", 6),
-    ("confu-widgets", 7),
-    ("confu-app", 7),
-];
-
 struct Package {
     name: String,
+    layer: Option<u8>,
     dependencies: Vec<Dependency>,
 }
 
@@ -50,8 +28,17 @@ fn packages() -> Result<Vec<Package>> {
         .list("packages")?
         .iter()
         .map(|p| {
+            let name = p.text("name")?;
+            let layer = match p.field("metadata")?.get("agora") {
+                Some(agora) => Some(
+                    u8::try_from(agora.count("layer")?)
+                        .map_err(|_| format!("{name}: the layer is out of range"))?,
+                ),
+                None => None,
+            };
             Ok(Package {
-                name: p.text("name")?,
+                name,
+                layer,
                 dependencies: p
                     .list("dependencies")?
                     .iter()
@@ -67,15 +54,17 @@ fn packages() -> Result<Vec<Package>> {
         .collect()
 }
 
-/// Fails on an unlisted crate or a dependency that points up.
-pub fn check() -> Result {
-    let packages = packages()?;
-    let layer: BTreeMap<&str, u8> = LAYERS.iter().copied().collect();
+/// A crate without a layer, or a dependency that points up.
+fn problems(packages: &[Package]) -> Vec<String> {
+    let layer: BTreeMap<&str, u8> = packages
+        .iter()
+        .filter_map(|p| Some((p.name.as_str(), p.layer?)))
+        .collect();
     let mut problems = Vec::new();
-    for pkg in packages.iter().filter(|p| p.name != "xtask") {
-        let Some(&own) = layer.get(pkg.name.as_str()) else {
+    for pkg in packages {
+        let Some(own) = pkg.layer else {
             problems.push(format!(
-                "{} is not in the layer table (xtask/src/layers.rs)",
+                "{} has no `layer` under [package.metadata.agora]",
                 pkg.name
             ));
             continue;
@@ -95,6 +84,12 @@ pub fn check() -> Result {
             }
         }
     }
+    problems
+}
+
+/// Fails on a crate without a layer or a dependency that points up.
+pub fn check() -> Result {
+    let problems = problems(&packages()?);
     if problems.is_empty() {
         Ok(())
     } else {
@@ -105,10 +100,45 @@ pub fn check() -> Result {
 /// Workspace crates below the hosts (layers 0–5): they must build for
 /// wasm32 as well as natively (portable core).
 pub fn portable() -> Result<Vec<String>> {
-    let layer: BTreeMap<&str, u8> = LAYERS.iter().copied().collect();
     Ok(packages()?
         .into_iter()
-        .filter(|p| layer.get(p.name.as_str()).is_some_and(|&l| l <= 5))
+        .filter(|p| p.layer.is_some_and(|l| l <= 5))
         .map(|p| p.name)
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn package(name: &str, layer: Option<u8>, deps: &[(&str, Option<&str>)]) -> Package {
+        Package {
+            name: name.into(),
+            layer,
+            dependencies: deps
+                .iter()
+                .map(|&(name, kind)| Dependency {
+                    name: name.into(),
+                    kind: kind.map(Into::into),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_crate_needs_a_layer_and_depends_only_down() {
+        let packages = [
+            package("low", Some(0), &[("high", Some("dev"))]),
+            package("high", Some(5), &[("low", None)]),
+            package("up", Some(1), &[("high", None)]),
+            package("bare", None, &[]),
+        ];
+        assert_eq!(
+            problems(&packages),
+            [
+                "up (layer 1) depends on high (layer 5)",
+                "bare has no `layer` under [package.metadata.agora]",
+            ]
+        );
+    }
 }

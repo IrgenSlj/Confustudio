@@ -17,3 +17,7 @@ confu-rt.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.agora]
+layer = 6
+kind = "machine"
