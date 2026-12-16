@@ -2,7 +2,7 @@
 //! it draws it: where it takes fingers, what a second finger does there and
 //! which param its travel moves. The next touches land on what was drawn.
 
-use confu_sdk::ParamDescriptor;
+use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Unit};
 use confu_song::{BlockId, Command, Project};
 use confu_surface::{Point, Policy, Zone};
 use egui::Rect;
@@ -22,6 +22,9 @@ pub struct Control {
     pub per_point: [f64; 2],
     /// What its travel moves.
     pub param: Param,
+    /// A sideways drag turns the screen's slider banks instead, and
+    /// leaves the value alone.
+    pub swipes: bool,
 }
 
 impl Control {
@@ -95,8 +98,61 @@ impl Param {
         }
     }
 
+    /// `value` as the screen reads it: in its unit, a stepped param by
+    /// its label, a fader in dB with off at the bottom.
+    pub fn reads(&self, value: f64) -> String {
+        let d = self.descriptor;
+        if let Curve::Stepped(steps) = d.curve {
+            let at = (value - f64::from(d.min)).round();
+            if let Some(label) = d.labels.get(at as usize).filter(|_| at >= 0.0) {
+                return (*label).to_owned();
+            }
+            if steps == 2 {
+                return (if value >= 0.5 { "on" } else { "off" }).to_owned();
+            }
+        }
+        if d.curve == Curve::Fader {
+            let db = if d.unit == Unit::Db {
+                value
+            } else if value <= 0.0 {
+                f64::NEG_INFINITY
+            } else {
+                20.0 * value.log10()
+            };
+            if db <= f64::from(FADER_OFF_DB) {
+                return "−∞ dB".to_owned();
+            }
+            return signed(db);
+        }
+        match d.unit {
+            Unit::Hz if value >= 10_000.0 => format!("{:.1} kHz", value / 1000.0),
+            Unit::Hz if value >= 1000.0 => format!("{:.2} kHz", value / 1000.0),
+            Unit::Hz => format!("{value:.0} Hz"),
+            Unit::Db => signed(value),
+            Unit::Ms if value >= 1000.0 => format!("{:.2} s", value / 1000.0),
+            Unit::Ms if value < 10.0 => format!("{value:.1} ms"),
+            Unit::Ms => format!("{value:.0} ms"),
+            Unit::Percent => format!("{:.0}%", value * 100.0),
+            Unit::Semitones => format!("{value:.2} st"),
+            _ if value.fract() == 0.0 => format!("{value}"),
+            _ => format!("{value:.2}"),
+        }
+    }
+
+    /// Whether its travel runs both ways from a centre: a pan, an EQ gain.
+    pub fn bipolar(&self) -> bool {
+        self.descriptor.min < 0.0 && self.descriptor.max > 0.0
+    }
+
     /// The edit that moves it to `travel`.
     pub fn to(&self, travel: f64) -> Command {
         self.set(f64::from(self.descriptor.from_normalized(travel as f32)))
     }
+}
+
+/// Decibels to a tenth, signed when above zero.
+fn signed(db: f64) -> String {
+    let r = (db * 10.0).round() / 10.0;
+    let sign = if r > 0.0 { "+" } else { "" };
+    format!("{sign}{:.1} dB", r + 0.0)
 }

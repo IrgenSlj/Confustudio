@@ -13,6 +13,8 @@ use egui::{Event, Id, InputState, Response, Ui, Vec2};
 
 /// Pixels of wheel a step takes: a line's worth, so one notch is a step.
 pub(crate) const STEP: f32 = 40.0;
+/// Pixels of wheel a bank of screen sliders takes.
+const BANK: f32 = 60.0;
 /// A part of a step is forgotten once the wheel rests this long, or moves
 /// to another control.
 const SETTLE_S: f64 = 0.2;
@@ -81,12 +83,33 @@ fn turn(ui: &Ui, r: &Response, travel: impl Fn(Vec2) -> f32) -> i32 {
     if !r.contains_pointer() {
         return 0;
     }
+    take(ui, r.id, |d| Some(travel(d)))
+}
+
+/// Banks the wheel turns over `rect`, for `target`: a sideways swipe,
+/// or, with `any`, one either way. On as the page scrolls on, as
+/// [`pages`]; what it leaves goes on to what lies under.
+pub(crate) fn banks(ui: &Ui, (target, rect): (Id, egui::Rect), any: bool) -> i32 {
+    let over = ui.input(|i| i.pointer.hover_pos());
+    if !over.is_some_and(|p| rect.contains(p)) {
+        return 0;
+    }
+    let on = |d: Vec2| if sideways(d) { -d.x } else { -d.y };
+    let scale = STEP / BANK;
+    take(ui, target, |d| (any || sideways(d)).then(|| on(d) * scale))
+}
+
+/// Takes the wheel events `travel` reads for `target` and turns them
+/// into steps, each [`STEP`] pixels of it; the rest stay.
+fn take(ui: &Ui, target: Id, travel: impl Fn(Vec2) -> Option<f32>) -> i32 {
     let turned: f32 = ui.input_mut(|i| {
         let mut sum = 0.0;
         i.events.retain(|event| {
-            let d = wheel(event);
-            sum += d.map_or(0.0, &travel);
-            d.is_none()
+            let Some(along) = wheel(event).and_then(&travel) else {
+                return true;
+            };
+            sum += along;
+            false
         });
         sum
     });
@@ -97,12 +120,12 @@ fn turn(ui: &Ui, r: &Response, travel: impl Fn(Vec2) -> f32) -> i32 {
     let now = ui.input(|i| i.time);
     let rest: Option<Rest> = ui.data(|d| d.get_temp(key));
     let kept = rest
-        .filter(|rest| rest.target == r.id && now - rest.at <= SETTLE_S)
+        .filter(|rest| rest.target == target && now - rest.at <= SETTLE_S)
         .map_or(0.0, |rest| rest.travel);
     let travel = kept + turned;
     let steps = (travel / STEP).trunc();
     let rest = Rest {
-        target: r.id,
+        target,
         travel: travel - steps * STEP,
         at: now,
     };

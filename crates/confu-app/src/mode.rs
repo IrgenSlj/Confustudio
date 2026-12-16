@@ -91,6 +91,8 @@ pub struct Views {
     /// The key to take the focus once its panel has shut: a drawer's
     /// veil keeps it in the drawer while it shows.
     pub refocus: Option<egui::Id>,
+    /// The screen's slider wheel.
+    pub wheel: crate::sliders::Wheel,
     /// The instrument panel.
     pub instrument: panel::Instrument,
     /// The effects rack.

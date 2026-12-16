@@ -235,7 +235,7 @@ impl Driver {
 
     /// Tabs to the control named `label`.
     fn focus_on(&mut self, label: &str) {
-        for _ in 0..40 {
+        for _ in 0..60 {
             let focused = (self.nodes.iter()).find(|(id, _)| Some(*id) == self.focus);
             if focused.is_some_and(|(_, n)| self.name(n).as_deref() == Some(label)) {
                 return;
@@ -2798,4 +2798,91 @@ fn side_panels_open_on_their_keys_and_close_on_the_key_or_their_x() {
     d.frame(Vec::new());
     assert!(!d.can_undo(), "the pad under the panel stays dark");
     assert!(d.shows(instrument));
+}
+
+/// The stopped screen's slider wheel: four sliders of the selected track,
+/// slid from where they stand, never jumping to the touch; a sideways
+/// drag, a tab, an arrow or a sideways wheel turns the bank and leaves the
+/// sound alone; the wheel steps a slider; only real edits are undo steps.
+#[test]
+fn stopped_screen_sliders_slide_swipe_and_turn_banks() {
+    let mut d = Driver::new();
+    let tune = |d: &Driver| d.node("Kick Tune").numeric_value().expect("a value");
+    let bank = |d: &Driver| {
+        let group = (d.nodes.iter().map(|(_, n)| n))
+            .filter_map(|n| d.name(n))
+            .find(|n| n.starts_with("Screen sliders: "));
+        group.expect("the slider wheel")["Screen sliders: ".len()..].to_owned()
+    };
+    assert_eq!(bank(&d), "Perform");
+    let before = tune(&d);
+    assert!(
+        d.node("Kick Tune")
+            .value()
+            .is_some_and(|v| v.ends_with(" Hz"))
+    );
+
+    let at = d.centre("Kick Tune");
+    d.tap_at(at + vec2(0.0, -30.0));
+    assert_eq!(tune(&d), before, "a touch does not jump the value");
+    d.drag_by("Kick Tune", vec2(0.0, -60.0));
+    let up = tune(&d);
+    assert!(up > before, "{before} → {up}");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(tune(&d), before);
+    assert!(!d.can_undo());
+
+    d.drag_by("Kick Tune", vec2(-8.0, 0.0));
+    assert_eq!(bank(&d), "Perform", "a short swipe springs back");
+    d.drag_by("Kick Tune", vec2(-80.0, 2.0));
+    assert_eq!(bank(&d), "Voice", "left turns to the next bank");
+    assert_eq!(tune(&d), before, "the sound stays");
+    assert!(!d.can_undo(), "a swipe is no step");
+    d.drag_by("Kick Tune", vec2(80.0, -2.0));
+    assert_eq!(bank(&d), "Perform", "right turns back");
+
+    d.tap("Next bank");
+    assert_eq!(bank(&d), "Voice");
+    d.tap("Perform bank");
+    assert_eq!(bank(&d), "Perform");
+    d.tap("Previous bank");
+    assert_ne!(bank(&d), "Perform", "the wheel wraps");
+    let last = bank(&d);
+    let arrow = d.centre("Next bank");
+    d.down(arrow);
+    d.idle(700.0);
+    d.up(arrow);
+    assert_eq!(bank(&d), "Level", "a held arrow turns on from {last}");
+    assert!(
+        d.nodes
+            .iter()
+            .all(|(_, n)| d.name(n).as_deref() != Some("Perform bank"))
+    );
+
+    d.tap("Voice bank");
+    d.tap("Perform bank");
+    assert_eq!(bank(&d), "Perform");
+    let at = d.centre("Kick Tune");
+    d.wheel(at, vec2(-60.0, 0.0));
+    d.frame(Vec::new());
+    assert_eq!(bank(&d), "Voice", "a sideways wheel turns the bank");
+    d.wheel(at, vec2(30.0, 0.0));
+    d.frame(Vec::new());
+    assert_eq!(bank(&d), "Voice", "half a turn waits");
+    d.wheel(at, vec2(30.0, 0.0));
+    d.frame(Vec::new());
+    assert_eq!(bank(&d), "Perform");
+    assert!(!d.can_undo());
+    d.wheel(at, vec2(0.0, 40.0));
+    d.frame(Vec::new());
+    assert!(tune(&d) > before, "the wheel steps a slider up");
+    assert!(d.can_undo());
+
+    let tempo = |d: &Driver| d.app.session().project().songs()[0].tempo;
+    let bpm = tempo(&d);
+    let at = d.centre("Tempo");
+    d.wheel(at, vec2(0.0, 80.0));
+    assert_eq!(tempo(&d), bpm.round() + 2.0, "a notch a beat a minute");
+    d.wheel(at, vec2(0.0, -40.0));
+    assert_eq!(tempo(&d), bpm.round() + 1.0);
 }

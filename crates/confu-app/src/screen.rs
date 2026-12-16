@@ -108,6 +108,18 @@ pub fn bar_beat(ticks: f64) -> (u64, u64) {
     (beats / BEATS_PER_BAR + 1, beats % BEATS_PER_BAR + 1)
 }
 
+/// Where the display sits on the glass: left of the slider wheel.
+pub fn display(glass: Rect) -> Rect {
+    let inner = glass.shrink(PAD);
+    inner.with_max_x(inner.left() + (inner.width() - PAD) * DISPLAY)
+}
+
+/// Where the slider wheel sits on the glass: right of the display.
+pub fn wheel(glass: Rect) -> Rect {
+    let inner = glass.shrink(PAD);
+    inner.with_min_x(display(glass).right() + PAD)
+}
+
 /// Draws the glass's content: `engine` is what the engine last said.
 pub fn show(
     ui: &Ui,
@@ -117,11 +129,7 @@ pub fn show(
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
-    let inner = glass.shrink(PAD);
-    let display = Rect::from_min_size(
-        inner.min,
-        vec2((inner.width() - PAD) * DISPLAY, inner.height()),
-    );
+    let display = display(glass);
     let phase = Phase::of(session);
     let ticks = engine.map_or(0.0, |status| status.ticks);
     let head = Rect::from_min_size(display.min, vec2(display.width(), HEAD));

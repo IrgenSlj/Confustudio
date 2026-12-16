@@ -30,7 +30,7 @@ use crate::app::Action;
 use crate::bar;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param};
-use crate::mode::{Cx, Views};
+use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
 use crate::screen;
 use crate::settings::Settings;
@@ -92,7 +92,7 @@ const ZOOM_IN: f32 = 1.5;
 /// its travel, half a dB near unity.
 const STEP: f64 = 0.01;
 
-/// The engine's load at the glass's top right, this far in from both
+/// The engine's load at the display's foot, this far in from both
 /// edges, and its ink's opacity while the load is easy.
 const CPU_INSET: f32 = 10.0;
 const CPU_OPACITY: f32 = 0.55;
@@ -224,6 +224,9 @@ pub fn show(
                 tokens,
                 &mut asks.actions,
             );
+            let state = (middle.views.wheel, middle.views.area == Area::Mixer);
+            let wheel = screen::wheel(chassis.glass());
+            crate::sliders::show(ui, wheel, session, state, tokens, asks);
             if let Some(status) = glass.engine.filter(|_| glass.settings.cpu) {
                 cpu(ui, &chassis, &status, tokens);
             }
@@ -623,6 +626,16 @@ fn tempo(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
                 .labelled_by(label.id);
             let r = tip(r, Text::Tempo);
             actions.extend(edit(&r, || Command::SetTempo { song, tempo }));
+            // The wheel steps it a whole beat a minute a notch.
+            let steps = wheel::steps(ui, &r);
+            if steps != 0 {
+                let to = (tempo.round() + f64::from(steps)).clamp(TEMPO_RANGE.0, TEMPO_RANGE.1);
+                let command = Command::SetTempo { song, tempo: to };
+                actions.push(Action::Turn {
+                    id: r.id.value(),
+                    command,
+                });
+            }
         }
         if tip(ui.button(Text::Undo.name()), Text::Undo).clicked() {
             actions.push(Action::Undo);
@@ -649,65 +662,9 @@ pub(crate) fn fader(
     let (rect, r) = ui.allocate_exact_size(size, Sense::focusable_noninteractive());
     let value = param.value(project);
     let travel = param.travel(project);
-    let d = param.descriptor;
-    let (min, max) = (f64::from(d.min), f64::from(d.max));
-
-    let mut steps = 0;
-    if r.has_focus() {
-        // Left and right step the fader rather than move the focus.
-        let filter = EventFilter {
-            horizontal_arrows: true,
-            ..EventFilter::default()
-        };
-        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
-        steps += ui.input(|i| {
-            count(
-                i.num_presses(Key::ArrowRight),
-                i.num_presses(Key::ArrowLeft),
-            )
-        });
-    }
-    let set_to = ui.input(|i| {
-        let asked = |action| i.num_accesskit_action_requests(r.id, action);
-        steps += count(
-            asked(accesskit::Action::Increment),
-            asked(accesskit::Action::Decrement),
-        );
-        i.accesskit_action_requests(r.id, accesskit::Action::SetValue)
-            .filter_map(|request| match request.data {
-                Some(ActionData::NumericValue(v)) => Some(v),
-                _ => None,
-            })
-            .last()
-    });
-    let at = |steps: i32| (travel + f64::from(steps) * STEP).clamp(0.0, 1.0);
-    if steps != 0 {
-        asks.actions.push(Action::Edit(param.to(at(steps))));
-    }
-    let turned = wheel::steps(ui, &r);
-    if turned != 0 {
-        asks.actions.push(Action::Turn {
-            id: r.id.value(),
-            command: param.to(at(turned)),
-        });
-    }
-    if let Some(v) = set_to {
-        asks.actions
-            .push(Action::Edit(param.set(v.clamp(min, max))));
-    }
 
     r.widget_info(|| WidgetInfo::slider(true, value, &label));
-    ui.ctx().accesskit_node_builder(r.id, |node| {
-        node.set_min_numeric_value(min);
-        node.set_max_numeric_value(max);
-        node.add_action(accesskit::Action::SetValue);
-        if travel < 1.0 {
-            node.add_action(accesskit::Action::Increment);
-        }
-        if travel > 0.0 {
-            node.add_action(accesskit::Action::Decrement);
-        }
-    });
+    steer(ui, &r, param, travel, Sideways::Across, asks);
 
     // The thumb's centre runs between the ends, inset by its radius.
     let radius = rect.height() / 2.0;
@@ -740,6 +697,86 @@ pub(crate) fn fader(
         policy: Policy::Newest,
         per_point: [1.0 / f64::from(length), 0.0],
         param,
+        swipes: false,
+    });
+}
+
+/// Which arrow keys move a slider, and so which the focus keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sideways {
+    /// Right raises, left lowers.
+    Across,
+    /// Up raises, down lowers.
+    Upright,
+}
+
+/// Moves `param` as the keys, the wheel and assistive actions ask of the
+/// slider `r`, from `travel`, and says its range and actions to a
+/// screen reader.
+pub(crate) fn steer(
+    ui: &Ui,
+    r: &Response,
+    param: Param,
+    travel: f64,
+    way: Sideways,
+    asks: &mut Asks,
+) {
+    let d = param.descriptor;
+    let (min, max) = (f64::from(d.min), f64::from(d.max));
+    let mut steps = 0;
+    if r.has_focus() {
+        // The slider's own arrows step it rather than move the focus.
+        let filter = EventFilter {
+            horizontal_arrows: way == Sideways::Across,
+            vertical_arrows: way == Sideways::Upright,
+            ..EventFilter::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+        let (up, down) = match way {
+            Sideways::Across => (Key::ArrowRight, Key::ArrowLeft),
+            Sideways::Upright => (Key::ArrowUp, Key::ArrowDown),
+        };
+        steps += ui.input(|i| count(i.num_presses(up), i.num_presses(down)));
+    }
+    let set_to = ui.input(|i| {
+        let asked = |action| i.num_accesskit_action_requests(r.id, action);
+        steps += count(
+            asked(accesskit::Action::Increment),
+            asked(accesskit::Action::Decrement),
+        );
+        i.accesskit_action_requests(r.id, accesskit::Action::SetValue)
+            .filter_map(|request| match request.data {
+                Some(ActionData::NumericValue(v)) => Some(v),
+                _ => None,
+            })
+            .last()
+    });
+    let at = |steps: i32| (travel + f64::from(steps) * STEP).clamp(0.0, 1.0);
+    if steps != 0 {
+        asks.actions.push(Action::Edit(param.to(at(steps))));
+    }
+    let turned = wheel::steps(ui, r);
+    if turned != 0 {
+        asks.actions.push(Action::Turn {
+            id: r.id.value(),
+            command: param.to(at(turned)),
+        });
+    }
+    if let Some(v) = set_to {
+        asks.actions
+            .push(Action::Edit(param.set(v.clamp(min, max))));
+    }
+
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_min_numeric_value(min);
+        node.set_max_numeric_value(max);
+        node.add_action(accesskit::Action::SetValue);
+        if travel < 1.0 {
+            node.add_action(accesskit::Action::Increment);
+        }
+        if travel > 0.0 {
+            node.add_action(accesskit::Action::Decrement);
+        }
     });
 }
 
@@ -806,9 +843,10 @@ fn cpu(ui: &Ui, chassis: &Chassis, status: &Status, tokens: &Tokens) {
     let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
     let painter = ui.painter();
     let galley = painter.layout_no_wrap(Text::CpuIs.with(&value), font, ink);
-    let glass = chassis.glass();
-    let corner = pos2(glass.right() - CPU_INSET, glass.top() + CPU_INSET);
-    let rect = Align2::RIGHT_TOP.anchor_size(corner, galley.size());
+    // The display's foot, clear of the slider wheel.
+    let display = screen::display(chassis.glass());
+    let corner = display.right_bottom() - vec2(CPU_INSET, CPU_INSET);
+    let rect = Align2::RIGHT_BOTTOM.anchor_size(corner, galley.size());
     painter.galley(rect.min, galley, ink);
     let r = ui.interact(rect, ui.make_persistent_id("cpu"), Sense::hover());
     ui.ctx().accesskit_node_builder(r.id, |node| {

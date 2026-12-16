@@ -2,6 +2,7 @@
 //! running engine in step with it (see docs/ARCHITECTURE.md, D4 and C12).
 
 pub mod app;
+mod banks;
 mod bar;
 mod chassis;
 pub mod control;
@@ -20,6 +21,7 @@ mod seq;
 pub mod settings;
 mod sheet;
 mod side;
+mod sliders;
 pub mod speaker;
 pub mod stage;
 mod stats;

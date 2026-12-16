@@ -28,6 +28,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::banks::{self, BankId};
 use crate::bar;
 use crate::control::Control;
 use crate::keys::{self, Keymap};
@@ -110,6 +111,8 @@ pub enum Action {
     Area(Area),
     /// Open these side panels and shut the rest: no undo step.
     Panels(Panels),
+    /// Turn the screen's slider wheel to this bank: no undo step.
+    Bank(BankId),
     /// Change what the person works on.
     Select(Select),
     /// Set the focused track's length, or every track's.
@@ -159,6 +162,11 @@ pub enum Action {
 
 /// Two bench taps closer than this fit the device.
 const DOUBLE_TAP_MS: f64 = 300.0;
+/// Points a finger on a screen slider goes before it shows its way: up
+/// or down slides it, across turns the banks.
+const SLOP: f32 = 8.0;
+/// Points a sideways drag on a screen slider goes to turn the bank.
+const SWIPE: f32 = 36.0;
 /// How much a pixel of wheel with Ctrl or the command key zooms, as a
 /// power of e.
 const WHEEL_ZOOM: f32 = 0.01;
@@ -297,6 +305,9 @@ struct Grip {
     from: f64,
     /// …and where that finger was.
     start: Point,
+    /// Which way a slider that swipes goes, once the finger has shown it:
+    /// across turns the banks.
+    across: Option<bool>,
 }
 
 impl App {
@@ -1010,6 +1021,7 @@ impl App {
                 }
                 core::mem::replace(&mut self.views.area, area) != area || shut
             }
+            Action::Bank(bank) => core::mem::replace(&mut self.views.wheel.bank, bank) != bank,
             Action::Panels(mut open) => {
                 // A narrow window has room for one drawer: the newest.
                 let was = self.views.panels;
@@ -1417,6 +1429,7 @@ impl App {
                             control,
                             from,
                             start: at,
+                            across: None,
                         });
                     }
                 }
@@ -1441,6 +1454,10 @@ impl App {
                     changed |= self.strip.moved(hold.0, pos2(at.x, at.y) / self.scale);
                 }
                 Out::Move { hold, at } => {
+                    if let Some(swipe) = self.swipe(hold, at) {
+                        changed |= core::mem::replace(&mut self.views.wheel.swipe, swipe) != swipe;
+                        continue;
+                    }
                     if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
                         let to = g.control.travel(g.from, g.start, at);
                         changed |= self
@@ -1473,11 +1490,23 @@ impl App {
                 }
                 Out::End { hold } => {
                     if let Some(g) = self.release(hold) {
-                        self.session.end(Actor::User, g.gesture);
+                        if g.across == Some(true) {
+                            // A swipe past its reach turns the bank; the
+                            // sound stays as it was.
+                            let swipe = core::mem::take(&mut self.views.wheel.swipe);
+                            self.session.cancel(Actor::User, g.gesture).ok();
+                            if swipe.abs() > SWIPE {
+                                self.turn_bank(if swipe < 0.0 { 1 } else { -1 });
+                            }
+                            changed = true;
+                        } else {
+                            self.session.end(Actor::User, g.gesture);
+                        }
                     }
                 }
                 Out::Cancel { hold } => {
                     if let Some(g) = self.release(hold) {
+                        changed |= core::mem::take(&mut self.views.wheel.swipe) != 0.0;
                         changed |= self.session.cancel(Actor::User, g.gesture).unwrap_or(false);
                     }
                 }
@@ -1575,6 +1604,46 @@ impl App {
         let mut actions = Vec::new();
         (self.views).finger(&cx!(self, now_ms), (finger, now_ms), &mut actions);
         self.run(actions, now_ms)
+    }
+
+    /// Where a sideways drag on a screen slider carries the sliders, in
+    /// points, or `None` while the finger slides it, or has not yet gone
+    /// [`SLOP`] either way. Once it shows its way, it keeps it.
+    fn swipe(&mut self, hold: Hold, at: Point) -> Option<f32> {
+        let scale = self.scale;
+        let g = self
+            .grips
+            .iter_mut()
+            .find(|g| g.hold == hold && g.control.swipes)?;
+        let d = vec2(at.x - g.start.x, at.y - g.start.y) / scale;
+        if g.across.is_none() {
+            if d.x.abs().max(d.y.abs()) < SLOP {
+                // Not yet a slide: the value waits where it was.
+                return Some(0.0);
+            }
+            let across = d.x.abs() > d.y.abs();
+            g.across = Some(across);
+            if !across {
+                // The slide starts from here, so the value does not jump.
+                g.start.y += SLOP * scale * d.y.signum();
+            }
+        }
+        (g.across == Some(true)).then_some(d.x)
+    }
+
+    /// Turns the screen's slider wheel `by` banks, round it.
+    fn turn_bank(&mut self, by: i32) -> bool {
+        let project = self.session.project();
+        let Some(track) =
+            (self.session.selection().track()).and_then(|seq| banks::track(project, seq))
+        else {
+            return false;
+        };
+        let all = banks::of(project, track, self.views.area == Area::Mixer);
+        let Some(to) = banks::turned(&all, self.views.wheel.bank, by) else {
+            return false;
+        };
+        core::mem::replace(&mut self.views.wheel.bank, to) != to
     }
 
     fn release(&mut self, hold: Hold) -> Option<Grip> {
