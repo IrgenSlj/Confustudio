@@ -1122,7 +1122,10 @@ fn home_greets_and_keeps_the_sound() {
     assert_eq!(d.status(), Some(String::new()));
     // The frame its last wait asked for finds nothing left to move.
     d.frame(Vec::new());
-    assert_eq!(d.again, None, "and the frames rest");
+    assert!(
+        d.again.is_some_and(|ms| ms > 10_000.0),
+        "and the frames rest till the Band"
+    );
     assert!(d.playing(), "the music plays on");
     assert_eq!(*d.app.session().project(), song);
 }
@@ -1388,7 +1391,10 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
     }
-    assert_eq!(met, ["Close", "CPU on screen", "Keyboard", "Close"]);
+    assert_eq!(
+        met,
+        ["Close", "CPU on screen", "Keyboard", "Preview screensaver"]
+    );
     d.tap_at(play);
     d.frame(Vec::new());
     assert!(!d.playing(), "the tap never reached Play");
@@ -1405,6 +1411,158 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     assert!(!d.shows(Text::CpuOnScreen.name()), "Escape closes");
     d.tap(Text::Play.name());
     assert!(d.playing(), "the device works again");
+}
+
+/// What the Band's widget says under it: the tip showing.
+fn tip(d: &Driver) -> Option<String> {
+    let node = (d.nodes.iter().map(|(_, n)| n))
+        .find(|n| d.name(n).as_deref() == Some(Text::WakeScreen.name()))?;
+    node.description().map(str::to_owned)
+}
+
+/// Every vertex the last frame painted, summed: it moves when anything
+/// drawn moves.
+fn drawn(d: &Driver) -> f64 {
+    (d.painted.iter())
+        .filter_map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
+            _ => None,
+        })
+        .flat_map(|m| &m.vertices)
+        .map(|v| f64::from(v.pos.x) * 3.0 + f64::from(v.pos.y))
+        .sum()
+}
+
+/// Plays on for `ms` as a host does, the engine reporting twice a second.
+fn play_for(d: &mut Driver, ms: f64) {
+    for _ in 0..(ms / 500.0).round() as usize {
+        d.time += 0.5 - 1.0 / 60.0;
+        d.hear(24_000);
+    }
+}
+
+/// Opens the settings and previews the screensaver from there.
+fn preview(d: &mut Driver) {
+    d.key("KeyU", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.tap(Text::PreviewScreensaver.name());
+    d.frame(Vec::new());
+}
+
+/// Thirty seconds with no hands on the device, sixty while it plays, the
+/// Band takes the glass with a tip under it, a new one every eight
+/// seconds: how to start, stopped; what to try, playing. Its members move
+/// on their own. Any input wakes the screen, and waking never stops the
+/// music; Escape on the Band hands the keyboard to the wheel's bank.
+#[test]
+fn the_screensaver_teaches_stopped_and_playing_and_wakes_without_stopping() {
+    let mut d = Driver::new();
+    let wake = Text::WakeScreen.name();
+    d.later(29_000.0);
+    d.frame(Vec::new());
+    assert!(!d.shows(wake), "not yet");
+    d.later(1_500.0);
+    d.frame(Vec::new());
+    assert!(d.shows(wake), "thirty seconds stopped");
+    assert_eq!(tip(&d).as_deref(), Some(Text::TipPad.name()));
+    assert_eq!(d.again, Some(0.0), "the Band moves");
+    let before = drawn(&d);
+    d.later(1_000.0);
+    assert!((drawn(&d) - before).abs() > 1.0, "and something moved");
+    d.later(8_000.0);
+    d.frame(Vec::new());
+    assert_eq!(
+        tip(&d).as_deref(),
+        Some(Text::TipShape.name()),
+        "eight seconds a tip"
+    );
+    // Held still, it waits for the next tip.
+    d.app.motion(true, d.time * 1000.0);
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.again.is_some_and(|ms| ms > 1_000.0), "{:?}", d.again);
+    d.app.motion(false, d.time * 1000.0);
+    // Any key wakes it.
+    d.key("ArrowDown", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(wake), "a key wakes it");
+    // Previewed from the settings, it has the keyboard; Escape wakes it
+    // and the wheel's bank has it.
+    preview(&mut d);
+    assert!(d.shows(wake), "Preview shows it");
+    assert!(!d.shows(Text::CpuOnScreen.name()), "and shuts the settings");
+    assert_eq!(d.focused().as_deref(), Some(wake));
+    assert_eq!(
+        tip(&d).as_deref(),
+        Some(Text::TipPad.name()),
+        "from the first tip"
+    );
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(wake), "Escape wakes it");
+    let bank = d.focused().expect("a focused control");
+    assert!(bank.ends_with(" bank"), "{bank}");
+    assert_eq!(d.node(&bank).is_selected(), Some(true), "the showing bank");
+    // Playing, it waits sixty seconds and teaches what to try.
+    d.tap(Text::Play.name());
+    assert!(d.playing());
+    play_for(&mut d, 58_000.0);
+    assert!(!d.shows(wake), "a minute while playing");
+    play_for(&mut d, 3_000.0);
+    d.frame(Vec::new());
+    assert!(d.shows(wake), "a minute while playing");
+    assert_eq!(tip(&d).as_deref(), Some(Text::TipKeep.name()));
+    // Beside the Band, a click wakes it, and the music plays on.
+    let corner = d.node(wake).bounds().expect("bounds");
+    let corner = pos2(corner.x0 as f32 + 4.0, corner.y0 as f32 + 4.0) * d.scale();
+    d.tap_at(corner);
+    d.frame(Vec::new());
+    assert!(!d.shows(wake), "a click wakes it");
+    assert!(d.playing(), "and the music plays on");
+}
+
+/// A tap on a member of the Band wakes the screen on that member's
+/// track: the track is selected, the dot display names it, and an ember
+/// ring goes out from the tap and fades.
+#[test]
+fn tapping_a_band_member_wakes_the_screen_on_its_track() {
+    let mut d = Driver::new();
+    preview(&mut d);
+    let wake = Text::WakeScreen.name();
+    let tracks = d.app.session().project().tracks().to_vec();
+    assert_eq!(tracks.len(), 7);
+    // The middle member, the fourth of seven, stands at the middle.
+    let band = d.node(wake).bounds().expect("bounds");
+    let at = pos2(
+        (band.x0 + band.x1) as f32 / 2.0,
+        (band.y0 + 0.6 * (band.y1 - band.y0)) as f32,
+    ) * d.scale();
+    let embers = |d: &Driver| {
+        (d.painted.iter())
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
+                _ => None,
+            })
+            .flat_map(|m| &m.vertices)
+            .filter(|v| {
+                let [r, g, b, a] = v.color.to_array().map(f32::from);
+                // The ring's ember, faded: red, a quarter as green, half
+                // that blue.
+                a > 8.0 && r > 8.0 && (g / r - 0.267).abs() < 0.03 && (b / r - 0.133).abs() < 0.03
+            })
+            .count()
+    };
+    d.tap_at(at);
+    d.frame(Vec::new());
+    assert!(!d.shows(wake), "the tap wakes it");
+    let picked = d.app.session().selection().track();
+    assert_eq!(picked, Some(tracks[3].seq), "on the middle member's track");
+    let named = format!("{} UP FRONT", tracks[3].name.to_uppercase());
+    assert_eq!(named, "HAT UP FRONT");
+    assert_eq!(d.said().as_deref(), Some(named.as_str()));
+    assert!(embers(&d) > 0, "a ring goes out");
+    d.later(500.0);
+    assert_eq!(embers(&d), 0, "and fades");
 }
 
 /// A press sliding left along the dot display undoes a step each 48
@@ -2696,7 +2854,11 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
     assert_eq!(d.app.pulses(), 1, "the downbeat's kick rings");
     d.later(6000.0);
     // A frame for the engine's figure going stale, then rest.
-    assert_eq!((d.said(), d.again), (Some(String::new()), None), "gone by");
+    assert_eq!(d.said(), Some(String::new()), "gone by");
+    assert!(
+        d.again.is_some_and(|ms| ms > 10_000.0),
+        "and the frames rest till the Band"
+    );
     let frames = (0.16 * 60.0) as usize;
     assert!(sliding(&mut d) >= frames, "the gear slides out");
     // With motion reduced.
@@ -2720,7 +2882,11 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
     assert_eq!(d.app.pulses(), pulses, "no ring for a bar of kicks");
     assert_eq!(d.status(), Some(play), "still reads out");
     d.later(speaker::MESSAGE_HOLD_MS);
-    assert_eq!((d.said(), d.again), (Some(String::new()), None));
+    assert_eq!(d.said(), Some(String::new()));
+    assert!(
+        d.again.is_some_and(|ms| ms > 10_000.0),
+        "rests till the Band"
+    );
     // The frames the pointer's coming over takes, without a slide.
     assert!(sliding(&mut d) <= 2, "the gear jumps out");
 }

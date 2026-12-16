@@ -3,6 +3,7 @@
 
 mod actions;
 pub mod app;
+mod band;
 mod banks;
 mod bar;
 mod chassis;
@@ -18,6 +19,7 @@ mod pads;
 pub mod page;
 mod panel;
 pub mod play;
+mod saver;
 mod screen;
 mod seq;
 pub mod settings;

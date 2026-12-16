@@ -8,7 +8,7 @@ use core::time::Duration;
 
 use confu_engine::Step;
 use confu_engine::load;
-use confu_engine::status::Status;
+use confu_engine::status::{self, Status};
 use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{BlockId, Command, Project, TEMPO_RANGE};
@@ -32,6 +32,7 @@ use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param, Target};
 use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
+use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
 use crate::sheet::Sheet;
@@ -164,6 +165,9 @@ pub struct Glass<'a> {
     pub engine: Option<Status>,
     /// The device's settings.
     pub settings: &'a Settings,
+    /// The screensaver, the host's clock in milliseconds, and whether
+    /// motion is reduced.
+    pub saver: (&'a mut Saver, f64, bool),
 }
 
 /// What the dot display says this frame, and its grille's textures.
@@ -211,22 +215,31 @@ pub fn show(
                 icons,
                 &mut asks.actions,
             );
-            let place = (glass.engine, glass.settings);
-            screen::show(
-                ui,
-                chassis.glass(),
-                session,
-                place,
-                tokens,
-                &mut asks.actions,
-            );
-            let mixer = middle.views.area == Area::Mixer;
-            let held = middle.views.seq.held.filter(|_| !mixer);
-            let state = (middle.views.wheel, mixer, held);
-            let wheel = screen::wheel(chassis.glass());
-            crate::sliders::show(ui, wheel, session, state, tokens, asks);
-            if let Some(status) = glass.engine.filter(|_| glass.settings.cpu) {
-                cpu(ui, &chassis, &status, tokens);
+            let (saver, now, still) = glass.saver;
+            if saver.shows() {
+                let playing = (glass.engine).is_some_and(|s| s.flags & status::PLAYING != 0);
+                let at = (saver, now, still);
+                let band = (session, tokens);
+                saver::show(ui, chassis.glass(), band, at, playing, &mut asks.actions);
+            } else {
+                let place = (glass.engine, glass.settings);
+                screen::show(
+                    ui,
+                    chassis.glass(),
+                    session,
+                    place,
+                    tokens,
+                    &mut asks.actions,
+                );
+                let mixer = middle.views.area == Area::Mixer;
+                let held = middle.views.seq.held.filter(|_| !mixer);
+                let state = (middle.views.wheel, mixer, held);
+                let wheel = screen::wheel(chassis.glass());
+                crate::sliders::show(ui, wheel, session, state, tokens, asks);
+                if let Some(status) = glass.engine.filter(|_| glass.settings.cpu) {
+                    cpu(ui, &chassis, &status, tokens);
+                }
+                saver.ripple(ui, now, still);
             }
             band(ui, chassis.under, row, |ui| {
                 tempo(ui, session, &mut asks.actions);

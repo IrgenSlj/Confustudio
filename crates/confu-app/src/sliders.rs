@@ -72,6 +72,9 @@ pub struct Wheel {
     pub bank: BankId,
     /// How far a sideways drag on a slider carries them, in points.
     pub swipe: f32,
+    /// The showing bank's tab takes the keyboard when the wheel next
+    /// draws.
+    pub focus: bool,
 }
 
 /// Draws the wheel over `rect` for the selected track; `mixer` while the
@@ -118,7 +121,7 @@ pub fn show(
         tokens,
         asks,
     );
-    rail(&mut group, carousel, (&all, wheel.bank), led, tokens, asks);
+    rail(&mut group, carousel, (&all, wheel), led, tokens, asks);
 }
 
 /// Between the display and the wheel.
@@ -271,12 +274,12 @@ fn paint(
 fn rail(
     ui: &mut Ui,
     carousel: Rect,
-    (all, at): (&[Bank], BankId),
+    (all, wheel): (&[Bank], Wheel),
     led: Color32,
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
-    let c = &tokens.colours;
+    let (c, at) = (&tokens.colours, wheel.bank);
     let rule = Stroke::new(1.0, colour(c.milk_100).gamma_multiply(RULE));
     ui.painter().hline(carousel.x_range(), carousel.top(), rule);
     // Each key takes the carousel's whole height for a finger; its face
@@ -319,6 +322,9 @@ fn rail(
             Sense::click(),
         );
         r.widget_info(|| WidgetInfo::labeled(Role::Tab, true, &name));
+        if on && wheel.focus {
+            list.memory_mut(|m| m.request_focus(r.id));
+        }
         list.ctx()
             .accesskit_node_builder(r.id, |node| node.set_selected(on));
         // On the release, as a tap: a drag turns the rail instead.

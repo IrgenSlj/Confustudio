@@ -37,6 +37,7 @@ use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
 use crate::play::{self, Function, Modes, Sound, Sounding};
+use crate::saver::{self, Saver};
 use crate::seq::{Focus, Kicks};
 use crate::settings::Settings;
 use crate::sheet::{self, Sheet};
@@ -145,6 +146,16 @@ pub enum Action {
     Bind(keys::Command, keys::Combo),
     /// Change the device's settings.
     Settings(Settings),
+    /// Show the screensaver now, with the keyboard.
+    Preview,
+    /// Wake the screen from the screensaver: on a track, if a tap landed
+    /// on its member, with a ring going out from where it landed.
+    Wake {
+        /// The tapped member's track, by its sequencer.
+        track: Option<BlockId>,
+        /// Where the tap landed, in points.
+        at: Option<Pos2>,
+    },
     /// Mute the tracks, by their sequencers, or let them play: at the next
     /// bar while the music plays, unless `now`.
     Mute {
@@ -253,6 +264,8 @@ pub struct App {
     greetings: [Deck; 2],
     /// The kicks' hits the engine last reported, which ring the grille.
     kicks: Kicks,
+    /// The screensaver.
+    saver: Saver,
     /// Whether the music rolled as of the last frame.
     rolling: bool,
     /// A look switched to since the last frame.
@@ -348,6 +361,7 @@ impl App {
             panel: Panel::new(grille),
             greetings: [Deck::new(&speaker::STOPPED), Deck::new(&speaker::PLAYING)],
             kicks: Kicks::default(),
+            saver: Saver::default(),
             rolling: false,
             switched: None,
             stage: Stage::FIT,
@@ -424,6 +438,7 @@ impl App {
         if pressed || (self.turning).is_some_and(|(_, _, at)| now_ms - at >= wheel::REST_MS) {
             self.rest();
         }
+        self.stir(&input.events, now_ms);
         // The device in points, scaled into the window.
         let scale = self.stage.scale(self.window);
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
@@ -526,6 +541,10 @@ impl App {
         // presses: every pass's actions are kept, and the last pass's
         // controls.
         self.listen(now_ms);
+        let rolling = (self.engine).is_some_and(|(s, at)| {
+            now_ms - at < STALE_MS && s.flags & confu_engine::status::PLAYING != 0
+        });
+        let rest = self.rests(now_ms, rolling);
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
         let fresh = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
         let engine = fresh.filter(|_| self.settings.cpu);
@@ -534,6 +553,7 @@ impl App {
         }
         let wake = (self.speaker.wake(now_ms).into_iter())
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
+            .chain(rest)
             .min_by(f64::total_cmp);
         let playing = cx!(self, now_ms).playing();
         // The pads follow the playhead from bar to bar, but never turn
@@ -584,6 +604,7 @@ impl App {
                     Glass {
                         engine: fresh.map(|(status, _)| status),
                         settings: &self.settings,
+                        saver: (&mut self.saver, now_ms, self.still),
                     },
                     middle,
                     &mut self.strip,
@@ -601,6 +622,10 @@ impl App {
             }
             asks.wheel += ui.input(wheel::left);
         });
+        // The wheel drew, taking the keyboard if it was asked to.
+        if !self.saver.shows() {
+            self.views.wheel.focus = false;
+        }
         // Under a sheet the device waits: every finger goes to the sheet.
         if self.sheet.is_some() {
             asks.controls.clear();
@@ -694,6 +719,67 @@ impl App {
         }
     }
 
+    /// Input wakes the screen and starts the screensaver's wait over. A
+    /// press on the Band wakes it as a tap, on its release; a key while it
+    /// has the keyboard wakes it and hands the keyboard to the wheel, but
+    /// Enter and Space press it.
+    fn stir(&mut self, events: &[Event], now_ms: f64) {
+        let focused = self.ctx.memory(|m| m.focused()) == Some(saver::id());
+        for event in events {
+            let on_band = match event {
+                Event::PointerButton {
+                    pressed: true, pos, ..
+                }
+                | Event::Touch {
+                    phase: TouchPhase::Start,
+                    pos,
+                    ..
+                } => self.saver.covers(*pos),
+                Event::Key {
+                    key: Key::Enter | Key::Space,
+                    pressed: true,
+                    ..
+                }
+                | Event::Text(_) => focused,
+                Event::Key { pressed: true, .. }
+                | Event::MouseWheel { .. }
+                | Event::WindowFocused(_) => false,
+                _ => continue,
+            };
+            self.saver.stir(now_ms);
+            if !on_band && self.saver.wake(None, now_ms) {
+                self.views.wheel.focus = focused;
+                self.ctx.request_repaint();
+            }
+        }
+    }
+
+    /// Starts the screensaver once the device has rested long enough,
+    /// `rolling` or not, unless something is open, held or recording.
+    /// Returns how long until it would start.
+    fn rests(&mut self, now_ms: f64, rolling: bool) -> Option<f64> {
+        let held = !self.pressing.is_empty()
+            || !self.grips.is_empty()
+            || !self.strokes.is_empty()
+            || !self.views.idle()
+            || !self.strip.idle();
+        if held {
+            self.saver.stir(now_ms);
+        }
+        let transport = self.session.transport();
+        let open = self.sheet.is_some() || self.views.panels.any();
+        let busy = open || transport.armed() || transport.recording();
+        if busy || self.session.project().tracks().is_empty() {
+            return None;
+        }
+        let due = self.saver.due(now_ms, rolling)?;
+        if due > 0.0 {
+            return Some(due);
+        }
+        self.saver.show(now_ms, false);
+        None
+    }
+
     /// The engine's transport at `frame` of `rate` a second: give it each
     /// status, stopped or not, so a count-in or a tape stop ends on time.
     pub fn clock(&mut self, frame: u64, rate: f64, playing: bool) {
@@ -715,6 +801,7 @@ impl App {
         if self.kicks.heard(self.session.project(), &status) {
             self.speaker.pulse(now_ms);
         }
+        self.saver.heard(&self.session, &status, now_ms);
         self.engine = Some((status, now_ms));
         self.stats.load(status.load);
     }
@@ -748,6 +835,12 @@ impl App {
         if touch.phase == Phase::Down {
             // A finger ends the wheel's turn, as a press does.
             self.rest();
+            // And wakes the screen, unless it taps the Band.
+            self.saver.stir(now_ms);
+            let at = pos2(touch.at.x, touch.at.y) / self.scale;
+            if !self.saver.covers(at) && self.saver.wake(None, now_ms) {
+                self.ctx.request_repaint();
+            }
         }
         let bench = !self.zones.iter().any(|z| z.rect.contains(touch.at));
         match touch.phase {
@@ -1092,6 +1185,34 @@ impl App {
                 changed
             }
             Action::Settings(settings) => self.set(settings),
+            Action::Preview => {
+                let transport = self.session.transport();
+                if transport.armed() || transport.recording() {
+                    return false;
+                }
+                self.sheet = None;
+                self.saver.show(now_ms, true);
+                true
+            }
+            Action::Wake { track, at } => {
+                if !self.saver.wake(at, now_ms) {
+                    return false;
+                }
+                let name = (self.session.project().tracks().iter())
+                    .find(|t| Some(t.seq) == track)
+                    .map(|t| t.name.to_uppercase());
+                match track.zip(name) {
+                    Some((seq, name)) => {
+                        self.session.select(Select::Track(seq));
+                        self.speaker
+                            .say(&Text::UpFront.with(name).to_uppercase(), now_ms);
+                    }
+                    // Woken from the keyboard, or beside the Band, the keys
+                    // go on from the wheel.
+                    None => self.views.wheel.focus = true,
+                }
+                true
+            }
             Action::Bind(command, combo) => {
                 let mut settings = self.settings.clone();
                 let said = match settings.keys.bind(command, combo) {

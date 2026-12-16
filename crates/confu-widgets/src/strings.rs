@@ -164,6 +164,21 @@ strings! {
     NoKey: "no key";
     KeyTaken: "taken from {}";
     KeyKept: "{} is kept for playing";
+    PreviewScreensaver: "Preview screensaver", "Show the screensaver now. Any touch or key wakes the screen.";
+
+    // The screensaver.
+    WakeScreen: "Wake screen";
+    Tip: "Tip";
+    Resting: "Resting";
+    UpFront: "{} up front";
+    TipPad: "Tap a pad to start a beat";
+    TipShape: "Hold a pad to shape its hit";
+    TipTempo: "Tap BPM to set the tempo";
+    TipScene: "Hold A or B to store a scene";
+    TipKeep: "Keep records the next bars to WAV; drag it for more";
+    TipFill: "Hold Fill to play fill trigs";
+    TipCrossfader: "Try the crossfader after storing scenes A and B";
+    TipMute: "Double-tap a track key to mute it";
 
     // The stats sheet.
     Stats: "Stats";

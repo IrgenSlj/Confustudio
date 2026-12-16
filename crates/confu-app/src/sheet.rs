@@ -102,7 +102,7 @@ pub fn show(
     // A row a finger's height for the title with Close, then the body.
     let row = px(s.touch_min);
     let (title, body) = match sheet {
-        Sheet::Settings => (Text::ShowSettings, 2.0 * row + gap),
+        Sheet::Settings => (Text::ShowSettings, 3.0 * row + 2.0 * gap),
         Sheet::Stats => (Text::Stats, px(GLASS)),
         Sheet::Keyboard { .. } => {
             let tall = ui.ctx().content_rect().height() - 2.0 * px(SIDES) - 4.0 * gap - 2.0 * row;
@@ -156,6 +156,10 @@ pub fn show(
                     if keys.key(ui, next, Text::Keyboard, None).clicked() {
                         let keyboard = Sheet::Keyboard { listening: None };
                         actions.push(Action::Sheet(Some(keyboard)));
+                    }
+                    let last = next.translate(vec2(0.0, row + gap));
+                    if keys.key(ui, last, Text::PreviewScreensaver, None).clicked() {
+                        actions.push(Action::Preview);
                     }
                 }
                 Sheet::Keyboard { listening } => {
