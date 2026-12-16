@@ -24,6 +24,9 @@ const LEADING: f32 = 1.4;
 /// The ink's opacity while the load is easy, and the card's.
 const INK: f32 = 0.8;
 const GROUND: f32 = 0.92;
+/// The close key's cross, in lines across, and its stroke.
+const CROSS: f32 = 2.0;
+const CROSS_STROKE: f32 = 2.0;
 
 /// The page's lines, by slot ([`note`]).
 #[derive(Clone, Debug, Default)]
@@ -102,8 +105,8 @@ pub fn show(
         egui::StrokeKind::Inside,
     );
     let cross = Rect::from_min_size(
-        pos2(card.right() - line - PAD, card.top() + PAD),
-        vec2(line, line),
+        pos2(card.right() - CROSS * line - PAD, card.top() + PAD),
+        vec2(CROSS * line, CROSS * line),
     );
     let text = painter.with_clip_rect(card.with_max_x(cross.left()).shrink(PAD / 2.0));
     for (i, said) in lines.iter().enumerate() {
@@ -120,7 +123,7 @@ pub fn show(
         text.text(at, Align2::LEFT_CENTER, said, font.clone(), ink);
     }
     if let Some(percent) = percent.filter(|_| on) {
-        let first = Rect::from_min_size(card.min, vec2(card.width() - line - PAD, PAD + line));
+        let first = Rect::from_min_size(card.min, vec2(cross.left() - card.left(), PAD + line));
         let r = ui.interact(first, ui.make_persistent_id("cpu"), Sense::hover());
         let value = format!("{percent:.0}%");
         ui.ctx().accesskit_node_builder(r.id, |node| {
@@ -133,11 +136,12 @@ pub fn show(
         });
         tip(r, Text::Cpu);
     }
-    let r = ui.interact(cross, ui.make_persistent_id("close status"), Sense::click());
+    let hit = cross.expand(PAD).intersect(card);
+    let r = ui.interact(hit, ui.make_persistent_id("close status"), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::CloseStatus.name()));
-    let arm = cross.shrink(line * 0.3);
+    let arm = cross.shrink(cross.width() * 0.22);
     let stroke = Stroke::new(
-        1.5,
+        CROSS_STROKE,
         if r.hovered() {
             colour(c.screen_ink)
         } else {
