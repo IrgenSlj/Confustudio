@@ -30,7 +30,7 @@ use egui::{
 
 use crate::banks::{self, BankId};
 use crate::bar;
-use crate::control::Control;
+use crate::control::{Control, Held};
 use crate::keys::{self, Keyboard, Keymap};
 use crate::link::{Link, Message, Outbox};
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
@@ -532,13 +532,10 @@ impl App {
         let picks = self.session.selection().picks();
         let focus = Focus::of(&self.session);
         let lit = |step: usize| focus.as_ref().is_some_and(|f| f.step(step).is_some());
-        self.views.seq.held = (self
-            .views
-            .seq
-            .held
-            .filter(|&step| picks.contains(step) && lit(step)))
-        .or_else(|| picks.iter().find(|&step| lit(step)))
-        .or_else(|| picks.iter().next());
+        self.views.seq.held = (self.views.seq.held)
+            .filter(|&step| picks.contains(step) && lit(step))
+            .or_else(|| picks.iter().find(|&step| lit(step)))
+            .or_else(|| picks.iter().next());
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
@@ -1425,8 +1422,8 @@ impl App {
                         continue;
                     };
                     let control = control.clone();
-                    let from = control.param.travel(self.session.project());
-                    let Some(target) = control.param.to(from).target() else {
+                    let from = control.target.travel(self.session.project());
+                    let Some(target) = control.target.to(from).target() else {
                         continue;
                     };
                     // The finger holds its control from the moment it
@@ -1449,7 +1446,7 @@ impl App {
                 }
                 Out::Drive { hold, at } => {
                     if let Some(g) = self.grips.iter_mut().find(|g| g.hold == hold) {
-                        g.from = g.control.param.travel(self.session.project());
+                        g.from = g.control.target.travel(self.session.project());
                         g.start = at;
                     }
                 }
@@ -1476,7 +1473,7 @@ impl App {
                         let to = g.control.travel(g.from, g.start, at);
                         changed |= self
                             .session
-                            .update(Actor::User, g.gesture, g.control.param.to(to), now_ms)
+                            .update(Actor::User, g.gesture, g.control.target.to(to), now_ms)
                             .unwrap_or(false);
                     }
                 }
@@ -1653,7 +1650,10 @@ impl App {
         else {
             return false;
         };
-        let all = banks::of(project, track, self.views.area == Area::Mixer);
+        let mixer = self.views.area == Area::Mixer;
+        let held =
+            (self.views.seq.held.filter(|_| !mixer)).and_then(|step| Held::of(&self.session, step));
+        let all = banks::of(project, track, mixer, held);
         let Some(to) = banks::turned(&all, self.views.wheel.bank, by) else {
             return false;
         };

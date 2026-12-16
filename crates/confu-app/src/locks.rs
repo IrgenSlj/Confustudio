@@ -2,9 +2,12 @@
 //! turn while steps are picked, and what a held pad's drag edits. Each is
 //! a whole number in a range: a note in semitones from the track's root,
 //! a pitch in semitones from the voice's tuning, a velocity and a timing
-//! in hundredths, a condition by its place in [`TURN`].
+//! in hundredths, a condition by its place in [`TURN`]. The held step's
+//! slider banks turn these and a chance, a ratchet and a note length.
 
-use confu_song::{BlockId, CONDITIONS, Command, PatternId, Project, Step, StepEdit, Track};
+use confu_song::{
+    BlockId, CONDITIONS, Command, MAX_RATCHET, PatternId, Project, Step, StepEdit, Track, TrackKind,
+};
 use confu_widgets::strings::Text;
 use core::ops::RangeInclusive;
 
@@ -23,7 +26,19 @@ pub enum Lock {
     Micro,
     /// On which loops it plays.
     Condition,
+    /// How likely it plays.
+    Chance,
+    /// How many hits it plays.
+    Ratchet,
+    /// A melodic note's own gate, by its place in [`LENGTHS`].
+    Length,
 }
+
+/// The note lengths a step turns through, in steps; the first plays the
+/// track's gate.
+pub const LENGTHS: [f64; 15] = [
+    0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 32.0, 64.0,
+];
 
 /// Which way a held pad's drag edits its step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +100,24 @@ impl Lock {
             Lock::Velocity => hundredths(step.velocity),
             Lock::Micro => hundredths(step.micro),
             Lock::Condition => TURN.iter().position(|&c| c == step.condition).unwrap_or(0) as i32,
+            Lock::Chance => hundredths(step.chance),
+            Lock::Ratchet => step.ratchet as i32,
+            Lock::Length => step.length.map_or(0, |l| {
+                let off = |i: &usize| (LENGTHS[*i] - l).abs();
+                (1..LENGTHS.len())
+                    .min_by(|a, b| off(a).total_cmp(&off(b)))
+                    .unwrap_or(1) as i32
+            }),
+        }
+    }
+
+    /// Where a new step stands.
+    pub fn rest(self) -> i32 {
+        match self {
+            Lock::Velocity => 80,
+            Lock::Chance => 100,
+            Lock::Ratchet => 1,
+            _ => 0,
         }
     }
 
@@ -96,6 +129,9 @@ impl Lock {
             Lock::Velocity => 5..=100,
             Lock::Micro => -50..=50,
             Lock::Condition => 0..=TURN.len() as i32 - 1,
+            Lock::Chance => 0..=100,
+            Lock::Ratchet => 1..=MAX_RATCHET as i32,
+            Lock::Length => 0..=LENGTHS.len() as i32 - 1,
         }
     }
 
@@ -103,8 +139,8 @@ impl Lock {
     pub fn stride(self) -> i32 {
         match self {
             Lock::Note | Lock::Pitch => 12,
-            Lock::Velocity | Lock::Micro => 10,
-            Lock::Condition => 1,
+            Lock::Velocity | Lock::Micro | Lock::Chance => 10,
+            Lock::Condition | Lock::Ratchet | Lock::Length => 1,
         }
     }
 
@@ -116,6 +152,25 @@ impl Lock {
             Lock::Velocity => StepEdit::Velocity(f64::from(value) / 100.0),
             Lock::Micro => StepEdit::Micro(f64::from(value) / 100.0),
             Lock::Condition => StepEdit::Condition(TURN[value as usize]),
+            Lock::Chance => StepEdit::Chance(f64::from(value) / 100.0),
+            Lock::Ratchet => StepEdit::Ratchet(value as u32),
+            Lock::Length => {
+                StepEdit::Length(LENGTHS.get(value as usize).filter(|&&l| l > 0.0).copied())
+            }
+        }
+    }
+
+    /// What its slider on the held step's banks is called.
+    pub fn held(self) -> Text {
+        match self {
+            Lock::Note => Text::HeldNote,
+            Lock::Pitch => Text::HeldPitch,
+            Lock::Velocity => Text::HeldVelocity,
+            Lock::Micro => Text::HeldTiming,
+            Lock::Condition => Text::HeldCondition,
+            Lock::Chance => Text::HeldChance,
+            Lock::Ratchet => Text::HeldRatchet,
+            Lock::Length => Text::HeldLength,
         }
     }
 
@@ -127,6 +182,9 @@ impl Lock {
             Lock::Velocity => (Text::StepVelocity, Text::VelocityBox),
             Lock::Micro => (Text::StepTiming, Text::MicroBox),
             Lock::Condition => (Text::StepCondition, Text::ConditionBox),
+            Lock::Chance => (Text::HeldChance, Text::ChanceBox),
+            Lock::Ratchet => (Text::HeldRatchet, Text::RatchetBox),
+            Lock::Length => (Text::HeldLength, Text::LengthBox),
         }
     }
 
@@ -144,6 +202,19 @@ impl Lock {
                 let (short, long) = condition(TURN[value as usize]);
                 (short, long)
             }
+            Lock::Chance => (value.to_string(), Text::Percent.with(value)),
+            Lock::Ratchet => (Text::Hits.with(value), Text::HitsSaid.with(value)),
+            Lock::Length => match LENGTHS.get(value as usize).filter(|&&l| l > 0.0) {
+                Some(l) => (l.to_string(), Text::StepsLong.with(l)),
+                None => {
+                    let gate = match track.kind {
+                        TrackKind::Melodic { gate, .. } => gate,
+                        TrackKind::Drum { .. } => 0.0,
+                    };
+                    let gate = (gate * 100.0).round() / 100.0;
+                    (Text::TrackGate.with(gate), Text::TrackGateSaid.with(gate))
+                }
+            },
         }
     }
 
@@ -156,6 +227,9 @@ impl Lock {
             Lock::Velocity => Text::VelocitySaid.with(shown),
             Lock::Micro => Text::MicroSaid.with(shown),
             Lock::Condition => Text::PlaysSaid.with(spoken),
+            Lock::Chance => Text::ChanceSaid.with(shown),
+            Lock::Ratchet => Text::RatchetSaid.with(shown),
+            Lock::Length => Text::NoteLengthSaid.with(shown),
         }
     }
 }

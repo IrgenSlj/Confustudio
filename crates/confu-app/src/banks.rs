@@ -1,12 +1,14 @@
 //! The screen's slider banks: the selected track's sound in pages of
-//! four, as the first version laid them. Perform first, then the sound
-//! pages, then its mixer channel; under the mixer the channel comes
-//! first. The wheel wraps. Only params the engine has show.
+//! four, as the first version laid them. While a step is held its own
+//! values come first; then Perform, the sound pages and its mixer
+//! channel; under the mixer the channel comes before Perform. The wheel
+//! wraps. Only params the engine has show.
 
 use confu_song::{BlockId, Project, Slot, Track, TrackKind, descriptor};
 use confu_widgets::strings::Text;
 
-use crate::control::Param;
+use crate::control::{Field, Held, Param, Target};
+use crate::locks::Lock;
 
 /// Sliders a bank.
 pub const SLIDERS: usize = 4;
@@ -25,6 +27,8 @@ pub enum Page {
     Amp,
     /// The track's mixer channel.
     Mix,
+    /// The held step's own values.
+    Step,
 }
 
 /// A bank by its page and its place among the page's banks: it holds
@@ -42,11 +46,18 @@ pub struct BankId {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slider {
     /// What it moves.
-    pub param: Param,
+    pub target: Target,
     /// Its short label.
     pub label: String,
     /// Its full name.
     pub name: String,
+}
+
+impl Slider {
+    /// Whether it moves the param `id`.
+    fn is(&self, id: &str) -> bool {
+        self.target.param().is_some_and(|p| p.descriptor.id == id)
+    }
 }
 
 /// A page of four sliders on the wheel.
@@ -61,8 +72,8 @@ pub struct Bank {
 }
 
 /// Every bank the wheel turns through for `track`, in order; `mixer` while
-/// the mixer shows.
-pub fn of(project: &Project, track: &Track, mixer: bool) -> Vec<Bank> {
+/// the mixer shows, `held` while a step that plays is held.
+pub fn of(project: &Project, track: &Track, mixer: bool, held: Option<Held>) -> Vec<Bank> {
     let list = |page| sliders(project, track, page);
     let drum = matches!(track.kind, TrackKind::Drum { .. });
     let module = module(project, track);
@@ -76,7 +87,7 @@ pub fn of(project: &Project, track: &Track, mixer: bool) -> Vec<Bank> {
     perform.truncate(3);
     // The master filter is a performance of its own; until it comes,
     // the track's volume holds its place, as it did without one.
-    let volume = (list(Page::Amp).into_iter()).rfind(|s| s.param.descriptor.id == "level");
+    let volume = (list(Page::Amp).into_iter()).rfind(|s| s.is("level"));
     perform.extend(volume);
     let main = Bank {
         id: BankId::default(),
@@ -91,7 +102,7 @@ pub fn of(project: &Project, track: &Track, mixer: bool) -> Vec<Bank> {
         )
     } else {
         let amp = (list(Page::Amp).into_iter())
-            .filter(|s| s.param.descriptor.id != "level")
+            .filter(|s| !s.is("level"))
             .collect();
         let mut banks = split(Page::Sound, &[Text::BankSource], list(Page::Sound));
         banks.extend(split(Page::Filter, &[Text::BankFilter], list(Page::Filter)));
@@ -100,7 +111,10 @@ pub fn of(project: &Project, track: &Track, mixer: bool) -> Vec<Bank> {
     };
     let names = [Text::BankEqGain, Text::BankEqShape, Text::BankSends];
     let mix = split(Page::Mix, &names, list(Page::Mix));
-    let mut all = Vec::new();
+    let names = [Text::BankStep, Text::BankNote];
+    let mut all = held.map_or_else(Vec::new, |held| {
+        split(Page::Step, &names, step(project, track, held))
+    });
     if mixer {
         all.extend(mix);
         all.push(main);
@@ -158,7 +172,11 @@ fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slider> {
         let param = Param::of(project, block, id)?;
         let name = name.unwrap_or_else(|| param.descriptor.name.to_owned());
         let label = label.name().to_owned();
-        Some(Slider { param, label, name })
+        Some(Slider {
+            target: Target::Param(param),
+            label,
+            name,
+        })
     };
     let instrument = |id: &str, label: Text| named(id, label, None);
     let pick = |list: &[(&str, Text)]| -> Vec<Slider> {
@@ -311,7 +329,7 @@ fn drum_or_synth(
                 ("release", SlRelease),
                 ("level", SlVolume),
             ]),
-            Page::Main | Page::Mix => Vec::new(),
+            Page::Main | Page::Mix | Page::Step => Vec::new(),
         };
     };
     let [tune, decay, colour] = match note {
@@ -346,8 +364,32 @@ fn drum_or_synth(
             .into_iter()
             .flatten()
             .collect(),
-        Page::Main | Page::Mix => Vec::new(),
+        Page::Main | Page::Mix | Page::Step => Vec::new(),
     }
+}
+
+/// The held step's own values, as the first version listed them: its
+/// velocity, timing, chance and ratchet; then a drum's pitch or a note
+/// and its length, and the condition.
+fn step(project: &Project, track: &Track, held: Held) -> Vec<Slider> {
+    let melodic = matches!(track.kind, TrackKind::Melodic { .. });
+    let tune = if melodic {
+        Some(Lock::Note)
+    } else {
+        project.pitch_base(track).map(|_| Lock::Pitch)
+    };
+    let length = melodic.then_some(Lock::Length);
+    let locks = [Lock::Velocity, Lock::Micro, Lock::Chance, Lock::Ratchet];
+    (locks.into_iter())
+        .chain(tune)
+        .chain(length)
+        .chain([Lock::Condition])
+        .map(|lock| Slider {
+            target: Target::Step(Field::of(track, held, lock)),
+            label: lock.text().1.name().to_owned(),
+            name: lock.held().name().to_owned(),
+        })
+        .collect()
 }
 
 /// The track's mixer channel: its EQ gains and level, the EQ's shape,
@@ -368,7 +410,11 @@ fn mix(project: &Project, track: &Track) -> Vec<Slider> {
     let slider = |id: &str, label: String| {
         let param = Param::of(project, Slot::MIXER, &format!("ch{}_{id}", channel + 1))?;
         let name = format!("{who} {label}");
-        Some(Slider { param, label, name })
+        Some(Slider {
+            target: Target::Param(param),
+            label,
+            name,
+        })
     };
     let plain = |id: &str, label: Text| slider(id, label.name().to_owned());
     let mut all: Vec<Slider> = [

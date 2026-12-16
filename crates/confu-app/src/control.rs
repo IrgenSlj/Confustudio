@@ -1,11 +1,19 @@
 //! Controls the gesture kernel moves (D2). A view records each control as
 //! it draws it: where it takes fingers, what a second finger does there and
-//! which param its travel moves. The next touches land on what was drawn.
+//! what its travel moves. The next touches land on what was drawn.
 
 use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Unit};
-use confu_song::{BlockId, Command, PatternId, Project, StepEdit};
+use confu_session::Session;
+use confu_song::{BlockId, Command, PatternId, Project, StepEdit, Track};
 use confu_surface::{Point, Policy, Zone};
 use egui::Rect;
+
+use crate::locks::{self, Lock};
+use crate::seq::Focus;
+
+/// How far one arrow key or assistive step moves a smooth param: a
+/// hundredth of its travel, half a dB near unity on a fader.
+const KEY_STEP: f64 = 0.01;
 
 /// A control as the last frame drew it.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,7 +29,7 @@ pub struct Control {
     /// keeps pace with the finger.
     pub per_point: [f64; 2],
     /// What its travel moves.
-    pub param: Param,
+    pub target: Target,
     /// A sideways drag turns the screen's slider banks instead, and
     /// leaves the value alone.
     pub swipes: bool,
@@ -59,6 +67,172 @@ impl Control {
     }
 }
 
+/// What a control moves: a block's param, or a held step's own value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    /// A block's param.
+    Param(Param),
+    /// The held step's velocity, timing, chance and the rest.
+    Step(Field),
+}
+
+impl Target {
+    /// Its value in `project`.
+    pub fn value(&self, project: &Project) -> f64 {
+        match self {
+            Target::Param(p) => p.value(project),
+            Target::Step(f) => f64::from(f.value(project)),
+        }
+    }
+
+    /// The held step's lock on it, if it is a param and locked.
+    pub fn locked(&self, project: &Project) -> Option<f64> {
+        match self {
+            Target::Param(p) => p.locked(project),
+            Target::Step(_) => None,
+        }
+    }
+
+    /// Its travel `0..=1` in `project`.
+    pub fn travel(&self, project: &Project) -> f64 {
+        match self {
+            Target::Param(p) => p.travel(project),
+            Target::Step(f) => f.travel(f.value(project)),
+        }
+    }
+
+    /// The edit that moves it to `travel`.
+    pub fn to(&self, travel: f64) -> Command {
+        match self {
+            Target::Param(p) => p.to(travel),
+            Target::Step(f) => f.to(travel),
+        }
+    }
+
+    /// The edit that sets it to `value`, within its range.
+    pub fn set(&self, value: f64) -> Command {
+        let (min, max) = self.range();
+        match self {
+            Target::Param(p) => p.set(value.clamp(min, max)),
+            Target::Step(f) => f.set(value.round().clamp(min, max) as i32),
+        }
+    }
+
+    /// The edit that takes its value away: back to the default.
+    pub fn unset(&self) -> Command {
+        match self {
+            Target::Param(p) => p.unset(),
+            Target::Step(f) => f.set(f.lock.rest()),
+        }
+    }
+
+    /// Its least and greatest values.
+    pub fn range(&self) -> (f64, f64) {
+        match self {
+            Target::Param(p) => (f64::from(p.descriptor.min), f64::from(p.descriptor.max)),
+            Target::Step(f) => (f64::from(f.range.0), f64::from(f.range.1)),
+        }
+    }
+
+    /// Travel a key press moves it: a stop when it has stops.
+    pub fn key_step(&self) -> f64 {
+        match self {
+            Target::Param(p) => match p.descriptor.curve {
+                Curve::Stepped(n) if n > 1 => 1.0 / f64::from(n - 1),
+                _ => KEY_STEP,
+            },
+            Target::Step(f) => 1.0 / f64::from((f.range.1 - f.range.0).max(1)),
+        }
+    }
+
+    /// `value` as the screen reads it.
+    pub fn reads(&self, project: &Project, value: f64) -> String {
+        match self {
+            Target::Param(p) => p.reads(value),
+            Target::Step(f) => match f.track(project) {
+                Some(track) => f.lock.shown(track, value.round() as i32).0,
+                None => String::new(),
+            },
+        }
+    }
+
+    /// Whether its travel runs both ways from a centre.
+    pub fn bipolar(&self) -> bool {
+        match self {
+            Target::Param(p) => p.bipolar(),
+            Target::Step(f) => f.range.0 < 0 && f.range.1 > 0,
+        }
+    }
+
+    /// The block param it moves, if it moves one.
+    pub fn param(&self) -> Option<&Param> {
+        match self {
+            Target::Param(p) => Some(p),
+            Target::Step(_) => None,
+        }
+    }
+}
+
+/// One of a held step's own values, a whole number across `range`: each
+/// edit sets that step alone, as a lock does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Field {
+    /// The step.
+    pub held: Held,
+    /// Which value.
+    pub lock: Lock,
+    /// Its least and greatest, on this track.
+    pub range: (i32, i32),
+}
+
+impl Field {
+    /// `lock` on `held`, a step of `track`.
+    pub fn of(track: &Track, held: Held, lock: Lock) -> Self {
+        let range = lock.range(track);
+        Self {
+            held,
+            lock,
+            range: (*range.start(), *range.end()),
+        }
+    }
+
+    /// The track it belongs to.
+    fn track<'a>(&self, project: &'a Project) -> Option<&'a Track> {
+        project.tracks().iter().find(|t| t.seq == self.held.track)
+    }
+
+    /// Where the step stands, or a new step's place.
+    pub fn value(&self, project: &Project) -> i32 {
+        let held = self.held;
+        let step = (project.sequence(held.track, held.pattern))
+            .and_then(|s| s.steps.get(held.step)?.as_ref());
+        match (self.track(project), step) {
+            (Some(track), Some(step)) => self.lock.value(project, track, step),
+            _ => self.lock.rest(),
+        }
+    }
+
+    fn travel(&self, value: i32) -> f64 {
+        let (lo, hi) = self.range;
+        f64::from(value - lo) / f64::from((hi - lo).max(1))
+    }
+
+    fn to(&self, travel: f64) -> Command {
+        let (lo, hi) = self.range;
+        self.set(lo + (travel.clamp(0.0, 1.0) * f64::from(hi - lo)).round() as i32)
+    }
+
+    fn set(&self, value: i32) -> Command {
+        let Held {
+            track,
+            pattern,
+            step,
+        } = self.held;
+        let value = value.clamp(self.range.0, self.range.1);
+        locks::edit(track, pattern, step, self.lock.edit(value))
+    }
+}
+
 /// One block's param, moved along its own curve: a fader's travel follows
 /// the console law, fine near unity.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +255,20 @@ pub struct Held {
     pub pattern: PatternId,
     /// The step.
     pub step: usize,
+}
+
+impl Held {
+    /// `step` of the track and pattern in focus, if it plays: only a step
+    /// that plays takes locks.
+    pub fn of(session: &Session, step: usize) -> Option<Self> {
+        let focus = Focus::of(session)?;
+        focus.step(step)?;
+        Some(Self {
+            track: focus.track.seq,
+            pattern: focus.pattern,
+            step,
+        })
+    }
 }
 
 impl Param {

@@ -22,8 +22,8 @@ use egui::{
 
 use crate::app::Action;
 use crate::banks::{self, Bank, BankId};
-use crate::control::{Control, Held, Param};
-use crate::seq::{Focus, light};
+use crate::control::{Control, Held, Param, Target};
+use crate::seq::light;
 use crate::view::{Asks, Sideways, pressed, steer};
 
 /// The carousel's height, a finger's reach, and the gap above its line.
@@ -89,18 +89,8 @@ pub fn show(
     else {
         return;
     };
-    let all = banks::of(project, track, mixer);
-    // Only a step that plays takes locks.
-    let held = held.and_then(|step| {
-        let focus = Focus::of(session)?;
-        focus.step(step)?;
-        let (track, pattern) = (focus.track.seq, focus.pattern);
-        Some(Held {
-            track,
-            pattern,
-            step,
-        })
-    });
+    let held = held.and_then(|step| Held::of(session, step));
+    let all = banks::of(project, track, mixer, held);
     let Some(bank) = all.get(banks::place(&all, wheel.bank)) else {
         return;
     };
@@ -164,10 +154,12 @@ fn sliders(
     };
     let font = FontId::new(TYPE, FontFamily::Monospace);
     for (i, slider) in bank.sliders.iter().enumerate() {
-        let lock = held.and_then(|(h, instrument)| (slider.param.block == instrument).then_some(h));
-        let param = Param {
-            lock,
-            ..slider.param
+        let lock = held.filter(|&(_, instrument)| {
+            (slider.target.param()).is_some_and(|p| p.block == instrument)
+        });
+        let param = match (slider.target, lock) {
+            (Target::Param(p), Some((h, _))) => Target::Param(Param { lock: Some(h), ..p }),
+            (target, _) => target,
         };
         let locked = param.locked(project).is_some();
         let mut label = slider.label.to_uppercase();
@@ -192,7 +184,7 @@ fn sliders(
         painter.text(
             column.center_bottom(),
             Align2::CENTER_BOTTOM,
-            param.reads(value),
+            param.reads(project, value),
             font.clone(),
             ink,
         );
@@ -210,7 +202,7 @@ fn sliders(
         r.widget_info(|| WidgetInfo::slider(true, value, &name));
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_orientation(accesskit::Orientation::Vertical);
-            node.set_value(param.reads(value));
+            node.set_value(param.reads(project, value));
             if locked {
                 node.set_description(Text::StepLocked.name());
             }
@@ -223,7 +215,7 @@ fn sliders(
             rect: surface,
             policy: Policy::Newest,
             per_point: [0.0, -1.0 / f64::from(track.height().max(1.0))],
-            param,
+            target: param,
             swipes: true,
         });
     }

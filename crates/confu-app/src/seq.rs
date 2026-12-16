@@ -27,6 +27,7 @@ use egui::{
 };
 
 use crate::app::Action;
+use crate::banks::{BankId, Page};
 use crate::keys;
 use crate::locks::{self, Axis, Lock};
 use crate::mode::{Cx, Finger, Mode};
@@ -560,9 +561,14 @@ impl State {
                 }
                 (_, Some(command)) => out.push(Action::Edit(command)),
                 (Ask::Hold(step), _) => {
-                    // Its locks show in the boxes, if it plays.
+                    // Its locks show in the boxes and its own values on
+                    // the slider wheel, if it plays.
                     if focus.is_some_and(|f| f.step(step).is_some()) {
                         self.held = Some(step);
+                        out.push(Action::Bank(BankId {
+                            page: Page::Step,
+                            index: 0,
+                        }));
                     }
                     out.push(Action::Select(Select::Pick(step, true)));
                 }

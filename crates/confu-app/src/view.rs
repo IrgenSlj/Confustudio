@@ -29,7 +29,7 @@ use egui::{
 use crate::app::Action;
 use crate::bar;
 use crate::chassis::{Chassis, KEYS};
-use crate::control::{Control, Param};
+use crate::control::{Control, Param, Target};
 use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
 use crate::screen;
@@ -87,10 +87,6 @@ const ICON_MOST: f32 = 56.0;
 
 /// How far the Zoom in key moves in.
 const ZOOM_IN: f32 = 1.5;
-
-/// How far one arrow key or assistive step moves a fader: a hundredth of
-/// its travel, half a dB near unity.
-const STEP: f64 = 0.01;
 
 /// The engine's load at the display's foot, this far in from both
 /// edges, and its ink's opacity while the load is easy.
@@ -666,7 +662,7 @@ pub(crate) fn fader(
     let travel = param.travel(project);
 
     r.widget_info(|| WidgetInfo::slider(true, value, &label));
-    steer(ui, &r, param, travel, Sideways::Across, asks);
+    steer(ui, &r, Target::Param(param), travel, Sideways::Across, asks);
 
     // The thumb's centre runs between the ends, inset by its radius.
     let radius = rect.height() / 2.0;
@@ -693,12 +689,13 @@ pub(crate) fn fader(
         painter.circle(thumb, radius * 0.75, colour(c.raised), ring);
     }
     ui.monospace(readout(param, value));
+    let target = Target::Param(param);
     asks.controls.push(Control {
         owner: r.id.value(),
         rect,
         policy: Policy::Newest,
         per_point: [1.0 / f64::from(length), 0.0],
-        param,
+        target,
         swipes: false,
     });
 }
@@ -718,13 +715,12 @@ pub(crate) enum Sideways {
 pub(crate) fn steer(
     ui: &Ui,
     r: &Response,
-    param: Param,
+    param: Target,
     travel: f64,
     way: Sideways,
     asks: &mut Asks,
 ) {
-    let d = param.descriptor;
-    let (min, max) = (f64::from(d.min), f64::from(d.max));
+    let (min, max) = param.range();
     let mut steps = 0;
     if r.has_focus() {
         // The slider's own arrows step it rather than move the focus.
@@ -769,7 +765,8 @@ pub(crate) fn steer(
             })
             .last()
     });
-    let at = |steps: i32| (travel + f64::from(steps) * STEP).clamp(0.0, 1.0);
+    let step = param.key_step();
+    let at = |steps: i32| (travel + f64::from(steps) * step).clamp(0.0, 1.0);
     if steps != 0 {
         asks.actions.push(Action::Edit(param.to(at(steps))));
     }
@@ -781,8 +778,7 @@ pub(crate) fn steer(
         });
     }
     if let Some(v) = set_to {
-        asks.actions
-            .push(Action::Edit(param.set(v.clamp(min, max))));
+        asks.actions.push(Action::Edit(param.set(v)));
     }
 
     ui.ctx().accesskit_node_builder(r.id, |node| {

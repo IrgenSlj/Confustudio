@@ -246,6 +246,14 @@ impl Driver {
     }
 
     /// Whether anything is named or reads `text`.
+    /// The bank the screen's slider wheel shows.
+    fn bank(&self) -> String {
+        let group = (self.nodes.iter().map(|(_, n)| n))
+            .filter_map(|n| self.name(n))
+            .find(|n| n.starts_with("Screen sliders: "));
+        group.expect("the slider wheel")["Screen sliders: ".len()..].to_owned()
+    }
+
     fn shows(&self, text: &str) -> bool {
         (self.nodes.iter())
             .any(|(_, n)| n.value() == Some(text) || self.name(n).as_deref() == Some(text))
@@ -2808,12 +2816,7 @@ fn side_panels_open_on_their_keys_and_close_on_the_key_or_their_x() {
 fn stopped_screen_sliders_slide_swipe_and_turn_banks() {
     let mut d = Driver::new();
     let tune = |d: &Driver| d.node("Kick Tune").numeric_value().expect("a value");
-    let bank = |d: &Driver| {
-        let group = (d.nodes.iter().map(|(_, n)| n))
-            .filter_map(|n| d.name(n))
-            .find(|n| n.starts_with("Screen sliders: "));
-        group.expect("the slider wheel")["Screen sliders: ".len()..].to_owned()
-    };
+    let bank = Driver::bank;
     assert_eq!(bank(&d), "Perform");
     let before = tune(&d);
     assert!(
@@ -2959,6 +2962,11 @@ fn holding_a_step_turns_sound_edits_into_its_locks() {
         d.idle(400.0);
         d.fingers(&[(1, Phase::Up, at)]);
         d.frame(Vec::new());
+        assert_eq!(d.bank(), "Step", "a step held shows its own values");
+        d.tap("Note & condition bank");
+        d.frame(Vec::new());
+        d.tap("Perform bank");
+        d.frame(Vec::new());
     };
     hold(&mut d);
     assert_eq!(d.picks(), [0]);
@@ -2995,4 +3003,78 @@ fn holding_a_step_turns_sound_edits_into_its_locks() {
     d.frame(Vec::new());
     assert_eq!(lock(&d), Some(20_000.0), "a drag is one step");
     assert_eq!(cutoff(&d), own);
+}
+
+/// A held step's own values come first on the slider wheel, as the first
+/// version laid them: its velocity, timing, chance and ratchet, then its
+/// note, length and condition. Each key turns one stop and edits that
+/// step alone; Escape lets go and the banks go with it.
+#[test]
+fn a_held_step_shows_its_own_values_first() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let step = |d: &Driver| d.step_at(0).expect("step 1 plays").clone();
+    let at = d.pad(0);
+    d.fingers(&[(1, Phase::Down, at)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, at)]);
+    d.frame(Vec::new());
+    assert_eq!(d.bank(), "Step");
+    let ratchet = "Held step ratchet";
+    d.focus_on(ratchet);
+    for (hits, said) in [(2, "2X"), (3, "3X")] {
+        d.key("ArrowUp", Modifiers::NONE);
+        d.frame(Vec::new());
+        assert_eq!(step(&d).ratchet, hits);
+        assert_eq!(d.node(ratchet).value(), Some(said));
+    }
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(step(&d).ratchet, 2, "each press is a step of undo");
+
+    d.tap("Note & condition bank");
+    d.frame(Vec::new());
+    let condition = "Held step condition";
+    d.focus_on(condition);
+    for (code, said) in [(3, "1st"), (4, "!1st"), (1, "Fill"), (2, "!Fill")] {
+        d.key("ArrowUp", Modifiers::NONE);
+        d.frame(Vec::new());
+        assert_eq!(step(&d).condition, code);
+        assert_eq!(d.node(condition).value(), Some(said));
+    }
+    let length = "Held note length";
+    assert!(
+        d.node(length)
+            .value()
+            .is_some_and(|v| v.starts_with("Trk "))
+    );
+    d.focus_on(length);
+    d.key("ArrowUp", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(step(&d).length, Some(0.25));
+    d.key("Delete", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(step(&d).length, None, "Delete plays the track's gate again");
+    assert!(d.step_at(0).is_some(), "and leaves the step");
+
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.bank(), "Perform", "Escape lets go of the step's banks");
+    assert!(!d.shows("Step bank"));
+
+    // A drum step takes a pitch in place of the note, and no length.
+    d.focus_track("Kick");
+    let at = d.pad(0);
+    d.fingers(&[(1, Phase::Down, at)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, at)]);
+    d.frame(Vec::new());
+    d.tap("Note & condition bank");
+    d.frame(Vec::new());
+    let pitch = "Held step pitch";
+    d.focus_on(pitch);
+    d.key("ArrowUp", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.node(pitch).value(), Some("+1"));
+    assert!(!d.shows("Held note length"));
 }
