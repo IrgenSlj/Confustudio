@@ -151,6 +151,10 @@ strings! {
     ClosePanel: "Close panel";
     CloseEffects: "Close effects";
     NoEffects: "No effects yet";
+    AddEffect: "Add effect";
+    CloseEffectList: "Close effect list";
+    AvailablePedals: "Available pedals";
+    RemoveSaid: "Remove {}";
     Trails: "Trails";
     TrailsOf: "{} trails";
 

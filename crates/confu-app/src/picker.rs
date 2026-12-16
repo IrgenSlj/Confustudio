@@ -532,39 +532,9 @@ mod tests {
     use crate::pedal::tests::{SLACK, drawn, sides};
     use confu_json::Value;
     use confu_session::Actor;
-    use egui::Event;
-    use egui::accesskit::{self, ActionRequest, TreeId};
 
     /// The instrument panel a face wide, tall enough for every tile.
     const TALL: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(WIDTH, 4000.0));
-
-    /// A screen reader's click on the control named `label`.
-    fn click(h: &Harness, label: &str) -> Vec<Event> {
-        vec![Event::AccessKitActionRequest(ActionRequest {
-            action: accesskit::Action::Click,
-            target_tree: TreeId::ROOT,
-            target_node: h.node(label),
-            data: None,
-        })]
-    }
-
-    /// The node with `role` named `label`, if one is drawn.
-    fn find<'h>(h: &'h Harness, label: &str, role: Role) -> Option<&'h accesskit::Node> {
-        (h.nodes.iter())
-            .find(|(_, n)| n.role() == role && h.name(n).as_deref() == Some(label))
-            .map(|(_, n)| n)
-    }
-
-    /// The names of the buttons drawn, in reading order: by rows, then
-    /// left to right.
-    fn buttons(h: &Harness) -> Vec<String> {
-        let mut all: Vec<_> = (h.nodes.iter())
-            .filter(|(_, n)| n.role() == Role::Button)
-            .filter_map(|(_, n)| Some((n.bounds()?.origin(), h.name(n)?)))
-            .collect();
-        all.sort_by(|(a, _), (b, _)| (a.y, a.x).partial_cmp(&(b.y, b.x)).expect("drawn"));
-        all.into_iter().map(|(_, name)| name).collect()
-    }
 
     #[test]
     fn instruments_instrument_picker_two_columns_square_tiles() {
@@ -581,11 +551,13 @@ mod tests {
             .collect();
         assert_eq!(names, want, "the first version's tiles, in its order");
         let first = sides(tiles[0].get("box").expect("a box"));
-        let node = find(&h, names[0], Role::Button).expect("the first tile");
+        let node = h.find(names[0], Role::Button).expect("the first tile");
         let origin = node.bounds().expect("bounds").origin();
         for (tile, want) in TILES.iter().zip(tiles) {
             let name = tile.name();
-            let node = find(&h, name, Role::Button).unwrap_or_else(|| panic!("no tile {name}"));
+            let node = h
+                .find(name, Role::Button)
+                .unwrap_or_else(|| panic!("no tile {name}"));
             let from = |b: [f64; 4]| [b[0] - first[0], b[1] - first[1], b[2], b[3]];
             let place = from(sides(want.get("box").expect("a box")));
             let got = drawn(node, origin);
@@ -606,22 +578,22 @@ mod tests {
             assert_eq!(node.is_disabled(), proposed, "{name}: pressable");
         }
         // Kick – Clap shows the drum voices; Back the tiles again.
-        let events = click(&h, Text::KickClap.name());
+        let events = h.click(Text::KickClap.name());
         h.frame_in(&mut panel, TALL, events);
         h.frame_in(&mut panel, TALL, Vec::new());
         let keys = ["Kick", "Snare", "Hat", "Open", "Clap", "Back", "Close"];
-        assert_eq!(buttons(&h), keys, "the drum voices");
-        let events = click(&h, Text::Back.name());
+        assert_eq!(h.buttons(), keys, "the drum voices");
+        let events = h.click(Text::Back.name());
         h.frame_in(&mut panel, TALL, events);
         h.frame_in(&mut panel, TALL, Vec::new());
         assert!(
-            find(&h, "AcidLove", Role::Button).is_some(),
+            h.find("AcidLove", Role::Button).is_some(),
             "the tiles again"
         );
-        let events = click(&h, Text::Close.name());
+        let events = h.click(Text::Close.name());
         h.frame_in(&mut panel, TALL, events);
         h.frame_in(&mut panel, TALL, Vec::new());
-        assert!(find(&h, "AcidLove", Role::Button).is_none(), "shut");
+        assert!(h.find("AcidLove", Role::Button).is_none(), "shut");
     }
 
     #[test]
@@ -631,7 +603,7 @@ mod tests {
         panel.pick();
         h.frame_in(&mut panel, TALL, Vec::new());
         let before = h.session.project().tracks().len();
-        let events = click(&h, "AcidLove");
+        let events = h.click("AcidLove");
         for action in h.frame_in(&mut panel, TALL, events) {
             match action {
                 Action::Edit(command) => {
@@ -650,11 +622,11 @@ mod tests {
         assert_eq!(h.session.selection().track(), Some(track.seq), "in focus");
         // Its face shows: the voice's own controls, not the synth's.
         h.frame_in(&mut panel, TALL, Vec::new());
-        assert!(find(&h, "AcidLove", Role::Group).is_some(), "its face");
+        assert!(h.find("AcidLove", Role::Group).is_some(), "its face");
         for knob in ["Accent", "Env Mod"] {
-            assert!(find(&h, knob, Role::Slider).is_some(), "{knob}");
+            assert!(h.find(knob, Role::Slider).is_some(), "{knob}");
         }
-        assert!(find(&h, "Detune", Role::Slider).is_none(), "no synth knob");
+        assert!(h.find("Detune", Role::Slider).is_none(), "no synth knob");
         // It keeps through a reload, voicing and all.
         let read = Project::from_json(&project.to_json()).expect("the song reads back");
         let track = read.tracks().last().expect("the track");

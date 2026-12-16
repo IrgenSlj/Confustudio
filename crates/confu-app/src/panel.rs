@@ -9,7 +9,7 @@
 //! or up to the side keys, one at a time. A veil over the rest holds the
 //! device still until a tap on it or Escape shuts the drawer.
 
-use confu_song::descriptor;
+use confu_song::{Chain, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -22,6 +22,7 @@ use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2,
 use crate::actions::Actions;
 use crate::app::Action;
 use crate::bar::word;
+use crate::board::{self, Board};
 use crate::face;
 use crate::mode::{Cx, Mode, Views};
 use crate::pedal;
@@ -478,16 +479,26 @@ impl Roll {
 }
 
 /// The focused track's pedals, in the order the sound goes through them,
-/// one under the other; the wheel or a finger on the board between them
-/// scrolls the rack.
+/// one under the other, each with its Remove key over it; under them the
+/// Add effect key and its picker. The wheel or a finger on the board
+/// between them scrolls the rack.
 #[derive(Default)]
 pub struct Effects {
     /// How far the rack is scrolled.
     roll: Roll,
+    /// The Remove keys, the Add effect key and the picker.
+    board: Board,
+}
+
+impl Effects {
+    /// Whether Escape is the rack's own: it shuts the picker.
+    pub fn hold_escape(&self) -> bool {
+        self.board.is_open()
+    }
 }
 
 /// The inside's width, in device points: what a rack unit is measured by.
-const INSIDE: f32 = WIDTH - 2.0 * INSET;
+pub(crate) const INSIDE: f32 = WIDTH - 2.0 * INSET;
 /// A pedal's left in the inside, and the board above the first, between
 /// two and below the last, in rack units.
 const RACK_LEFT: f32 = 35.5 - INSET;
@@ -504,27 +515,38 @@ impl Mode for Effects {
         let Some(voice) = topology.voice(focus.track.target) else {
             return;
         };
-        let c = &cx.tokens.colours;
-        if voice.effects.is_empty() {
-            line(
-                ui,
-                rect,
-                0,
-                Text::NoEffects.name(),
-                colour(c.ink_muted),
-                cx.tokens,
-            );
-            return;
+        if self.board.is_open() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.board.close();
         }
+        let c = &cx.tokens.colours;
         let u = rect.width() / INSIDE;
-        let tall: f32 = (voice.effects.iter())
-            .map(|b| pedal::face(b.module).map_or(RACK_GAP, |f| f.height) + RACK_GAP)
+        let effects = &voice.effects;
+        let empty = match effects.is_empty() {
+            true => RACK_GAP,
+            false => 0.0,
+        };
+        let tall: f32 = (effects.iter())
+            .map(|b| board::HEAD + pedal::face(b.module).map_or(RACK_GAP, |f| f.height) + RACK_GAP)
             .sum::<f32>()
-            - RACK_GAP
+            + empty
+            + self.board.height(effects)
             + 2.0 * RACK_PAD;
         let mut top = RACK_PAD - self.roll.roll(ui, rect, tall, u);
-        for block in &voice.effects {
+        if effects.is_empty() {
             let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
+            ui.painter_at(rect).text(
+                at,
+                egui::Align2::LEFT_TOP,
+                Text::NoEffects.name(),
+                egui::FontId::proportional(cx.tokens.styles.ui_13.size),
+                colour(c.ink_muted),
+            );
+            top += empty;
+        }
+        for block in effects {
+            top += board::HEAD;
+            let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
+            self.board.remove(ui, (at, u, rect), block, cx.tokens, asks);
             match pedal::face(block.module) {
                 Some(face) => {
                     pedal::show(ui, (at, u, rect), (project, block, face), cx.tokens, asks);
@@ -543,5 +565,9 @@ impl Mode for Effects {
                 }
             }
         }
+        let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
+        let chain = Chain::Voice(voice.instrument.id);
+        let look = (cx.tokens, cx.icons);
+        (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
     }
 }

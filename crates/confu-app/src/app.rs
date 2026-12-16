@@ -529,7 +529,7 @@ impl App {
                 }
             )
         };
-        let picking = self.views.instrument.hold_escape();
+        let picking = self.views.instrument.hold_escape() || self.views.effects.hold_escape();
         if self.sheet.is_none()
             && !typing
             && !picking

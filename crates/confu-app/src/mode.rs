@@ -307,6 +307,34 @@ pub(crate) mod tests {
                 .map(|(id, _)| *id)
                 .unwrap_or_else(|| panic!("no control labelled {label:?}"))
         }
+
+        /// The node with `role` named `label`, if one is drawn.
+        pub(crate) fn find(&self, label: &str, role: accesskit::Role) -> Option<&Node> {
+            (self.nodes.iter())
+                .find(|(_, n)| n.role() == role && self.name(n).as_deref() == Some(label))
+                .map(|(_, n)| n)
+        }
+
+        /// The names of the buttons drawn, in reading order: by rows,
+        /// then left to right.
+        pub(crate) fn buttons(&self) -> Vec<String> {
+            let mut all: Vec<_> = (self.nodes.iter())
+                .filter(|(_, n)| n.role() == accesskit::Role::Button)
+                .filter_map(|(_, n)| Some((n.bounds()?.origin(), self.name(n)?)))
+                .collect();
+            all.sort_by(|(a, _), (b, _)| (a.y, a.x).partial_cmp(&(b.y, b.x)).expect("drawn"));
+            all.into_iter().map(|(_, name)| name).collect()
+        }
+
+        /// A screen reader's click on the control named `label`.
+        pub(crate) fn click(&self, label: &str) -> Vec<Event> {
+            vec![Event::AccessKitActionRequest(ActionRequest {
+                action: accesskit::Action::Click,
+                target_tree: TreeId::ROOT,
+                target_node: self.node(label),
+                data: None,
+            })]
+        }
     }
 
     #[test]
