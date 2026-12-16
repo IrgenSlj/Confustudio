@@ -1002,7 +1002,14 @@ impl App {
                 self.view(stage)
             }
             Action::Fit => self.view(Stage::FIT),
-            Action::Area(area) => core::mem::replace(&mut self.views.area, area) != area,
+            Action::Area(area) => {
+                // A view picked on a narrow window shows: the drawer shuts.
+                let shut = stage::narrow(self.window) && self.views.panels.any();
+                if shut {
+                    self.views.panels = Panels::default();
+                }
+                core::mem::replace(&mut self.views.area, area) != area || shut
+            }
             Action::Panels(mut open) => {
                 // A narrow window has room for one drawer: the newest.
                 let was = self.views.panels;

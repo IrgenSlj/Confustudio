@@ -76,7 +76,7 @@ fn tab(ui: &Ui, rect: Rect, text: Text, lit: bool, tokens: &Tokens) -> bool {
     let c = &tokens.colours;
     let r = ui.interact(
         reach(rect),
-        ui.make_persistent_id(("side key", text)),
+        egui::Id::unique(("side key", text)),
         Sense::click(),
     );
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, lit, text.name()));
@@ -106,7 +106,7 @@ fn tab(ui: &Ui, rect: Rect, text: Text, lit: bool, tokens: &Tokens) -> bool {
 
 /// The effects key, pressed while the rack is `open`.
 fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
-    let r = ui.interact(reach(rect), ui.make_persistent_id("fx key"), Sense::click());
+    let r = ui.interact(reach(rect), egui::Id::unique("fx key"), Sense::click());
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, Text::Fx.name()));
     let r = tip(r, Text::Fx);
     if !ui.is_rect_visible(rect) {

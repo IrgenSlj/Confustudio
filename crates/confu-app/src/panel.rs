@@ -176,6 +176,12 @@ fn veil(ui: &Ui, screen: Rect, (key, refocus): (Id, &mut Option<Id>), asks: &mut
     asks.over.push(screen);
 }
 
+/// Whether `open` shows as a drawer: on a narrow window, at `scale`
+/// pixels a point. Above its veil only the side keys answer.
+pub fn drawn(ctx: &egui::Context, open: Panels, scale: f32) -> bool {
+    open.any() && stage::narrow(ctx.content_rect().size() * scale)
+}
+
 /// Draws the open panels over the device, or on a narrow window, at
 /// `scale` pixels a point, the drawer. `keys` are the keys that open
 /// them, which take the focus back when a panel shuts.
@@ -195,7 +201,7 @@ pub fn show(
         return;
     }
     let screen = ui.ctx().content_rect();
-    let narrow = stage::narrow(screen.size() * scale);
+    let narrow = drawn(ui.ctx(), open, scale);
     let k = if narrow { 1.0 / scale } else { 1.0 };
     let tokens = narrow.then(|| cx.tokens.scaled(k));
     let cx = &Cx {

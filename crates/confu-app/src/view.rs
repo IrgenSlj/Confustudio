@@ -233,13 +233,21 @@ pub fn show(
             (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
             let look = (session, tokens, icons);
             crate::strip::show(ui, (chassis.strip, bench.scale), look, keys, asks);
-            let fx = crate::side::show(
-                ui,
-                &chassis,
-                (middle.views.area, open),
-                tokens,
-                &mut asks.actions,
-            );
+            let mut side = |ui: &mut Ui| {
+                let state = (middle.views.area, open);
+                crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
+            };
+            // Above a drawer's veil, so the tabs stay in reach.
+            let fx = if crate::panel::drawn(ui.ctx(), open, bench.scale) {
+                egui::Area::new(egui::Id::unique("side keys"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(chassis.device.right_top())
+                    .constrain(false)
+                    .show(ui.ctx(), side)
+                    .inner
+            } else {
+                side(ui)
+            };
             gear(ui, chassis.device, tokens, &mut asks.actions);
             let keys = (&icons.close, [instrument, fx]);
             let at = (chassis.device, bench.scale);

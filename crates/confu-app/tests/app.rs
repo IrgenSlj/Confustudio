@@ -2697,6 +2697,20 @@ fn portrait_drawers_open_at_native_size_without_moving_the_device() {
 }
 
 #[test]
+fn phone_gear_tabs_stay_in_reach_beside_an_open_drawer() {
+    let mut d = Driver::sized(vec2(412.0, 915.0));
+    let (drawer, mixer) = (Text::InstrumentDrawer.name(), Text::ShowMixer.name());
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    assert!(d.shows(drawer) && !d.on(mixer));
+    d.tap(mixer);
+    d.frame(Vec::new());
+    assert!(d.on(mixer), "the tab answers above the veil");
+    assert!(!d.shows(drawer), "and the drawer shuts");
+    assert!(!d.can_undo(), "no undo step");
+}
+
+#[test]
 fn side_panels_open_on_their_keys_and_close_on_the_key_or_their_x() {
     let mut d = Driver::sized(vec2(1440.0, 900.0));
     let (instrument, rack) = (Text::InstrumentPanel.name(), Text::EffectsRack.name());
