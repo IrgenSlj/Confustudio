@@ -713,7 +713,8 @@ change between reads.
 **G4 One command.** `cargo xtask check` is the gate CI runs; CI adds
 `cargo deny`, the web tests and `ledger verify`. A push's CI stays under
 ten minutes: `verify` runs the rows' cargo tests in one invocation per
-package set and still fails a row whose filter ran no test.
+package set and still fails a row whose filter ran no test, and a parallel
+job runs `cargo deny` and the rows built in release.
 
 **G5 Guards.**
 - Own, researched Rust implementations come first. A workspace member may

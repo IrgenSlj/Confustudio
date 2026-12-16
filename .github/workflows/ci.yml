@@ -16,7 +16,29 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The debug build: the gate, the browser host and the rows it builds.
   check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo xtask check
+      - name: Run the browser host's tests on the engine built for it
+        run: cargo xtask web test
+      - name: Rerun the checks of passing ledger rows built in debug
+        run: cargo xtask ledger verify debug
+        env:
+          # The browser the journeys drive, and the flags this runner needs.
+          CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
+          CONFU_BROWSER_FLAGS: ${{ vars.CONFU_BROWSER_FLAGS }}
+
+  # In parallel: the dependency graph, and the rows built in release.
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,15 +63,5 @@ jobs:
         run: cargo install cargo-deny --version 0.22.3 --locked
       - name: Check the whole dependency graph (deny.toml)
         run: cargo deny --locked check
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: cargo xtask check
-      - name: Run the browser host's tests on the engine built for it
-        run: cargo xtask web test
-      - name: Rerun the checks of passing ledger rows
-        run: cargo xtask ledger verify
-        env:
-          # The browser the journeys drive, and the flags this runner needs.
-          CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
-          CONFU_BROWSER_FLAGS: ${{ vars.CONFU_BROWSER_FLAGS }}
+      - name: Rerun the checks of passing ledger rows built in release
+        run: cargo xtask ledger verify release

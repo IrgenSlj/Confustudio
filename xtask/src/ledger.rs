@@ -441,10 +441,31 @@ pub fn pass(ids: &[&str]) -> Result {
 /// Reruns every passing row's check. `cargo test` checks that build the
 /// same packages run as one invocation, and each still needs a passing
 /// test of its own targets and filters; any other check runs alone.
-pub fn verify() -> Result {
+/// Which passing rows `verify` reruns, so CI can run the slow release
+/// builds in a job of their own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    All,
+    Debug,
+    Release,
+}
+
+impl Part {
+    fn takes(self, check: &str) -> bool {
+        let release = check.split_whitespace().any(|w| w == "--release")
+            || check.starts_with("cargo xtask oracle");
+        match self {
+            Part::All => true,
+            Part::Debug => !release,
+            Part::Release => release,
+        }
+    }
+}
+
+pub fn verify(part: Part) -> Result {
     let rows = load()?;
     let mut by_check: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for row in rows.iter().filter(|r| r.passes) {
+    for row in rows.iter().filter(|r| r.passes && part.takes(&r.check)) {
         by_check
             .entry(row.check.as_str())
             .or_default()
@@ -496,7 +517,7 @@ pub fn verify() -> Result {
         "{} checks in {} runs for {} passing rows",
         by_check.len(),
         batches.len() + by_check.len() - batches.values().map(Vec::len).sum::<usize>(),
-        rows.iter().filter(|r| r.passes).count()
+        by_check.values().map(Vec::len).sum::<usize>()
     );
     if failed.is_empty() {
         Ok(())
@@ -915,6 +936,19 @@ mod tests {
                 "{expected}: {problems:?}"
             );
         }
+    }
+
+    #[test]
+    fn ledger_verify_splits_release_rows_from_the_rest() {
+        let release = "cargo test --release -p confu-render --test golden";
+        let oracle = "cargo xtask oracle legacy";
+        let debug = "cargo test -p confu-app keys";
+        for check in [release, oracle, debug] {
+            assert!(Part::All.takes(check));
+            assert_ne!(Part::Debug.takes(check), Part::Release.takes(check));
+        }
+        assert!(Part::Release.takes(release) && Part::Release.takes(oracle));
+        assert!(Part::Debug.takes(debug));
     }
 
     #[test]
