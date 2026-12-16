@@ -403,16 +403,25 @@ On the keyboard, F holds FILL, G holds REPEAT and H holds ARP.
 
 ### Scenes and the fader
 
-A scene is a snapshot of the sound. Hold **A** or **B** to store the
-current sound in it. Tap A or B to jump there. Slide the fader to morph
-between them.
+A scene holds the knob values you lock into it. Hold **A** or **B** and
+turn knobs: each one you turn locks into that scene and shows inverted.
+Press a locked knob while holding to remove its lock. Slide the fader to
+morph between the two scenes.
 
 <!-- more -->
 
-The fader morphs every stored control at once, so one move can open
-filters, push sends and change the drive together. Double tap the fader's
-cap to centre it. A second finger on the fader takes over smoothly. Storing a scene is an edit, so it can be undone;
-moving the fader is a performance and never changes the song.
+A song has 16 scenes. Hold A or B and tap a pad from 1 to 16 to put that
+scene on its side. The fader moves every locked knob at once, so one move
+can open filters, push sends and change the drive together. A knob locked
+in one scene only moves between that value and the song's own. Switches and
+modes step along the fader; an on/off one flips in the middle. While the
+fader is off its ends, it wins over the steps' own locks.
+
+**Scene mute** plays the song's own values without moving the fader.
+Copy, paste and clear work on a held scene. Double tap the fader's cap to
+centre it. A second finger on the fader takes over smoothly. Locking knobs
+is an edit, so one hold's locks undo together; moving the fader is a
+performance and never changes the song.
 
 ### Keep
 
