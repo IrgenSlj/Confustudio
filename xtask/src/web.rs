@@ -82,9 +82,12 @@ pub fn cli(args: &[&str]) -> Result {
         ["--record"] => build(true).map(drop),
         ["test"] => test(None),
         ["test", row] => test(Some(row)),
-        ["browser"] => browser(),
+        ["browser"] => browser(false),
+        ["browser", "phone"] => browser(true),
         ["size"] => weigh(),
-        _ => Err("usage: cargo xtask web [--record | test [<row id>] | browser | size]".into()),
+        _ => Err(
+            "usage: cargo xtask web [--record | test [<row id>] | browser [phone] | size]".into(),
+        ),
     }
 }
 
@@ -235,15 +238,24 @@ fn test(row: Option<&str>) -> Result {
 
 /// Drives the built site through its journeys in the real browser that
 /// `CONFU_BROWSER` names (`crates/confu-web/js/test/browser.js`).
-fn browser() -> Result {
+/// The journeys in a real browser: CONFU_BROWSER's, or with `phone` the
+/// engine every browser on the phone uses, through the driver macOS ships.
+fn browser(phone: bool) -> Result {
     let root = root();
-    if std::env::var_os("CONFU_BROWSER").is_none() {
+    if phone && !cfg!(target_os = "macos") {
+        return Err("the phone engine's journeys run on macOS, whose browser has a driver".into());
+    }
+    if phone && std::env::var_os("CONFU_DRIVER").is_none() {
+        return Err("set CONFU_DRIVER to the WebDriver of macOS's own browser".into());
+    }
+    if !phone && std::env::var_os("CONFU_BROWSER").is_none() {
         return Err("set CONFU_BROWSER to a browser that speaks the debugging protocol".into());
     }
     let site = build(false)?;
     let status = std::process::Command::new("node")
         .arg(root.join("crates/confu-web/js/test/browser.js"))
         .env("CONFU_SITE", &site)
+        .env("CONFU_ENGINE", if phone { "webkit" } else { "chromium" })
         .current_dir(&root)
         .status()
         .map_err(|e| format!("node: {e}"))?;

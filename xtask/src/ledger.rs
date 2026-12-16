@@ -439,22 +439,27 @@ pub fn pass(ids: &[&str]) -> Result {
 }
 
 /// Which passing rows `verify` reruns, so CI can run the slow release
-/// builds in a job of their own.
+/// builds in a job of their own, and the phone engine's journeys on the
+/// one runner that has it. `All` is every part but the phone's, which
+/// needs the macOS browser's driver switched on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     All,
     Debug,
     Release,
+    Phone,
 }
 
 impl Part {
     fn takes(self, check: &str) -> bool {
         let release = check.split_whitespace().any(|w| w == "--release")
             || check.starts_with("cargo xtask oracle");
+        let phone = check == "cargo xtask web browser phone";
         match self {
-            Part::All => true,
-            Part::Debug => !release,
+            Part::All => !phone,
+            Part::Debug => !release && !phone,
             Part::Release => release,
+            Part::Phone => phone,
         }
     }
 }
@@ -475,17 +480,18 @@ fn builds(check: &str) -> Option<Vec<&str>> {
     }
 }
 
-/// `ledger verify [debug | release] [--since REV]`.
+/// `ledger verify [debug | release | phone] [--since REV]`.
 pub fn verify_cli(args: &[&str]) -> Result {
     let (part, rest) = match args.split_first() {
         Some((&"debug", rest)) => (Part::Debug, rest),
         Some((&"release", rest)) => (Part::Release, rest),
+        Some((&"phone", rest)) => (Part::Phone, rest),
         _ => (Part::All, args),
     };
     let scope = match rest {
         [] => touched::Scope::All("no --since".into()),
         ["--since", rev] => touched::since(rev)?,
-        _ => return Err("usage: ledger verify [debug | release] [--since REV]".into()),
+        _ => return Err("usage: ledger verify [debug | release | phone] [--since REV]".into()),
     };
     verify(part, &scope, rev_rows(rest)?)
 }
@@ -1010,6 +1016,11 @@ mod tests {
         }
         assert!(Part::Release.takes(release) && Part::Release.takes(oracle));
         assert!(Part::Debug.takes(debug));
+        let phone = "cargo xtask web browser phone";
+        assert!(Part::Phone.takes(phone) && !Part::Phone.takes(debug));
+        for part in [Part::All, Part::Debug, Part::Release] {
+            assert!(!part.takes(phone));
+        }
     }
 
     #[test]

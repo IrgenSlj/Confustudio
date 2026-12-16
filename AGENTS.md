@@ -22,11 +22,11 @@ cargo xtask status                # milestone, rows ready next, parked questions
 cargo xtask check [--fast]        # the gate; --fast skips clippy and tests
 cargo test -p confu-engine NAME   # one crate, one test (test builds are optimised)
 cargo xtask ledger pass <id>      # run a row's check and mark it passing
-cargo xtask ledger verify [debug|release] [--since REV]  # rerun passing rows' checks
+cargo xtask ledger verify [debug|release|phone] [--since REV]  # rerun passing rows' checks
 cargo xtask ledger fmt            # rewrite the ledger one row per line
 cargo xtask web                   # build both WASM modules into target/site/next
 cargo xtask web test [ROW]        # the browser host's JS tests
-cargo xtask web browser           # the journeys in a real browser (CONFU_BROWSER)
+cargo xtask web browser [phone]   # the journeys in CONFU_BROWSER, or the phone engine (macOS)
 cargo xtask art                   # face art in its shipped sizes, target/art/compare.html
 cargo xtask oracle diff all       # compare current renders with the legacy hashes
 cargo xtask oracle legacy         # rebuild the legacy CLI, reproduce every hash

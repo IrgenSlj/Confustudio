@@ -1,12 +1,15 @@
 // The journeys (audio-host.browser-journeys): the built site in a real
-// browser, headless, driven over its debugging protocol with Node's own
-// WebSocket. No fakes: the page, the worklet, both modules and the
+// browser. No fakes: the page, the worklet, both modules and the
 // browser's audio thread are the ones a visitor gets.
 //
-// CONFU_BROWSER names the browser's executable; CONFU_BROWSER_FLAGS adds
-// what a machine needs (a CI runner without a sandbox or a GPU). Waits are
-// on conditions, never fixed sleeps; only the load windows run for a set
-// time, since they measure.
+// CONFU_ENGINE picks the browser. chromium: CONFU_BROWSER's executable,
+// headless, over its debugging protocol with Node's own WebSocket;
+// CONFU_BROWSER_FLAGS adds what a machine needs (a CI runner without a
+// sandbox or a GPU). webkit: the engine every browser on the phone uses,
+// in the desktop browser macOS ships, through its WebDriver,
+// CONFU_DRIVER (audio-host.browser-journeys-phone-engine). Waits
+// are on conditions, never fixed sleeps; only the load windows run for a
+// set time, since they measure.
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -15,11 +18,15 @@ import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 
 const site = process.env.CONFU_SITE;
+const webkit = process.env.CONFU_ENGINE === 'webkit';
 const executable = process.env.CONFU_BROWSER;
-if (!site || !executable) {
-  console.error('run through `cargo xtask web browser`, with CONFU_BROWSER naming a browser that speaks the debugging protocol');
+const driver = process.env.CONFU_DRIVER;
+if (!site || !(webkit ? driver : executable)) {
+  console.error('run through `cargo xtask web browser [phone]`, with CONFU_BROWSER naming a browser that speaks the debugging protocol, or CONFU_DRIVER the WebDriver of macOS\'s browser');
   process.exit(2);
 }
+/** The journeys' names say which engine ran them. */
+const ROW = webkit ? 'audio-host.browser-journeys-phone-engine' : 'audio-host.browser-journeys';
 
 /** A peak the ear calls sound, and one it calls silence (-60 dB). */
 const SOUND = 0.01;
@@ -30,9 +37,13 @@ const WINDOW = 2;
  * thread: half the slowdown, and two points at least. */
 const SLOWDOWN = 4;
 
-// Taps whatever the page connects to the speakers, and counts what the
-// page asks of the engine, before the page's own scripts run.
-const INSTRUMENT = `if (globalThis.AudioNode) {
+// Taps whatever the page connects to the speakers, counts what the page
+// asks of the engine and keeps what it throws, before the page's own
+// scripts run: the server puts it first in the page.
+const INSTRUMENT = `globalThis.__thrown = [];
+addEventListener('error', (e) => __thrown.push(e.message));
+addEventListener('unhandledrejection', (e) => __thrown.push(String(e.reason)));
+if (globalThis.AudioNode) {
   const connect = AudioNode.prototype.connect;
   AudioNode.prototype.connect = function (to, ...rest) {
     const made = connect.call(this, to, ...rest);
@@ -66,7 +77,8 @@ function serve(root) {
     const file = normalize(join(root, path === '/' ? 'index.html' : path));
     if (!file.startsWith(root + sep)) return response.writeHead(403).end();
     try {
-      const body = readFileSync(file);
+      let body = readFileSync(file);
+      if (file.endsWith('index.html')) body = String(body).replace('<head>', `<head><script>${INSTRUMENT}</script>`);
       response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
     } catch {
       response.writeHead(404).end();
@@ -75,7 +87,7 @@ function serve(root) {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-/** Starts the browser and resolves its debugging endpoint. */
+/** Starts Chromium and resolves its debugging endpoint. */
 function launch(profile) {
   const flags = (process.env.CONFU_BROWSER_FLAGS ?? '').split(/\s+/).filter(Boolean);
   const child = spawn(executable, [
@@ -100,47 +112,24 @@ function launch(profile) {
   });
 }
 
-/** One page over the debugging protocol. */
+/** One page, whichever engine drives it: `eval`, `go`, `key`, `slow` and
+ * `close` are the engine's, the rest shared. */
 class Page {
-  static async open(port) {
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    const target = targets.find((t) => t.type === 'page');
-    const socket = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((done, fail) => {
-      socket.onopen = done;
-      socket.onerror = () => fail(new Error('the debugging socket did not open'));
-    });
-    return new Page(socket);
+  errors = [];
+
+  /** Opens `url`, keeping what the page before it threw. */
+  async go(url) {
+    await this.kept();
+    await this.navigate(url);
   }
 
-  constructor(socket) {
-    this.socket = socket;
-    this.next = 0;
-    this.calls = new Map();
-    this.errors = [];
-    socket.onmessage = ({ data }) => {
-      const message = JSON.parse(data);
-      const call = this.calls.get(message.id);
-      if (call) {
-        this.calls.delete(message.id);
-        if (message.error) call.fail(new Error(`${call.method}: ${message.error.message}`));
-        else call.done(message.result);
-      } else if (message.method === 'Runtime.exceptionThrown') {
-        this.errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
-      }
-    };
-  }
-
-  send(method, params = {}) {
-    const id = ++this.next;
-    this.socket.send(JSON.stringify({ id, method, params }));
-    return new Promise((done, fail) => this.calls.set(id, { done, fail, method }));
-  }
-
-  async eval(expression) {
-    const { result, exceptionDetails } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
-    return result.value;
+  /** What the page threw, kept in `errors`. */
+  async kept() {
+    try {
+      this.errors.push(...(await this.eval('globalThis.__thrown ?? []')));
+    } catch {
+      // A blank page before the first has nothing to keep.
+    }
   }
 
   say() {
@@ -166,16 +155,6 @@ class Page {
     }
   }
 
-  /** Presses and releases a key by its code, with modifiers as the
-   * protocol counts them: 1 Alt, 2 Control, 4 Meta, 8 Shift. */
-  async key(code, key, modifiers = 0) {
-    // A key code lets the browser do its own part, like Tab's walk.
-    const windowsVirtualKeyCode = { Tab: 9 }[code];
-    for (const type of ['rawKeyDown', 'keyUp']) {
-      await this.send('Input.dispatchKeyEvent', { type, code, key, modifiers, windowsVirtualKeyCode });
-    }
-  }
-
   /** The loudest sample the speakers got over about `ms`. */
   async heard(ms = 200) {
     let peak = 0;
@@ -194,17 +173,162 @@ class Page {
   }
 }
 
+/** Chromium over its debugging protocol. */
+class Debugged extends Page {
+  static async open(port) {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const target = targets.find((t) => t.type === 'page');
+    const socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((done, fail) => {
+      socket.onopen = done;
+      socket.onerror = () => fail(new Error('the debugging socket did not open'));
+    });
+    const page = new Debugged(socket);
+    await page.send('Page.enable');
+    return page;
+  }
+
+  constructor(socket) {
+    super();
+    this.socket = socket;
+    this.next = 0;
+    this.calls = new Map();
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      const call = this.calls.get(message.id);
+      if (!call) return;
+      this.calls.delete(message.id);
+      if (message.error) call.fail(new Error(`${call.method}: ${message.error.message}`));
+      else call.done(message.result);
+    };
+  }
+
+  send(method, params = {}) {
+    const id = ++this.next;
+    this.socket.send(JSON.stringify({ id, method, params }));
+    return new Promise((done, fail) => this.calls.set(id, { done, fail, method }));
+  }
+
+  async eval(expression) {
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+    return result.value;
+  }
+
+  navigate(url) {
+    return this.send('Page.navigate', { url });
+  }
+
+  /** Presses and releases a key by its code, with modifiers as the
+   * protocol counts them: 1 Alt, 2 Control, 4 Meta, 8 Shift. */
+  async key(code, key, modifiers = 0) {
+    // A key code lets the browser do its own part, like Tab's walk.
+    const windowsVirtualKeyCode = { Tab: 9 }[code];
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await this.send('Input.dispatchKeyEvent', { type, code, key, modifiers, windowsVirtualKeyCode });
+    }
+  }
+
+  /** Slows the page's CPU `rate` times: only this engine can. */
+  slow(rate) {
+    return this.send('Emulation.setCPUThrottlingRate', { rate });
+  }
+
+  close() {
+    this.socket.close();
+  }
+}
+
+/** WebDriver's names for the keys the journeys press. */
+const DRIVEN = { Space: ' ', ArrowRight: '\uE014', Escape: '\uE00C', Tab: '\uE004' };
+/** Its modifiers, by the bits `key` takes. */
+const HELD = [[1, '\uE00A'], [2, '\uE009'], [4, '\uE03D'], [8, '\uE008']];
+
+/** The phone engine, in macOS's own browser through its WebDriver,
+ * which shows a real window. */
+class Driven extends Page {
+  static async open() {
+    const port = await new Promise((done) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = probe.address();
+        probe.close(() => done(port));
+      });
+    });
+    const child = spawn(driver, ['-p', String(port)], { stdio: 'ignore', detached: true });
+    const base = `http://127.0.0.1:${port}`;
+    for (const end = Date.now() + 10_000; ;) {
+      try {
+        if ((await (await fetch(`${base}/status`)).json()).value?.ready) break;
+      } catch {
+        // Not listening yet.
+      }
+      if (Date.now() > end) throw new Error(`${driver} did not listen`);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    const page = new Driven(child, base);
+    const { sessionId } = await page.call('POST', '/session', { capabilities: {} });
+    page.base = `${base}/session/${sessionId}`;
+    await page.call('POST', '/window/rect', { width: 1000, height: 1400 });
+    return page;
+  }
+
+  constructor(child, base) {
+    super();
+    this.child = child;
+    this.base = base;
+  }
+
+  async call(method, path, body) {
+    const response = await fetch(this.base + path, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+    const { value } = await response.json();
+    if (!response.ok) throw new Error(`${method} ${path}: ${value?.message ?? response.status}`);
+    return value;
+  }
+
+  /** WebDriver waits for a promise the script returns. */
+  eval(expression) {
+    return this.call('POST', '/execute/sync', { script: `return (${expression});`, args: [] })
+      .catch((error) => { throw new Error(`${expression}: ${error.message}`); });
+  }
+
+  navigate(url) {
+    return this.call('POST', '/url', { url });
+  }
+
+  async key(code, key, modifiers = 0) {
+    const held = HELD.filter(([bit]) => modifiers & bit).map(([, value]) => value);
+    const value = DRIVEN[code] ?? key;
+    const actions = [
+      ...held.map((v) => ({ type: 'keyDown', value: v })),
+      { type: 'keyDown', value },
+      { type: 'keyUp', value },
+      ...held.reverse().map((v) => ({ type: 'keyUp', value: v })),
+    ];
+    await this.call('POST', '/actions', { actions: [{ type: 'key', id: 'keys', actions }] });
+  }
+
+  /** Ends the session, which closes its window, then the driver. */
+  async close() {
+    await this.call('DELETE', '').catch((error) => console.log(`# ${error.message}`));
+    try { process.kill(-this.child.pid); } catch { this.child.kill(); }
+  }
+}
+
 const results = [];
 async function journey(name, run) {
   const began = Date.now();
   try {
     const note = await run();
     results.push(true);
-    console.log(`ok - audio-host.browser-journeys: ${name} (${Date.now() - began} ms)${note ? `: ${note}` : ''}`);
+    console.log(`ok - ${ROW}: ${name} (${Date.now() - began} ms)${note ? `: ${note}` : ''}`);
     return true;
   } catch (error) {
     results.push(false);
-    console.log(`not ok - audio-host.browser-journeys: ${name}: ${error.message}`);
+    console.log(`not ok - ${ROW}: ${name}: ${error.message}`);
     return false;
   }
 }
@@ -214,17 +338,25 @@ const PLAYING = `document.getElementById('state').textContent.startsWith('Playin
 const STOPPED = `document.getElementById('state').textContent.startsWith('Stopped')`;
 const UNHURT = `!/Recovered|refused|stopped|did not start/.test(document.getElementById('state').textContent)`;
 
+/** The canvas's box, which frames the device. */
+const FRAME = `(() => { const r = document.getElementById('ui').getBoundingClientRect(); return r.width + 'x' + r.height; })()`;
+
 /** Opens the page, starts the audio with a press, and plays: the sound
- * reaches the speakers. */
+ * reaches the speakers, and the device's frame holds still. */
 async function boot(page, url) {
   // The page before this one never passes for it.
   await page.eval('globalThis.__left = true');
-  await page.send('Page.navigate', { url });
+  await page.go(url);
   await page.until(`!globalThis.__left && ${RUNNING}`, 'the engine starts behind the interface, with no window to press', 10_000);
+  const frame = await page.eval(FRAME);
   // The first key both starts the audio and plays.
   await page.key('Space', ' ');
   await page.until(PLAYING, 'Space plays');
   await page.until(`${HEARD} > ${SOUND}`, 'the song reaches the speakers');
+  // The longer line under the device never moves it.
+  await page.until(`/Load \\d/.test(document.getElementById('state').textContent)`, 'the footer reads the load');
+  const playing = await page.eval(FRAME);
+  if (playing !== frame) throw new Error(`the device's frame moved from ${frame} to ${playing} when the song played`);
 }
 
 /** A live edit while the song plays, and its undo: each reaches the
@@ -286,32 +418,38 @@ async function loadOver(page) {
   return (await page.figures()).load;
 }
 
-const profile = mkdtempSync(join(tmpdir(), 'confu-journeys-'));
+const profile = webkit ? null : mkdtempSync(join(tmpdir(), 'confu-journeys-'));
 const server = await serve(normalize(site));
 const url = `http://127.0.0.1:${server.address().port}/`;
 let browser;
+let page;
 try {
-  browser = await launch(profile);
-  const page = await Page.open(browser.port);
-  await page.send('Runtime.enable');
-  await page.send('Page.enable');
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
+  if (webkit) {
+    page = await Driven.open();
+  } else {
+    browser = await launch(profile);
+    page = await Debugged.open(browser.port);
+  }
   const mod = (await page.eval('/Mac|iP(hone|ad|od)/.test(navigator.platform)')) ? 4 : 2;
 
   // The rest start from a playing song, so a failed boot ends the run.
   if (await journey('boot, start the audio, play and hear', () => boot(page, url))) {
     await journey('a live edit and its undo while the song plays', () => editAndUndo(page, mod));
-    let slowed = false;
-    await journey(`a ${SLOWDOWN}x CPU slowdown reaches the audio thread, or is shown not to`, async () => {
-      const plain = await loadOver(page);
-      await page.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
-      const slow = await loadOver(page);
-      slowed = slow >= plain * (SLOWDOWN / 2) && slow - plain >= 2;
-      if (!Number.isFinite(plain) || !Number.isFinite(slow)) throw new Error(`the footer reads no load: "${await page.say()}"`);
-      return `load ${plain}% plain, ${slow}% slowed: ${slowed ? 'it reaches the audio thread' : 'it does not reach the audio thread, so no slowed run'}`;
-    });
-    if (slowed) await journey(`the edit and its undo at a ${SLOWDOWN}x slowdown`, () => editAndUndo(page, mod));
-    await page.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    if (page.slow) {
+      let slowed = false;
+      await journey(`a ${SLOWDOWN}x CPU slowdown reaches the audio thread, or is shown not to`, async () => {
+        const plain = await loadOver(page);
+        await page.slow(SLOWDOWN);
+        const slow = await loadOver(page);
+        slowed = slow >= plain * (SLOWDOWN / 2) && slow - plain >= 2;
+        if (!Number.isFinite(plain) || !Number.isFinite(slow)) throw new Error(`the footer reads no load: "${await page.say()}"`);
+        return `load ${plain}% plain, ${slow}% slowed: ${slowed ? 'it reaches the audio thread' : 'it does not reach the audio thread, so no slowed run'}`;
+      });
+      if (slowed) await journey(`the edit and its undo at a ${SLOWDOWN}x slowdown`, () => editAndUndo(page, mod));
+      await page.slow(1);
+    } else {
+      console.log('# this engine has no CPU slowdown, so no slowed journeys');
+    }
     // Escape lets the interface's focus go, so Space is the transport's.
     await journey('Tab walks every control and leaves the page', () =>
       tabOut(page).finally(async () => {
@@ -328,14 +466,16 @@ try {
       return `before the reload: ${dropouts} dropouts, ${late} late events`;
     });
   }
+  await page.kept();
   if (page.errors.length) {
     results.push(false);
-    console.log(`not ok - audio-host.browser-journeys: the page threw: ${page.errors.join('; ')}`);
+    console.log(`not ok - ${ROW}: the page threw: ${page.errors.join('; ')}`);
   }
 } catch (error) {
   results.push(false);
-  console.log(`not ok - audio-host.browser-journeys: ${error.message}`);
+  console.log(`not ok - ${ROW}: ${error.message}`);
 } finally {
+  await page?.close();
   // The browser leads its own process group: stopping the group stops its
   // helpers too, which can outlive the main process and still write here.
   if (browser && browser.child.exitCode === null && browser.child.signalCode === null) {
@@ -346,7 +486,7 @@ try {
   server.close();
   // A profile a late helper still holds is only left in the temp folder.
   try {
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch (error) {
     console.log(`# the browser profile stays in ${profile}: ${error.code}`);
   }

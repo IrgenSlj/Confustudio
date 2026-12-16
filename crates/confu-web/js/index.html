@@ -14,7 +14,9 @@
      draws the focus. */
   #mirror { position: absolute; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
   .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  footer { padding: 4px 8px; display: flex; gap: 16px; flex-wrap: wrap; }
+  /* One line, whatever it says, so the device above never moves: a
+     longer line scrolls sideways. */
+  footer { padding: 4px 8px; display: flex; gap: 16px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 </style>
 </head>
 <body>
