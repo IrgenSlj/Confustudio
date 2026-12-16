@@ -27,6 +27,7 @@ mod pedal;
 mod picker;
 mod plain;
 pub mod play;
+mod presets;
 mod saver;
 mod screen;
 mod seq;

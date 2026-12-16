@@ -29,6 +29,7 @@ use crate::order;
 use crate::pedal;
 use crate::picker::{self, Picker};
 use crate::plain;
+use crate::presets;
 use crate::seq::Focus;
 use crate::stage::{self, OUTBOARD};
 use crate::view::{Asks, tip};
@@ -368,12 +369,14 @@ pub struct Instrument {
     roll: Roll,
     /// The machine picker, while it shows in place of the rest.
     picker: Picker,
+    /// The sound presets.
+    presets: presets::Bar,
 }
 
 impl Instrument {
     /// Whether Escape is the panel's own, not the key to shut it.
     pub fn hold_escape(&self) -> bool {
-        self.actions.hold_escape() || self.picker.is_open()
+        self.actions.hold_escape() || self.picker.is_open() || self.presets.hold_escape()
     }
 
     /// Shows the machine picker, scrolled to its top.
@@ -424,13 +427,16 @@ impl Mode for Instrument {
             return;
         }
         let row = replace.translate(vec2(0.0, s.touch_min));
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !self.presets.escape() {
             self.actions.escape();
         }
         let room = ui.ctx().content_rect();
         (self.actions).show(ui, (row, room), (project, focus.track), cx.tokens, asks);
-        let well = Rect::from_min_max(pos2(rect.left(), row.bottom() + s.space_3), rect.max);
         let block = &voice.instrument;
+        let bar = row.translate(vec2(0.0, s.touch_min));
+        let look = (project, block, focus.track.name.as_str());
+        (self.presets).show(ui, bar, look, (cx.settings, cx.tokens), asks);
+        let well = Rect::from_min_max(pos2(rect.left(), bar.bottom() + s.space_3), rect.max);
         let Some(face) = face::face(block.module) else {
             let order = cx.settings.order(block.module);
             let sections = order::ordered(plain::sections(project, focus.track), |s| s.id, order);

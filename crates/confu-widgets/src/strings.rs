@@ -395,6 +395,15 @@ strings! {
     DrumVoice: "Drum voice";
     Sample: "Sample";
     MoveSection: "Move the {} section";
+    SoundPresets: "{} sound presets";
+    SoundPreset: "{} sound preset";
+    CustomSound: "Custom sound";
+    PreviousPreset: "Previous {} sound preset";
+    NextPreset: "Next {} sound preset";
+    SavePreset: "Save the {} sound as a preset";
+    PresetName: "Name for the {} sound preset";
+    KeepPreset: "Save";
+    Untitled: "Untitled";
     TrackColourOf: "Track colour: {}";
     Colour: "Colour";
     Palette: "Palette";

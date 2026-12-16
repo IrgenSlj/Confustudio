@@ -9,13 +9,14 @@ use std::collections::BTreeMap;
 use confu_json::Value;
 
 use crate::keys::Keymap;
+use crate::presets::Preset;
 
 /// The version this build writes. A change to a field's meaning bumps it
 /// and adds a step to [`Settings::read`].
 pub const VERSION: u32 = 1;
 
 /// The device's settings.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Whether the status card shows on the screen.
     pub status: bool,
@@ -28,6 +29,8 @@ pub struct Settings {
     /// The order the player gave each instrument's sections, by its
     /// module: a view preference, never in the song.
     pub orders: BTreeMap<String, Vec<String>>,
+    /// The player's sound presets, each module's in their order.
+    pub presets: Vec<Preset>,
 }
 
 impl Default for Settings {
@@ -38,6 +41,7 @@ impl Default for Settings {
             keys: Keymap::defaults(),
             reader: false,
             orders: BTreeMap::new(),
+            presets: Vec::new(),
         }
     }
 }
@@ -68,6 +72,9 @@ impl Settings {
                     Some((module.clone(), names.collect::<Option<_>>()?))
                 })
                 .collect();
+        }
+        if let Some(Value::Array(presets)) = value.get("presets") {
+            settings.presets = presets.iter().filter_map(Preset::read).collect();
         }
         if let Some(Value::Object(keys)) = value.get("keys") {
             let changes: Vec<(String, Vec<String>)> = (keys.iter())
@@ -117,6 +124,10 @@ impl Settings {
                 ",\"orders\":{{{}}}",
                 each.collect::<Vec<_>>().join(",")
             ));
+        }
+        if !self.presets.is_empty() {
+            let each = Value::Array(self.presets.iter().map(Preset::value).collect());
+            text.push_str(&format!(",\"presets\":{each}"));
         }
         text.push('}');
         text
