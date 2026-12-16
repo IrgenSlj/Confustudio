@@ -23,8 +23,10 @@ const stress = read('stress.json').toString('utf8');
 /** Gzip, as a static host serves it. Measured 2026-12-12: 1,621,923, of
  * which the interface module is 1,353,000 (the platform plan's cost of
  * egui, its text crates built for size, and four font subsets) and the
- * engine 246,000. */
-const FIRST_LOAD_BYTES = 1_700_000;
+ * engine 246,000; 1,667,309 by 2026-12-16. Raised with room for M6's
+ * screens and the art's tiny sizes; set back to what it measures in
+ * pattern.F4.performance-pass. */
+const FIRST_LOAD_BYTES = 1_850_000;
 /** From the interface's bytes to its first frame painted: compiling the
  * module, opening the song, laying out and shaping text into a fresh font
  * atlas. Measured 2026-12-12: 44 ms on a laptop. */
