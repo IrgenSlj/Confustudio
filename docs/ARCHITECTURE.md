@@ -572,7 +572,8 @@ mirror of the AccessKit tree.
 - One live region, there from page load, speaks the status line and host
   messages: debounced, joined, and a deliberate repeat still spoken.
 - Keyboard reach is always on. Touch exploration by a screen reader is
-  a setting, as it routes pointer events through the mirror.
+  off until switched on, in Settings or by a "Screen reader" button only
+  a screen reader finds, as it routes pointer events through the mirror.
 - Check: unit tests of the diff, glue tests on a small fake DOM, and a
   browser journey that tabs through every control and out.
 
@@ -827,7 +828,8 @@ instrument, never a product.
   detune (a few cents; the treadle sets the mix) and dive. Time domain,
   under 10 ms: two read heads on a delay line spaced by the detected
   period (a 1-bit autocorrelation tracker), crossfaded, reset at attacks.
-  One treadle routed to the wah and the pitch pedal moves both.
+  The wah and the pitch pedal are two pedals, each with its own treadle;
+  they share the treadle's face and code.
 - **An amp pedal**: preamp, tone stack and power-amp sag modelled per amp
   family of the 1950s to the 2000s, a clean channel, a noise gate before
   the gain, and a cabinet impulse response from the sample pool.

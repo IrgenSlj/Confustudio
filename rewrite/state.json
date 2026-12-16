@@ -3,16 +3,8 @@
   "tests": 1011,
   "blocked": [
     {
-      "row": "audio-host.device-cue-and-inputs",
-      "question": "Audio inputs: at most 32, paired as stereo by default. OK?"
-    },
-    {
       "row": "input.press-to-sound.devices",
       "question": "Open /next on your desktop, phone and tablet, start the audio and press Play a few times: what 'Press to sound' figures do you read? (At the M5 playtest, when you play a beat.)"
-    },
-    {
-      "row": "fx.treadle-pedals",
-      "question": "Wah and pitch pedal: two pedals moved by one shared treadle (recommended), or one combined pedal face? And what is the pitch pedal called?"
     },
     {
       "row": "seq.track-strip-selects-mutes-double-tap",
@@ -21,14 +13,6 @@
     {
       "row": "screen.grille-pulses-actual-hits-conditional-ratcheted",
       "question": "How far should the speaker LEDs' glow spread? Watch the grille play on /next and say tighter or wider. (At the M5 playtest, when you play a beat.)"
-    },
-    {
-      "row": "device.floor-calibrates-ci",
-      "question": "The floor device is your 2019 tablet (4 cores at 1.1 GHz, 8 GB). Which browser and version does it run? Its built-in browser updates itself and is new enough; say if you use another."
-    },
-    {
-      "row": "cutover.screen-readers",
-      "question": "Screen readers on touch: switched on in Settings and by a 'Screen reader' button only screen readers find (recommended: always on would send every touch through the page first), or always on?"
     }
   ]
 }
