@@ -306,12 +306,14 @@ impl Page {
                 let code = f.str()?;
                 let name = f.text()?;
                 self.hold(modifiers, events);
-                if let Some(key) = Key::from_name(name) {
+                // A keyboard may give no place (some virtual ones, a
+                // driver's) or a name that names no key (a driver's
+                // arrows): each stands in for the other.
+                let place = Key::from_name(code);
+                if let Some(key) = Key::from_name(name).or(place) {
                     events.push(Event::Key {
                         key,
-                        // A keyboard that gives no place (some virtual
-                        // ones, a driver's) keys shortcuts by the name.
-                        physical_key: Key::from_name(code).or(Some(key)),
+                        physical_key: place.or(Some(key)),
                         pressed: down,
                         repeat,
                         modifiers,
@@ -984,10 +986,12 @@ mod tests {
             b
         };
         let mut r = Records::default();
-        // A layout that puts Z where Y is, and keys with no place.
+        // A layout that puts Z where Y is, keys with no place, and an
+        // arrow whose name names no key.
         r.push(input::KEY, &key("KeyY", "Z"))
             .push(input::KEY, &key("", "Enter"))
-            .push(input::KEY, &key("Unidentified", " "));
+            .push(input::KEY, &key("Unidentified", " "))
+            .push(input::KEY, &key("ArrowRight", "\u{1d}"));
         let (input, _, malformed) = read(&mut Page::default(), &r);
         assert_eq!(malformed, None);
         let keys: Vec<_> = (input.events.iter())
@@ -1006,7 +1010,8 @@ mod tests {
             [
                 (Key::Z, Some(Key::Y), true),
                 (Key::Enter, Some(Key::Enter), true),
-                (Key::Space, Some(Key::Space), true)
+                (Key::Space, Some(Key::Space), true),
+                (Key::ArrowRight, Some(Key::ArrowRight), true)
             ]
         );
         let mut r = Records::default();
