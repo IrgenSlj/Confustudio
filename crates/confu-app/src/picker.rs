@@ -760,35 +760,15 @@ mod tests {
 
     #[test]
     fn instruments_adds_acid_bass_track_own_controls() {
-        let mut h = Harness::new();
-        let mut panel = Instrument::default();
-        panel.pick();
-        h.frame_in(&mut panel, TALL, Vec::new());
-        let before = h.session.project().tracks().len();
-        let events = h.click("AcidLove");
-        for action in h.frame_in(&mut panel, TALL, events) {
-            match action {
-                Action::Edit(command) => {
-                    (h.session.apply(Actor::User, None, command, 0.0)).expect("the track goes in");
-                }
-                Action::Select(change) => {
-                    h.session.select(change);
-                }
-                other => panic!("asked {other:?}"),
-            }
-        }
-        let project = h.session.project().clone();
-        assert_eq!(project.tracks().len(), before + 1, "a track more");
+        let (mut h, mut panel) = (Harness::new(), Instrument::default());
+        let project = added(
+            &mut h,
+            &mut panel,
+            "AcidLove",
+            (["Accent", "Env Mod"], "Detune"),
+        );
         let track = project.tracks().last().expect("the new track");
         assert_eq!(track.name, "Acid");
-        assert_eq!(h.session.selection().track(), Some(track.seq), "in focus");
-        // Its face shows: the voice's own controls, not the synth's.
-        h.frame_in(&mut panel, TALL, Vec::new());
-        assert!(h.find("AcidLove", Role::Group).is_some(), "its face");
-        for knob in ["Accent", "Env Mod"] {
-            assert!(h.find(knob, Role::Slider).is_some(), "{knob}");
-        }
-        assert!(h.find("Detune", Role::Slider).is_none(), "no synth knob");
         // It keeps through a reload, voicing and all.
         let read = Project::from_json(&project.to_json()).expect("the song reads back");
         let track = read.tracks().last().expect("the track");
@@ -905,5 +885,55 @@ mod tests {
         // One undo gives the bass back as it was.
         (h.session.undo(Actor::User)).expect("undo");
         assert_eq!(h.session.project().to_json(), before.to_json());
+    }
+
+    /// Adds a track by the tile `tile` and shows its face, which has
+    /// `knobs` and not `not`, another instrument's; the song after.
+    fn added<const N: usize>(
+        h: &mut Harness,
+        panel: &mut Instrument,
+        tile: &str,
+        (knobs, not): ([&str; N], &str),
+    ) -> Project {
+        panel.pick();
+        h.frame_in(panel, TALL, Vec::new());
+        let before = h.session.project().tracks().len();
+        let events = h.click(tile);
+        for action in h.frame_in(panel, TALL, events) {
+            match action {
+                Action::Edit(command) => {
+                    (h.session.apply(Actor::User, None, command, 0.0)).expect("the track goes in");
+                }
+                Action::Select(change) => {
+                    h.session.select(change);
+                }
+                other => panic!("asked {other:?}"),
+            }
+        }
+        let project = h.session.project().clone();
+        assert_eq!(project.tracks().len(), before + 1, "a track more");
+        let track = project.tracks().last().expect("the new track");
+        assert_eq!(h.session.selection().track(), Some(track.seq), "in focus");
+        h.frame_in(panel, TALL, Vec::new());
+        assert!(h.find(tile, Role::Group).is_some(), "{tile}: its face");
+        for knob in knobs {
+            assert!(h.find(knob, Role::Slider).is_some(), "{tile}: {knob}");
+        }
+        assert!(h.find(not, Role::Slider).is_none(), "{tile}: no {not}");
+        project
+    }
+
+    #[test]
+    fn instruments_adds_poly_track_chorus_filter_arpeggio() {
+        let (mut h, mut panel) = (Harness::new(), Instrument::default());
+        let knobs = ["Chorus", "Resonance", "Arpeggio"];
+        added(&mut h, &mut panel, "PolyPragmon", (knobs, "Emphasis"));
+    }
+
+    #[test]
+    fn instruments_adds_mono_synth_track_oscillator_ladder() {
+        let (mut h, mut panel) = (Harness::new(), Instrument::default());
+        let knobs = ["Emphasis", "Loop", "Glide"];
+        added(&mut h, &mut panel, "MonoCeros", (knobs, "Detune"));
     }
 }
