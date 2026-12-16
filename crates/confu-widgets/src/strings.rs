@@ -154,6 +154,12 @@ strings! {
     Trails: "Trails";
     TrailsOf: "{} trails";
 
+    // What each instrument is, under its name.
+    ModelledGrand: "Modelled grand";
+    PolySynth: "Polyphonic synth";
+    MonoSynth: "Mono synth";
+    BassSynth: "Bass synth";
+
     // What each pedal does, under its name.
     Compressor: "Compressor";
     Ducker: "Ducker";

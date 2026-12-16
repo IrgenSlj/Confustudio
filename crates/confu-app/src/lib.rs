@@ -10,6 +10,7 @@ mod card;
 mod chassis;
 mod colour;
 pub mod control;
+mod face;
 mod functions;
 pub mod keys;
 pub mod link;

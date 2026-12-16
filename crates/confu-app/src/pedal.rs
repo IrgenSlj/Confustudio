@@ -329,7 +329,7 @@ pub fn show(
         decal(
             &painter,
             (at, words.to_uppercase()),
-            (u, TITLE_TYPE, title),
+            (u, TITLE_TYPE, DECAL, title),
             tokens,
         );
     }
@@ -365,7 +365,12 @@ pub fn show(
         led.center().x - size.x / 2.0 - DECAL_PAD / 2.0 * u,
         led.bottom() + STATE_GAP * u,
     );
-    decal(&painter, (under, state), (u, LEGEND_TYPE, title), tokens);
+    decal(
+        &painter,
+        (under, state),
+        (u, LEGEND_TYPE, STATE, title),
+        tokens,
+    );
     if confu_song::has_trails(block.module) {
         trails(
             ui,
@@ -401,19 +406,19 @@ pub fn show(
 }
 
 /// The face's type.
-fn font(size: f32) -> FontId {
+pub(crate) fn font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
-/// `words` on a paper decal with its top left at `at`, in `size` type.
-fn decal(
+/// `words` on a paper decal `tall` units high with its top left at `at`,
+/// in `size` type.
+pub(crate) fn decal(
     painter: &Painter,
     (at, words): (Pos2, String),
-    (u, size, ink): (f32, f32, Color32),
+    (u, size, tall, ink): (f32, f32, f32, Color32),
     tokens: &Tokens,
 ) {
     let galley = painter.layout_no_wrap(words, font(size * u), ink);
-    let tall = if size < TITLE_TYPE { STATE } else { DECAL };
     let rect = Rect::from_min_size(at, vec2(galley.size().x + 2.0 * DECAL_PAD * u, tall * u));
     let corner = round(5.0 * u);
     painter.rect_filled(
@@ -440,17 +445,27 @@ fn screws(painter: &Painter, rect: Rect, u: f32, tokens: &Tokens) {
         pos2(rect.left() + near, rect.bottom() - near),
         pos2(rect.right() - far, rect.bottom() - far),
     ];
-    let slot = Stroke::new(u.max(1.0) * 1.2, colour(tokens.colours.ink_800));
     for (centre, turned) in centres.into_iter().zip(SLOTS) {
-        painter.circle(
-            centre,
-            SCREW / 2.0 * u,
-            colour(tokens.pedal.nut),
-            Stroke::new(0.5 * u, colour(tokens.pedal.chrome_edge)),
-        );
-        let way = vec2(turned.to_radians().cos(), turned.to_radians().sin()) * SCREW * 0.31 * u;
-        painter.line_segment([centre - way, centre + way], slot);
+        screw(painter, (centre, SCREW * u, turned), u, tokens);
     }
+}
+
+/// A screw `across` points wide at `centre`, its slot `turned` degrees.
+pub(crate) fn screw(
+    painter: &Painter,
+    (centre, across, turned): (Pos2, f32, f32),
+    u: f32,
+    tokens: &Tokens,
+) {
+    painter.circle(
+        centre,
+        across / 2.0,
+        colour(tokens.pedal.nut),
+        Stroke::new(0.5 * u, colour(tokens.pedal.chrome_edge)),
+    );
+    let slot = Stroke::new(u.max(1.0) * 1.2, colour(tokens.colours.ink_800));
+    let way = vec2(turned.to_radians().cos(), turned.to_radians().sin()) * across * 0.31;
+    painter.line_segment([centre - way, centre + way], slot);
 }
 
 /// The trails toggle at `at`: lit, a bypass lets the tail ring out.
@@ -509,7 +524,7 @@ fn trails(
 
 /// A knob: its body, a pointer at its value, its legend below; the
 /// kernel turns it with a finger drawn up or down.
-fn turn(
+pub(crate) fn turn(
     ui: &mut Ui,
     (body, clip, u): (Rect, Rect, f32),
     (project, param, legend): (&Project, Param, bool),
@@ -539,14 +554,7 @@ fn turn(
     );
     let name = param.descriptor.name;
     if legend {
-        let below = pos2(centre.x, body.bottom() + (LEGEND_GAP + LEGEND / 2.0) * u);
-        painter.text(
-            below,
-            Align2::CENTER_CENTER,
-            name,
-            font(LEGEND_TYPE * u),
-            ink,
-        );
+        under(&painter, (body, name), u, ink);
     }
     let shown = body.intersect(clip);
     if !shown.is_positive() {
@@ -570,8 +578,18 @@ fn turn(
     });
 }
 
+/// `words` under `body`, as a knob's legend.
+pub(crate) fn under(painter: &Painter, (body, words): (Rect, &str), u: f32, ink: Color32) {
+    let below = pos2(
+        body.center().x,
+        body.bottom() + (LEGEND_GAP + LEGEND / 2.0) * u,
+    );
+    let font = font(LEGEND_TYPE * u);
+    painter.text(below, Align2::CENTER_CENTER, words, font, ink);
+}
+
 /// A ring round a round control that has the keyboard's focus.
-fn ring(ui: &Ui, r: &Response, tokens: &Tokens) {
+pub(crate) fn ring(ui: &Ui, r: &Response, tokens: &Tokens) {
     if r.has_focus() {
         let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(tokens.colours.focus_led));
         let rect = r.rect;
@@ -581,7 +599,7 @@ fn ring(ui: &Ui, r: &Response, tokens: &Tokens) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::mode::tests::Harness;
     use crate::mode::{Cx, Mode};
@@ -594,7 +612,7 @@ mod tests {
     /// The rack's inside at a point a unit, tall enough for any pedal.
     const RACK: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(320.0, 1200.0));
     /// How far a drawn box may stray from the first version's.
-    const SLACK: f64 = 1.0;
+    pub(crate) const SLACK: f64 = 1.0;
 
     /// One pedal drawn at the rack's top left, a point a unit.
     struct One(BlockId);
@@ -640,7 +658,7 @@ mod tests {
     }
 
     /// An `[x, y, width, height]` box.
-    fn sides(v: &Value) -> [f64; 4] {
+    pub(crate) fn sides(v: &Value) -> [f64; 4] {
         let n: Vec<f64> = (v.as_array().expect("a box").iter())
             .map(|n| n.as_f64().expect("a number"))
             .collect();
@@ -648,7 +666,7 @@ mod tests {
     }
 
     /// `node`'s box from `origin`.
-    fn drawn(node: &accesskit::Node, origin: accesskit::Point) -> [f64; 4] {
+    pub(crate) fn drawn(node: &accesskit::Node, origin: accesskit::Point) -> [f64; 4] {
         let b = node.bounds().expect("a drawn control has bounds");
         [b.x0 - origin.x, b.y0 - origin.y, b.width(), b.height()]
     }

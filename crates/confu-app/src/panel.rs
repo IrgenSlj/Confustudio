@@ -22,6 +22,7 @@ use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2,
 use crate::actions::Actions;
 use crate::app::Action;
 use crate::bar::word;
+use crate::face;
 use crate::mode::{Cx, Mode, Views};
 use crate::pedal;
 use crate::seq::Focus;
@@ -371,11 +372,14 @@ fn line(ui: &mut Ui, rect: Rect, at: usize, text: &str, ink: egui::Color32, toke
     });
 }
 
-/// The focused track's instrument.
+/// The focused track's instrument: its actions, then its face, which the
+/// wheel or a finger scrolls.
 #[derive(Default)]
 pub struct Instrument {
     /// The track's name, colour and delete.
     actions: Actions,
+    /// How far the face is scrolled.
+    roll: Roll,
 }
 
 impl Instrument {
@@ -390,24 +394,62 @@ impl Mode for Instrument {
         let Some(focus) = Focus::of(cx.session) else {
             return;
         };
-        let topology = cx.session.project().topology();
+        let project = cx.session.project();
+        let topology = project.topology();
         let Some(voice) = topology.voice(focus.track.target) else {
             return;
         };
-        let module = voice.instrument.module;
-        let name = descriptor(module).map_or(module, |d| d.name);
-        let ink = colour(cx.tokens.colours.ink);
-        line(ui, rect, 0, name, ink, cx.tokens);
-        // The track's actions, on the line below.
-        let (s, style) = (&cx.tokens.sizes, &cx.tokens.styles.ui_13);
-        let top = rect.top() + s.space_3 + style.size * ROW;
-        let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), s.touch_min));
+        let s = &cx.tokens.sizes;
+        let row = Rect::from_min_size(
+            pos2(rect.left(), rect.top() + s.space_3),
+            vec2(rect.width(), s.touch_min),
+        );
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.actions.escape();
         }
         let room = ui.ctx().content_rect();
-        let project = cx.session.project();
         (self.actions).show(ui, (row, room), (project, focus.track), cx.tokens, asks);
+        let well = Rect::from_min_max(pos2(rect.left(), row.bottom() + s.space_3), rect.max);
+        let block = &voice.instrument;
+        let Some(face) = face::face(block.module) else {
+            let name = descriptor(block.module).map_or(block.module, |d| d.name);
+            line(ui, well, 0, name, colour(cx.tokens.colours.ink), cx.tokens);
+            return;
+        };
+        let u = well.width() / face::WIDTH;
+        let scroll = self.roll.roll(ui, well, face.height + RACK_PAD, u);
+        let at = pos2(well.left(), well.top() - scroll * u);
+        face::show(ui, (at, u, well), (project, block, face), cx.tokens, asks);
+    }
+}
+
+/// How far a panel's content is scrolled, by the wheel or a finger on it.
+#[derive(Default)]
+struct Roll {
+    /// How far it is scrolled, in its units.
+    scroll: f32,
+    /// Where it was scrolled when a finger took it: the finger moves it
+    /// by how far it has gone since, not by where the pointer last was.
+    held: f32,
+}
+
+impl Roll {
+    /// Scrolls content `tall` units high, `u` points a unit, through
+    /// `rect`; how far it is scrolled now.
+    fn roll(&mut self, ui: &Ui, rect: Rect, tall: f32, u: f32) -> f32 {
+        let board = ui.interact(rect, ui.scope_id().with("roll"), Sense::DRAG);
+        let most = (tall - rect.height() / u).max(0.0);
+        let range = (self.scroll * u, most * u);
+        let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point());
+        if board.drag_started() {
+            self.held = self.scroll;
+        }
+        self.scroll = match board.total_drag_delta().filter(|_| board.dragged()) {
+            Some(gone) => self.held - gone.y / u,
+            None => self.scroll + rolled / u,
+        }
+        .clamp(0.0, most);
+        self.scroll
     }
 }
 
@@ -416,11 +458,8 @@ impl Mode for Instrument {
 /// scrolls the rack.
 #[derive(Default)]
 pub struct Effects {
-    /// How far the rack is scrolled, in its units.
-    scroll: f32,
-    /// Where it was scrolled when a finger took it: the finger moves it
-    /// by how far it has gone since, not by where the pointer last was.
-    held: f32,
+    /// How far the rack is scrolled.
+    roll: Roll,
 }
 
 /// The inside's width, in device points: what a rack unit is measured by.
@@ -459,19 +498,7 @@ impl Mode for Effects {
             .sum::<f32>()
             - RACK_GAP
             + 2.0 * RACK_PAD;
-        let board = ui.interact(rect, ui.scope_id().with("rack"), Sense::DRAG);
-        let most = (tall - rect.height() / u).max(0.0);
-        let range = (self.scroll * u, most * u);
-        let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point());
-        if board.drag_started() {
-            self.held = self.scroll;
-        }
-        self.scroll = match board.total_drag_delta().filter(|_| board.dragged()) {
-            Some(gone) => self.held - gone.y / u,
-            None => self.scroll + rolled / u,
-        }
-        .clamp(0.0, most);
-        let mut top = RACK_PAD - self.scroll;
+        let mut top = RACK_PAD - self.roll.roll(ui, rect, tall, u);
         for block in &voice.effects {
             let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
             match pedal::face(block.module) {
