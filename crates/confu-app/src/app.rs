@@ -205,6 +205,7 @@ macro_rules! cx {
             icons: &$app.icons,
             modes: &$app.modes,
             sounding: &$app.sounding,
+            settings: &$app.settings,
             engine: ($app.engine.as_ref())
                 .filter(|&&(_, at)| $now_ms - at < STALE_MS)
                 .map(|(status, _)| status),

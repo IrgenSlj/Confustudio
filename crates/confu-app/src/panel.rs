@@ -25,6 +25,7 @@ use crate::bar::word;
 use crate::board::{self, Board};
 use crate::face;
 use crate::mode::{Cx, Mode, Views};
+use crate::order;
 use crate::pedal;
 use crate::picker::{self, Picker};
 use crate::plain;
@@ -431,14 +432,20 @@ impl Mode for Instrument {
         let well = Rect::from_min_max(pos2(rect.left(), row.bottom() + s.space_3), rect.max);
         let block = &voice.instrument;
         let Some(face) = face::face(block.module) else {
-            let sections = plain::sections(project, focus.track);
+            let order = cx.settings.order(block.module);
+            let sections = order::ordered(plain::sections(project, focus.track), |s| s.id, order);
             let inside = well.shrink2(vec2(s.space_3, 0.0));
             let tall = plain::height(&sections, inside.width());
             let scroll = self.roll.roll(ui, well, tall + RACK_PAD, 1.0);
             let at = pos2(inside.left(), inside.top() + s.space_3 - scroll);
             let draw = (at, inside.width(), well);
             let machine = descriptor(block.module).map_or(block.module, |d| d.name);
-            plain::show(ui, draw, (project, machine, &sections), cx.tokens, asks);
+            let look = (project, machine, &sections[..]);
+            if let Some(order) = plain::show(ui, draw, look, cx.tokens, asks) {
+                let mut settings = cx.settings.clone();
+                settings.orders.insert(block.module.to_owned(), order);
+                asks.actions.push(Action::Settings(settings));
+            }
             return;
         };
         let u = well.width() / face::WIDTH;

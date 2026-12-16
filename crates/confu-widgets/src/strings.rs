@@ -394,6 +394,7 @@ strings! {
     Oscillator: "Oscillator";
     DrumVoice: "Drum voice";
     Sample: "Sample";
+    MoveSection: "Move the {} section";
     TrackColourOf: "Track colour: {}";
     Colour: "Colour";
     Palette: "Palette";

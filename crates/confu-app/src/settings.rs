@@ -4,6 +4,8 @@
 //! this one knows; a field that is missing or of the wrong kind, or a text
 //! that is not JSON, reads as the default.
 
+use std::collections::BTreeMap;
+
 use confu_json::Value;
 
 use crate::keys::Keymap;
@@ -23,6 +25,9 @@ pub struct Settings {
     pub keys: Keymap,
     /// Whether a screen reader's touch reaches the web mirror (D6).
     pub reader: bool,
+    /// The order the player gave each instrument's sections, by its
+    /// module: a view preference, never in the song.
+    pub orders: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -32,6 +37,7 @@ impl Default for Settings {
             click: false,
             keys: Keymap::defaults(),
             reader: false,
+            orders: BTreeMap::new(),
         }
     }
 }
@@ -51,6 +57,17 @@ impl Settings {
         }
         if let Some(&Value::Bool(reader)) = value.get("reader") {
             settings.reader = reader;
+        }
+        if let Some(Value::Object(orders)) = value.get("orders") {
+            settings.orders = (orders.iter())
+                .filter_map(|(module, names)| {
+                    let Value::Array(names) = names else {
+                        return None;
+                    };
+                    let names = names.iter().map(|n| n.as_str().map(str::to_owned));
+                    Some((module.clone(), names.collect::<Option<_>>()?))
+                })
+                .collect();
         }
         if let Some(Value::Object(keys)) = value.get("keys") {
             let changes: Vec<(String, Vec<String>)> = (keys.iter())
@@ -91,8 +108,23 @@ impl Settings {
                 each.collect::<Vec<_>>().join(",")
             ));
         }
+        if !self.orders.is_empty() {
+            let each = self.orders.iter().map(|(module, names)| {
+                let names: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+                format!("\"{module}\":[{}]", names.join(","))
+            });
+            text.push_str(&format!(
+                ",\"orders\":{{{}}}",
+                each.collect::<Vec<_>>().join(",")
+            ));
+        }
         text.push('}');
         text
+    }
+
+    /// The order the player gave `module`'s sections; empty for its own.
+    pub fn order(&self, module: &str) -> &[String] {
+        self.orders.get(module).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -115,6 +147,10 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(Settings::read(&reader.write()), reader);
+        let mut moved = Settings::default();
+        let order = ["source", "amp", "filter"].map(str::to_owned).to_vec();
+        moved.orders.insert("confu.synth".to_owned(), order);
+        assert_eq!(Settings::read(&moved.write()), moved);
         assert_eq!(
             Settings::read(&Settings::default().write()),
             Settings::default()

@@ -12,6 +12,7 @@ use egui::{Align2, Rect, Stroke, Ui, pos2, vec2};
 
 use crate::banks::{self, Page};
 use crate::control::Param;
+use crate::order;
 use crate::pedal::{self, Cap};
 use crate::view::Asks;
 
@@ -36,6 +37,8 @@ const CAP: f32 = 1.0 - 2.0 * 0.17;
 /// One section: its name, its heading and its knobs, in order.
 #[derive(Clone, Debug)]
 pub struct Section {
+    /// What the settings call it.
+    pub id: &'static str,
     /// What a screen reader calls it.
     pub name: Text,
     /// What its heading reads.
@@ -52,8 +55,9 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
             .collect()
     };
     let source = page(Page::Sound);
-    let section = |(name, heading), knobs: Vec<Param>| {
+    let section = |(id, name, heading), knobs: Vec<Param>| {
         (!knobs.is_empty()).then_some(Section {
+            id,
             name,
             heading,
             knobs,
@@ -69,7 +73,7 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
         _ if drum => Text::DrumVoice,
         _ => Text::Oscillator,
     };
-    let named = (Text::SoundSource, heading);
+    let named = ("source", Text::SoundSource, heading);
     if drum {
         return section(named, source).into_iter().collect();
     }
@@ -89,10 +93,10 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
     [
         section(named, source),
         section(
-            (Text::FilterSection, Text::FilterSection),
+            ("filter", Text::FilterSection, Text::FilterSection),
             page(Page::Filter),
         ),
-        section((Text::AmpEnvelope, Text::AmpEnvelope), amp),
+        section(("amp", Text::AmpEnvelope, Text::AmpEnvelope), amp),
     ]
     .into_iter()
     .flatten()
@@ -116,14 +120,15 @@ pub fn height(sections: &[Section], width: f32) -> f32 {
 }
 
 /// Draws the machine's name, then `sections`, from `at` across `width`
-/// points, within `clip`.
+/// points, within `clip`: the sections' ids in their new order, when the
+/// player moved one by its grip.
 pub fn show(
     ui: &mut Ui,
     (at, width, clip): (egui::Pos2, f32, Rect),
     (project, machine, sections): (&Project, &str, &[Section]),
     tokens: &Tokens,
     asks: &mut Asks,
-) {
+) -> Option<Vec<String>> {
     let c = &tokens.colours;
     let ink = colour(c.ink);
     let cap = Cap(CAP, colour(c.grey_300));
@@ -136,10 +141,18 @@ pub fn show(
     let title = pos2(at.x, at.y + TITLE / 2.0);
     painter.text(title, Align2::LEFT_CENTER, machine, font, ink);
     let mut top = at.y + TITLE;
-    for section in sections {
-        let rows = section.knobs.len().div_ceil(ROW) as f32;
-        let tall = HEAD + rows * (row + ROW_GAP);
-        let frame = Rect::from_min_size(pos2(at.x, top), vec2(width, tall));
+    let frames: Vec<Rect> = (sections.iter())
+        .map(|section| {
+            let rows = section.knobs.len().div_ceil(ROW) as f32;
+            let tall = HEAD + rows * (row + ROW_GAP);
+            let frame = Rect::from_min_size(pos2(at.x, top), vec2(width, tall));
+            top += tall + GAP;
+            frame
+        })
+        .collect();
+    let mut moved = None;
+    for (index, (section, &frame)) in sections.iter().zip(&frames).enumerate() {
+        let top = frame.top();
         if clip.intersects(frame) {
             let name = section.name.name();
             let head = pos2(at.x, top + HEAD / 2.0);
@@ -148,9 +161,24 @@ pub fn show(
             let galley = painter.layout_no_wrap(words, font, ink);
             let rule = head.x + galley.size().x + 8.0;
             painter.galley(pos2(head.x, head.y - galley.size().y / 2.0), galley, ink);
-            if rule < frame.right() {
+            let grip = Rect::from_min_size(pos2(frame.right() - HEAD, top), vec2(HEAD, HEAD));
+            let end = if sections.len() > 1 {
+                grip.left() - 4.0
+            } else {
+                frame.right()
+            };
+            if rule < end {
                 let stroke = Stroke::new(1.0, ink.gamma_multiply(0.4));
-                painter.line_segment([pos2(rule, head.y), pos2(frame.right(), head.y)], stroke);
+                painter.line_segment([pos2(rule, head.y), pos2(end, head.y)], stroke);
+            }
+            if sections.len() > 1 {
+                let heading = section.heading.name();
+                let label = Text::MoveSection.with(heading);
+                let at = (section.id, index, &frames[..]);
+                if let Some(to) = order::grip(ui, grip, at, &label, tokens) {
+                    let ids: Vec<&str> = sections.iter().map(|s| s.id).collect();
+                    moved = Some(order::moved(&ids, index, to));
+                }
             }
             crate::sliders::node(ui, frame.intersect(clip), name, (Role::Group, name));
             for (i, &param) in section.knobs.iter().enumerate() {
@@ -163,8 +191,8 @@ pub fn show(
                 }
             }
         }
-        top += tall + GAP;
     }
+    moved
 }
 
 #[cfg(test)]
@@ -174,6 +202,7 @@ mod tests {
     use crate::control::Target;
     use crate::mode::tests::Harness;
     use crate::panel::Instrument;
+    use crate::settings::Settings;
     use confu_session::{Actor, Select};
     use egui::accesskit::{self, ActionRequest, TreeId};
     use egui::{Event, Key, Modifiers};
@@ -252,5 +281,101 @@ mod tests {
         let reads = target.reads(project, target.value(project));
         assert!(target.value(project) > 0.5, "glide is up: {reads}");
         assert!(!reads.starts_with('0'), "reads {reads}");
+    }
+
+    /// A press of `key` with `modifiers`.
+    fn key(key: Key, modifiers: Modifiers) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// The grips drawn, top to bottom.
+    fn grips(h: &Harness) -> Vec<String> {
+        (h.buttons().into_iter())
+            .filter(|b| b.starts_with("Move the "))
+            .collect()
+    }
+
+    /// The settings the frame's actions ask for, taken as the app takes them.
+    fn settle(h: &mut Harness, actions: &[Action]) {
+        let [Action::Settings(settings)] = actions else {
+            panic!("asked {actions:?}");
+        };
+        h.settings = settings.clone();
+    }
+
+    #[test]
+    fn instruments_synth_panel_sections_reorder_their_grips() {
+        let mut h = Harness::new();
+        let mut panel = Instrument::default();
+        focus(&mut h, "Lead");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let grip = |name: &str| Text::MoveSection.with(name);
+        let [source, filter, amp] = ["Oscillator", "Filter", "Amp envelope"].map(grip);
+        assert_eq!(grips(&h), [source.as_str(), &filter, &amp]);
+        // Alt and an arrow move the focused section; it keeps the focus.
+        let on = |node| {
+            Event::AccessKitActionRequest(ActionRequest {
+                action: accesskit::Action::Focus,
+                target_tree: TreeId::ROOT,
+                target_node: node,
+                data: None,
+            })
+        };
+        h.frame_in(&mut panel, TALL, vec![on(h.node(&amp))]);
+        let actions = h.frame_in(&mut panel, TALL, vec![key(Key::ArrowUp, Modifiers::ALT)]);
+        settle(&mut h, &actions);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(grips(&h), [source.as_str(), &amp, &filter]);
+        let actions = h.frame_in(&mut panel, TALL, vec![key(Key::ArrowUp, Modifiers::ALT)]);
+        settle(&mut h, &actions);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(grips(&h), [amp.as_str(), &source, &filter]);
+        // The arrows alone and the ends move nothing.
+        let actions = h.frame_in(&mut panel, TALL, vec![key(Key::ArrowUp, Modifiers::ALT)]);
+        assert!(actions.is_empty(), "the top stays: {actions:?}");
+        // A drag drops the section on the one under the pointer.
+        let bounds = |h: &Harness, name: &str| {
+            let b = h
+                .find(name, Role::Button)
+                .and_then(|n| n.bounds())
+                .expect("drawn");
+            pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+        };
+        let (from, to) = (bounds(&h, &filter), bounds(&h, &amp) + vec2(0.0, 10.0));
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame_in(
+            &mut panel,
+            TALL,
+            vec![Event::PointerMoved(from), press(from, true)],
+        );
+        for y in [from.y - 40.0, from.y - 120.0, to.y] {
+            h.frame_in(&mut panel, TALL, vec![Event::PointerMoved(pos2(from.x, y))]);
+        }
+        let actions = h.frame_in(&mut panel, TALL, vec![press(pos2(from.x, to.y), false)]);
+        settle(&mut h, &actions);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(grips(&h), [filter.as_str(), &amp, &source]);
+        // The order outlives a reload; a drum's one section has no grip.
+        let kept = Settings::read(&h.settings.write());
+        assert_eq!(kept, h.settings);
+        assert_eq!(kept.order("confu.synth"), ["filter", "amp", "source"]);
+        focus(&mut h, "Kick");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert!(h.find(Text::SoundSource.name(), Role::Group).is_some());
+        assert!(grips(&h).is_empty(), "one section, no grip");
+        focus(&mut h, "Lead");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(grips(&h), [filter.as_str(), &amp, &source]);
     }
 }

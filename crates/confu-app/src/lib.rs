@@ -19,6 +19,7 @@ mod locks;
 pub mod mirror;
 mod mixer;
 mod mode;
+mod order;
 mod pads;
 pub mod page;
 mod panel;

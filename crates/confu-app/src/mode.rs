@@ -12,6 +12,7 @@ use crate::mixer;
 use crate::panel::{self, Panels};
 use crate::play::{Modes, Sounding};
 use crate::seq::{self, Focus};
+use crate::settings::Settings;
 use crate::view::Asks;
 
 /// A view in the middle or in a drawer. `Self` is its own state.
@@ -55,6 +56,8 @@ pub struct Cx<'a> {
     pub sounding: &'a Sounding,
     /// What the engine last said, while it is fresh.
     pub engine: Option<&'a Status>,
+    /// The device's settings.
+    pub settings: &'a Settings,
 }
 
 impl Cx<'_> {
@@ -234,6 +237,8 @@ pub(crate) mod tests {
         icons: confu_widgets::vector::Icons,
         modes: Modes,
         sounding: Sounding,
+        /// The device's settings.
+        pub(crate) settings: Settings,
         /// The newest tree's nodes.
         pub(crate) nodes: Vec<(NodeId, Node)>,
     }
@@ -251,6 +256,7 @@ pub(crate) mod tests {
                 icons: confu_widgets::vector::Icons::built_in().expect("the built-in icons read"),
                 modes: Modes::default(),
                 sounding: Sounding::default(),
+                settings: Settings::default(),
                 nodes: Vec::new(),
             }
         }
@@ -274,6 +280,7 @@ pub(crate) mod tests {
                 modes: &self.modes,
                 sounding: &self.sounding,
                 engine: None,
+                settings: &self.settings,
             };
             let mut asks = Asks::default();
             let input = RawInput {
