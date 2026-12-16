@@ -162,7 +162,7 @@ impl Kit {
 
     /// The colour of its print's top: its art slot's plate until the
     /// print is drawn.
-    fn sky(self, tokens: &Tokens) -> Color32 {
+    pub(crate) fn sky(self, tokens: &Tokens) -> Color32 {
         let p = &tokens.pedal;
         colour(match self {
             Kit::Piano => p.piano_sky,

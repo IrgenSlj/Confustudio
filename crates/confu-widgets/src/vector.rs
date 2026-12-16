@@ -584,6 +584,16 @@ pub struct Icons {
     pub melodic: Icon,
     /// A panel's close key.
     pub close: Icon,
+    /// The key that adds a track.
+    pub plus: Icon,
+    /// The sampler: a waveform.
+    pub sample: Icon,
+    /// A MIDI socket.
+    pub midi: Icon,
+    /// A return: an arrow coming back.
+    pub send: Icon,
+    /// Import: an arrow into a tray.
+    pub import: Icon,
 }
 
 impl Icons {
@@ -598,6 +608,11 @@ impl Icons {
             drum: Icon::parse(include_str!("../../../assets/icons/drum.svg"))?,
             melodic: Icon::parse(include_str!("../../../assets/icons/saw.svg"))?,
             close: Icon::parse(include_str!("../../../assets/icons/close.svg"))?,
+            plus: Icon::parse(include_str!("../../../assets/icons/plus.svg"))?,
+            sample: Icon::parse(include_str!("../../../assets/icons/sample.svg"))?,
+            midi: Icon::parse(include_str!("../../../assets/icons/midi.svg"))?,
+            send: Icon::parse(include_str!("../../../assets/icons/return.svg"))?,
+            import: Icon::parse(include_str!("../../../assets/icons/import.svg"))?,
         })
     }
 }

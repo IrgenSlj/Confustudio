@@ -154,6 +154,24 @@ strings! {
     Trails: "Trails";
     TrailsOf: "{} trails";
 
+    // The machine picker: what a new track plays.
+    Sampler: "Sampler";
+    Piano: "Piano";
+    KickClap: "Kick – Clap";
+    DrumVoices: "Drum voices";
+    Midi: "MIDI";
+    ReturnTrack: "Return track";
+    Import: "Import";
+    ImportTrack: "Import instrument or track";
+    InstrumentOrTrack: "Instrument / track";
+    Proposed: "Proposed";
+    Back: "Back";
+    Kick: "Kick";
+    Snare: "Snare";
+    Hat: "Hat";
+    Open: "Open";
+    Clap: "Clap";
+
     // What each instrument is, under its name.
     ModelledGrand: "Modelled grand";
     PolySynth: "Polyphonic synth";

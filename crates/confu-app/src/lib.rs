@@ -22,6 +22,7 @@ mod pads;
 pub mod page;
 mod panel;
 mod pedal;
+mod picker;
 pub mod play;
 mod saver;
 mod screen;

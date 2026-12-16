@@ -1006,10 +1006,6 @@ impl Project {
                 .max()
                 .map_or(0, |id| id + 1)
         };
-        let free_channel = |project: &Self| {
-            (0..confu_modules::mixer::CHANNELS)
-                .find(|c| project.topology.voices.iter().all(|v| v.channel != *c))
-        };
         loop {
             let Some(track) = self
                 .tracks
@@ -1021,7 +1017,7 @@ impl Project {
             else {
                 return;
             };
-            let Some(channel) = free_channel(self) else {
+            let Some(channel) = self.free_channel() else {
                 return;
             };
             let edit = crate::TopologyEdit::SplitTrack {
@@ -1057,6 +1053,12 @@ impl Project {
             return Err(ProjectError::UnknownVersion(version.to_string()));
         }
         Reader::strict(v, Self::read)
+    }
+
+    /// The first mixer channel no voice plays on: where a new voice goes.
+    pub fn free_channel(&self) -> Option<usize> {
+        (0..confu_modules::mixer::CHANNELS)
+            .find(|c| self.topology.voices.iter().all(|v| v.channel != *c))
     }
 
     /// Block IDs that no block or track uses, smallest first: the IDs a new

@@ -45,7 +45,8 @@ impl Block {
         self.module == MISSING.id
     }
 
-    pub(crate) const fn new(id: BlockId, module: &'static str) -> Self {
+    /// A block `id` playing `module`, at its defaults: on, no trails, no key.
+    pub const fn new(id: BlockId, module: &'static str) -> Self {
         Self {
             id,
             module,

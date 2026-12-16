@@ -47,6 +47,8 @@ pub struct Cx<'a> {
     pub session: &'a Session,
     /// The look.
     pub tokens: &'a Tokens,
+    /// The icons.
+    pub icons: &'a confu_widgets::vector::Icons,
     /// The function keys' modes.
     pub modes: &'a Modes,
     /// The keys sounding.
@@ -229,6 +231,7 @@ pub(crate) mod tests {
         ctx: Context,
         pub(crate) session: Session,
         tokens: Tokens,
+        icons: confu_widgets::vector::Icons,
         modes: Modes,
         sounding: Sounding,
         /// The newest tree's nodes.
@@ -245,6 +248,7 @@ pub(crate) mod tests {
                 ctx,
                 session: Session::new(Project::legacy_factory()),
                 tokens,
+                icons: confu_widgets::vector::Icons::built_in().expect("the built-in icons read"),
                 modes: Modes::default(),
                 sounding: Sounding::default(),
                 nodes: Vec::new(),
@@ -266,6 +270,7 @@ pub(crate) mod tests {
             let cx = Cx {
                 session: &self.session,
                 tokens: &self.tokens,
+                icons: &self.icons,
                 modes: &self.modes,
                 sounding: &self.sounding,
                 engine: None,
@@ -296,7 +301,7 @@ pub(crate) mod tests {
         }
 
         /// The node named `label`.
-        fn node(&self, label: &str) -> NodeId {
+        pub(crate) fn node(&self, label: &str) -> NodeId {
             (self.nodes.iter())
                 .find(|(_, n)| self.name(n).as_deref() == Some(label))
                 .map(|(id, _)| *id)

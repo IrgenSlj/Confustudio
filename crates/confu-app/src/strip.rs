@@ -444,13 +444,15 @@ pub fn show(
     let current = (tracks.iter())
         .position(|t| Some(t.seq) == selected)
         .map(|i| (tracks[i].seq, i));
-    let mut scroll = strip.fit(rail, tracks.len(), current);
+    // The keys, and after them the key that adds a track.
+    let keys = tracks.len() + 1;
+    let mut scroll = strip.fit(rail, keys, current);
     let lifted = strip.lifted();
     // The wheel slides the rail, and at either end goes on; a lifted key
     // keeps it where its finger has it.
     if lifted.is_none() {
         let well = ui.interact(rail.view, Id::unique("track rail"), Sense::hover());
-        let range = (scroll, rail.reach(tracks.len()));
+        let range = (scroll, rail.reach(keys));
         scroll = strip.slide(wheel::slide(ui, &well, range, scale));
     }
     let mutes = session.mutes();
@@ -483,8 +485,41 @@ pub fn show(
                 .push((owner, rect.intersect(rail.view), track.seq, index));
         }
     }
+    let add = rail.key(tracks.len(), scroll);
+    if lifted.is_none() && add.intersects(rail.view) {
+        adder(ui, (add, rail.view), &painter, (tokens, icons), asks);
+    }
     if let Some((rect, face, focused)) = on_top {
         draw(&painter, rect, &face, focused, (tokens, icons));
+    }
+}
+
+/// The key after the tracks: a press opens the machine picker.
+fn adder(
+    ui: &Ui,
+    (rect, view): (Rect, Rect),
+    painter: &Painter,
+    look: (&Tokens, &Icons),
+    asks: &mut Asks,
+) {
+    let (tokens, icons) = look;
+    let c = &tokens.colours;
+    paint::rounded_box(painter, rect, KEY, c.pad, &tokens.shadows.raise);
+    let side = rect.width().min(rect.height()) * 0.4;
+    let glyph = Rect::from_center_size(rect.center(), vec2(side, side));
+    icons.plus.paint(painter, glyph, colour(c.pad_ink));
+    let r = ui.interact(
+        rect.intersect(view),
+        Id::unique("add track"),
+        Sense::click(),
+    );
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, Text::AddTrack.name()));
+    if r.has_focus() {
+        let ring = Stroke::new(FOCUS, colour(c.focus));
+        painter.rect_stroke(rect.expand(FOCUS_GAP), KEY, ring, StrokeKind::Outside);
+    }
+    if crate::view::pressed(ui, &r) {
+        asks.actions.push(Action::Pick);
     }
 }
 

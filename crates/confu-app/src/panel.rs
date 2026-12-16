@@ -25,6 +25,7 @@ use crate::bar::word;
 use crate::face;
 use crate::mode::{Cx, Mode, Views};
 use crate::pedal;
+use crate::picker::{self, Picker};
 use crate::seq::Focus;
 use crate::stage::{self, OUTBOARD};
 use crate::view::{Asks, tip};
@@ -380,21 +381,44 @@ pub struct Instrument {
     actions: Actions,
     /// How far the face is scrolled.
     roll: Roll,
+    /// The machine picker, while it shows in place of the face.
+    picker: Picker,
 }
 
 impl Instrument {
     /// Whether Escape is the panel's own, not the key to shut it.
     pub fn hold_escape(&self) -> bool {
-        self.actions.hold_escape()
+        self.actions.hold_escape() || self.picker.is_open()
+    }
+
+    /// Shows the machine picker, scrolled to its top.
+    pub fn pick(&mut self) {
+        self.picker.open();
+        self.roll = Roll::default();
     }
 }
 
 impl Mode for Instrument {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        let project = cx.session.project();
+        if self.picker.is_open() {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.picker.escape();
+            }
+            let well = rect.shrink2(vec2(0.0, cx.tokens.sizes.space_3));
+            let u = well.width() / picker::WIDTH;
+            let scroll = self.roll.roll(ui, well, self.picker.height() + RACK_PAD, u);
+            let at = pos2(well.left(), well.top() - scroll * u);
+            let look = (cx.tokens, cx.icons);
+            self.picker.show(ui, (at, u, well), project, look, asks);
+            if !self.picker.is_open() {
+                self.roll = Roll::default();
+            }
+            return;
+        }
         let Some(focus) = Focus::of(cx.session) else {
             return;
         };
-        let project = cx.session.project();
         let topology = project.topology();
         let Some(voice) = topology.voice(focus.track.target) else {
             return;

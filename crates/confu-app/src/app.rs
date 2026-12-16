@@ -118,6 +118,8 @@ pub enum Action {
     Area(Area),
     /// Open these side panels and shut the rest: no undo step.
     Panels(Panels),
+    /// Open the instrument panel at the machine picker, to add a track.
+    Pick,
     /// Turn the screen's slider wheel to this bank: no undo step.
     Bank(BankId),
     /// Change what the person works on.
@@ -200,6 +202,7 @@ macro_rules! cx {
         Cx {
             session: &$app.session,
             tokens: &$app.tokens,
+            icons: &$app.icons,
             modes: &$app.modes,
             sounding: &$app.sounding,
             engine: ($app.engine.as_ref())
@@ -955,6 +958,17 @@ impl App {
         self.speaker.pulses()
     }
 
+    /// Opens these side panels and shuts the rest; whether that changed.
+    /// A narrow window has room for one drawer: the newest.
+    fn open(&mut self, mut open: Panels) -> bool {
+        let was = self.views.panels;
+        if open.instrument && open.effects && stage::narrow(self.window) {
+            open.instrument = !was.instrument;
+            open.effects = was.instrument;
+        }
+        core::mem::replace(&mut self.views.panels, open) != open
+    }
+
     /// What a key command asks of the session. Commands whose view is
     /// not built yet ask nothing.
     fn keyed(&self, command: keys::Command) -> Option<Action> {
@@ -986,6 +1000,7 @@ impl App {
                 Some(Sheet::Settings) => Action::Sheet(None),
                 _ => Action::Sheet(Some(Sheet::Settings)),
             },
+            K::AddTrack => Action::Pick,
             K::Track(n) => {
                 let at = usize::from(n).checked_sub(1)?;
                 Action::Select(Select::Track(self.session.project().tracks().get(at)?.seq))
@@ -1202,14 +1217,15 @@ impl App {
                 core::mem::replace(&mut self.views.area, area) != area || shut
             }
             Action::Bank(bank) => core::mem::replace(&mut self.views.wheel.bank, bank) != bank,
-            Action::Panels(mut open) => {
-                // A narrow window has room for one drawer: the newest.
-                let was = self.views.panels;
-                if open.instrument && open.effects && stage::narrow(self.window) {
-                    open.instrument = !was.instrument;
-                    open.effects = was.instrument;
-                }
-                core::mem::replace(&mut self.views.panels, open) != open
+            Action::Panels(open) => self.open(open),
+            Action::Pick => {
+                self.views.instrument.pick();
+                let open = Panels {
+                    instrument: true,
+                    ..self.views.panels
+                };
+                self.open(open);
+                true
             }
             Action::Select(change) => {
                 self.views.seq.pinned |= matches!(change, Select::Bar(_));
