@@ -309,7 +309,9 @@ impl Page {
                 if let Some(key) = Key::from_name(name) {
                     events.push(Event::Key {
                         key,
-                        physical_key: Key::from_name(code).filter(|_| !code.is_empty()),
+                        // A keyboard that gives no place (some virtual
+                        // ones, a driver's) keys shortcuts by the name.
+                        physical_key: Key::from_name(code).or(Some(key)),
                         pressed: down,
                         repeat,
                         modifiers,
@@ -982,9 +984,10 @@ mod tests {
             b
         };
         let mut r = Records::default();
-        // A layout that puts Z where Y is, and a key with no code.
+        // A layout that puts Z where Y is, and keys with no place.
         r.push(input::KEY, &key("KeyY", "Z"))
-            .push(input::KEY, &key("", "Enter"));
+            .push(input::KEY, &key("", "Enter"))
+            .push(input::KEY, &key("Unidentified", " "));
         let (input, _, malformed) = read(&mut Page::default(), &r);
         assert_eq!(malformed, None);
         let keys: Vec<_> = (input.events.iter())
@@ -1000,7 +1003,11 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            [(Key::Z, Some(Key::Y), true), (Key::Enter, None, true)]
+            [
+                (Key::Z, Some(Key::Y), true),
+                (Key::Enter, Some(Key::Enter), true),
+                (Key::Space, Some(Key::Space), true)
+            ]
         );
         let mut r = Records::default();
         r.push(input::KEY, &key("KeyY", "Z")[..18]);
