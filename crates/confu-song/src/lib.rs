@@ -25,6 +25,7 @@ mod command;
 mod compile;
 mod edit;
 mod error;
+mod full;
 mod layout;
 mod lights;
 mod morph;

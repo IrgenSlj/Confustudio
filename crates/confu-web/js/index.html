@@ -82,7 +82,7 @@ const unable = unsupported();
 // choice lasts the visit.
 const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; } };
 const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
-const song = unable ? '' : await (await fetch('song.json', { cache: 'no-cache' })).text();
+const query = new URLSearchParams(location.search);
 let ui;
 line('host', NOTE.HOST)(lacking);
 if (unable) tell(unable);
@@ -91,8 +91,13 @@ else try {
   // switched to.
   const LOOK = 'confu.theme';
   const SETTINGS = 'confu.settings';
-  const theme = new URLSearchParams(location.search).get('theme') ?? kept(LOOK);
-  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
+  const theme = query.get('theme') ?? kept(LOOK);
+  const songMode = query.get('demo') === 'full';
+  const file = songMode ? 'full-track.json' : 'song.json';
+  const response = await fetch(file, { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
+  const song = await response.text();
+  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, songMode, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);
   for (const id of ['state', 'told', 'press', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);

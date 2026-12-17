@@ -347,6 +347,15 @@ struct Grip {
 impl App {
     /// Opens `project` and queues the engine's first load.
     pub fn new(project: Project) -> Self {
+        Self::with_song_mode(project, false)
+    }
+
+    /// Opens a project, optionally cuing the first song's arrangement.
+    pub(crate) fn with_song_mode(project: Project, song_mode: bool) -> Self {
+        let mut session = Session::new(project);
+        if song_mode {
+            session.cue_to(Cue::arrangement(session.project()));
+        }
         let ctx = Context::default();
         ctx.enable_accesskit();
         // The stage zooms the device whole; egui's own zoom would reflow
@@ -362,7 +371,7 @@ impl App {
         };
         let font = Font::built_in().expect("the built-in dot font reads");
         let mut app = Self {
-            session: Session::new(project),
+            session,
             ctx,
             tokens,
             icons: Icons::built_in().expect("the built-in icons read"),

@@ -31,16 +31,17 @@ USAGE:
         tape-stop gestures. The default 16-second render includes all four
         presses.
 
-    confu song
-        Print the factory project as JSON, e.g. to edit by hand and render.
+    confu song [full]
+        Print the factory project as JSON, e.g. to edit by hand and render;
+        with full, the web playtest arrangement.
 
     confu open FILE.json
         Open a saved project (any version, migrating older ones) and print
         it in the current format.
 
-    confu compile FILE.json
-        Open a saved project (any version) and print the patch its first
-        song compiles to.
+    confu compile FILE.json [--song-mode]
+        Print the first song as a patch. With --song-mode, play the
+        arrangement instead of repeating its first pattern.
 
     confu measure [--write-golden [PATH]]
         Print the module report (level, loudness, quality bar per module) and
@@ -75,10 +76,17 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("render") => render(&args[1..]),
         Some("measure") => measure_command(&args[1..]),
-        Some("song") => {
-            println!("{}", confu_song::Project::factory().to_json());
-            Ok(())
-        }
+        Some("song") => match args.get(1).map(String::as_str) {
+            None => {
+                println!("{}", confu_song::Project::factory().to_json());
+                Ok(())
+            }
+            Some("full") => {
+                println!("{}", confu_song::Project::full_track().to_json());
+                Ok(())
+            }
+            Some(other) => Err(format!("no song {other:?}: confu song [full]")),
+        },
         Some("open") => open_project(&args[1..]),
         Some("compile") => compile_song(&args[1..]),
         Some("descriptors") => {
@@ -131,15 +139,24 @@ fn open_project(args: &[String]) -> Result<(), String> {
 }
 
 fn compile_song(args: &[String]) -> Result<(), String> {
-    println!("{}", song_patch(&read_file("compile", args)?)?);
+    let (song_mode, args) = match args.split_last() {
+        Some((last, files)) if last == "--song-mode" => (true, files),
+        _ => (false, args),
+    };
+    println!("{}", song_patch(&read_file("compile", args)?, song_mode)?);
     Ok(())
 }
 
 /// The patch a saved project of any version compiles to, as JSON: its
-/// first song, cued at its first pattern.
-fn song_patch(text: &str) -> Result<String, String> {
+/// first song, cued at its first pattern or in song mode.
+fn song_patch(text: &str, song_mode: bool) -> Result<String, String> {
     let project = confu_legacy::open(text).map_err(|e| e.to_string())?;
-    Ok(confu_song::compile(&project, confu_song::Cue::first(&project)).to_json())
+    let cue = if song_mode {
+        confu_song::Cue::arrangement(&project)
+    } else {
+        confu_song::Cue::first(&project)
+    };
+    Ok(confu_song::compile(&project, cue).to_json())
 }
 
 /// The patch `confu render` uses without a patch file: one oscillator.
@@ -213,7 +230,7 @@ fn render(args: &[String]) -> Result<(), String> {
             std::fs::read_to_string(&path).map_err(|why| format!("cannot read {path}: {why}"))?;
         // A saved song has a `version`; anything else is a patch.
         let text = if confu_engine::json::parse(&text)?.get("version").is_some() {
-            song_patch(&text)?
+            song_patch(&text, false)?
         } else {
             text
         };

@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! const ui = ui_create();
-//! write the song's JSON at ui_input(ui, n); ui_open(ui, n)      0: opened
+//! write the song's JSON at ui_input(ui, n); ui_open(ui, n, song_mode)  0: opened
 //! write a theme's name at ui_input(ui, n); ui_theme(ui, n)     1: worn
 //! write the kept settings at ui_input(ui, n); ui_settings(ui, n) 1: taken
 //! each frame: write input records at ui_input(ui, n);
@@ -72,11 +72,12 @@ pub unsafe extern "C" fn ui_input(ui: *mut Ui, len: u32) -> *mut u8 {
 /// Opens the song JSON in the first `len` input bytes, and queues the
 /// engine's first load for the next frame. 0 when it opened; otherwise the
 /// length of the reason at [`ui_output`], and the song open before stays.
+/// A nonzero `song_mode` cues the arrangement on the initial load.
 ///
 /// # Safety
 /// `ui` comes from [`ui_create`] and is live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ui_open(ui: *mut Ui, len: u32) -> u32 {
+pub unsafe extern "C" fn ui_open(ui: *mut Ui, len: u32, song_mode: u32) -> u32 {
     // SAFETY: the caller passes a live interface, used by one thread.
     let Some(ui) = (unsafe { ui.as_mut() }) else {
         return 0;
@@ -89,7 +90,7 @@ pub unsafe extern "C" fn ui_open(ui: *mut Ui, len: u32) -> u32 {
         .and_then(|text| Project::from_json(text).map_err(|e| e.to_string()));
     match project {
         Ok(project) => {
-            ui.app = Some(App::new(project));
+            ui.app = Some(App::with_song_mode(project, song_mode != 0));
             0
         }
         Err(why) => {

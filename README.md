@@ -14,7 +14,7 @@ Svelte interface), kept on the `legacy` branch and the `legacy-final` tag.
 This branch is the rewrite: everything in Rust, the interface in egui on the
 web and natively, rebuilt from a ledger of every behaviour and proven
 against the legacy renders bit for bit. The plan is in
-[Architecture](./docs/ARCHITECTURE.md).
+[Architecture](./docs/ARCHITECTURE.md). The [full-track playtest](https://irgenslj.github.io/Confustudio/next/?demo=full) opens a five-section arrangement in song mode.
 
 ![GB-1: the touchscreen with the master EQ and meters, the performance strip, the mixer with a group bus, and the pedalboard](./docs/images/gb1.jpg)
 

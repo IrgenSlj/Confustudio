@@ -298,12 +298,12 @@ function program(gl, vertex, fragment) {
  * returning a frame's output records. */
 export class Module {
   /** Opens `song` (JSON) in the module's `exports`. */
-  constructor(exports, song) {
+  constructor(exports, song, songMode = false) {
     this.x = exports;
     this.ui = exports.ui_create();
     const bytes = new TextEncoder().encode(song);
     this.input(bytes);
-    const refused = exports.ui_open(this.ui, bytes.length);
+    const refused = exports.ui_open(this.ui, bytes.length, Number(songMode));
     if (refused) throw new Error(`the song did not open: ${this.text(refused)}`);
   }
 
@@ -367,7 +367,7 @@ export class Interface {
    * page kept, taking its input. Its controls are mirrored in `mirror`,
    * an element over the canvas, and what it says goes to `speech`, the
    * page's live region (mirror.js). */
-  static async start(canvas, { wasm, song, theme, settings, mirror, speech }) {
+  static async start(canvas, { wasm, song, songMode, theme, settings, mirror, speech }) {
     const response = await fetch(wasm, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
     // Compiled as it downloads, and kept compiled by the browser, where the
@@ -376,7 +376,7 @@ export class Interface {
     const { instance } = await (streams
       ? WebAssembly.instantiateStreaming(response, {})
       : WebAssembly.instantiate(await response.arrayBuffer(), {}));
-    const module = new Module(instance.exports, song);
+    const module = new Module(instance.exports, song, songMode);
     if (theme && !module.theme(theme)) console.warn(`No theme named ${theme}.`);
     if (settings) module.settings(settings);
     const ui = new Interface(canvas, module);

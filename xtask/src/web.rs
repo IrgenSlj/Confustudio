@@ -167,6 +167,10 @@ fn build(record: bool) -> Result<PathBuf> {
     }
     let song = site.join("song.json");
     write(&song, &output(&root, "cargo", &cli_args(&["song"]))?)?;
+    write(
+        &site.join("full-track.json"),
+        &output(&root, "cargo", &cli_args(&["song", "full"]))?,
+    )?;
     let song = song.to_string_lossy().into_owned();
     let patch = output(&root, "cargo", &cli_args(&["compile", &song]))?;
     write(&site.join("patch.json"), &patch)?;
@@ -180,6 +184,14 @@ fn build(record: bool) -> Result<PathBuf> {
 fn test(row: Option<&str>) -> Result {
     let root = root();
     let site = build(false)?;
+    let demo = site.join("full-track.json");
+    let demo = demo.to_string_lossy();
+    let demo_patch = output(
+        &root,
+        "cargo",
+        &cli_args(&["compile", &demo, "--song-mode"]),
+    )?;
+    write(&site.join("full-track.patch.json"), &demo_patch)?;
     let patch = site.join("patch.json").to_string_lossy().into_owned();
     let native = site.join("native.wav").to_string_lossy().into_owned();
     run(

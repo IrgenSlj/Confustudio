@@ -46,8 +46,8 @@ class Painter {
   }
 }
 
-function open(canvas = { style: {} }) {
-  const module = new Module(new WebAssembly.Instance(interfaceModule, {}).exports, song);
+function open(canvas = { style: {} }, project = song, songMode = false) {
+  const module = new Module(new WebAssembly.Instance(interfaceModule, {}).exports, project, songMode);
   const ui = new Interface(canvas, module, new Painter());
   ui.records.push(IN.RESIZE, 12, (v, at) => {
     v.setFloat32(at, 800, true);
@@ -76,6 +76,13 @@ test('the interface opens the song, draws it, and sends the engine the patch the
   assert.equal(ui.patch(), loads[0], 'a new engine starts from what was sent');
   ui.frame(16);
   assert.equal(loads.length, 1, 'an unchanged song is sent once');
+});
+
+test('the full-track playtest opens on its arrangement', () => {
+  const demo = read('full-track.json').toString('utf8');
+  const ui = open(undefined, demo, true);
+  ui.frame(0);
+  assert.deepEqual(JSON.parse(ui.patch()), JSON.parse(read('full-track.patch.json')));
 });
 
 test('the page puts on a theme by name', () => {

@@ -41,6 +41,14 @@ impl Cue {
         }
     }
 
+    /// The first song, with its arrangement enabled.
+    pub fn arrangement(project: &Project) -> Self {
+        Self {
+            song_mode: true,
+            ..Self::first(project)
+        }
+    }
+
     /// The song and the pattern's sequences; a song or pattern no longer in
     /// the project falls back to the first.
     fn resolve(self, project: &Project) -> (&Song, &Pattern) {
