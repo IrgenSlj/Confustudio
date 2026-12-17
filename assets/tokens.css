@@ -193,7 +193,7 @@
   --pal-print-gold: #be9f4a;
   --shadow-raise: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #3937360f, 0 4px 0 #d4d1ce, 0 5px 0 #39373629, 0 14px 20px -9px #39373673;
   --shadow-press: inset 0 2px 0 #ffffff80, 0 1px 0 #d4d1ce, 0 2px 5px -1px #39373647;
-  --shadow-well: inset 0 3px 5px -1px #3937364d, inset 0 -2px 0 #ffffffa6;
+  --shadow-well: inset 0 3px 5px -1px #3937364d, inset 0 0 6px 1px #39373640, inset 0 -2px 0 #ffffffa6;
   --shadow-device: inset 0 2px 0 #ffffff99, inset 0 -6px 0 #3937361f, 0 3px 0 #bab8b5, 0 12px 18px -8px #39373652, 0 44px 70px -30px #393736a6;
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffffb3;
   --shadow-screw: inset 0 1px 2px #00000059, inset 0 -1px 0 #ffffff40, 0 1px 0 #ffffff66;
@@ -324,7 +324,7 @@
   --acid-yellow: var(--pal-acid-yellow);
   --shadow-raise: inset 0 2px 0 #ffffff1c, inset 0 -2px 0 #00000059, 0 4px 0 #293758, 0 5px 0 #000000, 0 14px 20px -9px #000000d9;
   --shadow-press: inset 0 2px 0 #ffffff12, 0 1px 0 #293758, 0 2px 5px -1px #000000b3;
-  --shadow-well: inset 0 3px 5px -1px #000000c7, inset 0 -2px 0 #ffffff12;
+  --shadow-well: inset 0 3px 5px -1px #000000c7, inset 0 0 6px 1px #00000080, inset 0 -2px 0 #ffffff12;
   --shadow-device: inset 0 2px 0 #ffffff1a, inset 0 -6px 0 #00000073, 0 3px 0 #000000, 0 12px 18px -8px #000000b3, 0 44px 70px -30px #000000;
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffff14;
   --shadow-screw: inset 0 1px 2px #000000b3, 0 1px 0 #ffffff14;

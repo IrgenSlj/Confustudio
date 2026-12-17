@@ -7,15 +7,19 @@
 //! - a line, an offset with no blur or spread: the layer's colour over a
 //!   band at the edge it comes from, then the box's own fill over the box
 //!   moved by the offset, inside that band; it keeps the box's corners;
-//! - a soft line, the same with the moved box blurred;
+//! - a soft shadow, any layer with a blur: drawn as CSS draws it, all the
+//!   way round the box, from a small texture of its corners and edges;
 //! - a ring, a spread with no offset or blur: a stroke inside the edge.
 //!
 //! The band trick wants an opaque fill and bands that do not overlap: at
 //! most one band layer from each edge, which the sheets keep (tested).
 
 use egui::emath::Rot2;
-use egui::epaint::{CornerRadius, Mesh, RectShape, Shape, Stroke, StrokeKind};
-use egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2, pos2, vec2};
+use egui::epaint::{CornerRadius, Mesh, RectShape, Shape, Stroke, StrokeKind, Vertex};
+use egui::{
+    Color32, ColorImage, Id, Painter, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
+    pos2, vec2,
+};
 
 use crate::style::colour;
 use crate::tokens::{Layer, Rgba, Tokens};
@@ -27,8 +31,10 @@ pub(crate) const BLUR: f32 = 1.6;
 /// How an inset layer is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Inset {
-    /// A band at the top or bottom edge, sharp or soft.
+    /// A sharp band at the top or bottom edge.
     Band,
+    /// A blurred shadow all round.
+    Soft,
     /// A stroke inside the edge.
     Ring,
 }
@@ -36,16 +42,37 @@ pub enum Inset {
 impl Inset {
     /// How `layer` is drawn, or `None` if it is not one of the kinds.
     pub fn of(layer: &Layer) -> Option<Self> {
-        let [x, y] = layer.offset;
-        if !layer.inset || x != 0.0 {
+        if !layer.inset {
             return None;
         }
-        match (y == 0.0, layer.blur == 0.0, layer.spread) {
-            (false, _, s) if s <= 0.0 => Some(Self::Band),
-            (true, true, s) if s > 0.0 => Some(Self::Ring),
+        if layer.blur > 0.0 {
+            return Some(Self::Soft);
+        }
+        match (layer.offset, layer.spread) {
+            ([x, y], s) if x == 0.0 && y != 0.0 && s <= 0.0 => Some(Self::Band),
+            ([x, y], s) if x == 0.0 && y == 0.0 && s > 0.0 => Some(Self::Ring),
             _ => None,
         }
     }
+}
+
+/// How far `shadow`'s sharp outer layers hang under its box: a raised
+/// key's side.
+pub fn hang(shadow: &[Layer]) -> f32 {
+    (shadow.iter())
+        .filter(|l| !l.inset && l.blur == 0.0)
+        .map(|l| l.offset[1] + l.spread)
+        .fold(0.0, f32::max)
+}
+
+/// A key's face in its `slot`: the slot holds the face and the side its
+/// `shadow` hangs under it, so the floor shows as much under a key as
+/// round it. A key that stands with a side as `raised`'s and has lost
+/// some, pressed in, sinks by as much.
+pub fn face_in(slot: Rect, shadow: &[Layer], raised: &[Layer]) -> Rect {
+    let side = hang(shadow);
+    let sunk = (hang(raised) - side).max(0.0);
+    Rect::from_min_max(slot.min + vec2(0.0, sunk), slot.max - vec2(0.0, side))
 }
 
 /// A box the sheets draw: `fill` with `shadow`'s layers, outermost first.
@@ -76,38 +103,38 @@ pub fn faced_box(
             RectShape::filled(r, corners, colour(layer.colour)).with_blur_width(layer.blur * BLUR),
         );
     }
-    background(painter, rect, radius, (fill, face), rect, 0.0);
-    for layer in shadow.iter().rev().filter(|l| l.inset) {
+    background(painter, rect, radius, (fill, face), rect);
+    // A band repaints the background inside it, so the bands go first;
+    // the rest lie over them in the sheet's order, the first on top.
+    let inset = || shadow.iter().rev().filter(|l| l.inset);
+    for layer in inset().filter(|l| Inset::of(l) == Some(Inset::Band)) {
+        band(painter, rect, radius, (fill, face), layer);
+    }
+    for layer in inset() {
         match Inset::of(layer) {
-            Some(Inset::Band) => band(painter, rect, radius, (fill, face), layer),
+            Some(Inset::Soft) => soft(painter, rect, radius, layer),
             Some(Inset::Ring) => {
                 let stroke = Stroke::new(layer.spread, colour(layer.colour));
                 painter.rect_stroke(rect, radius, stroke, StrokeKind::Inside);
             }
-            None => {}
+            Some(Inset::Band) | None => {}
         }
     }
 }
 
-/// `fill` and `face` over `at`, softened by `blur`, the face laid as it
-/// lies over the box `of`.
+/// `fill` and `face` over `at`, the face laid as it lies over the box `of`.
 fn background(
     painter: &Painter,
     at: Rect,
     radius: CornerRadius,
     (fill, face): (Rgba, Option<TextureId>),
     of: Rect,
-    blur: f32,
 ) {
-    painter.add(RectShape::filled(at, radius, colour(fill)).with_blur_width(blur));
+    painter.rect_filled(at, radius, colour(fill));
     if let Some(face) = face {
         let place = |p: Pos2| ((p - of.min) / of.size()).to_pos2();
         let uv = Rect::from_min_max(place(at.min), place(at.max));
-        painter.add(
-            RectShape::filled(at, radius, Color32::WHITE)
-                .with_blur_width(blur)
-                .with_texture(face, uv),
-        );
+        painter.add(RectShape::filled(at, radius, Color32::WHITE).with_texture(face, uv));
     }
 }
 
@@ -121,7 +148,7 @@ fn band(
     layer: &Layer,
 ) {
     let dy = layer.offset[1];
-    let reach = dy.abs() - layer.spread + layer.blur * BLUR + f32::from(radius_max(radius));
+    let reach = dy.abs() - layer.spread + f32::from(radius_max(radius));
     let clip = if dy > 0.0 {
         Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + reach))
     } else {
@@ -130,7 +157,141 @@ fn band(
     let painter = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
     painter.rect_filled(rect, radius, colour(layer.colour));
     let (moved, corners) = grow(rect.translate(vec2(0.0, dy)), radius, layer.spread);
-    background(&painter, moved, corners, fill, rect, layer.blur * BLUR);
+    background(&painter, moved, corners, fill, rect);
+}
+
+/// A soft inset layer's texture at one density: its corners and edges,
+/// with one row and one column through the middle that stretch over the
+/// rest of the box. Kept from frame to frame in the context's memory.
+#[derive(Clone)]
+struct Soft {
+    /// The density it was drawn at, and the last other one asked for and
+    /// in which frame: one asked for again in a later frame has settled,
+    /// so a pinch does not redraw it every frame.
+    scale: f32,
+    wanted: (f32, u64),
+    /// The pixels from its edge to the middle row and column, across and
+    /// down.
+    corner: [usize; 2],
+    texture: TextureHandle,
+}
+
+/// A soft inset `layer` over `rect` rounded by `radius`.
+fn soft(painter: &Painter, rect: Rect, radius: CornerRadius, layer: &Layer) {
+    let ctx = painter.ctx();
+    let ppp = ctx.pixels_per_point();
+    let zone = soft_zone(layer, radius).min(rect.size() / 2.0);
+    let c = layer.colour;
+    let look = [
+        layer.offset[0],
+        layer.offset[1],
+        layer.blur,
+        layer.spread,
+        zone.x,
+        zone.y,
+    ];
+    let id = Id::unique((
+        "soft-inset",
+        [c.r, c.g, c.b, c.a],
+        radius,
+        look.map(f32::to_bits),
+    ));
+    let frame = ctx.cumulative_frame_nr();
+    let mut kept = ctx.data(|d| d.get_temp::<Soft>(id));
+    let redraw = match &mut kept {
+        None => true,
+        Some(kept) if kept.scale == ppp => false,
+        Some(kept) if kept.wanted.0 == ppp => kept.wanted.1 != frame,
+        Some(kept) => {
+            // Its next frame tells whether the density has settled.
+            kept.wanted = (ppp, frame);
+            ctx.request_repaint();
+            false
+        }
+    };
+    let kept = match kept {
+        Some(kept) if !redraw => kept,
+        _ => {
+            let (image, corner) = soft_image(layer, radius, zone, ppp);
+            let texture = ctx.load_texture("soft-inset", image, TextureOptions::LINEAR);
+            Soft {
+                scale: ppp,
+                wanted: (ppp, frame),
+                corner,
+                texture,
+            }
+        }
+    };
+    let [cx, cy] = kept.corner.map(|c| c as f32);
+    let (inx, iny) = (cx / kept.scale, cy / kept.scale);
+    let xs = [
+        rect.left(),
+        rect.left() + inx,
+        rect.right() - inx,
+        rect.right(),
+    ];
+    let ys = [
+        rect.top(),
+        rect.top() + iny,
+        rect.bottom() - iny,
+        rect.bottom(),
+    ];
+    let us = [0.0, cx, cx + 1.0, 2.0 * cx + 1.0].map(|u| u / (2.0 * cx + 1.0));
+    let vs = [0.0, cy, cy + 1.0, 2.0 * cy + 1.0].map(|v| v / (2.0 * cy + 1.0));
+    let mut mesh = Mesh::with_texture(kept.texture.id());
+    for (y, v) in ys.into_iter().zip(vs) {
+        for (x, u) in xs.into_iter().zip(us) {
+            mesh.vertices.push(Vertex {
+                pos: pos2(x, y),
+                uv: pos2(u, v),
+                color: Color32::WHITE,
+            });
+        }
+    }
+    for j in 0..3 {
+        for i in 0..3 {
+            let a = j * 4 + i;
+            mesh.add_triangle(a, a + 1, a + 5);
+            mesh.add_triangle(a, a + 5, a + 4);
+        }
+    }
+    painter.add(mesh);
+    ctx.data_mut(|d| d.insert_temp(id, kept));
+}
+
+/// How far in from a box's edge a soft inset `layer` changes: past its
+/// corners, its offset and spread, and three of its blur's spreads.
+fn soft_zone(layer: &Layer, radius: CornerRadius) -> Vec2 {
+    let [x, y] = layer.offset.map(f32::abs);
+    let reach = f32::from(radius_max(radius)) + x.max(y) + layer.spread.max(0.0);
+    Vec2::splat(reach + 1.5 * layer.blur + 1.0)
+}
+
+/// A soft inset `layer` at `scale` pixels a point: a box `zone` from each
+/// edge to its middle, as CSS draws it, the layer's colour outside the
+/// box moved by its offset and shrunk by its spread, blurred, inside the
+/// box. And the pixels from its edge to the middle row and column.
+fn soft_image(
+    layer: &Layer,
+    radius: CornerRadius,
+    zone: Vec2,
+    scale: f32,
+) -> (ColorImage, [usize; 2]) {
+    let corner = [zone.x, zone.y].map(|z| (z * scale - 0.5).floor().max(0.0) as usize);
+    let [w, h] = corner.map(|c| 2 * c + 1);
+    let edge = Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32) / scale);
+    let (hole, holes) = grow(edge.translate(offset(layer)), radius, -layer.spread);
+    let ink = colour(layer.colour);
+    let mut pixels = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let p = pos2(x as f32 + 0.5, y as f32 + 0.5) / scale;
+            let inside = (depth(edge, radius, p) * scale + 0.5).clamp(0.0, 1.0);
+            let shade = inset_cover(depth(hole, holes, p), layer.blur);
+            pixels.push(ink.gamma_multiply(inside * shade));
+        }
+    }
+    (ColorImage::new([w, h], pixels), corner)
 }
 
 fn offset(layer: &Layer) -> Vec2 {
@@ -465,6 +626,95 @@ mod tests {
                     assert!(bands <= 1, "{theme} {name}: {bands} bands share an edge");
                 }
             }
+        }
+    }
+
+    fn well(theme: &str) -> Layer {
+        let tokens = Tokens::built_in(theme).expect("the built-in tokens read");
+        let soft = tokens
+            .shadows
+            .well
+            .iter()
+            .find(|l| Inset::of(l) == Some(Inset::Soft));
+        *soft.expect("a well's shadow is soft")
+    }
+
+    #[test]
+    fn a_soft_inset_shades_every_side_and_most_from_its_offset() {
+        let layer = well(STUDIO);
+        let radius = CornerRadius::same(6);
+        let zone = soft_zone(&layer, radius);
+        let (image, [cx, cy]) = soft_image(&layer, radius, zone, 2.0);
+        let [w, h] = image.resolution();
+        assert_eq!([w, h], [2 * cx + 1, 2 * cy + 1]);
+        let alpha = |x: usize, y: usize| image.pixels()[y * w + x].a();
+        // The middle row stretches down the whole box: its ends are the
+        // sides, shaded alike, as the top and bottom are not.
+        let (left, right) = (alpha(1, cy), alpha(w - 2, cy));
+        assert!(left > 0 && left == right, "{left} {right}");
+        let (top, bottom) = (alpha(cx, 1), alpha(cx, h - 2));
+        assert!(top > left && left > bottom, "{top} {left} {bottom}");
+        assert_eq!(alpha(cx, cy), 0, "the middle is clear");
+        assert_eq!(alpha(0, 0), 0, "outside the rounded corner");
+    }
+
+    #[test]
+    fn a_soft_inset_is_drawn_once_a_density() {
+        let ctx = egui::Context::default();
+        let layer = well(STUDIO);
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(300.0, 60.0));
+        let frame = |ppp: f32| {
+            let mut input = egui::RawInput::default();
+            let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            root.native_pixels_per_point = Some(ppp);
+            let mut output = ctx.run_ui(input, |ui| {
+                // Two boxes alike share one texture.
+                for dx in [0.0, 400.0] {
+                    let at = rect.translate(vec2(dx, 0.0));
+                    rounded_box(
+                        ui.painter(),
+                        at,
+                        CornerRadius::same(6),
+                        Rgba::hex(0xbab8b5ff),
+                        &[layer],
+                    );
+                }
+            });
+            let drawn = (output.textures_delta.set.iter())
+                .filter(|entry| *entry.0 != TextureId::default())
+                .count();
+            output.textures_delta.clear();
+            let again = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            (drawn, again.is_zero())
+        };
+        assert_eq!(frame(2.0).0, 1);
+        // egui asks for a second frame of its own as it starts.
+        assert_eq!(frame(2.0).0, 0, "kept");
+        assert_eq!(frame(2.0), (0, false), "at rest");
+        assert_eq!(
+            frame(2.5),
+            (0, true),
+            "the old one stretches, and a frame comes"
+        );
+        assert_eq!(frame(2.5).0, 1, "settled");
+        assert_eq!(frame(2.5), (0, false), "and then it rests");
+    }
+
+    #[test]
+    fn a_keys_face_leaves_its_side_room_in_its_slot() {
+        for theme in [STUDIO, "stage"] {
+            let s = Tokens::built_in(theme)
+                .expect("the built-in tokens read")
+                .shadows;
+            let (raise, press) = (hang(&s.raise), hang(&s.press));
+            assert!(raise > press && press > 0.0, "{theme}: {raise} {press}");
+            let slot = Rect::from_min_size(pos2(0.0, 100.0), vec2(80.0, 77.0));
+            let up = face_in(slot, &s.raise, &s.raise);
+            assert_eq!([up.top(), up.bottom() + raise], [slot.top(), slot.bottom()]);
+            let down = face_in(slot, &s.press, &s.raise);
+            assert_eq!(down.height(), up.height(), "pressed, it sinks whole");
+            assert_eq!(down.bottom() + press, slot.bottom());
+            assert_eq!(face_in(slot, &[], &[]), slot);
         }
     }
 

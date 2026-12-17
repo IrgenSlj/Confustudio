@@ -226,6 +226,9 @@ fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgb
     let painter = ui.painter();
     let on = key.on == Some(true);
     let lit = on || (key.enabled && r.is_pointer_button_down_on());
+    // The slot holds the key and its edge; a lit key is pressed in.
+    let stands: &[Layer] = if lit { &[] } else { &PAD_SHADOW };
+    let rect = paint::face_in(rect, stands, &PAD_SHADOW);
     if lit {
         let glow = Rgba {
             a: (f32::from(led.a) * LIT_GLOW_OPACITY) as u8,

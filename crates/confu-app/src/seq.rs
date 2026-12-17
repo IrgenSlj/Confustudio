@@ -786,7 +786,8 @@ pub(crate) fn id(index: usize) -> Id {
 fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, faces: &mut Faces) {
     let c = &tokens.colours;
     let mut painter = ui.painter().clone();
-    let mut rect = rect;
+    let stands: &[Layer] = if pad.within { &PAD_SHADOW } else { &OUT_SHADOW };
+    let mut rect = paint::face_in(rect, stands, stands);
     match pad.pressed {
         Some(true) => rect = Rect::from_center_size(rect.center(), rect.size() * HELD),
         Some(false) => rect = rect.translate(vec2(0.0, SINK)),
@@ -1020,6 +1021,7 @@ fn play_control(ui: &Ui, rect: Rect, key: &Note, asks: &mut Asks) {
 fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, faces: &mut Faces) {
     let c = &tokens.colours;
     let painter = ui.painter();
+    let rect = paint::face_in(rect, &PAD_SHADOW, &PAD_SHADOW);
     let rect = if key.struck {
         rect.translate(vec2(0.0, SINK))
     } else {

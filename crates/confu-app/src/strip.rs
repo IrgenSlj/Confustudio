@@ -402,7 +402,7 @@ const KIND: f32 = 12.0;
 const KIND_GAP: f32 = 4.0;
 /// A name takes two lines at most.
 const NAME_ROWS: usize = 2;
-/// A muted key's opacity.
+/// A muted key's legend opacity: the key itself stays solid.
 const OFF: f32 = 0.45;
 /// The add place's outline.
 const ADD_LINE: f32 = 1.5;
@@ -593,22 +593,23 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
     let (tokens, icons) = look;
     let (c, s) = (&tokens.colours, &tokens.styles);
     let [_, led] = light(face.track, c);
-    let mut painter = painter.clone();
-    if face.off {
-        painter.multiply_opacity(OFF);
-    }
     // The pads' own material, alike on every key: the current one is
-    // pressed in, the others stand raised.
-    let (fill, ink) = (c.pad, colour(c.pad_ink));
-    let mut shadow = if face.current {
-        tokens.shadows.press.to_vec()
+    // pressed in, the others stand raised. A muted key keeps its body and
+    // shadow; its light goes out and its legend fades.
+    let fade = if face.off { OFF } else { 1.0 };
+    let (fill, ink) = (c.pad, colour(c.pad_ink).gamma_multiply(fade));
+    let raised = &tokens.shadows.raise;
+    let stands = if face.current {
+        &tokens.shadows.press
     } else {
-        tokens.shadows.raise.to_vec()
+        raised
     };
+    let (slot, rect) = (rect, paint::face_in(rect, stands, raised));
+    let mut shadow = stands.to_vec();
     if face.lifted {
         shadow.insert(0, LIFT);
     }
-    paint::rounded_box(&painter, rect, KEY, fill, &shadow);
+    paint::rounded_box(painter, rect, KEY, fill, &shadow);
     if face.lifted {
         let ring = Stroke::new(RING, colour(led));
         painter.rect_stroke(rect, KEY, ring, StrokeKind::Outside);
@@ -622,7 +623,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
             se: wider(KEY.se),
         };
         let ring = Stroke::new(FOCUS, colour(c.focus));
-        painter.rect_stroke(rect.expand(FOCUS_GAP), around, ring, StrokeKind::Outside);
+        painter.rect_stroke(slot.expand(FOCUS_GAP), around, ring, StrokeKind::Outside);
     }
     let inner = Rect::from_min_max(
         rect.min + vec2(INSET, INSET),
@@ -647,7 +648,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         },
     });
     let corners = CornerRadius::same(STRIPE_CORNER);
-    paint::rounded_box(&painter, stripe, corners, lamp, halo.as_slice());
+    paint::rounded_box(painter, stripe, corners, lamp, halo.as_slice());
     // The name sits on the bottom; the number and kind halfway between the
     // light and where a name of two lines would start, so every key's
     // number lines up.
@@ -688,7 +689,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         pos2(right + KIND_GAP + KIND / 2.0, middle),
         vec2(KIND, KIND),
     );
-    icon.paint(&painter, kind, ink);
+    icon.paint(painter, kind, ink);
 }
 
 #[cfg(test)]
@@ -914,5 +915,47 @@ mod tests {
         assert_eq!(s.lifted(), None);
         assert!(s.idle());
         assert_eq!(s.up(1, 900.0, false), None);
+    }
+
+    #[test]
+    fn a_muted_key_keeps_its_body_and_fades_its_legend() {
+        let project = confu_song::Project::legacy_factory();
+        let track = &project.tracks()[0];
+        let tokens = Tokens::built_in("studio").expect("a built-in theme");
+        let icons = Icons::built_in().expect("the built-in icons read");
+        let c = &tokens.colours;
+        let paint = |off| {
+            let ctx = egui::Context::default();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let face = Face {
+                    track,
+                    index: 0,
+                    current: false,
+                    off,
+                    lifted: false,
+                };
+                let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(80.0, 72.0));
+                draw(ui.painter(), rect, &face, false, (&tokens, &icons));
+            });
+            output.textures_delta.clear();
+            let shapes = output.shapes.into_iter().map(|s| s.shape);
+            let body = shapes
+                .clone()
+                .any(|s| matches!(s, egui::Shape::Rect(r) if r.fill == colour(c.pad)));
+            let inks: Vec<u8> = (shapes.filter_map(|s| match s {
+                egui::Shape::Text(t) => Some(t.galley.job.sections[0].format.color.a()),
+                _ => None,
+            }))
+            .collect();
+            (body, inks)
+        };
+        let (body, inks) = paint(false);
+        assert!(body && inks.iter().all(|&a| a == 255), "{inks:?}");
+        let (body, inks) = paint(true);
+        assert!(body, "the key stays solid");
+        assert!(
+            !inks.is_empty() && inks.iter().all(|&a| a < 255),
+            "{inks:?}"
+        );
     }
 }
