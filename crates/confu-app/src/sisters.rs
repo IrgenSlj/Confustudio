@@ -36,6 +36,13 @@ const SWEEP: f32 = 135.0 * std::f32::consts::PI / 180.0;
 /// The dots round a knob.
 const DOTS: usize = 21;
 
+/// How wide a knob's dot is at most, in points.
+const DOT: f32 = 10.0;
+
+/// How far an endless knob turns for each step it clicks through, in
+/// radians.
+const CLICK: f32 = 15.0 * std::f32::consts::PI / 180.0;
+
 /// The controls of a sister product a finger works, painted for one
 /// place and zoom.
 #[derive(Default)]
@@ -142,13 +149,17 @@ struct Slide {
 }
 
 /// A control that turns, its ring of dots lit from its first dot or, if
-/// it is `bipolar`, from its top dot to where it points.
+/// it is `bipolar`, from its top dot to where it points. An endless knob
+/// `clicks` through steps, one a dot, its dots lit up to its place in a
+/// list.
 struct Knob {
     /// Where a finger takes it, in points.
     rect: Rect,
     /// What it turns about, in points.
     centre: Pos2,
     bipolar: bool,
+    /// Its steps, if it is endless, or 0.
+    clicks: u8,
     /// Where it starts, from 0 fully left to 1.
     start: f32,
     /// Its pointer, drawn where it starts.
@@ -172,13 +183,24 @@ impl Knob {
     }
 
     /// The place `t` comes to rest at: a bipolar knob falls into its
-    /// centre.
+    /// centre, an endless one into its nearest step.
     fn settle(&self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
-        match self.bipolar && (t - 0.5).abs() * TURN < DETENT {
-            true => 0.5,
-            false => t,
+        let steps = f32::from(self.clicks);
+        match () {
+            () if self.clicks > 0 => (t * steps).round() / steps,
+            () if self.bipolar && (t - 0.5).abs() * TURN < DETENT => 0.5,
+            () => t,
         }
+    }
+
+    /// How far its pointer has turned from where it starts, at `t`.
+    fn turn(&self, t: f32) -> Rot2 {
+        let whole = match self.clicks {
+            0 => 2.0 * SWEEP,
+            n => f32::from(n) * CLICK,
+        };
+        Rot2::from_angle((t - self.start) * whole)
     }
 }
 
@@ -246,6 +268,7 @@ pub fn live(
                 rect: dial.rect,
                 centre: dial.centre,
                 bipolar: dial.bipolar,
+                clicks: dial.clicks,
                 start: dial.start,
                 pointer: paint(&|i, _| dial.pointer.contains(&i)),
                 dots,
@@ -276,6 +299,7 @@ struct Dial {
     /// How far its dots stand from its centre.
     radius: f32,
     bipolar: bool,
+    clicks: u8,
     start: f32,
     /// The board's looks of its pointer.
     pointer: Vec<usize>,
@@ -296,11 +320,14 @@ impl Dial {
 
 /// The control of `kind` as a knob, if it turns. Its body is its item of
 /// most looks, a picture whose last line, with its round ends, is the
-/// pointer; its other boxes are its lit dots.
+/// pointer; its small boxes are its lit dots and its largest other box,
+/// if any, its cap. An endless knob starts where its dots are lit to.
 fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
-    if &*kind.kind != "knob" {
-        return None;
-    }
+    let clicks = match &*kind.kind {
+        "knob" => 0,
+        "encoder" => (DOTS - 1) as u8,
+        _ => return None,
+    };
     let own: Vec<(usize, &Placed)> = (board.looks.iter().enumerate())
         .filter(|(_, p)| p.control == Some(kind.control) && p.state == 0)
         .collect();
@@ -309,8 +336,19 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
     let looks: Vec<(usize, &Placed)> = (own.iter().copied())
         .filter(|(_, p)| p.item == body)
         .collect();
-    let centre = (looks.iter().map(|(_, p)| p.bounds))
-        .reduce(Rect::union)?
+    let others = || (own.iter().copied()).filter(|(_, p)| p.item != body);
+    let boxes = || others().filter(|(_, p)| matches!(p.look, Look::Box(_)));
+    // A look's bounds are its item's; a box's own rect is its own.
+    let rect_of = |p: &Placed| match &p.look {
+        Look::Box(b) => Some(b.rect),
+        _ => None,
+    };
+    let cap = boxes()
+        .filter_map(|(_, p)| rect_of(p))
+        .filter(|b| b.width() >= DOT)
+        .max_by(|a, b| a.area().total_cmp(&b.area()));
+    let centre = cap
+        .or_else(|| (looks.iter().map(|(_, p)| p.bounds)).reduce(Rect::union))?
         .center();
     let [.., (line, l), (_, a), (_, b)] = looks[..] else {
         return None;
@@ -318,12 +356,7 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
     if !matches!(l.look, Look::Art(_)) {
         return None;
     }
-    // A look's bounds are its item's; a round end's own box is its own.
-    let end = |p: &Placed| match &p.look {
-        Look::Box(b) => Some(b.rect.center()),
-        _ => None,
-    };
-    let (a, b) = (end(a)?, end(b)?);
+    let (a, b) = (rect_of(a)?.center(), rect_of(b)?.center());
     let (inner, outer) = if a.distance(centre) < b.distance(centre) {
         (a, b)
     } else {
@@ -331,9 +364,7 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
     };
     let along = outer - inner;
     let start = (along.x.atan2(-along.y) + SWEEP) / (2.0 * SWEEP);
-    let dots: Vec<(usize, &Placed)> = (own.iter().copied())
-        .filter(|(_, p)| p.item != body && matches!(p.look, Look::Box(_)))
-        .collect();
+    let dots: Vec<(usize, &Placed)> = boxes().filter(|(_, p)| p.bounds.width() < DOT).collect();
     let &(dot, first) = dots.first()?;
     let dot_at = first.bounds.center();
     let radius = dot_at.distance(centre);
@@ -343,7 +374,11 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
     };
     let mut drawn: Vec<usize> = dots.iter().map(|(_, p)| index(p.bounds.center())).collect();
     drawn.sort_unstable();
-    let bipolar = drawn.contains(&(DOTS / 2)) && !drawn.contains(&0);
+    let bipolar = clicks == 0 && drawn.contains(&(DOTS / 2)) && !drawn.contains(&0);
+    let start = match clicks {
+        0 => start,
+        _ => *drawn.last()? as f32 / (DOTS - 1) as f32,
+    };
     let rect = (own.iter().map(|(_, p)| p.bounds)).reduce(Rect::union)?;
     let pointer = vec![line, line + 1, line + 2];
     let hidden = (dots.iter().map(|&(i, _)| i))
@@ -357,6 +392,7 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
         centre,
         radius,
         bipolar,
+        clicks,
         start: start.clamp(0.0, 1.0),
         pointer,
         dot,
@@ -690,7 +726,7 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
         for k in knob.lit(t) {
             painter.extend(knob.dots[k].iter().cloned());
         }
-        let turn = Rot2::from_angle((t - knob.start) * 2.0 * SWEEP);
+        let turn = knob.turn(t);
         painter.extend(knob.pointer.iter().cloned().map(|mut s| {
             if t != knob.start {
                 turned(&mut s, turn, knob.centre);
@@ -1075,6 +1111,7 @@ mod knobs {
             rect: d.rect,
             centre: d.centre,
             bipolar: d.bipolar,
+            clicks: d.clicks,
             start: d.start,
             pointer: Vec::new(),
             dots: Vec::new(),
@@ -1101,6 +1138,25 @@ mod knobs {
             assert!(d.bipolar && (d.start - 0.5).abs() < 0.01, "{name}");
         }
         assert!(!find(Product::Mixer(4), "mic_level").bipolar);
+    }
+
+    #[test]
+    fn the_track_knob_clicks_through_a_list_and_starts_at_its_end() {
+        let d = find(Product::Player, "track_select");
+        assert_eq!((d.clicks, d.start, d.hidden.len()), (20, 1.0, DOTS + 3));
+        // The cap stands in the middle of its ring of dots.
+        let board = crate::product::board(Product::Player, false).unwrap();
+        let ring: Vec<f32> = (board.looks.iter())
+            .filter(|p| (31..=51).contains(&p.item))
+            .map(|p| p.bounds.center().distance(d.centre))
+            .collect();
+        let (lo, hi) = (ring.iter()).fold((f32::MAX, 0f32), |(l, h), &r| (l.min(r), h.max(r)));
+        assert!(ring.len() == DOTS && hi - lo < 0.5, "{ring:?}");
+        let k = knob(&d);
+        assert_eq!(k.settle(0.52), 0.5);
+        assert_eq!(k.lit(0.5), 0..=10);
+        let quarter = k.turn(1.0 - 6.0 / 20.0).angle();
+        assert!((quarter + 90f32.to_radians()).abs() < 1e-4);
     }
 
     #[test]
