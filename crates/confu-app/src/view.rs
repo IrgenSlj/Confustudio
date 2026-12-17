@@ -212,20 +212,15 @@ pub fn show(
             });
             speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
             let open = middle.views.panels;
+            // The tiles stay in reach under the screensaver: ready to play.
+            let tiles = (session, open);
+            let instrument = transport(ui, &chassis, tiles, tokens, icons, &mut asks.actions);
             let (saver, now, still) = glass.saver;
-            // The screensaver covers the whole screen, the tiles with it.
-            let saving = saver.shows();
-            let instrument = if saving {
-                egui::Id::NULL
-            } else {
-                let keys = (session, open);
-                transport(ui, &chassis, keys, tokens, icons, &mut asks.actions)
-            };
-            if saving {
+            if saver.shows() {
                 let playing = (glass.engine).is_some_and(|s| s.flags & status::PLAYING != 0);
                 let at = (saver, now, still);
                 let band = (session, tokens);
-                saver::show(ui, chassis.screen, band, at, playing, &mut asks.actions);
+                saver::show(ui, chassis.glass(), band, at, playing, &mut asks.actions);
             } else {
                 let place = (glass.engine, glass.settings);
                 screen::show(

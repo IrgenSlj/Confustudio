@@ -187,10 +187,13 @@ const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
 
 const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 
+/// Its code name, empty for now: it shows its plain name.
+const CODE_NAME: &str = "";
+
 /// Descriptor for `confu.ensemble`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.ensemble",
-    name: "Ensemble",
+    name: crate::named(CODE_NAME, "Ensemble"),
     version: 1,
     kind: ModuleKind::Effect,
     params: &PARAMS,

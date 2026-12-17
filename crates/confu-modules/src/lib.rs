@@ -35,6 +35,13 @@ pub mod saturator;
 pub mod seq;
 pub mod synth;
 
+/// A plain-named effect's display name: its code name once it has one,
+/// else its plain name. Delay, Reverb and Ensemble keep an empty code name
+/// for later.
+const fn named(code: &'static str, plain: &'static str) -> &'static str {
+    if code.is_empty() { plain } else { code }
+}
+
 /// One line per module: its feature, its file and how to make one. The
 /// descriptor (id, version, params, ports) lives beside the DSP in its file;
 /// this list yields [`REGISTRY`], [`create`] and the feature gate. Shipped

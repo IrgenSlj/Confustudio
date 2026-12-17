@@ -139,10 +139,13 @@ const OUTPUTS: [PortDescriptor; 2] = [
     },
 ];
 
+/// Its code name, empty for now: it shows its plain name.
+const CODE_NAME: &str = "";
+
 /// Descriptor for `confu.reverb`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.reverb",
-    name: "Reverb",
+    name: crate::named(CODE_NAME, "Reverb"),
     version: 5,
     kind: ModuleKind::Effect,
     params: &PARAMS,
