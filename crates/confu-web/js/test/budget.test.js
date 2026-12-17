@@ -24,9 +24,11 @@ const stress = read('stress.json').toString('utf8');
  * which the interface module is 1,353,000 (the platform plan's cost of
  * egui, its text crates built for size, and four font subsets) and the
  * engine 246,000; 1,667,309 by 2026-12-16. Raised with room for M6's
- * screens and the art's tiny sizes; set back to what it measures in
+ * screens and the art's tiny sizes; 1,878,637 by 2026-12-17 with the
+ * sister products' painter and controls, their faces fetched at idle and
+ * so outside it. Set back to what it measures in
  * pattern.F4.performance-pass. */
-const FIRST_LOAD_BYTES = 1_850_000;
+const FIRST_LOAD_BYTES = 1_900_000;
 /** From the interface's bytes to its first frame painted: compiling the
  * module, opening the song, laying out and shaping text into a fresh font
  * atlas. Measured 2026-12-12: 44 ms on a laptop. */

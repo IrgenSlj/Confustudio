@@ -39,7 +39,7 @@ use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
 use crate::play::{self, Function, Modes, Sound, Sounding};
-use crate::product::Product;
+use crate::product::{Change, Set};
 use crate::saver::{self, Saver};
 use crate::seq::{Focus, Kicks};
 use crate::settings::Settings;
@@ -54,8 +54,8 @@ use crate::wheel;
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// Put this product on the bench.
-    Product(Product),
+    /// Change the set, or the device of it on the bench.
+    Set(Change),
     /// A song edit: one undo step.
     Edit(Command),
     /// A press on a control in this frame, with its new value if it moved
@@ -292,8 +292,8 @@ pub struct App {
     full: bool,
     /// Where the device sits on the bench.
     stage: Stage,
-    /// The product on the bench.
-    product: Product,
+    /// The devices on the bench, and the one shown.
+    set: Set,
     /// The window and the pointer in the page's pixels.
     window: Vec2,
     pointer: Pos2,
@@ -392,7 +392,7 @@ impl App {
             switched: None,
             full: false,
             stage: Stage::FIT,
-            product: Product::Groovebox,
+            set: Set::default(),
             window: Vec2::ZERO,
             pointer: Pos2::ZERO,
             tapped: None,
@@ -488,7 +488,8 @@ impl App {
             scale,
             fit: bare && self.stage.zoom() > 1.0,
             zoom_in: bare && narrow && self.stage.zoom() < stage::MAX_ZOOM,
-            product: self.product,
+            product: self.set.product(),
+            set: self.set,
         };
         // A resting finger still holds its control, and its pad.
         for grip in &self.grips {
@@ -1246,8 +1247,29 @@ impl App {
                 self.view(stage)
             }
             Action::Fit => self.view(self.stage.refit()),
-            Action::Product(product) => {
-                self.product = product;
+            Action::Set(change) => {
+                let gone = match change {
+                    Change::Remove(at) => {
+                        let mut shown = self.set;
+                        shown.change(Change::Show(at));
+                        shown
+                            .slot()
+                            .filter(|&s| s < usize::from(crate::product::DECKS))
+                    }
+                    _ => None,
+                };
+                let before = self.set.product();
+                if !self.set.change(change) {
+                    return false;
+                }
+                // A PL-1 taken away leaves its place to the next one, fresh.
+                if let Some(slot) = gone {
+                    self.views.sisters.forget(slot);
+                }
+                let product = self.set.product();
+                if product == before {
+                    return true;
+                }
                 self.view(Stage::fit(product.size()))
             }
             Action::Area(area) => {

@@ -16,7 +16,6 @@ use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
 
 use crate::app::Action;
 use crate::mode::{Cx, Finger, Mode};
-use crate::product::Product;
 use crate::view::Asks;
 
 mod wheel;
@@ -676,15 +675,6 @@ fn rig(board: &Board, kind: &Kind, name: &str) -> Option<Rig> {
     })
 }
 
-/// The slot of `product`'s states.
-fn slot(product: Product) -> Option<usize> {
-    match product {
-        Product::Groovebox => None,
-        Product::Player => Some(0),
-        Product::Mixer(n) => Some(usize::from(n)),
-    }
-}
-
 /// A finger on a control.
 #[derive(Clone, Debug)]
 struct Held {
@@ -716,13 +706,13 @@ enum Grip {
 /// them.
 #[derive(Default)]
 pub struct State {
-    /// Each product's lamps' states, set on first showing.
-    states: [Vec<u8>; 5],
-    /// Each product's slides' places, set on first showing.
-    places: [Vec<f32>; 5],
-    /// Each product's knobs' places, set on first showing.
-    turns: [Vec<f32>; 5],
-    /// The product shown last frame, by slot.
+    /// Each slot's lamps' states, set on first showing.
+    states: [Vec<u8>; SLOTS],
+    /// Each slot's slides' places, set on first showing.
+    places: [Vec<f32>; SLOTS],
+    /// Each slot's knobs' places, set on first showing.
+    turns: [Vec<f32>; SLOTS],
+    /// The slot shown last frame.
     shown: usize,
     /// Its controls, as last drawn.
     live: Arc<Live>,
@@ -734,14 +724,18 @@ pub struct State {
     spin: wheel::Spin,
 }
 
-/// Draws the controls of `product` over its face as they stand, and asks
-/// for a zone each.
-pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks: &mut Asks) {
-    let Some(slot) = slot(product) else {
+/// Where controls keep their states: a place for each PL-1 deck, then
+/// one for each width of the mixer (see [`Set::slot`](crate::product::Set::slot)).
+const SLOTS: usize = 2 * crate::product::DECKS as usize;
+
+/// Draws the controls in `slot` over their face as they stand, and asks
+/// for a zone each. None for a device whose controls are not drawn here.
+pub fn show(ui: &Ui, slot: Option<usize>, live: Arc<Live>, state: &mut State, asks: &mut Asks) {
+    let Some(slot) = slot else {
         return;
     };
     if slot != state.shown {
-        // Another product: fingers on the old one go.
+        // Another device: fingers on the old one go.
         state.held.clear();
         state.spin = wheel::Spin::default();
         state.shown = slot;
@@ -834,6 +828,13 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
 }
 
 impl State {
+    /// A deck left the set: its slot starts again at rest when next shown.
+    pub fn forget(&mut self, slot: usize) {
+        self.states[slot].clear();
+        self.places[slot].clear();
+        self.turns[slot].clear();
+    }
+
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
@@ -1009,6 +1010,7 @@ impl Mode for State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::product::Product;
 
     /// A fader 100 points long, at the top.
     const FADER: Travel = Travel {
@@ -1210,6 +1212,7 @@ mod tests {
 #[cfg(test)]
 mod knobs {
     use super::*;
+    use crate::product::Product;
 
     /// The knob `name` of `product` as drawn.
     fn find(product: Product, name: &str) -> Dial {

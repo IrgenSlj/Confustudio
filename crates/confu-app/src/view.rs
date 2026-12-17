@@ -32,7 +32,7 @@ use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param, Target};
 use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
-use crate::product::{self, Product};
+use crate::product::{self, Product, Set};
 use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
@@ -158,6 +158,8 @@ pub struct Bench {
     pub zoom_in: bool,
     /// The product on the bench.
     pub product: Product,
+    /// The set it is one of.
+    pub set: Set,
 }
 
 /// What the screen's glass shows: the engine's last fresh status, and
@@ -211,7 +213,7 @@ pub fn show(
             room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
             let at = (bench.device, bench.scale);
             asks.actions
-                .extend(product::switch(ui, tokens, at, bench.product));
+                .extend(product::bar(ui, tokens, at, &bench.set));
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
@@ -219,7 +221,7 @@ pub fn show(
                 shell(ui.painter(), &chassis, tokens);
                 let live = product::face(ui, tokens, at, bench.product);
                 let sisters = &mut middle.views.sisters;
-                crate::sisters::show(ui, bench.product, live, sisters, asks);
+                crate::sisters::show(ui, bench.set.slot(), live, sisters, asks);
                 band(ui, head, row, |ui| {
                     wordmark(ui, tokens, &mut asks.actions);
                 });

@@ -67,10 +67,11 @@ test('the interface opens the song, draws it, and sends the engine the patch the
   const draws = log.find(([kind]) => kind === OUT.DRAWS);
   assert.ok(draws && draws[1] >= 32, 'it draws');
   // The screen's two pixels a point, times the device's fit in a narrow
-  // 800 by 600 window: its height less the band below and the margins.
+  // 800 by 600 window: its height less the band below, the set's bar
+  // above and the margins.
   const [what, ppp] = log.at(-1);
   assert.equal(what, 'paint');
-  assert.ok(Math.abs(ppp - (2 * (600 - 52 - 32)) / 1340) < 1e-4, `${ppp}`);
+  assert.ok(Math.abs(ppp - (2 * (600 - 52 - 44 - 32)) / 1340) < 1e-4, `${ppp}`);
   assert.equal(loads.length, 1);
   assert.deepEqual(JSON.parse(loads[0]), JSON.parse(patch));
   assert.equal(ui.patch(), loads[0], 'a new engine starts from what was sent');
@@ -111,9 +112,10 @@ test('the look the device switches to reaches the page to keep', () => {
   ui.ontheme = (name) => kept.push(name);
   let time = 0;
   ui.frame(time);
-  // The wordmark leads the keyboard order: CONFU, then studio.
-  time = press(ui, 'Tab', 'Tab', time);
-  time = press(ui, 'Tab', 'Tab', time);
+  // The set's bar leads the keyboard order with six keys: the two decks,
+  // the shown one's cross, the mixer and the two to add. Then the
+  // wordmark: CONFU, then studio.
+  for (let i = 0; i < 8; i++) time = press(ui, 'Tab', 'Tab', time);
   time = press(ui, 'Space', ' ', time);
   assert.deepEqual(kept, ['stage']);
   press(ui, 'Space', ' ', time);
@@ -201,7 +203,7 @@ test('the interface draws at the pixels the canvas holds, whatever the window sa
   t.after(() => ([globalThis.ResizeObserver, globalThis.devicePixelRatio] = was));
   const ui = open(canvas);
   ui.listen();
-  const fit = (600 - 52 - 32) / 1340;
+  const fit = (600 - 52 - 44 - 32) / 1340;
   const painted = (box) => {
     resized([{ contentRect: { width: 800, height: 600 }, devicePixelContentBoxSize: box && [box] }]);
     ui.frame(0);

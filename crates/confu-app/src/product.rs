@@ -1,7 +1,8 @@
 //! The products on the bench: GB-1, the groovebox; PL-1, the player;
 //! MX-1, the mixer with one to four channels, narrower for each one fewer.
-//! A test switch above the device's top edge picks one, until the setups
-//! that put several on the bench arrive.
+//! A set holds them: GB-1s and PL-1s as decks, each on a channel of MX-1.
+//! The bar above the device's top edge puts one on the bench, and adds
+//! and takes away decks.
 
 use std::sync::{Arc, OnceLock};
 
@@ -37,16 +38,6 @@ const CHANNEL: f32 = 131.88;
 const MIXER_SIDES: f32 = DEVICE.x - CHANNEL * CHANNELS as f32;
 
 impl Product {
-    /// Every choice on the switch, in its order.
-    pub const ALL: [Self; 6] = [
-        Self::Groovebox,
-        Self::Player,
-        Self::Mixer(1),
-        Self::Mixer(2),
-        Self::Mixer(3),
-        Self::Mixer(4),
-    ];
-
     /// The design size, in points. Every product stands as tall as GB-1,
     /// so any of them line up side by side.
     pub fn size(self) -> Vec2 {
@@ -56,32 +47,143 @@ impl Product {
         }
     }
 
-    /// The name on the switch.
+    /// The name on the bar.
     pub fn name(self) -> &'static str {
         match self {
             Self::Groovebox => "GB-1",
             Self::Player => "PL-1",
-            Self::Mixer(1) => "MX-1 ·1",
-            Self::Mixer(2) => "MX-1 ·2",
-            Self::Mixer(3) => "MX-1 ·3",
-            Self::Mixer(_) => "MX-1 ·4",
+            Self::Mixer(_) => "MX-1",
         }
     }
 }
 
-/// The test switch, centred above `device`, at its own size in pixels
-/// whatever the zoom.
-pub fn switch(
-    ui: &Ui,
-    tokens: &Tokens,
-    (device, scale): (Rect, f32),
-    on: Product,
-) -> Option<Action> {
+/// The most decks a set holds: one for each of the mixer's channels.
+pub const DECKS: u8 = CHANNELS;
+
+/// A deck: a GB-1 or a PL-1 on one of the mixer's channels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deck {
+    /// What it is.
+    pub product: Product,
+    /// Its own place for its controls' states while it stays in the set,
+    /// below [`DECKS`].
+    pub id: u8,
+}
+
+/// The devices of a set: up to [`DECKS`] decks in channel order, MX-1
+/// with a channel for each, and the one on the bench. View state, never
+/// song data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Set {
+    decks: [Deck; DECKS as usize],
+    len: u8,
+    /// The device on the bench: a deck's place, or `len` for the mixer.
+    on: u8,
+}
+
+/// A change to the set, from its bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Put the deck at this place, or the mixer past the last, on the bench.
+    Show(u8),
+    /// Add a deck of this product on a new last channel, and show it.
+    Add(Product),
+    /// Take away the deck at this place, while another stays.
+    Remove(u8),
+}
+
+impl Default for Set {
+    /// GB-1 on the first channel and PL-1 on the second, GB-1 shown.
+    fn default() -> Self {
+        let deck = |product, id| Deck { product, id };
+        let free = deck(Product::Groovebox, 0);
+        Self {
+            decks: [
+                deck(Product::Groovebox, 0),
+                deck(Product::Player, 1),
+                free,
+                free,
+            ],
+            len: 2,
+            on: 0,
+        }
+    }
+}
+
+impl Set {
+    /// The decks, in channel order.
+    pub fn decks(&self) -> &[Deck] {
+        &self.decks[..usize::from(self.len)]
+    }
+
+    /// The mixer, a channel for each deck.
+    pub fn mixer(&self) -> Product {
+        Product::Mixer(self.len)
+    }
+
+    /// The device on the bench: a deck's place, or past the last for the
+    /// mixer.
+    pub fn on(&self) -> u8 {
+        self.on
+    }
+
+    /// The product on the bench.
+    pub fn product(&self) -> Product {
+        self.decks()
+            .get(usize::from(self.on))
+            .map_or(self.mixer(), |d| d.product)
+    }
+
+    /// Where the controls of the sister device on the bench keep their
+    /// states: a PL-1 deck's own place, or the mixer's for its width.
+    /// None for GB-1, which keeps its own.
+    pub fn slot(&self) -> Option<usize> {
+        match self.decks().get(usize::from(self.on)) {
+            Some(Deck {
+                product: Product::Player,
+                id,
+            }) => Some(usize::from(*id)),
+            Some(_) => None,
+            None => Some(usize::from(DECKS + self.len - 1)),
+        }
+    }
+
+    /// Makes `change`: whether the set or the device on the bench changed.
+    pub fn change(&mut self, change: Change) -> bool {
+        let before = *self;
+        match change {
+            Change::Show(at) => self.on = at.min(self.len),
+            Change::Add(product) if self.len < DECKS && product != self.mixer() => {
+                let taken = |id| self.decks().iter().any(|d| d.id == id);
+                let id = (0..DECKS).find(|&id| !taken(id)).unwrap_or(0);
+                self.decks[usize::from(self.len)] = Deck { product, id };
+                self.on = self.len;
+                self.len += 1;
+            }
+            Change::Remove(at) if self.len > 1 && at < self.len => {
+                self.decks[usize::from(at)..usize::from(self.len)].rotate_left(1);
+                self.len -= 1;
+                // The bench keeps its device, or takes the one before.
+                if self.on > at || self.on == self.len {
+                    self.on = self.on.saturating_sub(1).min(self.len);
+                }
+            }
+            _ => {}
+        }
+        *self != before
+    }
+}
+
+/// The set's bar, centred above `device`, at its own size in pixels
+/// whatever the zoom: a key for each deck, named for its product and
+/// channel, then the mixer's; a cross after the deck on the bench while
+/// another stays; a key to add each kind of deck while there is room.
+pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) -> Option<Action> {
     let (c, s) = (&tokens.colours, &tokens.sizes);
     let point = 1.0 / scale;
     let label = &tokens.styles.label_11;
     let mut picked = None;
-    egui::Area::new(Id::unique("product switch"))
+    egui::Area::new(Id::unique("set bar"))
         .order(Order::Foreground)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(device.center_top() - vec2(0.0, s.space_2 * point))
@@ -89,20 +191,44 @@ pub fn switch(
         .show(ui.ctx(), |ui| {
             ui.spacing_mut().item_spacing = vec2(s.space_1, 0.0) * point;
             ui.spacing_mut().button_padding = vec2(s.space_3, 0.0) * point;
+            let mut key = |ui: &mut Ui, word: &str, lit: bool, change| {
+                let ink = if lit { c.milk_50 } else { c.ink };
+                let word = egui::RichText::new(word)
+                    .size(label.size * point)
+                    .color(colour(ink));
+                let key = egui::Button::new(word)
+                    .fill(colour(if lit { c.ink_900 } else { c.body }))
+                    .stroke(Stroke::NONE)
+                    .corner_radius(round(s.radius_round))
+                    .min_size(vec2(0.0, (TOP - 2.0 * s.space_2) * point));
+                if ui.add(key).clicked() && !lit {
+                    picked = Some(Action::Set(change));
+                }
+            };
             ui.horizontal(|ui| {
-                for product in Product::ALL {
-                    let lit = product == on;
-                    let ink = if lit { c.milk_50 } else { c.ink };
-                    let word = egui::RichText::new(product.name())
-                        .size(label.size * point)
-                        .color(colour(ink));
-                    let key = egui::Button::new(word)
-                        .fill(colour(if lit { c.ink_900 } else { c.body }))
-                        .stroke(Stroke::NONE)
-                        .corner_radius(round(s.radius_round))
-                        .min_size(vec2(0.0, (TOP - 2.0 * s.space_2) * point));
-                    if ui.add(key).clicked() && !lit {
-                        picked = Some(Action::Product(product));
+                let on = set.on();
+                for (at, deck) in (0..).zip(set.decks()) {
+                    let name = format!("{} ·{}", deck.product.name(), at + 1);
+                    key(ui, &name, at == on, Change::Show(at));
+                    if at == on && set.decks().len() > 1 {
+                        key(ui, "×", false, Change::Remove(at));
+                    }
+                }
+                let channels = set.decks().len() as u8;
+                key(
+                    ui,
+                    Product::Mixer(1).name(),
+                    on == channels,
+                    Change::Show(channels),
+                );
+                if channels < DECKS {
+                    for product in [Product::Groovebox, Product::Player] {
+                        key(
+                            ui,
+                            &format!("+ {}", product.name()),
+                            false,
+                            Change::Add(product),
+                        );
                     }
                 }
             });
@@ -255,5 +381,44 @@ mod tests {
             .map(|n| n.trim().trim_matches('\''))
             .collect();
         assert_eq!(names, FILES);
+    }
+
+    #[test]
+    fn the_set_starts_two_decks_and_a_mixer_and_keeps_one_deck() {
+        let mut set = Set::default();
+        assert_eq!(set.mixer(), Product::Mixer(2));
+        assert_eq!(set.product(), Product::Groovebox);
+        assert_eq!(set.slot(), None);
+        // The mixer sits past the last deck, its slot after the decks'.
+        assert!(set.change(Change::Show(2)));
+        assert_eq!((set.product(), set.slot()), (Product::Mixer(2), Some(5)));
+        // Decks come up to four, each PL-1 with its own slot, and show.
+        assert!(set.change(Change::Add(Product::Player)));
+        assert!(set.change(Change::Add(Product::Groovebox)));
+        assert!(!set.change(Change::Add(Product::Player)));
+        assert_eq!(set.mixer(), Product::Mixer(4));
+        assert!(set.change(Change::Show(2)));
+        assert_eq!((set.product(), set.slot()), (Product::Player, Some(2)));
+        // Taking a deck before the one shown keeps it shown.
+        assert!(set.change(Change::Remove(0)));
+        assert_eq!((set.on(), set.slot()), (1, Some(2)));
+        // The last deck stays.
+        for _ in 0..3 {
+            set.change(Change::Remove(0));
+        }
+        assert_eq!(set.decks().len(), 1);
+        assert!(!set.change(Change::Remove(0)));
+        assert_eq!(set.mixer(), Product::Mixer(1));
+        assert!(set.on() <= 1);
+        // A slot freed takes the next PL-1.
+        set.change(Change::Add(Product::Player));
+        assert!(
+            set.decks()
+                .iter()
+                .map(|d| d.id)
+                .collect::<Vec<_>>()
+                .windows(2)
+                .all(|w| w[0] != w[1])
+        );
     }
 }
