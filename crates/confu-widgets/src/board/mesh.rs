@@ -83,10 +83,6 @@ impl Round {
         Self::new(self.rect.expand(d), radii)
     }
 
-    fn half(self) -> f32 {
-        self.rect.width().min(self.rect.height()) / 2.0
-    }
-
     /// `p`, moved inside the box if it is out.
     fn inside(self, p: Pos2) -> Pos2 {
         let r = self.rect;
@@ -319,14 +315,32 @@ pub(crate) fn shadow(mesh: &mut Mesh, pen: Pen, round: Round, layer: &Layer, alp
     );
     let r = r.grow(layer.spread);
     let w = (layer.blur * BLUR).max(pen.feather);
-    // A box narrower than its blur never reaches full strength.
-    let peak = (0.5 + r.half() / w).min(1.0);
+    let peak = peak(r.rect.size(), layer.blur);
     let ink = premul(layer.colour, alpha * peak);
     let white = pen.atlas.white();
     let mut rings = Rings::new(mesh, (arcs(r, pen.ppp, 1), [0, 0]));
     rings.ring(r.grow(w / 2.0), |p| p, |_| (Color32::TRANSPARENT, white));
     rings.ring(r.grow(-w / 2.0), |p| p, |_| (ink, white));
     rings.fan(r.rect.center(), |_| (ink, white));
+}
+
+/// How strong a box's shadow is at its centre. A box small beside its blur
+/// never reaches full strength: CSS blurs with a Gaussian of σ = blur / 2,
+/// which there covers erf(half / σ√2) of each side.
+fn peak(size: Vec2, blur: f32) -> f32 {
+    let reach = |side: f32| match blur {
+        0.0 => 1.0,
+        b => erf(side / 2.0 * std::f32::consts::SQRT_2 / b),
+    };
+    reach(size.x) * reach(size.y)
+}
+
+/// The error function, to within 2e-4 (Winitzki's approximation).
+fn erf(x: f32) -> f32 {
+    const A: f32 = 0.147;
+    let x2 = x * x;
+    let e = (-x2 * (4.0 / std::f32::consts::PI + A * x2) / (1.0 + A * x2)).exp();
+    (1.0 - e).max(0.0).sqrt().copysign(x)
 }
 
 /// A shadow inside `round`: the band between its outline and its outline
@@ -530,6 +544,15 @@ mod tests {
         r.grow(-6.0).ring((5, [3, 2]), &mut b);
         assert_eq!(a.len(), 4 * 6 + 2 * 3 + 2 * 2);
         assert_eq!(a.len(), b.len());
+    }
+
+    #[test]
+    fn a_wide_glow_round_a_small_dot_stays_faint() {
+        assert!((erf(1.0) - 0.8427).abs() < 2e-4 && erf(0.0) == 0.0);
+        // A 6-point dot under an 18-point blur, as the mixer's knob dots.
+        assert!((0.05..0.08).contains(&peak(vec2(6.0, 6.0), 18.0)));
+        assert!(peak(vec2(200.0, 60.0), 10.0) > 0.999);
+        assert_eq!(peak(vec2(6.0, 6.0), 0.0), 1.0);
     }
 
     #[test]

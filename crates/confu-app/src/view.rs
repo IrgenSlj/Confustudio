@@ -210,9 +210,8 @@ pub fn show(
             let all = (ui.max_rect(), CornerRadius::ZERO);
             room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
             let at = (bench.device, bench.scale);
-            let weight = (bench.product == Product::Player).then(|| middle.views.sisters.weight());
             asks.actions
-                .extend(product::switch(ui, tokens, at, (bench.product, weight)));
+                .extend(product::switch(ui, tokens, at, bench.product));
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);

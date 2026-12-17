@@ -93,11 +93,10 @@ The deck plays only when told to: it starts paused, after a load too.
 - **Finger and mouse drags are absolute:** the platter follows the
   finger's angle through a position follower, so a slow drag is a slow
   scratch. A flick throws the platter and its weight carries it.
-- **Weight** (the simulated resistance) is a knob beside the wheel:
-  platter mass, dry and viscous friction, how much the finger slips.
-  Heavier means the platter keeps turning after a throw and takes longer
-  to stop under the finger. Until the face has the knob, a slider in the
-  product switch's row stands in.
+- **Weight** (the simulated resistance) is the jog weight knob above
+  the wheel: platter mass, dry and viscous friction, how much the finger
+  slips. Heavier means the platter keeps turning after a throw and takes
+  longer to stop under the finger. Browsing tracks moves to the screen.
 - **Position mark:** a mark on the centre screen turns with the platter,
   so a still wheel shows where it stands.
 - **Touch strength:** where a screen reports touch pressure or area, a

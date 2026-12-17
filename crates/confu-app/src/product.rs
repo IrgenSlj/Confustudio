@@ -70,13 +70,12 @@ impl Product {
 }
 
 /// The test switch, centred above `device`, at its own size in pixels
-/// whatever the zoom, and with it a slider for the `weight` of PL-1's
-/// wheel while it shows.
+/// whatever the zoom.
 pub fn switch(
     ui: &Ui,
     tokens: &Tokens,
     (device, scale): (Rect, f32),
-    (on, weight): (Product, Option<&mut f32>),
+    on: Product,
 ) -> Option<Action> {
     let (c, s) = (&tokens.colours, &tokens.sizes);
     let point = 1.0 / scale;
@@ -105,15 +104,6 @@ pub fn switch(
                     if ui.add(key).clicked() && !lit {
                         picked = Some(Action::Product(product));
                     }
-                }
-                if let Some(weight) = weight {
-                    ui.add_space(s.space_3 * point);
-                    ui.spacing_mut().slider_width = 96.0 * point;
-                    let word = egui::RichText::new("JOG WEIGHT")
-                        .size(label.size * point)
-                        .color(colour(c.ink));
-                    ui.add(egui::Slider::new(weight, 0.0..=1.0).show_value(false));
-                    ui.label(word);
                 }
             });
         });
@@ -185,6 +175,9 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<&'static Board> {
 #[derive(Clone)]
 struct Painted {
     key: (Product, bool, Pos2, f32),
+    /// How full the font atlas stood once its words were laid out: less
+    /// now, and the atlas was cleared, its words pointing into nothing.
+    fill: f32,
     shapes: Arc<Vec<Shape>>,
     live: Arc<Live>,
     /// Held while the shapes are drawn.
@@ -210,9 +203,10 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
     };
     let key = (product, stage, device.min, scale);
     let id = Id::unique("sister face");
+    let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui
         .data(|d| d.get_temp::<Painted>(id))
-        .filter(|p| p.key == key);
+        .filter(|p| p.key == key && p.fill <= fill());
     let painted = kept.unwrap_or_else(|| {
         let ctx = ui.ctx();
         let atlas = board.atlas(ctx);
@@ -228,6 +222,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
         });
         let painted = Painted {
             key,
+            fill: fill(),
             shapes: Arc::new(shapes),
             live: Arc::new(live),
             _atlas: atlas,

@@ -12,7 +12,7 @@ use egui::emath::Rot2;
 use egui::epaint::Shape;
 use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
 
-use confu_widgets::board::{Board, Faces, Kind, Look, Placed, UNLIT};
+use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
 
 use crate::app::Action;
 use crate::mode::{Cx, Finger, Mode};
@@ -41,17 +41,13 @@ const DOTS: usize = 21;
 /// How wide a knob's dot is at most, in points.
 const DOT: f32 = 10.0;
 
-/// How far an endless knob turns for each step it clicks through, in
-/// radians.
-const CLICK: f32 = 15.0 * std::f32::consts::PI / 180.0;
-
 /// The key that plays and pauses, and the switch of the wheel's vinyl
 /// mode, in which a hand on top holds the record.
 const PLAY: &str = "play";
 const VINYL: &str = "jog_mode";
 
-/// The wheel's weight until a hand sets it, from 0 to 1.
-const WEIGHT: f32 = 0.5;
+/// The knob that sets how heavy the wheel is, from 0, light, to 1.
+const WEIGHT: &str = "jog_weight";
 
 /// The controls of a sister product a finger works, painted for one
 /// place and zoom.
@@ -68,6 +64,8 @@ pub struct Live {
     /// The lamps of play and of the wheel's vinyl mode.
     play: Option<usize>,
     vinyl: Option<usize>,
+    /// The knob that sets how heavy the wheel is.
+    weight: Option<usize>,
 }
 
 /// The wheel as drawn live, in app points.
@@ -182,23 +180,21 @@ struct Slide {
 }
 
 /// A control that turns, its ring of dots lit from its first dot or, if
-/// it is `bipolar`, from its top dot to where it points. An endless knob
-/// `clicks` through steps, one a dot, its dots lit up to its place in a
-/// list.
+/// it is `bipolar`, from its top dot to where it points.
 struct Knob {
     /// Where a finger takes it, in points.
     rect: Rect,
     /// What it turns about, in points.
     centre: Pos2,
     bipolar: bool,
-    /// Its steps, if it is endless, or 0.
-    clicks: u8,
     /// Where it starts, from 0 fully left to 1.
     start: f32,
     /// Its pointer, drawn where it starts.
     pointer: Vec<Shape>,
     /// Each dot lit, from the first.
     dots: Vec<Vec<Shape>>,
+    /// Each dot unlit, if it draws them, or none.
+    off: Vec<Vec<Shape>>,
 }
 
 impl Knob {
@@ -216,24 +212,18 @@ impl Knob {
     }
 
     /// The place `t` comes to rest at: a bipolar knob falls into its
-    /// centre, an endless one into its nearest step.
+    /// centre.
     fn settle(&self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
-        let steps = f32::from(self.clicks);
-        match () {
-            () if self.clicks > 0 => (t * steps).round() / steps,
-            () if self.bipolar && (t - 0.5).abs() * TURN < DETENT => 0.5,
-            () => t,
+        match self.bipolar && (t - 0.5).abs() * TURN < DETENT {
+            true => 0.5,
+            false => t,
         }
     }
 
     /// How far its pointer has turned from where it starts, at `t`.
     fn turn(&self, t: f32) -> Rot2 {
-        let whole = match self.clicks {
-            0 => 2.0 * SWEEP,
-            n => f32::from(n) * CLICK,
-        };
-        Rot2::from_angle((t - self.start) * whole)
+        Rot2::from_angle((t - self.start) * 2.0 * SWEEP)
     }
 }
 
@@ -302,24 +292,29 @@ pub fn live(
             });
             live.moved.extend(rig.moved);
         } else if let Some(dial) = dial(board, kind) {
-            let shapes = |i| paint(&|j, _| j == i);
-            let dot = shapes(dial.dot);
-            let dots = (0..DOTS)
-                .map(|k| {
-                    let by = dial.place(k) - dial.dot_at;
-                    let mut lit = dot.clone();
-                    lit.iter_mut().for_each(|s| s.translate(by));
-                    lit
-                })
-                .collect();
+            // One drawn dot, copied to every place round the knob.
+            let ring = |(look, at): (usize, Pos2)| -> Vec<Vec<Shape>> {
+                let dot = paint(&|j, _| j == look);
+                (0..DOTS)
+                    .map(|k| {
+                        let mut copy = dot.clone();
+                        copy.iter_mut()
+                            .for_each(|s| s.translate(dial.place(k) - at));
+                        copy
+                    })
+                    .collect()
+            };
+            if **name == *WEIGHT {
+                live.weight = Some(live.knobs.len());
+            }
             live.knobs.push(Knob {
                 rect: dial.rect,
                 centre: dial.centre,
                 bipolar: dial.bipolar,
-                clicks: dial.clicks,
                 start: dial.start,
                 pointer: paint(&|i, _| dial.pointer.contains(&i)),
-                dots,
+                dots: ring(dial.dot),
+                off: dial.off.map_or_else(Vec::new, ring),
             });
             live.turned.extend(dial.hidden);
         }
@@ -347,13 +342,13 @@ struct Dial {
     /// How far its dots stand from its centre.
     radius: f32,
     bipolar: bool,
-    clicks: u8,
     start: f32,
     /// The board's looks of its pointer.
     pointer: Vec<usize>,
     /// One lit dot's look, and its centre.
-    dot: usize,
-    dot_at: Pos2,
+    dot: (usize, Pos2),
+    /// One unlit dot's look and centre, if it draws its dots unlit too.
+    off: Option<(usize, Pos2)>,
     /// The looks it draws live: its dots, then its pointer.
     hidden: Vec<usize>,
 }
@@ -369,13 +364,12 @@ impl Dial {
 /// The control of `kind` as a knob, if it turns. Its body is its item of
 /// most looks, a picture whose last line, with its round ends, is the
 /// pointer; its small boxes are its lit dots and its largest other box,
-/// if any, its cap. An endless knob starts where its dots are lit to.
+/// if any, its cap. An endless knob starts where its dots are lit to:
+/// those in the first dot's colour.
 fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
-    let clicks = match &*kind.kind {
-        "knob" => 0,
-        "encoder" => (DOTS - 1) as u8,
-        _ => return None,
-    };
+    if &*kind.kind != "knob" {
+        return None;
+    }
     let own: Vec<(usize, &Placed)> = (board.looks.iter().enumerate())
         .filter(|(_, p)| p.control == Some(kind.control) && p.state == 0)
         .collect();
@@ -420,13 +414,21 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
         let v = at - centre;
         nearest((v.x.atan2(-v.y) + SWEEP) / (2.0 * SWEEP))
     };
-    let mut drawn: Vec<usize> = dots.iter().map(|(_, p)| index(p.bounds.center())).collect();
-    drawn.sort_unstable();
-    let bipolar = clicks == 0 && drawn.contains(&(DOTS / 2)) && !drawn.contains(&0);
-    let start = match clicks {
-        0 => start,
-        _ => *drawn.last()? as f32 / (DOTS - 1) as f32,
+    // A dot is drawn lit when it wears the first dot's colour.
+    let ink = |p: &Placed| match &p.look {
+        Look::Box(b) => match b.fills.first() {
+            Some(Fill::Solid(c)) => Some(*c),
+            _ => None,
+        },
+        _ => None,
     };
+    let (lit, unlit): (Vec<_>, Vec<_>) = dots.iter().partition(|(_, p)| ink(p) == ink(first));
+    let mut drawn: Vec<usize> = (lit.iter())
+        .map(|(_, p)| index(p.bounds.center()))
+        .collect();
+    let off = unlit.first().map(|&(i, p)| (i, p.bounds.center()));
+    drawn.sort_unstable();
+    let bipolar = drawn.contains(&(DOTS / 2)) && !drawn.contains(&0);
     let rect = (own.iter().map(|(_, p)| p.bounds)).reduce(Rect::union)?;
     let pointer = vec![line, line + 1, line + 2];
     let hidden = (dots.iter().map(|&(i, _)| i))
@@ -440,11 +442,10 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
         centre,
         radius,
         bipolar,
-        clicks,
         start: start.clamp(0.0, 1.0),
         pointer,
-        dot,
-        dot_at,
+        dot: (dot, dot_at),
+        off,
         hidden,
     })
 }
@@ -729,9 +730,8 @@ pub struct State {
     zones: Vec<u64>,
     /// The fingers on them.
     held: Vec<Held>,
-    /// PL-1's wheel as it turns, and how heavy it is, from 0 to 1.
+    /// PL-1's wheel as it turns.
     spin: wheel::Spin,
-    weight: Option<f32>,
 }
 
 /// Draws the controls of `product` over its face as they stand, and asks
@@ -787,7 +787,13 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
         painter.extend(moved(&slide.cap, by));
     }
     for (knob, &t) in live.knobs.iter().zip(turns.iter()) {
-        for k in knob.lit(t) {
+        let lit = knob.lit(t);
+        for (k, off) in knob.off.iter().enumerate() {
+            if !lit.contains(&k) {
+                painter.extend(off.iter().cloned());
+            }
+        }
+        for k in lit {
             painter.extend(knob.dots[k].iter().cloned());
         }
         let turn = knob.turn(t);
@@ -799,7 +805,7 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
         }));
     }
     if let Some(jog) = &live.jog {
-        let weight = state.weight.unwrap_or(WEIGHT);
+        let weight = live.weight.map_or(0.5, |k| turns[k]);
         let dt = ui.input(|i| i.stable_dt);
         state.spin.step(dt, live.on(live.play, values), weight);
         // The ring repeats every period: turning it by what is left of
@@ -828,11 +834,6 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
 }
 
 impl State {
-    /// How heavy PL-1's wheel is, from 0, light, to 1, heavy.
-    pub fn weight(&mut self) -> &mut f32 {
-        self.weight.get_or_insert(WEIGHT)
-    }
-
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
@@ -1222,10 +1223,10 @@ mod knobs {
             rect: d.rect,
             centre: d.centre,
             bipolar: d.bipolar,
-            clicks: d.clicks,
             start: d.start,
             pointer: Vec::new(),
             dots: Vec::new(),
+            off: Vec::new(),
         }
     }
 
@@ -1252,9 +1253,11 @@ mod knobs {
     }
 
     #[test]
-    fn the_track_knob_clicks_through_a_list_and_starts_at_its_end() {
-        let d = find(Product::Player, "track_select");
-        assert_eq!((d.clicks, d.start, d.hidden.len()), (20, 1.0, DOTS + 3));
+    fn the_weight_knob_lights_its_ring_up_to_its_pointer() {
+        let d = find(Product::Player, WEIGHT);
+        assert!(!d.bipolar && d.hidden.len() == DOTS + 3);
+        // It draws its dots unlit too, where the mixer's knobs draw none.
+        assert!(d.off.is_some() && find(Product::Mixer(4), "ch1_trim").off.is_none());
         // The cap stands in the middle of its ring of dots.
         let board = crate::product::board(Product::Player, false).unwrap();
         let ring: Vec<f32> = (board.looks.iter())
@@ -1273,10 +1276,8 @@ mod knobs {
             assert!(r.center().distance(d.centre) < 30.0, "{r:?}");
         }
         let k = knob(&d);
-        assert_eq!(k.settle(0.52), 0.5);
+        assert_eq!(k.settle(0.52), 0.52);
         assert_eq!(k.lit(0.5), 0..=10);
-        let quarter = k.turn(1.0 - 6.0 / 20.0).angle();
-        assert!((quarter + 90f32.to_radians()).abs() < 1e-4);
     }
 
     #[test]

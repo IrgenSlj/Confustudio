@@ -179,6 +179,9 @@ pub struct Label {
     pub ink: Rgba,
     /// Centred in the box, or from its left.
     pub centred: bool,
+    /// The widest the words may set, in points: wider, they close their
+    /// spacing, then shrink.
+    pub room: f32,
     /// Glow layers.
     pub glow: Vec<Layer>,
 }
@@ -452,10 +455,19 @@ impl Shapes {
     }
 
     fn label(&mut self, ctx: &Context, faces: &Faces, l: &Label, shift: Vec2) {
-        let galley = layout(ctx, faces, (&l.text, l.face, l.size, l.spacing), l.ink);
+        let set = |size, spacing| layout(ctx, faces, (&l.text, l.face, size, spacing), l.ink);
+        let mut galley = set(l.size, l.spacing);
+        if galley.size().x > l.room && l.spacing > 0.0 {
+            galley = set(l.size, 0.0);
+        }
+        if galley.size().x > l.room {
+            galley = set(l.size * l.room / galley.size().x, 0.0);
+        }
         let rect = l.rect.translate(shift);
         let size = galley.size();
-        let at = if l.centred {
+        // Loose words fill the box the design measured them in, so wider
+        // ones spread from its centre.
+        let at = if l.centred || size.x > rect.width() {
             rect.center() - size / 2.0
         } else {
             pos2(rect.left(), rect.center().y - size.y / 2.0)
@@ -481,19 +493,18 @@ impl Shapes {
                 a: (f32::from(layer.colour.a) * share) as u8,
                 ..layer.colour
             };
-            if layer.blur <= l.size * EDGE {
-                let r = (layer.blur / 2.0).max(0.5) * std::f32::consts::FRAC_1_SQRT_2;
-                for d in [vec2(r, r), vec2(r, -r), vec2(-r, r), vec2(-r, -r)] {
-                    edges.push(words(start + d, alpha(EDGE_INK)));
-                }
+            // The words again in the glow's colour, round the ink: four
+            // copies close in for a glow as tight as the strokes, eight on a
+            // ring a quarter of the blur out, short of a quarter of the size,
+            // for a wider one. Shaped as the letters, never as their box.
+            let (r, around, share) = if layer.blur <= l.size * EDGE {
+                ((layer.blur / 2.0).max(0.5), 4, EDGE_INK)
             } else {
-                let lit = Layer {
-                    colour: alpha(GLOW),
-                    ..*layer
-                };
-                let ink = Rect::from_min_size(at, size).shrink2(vec2(0.0, size.y * 0.2));
-                let round = mesh::Round::new(ink, [ink.height() / 2.0; 4]);
-                mesh::shadow(&mut self.mesh, self.pen, round, &lit, 1.0);
+                ((layer.blur / 4.0).min(l.size / 4.0), 8, RING_INK)
+            };
+            for k in 0..around {
+                let a = (k as f32 + 0.5) * std::f32::consts::TAU / around as f32;
+                edges.push(words(start + r * Vec2::angled(a), alpha(share)));
             }
         }
         self.flush();
@@ -527,14 +538,18 @@ impl Shapes {
     }
 }
 
-/// How much of a glow layer's colour a glyph's or a pen's glow keeps.
-const GLOW: f32 = 0.35;
+/// How much wider than the box the design measured loose words may set:
+/// the app's labels set about a quarter wider than the design's.
+const SLACK: f32 = 1.3;
 
 /// The widest glow, for its text's size, that hugs the letters.
 const EDGE: f32 = 0.25;
 
 /// How much of an edge glow's colour each of its four copies keeps.
-const EDGE_INK: f32 = 0.45;
+const EDGE_INK: f32 = 0.12;
+
+/// How much of a wider glow's colour each of its eight copies keeps.
+const RING_INK: f32 = 0.2;
 
 fn layout(
     ctx: &Context,
@@ -631,7 +646,8 @@ fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> 
         .map_or(0.0, |b| b * scale);
     // A key's own legend centres on it; loose text sits in a box of its
     // size unless it asks to centre.
-    let key = !fills.is_empty() || item.get("control").is_some();
+    let cap = !fills.is_empty();
+    let key = cap || item.get("control").is_some();
     if !fills.is_empty() || !shadows.is_empty() {
         looks.push(Look::Box(Boxed {
             rect,
@@ -645,7 +661,7 @@ fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> 
     }
     if let Some(text) = item.get("text") {
         looks.push(Look::Text(
-            label(text, rect, turn, scale, opacity, key).ok_or("text")?,
+            label(text, rect, turn, scale, opacity, (key, cap)).ok_or("text")?,
         ));
     }
     Ok(looks)
@@ -657,7 +673,7 @@ fn label(
     turn: f32,
     scale: f32,
     opacity: f32,
-    key: bool,
+    (key, cap): (bool, bool),
 ) -> Option<Label> {
     let size = text.get("size")?.as_f64()? as f32 * scale;
     let face = face(text.get("font")?.as_str()?)?;
@@ -694,6 +710,14 @@ fn label(
         spacing,
         ink,
         centred: key || text.get("align").and_then(Value::as_str) == Some("center"),
+        // A key's legend keeps a quarter of its height clear each side;
+        // other words may outgrow the box the design measured them in a
+        // little, as the app's labels set wider than the design's.
+        room: if cap {
+            rect.width() - size / 2.0
+        } else {
+            rect.width() * SLACK
+        },
         glow: layers(text.get("glow"), scale)?,
     })
 }
@@ -1000,6 +1024,20 @@ mod hand_off {
                 .collect();
             assert!(missing.is_empty(), "{} {missing:?}", board.size.x);
             assert!(board.ramps.len() < 512, "{}", board.ramps.len());
+        }
+    }
+
+    #[test]
+    fn every_label_has_room_for_a_letter_a_char_wide() {
+        for json in BOARDS {
+            let board = Board::parse(json).unwrap();
+            for l in board.looks.iter().filter_map(|l| match &l.look {
+                Look::Text(t) => Some(t),
+                _ => None,
+            }) {
+                let wide = l.text.chars().count() as f32 * l.size / 2.0;
+                assert!(l.room >= wide.min(l.size * 0.6), "{} {}", l.text, l.room);
+            }
         }
     }
 
