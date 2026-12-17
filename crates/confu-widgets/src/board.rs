@@ -564,7 +564,14 @@ fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> 
     };
     if kind == "svg" {
         let text = item.get("svg").and_then(Value::as_str).ok_or("svg")?;
-        return svg::read(text, bounds, ramps).ok_or("svg");
+        // An svg drawn in its carrier's space, not in its own box, says
+        // where the carrier stands.
+        let carrier = item.get("carrier").and_then(Value::as_array);
+        let at = carrier.map_or(bounds, |c| {
+            let n = |k: usize| c.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            Rect::from_min_size(pos2(n(0), n(1)), bounds.size())
+        });
+        return svg::read(text, at, ramps).ok_or("svg");
     }
     let mut looks = Vec::new();
     let radii = if kind == "circle" {

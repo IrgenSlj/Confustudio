@@ -70,12 +70,13 @@ impl Product {
 }
 
 /// The test switch, centred above `device`, at its own size in pixels
-/// whatever the zoom.
+/// whatever the zoom, and with it a slider for the `weight` of PL-1's
+/// wheel while it shows.
 pub fn switch(
     ui: &Ui,
     tokens: &Tokens,
     (device, scale): (Rect, f32),
-    on: Product,
+    (on, weight): (Product, Option<&mut f32>),
 ) -> Option<Action> {
     let (c, s) = (&tokens.colours, &tokens.sizes);
     let point = 1.0 / scale;
@@ -104,6 +105,15 @@ pub fn switch(
                     if ui.add(key).clicked() && !lit {
                         picked = Some(Action::Product(product));
                     }
+                }
+                if let Some(weight) = weight {
+                    ui.add_space(s.space_3 * point);
+                    ui.spacing_mut().slider_width = 96.0 * point;
+                    let word = egui::RichText::new("JOG WEIGHT")
+                        .size(label.size * point)
+                        .color(colour(c.ink));
+                    ui.add(egui::Slider::new(weight, 0.0..=1.0).show_value(false));
+                    ui.label(word);
                 }
             });
         });

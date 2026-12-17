@@ -19,6 +19,8 @@ use crate::mode::{Cx, Finger, Mode};
 use crate::product::Product;
 use crate::view::Asks;
 
+mod wheel;
+
 /// How far a cap goes down under a finger, in points.
 const PRESS: f32 = 2.0;
 
@@ -43,6 +45,14 @@ const DOT: f32 = 10.0;
 /// radians.
 const CLICK: f32 = 15.0 * std::f32::consts::PI / 180.0;
 
+/// The key that plays and pauses, and the switch of the wheel's vinyl
+/// mode, in which a hand on top holds the record.
+const PLAY: &str = "play";
+const VINYL: &str = "jog_mode";
+
+/// The wheel's weight until a hand sets it, from 0 to 1.
+const WEIGHT: f32 = 0.5;
+
 /// The controls of a sister product a finger works, painted for one
 /// place and zoom.
 #[derive(Default)]
@@ -52,8 +62,24 @@ pub struct Live {
     knobs: Vec<Knob>,
     /// The paint list's items the slides move, in order.
     moved: Vec<u16>,
-    /// The board's looks the knobs turn or light, in order.
+    /// The board's looks the knobs and the wheel turn or light, in order.
     turned: Vec<usize>,
+    jog: Option<Jog>,
+    /// The lamps of play and of the wheel's vinyl mode.
+    play: Option<usize>,
+    vinyl: Option<usize>,
+}
+
+/// The wheel as drawn live, in app points.
+struct Jog {
+    rect: Rect,
+    centre: Pos2,
+    /// The radius inside which a finger is on top.
+    top: f32,
+    edge: f32,
+    /// The grip ring, which turns, repeating every `period` radians.
+    ring: Vec<Shape>,
+    period: f32,
 }
 
 impl Live {
@@ -64,6 +90,13 @@ impl Live {
             .is_some_and(|c| self.lamps.iter().any(|l| l.control == c))
             || self.moved.binary_search(&p.item).is_ok()
             || self.turned.binary_search(&i).is_ok()
+    }
+
+    /// Whether `lamp`, a switch, is on in `states`.
+    fn on(&self, lamp: Option<usize>, states: &[u8]) -> bool {
+        lamp.is_some_and(
+            |i| matches!(self.lamps[i].act, Act::Light { on, .. } if states.get(i) == Some(&on)),
+        )
     }
 }
 
@@ -238,7 +271,22 @@ pub fn live(
     for kind in &board.kinds {
         let name = &board.controls[usize::from(kind.control)];
         if let Some(lamp) = lamp(board, &paint, kind, name) {
+            match &**name {
+                PLAY => live.play = Some(live.lamps.len()),
+                VINYL => live.vinyl = Some(live.lamps.len()),
+                _ => {}
+            }
             live.lamps.push(lamp);
+        } else if let Some(plan) = wheel::plan(board, kind) {
+            live.jog = Some(Jog {
+                rect: wheel::rect(&plan).translate(origin.to_vec2()),
+                centre: plan.centre + origin.to_vec2(),
+                top: plan.top,
+                edge: plan.edge,
+                ring: paint(&|i, _| plan.ring.binary_search(&i).is_ok()),
+                period: plan.period,
+            });
+            live.turned.extend(plan.ring);
         } else if let Some(rig) = rig(board, kind, name) {
             let moved = |_, p: &Placed| p.state == 0 && rig.moved.binary_search(&p.item).is_ok();
             let socket = rig.socket.map_or_else(Vec::new, |(item, by)| {
@@ -475,6 +523,16 @@ fn act(kind: &Kind, name: &str) -> Option<(Act, u8)> {
         _ => named(&["on", "muted", "stored"]).unwrap_or(0),
     };
     let act = match &*kind.kind {
+        // Play lights while the record plays, from stopped.
+        "key" if name == PLAY => {
+            let act = Act::Light {
+                off,
+                on,
+                row: None,
+                stays: false,
+            };
+            return Some((act, off));
+        }
         "key" => Act::Key {
             pressed: named(&["pressed"]),
         },
@@ -647,6 +705,8 @@ enum Grip {
     /// A knob, from how high the finger landed, and where the knob
     /// pointed then.
     Knob { knob: usize, at: f32, from: f32 },
+    /// The wheel, which keeps its hand in its spin.
+    Jog,
     /// Nothing: a newer finger took its slide.
     Let,
 }
@@ -669,6 +729,9 @@ pub struct State {
     zones: Vec<u64>,
     /// The fingers on them.
     held: Vec<Held>,
+    /// PL-1's wheel as it turns, and how heavy it is, from 0 to 1.
+    spin: wheel::Spin,
+    weight: Option<f32>,
 }
 
 /// Draws the controls of `product` over its face as they stand, and asks
@@ -680,6 +743,7 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
     if slot != state.shown {
         // Another product: fingers on the old one go.
         state.held.clear();
+        state.spin = wheel::Spin::default();
         state.shown = slot;
     }
     state.live = live;
@@ -734,9 +798,27 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
             s
         }));
     }
+    if let Some(jog) = &live.jog {
+        let weight = state.weight.unwrap_or(WEIGHT);
+        let dt = ui.input(|i| i.stable_dt);
+        state.spin.step(dt, live.on(live.play, values), weight);
+        // The ring repeats every period: turning it by what is left of
+        // one draws it at any angle.
+        let p = jog.period;
+        let turn = state.spin.angle - p * (state.spin.angle / p).round();
+        let turn = Rot2::from_angle(turn);
+        painter.extend(jog.ring.iter().cloned().map(|mut s| {
+            turned(&mut s, turn, jog.centre);
+            s
+        }));
+        if state.spin.moving() {
+            ui.ctx().request_repaint();
+        }
+    }
     let rects = (live.lamps.iter().map(|l| l.rect))
         .chain(live.slides.iter().map(|s| s.rect))
-        .chain(live.knobs.iter().map(|k| k.rect));
+        .chain(live.knobs.iter().map(|k| k.rect))
+        .chain(live.jog.as_ref().map(|j| j.rect));
     state.zones.clear();
     for (i, rect) in rects.enumerate() {
         let owner = Id::unique(("sister", i)).value();
@@ -746,6 +828,11 @@ pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks:
 }
 
 impl State {
+    /// How heavy PL-1's wheel is, from 0, light, to 1, heavy.
+    pub fn weight(&mut self) -> &mut f32 {
+        self.weight.get_or_insert(WEIGHT)
+    }
+
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
@@ -795,6 +882,23 @@ impl State {
                 let grip = if n < lamps {
                     let before = self.press(n);
                     Grip::Lamp { lamp: n, before }
+                } else if n == lamps + slides + self.live.knobs.len() {
+                    let Some(jog) = &self.live.jog else {
+                        return;
+                    };
+                    let r = (at - jog.centre).length();
+                    if r > jog.edge {
+                        Grip::Let
+                    } else {
+                        let vinyl = self.live.on(self.live.vinyl, &self.states[self.shown]);
+                        let touch = if r < jog.top && vinyl {
+                            wheel::Touch::Hold
+                        } else {
+                            wheel::Touch::Nudge
+                        };
+                        self.spin.grab(hold, touch, wheel::bearing(jog.centre, at));
+                        Grip::Jog
+                    }
                 } else if n >= lamps + slides {
                     // A newer finger takes the knob where it points.
                     let knob = n - lamps - slides;
@@ -848,10 +952,18 @@ impl State {
                         let k = &self.live.knobs[knob];
                         self.turns[self.shown][knob] = k.settle(from + (landed - at.y) / TURN);
                     }
+                    Grip::Jog => {
+                        if let Some(jog) = &self.live.jog {
+                            self.spin.drag(hold, wheel::bearing(jog.centre, at));
+                        }
+                    }
                     Grip::Lamp { .. } | Grip::Let => {}
                 }
             }
-            Finger::Up { hold } => self.held.retain(|h| h.hold != hold),
+            Finger::Up { hold } => {
+                self.spin.free(hold);
+                self.held.retain(|h| h.hold != hold);
+            }
             Finger::Cancel { hold } => {
                 let Some(h) = held(self, hold) else {
                     return;
@@ -864,6 +976,7 @@ impl State {
                     }
                     Grip::Slide { slide, from, .. } => self.places[self.shown][slide] = from,
                     Grip::Knob { knob, from, .. } => self.turns[self.shown][knob] = from,
+                    Grip::Jog => self.spin.free(hold),
                     Grip::Let => {}
                 }
             }
@@ -933,9 +1046,7 @@ mod tests {
         state.live = Arc::new(Live {
             lamps,
             slides: vec![fader],
-            knobs: Vec::new(),
-            moved: Vec::new(),
-            turned: Vec::new(),
+            ..Live::default()
         });
         state
     }
@@ -1152,6 +1263,15 @@ mod knobs {
             .collect();
         let (lo, hi) = (ring.iter()).fold((f32::MAX, 0f32), |(l, h), &r| (l.min(r), h.max(r)));
         assert!(ring.len() == DOTS && hi - lo < 0.5, "{ring:?}");
+        // Its pointer, drawn in its carrier's space, lies on its cap.
+        for &i in &d.pointer {
+            let r = match &board.looks[i].look {
+                Look::Box(b) => b.rect,
+                Look::Art(a) => a.icon.view,
+                _ => unreachable!(),
+            };
+            assert!(r.center().distance(d.centre) < 30.0, "{r:?}");
+        }
         let k = knob(&d);
         assert_eq!(k.settle(0.52), 0.5);
         assert_eq!(k.lit(0.5), 0..=10);
