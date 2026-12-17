@@ -131,6 +131,13 @@ fn board(product: Product, stage: bool) -> Option<&'static Board> {
             include_str!("../../../assets/boards/mx1-4ch-studio.json"),
         ),
         (Product::Mixer(4), true) => (7, include_str!("../../../assets/boards/mx1-4ch-stage.json")),
+        // The design draws no three-channel mixer: four less the last.
+        (Product::Mixer(3), stage) => {
+            static THREE: [OnceLock<Option<Board>>; 2] = [const { OnceLock::new() }; 2];
+            let four = board(Product::Mixer(4), stage)?;
+            let three = THREE[usize::from(stage)].get_or_init(|| four.without_channel(4));
+            return three.as_ref();
+        }
         _ => return None,
     };
     BOARDS[at].get_or_init(|| Board::parse(json).ok()).as_ref()

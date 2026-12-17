@@ -13,6 +13,7 @@
 //! fill there; an inner shadow is the band between the box and the box
 //! moved by the shadow's offset, its blur a ramp.
 
+mod cut;
 mod mesh;
 mod svg;
 
@@ -52,6 +53,8 @@ pub struct Placed {
     pub item: u16,
     /// Its control's place in [`Board::controls`], if it draws one.
     pub control: Option<u16>,
+    /// Its item's box on the device, turned and scaled as drawn.
+    pub bounds: Rect,
     /// What it draws.
     pub look: Look,
 }
@@ -284,10 +287,15 @@ impl Board {
                     board.controls.len() - 1
                 }) as u16
             });
+            let bounds = Rect::from_min_size(
+                pos2(number(item, "x"), number(item, "y")),
+                vec2(number(item, "w"), number(item, "h")),
+            );
             for look in read(item, &mut board.ramps).map_err(|what| Error::Item(i, what))? {
                 board.looks.push(Placed {
                     item: i as u16,
                     control,
+                    bounds,
                     look,
                 });
             }
@@ -521,6 +529,7 @@ fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> 
         pos2(number(item, "x"), number(item, "y")),
         vec2(number(item, "w"), number(item, "h")),
     );
+    // Parse reads the bounds again for each look it keeps.
     let kind = item.get("kind").and_then(Value::as_str).ok_or("kind")?;
     let scale = item.get("css_scale").and_then(Value::as_f64).unwrap_or(1.0) as f32;
     let transform = item.get("transform").and_then(Value::as_str).unwrap_or("");

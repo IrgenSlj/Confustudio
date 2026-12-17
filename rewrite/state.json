@@ -1,6 +1,6 @@
 {
   "milestone": "M5",
-  "tests": 1075,
+  "tests": 1077,
   "blocked": [
     {
       "row": "input.press-to-sound.devices",
