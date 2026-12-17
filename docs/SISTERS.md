@@ -247,9 +247,14 @@ song data.
 - **One GB-1 as two decks (A/B).** A second GB-1 deck may follow the
   first's song with its own transport and scene: two takes of one song on
   two channels. It costs a second song graph while both play. After S8.
-- **Views.** The whole set side by side; one device; a zoom inside a
-  device. Later, the screen split between two or three devices where the
-  device is fast enough.
+- **Views.** Two configurations:
+  - *One console*: one device fills the screen, the bar picks which, and
+    a zoom goes inside it. Built.
+  - *The whole set*: every device side by side in channel order, decks
+    then MX-1, at one scale. Zoom in and scroll horizontally across them;
+    a device keeps its own controls wherever it sits.
+  Later, the screen split between two or three devices where the device
+  is fast enough.
 
 ## 7. The loop
 

@@ -91,6 +91,24 @@ The named instruments use playable faces in the left Instrument rack.
 - **Layouts:** phone and desktop, keyboard reachable. Hold any track key to
   drag it; hold a group key to move the whole group.
 
+## The set: PL-1 and MX-1
+
+GB-1 has two sisters in the making: **PL-1**, a DJ player built on the
+sampler and the engine, and **MX-1**, a DJ mixer with one to four channels,
+built on GB-1's mixer. A set is up to four decks, GB-1s and PL-1s, each on
+a channel of MX-1. It starts with GB-1 and PL-1 into a two-channel MX-1,
+and the bar above the device adds and removes decks. The faces and their
+controls are built; the sound comes next, every control starting at rest,
+so a take recorded on GB-1 plays on PL-1 and mixes on MX-1 straight away.
+
+Two ways to see a set:
+- **One console.** One device fills the screen; the bar picks which. This
+  is the view built today.
+- **The whole set.** Every device laid out side by side, as on a DJ booth:
+  zoom in, and scroll across them horizontally. Planned.
+
+The faces, the wiring and the plan are in [the sister products](./docs/SISTERS.md).
+
 ## How the rewrite works
 
 - `rewrite/ledger.json` lists every behaviour: kept, changed, dropped or
@@ -132,6 +150,8 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
   milestones of the rewrite.
 - [Platform](./docs/PLATFORM.md): the product range, studio and DJ I/O,
   files and the open library.
+- [The sister products](./docs/SISTERS.md): PL-1, MX-1, the set and the
+  loop from GB-1's takes to the mixer.
 - [Control protocol](./docs/CONTROL-PROTOCOL.md): editing by every caller,
   the assistant included. [Touch](./docs/TOUCH.md): finger and navigation
   rules.

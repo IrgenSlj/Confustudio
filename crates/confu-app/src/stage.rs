@@ -13,7 +13,7 @@ pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
 /// How far its parts stand out past its right edge: the side keys, and
 /// the settings gear with the room it slides out into under a pointer.
 pub const OUTBOARD: f32 = 46.0;
-/// The bench kept above the device for the product switch, in window
+/// The bench kept above the device for the set's bar, in window
 /// pixels.
 pub const TOP: f32 = 44.0;
 /// The bench shown around the fitted device, in window pixels.
