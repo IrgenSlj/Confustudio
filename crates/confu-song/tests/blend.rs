@@ -1,7 +1,7 @@
 //! The first two-source monitoring and performance path.
 
 use confu_assets::{Sample, parse_key};
-use confu_engine::{Engine, Patch};
+use confu_engine::{Activity, Engine, Patch};
 use confu_modules::{MODULES, deck};
 use confu_song::{Cue, Project, SampleRef, blend::compile_blend, compile};
 
@@ -122,4 +122,25 @@ fn sisters_deck_seek_crossfades_during_play_and_queues_the_latest_position() {
             .carry(&different)
             .contains(&(blend.deck, different.deck))
     );
+}
+
+#[test]
+fn sisters_the_deck_sleeps_at_eof_and_wakes_for_a_cue() {
+    let project = Project::factory();
+    let (take, sample) = asset();
+    let blend = compile_blend(&project, Cue::first(&project), &take).unwrap();
+    let patch = Patch::from_json(&blend.patch.to_json(), &MODULES).unwrap();
+    let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
+    let slot = blend.deck as usize;
+    assert!(engine.install_sample(parse_key(&take.hash).unwrap(), sample));
+    assert!(engine.set_param_by_id(slot, "play", 1.0));
+    assert!(engine.write_data(slot, deck::SEEK, &[SOURCE_FRAMES as f32 - 40.0]));
+    for _ in 0..4 {
+        render(&mut engine);
+    }
+    assert_eq!(engine.activity(slot), Some(Activity::Asleep));
+    assert_eq!(render(&mut engine)[1], [[0.0; FRAMES]; 2]);
+    assert!(engine.write_data(slot, deck::SEEK, &[100.0]));
+    assert!(render(&mut engine)[1][0].iter().any(|&x| x > 0.05));
+    assert_ne!(engine.activity(slot), Some(Activity::Asleep));
 }

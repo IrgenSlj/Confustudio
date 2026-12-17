@@ -265,6 +265,13 @@ impl Module for Deck {
     }
 
     fn at_rest(&self) -> bool {
-        self.level.value() == 0.0 && self.level.settled() && self.pending.is_none()
+        if self.pending.is_some() || self.fade.is_some() || !self.level.settled() {
+            return false;
+        }
+        let ended = self
+            .sample
+            .as_ref()
+            .is_some_and(|sample| self.head >= u64::from(sample.header().frames) * sinc::FRAME);
+        self.level.value() == 0.0 || (ended && self.speed.settled())
     }
 }
