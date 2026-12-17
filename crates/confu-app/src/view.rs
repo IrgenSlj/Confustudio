@@ -19,7 +19,9 @@ use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Rgba, Tokens};
 use confu_widgets::vector::{Icon, Icons};
 use egui::accesskit::{self, ActionData};
+use egui::emath::TSTransform;
 use egui::epaint::{CornerRadius, StrokeKind};
+use egui::layers::ShapeIdx;
 use egui::{
     Event, EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -186,6 +188,8 @@ pub struct Voice<'a> {
     pub status: Option<&'a str>,
     /// How far through its life a kick's ring of light is, from 0 to 1.
     pub ring: Option<f32>,
+    /// The grille's size, a part of its rest size, while a kick swells it.
+    pub swell: f32,
 }
 
 /// Draws the bench, the device on it and every view inside, and collects
@@ -467,6 +471,10 @@ fn speaker(
         &tokens.shadows.well,
     );
     let (dots, start) = voice.dots.unwrap_or((&[], 0));
+    // A kick swells the grille about its middle, the housing still: its
+    // shapes scale once painted, so the layout never sees it.
+    let layer = ui.layer_id();
+    let first = ui.ctx().graphics(|g| g.get(layer).map(|l| l.next_idx()));
     voice
         .panel
         .paint(painter, insert.min, GRILLE_CORNERS, look, |col, row| {
@@ -478,6 +486,15 @@ fn speaker(
                 _ => Led::Off,
             }
         });
+    if voice.swell != 1.0 {
+        let about = insert.center().to_vec2();
+        let swell = TSTransform::new(about * (1.0 - voice.swell), voice.swell);
+        ui.ctx().graphics_mut(|g| {
+            let list = g.entry(layer);
+            let end = list.next_idx();
+            list.transform_range(first.unwrap_or(ShapeIdx(0)), end, swell);
+        });
+    }
     // A live region there from the first frame, so each message is news.
     let id = ui.make_persistent_id("dot display");
     let status = ui.interact(insert, id.with("status"), Sense::hover());

@@ -3,13 +3,14 @@
 //! turn, a short rest after each. Coming home, the device greets from one
 //! of two decks, stopped or playing, dealt at random. A press sliding
 //! along it steps the edit history. Each kick the engine plays sends a
-//! ring of light out across it. With motion reduced, nothing moves: a
-//! line shows in still, centred pieces that fit, held in turn, and no
-//! ring sets out. Pure state on the host's clock: the app feeds it, the
+//! ring of light out across it and swells the grille for a moment. With
+//! motion reduced, nothing moves: a line shows in still, centred pieces
+//! that fit, held in turn, and no ring sets out. Pure state on the host's clock: the app feeds it, the
 //! view paints it.
 
 use confu_widgets::dots::Font;
 use confu_widgets::strings::Text;
+use confu_widgets::tokens::Motion;
 
 /// Columns a second a line scrolls by.
 pub const SPEED: f64 = 24.0;
@@ -24,6 +25,8 @@ pub const SLIDE_STEP: f32 = 48.0;
 const SIDEWAYS: f32 = 1.5;
 /// How long a kick's ring of light lives, in milliseconds.
 pub const PULSE_MS: f64 = 240.0;
+/// How much a kick swells the grille at its height, a part of its size.
+const SWELL: f32 = 0.014;
 /// With motion reduced, how long each piece of a message holds still, in
 /// milliseconds…
 pub const MESSAGE_HOLD_MS: f64 = 3000.0;
@@ -164,6 +167,22 @@ impl Speaker {
     pub fn ring(&self, now: f64) -> Option<f32> {
         let age = (now - self.pulse?) / PULSE_MS;
         (0.0..1.0).contains(&age).then_some(age as f32)
+    }
+
+    /// The grille's size at `now`, a part of its rest size: a kick swells
+    /// it by [`SWELL`] and back over `motion`'s pulse, quick out and slow
+    /// home; 1 while none does. It ends within the ring, so the ring's
+    /// wake paints it.
+    pub fn swell(&self, now: f64, motion: &Motion) -> f32 {
+        let Some(at) = self.pulse else {
+            return 1.0;
+        };
+        let t = ((now - at) / (1000.0 * f64::from(motion.pulse))) as f32;
+        if !(0.0..1.0).contains(&t) {
+            return 1.0;
+        }
+        let out = motion.ease_decay.at(t);
+        1.0 + SWELL * (1.0 - (2.0 * out - 1.0).abs())
     }
 
     /// The rings set out so far.
@@ -406,6 +425,7 @@ impl Slide {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_widgets::tokens::{STUDIO, Tokens};
 
     fn speaker() -> Speaker {
         Speaker::new(Font::built_in().expect("the dot font"), 78)
@@ -459,6 +479,29 @@ mod tests {
         assert_eq!(s.ring(1200.0 + PULSE_MS), None, "faded");
         assert_eq!(s.wake(1200.0 + PULSE_MS), None);
         assert_eq!(s.pulses(), 2);
+    }
+
+    #[test]
+    fn a_kick_swells_the_grille_and_lets_it_back_within_the_ring() {
+        let motion = Tokens::built_in(STUDIO).expect("tokens").motion;
+        let life = 1000.0 * f64::from(motion.pulse);
+        assert!(life < PULSE_MS, "the ring's wake paints the whole swell");
+        let mut s = speaker();
+        assert_eq!(s.swell(0.0, &motion), 1.0);
+        s.pulse(1000.0);
+        let swell = |at: f64| s.swell(1000.0 + at, &motion);
+        let peak = (0..=100)
+            .map(|i| swell(life * f64::from(i) / 100.0))
+            .fold(1.0, f32::max);
+        assert!((peak - (1.0 + SWELL)).abs() < 1e-3, "{peak}");
+        assert!(
+            swell(life / 4.0) > swell(life * 3.0 / 4.0),
+            "quick out, slow home"
+        );
+        assert_eq!(swell(life), 1.0);
+        s.hold_still(true, 2000.0);
+        s.pulse(2000.0);
+        assert_eq!(s.swell(2050.0, &motion), 1.0, "still");
     }
 
     #[test]

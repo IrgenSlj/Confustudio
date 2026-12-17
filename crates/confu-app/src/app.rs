@@ -650,6 +650,7 @@ impl App {
                 dots,
                 status,
                 ring: self.speaker.ring(now_ms),
+                swell: self.speaker.swell(now_ms, &self.tokens.motion),
             };
             let middle = Middle {
                 views: &mut self.views,
