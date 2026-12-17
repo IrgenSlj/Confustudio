@@ -118,6 +118,8 @@
   --pad-dot: #39373629;
   --pad-dot-lit: #ffffff59;
   --room-dot: #3937361f;
+  --hatch-light: #ffffff59;
+  --hatch-shade: #39373638;
   --tab: var(--pal-recess);
   --add-line: var(--pal-pebble);
   --strip-dark: var(--pal-ink-800);
@@ -371,6 +373,8 @@
   --room-dot-size: 2.2px;
   --pad-dot-pitch: 4px;
   --pad-dot-size: 1px;
+  --hatch-period: 3.2px;
+  --hatch-line: 0.6px;
   --dock: 84px;
   --dur-press: 50ms;
   --dur-snap: 90ms;

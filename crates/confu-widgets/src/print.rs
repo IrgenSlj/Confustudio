@@ -1,9 +1,8 @@
-//! Printed dots: the room's grid under the device and the pads' fine
-//! grid. A small tile with one white square dot repeats over the whole
-//! area as one textured shape tinted with the dots' colour, so a grid of
-//! thousands of dots costs one quad. The tile is drawn at the screen's
-//! own pixels for its pitch, kept in the context's memory, and drawn
-//! again only when the zoom changes it.
+//! Printed relief: the room's dot grid under the device, the pads' fine
+//! dot grid and the side tabs' diagonal lines. Each is one small tile
+//! repeated over its area as one textured shape, so thousands of dots
+//! cost one quad. A tile is drawn at the screen's own pixels, kept in the
+//! context's memory, and drawn again only when the zoom changes it.
 
 use egui::epaint::{CornerRadius, RectShape};
 use egui::{
@@ -49,19 +48,84 @@ impl Dotted {
         let cell = (self.pitch * ppp).round().max(2.0) as usize;
         // A sixteenth of a pixel is as fine as the dot's edge needs.
         let dot = (self.size * ppp * 16.0).round() as usize;
-        let key = Id::unique(("print", cell, dot));
-        if let Some(tile) = ctx.data(|d| d.get_temp::<TextureHandle>(key)) {
-            return tile.id();
-        }
-        let options = TextureOptions {
-            wrap_mode: TextureWrapMode::Repeat,
-            ..TextureOptions::LINEAR
-        };
-        let tile = ctx.load_texture("print", image(cell, dot as f32 / 16.0), options);
-        let id = tile.id();
-        ctx.data_mut(|d| d.insert_temp(key, tile));
-        id
+        cached(ctx, Id::unique(("print", cell, dot)), || {
+            image(cell, dot as f32 / 16.0)
+        })
     }
+}
+/// Diagonal relief lines at 45°, rising to the right: a `light` line and
+/// a `shade` line, each `line` points wide, the pair every `period`
+/// points across them.
+#[derive(Clone, Copy)]
+pub struct Hatched {
+    /// From one light line to the next, across them, in points.
+    pub period: f32,
+    /// A line's width, in points.
+    pub line: f32,
+    /// The lit line's colour.
+    pub light: Rgba,
+    /// The shaded line's colour, half a period on.
+    pub shade: Rgba,
+}
+
+impl Hatched {
+    /// Lays the lines over `rect` with `corners`, placed from `origin`.
+    pub fn paint(self, painter: &Painter, (rect, corners): (Rect, CornerRadius), origin: Pos2) {
+        if self.period <= 0.0 || self.line <= 0.0 {
+            return;
+        }
+        // Along a row the lines repeat every period times √2.
+        let span = self.period * core::f32::consts::SQRT_2;
+        let ctx = painter.ctx();
+        let ppp = ctx.pixels_per_point();
+        let cell = (span * ppp).round().max(2.0) as usize;
+        let line = (self.line * core::f32::consts::SQRT_2 * ppp * 16.0).round() as usize;
+        let key = Id::unique(("hatch", cell, line, colour(self.light), colour(self.shade)));
+        let id = cached(ctx, key, || {
+            hatch(cell, line as f32 / 16.0, [self.light, self.shade])
+        });
+        let at = |p: Pos2| ((p - origin) / span).to_pos2();
+        let uv = Rect::from_min_max(at(rect.min), at(rect.max));
+        painter.add(RectShape::filled(rect, corners, Color32::WHITE).with_texture(id, uv));
+    }
+}
+
+/// A `cell`-pixel tile crossed by two diagonal lines `width` pixels wide
+/// along a row, `inks[0]` and `inks[1]` half a tile apart.
+fn hatch(cell: usize, width: f32, inks: [Rgba; 2]) -> ColorImage {
+    let mut image = ColorImage::filled([cell, cell], Color32::TRANSPARENT);
+    let n = cell as f32;
+    for y in 0..cell {
+        for x in 0..cell {
+            // Where the pixel's centre sits along a row, against each line.
+            let u = (x as f32 + y as f32 + 1.0) % n;
+            for (k, ink) in inks.into_iter().enumerate() {
+                let centre = n * (0.25 + 0.5 * k as f32);
+                let d = (u - centre).abs().min(n - (u - centre).abs());
+                let cover = (width / 2.0 + 0.5 - d).clamp(0.0, 1.0);
+                if cover > 0.0 {
+                    image[(x, y)] = colour(ink).gamma_multiply(cover);
+                }
+            }
+        }
+    }
+    image
+}
+
+/// The tile kept under `key`, made by `make` the first time: linear and
+/// repeating.
+fn cached(ctx: &Context, key: Id, make: impl FnOnce() -> ColorImage) -> TextureId {
+    if let Some(tile) = ctx.data(|d| d.get_temp::<TextureHandle>(key)) {
+        return tile.id();
+    }
+    let options = TextureOptions {
+        wrap_mode: TextureWrapMode::Repeat,
+        ..TextureOptions::LINEAR
+    };
+    let tile = ctx.load_texture("print", make(), options);
+    let id = tile.id();
+    ctx.data_mut(|d| d.insert_temp(key, tile));
+    id
 }
 
 /// A `cell`-pixel tile with a white square of `dot` pixels at its centre,

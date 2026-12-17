@@ -1,53 +1,55 @@
-//! The side keys out past the device's right edge: a tab a middle view,
-//! dark while its view shows, then the FX key, F over X on red, which
-//! opens the effects rack. One height, from the under band's top to the
-//! middle's bottom.
+//! The side tabs out past the device's right edge, design round 3: the
+//! Project tab beside the screen, then Sequencer, Mixer, Roll and
+//! Automation beside the strip and the pads, Roll and Automation greyed
+//! until their views come, then the FX key, F over X on red, which opens
+//! the effects rack. Each tab is hatched in fine relief lines; the one
+//! whose view shows is dark with an accent line down its inner edge.
 
 use core::f32::consts::FRAC_PI_2;
 
 use confu_widgets::paint;
+use confu_widgets::print::Hatched;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::epaint::{CornerRadius, StrokeKind, TextShape};
-use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, vec2};
+use egui::{Color32, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 use crate::app::Action;
-use crate::chassis::Chassis;
+use crate::chassis::{Chassis, SIDE};
 use crate::mode::Area;
 use crate::panel::Panels;
 use crate::view::{pressed, tip};
 
-/// The tabs, top to bottom, and the view each brings up.
-const TABS: [(Area, Text); 3] = [
-    (Area::Sequencer, Text::ShowSequencer),
-    (Area::Mixer, Text::ShowMixer),
-    (Area::Project, Text::ShowProject),
+/// The tabs, top to bottom, and the view each brings up: none yet for
+/// the greyed ones.
+const TABS: [(Option<Area>, Text); SIDE - 1] = [
+    (Some(Area::Project), Text::ShowProject),
+    (Some(Area::Sequencer), Text::ShowSequencer),
+    (Some(Area::Mixer), Text::ShowMixer),
+    (None, Text::ShowRoll),
+    (None, Text::ShowAutomation),
 ];
-/// Square where a key meets the device, round outside.
+/// Square where a tab meets the device, a fillet at its top right.
 const CORNERS: CornerRadius = CornerRadius {
     nw: 0,
     sw: 0,
     ne: 12,
-    se: 12,
+    se: 3,
 };
-/// A tab's name, and the amber line down a lit tab's inner edge.
-const NAME: f32 = 13.0;
-/// A key takes a finger this far past its outer edge, wide enough for a
-/// thumb.
-const REACH: f32 = 10.0;
-const LINE: f32 = 3.0;
-/// The FX key: red with a lighter edge, and white letters this big, a
-/// line of this many letters apart.
-const RED: Rgba = Rgba::hex(0xb5_27_29_ff);
-const RED_EDGE: Rgba = Rgba::hex(0xfe_8f_76_ff);
-/// The line down the FX key's inner edge while the rack is open.
-const RED_PRESSED: Rgba = Rgba::hex(0x25_0f_0f_ff);
-const PRESSED: f32 = 4.0;
-const LETTER: f32 = 30.0;
-const LEADING: f32 = 0.8;
+/// A tab's name: 11 points, a tenth of that apart.
+const NAME: f32 = 11.0;
+const TRACKING: f32 = 0.1;
+/// A greyed tab's name.
+const GREYED: f32 = 0.4;
+/// The accent line down a lit tab's inner edge, and the dark one down the
+/// FX key's while the rack is open.
+const LINE: f32 = 2.5;
+/// The FX key's white letters, a line of this many letters apart.
+const LETTER: f32 = 19.0;
+const LEADING: f32 = 0.9;
 
-/// Draws the side keys; a tab pressed brings up its view, the FX key
+/// Draws the side tabs; a tab pressed brings up its view, the FX key
 /// opens or shuts the rack. Returns the FX key's id.
 pub fn show(
     ui: &Ui,
@@ -56,13 +58,15 @@ pub fn show(
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) -> egui::Id {
-    let keys: [Rect; TABS.len() + 1] = chassis.side();
+    let keys = chassis.side();
     for ((view, text), rect) in TABS.into_iter().zip(keys) {
-        if tab(ui, rect, text, view == area, tokens) {
+        if tab(ui, rect, (text, view), view == Some(area), tokens)
+            && let Some(view) = view
+        {
             actions.push(Action::Area(view));
         }
     }
-    let r = fx(ui, keys[TABS.len()], open.effects, tokens);
+    let r = fx(ui, keys[SIDE - 1], open.effects, tokens);
     if pressed(ui, &r) {
         actions.push(Action::Panels(Panels {
             effects: !open.effects,
@@ -72,57 +76,104 @@ pub fn show(
     r.id
 }
 
-/// A view's tab, its name down the key. Says whether it was pressed.
-fn tab(ui: &Ui, rect: Rect, text: Text, lit: bool, tokens: &Tokens) -> bool {
+/// A view's tab, its name down the tab; greyed with no view. Says
+/// whether it was pressed.
+fn tab(
+    ui: &Ui,
+    rect: Rect,
+    (text, view): (Text, Option<Area>),
+    lit: bool,
+    tokens: &Tokens,
+) -> bool {
     let c = &tokens.colours;
+    let sense = if view.is_some() {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
     let r = ui.interact(
-        reach(rect),
+        reach(rect, tokens),
         egui::Id::unique(("side key", text)),
-        Sense::click(),
+        sense,
     );
-    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, lit, text.name()));
+    let enabled = view.is_some();
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, lit, text.name()));
     let r = tip(r, text);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let (face, ink) = if lit {
-            (c.ink_900, c.milk_50)
-        } else {
-            (c.raised, c.ink)
+        let face = match view {
+            _ if lit => c.key_bar,
+            Some(Area::Project) => c.project_tab,
+            _ => c.tab,
         };
         paint::rounded_box(painter, rect, CORNERS, face, &tokens.shadows.raise);
+        hatch(tokens).paint(painter, (rect, CORNERS), rect.min);
         if lit {
             let line = Rect::from_min_size(rect.min, vec2(LINE, rect.height()));
-            painter.rect_filled(line, 0, colour(c.accent_led));
+            painter.rect_filled(line, 0, colour(c.accent));
         }
-        let name = text.name().to_uppercase();
-        let galley = painter.layout_no_wrap(name, FontId::proportional(NAME), colour(ink));
+        let ink = colour(ink(face, tokens)).gamma_multiply(if enabled { 1.0 } else { GREYED });
+        let job = egui::text::LayoutJob::single_section(
+            text.name().to_uppercase(),
+            egui::TextFormat {
+                font_id: FontId::new(NAME, FontFamily::Proportional),
+                extra_letter_spacing: TRACKING * NAME,
+                color: ink,
+                ..egui::TextFormat::default()
+            },
+        );
+        let galley = painter.layout_job(job);
         // A quarter turn clockwise about its top left: it reads downwards.
-        let size = galley.size();
+        // The spacing after the last letter does not count.
+        let size = galley.size() - vec2(TRACKING * NAME, 0.0);
         let at = rect.center() + vec2(size.y, -size.x) / 2.0;
-        painter.add(TextShape::new(at, galley, colour(ink)).with_angle(FRAC_PI_2));
+        painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
         ring(ui, &r, rect, tokens);
     }
     pressed(ui, &r)
 }
 
+/// The tabs' relief lines.
+fn hatch(tokens: &Tokens) -> Hatched {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    Hatched {
+        period: s.hatch_period,
+        line: s.hatch_line,
+        light: c.hatch_light,
+        shade: c.hatch_shade,
+    }
+}
+
+/// Milk or ink on `face`, whichever reads better, so a recoloured tab
+/// keeps its name.
+fn ink(face: Rgba, tokens: &Tokens) -> Rgba {
+    let c = &tokens.colours;
+    if face.contrast(c.milk_50) >= face.contrast(c.ink) {
+        c.milk_50
+    } else {
+        c.ink
+    }
+}
+
 /// The effects key, pressed while the rack is `open`.
 fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
-    let r = ui.interact(reach(rect), egui::Id::unique("fx key"), Sense::click());
+    let c = &tokens.colours;
+    let r = ui.interact(
+        reach(rect, tokens),
+        egui::Id::unique("fx key"),
+        Sense::click(),
+    );
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, Text::Fx.name()));
     let r = tip(r, Text::Fx);
     if !ui.is_rect_visible(rect) {
         return r;
     }
     let painter = ui.painter();
-    paint::rounded_box(painter, rect, CORNERS, RED, &tokens.shadows.raise);
-    // The edge on three sides: the fourth meets the device.
-    let mut outer = rect;
-    outer.min.x += 1.0;
-    let edge = Stroke::new(1.0, colour(RED_EDGE));
-    (painter.with_clip_rect(outer)).rect_stroke(rect, CORNERS, edge, StrokeKind::Inside);
+    paint::rounded_box(painter, rect, CORNERS, c.red, &tokens.shadows.raise);
+    hatch(tokens).paint(painter, (rect, CORNERS), rect.min);
     if open {
-        let line = Rect::from_min_size(rect.min, vec2(PRESSED, rect.height()));
-        painter.rect_filled(line, 0, colour(RED_PRESSED));
+        let line = Rect::from_min_size(rect.min, vec2(LINE, rect.height()));
+        painter.rect_filled(line, 0, colour(c.ink));
     }
     for (letter, at) in ["F", "X"].into_iter().zip(letters(rect.center())) {
         let font = FontId::proportional(LETTER);
@@ -133,9 +184,10 @@ fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
     r
 }
 
-/// Where a side key at `rect` takes a finger.
-fn reach(mut rect: Rect) -> Rect {
-    rect.max.x += REACH;
+/// Where a side key at `rect` takes a finger: past its outer edge, as
+/// wide as the least touch target, for a thumb.
+fn reach(mut rect: Rect, tokens: &Tokens) -> Rect {
+    rect.max.x = rect.max.x.max(rect.min.x + tokens.sizes.touch_min);
     rect
 }
 

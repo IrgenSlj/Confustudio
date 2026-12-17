@@ -607,6 +607,8 @@ groups! {
         pad_dot: Colour = "pad-dot",
         pad_dot_lit: Colour = "pad-dot-lit",
         room_dot: Colour = "room-dot",
+        hatch_light: Colour = "hatch-light",
+        hatch_shade: Colour = "hatch-shade",
         tab: Colour = "tab",
         add_line: Colour = "add-line",
         strip_dark: Colour = "strip-dark",
@@ -671,6 +673,8 @@ groups! {
         room_dot_size: Length = "room-dot-size",
         pad_dot_pitch: Length = "pad-dot-pitch",
         pad_dot_size: Length = "pad-dot-size",
+        hatch_period: Length = "hatch-period",
+        hatch_line: Length = "hatch-line",
         dock: Length = "dock",
     }
 

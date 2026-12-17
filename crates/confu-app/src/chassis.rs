@@ -1,23 +1,21 @@
-//! The device's chassis (D4): its five bands top to bottom, as the first
-//! version laid them, and where its screws and transport keys sit. Pure
-//! geometry in points, from the device's rect.
+//! The device's chassis (D4): its five bands top to bottom, on design
+//! round 3's margins, and where its screws, transport keys and side tabs
+//! sit. Pure geometry in points, from the device's rect.
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
-use crate::stage::OUTBOARD;
-
-/// The chassis padding: top, sides, bottom.
-const PAD: [f32; 3] = [20.0, 26.0, 24.0];
+/// The chassis padding: top, sides, bottom, one outer margin.
+const PAD: [f32; 3] = [28.0; 3];
 /// The bands' heights but the middle's, which takes what is left.
-const HEAD: f32 = 84.0;
-const SCREEN: f32 = 380.0;
-const UNDER: f32 = 82.0;
-const STRIP: f32 = 92.0;
+const HEAD: f32 = 92.0;
+const SCREEN: f32 = 381.0;
+const UNDER: f32 = 104.0;
+const STRIP: f32 = 93.0;
 /// Between bands.
-const GAP: f32 = 10.0;
-/// Above the strip: as wide as the sides, so the tracks stand apart from
-/// the pads.
-const STRIP_GAP: f32 = PAD[1];
+const GAP: f32 = 13.0;
+/// Above the strip: twice the gap, so the tracks stand apart from the
+/// pads.
+const STRIP_GAP: f32 = 2.0 * GAP;
 
 /// The transport column's width.
 const TRANSPORT: f32 = 124.0;
@@ -27,8 +25,11 @@ const KEYS_GAP: f32 = 1.0;
 /// The transport keys, top to bottom: play, stop, record, instrument.
 pub const KEYS: usize = 4;
 
-/// Between the side keys.
-const SIDE_GAP: f32 = 3.0;
+/// The side tabs and the FX key, top to bottom.
+pub const SIDE: usize = 6;
+/// A side key's width, and between the side keys.
+const SIDE_WIDTH: f32 = 27.6;
+const SIDE_GAP: f32 = 8.0;
 
 /// Screws: their insets from each corner, and their slots' turns in
 /// degrees. The lower right one stands clear of the round corner.
@@ -137,15 +138,22 @@ impl Chassis {
         })
     }
 
-    /// `N` side keys out past the device's right edge, top to bottom, one
-    /// height, from the under band's top to the middle's bottom.
-    pub fn side<const N: usize>(&self) -> [Rect; N] {
+    /// The side keys out past the device's right edge, top to bottom:
+    /// the first beside the screen, the rest one height from the under
+    /// band's top to the middle's bottom.
+    pub fn side(&self) -> [Rect; SIDE] {
+        let x = self.device.right();
+        let key =
+            |top: f32, bottom: f32| Rect::from_min_max(pos2(x, top), pos2(x + SIDE_WIDTH, bottom));
         let (top, bottom) = (self.under.top(), self.middle.bottom());
-        let n = N as f32;
+        let n = (SIDE - 1) as f32;
         let height = (bottom - top - (n - 1.0) * SIDE_GAP) / n;
-        std::array::from_fn(|i| {
-            let y = top + i as f32 * (height + SIDE_GAP);
-            Rect::from_min_size(pos2(self.device.right(), y), vec2(OUTBOARD, height))
+        std::array::from_fn(|i| match i {
+            0 => key(self.screen.top(), top - SIDE_GAP),
+            i => {
+                let y = top + (i - 1) as f32 * (height + SIDE_GAP);
+                key(y, y + height)
+            }
         })
     }
 }
@@ -163,14 +171,18 @@ mod tests {
         for pair in bands[..4].windows(2) {
             assert_eq!(pair[1].top() - pair[0].bottom(), GAP, "{pair:?}");
         }
-        assert_eq!(c.strip.top() - c.middle.bottom(), PAD[1], "as the sides");
+        assert_eq!(
+            c.strip.top() - c.middle.bottom(),
+            STRIP_GAP,
+            "twice the gap"
+        );
         for band in bands {
             assert!(device.contains_rect(band), "{band:?}");
             assert_eq!(band.width(), DEVICE.x - 2.0 * PAD[1]);
         }
         assert_eq!(c.head.top() - device.top(), PAD[0]);
         assert_eq!(device.bottom() - c.strip.bottom(), PAD[2]);
-        assert_eq!(c.middle.height(), 602.0, "the first version's middle");
+        assert_eq!(c.middle.height(), 549.0, "the design's pads panel");
     }
 
     #[test]
@@ -218,14 +230,31 @@ mod tests {
     #[test]
     fn the_fx_key_ends_with_the_middle_and_matches_the_tabs() {
         let c = Chassis::of(Rect::from_min_size(pos2(40.0, -30.0), DEVICE));
-        let keys: [Rect; 3] = c.side();
+        let keys = c.side();
         let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
-        assert_eq!(keys[0].top(), c.under.top());
-        assert!(near(keys[2].bottom(), c.middle.bottom()), "{keys:?}");
-        for pair in keys.windows(2) {
+        assert_eq!(keys[0].top(), c.screen.top(), "beside the screen");
+        assert!(near(keys[1].top() - keys[0].bottom(), SIDE_GAP));
+        assert_eq!(keys[1].top(), c.under.top());
+        assert!(near(keys[SIDE - 1].bottom(), c.middle.bottom()), "{keys:?}");
+        for pair in keys[1..].windows(2) {
             assert!(near(pair[0].height(), pair[1].height()), "{pair:?}");
             assert!(near(pair[1].top() - pair[0].bottom(), SIDE_GAP), "{pair:?}");
         }
         assert_eq!(keys[0].left(), c.device.right(), "out past the edge");
+    }
+
+    #[test]
+    fn the_panels_sit_on_the_designs_margins() {
+        // Design round 3, LAY-01, on a device at the origin.
+        let c = Chassis::of(Rect::from_min_size(Pos2::ZERO, DEVICE));
+        let span = |r: Rect| [r.top(), r.bottom()];
+        assert_eq!(span(c.head), [28.0, 120.0]);
+        assert_eq!(span(c.screen), [133.0, 514.0]);
+        assert_eq!(span(c.under), [527.0, 631.0]);
+        assert_eq!(span(c.middle), [644.0, 1193.0]);
+        assert_eq!(span(c.strip), [1219.0, 1312.0]);
+        assert_eq!([c.screen.left(), c.screen.right()], [28.0, 952.0]);
+        let tabs = c.side().map(span);
+        assert!((tabs[2][0] - 661.8).abs() < 1e-3, "{tabs:?}");
     }
 }
