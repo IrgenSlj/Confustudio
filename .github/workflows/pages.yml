@@ -1,7 +1,9 @@
 name: Deploy app
 
-# The legacy app at the site root until the rewrite reaches parity, and the
-# new one, built from main, beside it at /next. Deploys once CI passes.
+# The legacy app at the site root until the rewrite reaches parity, the
+# new one, built from main, beside it at /next, and the sister products'
+# branch at /sisters. Deploys once CI passes on main, and on each push to
+# the sisters branch (sisters.yml asks for a run here).
 
 on:
   workflow_run:
@@ -32,15 +34,21 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           path: next
+      - uses: actions/checkout@v4
+        with:
+          ref: sisters
+          path: sisters
       - name: Install the pinned toolchains (rust-toolchain.toml)
         run: |
           (cd legacy && rustup toolchain install)
           (cd next && rustup toolchain install)
+          (cd sisters && rustup toolchain install)
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             legacy
             next
+            sisters
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -54,6 +62,11 @@ jobs:
         run: cargo xtask web
       - name: Put the new page at /next
         run: cp -R next/target/site/next legacy/app/dist/next
+      - name: Build the sister products' page
+        working-directory: sisters
+        run: cargo xtask web
+      - name: Put it at /sisters
+        run: cp -R sisters/target/site/next legacy/app/dist/sisters
       - uses: actions/upload-pages-artifact@v3
         with:
           path: legacy/app/dist
