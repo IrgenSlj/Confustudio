@@ -691,3 +691,19 @@ test('input.tab-leaves-canvas: Tab walks every control and leaves after the last
   }
   assert.deepEqual(said.filter(Boolean), []);
 });
+
+test('a failed face fetch can retry on the open interface', async (t) => {
+  let unavailable = true;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (unavailable && url.pathname.endsWith('/pl1.json')) return { ok: false };
+    return { ok: true, text: async () => '{}' };
+  });
+  const ui = new Interface({}, { board: () => true, boardFailed: () => false }, new Painter());
+  ui.faceBase = new URL('https://example.test/boards/');
+  const errors = [];
+  ui.onFacesError = (failed) => errors.push(failed);
+  await ui.loadFaces();
+  unavailable = false;
+  await ui.loadFaces();
+  assert.deepEqual(errors, [true, false]);
+});

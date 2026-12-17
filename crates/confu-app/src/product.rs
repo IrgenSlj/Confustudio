@@ -4,7 +4,8 @@
 //! The bar above the device's top edge puts one on the bench, and adds
 //! and takes away decks.
 
-use std::sync::{Arc, OnceLock};
+use std::cell::RefCell;
+use std::sync::Arc;
 
 use egui::epaint::Shape;
 use egui::{
@@ -254,59 +255,97 @@ pub const FILES: [&str; 6] = [
     "mx1-controls",
 ];
 
-/// The files the page has handed in.
-static GIVEN: [OnceLock<Box<str>>; 6] = [const { OnceLock::new() }; 6];
+type ReadFace = Result<Arc<Board>, ()>;
 
-/// Takes the face file `name`, for good: whether it is one, and new.
+#[derive(Default)]
+struct Delivery {
+    files: [Option<Box<str>>; FILES.len()],
+    faces: [Option<ReadFace>; 10],
+}
+
+thread_local! {
+    static DELIVERY: RefCell<Delivery> = RefCell::new(Delivery::default());
+}
+
+/// Takes a received board file. A later delivery can replace a bad file.
 pub fn give(name: &str, text: &str) -> bool {
-    let at = FILES.iter().position(|&f| f == name);
-    at.is_some_and(|at| GIVEN[at].set(text.into()).is_ok())
-}
-
-/// The face file `FILES[at]`, once the page has handed it in. Outside a
-/// browser it is built in.
-fn file(at: usize) -> Option<&'static str> {
-    #[cfg(not(target_arch = "wasm32"))]
-    const BUILT_IN: [&str; 6] = [
-        include_str!("../../../assets/boards/pl1.json"),
-        include_str!("../../../assets/boards/pl1-controls.json"),
-        include_str!("../../../assets/boards/mx1-1ch.json"),
-        include_str!("../../../assets/boards/mx1-2ch.json"),
-        include_str!("../../../assets/boards/mx1-4ch.json"),
-        include_str!("../../../assets/boards/mx1-controls.json"),
-    ];
-    let given = GIVEN[at].get().map(|s| &**s);
-    #[cfg(not(target_arch = "wasm32"))]
-    let given = given.or(Some(BUILT_IN[at]));
-    given
-}
-
-/// The board of `product` in the stage look or the studio one, with its
-/// control sheet, read on first use and kept; none for GB-1, which draws
-/// itself, nor before the page hands its files in. Its colours take the
-/// built-in tokens.
-pub(crate) fn board(product: Product, stage: bool) -> Option<&'static Board> {
-    static BOARDS: [OnceLock<Option<Board>>; 8] = [const { OnceLock::new() }; 8];
-    let (at, json, sheet) = match product {
-        Product::Player => (0, 0, 1),
-        Product::Mixer(1) => (2, 2, 5),
-        Product::Mixer(2) => (4, 3, 5),
-        Product::Mixer(4) => (6, 4, 5),
-        // The design draws no three-channel mixer: four less the last.
-        Product::Mixer(3) => {
-            static THREE: [OnceLock<Option<Board>>; 2] = [const { OnceLock::new() }; 2];
-            let four = board(Product::Mixer(4), stage)?;
-            let three = THREE[usize::from(stage)].get_or_init(|| four.without_channel(4));
-            return three.as_ref();
+    let Some(at) = FILES.iter().position(|&f| f == name) else {
+        return false;
+    };
+    DELIVERY.with_borrow_mut(|delivery| {
+        if delivery.files[at].as_deref() != Some(text) {
+            delivery.files[at] = Some(text.into());
+            let affected = match at {
+                0 | 1 => 0..2,
+                2 => 2..4,
+                3 => 4..6,
+                4 => 6..10,
+                _ => 2..10,
+            };
+            delivery.faces[affected].fill(None);
         }
-        _ => return None,
-    };
-    let (json, sheet) = (file(json)?, file(sheet)?);
-    let read = || {
-        let tokens = Tokens::built_in(if stage { STAGE } else { STUDIO }).ok()?;
-        Board::parse_with(json, sheet, &tokens).ok()
-    };
-    BOARDS[at + usize::from(stage)].get_or_init(read).as_ref()
+    });
+    true
+}
+
+/// Whether any face already requested could not be read.
+pub(crate) fn board_failed() -> bool {
+    DELIVERY.with_borrow(|delivery| delivery.faces.iter().flatten().any(Result::is_err))
+}
+
+impl Delivery {
+    fn file(&self, at: usize) -> Option<&str> {
+        #[cfg(not(target_arch = "wasm32"))]
+        const BUILT_IN: [&str; 6] = [
+            include_str!("../../../assets/boards/pl1.json"),
+            include_str!("../../../assets/boards/pl1-controls.json"),
+            include_str!("../../../assets/boards/mx1-1ch.json"),
+            include_str!("../../../assets/boards/mx1-2ch.json"),
+            include_str!("../../../assets/boards/mx1-4ch.json"),
+            include_str!("../../../assets/boards/mx1-controls.json"),
+        ];
+        let given = self.files[at].as_deref();
+        #[cfg(not(target_arch = "wasm32"))]
+        let given = given.or(Some(BUILT_IN[at]));
+        given
+    }
+
+    fn face(&mut self, product: Product, stage: bool) -> Option<ReadFace> {
+        let (at, json, sheet) = match product {
+            Product::Player => (0, 0, 1),
+            Product::Mixer(1) => (2, 2, 5),
+            Product::Mixer(2) => (4, 3, 5),
+            Product::Mixer(3) => (6, 4, 5),
+            Product::Mixer(4) => (8, 4, 5),
+            _ => return None,
+        };
+        let at = at + usize::from(stage);
+        if let Some(face) = &self.faces[at] {
+            return Some(face.clone());
+        }
+        let board = if product == Product::Mixer(3) {
+            self.face(Product::Mixer(4), stage)?
+                .and_then(|four| four.without_channel(4).map(Arc::new).ok_or(()))
+        } else {
+            let (json, sheet) = (self.file(json)?, self.file(sheet)?);
+            Tokens::built_in(if stage { STAGE } else { STUDIO })
+                .map_err(|_| ())
+                .and_then(|tokens| {
+                    Board::parse_with(json, sheet, &tokens)
+                        .map(Arc::new)
+                        .map_err(|_| ())
+                })
+        };
+        self.faces[at] = Some(board.clone());
+        Some(board)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
+    DELIVERY
+        .with_borrow_mut(|delivery| delivery.face(product, stage))
+        .and_then(Result::ok)
 }
 
 /// A face painted once for a place and a zoom, and the ramps it reads.
@@ -318,6 +357,7 @@ struct Painted {
     fill: f32,
     shapes: Arc<Vec<Shape>>,
     live: Arc<Live>,
+    board: Arc<Board>,
     /// Held while the shapes are drawn.
     _atlas: TextureHandle,
 }
@@ -327,24 +367,40 @@ struct Painted {
 /// controls a finger works, which it hands back to draw as they stand.
 pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Product) -> Arc<Live> {
     let stage = tokens.theme == STAGE;
-    let Some(board) = board(product, stage) else {
-        let ink = colour(tokens.colours.ink);
-        let font = egui::FontId::proportional(48.0);
-        ui.painter().text(
-            device.center(),
-            Align2::CENTER_CENTER,
-            product.name(),
-            font,
-            ink,
-        );
-        return Arc::default();
+    let face = DELIVERY.with_borrow_mut(|delivery| delivery.face(product, stage));
+    let board = match face {
+        Some(Ok(board)) => board,
+        loading => {
+            let ink = colour(tokens.colours.ink);
+            let at = device.center();
+            ui.painter().text(
+                at,
+                Align2::CENTER_CENTER,
+                product.name(),
+                egui::FontId::proportional(48.0),
+                ink,
+            );
+            let status = if loading.is_none() {
+                Text::FaceLoading
+            } else {
+                Text::FaceUnavailable
+            };
+            ui.painter().text(
+                at + vec2(0.0, 42.0),
+                Align2::CENTER_CENTER,
+                status.name(),
+                egui::FontId::proportional(18.0),
+                ink,
+            );
+            return Arc::default();
+        }
     };
     let key = (product, stage, device.min, scale);
     let id = Id::unique("sister face");
     let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui
         .data(|d| d.get_temp::<Painted>(id))
-        .filter(|p| p.key == key && p.fill <= fill());
+        .filter(|p| p.key == key && Arc::ptr_eq(&p.board, &board) && p.fill <= fill());
     let painted = kept.unwrap_or_else(|| {
         let ctx = ui.ctx();
         let atlas = board.atlas(ctx);
@@ -354,7 +410,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
             display: FontFamily::Name(crate::view::DISPLAY.into()),
         };
         let at = (device.min, scale, &atlas);
-        let live = sisters::live(ctx, board, &faces, at);
+        let live = sisters::live(ctx, &board, &faces, at);
         let shapes = board.shapes(ctx, &faces, at, |i, p| {
             p.item >= CHASSIS && p.state == 0 && !live.hides(i, p)
         });
@@ -363,6 +419,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
             fill: fill(),
             shapes: Arc::new(shapes),
             live: Arc::new(live),
+            board,
             _atlas: atlas,
         };
         ui.data_mut(|d| d.insert_temp(id, painted.clone()));
@@ -379,6 +436,18 @@ const CHASSIS: u16 = 12;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bad_face_can_be_replaced_without_restarting_the_interface() {
+        const FACE: &str = include_str!("../../../assets/boards/pl1.json");
+        // Use the same hand-in and reader as the running interface.
+        assert!(give("pl1", "{}"));
+        assert!(board(Product::Player, false).is_none());
+        assert!(board_failed());
+        assert!(give("pl1", FACE));
+        assert!(board(Product::Player, false).is_some());
+        assert!(!board_failed());
+    }
 
     #[test]
     fn the_page_fetches_every_face_file() {

@@ -125,7 +125,7 @@ pub unsafe extern "C" fn ui_theme(ui: *mut Ui, len: u32) -> u32 {
 
 /// Takes a sister face's file, its name from [`crate::product::FILES`],
 /// a line feed and its text in the first `len` input bytes. 1 when it is
-/// taken; 0 when it is no such file, not text, or came before.
+/// taken; 0 when it is no such file or is not text.
 ///
 /// # Safety
 /// `ui` comes from [`ui_create`] and is live.
@@ -138,6 +138,12 @@ pub unsafe extern "C" fn ui_board(ui: *mut Ui, len: u32) -> u32 {
     let text = (ui.input.get(..len as usize)).and_then(|b| core::str::from_utf8(b).ok());
     let file = text.and_then(|t| t.split_once('\n'));
     u32::from(file.is_some_and(|(name, text)| crate::product::give(name, text)))
+}
+
+/// Whether a requested preview face failed to parse.
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_board_failed() -> u32 {
+    u32::from(crate::product::board_failed())
 }
 
 /// Takes the device's settings from the text the page kept of them, in

@@ -1148,7 +1148,7 @@ mod tests {
         let find = |product, name: &str| {
             let board = crate::product::board(product, false).unwrap();
             let kind = board.kind(board.control(name).unwrap()).unwrap();
-            rig(board, kind, name).unwrap()
+            rig(&board, kind, name).unwrap()
         };
         let near = |a: f32, b: f32| (a - b).abs() < 0.01;
         // The channel fader: its cap, the cap's line, the slot's travel.
@@ -1169,7 +1169,8 @@ mod tests {
         for (product, n) in [(Product::Mixer(4), 15), (Product::Player, 2)] {
             let board = crate::product::board(product, false).unwrap();
             let kinds = board.kinds.iter();
-            let rigs = kinds.filter_map(|k| rig(board, k, &board.controls[usize::from(k.control)]));
+            let rigs =
+                kinds.filter_map(|k| rig(&board, k, &board.controls[usize::from(k.control)]));
             assert_eq!(rigs.count(), n, "{product:?}");
         }
     }
@@ -1217,7 +1218,7 @@ mod knobs {
     /// The knob `name` of `product` as drawn.
     fn find(product: Product, name: &str) -> Dial {
         let board = crate::product::board(product, false).unwrap();
-        dial(board, board.kind(board.control(name).unwrap()).unwrap()).unwrap()
+        dial(&board, board.kind(board.control(name).unwrap()).unwrap()).unwrap()
     }
 
     /// As a knob that turns, without its looks.
@@ -1239,7 +1240,9 @@ mod knobs {
         let mut n = 0;
         for kind in &board.kinds {
             let name = &board.controls[usize::from(kind.control)];
-            let Some(d) = dial(board, kind) else { continue };
+            let Some(d) = dial(&board, kind) else {
+                continue;
+            };
             n += 1;
             // Its dots, the looks before its pointer's three.
             let drawn = d.hidden.len() - 3;

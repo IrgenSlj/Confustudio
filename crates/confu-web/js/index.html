@@ -18,6 +18,7 @@
      the device's status card. */
   footer { padding: 8px; }
   footer span { display: block; }
+  #retry-faces { position: fixed; bottom: 1rem; right: 1rem; }
 </style>
 </head>
 <body>
@@ -26,6 +27,7 @@
   <div id="mirror" role="region" aria-label="CONFUstudio"></div>
 </main>
 <div id="said" class="unseen" aria-live="polite"></div>
+<button type="button" id="retry-faces" hidden>Retry preview faces</button>
 <footer hidden>
   <span id="state"></span>
   <span id="told"></span>
@@ -96,6 +98,12 @@ else try {
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);
   for (const id of ['state', 'told', 'press', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);
+  const retryFaces = $('retry-faces');
+  ui.onFacesError = (failed) => {
+    retryFaces.hidden = !failed;
+    if (failed) speech.say('A preview face is unavailable. Use Retry preview faces to try again.');
+  };
+  retryFaces.addEventListener('click', () => ui.loadFaces());
   $('ui').focus({ preventScroll: true });
 } catch (error) {
   tell(`The interface did not start: ${error.message}`);

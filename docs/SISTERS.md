@@ -6,6 +6,17 @@ art, and add only what a deck and a club mixer need. This page holds their
 signal chains, the wiring onto GB-1's code, and the plan. The products'
 place in the platform is in [Platform](PLATFORM.md#products).
 
+The browser faces are a design preview. The engine can run the first
+two-source set on resident PCM. To audition with the factory groove,
+run `cargo run -p confu-cli -- audition-blend TAKE.wav OUT-DIR`.
+The first bar has the incoming deck in cue. The second fades it into
+program. The new directory gets stereo program and cue, plus a two-ear
+split file with cue on the left and program on the right. Give the
+command a project JSON file as a third argument to use it for GB-1.
+The audition accepts mono or stereo WAV within the sampler's resident
+PCM limit.
+
+
 Terms: a **deck** is one playing track and its controls. A **set** is the
 products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 into one MX-1. **On air** means a channel can be heard on the master.
@@ -18,12 +29,12 @@ into one MX-1. **On air** means a channel can be heard on the master.
 2. **Fold gains.** Every gain after a channel's cue tap (mute, fader,
    crossfader, its curves) is one product, ramped once per sample.
    A channel costs its filters plus one multiply-add.
-3. **Skip what rests.** A stage at rest is skipped and passes its input
-   bit for bit (B11): a flat EQ, a centred filter, a closed slot, an empty
-   channel, a deck that is paused.
-4. **One module per product.** A deck is one module, the mixer is one
-   module. Inside, stages call each other on the same buffers: no graph
-   hops, no extra ports, and a slot change is a parameter, not a rebuild.
+3. **Skip what rests.** A neutral stage passes its input bit for bit (B11).
+   A paused deck, an empty channel and a closed cue send produce silence.
+4. **Keep the signal taps visible.** A deck exposes stereo audio. The mixer
+   exposes stereo program and pre-fader cue. The final limiter stays on
+   the program path. Change strip gains with parameters and use a live
+   graph edit when a device or route changes.
 5. **Effects are pedals.** The mixer's beat effects and its send/return
    insert are GB-1 pedal modules held in a *rack* (section 4), so every
    new beat effect is also a GB-1 pedal and every pedal can be an insert.
@@ -53,14 +64,17 @@ into one MX-1. **On air** means a channel can be heard on the master.
   ([Sampler](SAMPLER.md#41-sample-pool-confu-engine-read-by-modules-through-confu-sdk)).
   Decoding starts at the cue point, then fills outward, so a deck plays
   within a page of loading. Under memory pressure, pages far from the
-  playhead and every stored cue are dropped and decoded again on demand;
-  the pages around hot cues stay, so a hot cue never waits.
+  playhead and stored cues are the first candidates for eviction. Reserve
+  memory to keep admitted hot cues ready. If a cue cannot be kept resident,
+  show its readiness and prefetch it before use.
 - **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
   stretched for the speed. While the hand scratches, it reads with the
   4-point Hermite kernel, as draft quality does (B10).
 - **Two heads.** Every jump (cue, hot cue, loop wrap, beat jump, slip
   return) starts the new head and fades the old one out over 5 ms, so
-  nothing clicks. Quantize moves the jump to the nearest grid line first.
+  the transition limits discontinuities. Quantize chooses a grid line the
+  engine can still meet. The target cue position is independent of when
+  that jump runs.
 - **Time / pitch.** One stage takes two ratios. While pitch equals speed,
   the read already did the work and the stage is skipped. Key lock (pitch
   1) and the joystick (bend on x, vibrato on y) set pitch apart from speed:
@@ -233,14 +247,15 @@ step for GB-1.
 The bar above the console is the set: GB-1 on MX-1's first channel and
 PL-1 on its second, all three ready to play. **+** adds a GB-1 or a PL-1,
 up to four decks; MX-1 has one channel for each deck, so it widens from
-one to four channels as decks come and go. The set is view state, never
-song data.
+one to four channels as decks come and go. Selecting a console is view
+state. Routing and track references belong to the set; playback positions
+and active gestures stay live.
 
 - **Transparent at rest.** Every MX-1 control starts at rest: trim 0 dB,
   EQ flat, filter centred, faders at unity, crossfader assign THRU, beat
-  effects off, master at 0 dB. Stages at rest are skipped (principle 3),
-  so a deck through the default mixer nulls against the deck alone, and
-  the first play needs no mixing.
+  effects off, master at 0 dB. Null a flat strip before output protection,
+  or compare standalone and set program with the same limiter and latency.
+  The two-source audition closes the incoming fader to exercise pre-fader cue.
 - **One engine.** The set compiles to one patch: each GB-1's song graph,
   each deck module and the mixer module, on one clock. Adding a deck is a
   live edit: what already plays keeps running.
@@ -311,22 +326,20 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 
 ## 9. Plan
 
-Each step lands green and shows at the branch's page. The ledger holds
-them as `sisters.*` rows on the `S` line.
+Run `cargo xtask status S` for the ready sisters rows. The GB-1
+milestones and their owner playtest continue on their own line.
 
 | Step | Ships | Done when |
 | --- | --- | --- |
-| S0 Faces | PL-1 and MX-1 1–4 drawn from the design hand-off | built |
-| S1 Controls | every key, knob, fader and switch moves and lights on the face, state kept in the app | each control style answers a drag or press in a test |
-| S2 Mixer core | `confu.clubmixer`: trim, isolator, filter, cue, laws, master, phones; laws in `confu-dsp` | curves, rest bit-exactness and talk over pass tests; a render nulls a flat channel against its input |
-| S3 Deck core | `confu.deck` on a pooled sample: play, cue, hot cues, loops, beat jump, two heads | no click at any jump; slip returns where the track would be |
-| S4 Media | decode into pages, analysis in a worker | a long track plays a page after loading; grid within a frame of a reference |
-| S5 Jog | the jog state machine, weight, touch, ring lights | scratch, brake and throw renders are deterministic |
-| S6 Key lock | time-stretch with two ratios | golden metrics and a level-matched listen |
-| S7 Rack | beat FX and S/R as child pedals; TRANS, FLANGER, PHASER | a synced echo follows its channel's tempo |
-| S8 Set | decks into the mixer, set clock, SYNC, on-air lights | two decks mix, sync and cue on split phones |
-| S9 Sessions | deck library and mixer settings | cues survive a reload |
-| L1 Tempo in takes | SHARE writes bar cues and the tempo map | a take's grid reads back exactly |
-| L2 Library | takes in private storage, listed by the sampler and PL-1 | a take survives a reload and loads on a pad and a deck |
-| L3 Deck plays a take | pages streamed into the pool | a 10-minute take starts within a frame of PLAY; beat jumps land on bars |
-| L4 Default set | GB-1 and PL-1 through MX-1 at rest | a deck through the default mixer nulls against the deck alone |
+| Preview | Set bar and product faces on the browser bench | GB-1 playback commands act on the visible console, and a failed face can retry |
+| Stereo buses | Named program, cue and capture on one engine timeline | Native render and prepared patch tests keep cue out of program and preserve the unaffected source across a live change |
+| Resident blend | A paused-by-default PL-1 and a four-strip MX-1 used as a two-source mixer with GB-1's limiter | Cue through a closed strip while GB-1 continues. Fade the deck in and verify the stereo capture follows program |
+| Browser blend | One prepared take, independent Play, cue, channel fader and wired split monitoring | A DJ can reach the deck and fader in one view. Verify both ears, a clean stereo record feed, and continuity on the floor device |
+| First recorded blend | GB-1 SHARE into a take with an exact grid, a bounded PCM stream and a deck load | Record a real section, cue and blend it. Reopen or export it. Keep the other source going through a page miss |
+| Perform | Hot cues, loop and slip boundaries, SYNC handoff, the two-zone jog | Repeated cues are clean, tempo changes preserve the intended slip position, and two fingers can jog and cut together |
+| Extend | Key lock, mic and talk-over, full mixer isolator, Beat FX and inserts, larger rigs and further formats | Label the supported devices and load. Compare aligned paths and audition each DSP transition |
+
+The mixer gain, cue and crossfader core is in the first blend. Key lock
+and inserted effects also need the B5 summing and monitoring delay
+contract. Streaming PCM and analysis of unknown grids are separate tasks:
+CONFU takes already carry their grid once SHARE writes it.

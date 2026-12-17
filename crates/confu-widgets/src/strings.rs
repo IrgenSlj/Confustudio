@@ -506,6 +506,8 @@ strings! {
     ShowProject: "Project";
     ShowSettings: "Settings";
     DesignPreview: "Design preview";
+    FaceLoading: "Loading face";
+    FaceUnavailable: "Face unavailable";
     RemoveDeck: "Remove {}";
     ShowInstrument: "Instrument";
     ShowSequencer: "Sequencer";

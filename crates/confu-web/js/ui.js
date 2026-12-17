@@ -332,6 +332,10 @@ export class Module {
     return this.x.ui_board(this.ui, bytes.length) === 1;
   }
 
+  boardFailed() {
+    return this.x.ui_board_failed() === 1;
+  }
+
   /** Copies `bytes` into the module's input. */
   input(bytes) {
     const at = this.x.ui_input(this.ui, bytes.length);
@@ -393,23 +397,38 @@ export class Interface {
     if (mirror) ui.mirrorTo(mirror, speech);
     if (settings) ui.mirror?.reader(reading(settings));
     ui.listen();
-    ui.faces(new URL('boards/', new URL(wasm, document.baseURI)));
+    ui.faceBase = new URL('boards/', new URL(wasm, document.baseURI));
+    const load = () => ui.loadFaces();
+    if (globalThis.requestIdleCallback) requestIdleCallback(load, { timeout: 1_500 });
+    else setTimeout(load, 0);
     return ui;
   }
 
-  /** Fetches the sister faces' files from `base` once the page is idle,
-   * and draws again as each arrives: a face shows when its files have. */
-  async faces(base) {
-    await new Promise((go) => (globalThis.requestIdleCallback ?? setTimeout)(go));
-    await Promise.all(FACES.map(async (name) => {
+  /** Re-fetches preview assets without replacing the open project. */
+  async loadFaces() {
+    if (this.loadingFaces) return;
+    this.loadingFaces = true;
+    const files = await Promise.all(FACES.map(async (name) => {
       try {
-        const response = await fetch(new URL(`${name}.json`, base));
-        if (!response.ok) throw new Error(`${response.status}`);
-        if (this.module.board(name, await response.text())) this.request();
-      } catch (e) {
-        console.warn(`The face file ${name}: ${e.message}`);
+        const response = await fetch(new URL(`${name}.json`, this.faceBase), { cache: 'no-cache' });
+        if (!response.ok) return false;
+        return this.module.board(name, await response.text());
+      } catch {
+        return false;
       }
     }));
+    this.loadingFaces = false;
+    this.missingFaces = files.some((ok) => !ok);
+    this.request();
+    this.faceErrors();
+  }
+
+  faceErrors() {
+    if (!this.onFacesError || this.loadingFaces) return;
+    const failed = this.missingFaces || this.module.boardFailed();
+    if (failed === this.facesFailed) return;
+    this.facesFailed = failed;
+    this.onFacesError(failed);
   }
 
   constructor(canvas, module, painter = new Painter(canvas)) {
@@ -525,6 +544,7 @@ export class Interface {
     const took = stopwatch();
     this.reports();
     const out = this.module.frame(this.records.bytes.subarray(0, this.records.len), this.time / 1000);
+    this.faceErrors();
     this.records.clear();
     let sent = false;
     let ppp = 1;
