@@ -460,30 +460,45 @@ impl Shapes {
         } else {
             pos2(rect.left(), rect.center().y - size.y / 2.0)
         };
+        let start = if l.turn == 0.0 {
+            at
+        } else {
+            rect.center() - egui::emath::Rot2::from_angle(l.turn) * (size / 2.0)
+        };
+        let words = |pos: Pos2, ink: Rgba| {
+            Shape::from(
+                egui::epaint::TextShape::new(pos, galley.clone(), colour(ink))
+                    .with_override_text_color(colour(ink))
+                    .with_angle(l.turn),
+            )
+        };
+        // A glow as tight as the strokes hugs the letters: the words again
+        // in its colour, a little off each way. A wider one is a haze round
+        // the line, as strong as the ink around it: a fraction of a box's.
+        let mut edges = Vec::new();
         for layer in l.glow.iter().rev() {
-            // A glyph's glow is as strong as the ink around it: a fraction
-            // of a box's.
-            let lit = Layer {
-                colour: Rgba {
-                    a: (f32::from(layer.colour.a) * GLOW) as u8,
-                    ..layer.colour
-                },
-                ..*layer
+            let alpha = |share: f32| Rgba {
+                a: (f32::from(layer.colour.a) * share) as u8,
+                ..layer.colour
             };
-            let ink = Rect::from_min_size(at, size).shrink2(vec2(0.0, size.y * 0.2));
-            let round = mesh::Round::new(ink, [ink.height() / 2.0; 4]);
-            mesh::shadow(&mut self.mesh, self.pen, round, &lit, 1.0);
+            if layer.blur <= l.size * EDGE {
+                let r = (layer.blur / 2.0).max(0.5) * std::f32::consts::FRAC_1_SQRT_2;
+                for d in [vec2(r, r), vec2(r, -r), vec2(-r, r), vec2(-r, -r)] {
+                    edges.push(words(start + d, alpha(EDGE_INK)));
+                }
+            } else {
+                let lit = Layer {
+                    colour: alpha(GLOW),
+                    ..*layer
+                };
+                let ink = Rect::from_min_size(at, size).shrink2(vec2(0.0, size.y * 0.2));
+                let round = mesh::Round::new(ink, [ink.height() / 2.0; 4]);
+                mesh::shadow(&mut self.mesh, self.pen, round, &lit, 1.0);
+            }
         }
         self.flush();
-        let text = if l.turn == 0.0 {
-            egui::epaint::TextShape::new(at, galley, colour(l.ink))
-        } else {
-            let turn = egui::emath::Rot2::from_angle(l.turn);
-            let c = rect.center();
-            egui::epaint::TextShape::new(c - turn * (size / 2.0), galley, colour(l.ink))
-                .with_angle(l.turn)
-        };
-        self.done.push(text.into());
+        self.done.extend(edges);
+        self.done.push(words(start, l.ink));
     }
 
     fn curved(&mut self, ctx: &Context, faces: &Faces, c: &Curved, shift: Vec2) {
@@ -514,6 +529,12 @@ impl Shapes {
 
 /// How much of a glow layer's colour a glyph's or a pen's glow keeps.
 const GLOW: f32 = 0.35;
+
+/// The widest glow, for its text's size, that hugs the letters.
+const EDGE: f32 = 0.25;
+
+/// How much of an edge glow's colour each of its four copies keeps.
+const EDGE_INK: f32 = 0.45;
 
 fn layout(
     ctx: &Context,
