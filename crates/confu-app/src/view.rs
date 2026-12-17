@@ -32,6 +32,7 @@ use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param, Target};
 use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
+use crate::product::{self, Product};
 use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
@@ -152,6 +153,8 @@ pub struct Bench {
     pub fit: bool,
     /// Zoom in shows: a narrow window, short of the closest zoom.
     pub zoom_in: bool,
+    /// The product on the bench.
+    pub product: Product,
 }
 
 /// What the screen's glass shows: the engine's last fresh status, and
@@ -203,6 +206,13 @@ pub fn show(
             };
             let all = (ui.max_rect(), CornerRadius::ZERO);
             room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
+            let at = (bench.device, bench.scale);
+            asks.actions
+                .extend(product::switch(ui, tokens, at, bench.product));
+            if bench.product != Product::Groovebox {
+                product::placeholder(ui, tokens, bench.device, bench.product);
+                return;
+            }
             body(ui, &chassis, tokens);
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;

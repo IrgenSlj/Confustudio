@@ -29,6 +29,7 @@ mod picker;
 mod plain;
 pub mod play;
 mod presets;
+pub mod product;
 mod project;
 mod saver;
 mod screen;

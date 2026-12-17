@@ -39,6 +39,7 @@ use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
 use crate::play::{self, Function, Modes, Sound, Sounding};
+use crate::product::Product;
 use crate::saver::{self, Saver};
 use crate::seq::{Focus, Kicks};
 use crate::settings::Settings;
@@ -53,6 +54,8 @@ use crate::wheel;
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    /// Put this product on the bench.
+    Product(Product),
     /// A song edit: one undo step.
     Edit(Command),
     /// A press on a control in this frame, with its new value if it moved
@@ -289,6 +292,8 @@ pub struct App {
     full: bool,
     /// Where the device sits on the bench.
     stage: Stage,
+    /// The product on the bench.
+    product: Product,
     /// The window and the pointer in the page's pixels.
     window: Vec2,
     pointer: Pos2,
@@ -387,6 +392,7 @@ impl App {
             switched: None,
             full: false,
             stage: Stage::FIT,
+            product: Product::Groovebox,
             window: Vec2::ZERO,
             pointer: Pos2::ZERO,
             tapped: None,
@@ -482,6 +488,7 @@ impl App {
             scale,
             fit: bare && self.stage.zoom() > 1.0,
             zoom_in: bare && narrow && self.stage.zoom() < stage::MAX_ZOOM,
+            product: self.product,
         };
         // A resting finger still holds its control, and its pad.
         for grip in &self.grips {
@@ -918,7 +925,7 @@ impl App {
                     .is_some_and(|(t, ..)| now_ms - t < DOUBLE_TAP_MS)
                 {
                     self.tapped = None;
-                    if self.view(Stage::FIT) {
+                    if self.view(self.stage.refit()) {
                         self.ctx.request_repaint();
                     }
                 } else {
@@ -1229,7 +1236,11 @@ impl App {
                 stage.zoom_at(stage.zoom() * by, centre, self.window);
                 self.view(stage)
             }
-            Action::Fit => self.view(Stage::FIT),
+            Action::Fit => self.view(self.stage.refit()),
+            Action::Product(product) => {
+                self.product = product;
+                self.view(Stage::fit(product.size()))
+            }
             Action::Area(area) => {
                 // A view picked on a narrow window shows: the drawer shuts.
                 let shut = stage::narrow(self.window) && self.views.panels.any();
@@ -1622,7 +1633,7 @@ impl App {
     /// greeting said, dealt from the stopped or the playing deck. The song
     /// and the sound stay as they are.
     fn home(&mut self, now_ms: f64) -> bool {
-        self.view(Stage::FIT);
+        self.view(self.stage.refit());
         self.views.area = Area::default();
         self.views.panels = Panels::default();
         let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
