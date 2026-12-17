@@ -326,20 +326,9 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 
 ## 9. Plan
 
-Run `cargo xtask status S` for the ready sisters rows. The GB-1
-milestones and their owner playtest continue on their own line.
+The ledger's `S` rows are the plan; `cargo xtask status S` shows the ones
+ready. They run beside the GB-1 milestones and their owner playtest.
 
-| Step | Ships | Done when |
-| --- | --- | --- |
-| Preview | Set bar and product faces on the browser bench | GB-1 playback commands act on the visible console, and a failed face can retry |
-| Stereo buses | Named program, cue and capture on one engine timeline | Native render and prepared patch tests keep cue out of program and preserve the unaffected source across a live change |
-| Resident blend | A paused-by-default PL-1 and a four-strip MX-1 used as a two-source mixer with GB-1's limiter | Cue through a closed strip while GB-1 continues. Fade the deck in and verify the stereo capture follows program |
-| Browser blend | One prepared take, independent Play, cue, channel fader and wired split monitoring | A DJ can reach the deck and fader in one view. Verify both ears, a clean stereo record feed, and continuity on the floor device |
-| First recorded blend | GB-1 SHARE into a take with an exact grid, a bounded PCM stream and a deck load | Record a real section, cue and blend it. Reopen or export it. Keep the other source going through a page miss |
-| Perform | Hot cues, loop and slip boundaries, SYNC handoff, the two-zone jog | Repeated cues are clean, tempo changes preserve the intended slip position, and two fingers can jog and cut together |
-| Extend | Key lock, mic and talk-over, full mixer isolator, Beat FX and inserts, larger rigs and further formats | Label the supported devices and load. Compare aligned paths and audition each DSP transition |
-
-The mixer gain, cue and crossfader core is in the first blend. Key lock
-and inserted effects also need the B5 summing and monitoring delay
-contract. Streaming PCM and analysis of unknown grids are separate tasks:
-CONFU takes already carry their grid once SHARE writes it.
+Key lock and inserted effects also need the B5 summing and monitoring
+delay contract. Streaming PCM and analysis of unknown grids are separate
+tasks: CONFU takes carry their own grid once SHARE writes it.

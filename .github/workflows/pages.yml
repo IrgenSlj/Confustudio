@@ -1,13 +1,14 @@
 name: Deploy app
 
-# Pages builds the latest successful push on each branch. The legacy app
-# stays at the root and the integrated app takes over the preview link.
+# The legacy app stays at the site root until the rewrite reaches parity.
+# The new one, the latest main revision whose CI passed, is beside it at
+# /next. The old preview link leads there.
 
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [main, sisters]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,67 +26,38 @@ jobs:
       actions: read
     runs-on: ubuntu-latest
     steps:
-      - name: Pin checked revisions
-        id: refs
+      - name: Pin the checked revision
+        id: main
         env:
           GH_TOKEN: ${{ github.token }}
-          CI_BRANCH: ${{ github.event.workflow_run.head_branch }}
           CI_RUN: ${{ github.event.workflow_run.run_number }}
           CI_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          green() {
-            local indexed number sha
-            indexed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f branch="$1" -f event=push -f status=success -F per_page=1 \
-              --jq '[.workflow_runs[0].run_number // 0, .workflow_runs[0].head_sha // ""] | @tsv')
-            IFS=$'\t' read -r number sha <<< "$indexed"
-            # The completed run event can arrive before the list indexes it.
-            if [[ "$CI_BRANCH" == "$1" && "${CI_RUN:-0}" -gt "$number" ]]; then
-              sha=$CI_SHA
-            fi
-            printf '%s\n' "$sha"
-          }
-          main=$(green main)
-          test -n "$main"
-          sisters=$(green sisters)
-          printf 'main=%s\nsisters=%s\n' "$main" "$sisters" >> "$GITHUB_OUTPUT"
+          indexed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f status=success -F per_page=1 \
+            --jq '[.workflow_runs[0].run_number // 0, .workflow_runs[0].head_sha // ""] | @tsv')
+          IFS=$'\t' read -r number sha <<< "$indexed"
+          # The completed run event can arrive before the list indexes it.
+          if [[ "${CI_RUN:-0}" -gt "$number" ]]; then sha=$CI_SHA; fi
+          test -n "$sha"
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: legacy-final
           path: legacy
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.refs.outputs.main }}
+          ref: ${{ steps.main.outputs.sha }}
           path: next
-      - name: Choose the preview source
-        id: preview
-        env:
-          SISTERS_SHA: ${{ steps.refs.outputs.sisters }}
-        run: |
-          if test -f next/docs/SISTERS.md; then
-            echo 'branch=false' >> "$GITHUB_OUTPUT"
-          elif test -n "$SISTERS_SHA"; then
-            echo 'branch=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'The preview branch is waiting for its first successful CI run.' >&2
-            exit 1
-          fi
-      - uses: actions/checkout@v4
-        if: steps.preview.outputs.branch == 'true'
-        with:
-          ref: ${{ steps.refs.outputs.sisters }}
-          path: sisters
       - name: Install the pinned toolchains
         run: |
           (cd legacy && rustup toolchain install)
           (cd next && rustup toolchain install)
-          if test -d sisters; then (cd sisters && rustup toolchain install); fi
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             legacy
             next
-            ${{ steps.preview.outputs.branch == 'true' && 'sisters' || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -94,28 +66,16 @@ jobs:
       - name: Build the legacy app
         working-directory: legacy/app
         run: npm ci && npm run build
-      - name: Build the checked main revision
+      - name: Build the checked revision
         working-directory: next
         run: cargo xtask web
       - name: Put the new page at /next
         env:
-          MAIN_SHA: ${{ steps.refs.outputs.main }}
+          SHA: ${{ steps.main.outputs.sha }}
         run: |
           cp -R next/target/site/next legacy/app/dist/next
-          printf '{"revision":"%s"}\n' "$MAIN_SHA" > legacy/app/dist/next/build.json
-      - name: Build the checked preview revision
-        if: steps.preview.outputs.branch == 'true'
-        working-directory: sisters
-        run: cargo xtask web
-      - name: Put the preview at /sisters
-        if: steps.preview.outputs.branch == 'true'
-        env:
-          SISTERS_SHA: ${{ steps.refs.outputs.sisters }}
-        run: |
-          cp -R sisters/target/site/next legacy/app/dist/sisters
-          printf '{"revision":"%s"}\n' "$SISTERS_SHA" > legacy/app/dist/sisters/build.json
-      - name: Keep the preview link after integration
-        if: steps.preview.outputs.branch == 'false'
+          printf '{"revision":"%s"}\n' "$SHA" > legacy/app/dist/next/build.json
+      - name: Keep the old preview link
         run: |
           mkdir -p legacy/app/dist/sisters
           cat > legacy/app/dist/sisters/index.html <<'HTML'
