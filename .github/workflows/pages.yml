@@ -75,16 +75,6 @@ jobs:
         run: |
           cp -R next/target/site/next legacy/app/dist/next
           printf '{"revision":"%s"}\n' "$SHA" > legacy/app/dist/next/build.json
-      - name: Keep the old preview link
-        run: |
-          mkdir -p legacy/app/dist/sisters
-          cat > legacy/app/dist/sisters/index.html <<'HTML'
-          <!doctype html>
-          <meta charset="utf-8">
-          <meta http-equiv="refresh" content="0;url=../next/">
-          <title>CONFUstudio</title>
-          <a href="../next/">Open CONFUstudio</a>
-          HTML
       - uses: actions/upload-pages-artifact@v3
         with:
           path: legacy/app/dist
