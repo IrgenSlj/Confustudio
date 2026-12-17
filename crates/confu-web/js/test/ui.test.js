@@ -213,7 +213,8 @@ test('the interface draws at the pixels the canvas holds, whatever the window sa
   const painted = (box) => {
     resized([{ contentRect: { width: 800, height: 600 }, devicePixelContentBoxSize: box && [box] }]);
     ui.frame(0);
-    return ui.painter.log.at(-1)[1];
+    // Textures a frame lets go are freed after its paint.
+    return ui.painter.log.findLast(([kind]) => kind === 'paint')[1];
   };
   // The browser's own count of the canvas's pixels.
   assert.ok(Math.abs(painted({ inlineSize: 1600, blockSize: 1200 }) - 2 * fit) < 1e-4);
