@@ -190,6 +190,26 @@ test('audio-host.whole-callback-timing: the status times the whole callback besi
   const { context, audio } = await start(t, { realClock: true });
   const processor = context.nodes.at(-1).processor;
   const budget = context.renderQuantumSize / context.sampleRate;
+  const exports = processor.x;
+  let renders = 0;
+  let callbacks = 0;
+  let reports = 0;
+  processor.x = {
+    ...exports,
+    confu_timed(...args) {
+      renders++;
+      return exports.confu_timed(...args);
+    },
+    confu_callback(...args) {
+      callbacks++;
+      return exports.confu_callback(...args);
+    },
+    confu_status(...args) {
+      assert.equal(renders, callbacks, 'the report describes completed callbacks');
+      reports++;
+      return exports.confu_status(...args);
+    },
+  };
   // Staging alone, timed as the worklet runs it.
   const apply = processor.apply.bind(processor);
   let staging = 0;
@@ -210,6 +230,7 @@ test('audio-host.whole-callback-timing: the status times the whole callback besi
     staged[step] = staging;
   }
   const s = audio.status;
+  assert.ok(reports > 0, 'the worklet published its timing');
   const pc = (share) => `${(share * 100).toFixed(0)}%`;
   t.diagnostic(
     `render: worst ${pc(s.worst)}, meter ${pc(s.load)}; whole callback: worst ${pc(s.callbackWorst)}, meter ${pc(s.callbackLoad)}, ` +

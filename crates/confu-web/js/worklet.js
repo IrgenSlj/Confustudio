@@ -217,6 +217,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
     // out, and the next raises the fault, so the page rebuilds against
     // silence rather than a step.
     if (this.fault !== undefined) throw this.fault;
+    // Publish only completed callbacks. The current callback's status
+    // work is included in its own timing, which the next report can read.
+    this.report();
     for (let offset = 0; offset < frames; offset += this.block) {
       try {
         this.apply(offset);
@@ -245,13 +248,17 @@ class ConfuProcessor extends AudioWorkletProcessor {
     if (n) for (let c = 0; c < 2; c++) this.last[c] = out[c]?.[offset + n - 1] ?? 0;
     if (n < frames) this.fade(out, offset + n, offset + frames);
     this.sinceStatus += n;
+    if (n) this.statusAt = currentFrame + offset + n;
+  }
+
+  report() {
     const every = sampleRate / STATUS_PER_SECOND;
-    if (this.sinceStatus >= every && this.pool.length) {
+    if (this.statusAt !== undefined && this.sinceStatus >= every && this.pool.length) {
       this.sinceStatus %= every;
       const buffer = this.pool.pop();
       const at = this.x.confu_status(this.web);
       new Uint8Array(buffer).set(this.memory.subarray(at, at + STATUS_LEN));
-      this.port.postMessage({ type: 'status', buffer, at: currentFrame + offset + n }, [buffer]);
+      this.port.postMessage({ type: 'status', buffer, at: this.statusAt }, [buffer]);
     }
   }
 
