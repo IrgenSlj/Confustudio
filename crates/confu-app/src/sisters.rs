@@ -1,15 +1,16 @@
-//! The sister products' controls that light, under a finger: keys,
-//! switches that stay down, keys that light one of a row, and hot cue
-//! pads. Each draws live over the face in the state it is in, from the
-//! looks its board's control sheet gives it. Their states live here, one
-//! set per product, kept while another shows and never saved.
+//! The sister products' controls under a finger: keys, switches that
+//! stay down, keys that light one of a row and hot cue pads, which light;
+//! faders, switches and levers, which slide. Each draws live over the
+//! face as it stands, from the looks its board and control sheet give
+//! it. Where they stand lives here, one set per product, kept while
+//! another shows and never saved.
 
 use std::sync::Arc;
 
 use egui::epaint::Shape;
-use egui::{Context, Id, Pos2, Rect, TextureHandle, Ui, vec2};
+use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
 
-use confu_widgets::board::{Board, Faces, Kind, Placed, UNLIT};
+use confu_widgets::board::{Board, Faces, Kind, Look, Placed, UNLIT};
 
 use crate::app::Action;
 use crate::mode::{Cx, Finger, Mode};
@@ -19,22 +20,45 @@ use crate::view::Asks;
 /// How far a cap goes down under a finger, in points.
 const PRESS: f32 = 2.0;
 
-/// A control that lights, painted for one place and zoom.
-pub struct Lamp {
+/// How near its centre a fader with a centre detent falls into it, in
+/// points.
+const DETENT: f32 = 5.0;
+
+/// The controls of a sister product a finger works, painted for one
+/// place and zoom.
+#[derive(Default)]
+pub struct Live {
+    lamps: Vec<Lamp>,
+    slides: Vec<Slide>,
+    /// The paint list's items the slides move, in order.
+    moved: Vec<u16>,
+}
+
+impl Live {
+    /// Whether the look `p` draws live, not on the face.
+    pub fn hides(&self, p: &Placed) -> bool {
+        p.control
+            .is_some_and(|c| self.lamps.iter().any(|l| l.control == c))
+            || self.moved.binary_search(&p.item).is_ok()
+    }
+}
+
+/// A control that lights.
+struct Lamp {
     /// Its place in the board's controls.
-    pub control: u16,
+    control: u16,
     /// Where a finger takes it, in points.
     rect: Rect,
     /// What a finger does to it.
     act: Act,
-    /// The state it starts in, as [`confu_widgets::board::Placed::state`].
+    /// The state it starts in, as [`Placed::state`].
     start: u8,
     /// Each state's shapes: the socket, which stays, and the cap, which
     /// goes down under a finger.
     looks: Vec<(u8, Vec<Shape>, Vec<Shape>)>,
 }
 
-/// What a finger does to a control.
+/// What a finger does to a control that lights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
     /// It goes down while held, into its own pressed state if it has one.
@@ -51,49 +75,129 @@ enum Act {
     Pad { empty: u8, stored: u8 },
 }
 
-/// The controls of `board` that light, painted from `origin` at `ppp`
-/// pixels a point with its ramps in `atlas`.
-pub fn lamps(
+/// How a control slides: a fader, a switch, a lever.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Travel {
+    /// 0 when it slides across, 1 when up and down.
+    axis: usize,
+    /// How far its cap travels from one end to the other, in points.
+    span: f32,
+    /// Its places, if it clicks into them, or 0 for any place.
+    stops: u8,
+    /// Whether it falls into its centre, as a tempo fader does.
+    centre: bool,
+    /// Where it starts, from 0 at the top or left to 1.
+    start: f32,
+}
+
+impl Travel {
+    /// The place `t` comes to rest at.
+    fn settle(&self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self.stops {
+            0 if self.centre && (t - 0.5).abs() * self.span < DETENT => 0.5,
+            0 | 1 => t,
+            n => {
+                let last = f32::from(n - 1);
+                (t * last).round() / last
+            }
+        }
+    }
+
+    /// How far the cap stands from where it starts, at `t`.
+    fn offset(&self, t: f32) -> Vec2 {
+        let mut by = Vec2::ZERO;
+        by[self.axis] = (t - self.start) * self.span;
+        by
+    }
+}
+
+/// A control whose cap slides along a rail.
+struct Slide {
+    /// Where a finger takes it, in points.
+    rect: Rect,
+    travel: Travel,
+    /// What moves, drawn where it starts: the cap, its line, its light.
+    cap: Vec<Shape>,
+    /// An unlit light drawn where the cap's light starts, for when the
+    /// light goes.
+    socket: Vec<Shape>,
+}
+
+/// The controls of `board` a finger works, painted from `origin` at
+/// `ppp` pixels a point with its ramps in `atlas`.
+pub fn live(
     ctx: &Context,
     board: &Board,
     faces: &Faces,
     (origin, ppp, atlas): (Pos2, f32, &TextureHandle),
-) -> Vec<Lamp> {
+) -> Live {
+    let at = (origin, ppp, atlas);
+    let paint = |keep: &dyn Fn(&Placed) -> bool| board.shapes(ctx, faces, at, keep);
+    let mut live = Live::default();
+    for kind in &board.kinds {
+        let name = &board.controls[usize::from(kind.control)];
+        if let Some(lamp) = lamp(board, &paint, kind, name) {
+            live.lamps.push(lamp);
+        } else if let Some(rig) = rig(board, kind, name) {
+            let moved = |p: &Placed| p.state == 0 && rig.moved.binary_search(&p.item).is_ok();
+            let socket = rig.socket.map_or_else(Vec::new, |(item, by)| {
+                let mut shapes = paint(&|p| p.state == 0 && p.item == item);
+                shapes.iter_mut().for_each(|s| s.translate(by));
+                shapes
+            });
+            live.slides.push(Slide {
+                rect: rig.rect,
+                travel: rig.travel,
+                cap: paint(&moved),
+                socket,
+            });
+            live.moved.extend(rig.moved);
+        }
+    }
     let shift = origin.to_vec2();
-    (board.kinds.iter())
-        .filter_map(|kind| {
-            let (act, start) = act(kind, &board.controls[usize::from(kind.control)])?;
-            let own = || (board.looks.iter()).filter(|p| p.control == Some(kind.control));
-            let rect = own().map(|p| p.bounds).reduce(Rect::union)?;
-            let mut states = vec![start];
-            match act {
-                Act::Key { pressed } => states.extend(pressed),
-                Act::Light { off, on, .. } => states.extend([off, on]),
-                Act::Pad { empty, stored } => states.extend([empty, stored]),
-            }
-            states.sort_unstable();
-            states.dedup();
-            let looks = (states.into_iter())
-                .map(|state| {
-                    let socket = own().find(|p| p.state == state);
-                    let at = (origin, ppp, atlas);
-                    let socket_only = |p: &Placed| socket.is_some_and(|s| std::ptr::eq(s, p));
-                    let base = board.shapes(ctx, faces, at, socket_only);
-                    let cap = board.shapes(ctx, faces, at, |p| {
-                        p.control == Some(kind.control) && p.state == state && !socket_only(p)
-                    });
-                    (state, base, cap)
-                })
-                .collect();
-            Some(Lamp {
-                control: kind.control,
-                rect: rect.translate(shift),
-                act,
-                start,
-                looks,
-            })
+    for rect in (live.lamps.iter_mut().map(|l| &mut l.rect))
+        .chain(live.slides.iter_mut().map(|s| &mut s.rect))
+    {
+        *rect = rect.translate(shift);
+    }
+    live.moved.sort_unstable();
+    live
+}
+
+/// Paints the looks a test keeps.
+type Paint<'a> = dyn Fn(&dyn Fn(&Placed) -> bool) -> Vec<Shape> + 'a;
+
+/// The control of `kind` as a lamp, if it lights.
+fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Option<Lamp> {
+    let (act, start) = act(kind, name)?;
+    let own = || (board.looks.iter()).filter(|p| p.control == Some(kind.control));
+    let rect = own().map(|p| p.bounds).reduce(Rect::union)?;
+    let mut states = vec![start];
+    match act {
+        Act::Key { pressed } => states.extend(pressed),
+        Act::Light { off, on, .. } => states.extend([off, on]),
+        Act::Pad { empty, stored } => states.extend([empty, stored]),
+    }
+    states.sort_unstable();
+    states.dedup();
+    let looks = (states.into_iter())
+        .map(|state| {
+            let socket = own().find(|p| p.state == state);
+            let socket_only = |p: &Placed| socket.is_some_and(|s| std::ptr::eq(s, p));
+            let base = paint(&socket_only);
+            let cap =
+                paint(&|p| p.control == Some(kind.control) && p.state == state && !socket_only(p));
+            (state, base, cap)
         })
-        .collect()
+        .collect();
+    Some(Lamp {
+        control: kind.control,
+        rect,
+        act,
+        start,
+        looks,
+    })
 }
 
 /// Rows of keys of which one lights at a time, by control name, after
@@ -160,6 +264,122 @@ fn act(kind: &Kind, name: &str) -> Option<(Act, u8)> {
     Some((act, start))
 }
 
+/// How a control of `kind` named `name` slides, from its sheet's rules:
+/// how far in from its frame's ends its cap stops, in points, its places,
+/// and whether it falls into its centre. Faders run their slot's length.
+fn stops(kind: &str, name: &str) -> Option<(f32, u8, bool)> {
+    Some(match kind {
+        "fader" => (0.0, 0, name == "tempo"),
+        "xfader" => (0.0, 0, false),
+        "switch3" => (12.0, 3, false),
+        "lever3" => (14.0, 3, false),
+        "slide3" => (16.0, if name == "phones_mono" { 2 } else { 3 }, false),
+        _ => return None,
+    })
+}
+
+/// Where a slide lies on its board, in the board's points.
+#[derive(Debug)]
+struct Rig {
+    travel: Travel,
+    /// Where a finger takes it.
+    rect: Rect,
+    /// The items that move, in order.
+    moved: Vec<u16>,
+    /// An unlit light to copy where the cap's light starts, and by how
+    /// far.
+    socket: Option<(u16, Vec2)>,
+}
+
+/// The control of `kind` as a slide, if it slides. Its rail is its
+/// longest thin box; its cap, the largest box across the rail and shorter
+/// than half of it, with what is drawn on the cap after it, and a light
+/// in line with it beside the rail.
+fn rig(board: &Board, kind: &Kind, name: &str) -> Option<Rig> {
+    let (inset, stops, centre) = stops(&kind.kind, name)?;
+    let own: Vec<&Placed> = (board.looks.iter())
+        .filter(|p| p.control == Some(kind.control) && p.state == 0)
+        .collect();
+    let boxes = || (own.iter().copied()).filter(|p| matches!(p.look, Look::Box(_)));
+    let long = |r: Rect| r.width().max(r.height());
+    let short = |r: Rect| r.width().min(r.height());
+    let by_area = |a: &&Placed, b: &&Placed| a.bounds.area().total_cmp(&b.bounds.area());
+    let rail = boxes()
+        .filter(|p| long(p.bounds) >= 10.0 * short(p.bounds))
+        .max_by(|a, b| long(a.bounds).total_cmp(&long(b.bounds)))?;
+    let axis = usize::from(rail.bounds.height() > rail.bounds.width());
+    let along = |r: Rect| if axis == 1 { r.y_range() } else { r.x_range() };
+    let across = |r: Rect| if axis == 1 { r.x_range() } else { r.y_range() };
+    let line = along(rail.bounds);
+    let cap = boxes()
+        .filter(|p| {
+            p.item != rail.item
+                && p.bounds.intersects(rail.bounds)
+                && along(p.bounds).span() < line.span() / 2.0
+                && across(p.bounds).span() >= across(rail.bounds).span()
+        })
+        .max_by(by_area)?;
+    let ends = match stops {
+        0 => line,
+        _ => {
+            let frame = boxes()
+                .filter(|p| {
+                    p.item != rail.item
+                        && p.bounds.contains_rect(rail.bounds)
+                        && along(p.bounds).span() > line.span()
+                })
+                .min_by(by_area)?;
+            let f = along(frame.bounds);
+            Rangef::new(f.min + inset, f.max - inset)
+        }
+    };
+    let middle = along(cap.bounds).center();
+    let circle = |p: &Placed| {
+        matches!(&p.look, Look::Box(b)
+            if b.radii.iter().all(|&r| 2.0 * r >= short(b.rect) - 0.01))
+    };
+    let light = (own.iter().copied()).find(|p| {
+        circle(p)
+            && !p.bounds.intersects(cap.bounds)
+            && (along(p.bounds).center() - middle).abs() < 0.75
+    });
+    let on_cap = cap.bounds.expand(0.5);
+    let mut moved: Vec<u16> = (own.iter())
+        .filter(|p| p.item == cap.item || (p.item > cap.item && on_cap.contains_rect(p.bounds)))
+        .map(|p| p.item)
+        .chain(light.map(|p| p.item))
+        .collect();
+    moved.sort_unstable();
+    moved.dedup();
+    let socket = light.and_then(|l| {
+        let other = (own.iter()).find(|p| {
+            circle(p) && p.item != l.item && (p.bounds.size() - l.bounds.size()).length() < 0.1
+        })?;
+        Some((other.item, l.bounds.center() - other.bounds.center()))
+    });
+    let shift = |to: f32| {
+        let mut by = Vec2::ZERO;
+        by[axis] = to - middle;
+        cap.bounds.translate(by)
+    };
+    let rect = (own.iter().map(|p| p.bounds))
+        .chain([shift(ends.min), shift(ends.max)])
+        .reduce(Rect::union)?;
+    let travel = Travel {
+        axis,
+        span: ends.span(),
+        stops,
+        centre,
+        start: ((middle - ends.min) / ends.span()).clamp(0.0, 1.0),
+    };
+    Some(Rig {
+        travel,
+        rect,
+        moved,
+        socket,
+    })
+}
+
 /// The slot of `product`'s states.
 fn slot(product: Product) -> Option<usize> {
     match product {
@@ -169,68 +389,99 @@ fn slot(product: Product) -> Option<usize> {
     }
 }
 
-/// A finger on a control, and what the control was before it.
+/// A finger on a control.
 #[derive(Clone, Debug)]
 struct Held {
     hold: u64,
-    lamp: usize,
-    before: Vec<(usize, u8)>,
+    grip: Grip,
 }
 
-/// The sister products' controls: their states and the fingers on them.
+/// What a finger holds.
+#[derive(Clone, Debug)]
+enum Grip {
+    /// A lamp, and what the lamps were before it, for a cancel.
+    Lamp {
+        lamp: usize,
+        before: Vec<(usize, u8)>,
+    },
+    /// A slide, from where the finger landed along it, and where the
+    /// slide stood then.
+    Slide { slide: usize, at: f32, from: f32 },
+    /// Nothing: a newer finger took its slide.
+    Let,
+}
+
+/// The sister products' controls: where they stand and the fingers on
+/// them.
 #[derive(Default)]
 pub struct State {
-    /// Each product's states, by lamp, set on first showing.
+    /// Each product's lamps' states, set on first showing.
     states: [Vec<u8>; 5],
+    /// Each product's slides' places, set on first showing.
+    places: [Vec<f32>; 5],
     /// The product shown last frame, by slot.
     shown: usize,
-    /// Its lamps, as last drawn.
-    lamps: Arc<Vec<Lamp>>,
-    /// Each lamp's zone, by owner.
+    /// Its controls, as last drawn.
+    live: Arc<Live>,
+    /// Each control's zone, lamps then slides, by owner.
     zones: Vec<u64>,
     /// The fingers on them.
     held: Vec<Held>,
 }
 
-/// Draws the lamps of `product` over its face in their states, and asks
+/// Draws the controls of `product` over its face as they stand, and asks
 /// for a zone each.
-pub fn show(ui: &Ui, product: Product, lamps: Arc<Vec<Lamp>>, state: &mut State, asks: &mut Asks) {
+pub fn show(ui: &Ui, product: Product, live: Arc<Live>, state: &mut State, asks: &mut Asks) {
     let Some(slot) = slot(product) else {
         return;
     };
-    if slot != state.shown || !Arc::ptr_eq(&lamps, &state.lamps) {
-        // Another product, or a new place: fingers on the old one go.
-        if slot != state.shown {
-            state.held.clear();
-        }
+    if slot != state.shown {
+        // Another product: fingers on the old one go.
+        state.held.clear();
         state.shown = slot;
-        state.lamps = lamps;
     }
+    state.live = live;
+    let live = &*state.live;
     let values = &mut state.states[slot];
-    if values.len() != state.lamps.len() {
-        *values = state.lamps.iter().map(|l| l.start).collect();
+    if values.len() != live.lamps.len() {
+        *values = live.lamps.iter().map(|l| l.start).collect();
     }
-    state.zones.clear();
+    let places = &mut state.places[slot];
+    if places.len() != live.slides.len() {
+        *places = live.slides.iter().map(|s| s.travel.start).collect();
+    }
     let painter = ui.painter();
-    for (i, lamp) in state.lamps.iter().enumerate() {
-        let held = state.held.iter().any(|h| h.lamp == i);
-        let mut value = values[i];
-        let mut down = held;
-        if let (true, Act::Key { pressed: Some(p) }) = (held, lamp.act) {
-            value = p;
-            down = false;
-        }
+    fn moved(shapes: &[Shape], by: Vec2) -> impl Iterator<Item = Shape> + '_ {
+        shapes.iter().cloned().map(move |mut s| {
+            s.translate(by);
+            s
+        })
+    }
+    for (i, lamp) in live.lamps.iter().enumerate() {
+        let held =
+            (state.held.iter()).any(|h| matches!(h.grip, Grip::Lamp { lamp, .. } if lamp == i));
+        let (value, down) = match (held, lamp.act) {
+            (true, Act::Key { pressed: Some(p) }) => (p, false),
+            _ => (values[i], held),
+        };
         if let Some((_, base, cap)) = lamp.looks.iter().find(|(s, ..)| *s == value) {
             painter.extend(base.iter().cloned());
-            let by = vec2(0.0, if down { PRESS } else { 0.0 });
-            painter.extend(cap.iter().cloned().map(|mut s| {
-                s.translate(by);
-                s
-            }));
+            painter.extend(moved(cap, vec2(0.0, if down { PRESS } else { 0.0 })));
         }
+    }
+    for (slide, &t) in live.slides.iter().zip(places.iter()) {
+        let by = slide.travel.offset(t);
+        if by != Vec2::ZERO {
+            painter.extend(slide.socket.iter().cloned());
+        }
+        painter.extend(moved(&slide.cap, by));
+    }
+    let rects = (live.lamps.iter().map(|l| l.rect)).chain(live.slides.iter().map(|s| s.rect));
+    state.zones.clear();
+    for (i, rect) in rects.enumerate() {
         let owner = Id::unique(("sister", i)).value();
         state.zones.push(owner);
-        asks.zones.push((owner, lamp.rect));
+        asks.zones.push((owner, rect));
     }
 }
 
@@ -238,9 +489,10 @@ impl State {
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
+        let lamps = &self.live.lamps;
         let values = &mut self.states[self.shown];
         let mut before = vec![(lamp, values[lamp])];
-        match self.lamps[lamp].act {
+        match lamps[lamp].act {
             Act::Key { .. } => {}
             Act::Light {
                 off,
@@ -251,7 +503,7 @@ impl State {
                 let lit = values[lamp] == on && !stays;
                 values[lamp] = if lit { off } else { on };
                 if row.is_some() && !lit {
-                    for (i, l) in self.lamps.iter().enumerate().filter(|&(i, _)| i != lamp) {
+                    for (i, l) in lamps.iter().enumerate().filter(|&(i, _)| i != lamp) {
                         if let Act::Light { off, row: r, .. } = l.act
                             && r == row
                         {
@@ -269,6 +521,66 @@ impl State {
         }
         before
     }
+
+    /// What `finger` does to the controls.
+    fn touch(&mut self, finger: Finger) {
+        let lamps = self.live.lamps.len();
+        let held = |s: &Self, hold| s.held.iter().position(|h| h.hold == hold);
+        match finger {
+            Finger::Down { hold, owner, at } => {
+                let Some(n) = self.zones.iter().position(|&o| o == owner) else {
+                    return;
+                };
+                let grip = if n < lamps {
+                    let before = self.press(n);
+                    Grip::Lamp { lamp: n, before }
+                } else {
+                    // A newer finger takes the slide where it stands.
+                    let slide = n - lamps;
+                    for h in &mut self.held {
+                        if matches!(h.grip, Grip::Slide { slide: s, .. } if s == slide) {
+                            h.grip = Grip::Let;
+                        }
+                    }
+                    let Some(s) = self.live.slides.get(slide) else {
+                        return;
+                    };
+                    let from = self.places[self.shown][slide];
+                    let at = at[s.travel.axis];
+                    Grip::Slide { slide, at, from }
+                };
+                self.held.push(Held { hold, grip });
+            }
+            Finger::Move { hold, at } => {
+                if let Some(h) = held(self, hold)
+                    && let Grip::Slide {
+                        slide,
+                        at: landed,
+                        from,
+                    } = self.held[h].grip
+                {
+                    let t = &self.live.slides[slide].travel;
+                    let to = t.settle(from + (at[t.axis] - landed) / t.span);
+                    self.places[self.shown][slide] = to;
+                }
+            }
+            Finger::Up { hold } => self.held.retain(|h| h.hold != hold),
+            Finger::Cancel { hold } => {
+                let Some(h) = held(self, hold) else {
+                    return;
+                };
+                match self.held.remove(h).grip {
+                    Grip::Lamp { before, .. } => {
+                        for (i, v) in before {
+                            self.states[self.shown][i] = v;
+                        }
+                    }
+                    Grip::Slide { slide, from, .. } => self.places[self.shown][slide] = from,
+                    Grip::Let => {}
+                }
+            }
+        }
+    }
 }
 
 impl Mode for State {
@@ -284,25 +596,7 @@ impl Mode for State {
     }
 
     fn finger(&mut self, _cx: &Cx, (finger, _): (Finger, f64), _out: &mut Vec<Action>) {
-        match finger {
-            Finger::Down { hold, owner, .. } => {
-                let at = self.zones.iter().position(|&o| o == owner);
-                if let Some(lamp) = at.filter(|&l| l < self.lamps.len()) {
-                    let before = self.press(lamp);
-                    self.held.push(Held { hold, lamp, before });
-                }
-            }
-            Finger::Move { .. } => {}
-            Finger::Up { hold } => self.held.retain(|h| h.hold != hold),
-            Finger::Cancel { hold } => {
-                if let Some(at) = self.held.iter().position(|h| h.hold == hold) {
-                    let values = &mut self.states[self.shown];
-                    for (i, v) in self.held.remove(at).before {
-                        values[i] = v;
-                    }
-                }
-            }
-        }
+        self.touch(finger);
     }
 
     fn idle(&self) -> bool {
@@ -314,7 +608,17 @@ impl Mode for State {
 mod tests {
     use super::*;
 
-    /// A state showing lamps that do `acts`, each in its start state.
+    /// A fader 100 points long, at the top.
+    const FADER: Travel = Travel {
+        axis: 1,
+        span: 100.0,
+        stops: 0,
+        centre: false,
+        start: 0.0,
+    };
+
+    /// A state showing lamps that do `acts`, each in its start state, and
+    /// one fader, its zones' owners counted from 0.
     fn shown(acts: &[Act]) -> State {
         let lamps: Vec<Lamp> = (acts.iter())
             .map(|&act| Lamp {
@@ -325,12 +629,24 @@ mod tests {
                 looks: Vec::new(),
             })
             .collect();
+        let fader = Slide {
+            rect: Rect::ZERO,
+            travel: FADER,
+            cap: Vec::new(),
+            socket: Vec::new(),
+        };
         let mut state = State {
             shown: 1,
+            zones: (0..=lamps.len() as u64).collect(),
             ..State::default()
         };
         state.states[1] = vec![1; lamps.len()];
-        state.lamps = Arc::new(lamps);
+        state.places[1] = vec![0.0];
+        state.live = Arc::new(Live {
+            lamps,
+            slides: vec![fader],
+            moved: Vec::new(),
+        });
         state
     }
 
@@ -361,14 +677,97 @@ mod tests {
             light(Some(0), true),
             light(None, false),
         ]);
-        state.press(0);
-        let before = state.press(1);
-        state.press(1);
+        state.touch(Finger::Down {
+            hold: 1,
+            owner: 0,
+            at: Pos2::ZERO,
+        });
+        state.touch(Finger::Up { hold: 1 });
+        state.touch(Finger::Down {
+            hold: 2,
+            owner: 1,
+            at: Pos2::ZERO,
+        });
         assert_eq!(state.states[1], [1, 2, 1]);
-        for (i, v) in before {
-            state.states[1][i] = v;
-        }
+        state.touch(Finger::Cancel { hold: 2 });
         assert_eq!(state.states[1], [2, 1, 1]);
+    }
+
+    #[test]
+    fn a_fader_follows_its_newest_finger_without_a_jump() {
+        let mut state = shown(&[]);
+        let at = |y| Pos2::new(0.0, y);
+        state.touch(Finger::Down {
+            hold: 1,
+            owner: 0,
+            at: at(500.0),
+        });
+        state.touch(Finger::Move {
+            hold: 1,
+            at: at(530.0),
+        });
+        assert!((state.places[1][0] - 0.3).abs() < 1e-6);
+        // A second finger takes it where it stands; the first lets go.
+        state.touch(Finger::Down {
+            hold: 2,
+            owner: 0,
+            at: at(0.0),
+        });
+        state.touch(Finger::Move {
+            hold: 1,
+            at: at(600.0),
+        });
+        state.touch(Finger::Move {
+            hold: 2,
+            at: at(10.0),
+        });
+        assert!((state.places[1][0] - 0.4).abs() < 1e-6);
+        state.touch(Finger::Cancel { hold: 2 });
+        assert!((state.places[1][0] - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_switch_clicks_into_its_places_and_a_tempo_fader_into_its_centre() {
+        let switch = Travel { stops: 3, ..FADER };
+        assert_eq!(switch.settle(0.3), 0.5);
+        assert_eq!(switch.settle(0.2), 0.0);
+        let tempo = Travel {
+            centre: true,
+            ..FADER
+        };
+        assert_eq!(tempo.settle(0.53), 0.5);
+        assert_eq!(tempo.settle(0.56), 0.56);
+    }
+
+    #[test]
+    fn every_slide_finds_its_cap_and_starts_where_it_is_drawn() {
+        let find = |product, name: &str| {
+            let board = crate::product::board(product, false).unwrap();
+            let kind = board.kind(board.control(name).unwrap()).unwrap();
+            rig(board, kind, name).unwrap()
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        // The channel fader: its cap, the cap's line, the slot's travel.
+        let fader = find(Product::Mixer(4), "ch1_fader");
+        assert_eq!(fader.moved.len(), 2);
+        assert!(near(fader.travel.span, 275.05) && fader.travel.axis == 1);
+        // The assign switch at A carries its light; phones sits at stereo.
+        let assign = find(Product::Mixer(4), "ch1_assign");
+        assert!(near(assign.travel.start, 0.0) && assign.moved.len() == 3);
+        assert!(near(
+            find(Product::Mixer(4), "phones_mono").travel.start,
+            1.0
+        ));
+        // The direction lever at forward leaves a socket where its light was.
+        let lever = find(Product::Player, "direction");
+        assert!(near(lever.travel.start, 0.5) && near(lever.travel.span, 56.0));
+        assert!(lever.socket.is_some());
+        for (product, n) in [(Product::Mixer(4), 15), (Product::Player, 2)] {
+            let board = crate::product::board(product, false).unwrap();
+            let kinds = board.kinds.iter();
+            let rigs = kinds.filter_map(|k| rig(board, k, &board.controls[usize::from(k.control)]));
+            assert_eq!(rigs.count(), n, "{product:?}");
+        }
     }
 
     #[test]

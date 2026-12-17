@@ -217,9 +217,9 @@ pub fn show(
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
             if bench.product != Product::Groovebox {
                 shell(ui.painter(), &chassis, tokens);
-                let lamps = product::face(ui, tokens, at, bench.product);
+                let live = product::face(ui, tokens, at, bench.product);
                 let sisters = &mut middle.views.sisters;
-                crate::sisters::show(ui, bench.product, lamps, sisters, asks);
+                crate::sisters::show(ui, bench.product, live, sisters, asks);
                 band(ui, head, row, |ui| {
                     wordmark(ui, tokens, &mut asks.actions);
                 });

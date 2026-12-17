@@ -13,7 +13,7 @@ use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{STAGE, Tokens};
 
 use crate::app::Action;
-use crate::sisters::{self, Lamp};
+use crate::sisters::{self, Live};
 use crate::stage::{DEVICE, TOP};
 
 /// One product, as the bench shows it.
@@ -176,20 +176,15 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<&'static Board> {
 struct Painted {
     key: (Product, bool, Pos2, f32),
     shapes: Arc<Vec<Shape>>,
-    lamps: Arc<Vec<Lamp>>,
+    live: Arc<Live>,
     /// Held while the shapes are drawn.
     _atlas: TextureHandle,
 }
 
 /// The face of a sister product on `device` at `scale` pixels a point:
 /// its board past the chassis, which GB-1's own code draws, less the
-/// controls that light, which it hands back to draw in their states.
-pub fn face(
-    ui: &Ui,
-    tokens: &Tokens,
-    (device, scale): (Rect, f32),
-    product: Product,
-) -> Arc<Vec<Lamp>> {
+/// controls a finger works, which it hands back to draw as they stand.
+pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Product) -> Arc<Live> {
     let stage = tokens.theme == STAGE;
     let Some(board) = board(product, stage) else {
         let ink = colour(tokens.colours.ink);
@@ -217,22 +212,21 @@ pub fn face(
             display: FontFamily::Name(crate::view::DISPLAY.into()),
         };
         let at = (device.min, scale, &atlas);
-        let lamps = sisters::lamps(ctx, board, &faces, at);
-        let live = |c: u16| lamps.iter().any(|l| l.control == c);
+        let live = sisters::live(ctx, board, &faces, at);
         let shapes = board.shapes(ctx, &faces, at, |p| {
-            p.item >= CHASSIS && p.state == 0 && !p.control.is_some_and(live)
+            p.item >= CHASSIS && p.state == 0 && !live.hides(p)
         });
         let painted = Painted {
             key,
             shapes: Arc::new(shapes),
-            lamps: Arc::new(lamps),
+            live: Arc::new(live),
             _atlas: atlas,
         };
         ui.data_mut(|d| d.insert_temp(id, painted.clone()));
         painted
     });
     ui.painter().extend(painted.shapes.iter().cloned());
-    painted.lamps
+    painted.live
 }
 
 /// The paint list's first items, the chassis every product shares: the
