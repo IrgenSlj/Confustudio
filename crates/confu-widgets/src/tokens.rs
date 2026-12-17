@@ -577,6 +577,42 @@ groups! {
         ink_800: Colour = "ink-800",
         ink_700: Colour = "ink-700",
         ink_600: Colour = "ink-600",
+        red: Colour = "red",
+        project_tab: Colour = "project-tab",
+        kit_piano: Colour = "kit-piano",
+        kit_polypragmon: Colour = "kit-polypragmon",
+        kit_monoceros: Colour = "kit-monoceros",
+        kit_acidlove: Colour = "kit-acidlove",
+        pedal_cream: Colour = "pedal-cream",
+        fn_column: Colour = "fn-column",
+        fn_ink_off: Colour = "fn-ink-off",
+        fn_marker_off: Colour = "fn-marker-off",
+        screen_tile: Colour = "screen-tile",
+        screen_tile_line: Colour = "screen-tile-line",
+        screen_icon: Colour = "screen-icon",
+        screen_tile_shade: Colour = "screen-tile-shade",
+        rec_armed: Colour = "rec-armed",
+        rec_armed_line: Colour = "rec-armed-line",
+        red_tile_line: Colour = "red-tile-line",
+        key_strip: Colour = "key-strip",
+        key_strip_side: Colour = "key-strip-side",
+        knob_cap: Colour = "knob-cap",
+        knob_cap_top: Colour = "knob-cap-top",
+        knob_cap_side: Colour = "knob-cap-side",
+        knob_pointer: Colour = "knob-pointer",
+        knob_dot_on: Colour = "knob-dot-on",
+        skin_light: Colour = "skin-light",
+        skin_halo: Colour = "skin-halo",
+        skin_glow: Colour = "skin-glow",
+        pad_dot: Colour = "pad-dot",
+        pad_dot_lit: Colour = "pad-dot-lit",
+        tab: Colour = "tab",
+        add_line: Colour = "add-line",
+        strip_dark: Colour = "strip-dark",
+        chip_dark: Colour = "chip-dark",
+        chip_dark_ring: Colour = "chip-dark-ring",
+        band_floor: Colour = "band-floor",
+        acid_yellow: Colour = "acid-yellow",
     }
 
     /// The theme's shadows, outermost layer first.
@@ -789,6 +825,76 @@ const TEXT: [(&str, &str); 20] = [
 ];
 const MARKS: [(&str, &str); 2] = [("edge", "body"), ("focus", "body")];
 
+/// The 64 palette colours by token, in the design's order: eight
+/// families of eight, lightest first. Every colour the sheets draw is one
+/// of them, as is or with an alpha; Settings recolours from them.
+pub const PALETTE: [&str; 64] = [
+    "pal-white",
+    "pal-milk",
+    "pal-paper",
+    "pal-linen",
+    "pal-chalk",
+    "pal-console",
+    "pal-room",
+    "pal-recess",
+    "pal-ice",
+    "pal-chrome",
+    "pal-socket",
+    "pal-pebble",
+    "pal-edge",
+    "pal-confu-soft",
+    "pal-graphite",
+    "pal-shade",
+    "pal-ink-600",
+    "pal-function-key",
+    "pal-ink-700",
+    "pal-key-bar",
+    "pal-ink-800",
+    "pal-ink",
+    "pal-glass",
+    "pal-black",
+    "pal-stage-pad",
+    "pal-mist",
+    "pal-slate",
+    "pal-stage-key",
+    "pal-stage-key-side",
+    "pal-stage-socket",
+    "pal-stage-plate",
+    "pal-stage-body",
+    "pal-marine-led",
+    "pal-ultramarine",
+    "pal-marine",
+    "pal-marine-deep",
+    "pal-project",
+    "pal-night",
+    "pal-deep-night",
+    "pal-abyss",
+    "pal-pale-blue",
+    "pal-sage",
+    "pal-green-led",
+    "pal-green",
+    "pal-green-deep",
+    "pal-acid-pink",
+    "pal-sand",
+    "pal-umber",
+    "pal-salmon",
+    "pal-led-red",
+    "pal-orange-led",
+    "pal-speaker-led",
+    "pal-confu-orange",
+    "pal-oxide-red",
+    "pal-red",
+    "pal-kiln",
+    "pal-screen-ink",
+    "pal-cream",
+    "pal-amber-led",
+    "pal-glow",
+    "pal-acid-yellow",
+    "pal-poly-gold",
+    "pal-ochre",
+    "pal-print-gold",
+];
+
 /// One theme, every token resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tokens {
@@ -808,6 +914,8 @@ pub struct Tokens {
     pub pedal: Pedal,
     /// The speaker.
     pub speaker: Speaker,
+    /// The palette, as [`PALETTE`] names it.
+    pub palette: [Rgba; 64],
     /// Type styles.
     pub styles: Styles,
 }
@@ -859,6 +967,7 @@ impl Tokens {
             faces: Faces::read(&values)?,
             pedal: Pedal::read(&values)?,
             speaker: Speaker::read(&values)?,
+            palette: values.palette()?,
             styles: Styles::read(&values)?,
         };
         let mut notes = values.unread();
@@ -1031,6 +1140,15 @@ impl Values {
         })
     }
 
+    /// The palette's colours in [`PALETTE`]'s order.
+    fn palette(&self) -> Result<[Rgba; 64], Error> {
+        let mut colours = [Rgba::hex(0); 64];
+        for (colour, name) in colours.iter_mut().zip(PALETTE) {
+            *colour = self.get::<Colour>(name)?;
+        }
+        Ok(colours)
+    }
+
     /// Tokens defined that no group reads.
     fn unread(&self) -> Vec<Note> {
         let known = [
@@ -1041,6 +1159,7 @@ impl Values {
             Faces::NAMES,
             Pedal::NAMES,
             Speaker::NAMES,
+            &PALETTE,
         ];
         let tokens = (self.tokens.iter())
             .filter(|(name, _)| !known.iter().any(|names| names.contains(&name.as_str())))

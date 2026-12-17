@@ -44,7 +44,7 @@ fn pattern_d5_both_themes_read_every_token() {
     }
     let studio = Tokens::built_in(STUDIO).expect("studio");
     let stage = Tokens::built_in(STAGE).expect("stage");
-    assert_eq!(studio.colours.surface, rgb(0xc3bdb1), "grey-300");
+    assert_eq!(studio.colours.surface, rgb(0xc0bdb9), "pal-room");
     assert_eq!(stage.colours.surface, rgb(0x0b152d), "a darker navy");
     assert_eq!(stage.colours.body, rgb(0x15203c), "navy");
     for (a, b) in [
@@ -79,20 +79,45 @@ fn pattern_d5_both_themes_read_every_token() {
     assert_eq!(studio.styles.display_64.family[0], "Doto");
 }
 
+/// Design round 3: every colour the built-in sheets write is one of the
+/// 64 palette colours, as is or with an alpha, in both themes.
+#[test]
+fn pattern_d5_every_colour_is_a_palette_colour() {
+    let studio = Tokens::built_in(STUDIO).expect("studio");
+    let stage = Tokens::built_in(STAGE).expect("stage");
+    assert_eq!(studio.palette, stage.palette, "one palette");
+    let rgb_of = |c: Rgba| (c.r, c.g, c.b);
+    let palette: Vec<_> = studio.palette.iter().map(|&c| rgb_of(c)).collect();
+    for sheet in BUILT_IN {
+        for (at, _) in sheet.match_indices('#') {
+            let digits: String = (sheet[at + 1..].chars())
+                .take_while(char::is_ascii_hexdigit)
+                .collect();
+            if digits.len() != 6 && digits.len() != 8 {
+                continue;
+            }
+            let v = u32::from_str_radix(&digits[..6], 16).expect("hex");
+            let line = sheet[..at].lines().count();
+            assert!(palette.contains(&rgb_of(rgb(v))), "line {line}: #{digits}");
+        }
+    }
+}
+
 /// D5: a skin that changes a palette colour retints every role that reads
 /// it, may add a theme of its own, and is told about names nothing reads.
 #[test]
 fn pattern_d5_a_skin_retints_through_the_palette() {
-    let skin = ":root {\n  --green: #123456;\n  --halo: #fff;\n}\n";
+    let skin = ":root {\n  --pal-green: #123456;\n  --halo: #fff;\n}\n";
     let (tokens, notes) = skinned(skin, STUDIO).expect("skin");
     assert_eq!(tokens.colours.on, rgb(0x123456));
     assert_eq!(tokens.colours.track_drums, rgb(0x123456));
+    assert_eq!(tokens.colours.green, rgb(0x123456), "the scale too");
     let at = Place { sheet: 3, line: 3 };
     assert_eq!(notes, [Note::Unread("halo".into(), at)]);
 
     let neon = "[data-theme='neon'] { --surface: var(--ink-950); --ink: #f0f; }";
     let (tokens, _) = skinned(neon, "neon").expect("neon");
-    assert_eq!(tokens.colours.surface, rgb(0x0b0b0c));
+    assert_eq!(tokens.colours.surface, rgb(0x0f0c0b));
     assert_eq!(tokens.colours.ink, rgb(0xff00ff));
     assert_eq!(
         tokens.colours.body,
