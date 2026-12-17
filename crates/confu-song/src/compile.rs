@@ -26,6 +26,9 @@ pub struct Cue {
     pub song: SongId,
     /// The pattern.
     pub pattern: PatternId,
+    /// Song mode: the song's rows play in place of the pattern, while it
+    /// has any. Joining and leaving wait for the loop end.
+    pub song_mode: bool,
 }
 
 impl Cue {
@@ -34,6 +37,7 @@ impl Cue {
         Self {
             song: project.songs()[0].id,
             pattern: project.patterns()[0].id,
+            song_mode: false,
         }
     }
 
@@ -228,6 +232,9 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
             // Pattern 0 is the sequencer's default: leave it unsaid.
             if cued.id.0 != 0 {
                 params.insert("pattern".to_owned(), f64::from(cued.id.0));
+            }
+            if cue.song_mode && !song.rows.is_empty() {
+                params.insert("song".to_owned(), 1.0);
             }
             Module {
                 slot: slots[&t.seq],

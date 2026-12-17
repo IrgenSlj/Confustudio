@@ -13,6 +13,7 @@ use crate::selection::Focus;
 pub(crate) struct Cued {
     song: Focus<SongId>,
     pattern: Focus<PatternId>,
+    song_mode: bool,
 }
 
 impl Cued {
@@ -22,6 +23,7 @@ impl Cued {
         Self {
             song: Focus::of(first.song, songs(project)).unwrap_or_default(),
             pattern: Focus::of(first.pattern, patterns(project)).unwrap_or_default(),
+            song_mode: false,
         }
     }
 
@@ -30,13 +32,15 @@ impl Cued {
         Cue {
             song: self.song.id,
             pattern: self.pattern.id,
+            song_mode: self.song_mode,
         }
     }
 
-    /// Cues `cue`'s song and pattern, each if `project` has it. Returns
-    /// whether the cue changed.
+    /// Cues `cue`'s song and pattern, each if `project` has it, and its
+    /// song mode. Returns whether the cue changed.
     pub(crate) fn set(&mut self, project: &Project, cue: Cue) -> bool {
         let before = *self;
+        self.song_mode = cue.song_mode;
         if let Some(song) = Focus::of(cue.song, songs(project)) {
             self.song = song;
         }
@@ -63,7 +67,10 @@ fn patterns(project: &Project) -> impl ExactSizeIterator<Item = PatternId> + Clo
 
 #[cfg(test)]
 mod tests {
-    use confu_song::{Command, Cue, PatternId, Project, SongId, compile};
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use confu_song::{Command, Cue, PatternId, Project, Row, SongId, compile};
 
     use crate::{Actor, Select, Session};
 
@@ -162,5 +169,42 @@ mod tests {
         edit(&mut session, Command::RemoveSong(song));
         assert_eq!(session.cue().song, first);
         assert_eq!(tempo(&session), before);
+    }
+
+    /// C11: song mode plays the cued song's rows while it has any; a load
+    /// leaves it.
+    #[test]
+    fn song_c11_song_mode_plays_the_rows_while_the_song_has_any() {
+        let mut session = Session::new(Project::factory());
+        let modes = |s: &Session| -> Vec<Option<f64>> {
+            let patch = compile(s.project(), s.cue());
+            (patch.modules.iter())
+                .filter(|m| m.kind == "confu.seq")
+                .map(|m| m.params.get("song").copied())
+                .collect()
+        };
+        assert!(modes(&session).iter().all(Option::is_none));
+        let cue = session.cue();
+        assert!(session.cue_to(Cue {
+            song_mode: true,
+            ..cue
+        }));
+        assert!(session.cue().song_mode);
+        assert!(modes(&session).iter().all(Option::is_none), "no rows yet");
+        let rows = vec![Row {
+            pattern: cue.pattern,
+            bars: 2,
+        }];
+        edit(
+            &mut session,
+            Command::SetRows {
+                song: cue.song,
+                rows,
+            },
+        );
+        assert!(!modes(&session).is_empty());
+        assert!(modes(&session).iter().all(|m| *m == Some(1.0)));
+        session.load(Actor::User, Project::factory());
+        assert!(!session.cue().song_mode, "a load leaves song mode");
     }
 }

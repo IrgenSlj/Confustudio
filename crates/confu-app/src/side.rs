@@ -19,9 +19,10 @@ use crate::panel::Panels;
 use crate::view::{pressed, tip};
 
 /// The tabs, top to bottom, and the view each brings up.
-const TABS: [(Area, Text); 2] = [
+const TABS: [(Area, Text); 3] = [
     (Area::Sequencer, Text::ShowSequencer),
     (Area::Mixer, Text::ShowMixer),
+    (Area::Project, Text::ShowProject),
 ];
 /// Square where a key meets the device, round outside.
 const CORNERS: CornerRadius = CornerRadius {

@@ -76,6 +76,8 @@ pub enum Area {
     Sequencer,
     /// A strip a track.
     Mixer,
+    /// The pattern bank and the songs.
+    Project,
 }
 
 /// Every mode's state, kept while hidden and never saved, and which one
@@ -88,6 +90,8 @@ pub struct Views {
     pub seq: seq::State,
     /// The mixer.
     pub mixer: mixer::State,
+    /// The pattern bank and the songs.
+    pub project: crate::project::State,
     /// Which side panels are open.
     pub panels: Panels,
     /// The keys that open them, as last drawn: a panel shut takes the
@@ -110,17 +114,25 @@ impl Views {
         match self.area {
             Area::Sequencer => &mut self.seq,
             Area::Mixer => &mut self.mixer,
+            Area::Project => &mut self.project,
         }
     }
 
-    fn each(&self) -> [&dyn Mode; 4] {
-        [&self.seq, &self.mixer, &self.instrument, &self.effects]
+    fn each(&self) -> [&dyn Mode; 5] {
+        [
+            &self.seq,
+            &self.mixer,
+            &self.project,
+            &self.instrument,
+            &self.effects,
+        ]
     }
 
-    fn all(&mut self) -> [&mut dyn Mode; 4] {
+    fn all(&mut self) -> [&mut dyn Mode; 5] {
         [
             &mut self.seq,
             &mut self.mixer,
+            &mut self.project,
             &mut self.instrument,
             &mut self.effects,
         ]

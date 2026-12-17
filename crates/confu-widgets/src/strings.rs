@@ -443,6 +443,38 @@ strings! {
     Sequencer: "Sequencer";
     Keys: "Keys";
 
+    // The project.
+    PatternBank: "Pattern bank";
+    PatternTile: "Pattern {}";
+    NewPatternIn: "New pattern in {}";
+    PatternNameOf: "Name of pattern {}";
+    CopyPlaying: "Copy what plays", "Copy the playing pattern into the first empty tile and cue it.";
+    EditPattern: "Edit {}";
+    CopyPattern: "Copy";
+    RenamePattern: "Rename";
+    MoveEarlier: "Earlier";
+    MoveLater: "Later";
+    DeletePattern: "Delete";
+    Done: "Done";
+    SongStrip: "Song";
+    SongMode: "Song", "Play the song's rows in place of the pattern. The change waits for the loop's end.";
+    SongModeOf: "Song mode";
+    PreviousSong: "Previous song";
+    NextSong: "Next song";
+    SongPicked: "Song picked";
+    SongName: "Song name";
+    NewSong: "New song";
+    RenameSong: "Rename song";
+    DeleteSong: "Delete song";
+    SongRow: "Row {}";
+    AddRow: "Add {} to the song";
+    FewerBars: "Fewer bars";
+    MoreBars: "More bars";
+    RemoveRow: "Remove row";
+    OneBar: "1 bar";
+    BarCount: "{} bars";
+    BarsInAll: "{} bars in all";
+
     // Key commands.
     PlayOrPause: "Play or pause";
     Restart: "Stop, or play from the start";

@@ -597,7 +597,11 @@ impl Server {
             return Err(Error::new(Code::OutOfRange, "16, 24 or 32").at("bits"));
         }
         let render = Render {
-            cue: Cue { song, pattern },
+            cue: Cue {
+                song,
+                pattern,
+                song_mode: false,
+            },
             seconds,
             sample_rate: sample_rate as u32,
             bits: bits as u16,

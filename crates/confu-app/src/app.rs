@@ -124,6 +124,8 @@ pub enum Action {
     Bank(BankId),
     /// Change what the person works on.
     Select(Select),
+    /// Cue a song, a pattern and song mode: no undo step, never saved.
+    Cue(Cue),
     /// Set the focused track's length, or every track's.
     Length {
         /// Steps.
@@ -989,6 +991,7 @@ impl App {
             K::Fit => Action::Fit,
             K::Show(keys::View::Sequencer) => Action::Area(Area::Sequencer),
             K::Show(keys::View::Mixer) => Action::Area(Area::Mixer),
+            K::Show(keys::View::Project) => Action::Area(Area::Project),
             K::Show(keys::View::Instrument) => Action::Panels(Panels {
                 instrument: !self.views.panels.instrument,
                 ..self.views.panels
@@ -1228,6 +1231,7 @@ impl App {
                 self.open(open);
                 true
             }
+            Action::Cue(cue) => self.session.cue_to(cue),
             Action::Select(change) => {
                 self.views.seq.pinned |= matches!(change, Select::Bar(_));
                 // On the device the pattern chosen is the one that

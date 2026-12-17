@@ -200,7 +200,7 @@ impl Bar {
             }
         }
         let shown = at.map_or(Text::CustomSound.name(), |i| mine[i].name.as_str());
-        let r = self.screen(ui, screen, shown, tokens);
+        let r = small_screen(ui, screen, ("preset screen", shown), tokens);
         r.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, true, Text::SoundPreset.with(track));
             info.current_text_value = Some(shown.to_owned());
@@ -228,26 +228,6 @@ impl Bar {
             self.naming = Some((block.id, String::new()));
             ui.memory_mut(|m| m.request_focus(Id::unique("preset name")));
         }
-    }
-
-    /// The preset's name, as a small screen shows it.
-    fn screen(&self, ui: &mut Ui, rect: Rect, shown: &str, tokens: &Tokens) -> egui::Response {
-        let c = &tokens.colours;
-        let r = ui.interact(
-            rect,
-            Id::unique("preset screen"),
-            Sense::focusable_noninteractive(),
-        );
-        let painter = ui.painter();
-        painter.rect_filled(rect, tokens.sizes.radius_sm, colour(c.screen));
-        let font = FontId::monospace(tokens.styles.ui_13.size);
-        let text = painter.layout_no_wrap(shown.to_owned(), font, colour(c.screen_ink));
-        let clip = ui.painter_at(rect.shrink(tokens.sizes.space_2));
-        let at = Align2::LEFT_CENTER
-            .align_size_within_rect(text.size(), rect.shrink2(vec2(tokens.sizes.space_3, 0.0)));
-        clip.galley(at.min, text, colour(c.screen_ink));
-        crate::pedal::ring(ui, &r, tokens);
-        r
     }
 
     /// The name field and its Save and Cancel: Enter or Save keeps the
@@ -311,6 +291,27 @@ impl Bar {
             self.naming = None;
         }
     }
+}
+
+/// A name as a small screen shows it: focusable, not a control.
+pub(crate) fn small_screen(
+    ui: &Ui,
+    rect: Rect,
+    (salt, shown): (&str, &str),
+    tokens: &Tokens,
+) -> egui::Response {
+    let c = &tokens.colours;
+    let r = ui.interact(rect, Id::unique(salt), Sense::focusable_noninteractive());
+    let painter = ui.painter();
+    painter.rect_filled(rect, tokens.sizes.radius_sm, colour(c.screen));
+    let font = FontId::monospace(tokens.styles.ui_13.size);
+    let text = painter.layout_no_wrap(shown.to_owned(), font, colour(c.screen_ink));
+    let clip = ui.painter_at(rect.shrink(tokens.sizes.space_2));
+    let at = Align2::LEFT_CENTER
+        .align_size_within_rect(text.size(), rect.shrink2(vec2(tokens.sizes.space_3, 0.0)));
+    clip.galley(at.min, text, colour(c.screen_ink));
+    crate::pedal::ring(ui, &r, tokens);
+    r
 }
 
 #[cfg(test)]
