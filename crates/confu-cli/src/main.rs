@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod audition;
 mod json;
 mod serve;
 
@@ -64,6 +65,10 @@ USAGE:
         The same for agents, as MCP tools. An agent may only read until
         --grant gives it more.
 
+    confu audition-blend TAKE.wav OUT-DIR [SONG.json]
+        Hear a resident take in cue first, then fade it into the groovebox.
+        Writes separate stereo program and cue, plus a wired split WAV.
+
     confu commands schema|docs
         Print the command registry as JSON Schema, or as the Markdown
         reference. tests/protocol/commands.schema.json and docs/COMMANDS.md
@@ -100,6 +105,7 @@ fn main() -> ExitCode {
         },
         Some("serve") => serve::run(serve::Wire::Control, &args[1..]),
         Some("mcp") => serve::run(serve::Wire::Mcp, &args[1..]),
+        Some("audition-blend") => audition::run(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
             print!("{USAGE}");
             Ok(())

@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+confu-assets.workspace = true
 confu-json.workspace = true
 
 [lints]

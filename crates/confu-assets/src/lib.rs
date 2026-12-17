@@ -5,6 +5,8 @@
 
 extern crate alloc;
 
+pub mod sha256;
+
 use alloc::vec::Vec;
 
 /// Bytes occupied by the asset header.
@@ -18,6 +20,22 @@ pub const MAX_WAV_BYTES: usize = 16 * 1024 * 1024;
 
 /// SHA-256 of the entire canonical asset, encoded as lowercase hex in songs.
 pub type Key = [u8; 32];
+
+/// Decode the sixteen little-endian words used to send a key to a module.
+pub fn key_from_words(words: &[f32]) -> Option<Key> {
+    if words.len() != 16
+        || words
+            .iter()
+            .any(|&v| !(0.0..=65535.0).contains(&v) || v != (v as u16) as f32)
+    {
+        return None;
+    }
+    let mut key = [0; 32];
+    for (pair, &word) in key.chunks_exact_mut(2).zip(words) {
+        pair.copy_from_slice(&(word as u16).to_le_bytes());
+    }
+    Some(key)
+}
 
 /// Decode a lowercase hexadecimal SHA-256 key.
 pub fn parse_key(text: &str) -> Option<Key> {

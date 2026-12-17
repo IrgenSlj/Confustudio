@@ -358,7 +358,11 @@ fn need_problems(rows: &[Row]) -> Vec<String> {
 /// The failing rows that can be worked on now, in ledger order, and for
 /// each failing need, how many rows wait behind it
 /// (most first).
-fn ready<'a>(rows: &'a [Row], blocked: &BTreeSet<&str>) -> (Vec<&'a Row>, Vec<(&'a str, usize)>) {
+fn ready<'a>(
+    rows: &'a [Row],
+    blocked: &BTreeSet<&str>,
+    milestone: Option<&str>,
+) -> (Vec<&'a Row>, Vec<(&'a str, usize)>) {
     let passing: BTreeSet<&str> = rows
         .iter()
         .filter(|r| r.passes)
@@ -369,6 +373,7 @@ fn ready<'a>(rows: &'a [Row], blocked: &BTreeSet<&str>) -> (Vec<&'a Row>, Vec<(&
     for row in rows
         .iter()
         .filter(|r| !r.passes && !blocked.contains(r.id.as_str()))
+        .filter(|r| milestone.is_none_or(|m| r.milestone == m))
     {
         let waiting: Vec<&str> = row
             .needs
@@ -389,7 +394,10 @@ fn ready<'a>(rows: &'a [Row], blocked: &BTreeSet<&str>) -> (Vec<&'a Row>, Vec<(&
 }
 
 /// Prints the milestone, progress per milestone, the next rows and blocked questions.
-pub fn status() -> Result {
+pub fn status(milestone: Option<&str>) -> Result {
+    if let Some(milestone) = milestone {
+        milestone_number(milestone)?;
+    }
     validate()?;
     let rows = load()?;
     let state = load_state()?;
@@ -406,7 +414,7 @@ pub fn status() -> Result {
         .collect();
     println!("ledger    {}", line.join("  "));
     let blocked: BTreeSet<&str> = state.blocked.iter().map(|b| b.row.as_str()).collect();
-    let (next, held) = ready(&rows, &blocked);
+    let (next, held) = ready(&rows, &blocked, milestone);
     println!("next");
     for row in next.iter().take(5) {
         println!("  {} {}  {}", row.milestone, row.id, row.behaviour);
@@ -417,9 +425,17 @@ pub fn status() -> Result {
             println!("  {n} behind {need}");
         }
     }
-    if !state.blocked.is_empty() {
+    let mut relevant = state
+        .blocked
+        .iter()
+        .filter(|b| {
+            milestone.is_none_or(|m| rows.iter().any(|r| r.id == b.row && r.milestone == m))
+                || held.iter().any(|&(need, _)| need == b.row)
+        })
+        .peekable();
+    if relevant.peek().is_some() {
         println!("blocked");
-        for b in &state.blocked {
+        for b in relevant {
             println!("  {}: {}", b.row, b.question);
         }
     }
@@ -1003,7 +1019,7 @@ mod tests {
             row("core.mode", "M6", &["core.panel"], false),
         ];
         assert!(need_problems(&rows).is_empty());
-        let (next, held) = ready(&rows, &BTreeSet::new());
+        let (next, held) = ready(&rows, &BTreeSet::new(), None);
         let ids: Vec<&str> = next.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["core.panel", "core.knob"]);
         assert_eq!(held, [("core.panel", 2), ("core.drawer", 1)]);

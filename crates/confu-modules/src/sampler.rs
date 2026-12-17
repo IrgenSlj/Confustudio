@@ -13,7 +13,7 @@ const TUNE: usize = 0;
 const GATE: usize = 1;
 const RELEASE: usize = 2;
 const LEVEL: usize = 3;
-const PHASE_UNIT: f64 = 4294967296.0;
+const PHASE_UNIT: f64 = sinc::FRAME as f64;
 
 /// One mono-choke or gated sample voice.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
@@ -145,8 +145,6 @@ impl Cursor {
             self.gain = 0.0;
             return [0.0; 2];
         }
-        let index = (self.phase >> 32) as usize;
-        let fraction = (self.phase as u32) as f32 * (1.0 / PHASE_UNIT as f32);
         let remaining = (end_phase - self.phase).saturating_sub(self.increment);
         let edge = if remaining < self.fade_phase {
             remaining as f32 * self.fade_step
@@ -154,16 +152,7 @@ impl Cursor {
             1.0
         };
         let gain = self.gain * edge;
-        // At unity speed every read lands on a frame: the stored samples,
-        // bit for bit. Otherwise a band-limited read, or a cubic one in draft.
-        let [l, r] = if fraction == 0.0 && self.increment == 1 << 32 {
-            let at = |pcm: &[f32]| pcm[index.min(pcm.len() - 1)];
-            [at(channels[0]), at(channels[1])]
-        } else if draft {
-            sinc::read2_draft(channels, index, fraction)
-        } else {
-            sinc::read2(channels, index, fraction, self.stretch)
-        };
+        let [l, r] = sinc::read_fixed(channels, self.phase, self.increment, self.stretch, draft);
         let out = [l * gain, r * gain];
         self.phase = self.phase.saturating_add(self.increment);
         self.gain = (self.gain - self.release).max(0.0);
@@ -222,19 +211,12 @@ impl Module for Sampler {
     }
 
     fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
-        if self.key.is_some()
-            || offset != 0
-            || data.len() != 16
-            || data
-                .iter()
-                .any(|&v| !(0.0..=65535.0).contains(&v) || v != (v as u16) as f32)
-        {
+        if self.key.is_some() || offset != 0 {
             return false;
         }
-        let mut key = [0; 32];
-        for (pair, &word) in key.chunks_exact_mut(2).zip(data) {
-            pair.copy_from_slice(&(word as u16).to_le_bytes());
-        }
+        let Some(key) = confu_assets::key_from_words(data) else {
+            return false;
+        };
         self.key = Some(key);
         true
     }

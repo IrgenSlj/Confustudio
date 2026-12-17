@@ -9,7 +9,9 @@
 use confu_sdk::{Module, ModuleDescriptor, ModuleFactory};
 
 pub mod acid;
+pub mod clubmixer;
 pub mod compressor;
+pub mod deck;
 pub mod delay;
 pub mod distortion;
 pub mod drums;
@@ -87,6 +89,8 @@ modules! {
     "piano" piano => piano::Piano::new();
     "sampler" sampler => sampler::Sampler::default();
     "midi_out" midi_out => midi_out::MidiOut::new();
+    "clubmixer" clubmixer => clubmixer::ClubMixer::default();
+    "deck" deck => deck::Deck::default();
 }
 
 /// The first-party modules as a [`ModuleFactory`], for the engine.

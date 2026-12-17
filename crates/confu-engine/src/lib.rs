@@ -153,6 +153,8 @@ pub struct Engine {
     slots: Vec<Option<Slot>>,
     order: Vec<usize>,
     output: Option<PatchOutput>,
+    cue: Option<PatchOutput>,
+    record: Option<PatchOutput>,
     transport: Transport,
     /// The transport of the last block: a change wakes every slot.
     last_transport: Transport,
@@ -226,6 +228,8 @@ impl Engine {
             slots: Vec::new(),
             order: Vec::new(),
             output: None,
+            cue: None,
+            record: None,
             transport: Transport {
                 sample_rate: f64::from(sample_rate),
                 ..Transport::default()
@@ -1007,8 +1011,36 @@ impl Engine {
     /// Renders stereo audio. `left` and `right` must have equal lengths.
     /// Realtime-safe: never allocates.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.render_outputs([left, right], None, None);
+    }
+
+    /// Renders program, headphones and capture from the same engine frames.
+    /// All six slices must have matching lengths. A patch without cue
+    /// produces silence there, and capture defaults to stereo program.
+    pub fn process_buses(
+        &mut self,
+        program: [&mut [f32]; 2],
+        cue: [&mut [f32]; 2],
+        record: [&mut [f32]; 2],
+    ) {
+        self.render_outputs(program, Some(cue), Some(record));
+    }
+
+    fn render_outputs(
+        &mut self,
+        [left, right]: [&mut [f32]; 2],
+        mut cue: Option<[&mut [f32]; 2]>,
+        mut record: Option<[&mut [f32]; 2]>,
+    ) {
         let _scope = heap_guard::Scope::enter("Engine::process");
-        assert_eq!(left.len(), right.len(), "channel lengths differ");
+        let frames = left.len();
+        assert_eq!(frames, right.len(), "channel lengths differ");
+        for bus in [&cue, &record].into_iter().flatten() {
+            assert!(
+                bus.iter().all(|side| side.len() == frames),
+                "channel lengths differ"
+            );
+        }
         let mut done = 0;
         while done < left.len() {
             if self.metronome.finish(self.frame) {
@@ -1023,18 +1055,29 @@ impl Engine {
             let transport = self.transport;
             self.metronome
                 .render(self.frame - n as u64, n, done, &transport);
-            let (l, r) = (&mut left[done..done + n], &mut right[done..done + n]);
-            match self.output.and_then(|o| self.slot(o.slot).map(|s| (o, s))) {
-                Some((o, s)) => {
-                    l.copy_from_slice(&s.outputs[o.left][..n]);
-                    r.copy_from_slice(&s.outputs[o.right][..n]);
-                }
-                None => {
-                    l.fill(0.0);
-                    r.fill(0.0);
-                }
+            let end = done + n;
+            self.copy_bus(self.output, &mut left[done..end], &mut right[done..end]);
+            if let Some([l, r]) = cue.as_mut() {
+                self.copy_bus(self.cue, &mut l[done..end], &mut r[done..end]);
             }
-            done += n;
+            if let Some([l, r]) = record.as_mut() {
+                self.copy_bus(
+                    self.record.or(self.output),
+                    &mut l[done..end],
+                    &mut r[done..end],
+                );
+            }
+            done = end;
+        }
+    }
+
+    fn copy_bus(&self, port: Option<PatchOutput>, left: &mut [f32], right: &mut [f32]) {
+        if let Some((o, slot)) = port.and_then(|o| self.slot(o.slot).map(|slot| (o, slot))) {
+            left.copy_from_slice(&slot.outputs[o.left][..left.len()]);
+            right.copy_from_slice(&slot.outputs[o.right][..right.len()]);
+        } else {
+            left.fill(0.0);
+            right.fill(0.0);
         }
     }
 

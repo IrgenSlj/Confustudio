@@ -1,4 +1,6 @@
-//! SHA-256 (FIPS 180-4) for the oracle hashes.
+//! SHA-256 (FIPS 180-4) for canonical asset and oracle hashes.
+
+use alloc::{format, string::String};
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -86,6 +88,8 @@ fn compress(h: &mut [u32; 8], block: &[u8; 64]) {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::hex;
 
     #[test]

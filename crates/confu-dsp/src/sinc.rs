@@ -75,6 +75,30 @@ pub fn stretch_for(speed: f32) -> f32 {
     speed.clamp(1.0, MAX_STRETCH)
 }
 
+/// One source frame in a 32.32 playback position.
+pub const FRAME: u64 = 1 << 32;
+
+/// A stereo read at a fixed-point position. At unity speed and an exact
+/// frame it preserves the source sample. Both source slices must be nonempty.
+#[inline]
+pub fn read_fixed(
+    pcm: [&[f32]; 2],
+    phase: u64,
+    increment: u64,
+    stretch: f32,
+    draft: bool,
+) -> [f32; 2] {
+    let index = (phase >> 32) as usize;
+    let fraction = (phase as u32) as f32 * (1.0 / FRAME as f32);
+    if increment == FRAME && fraction == 0.0 {
+        pcm.map(|side| side[index.min(side.len() - 1)])
+    } else if draft {
+        read2_draft(pcm, index, fraction)
+    } else {
+        read2(pcm, index, fraction, stretch)
+    }
+}
+
 /// Smallest integer >= `x`, for `x >= 0`.
 #[inline]
 fn ceil(x: f32) -> isize {

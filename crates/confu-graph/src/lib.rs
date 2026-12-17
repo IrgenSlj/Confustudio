@@ -22,6 +22,9 @@ use confu_json::Value;
 /// One end of a cable: slot and port name.
 pub type Endpoint = (u32, &'static str);
 
+/// A stereo output slot and its left and right ports.
+pub type StereoOutput = (u32, &'static str, &'static str);
+
 /// A compiled patch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Patch {
@@ -36,7 +39,11 @@ pub struct Patch {
     /// `(from slot, port) → (to slot, port)`.
     pub cables: Vec<(Endpoint, Endpoint)>,
     /// Output slot and its left and right ports.
-    pub output: (u32, &'static str, &'static str),
+    pub output: StereoOutput,
+    /// Optional pre-fader headphones source.
+    pub cue: Option<StereoOutput>,
+    /// Optional capture source. The program output is the default.
+    pub record: Option<StereoOutput>,
     /// The tracks MIDI input plays, in track order.
     pub midi: Vec<Route>,
 }
@@ -134,8 +141,7 @@ impl Patch {
                 let old = *self.slots.get(id)?;
                 let a = self.modules.iter().find(|m| m.slot == old)?;
                 let b = next.modules.iter().find(|m| m.slot == new)?;
-                (a.kind == b.kind && (a.kind != "confu.sampler" || a.data == b.data))
-                    .then_some((old, new))
+                (a.kind == b.kind && resident_asset(a) == resident_asset(b)).then_some((old, new))
             })
             .collect();
         carry.sort_unstable_by_key(|&(_, new)| new);
@@ -149,6 +155,8 @@ impl Patch {
         self.slots == other.slots
             && self.cables == other.cables
             && self.output == other.output
+            && self.cue == other.cue
+            && self.record == other.record
             && self.midi == other.midi
             && self
                 .modules
@@ -231,16 +239,14 @@ impl Patch {
             .iter()
             .map(|&(from, to)| object(vec![("from", endpoint(from)), ("to", endpoint(to))]))
             .collect();
-        let (slot, l, r) = self.output;
         let mut fields = vec![
             ("tempo", Value::Number(self.tempo)),
             ("modules", Value::Array(modules)),
             ("cables", Value::Array(cables)),
-            (
-                "output",
-                Value::Array(vec![n(slot), Value::from(l), Value::from(r)]),
-            ),
+            ("output", stereo(self.output)),
         ];
+        fields.extend(self.cue.map(|out| ("cue", stereo(out))));
+        fields.extend(self.record.map(|out| ("record", stereo(out))));
         if !self.assets.is_empty() {
             fields.push((
                 "assets",
@@ -285,8 +291,15 @@ type Shape<'a> = (
 );
 
 fn shape(m: &Module) -> Shape<'_> {
-    let sample = (m.kind == "confu.sampler").then_some(m.data.as_slice());
-    (m.slot, m.kind, &m.modulation, sample)
+    (m.slot, m.kind, &m.modulation, resident_asset(m))
+}
+
+fn resident_asset(m: &Module) -> Option<&[(u32, Vec<f64>)]> {
+    matches!(m.kind, "confu.sampler" | "confu.deck").then_some(m.data.as_slice())
+}
+
+fn stereo((slot, left, right): StereoOutput) -> Value {
+    Value::Array(vec![n(slot), Value::from(left), Value::from(right)])
 }
 
 fn n(x: u32) -> Value {

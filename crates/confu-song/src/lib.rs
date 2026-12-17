@@ -21,6 +21,7 @@
 extern crate alloc;
 
 pub mod automation;
+pub mod blend;
 mod command;
 mod compile;
 mod edit;

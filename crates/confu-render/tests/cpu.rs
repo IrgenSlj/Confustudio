@@ -46,6 +46,8 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
     ("confu.acid", 3.0),       // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
     ("confu.midi_out", 0.25),  // encodes events only
+    ("confu.clubmixer", 1.5),  // all four stereo inputs and both output buses
+    ("confu.deck", 8.0),       // overlapping reads at twice speed
 ];
 
 /// Params that put a module under its worst load where the defaults do not
@@ -153,6 +155,16 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
         ],
     ),
     ("confu.ducker", &[("rate", 0.0), ("mix", 0.5)]),
+    ("confu.deck", &[("play", 1.0), ("rate", 2.0)]),
+    (
+        "confu.clubmixer",
+        &[
+            ("ch1_cue", 1.0),
+            ("ch2_cue", 1.0),
+            ("ch3_cue", 1.0),
+            ("ch4_cue", 1.0),
+        ],
+    ),
     (
         "confu.compressor",
         &[
@@ -229,6 +241,10 @@ fn cost(id: &str) -> f64 {
     let blocks = SECONDS * SR as usize / BLOCK;
     let start = Instant::now();
     for b in 0..blocks {
+        if id == "confu.deck" && b.is_multiple_of(2) {
+            let frame = if b.is_multiple_of(4) { 0.0 } else { 1024.0 };
+            assert!(m.write_data(confu_modules::deck::SEEK, &[frame]));
+        }
         let k = (b % 8) as f32;
         let events = [Event::new(
             (b % BLOCK) as u32,

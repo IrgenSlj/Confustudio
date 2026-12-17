@@ -12,7 +12,7 @@ mod manual;
 mod mutants;
 mod oracle;
 mod realtime;
-mod sha256;
+use confu_assets::sha256;
 mod size;
 mod touched;
 mod wasm;
@@ -27,7 +27,7 @@ pub type Result<T = ()> = std::result::Result<T, String>;
 const HELP: &str = "\
 cargo xtask <task>
 
-  status                 milestone, ledger progress, next row, blocked questions
+  status [MILESTONE]     ledger progress, next rows, blocked questions (S for sisters)
   check [--fast]         everything CI runs (--fast: format, layers, ledger, guards, build)
   ledger pass <id>...    run the rows' checks (each once) and mark them passing
   ledger verify [debug | release | phone] [--since REV]
@@ -57,7 +57,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
-        ["status"] => ledger::status(),
+        ["status"] => ledger::status(None),
+        ["status", milestone] => ledger::status(Some(milestone)),
         ["check"] => check::all(false),
         ["check", "--fast"] => check::all(true),
         ["ledger", "pass", ids @ ..] if !ids.is_empty() => ledger::pass(ids),
