@@ -124,7 +124,7 @@ pub unsafe extern "C" fn ui_theme(ui: *mut Ui, len: u32) -> u32 {
     }
 }
 
-/// Takes a sister face's file, its name from [`crate::product::FILES`],
+/// Takes a board-drawn face's file, its name from [`crate::product::FILES`],
 /// a line feed and its text in the first `len` input bytes. 1 when it is
 /// taken; 0 when it is no such file or is not text.
 ///

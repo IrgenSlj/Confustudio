@@ -215,11 +215,11 @@ pub fn show(
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
-            if bench.product != Product::Groovebox {
+            if bench.product != Product::Gb1 {
                 shell(ui.painter(), &chassis, tokens);
                 let live = product::face(ui, tokens, at, bench.product);
-                let sisters = &mut middle.views.sisters;
-                crate::sisters::show(ui, bench.set.slot(), live, sisters, asks);
+                let faces = &mut middle.views.faces;
+                crate::faces::show(ui, bench.set.slot(), live, faces, asks);
                 band(ui, head, row, |ui| {
                     wordmark(ui, tokens, &mut asks.actions);
                     ui.label(Text::DesignPreview.name());

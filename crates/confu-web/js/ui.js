@@ -18,7 +18,7 @@ const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, 
 const KIND = { mouse: 0, pen: 1, touch: 2 };
 /** Transport inputs from outside the canvas, such as media keys. */
 export const TRANSPORT = { PLAY_PAUSE: 0, STOP: 1, RESTART: 2 };
-/** The sister faces' files, as product.rs names them. */
+/** The board-drawn faces' files, as product.rs names them. */
 export const FACES = ['pl1', 'pl1-controls', 'mx1-1ch', 'mx1-2ch', 'mx1-4ch', 'mx1-controls'];
 /** Whether kept settings switch the screen reader on. */
 function reading(settings) {
@@ -324,7 +324,7 @@ export class Module {
     return this.x.ui_settings(this.ui, bytes.length) === 1;
   }
 
-  /** Hands over the sister face file `name`; false when it is no such
+  /** Hands over the board-drawn face file `name`; false when it is no such
    * file or came before. */
   board(name, text) {
     const bytes = new TextEncoder().encode(`${name}\n${text}`);

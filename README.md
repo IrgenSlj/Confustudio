@@ -2,10 +2,13 @@
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT_OR_Apache--2.0-blue.svg)](#license)
 
-**An original, boutique groovebox.** You can write a whole track in one
-small, opinionated instrument: drums, basses, leads and chords from your own
-synths, a pedalboard of printed effect pedals, a console mixer with group
-buses, a performance strip and an arrangement.
+**An original, boutique studio.** Three instruments share one chassis and
+one engine: **GB-1** (CONFUgroover), a groovebox in which you write a whole
+track, with drums, basses, leads and chords from your own synths, a
+pedalboard of printed effect pedals, a console mixer with group buses, a
+performance strip and an arrangement; **PL-1** (CONFUplayer), a DJ player;
+and **MX-1** (CONFUmixer), a DJ mixer. Make it on GB-1, play it on PL-1,
+mix it on MX-1.
 
 **Play it: https://irgenslj.github.io/Confustudio/**
 
@@ -18,7 +21,7 @@ against the legacy renders bit for bit. The plan is in
 
 ![GB-1: the touchscreen with the master EQ and meters, the performance strip, the mixer with a group bus, and the pedalboard](./docs/images/gb1.jpg)
 
-## GB-1, the instrument
+## GB-1, the groovebox
 
 ### Sequencer
 
@@ -91,29 +94,26 @@ The named instruments use playable faces in the left Instrument rack.
 - **Layouts:** phone and desktop, keyboard reachable. Hold any track key to
   drag it; hold a group key to move the whole group.
 
-## The set: PL-1 and MX-1
+## PL-1, the player, and MX-1, the mixer
 
-GB-1 has two sisters in the making: **PL-1**, a DJ player built on the
-sampler and the engine, and **MX-1**, a DJ mixer with one to four channels,
-built on GB-1's mixer. A set is up to four decks, GB-1s and PL-1s, each on
-a channel of MX-1. It starts with GB-1 and PL-1 into a two-channel MX-1,
-and the bar above the device adds and removes decks. The faces and their
-controls are built; the sound comes next, every control starting at rest,
-so a take recorded on GB-1 plays on PL-1 and mixes on MX-1 straight away.
+**PL-1** (CONFUplayer) is a DJ player built on the sampler and the
+engine. **MX-1** (CONFUmixer) is a DJ mixer with one to four channels,
+built from GB-1's mixer parts. Their faces and controls are built; their
+sound comes next, every control starting at rest, so a take recorded on
+GB-1 plays on PL-1 and mixes on MX-1 straight away. Their own parts are in
+[PL-1](./docs/PL-1.md) and [MX-1](./docs/MX-1.md).
 
-Two ways to see a set:
-- **One console.** One device fills the screen; the bar picks which. This
-  is the view built today.
-- **The whole set.** The devices laid out side by side, as on a DJ booth,
-  MX-1 in the middle: zoom in, and scroll across them horizontally. At
-  most two decks are in view; with four, each player switches between
-  two decks in place. Planned.
+## The studio
+
+The three share one chassis, one engine and one recipe
+([Products](./docs/PRODUCTS.md)). The studio opens on GB-1; the bar above
+the device brings up PL-1 or MX-1 and adds or takes away decks, up to
+four GB-1s and PL-1s, each on a channel of MX-1. Two views:
+- **Console.** One device fills the screen. Built.
+- **Setup.** The whole set side by side; the first zoom shows one console
+  with its neighbours half in view, and the bar scrolls between them. Next.
 
 ![Set-ups. A: GB-1 with a one-channel MX-1 beside it. B: GB-1 left, PL-1 right, a two-channel MX-1 in the middle. C: two PL-1s around a four-channel MX-1, each switching between two decks](./docs/images/set-ups.webp)
-
-The colour studies for the set are in [Sisters](docs/SISTERS.md).
-
-The faces, the wiring and the plan are in [the sister products](./docs/SISTERS.md).
 
 ## How the rewrite works
 
@@ -156,8 +156,10 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
   milestones of the rewrite.
 - [Platform](./docs/PLATFORM.md): the product range, studio and DJ I/O,
   files and the open library.
-- [The sister products](./docs/SISTERS.md): PL-1, MX-1, the set and the
-  loop from GB-1's takes to the mixer.
+- [Products](./docs/PRODUCTS.md): the range, the recipe every product
+  follows, the studio's views, the set and the loop from GB-1's takes to
+  the mixer; [PL-1](./docs/PL-1.md) and [MX-1](./docs/MX-1.md) for what is
+  their own.
 - [Control protocol](./docs/CONTROL-PROTOCOL.md): editing by every caller,
   the assistant included. [Touch](./docs/TOUCH.md): finger and navigation
   rules.

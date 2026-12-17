@@ -61,6 +61,21 @@ changes, and read `gh run list` after each push.
   crate needs a reasoned entry in
   `ALLOWED_DEPENDENCIES` (`xtask/src/check.rs`).
 
+## Products
+
+- CONFUstudio is one studio of equal products, GB-1, PL-1 and MX-1,
+  made by [one recipe](docs/PRODUCTS.md#the-recipe). Code names go in
+  code, the ledger and docs; the CONFU names (CONFUgroover, CONFUplayer,
+  CONFUmixer) are for people.
+- Change a shared part once. One code draws the chassis for every
+  product: tokens, textures, wordmark, gear, margins, the speaker and its
+  LED show. A board names a token and never repeats its value.
+- Name parts by what they do (`confu.deck`, `confu.clubmixer`, `faces`)
+  and products by their code. A next model (PL-2) reuses its family's
+  parts and documents only its difference.
+- A product's rows sit in the shared milestones, in its code's area
+  (`pl1`, `mx1`) or in `studio` when they span products.
+
 ## Boundaries that changes must preserve
 
 - Keep allocation, locks, I/O and unbounded work out of `process`. Use

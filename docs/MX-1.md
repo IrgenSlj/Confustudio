@@ -1,0 +1,102 @@
+# MX-1, the mixer
+
+MX-1 (CONFUmixer) is a DJ mixer with one to four channels. It is made by
+[the recipe](PRODUCTS.md#the-recipe) every product follows; this page
+holds only what is its own.
+
+
+One module, four channels in its descriptor. The 1-, 2- and 3-channel
+faces drive the first channels and leave the rest unconnected, which
+rests and costs nothing; the 1-channel face also holds assign at THRU.
+
+## Channel (×4)
+
+```
+ IN ─► TRIM·EQ ─► FILTER / COLOUR FX ─► S/R INSERT ─┬─► g ─► [BEAT FX] ─► g' ─► Σ MUSIC
+                                                     ├─► meter
+                                                     └─► CUE ─► Σ CUE
+ g  = mute × fader(CH CURVE)        on the slot channel: g before, g' after the effect
+ g' = crossfader(assign, XF CURVE)  elsewhere g × g' is one ramp
+```
+
+- **Trim and EQ** are one pass: the trim is the EQ's output gain.
+- **EQ** is an isolator: three bands split by fourth-order crossovers
+  (crossover points set by ear), each band from +6 dB down to −26 dB,
+  and silent on the knob's last dot. All flat, the split is skipped; it
+  fades in over 5 ms when a band leaves 0 dB. The same isolator splits the
+  beat effects' LOW, MID and HI bands.
+- **Filter** is GB-1's filter knob: low-pass left, high-pass right,
+  skipped in the dead zone at the centre. With a colour key on, the knob
+  drives that effect instead: DUB ECHO, SWEEP, NOISE or FILTER (resonant;
+  PARAMETER is the resonance). One key serves every channel; each channel
+  keeps its own state.
+- **S/R insert** runs the rack's insert chain on the slot channel.
+- **The cue and meter tap** sits after the insert and before mute, so a
+  muted or closed channel can still be cued and read.
+- **Mute** sits at the fader: an echo already in the beat-effect slot
+  rings out.
+- **Beat FX** is post-fader, on one slot at a time (a channel or the
+  master). The slot changes over 5 ms.
+
+## Laws
+
+All gains are amplitudes from position `x` in 0..1.
+
+| Control | Curve | Law |
+| --- | --- | --- |
+| Channel fader | long (gentle start) | `x³` |
+| | middle | `x²` |
+| | fast (full early) | `1 − (1 − x)³` |
+| Crossfader, side A (B mirrors) | smooth | `cos(πx/2)`: constant power |
+| | middle | `min(1, 2(1 − x))`: both full at the centre |
+| | cut | 1 until the last 3 % of travel, then a straight fall to 0 |
+
+The laws are tuned by ear against these shapes; tests hold the ends,
+monotony and the cut width.
+
+## Master, mic, phones
+
+```
+ Σ MUSIC ─► TALK-OVER DUCK ─► + MIC ─► [BEAT FX master] ─► MASTER FILTER ─┬─► × BOOTH ─► limiter ─► BOOTH
+                                                                          └─► × MASTER × ATT ─┬─► limiter ─► MASTER · REC
+                                                                                              └─► meter, phones
+ MIC ─► LEVEL ─► LOW CUT ─► HI · LOW ─► OFF · ON · TALK ──(level ≥ −10 dB)──► duck depth
+ Σ CUE (channel cues + master cue) ─► MIXING (cue ↔ master) ─► MONO SPLIT | STEREO ─► LEVEL ─► PHONES
+```
+
+- **Talk over** ducks the music, never the mic: by the chosen depth
+  (−6, −12, −18 default, −24 dB) on the whole band, or only the mids (the
+  default mode). The detector follows the mic after its level.
+- **ATT** joins the master gain before the limiter, so lowering it
+  lowers the limiting too.
+- **Limiters** are `confu.limiter`, one for the master, one for the
+  booth, as the next modules in the graph.
+- **Phones** take the master before the limiter, so cue and master line
+  up with no delay line. MONO SPLIT puts the cue on the left and the
+  master on the right: the same [split cue](PLATFORM.md#dj-cue) the
+  pocket DJ uses. A soft clip guards the phones level.
+
+## Outputs
+
+| Port | Carries |
+| --- | --- |
+| master | program, after the limiter; also recorded |
+| booth | the booth feed, after its limiter |
+| cue | the phones mix |
+| send | the slot's send, for an external effect |
+
+## The rack
+
+
+A rack holds child modules inside a parent module and runs them on the
+parent's buffers. Children are made off the audio thread and carried with
+the parent through installs; each gets its own parameters and a transport
+whose tempo is the slot's tempo, so a synced pedal follows the deck it
+sits on.
+
+- **Beat FX:** one child per type (DELAY, ECHO, REVERB, TRANS, FLANGER,
+  PHASER). Only the selected one and any still ringing out run; a child
+  at rest is skipped. DELAY, ECHO and REVERB are GB-1's pedals; TRANS,
+  FLANGER and PHASER are new pedals that GB-1 gains too.
+- **S/R:** a short chain of any pedals, as an insert on the slot channel.
+

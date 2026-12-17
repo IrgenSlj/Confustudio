@@ -130,9 +130,9 @@ dispatch until profiling says otherwise.
 
 | Product | Modules | Session | Host needs |
 | --- | --- | --- | --- |
-| GB-1 groovebox | fx, strip, voices, seq, media (sampler) | song | web or native |
+| [GB-1 groovebox](MANUAL.md) | fx, strip, voices, seq, media (sampler) | song | web or native |
 | Pro mixer | fx, strip | mixer session | device inputs, cue bus |
-| [PL-1 player and MX-1 DJ mixer](SISTERS.md), up to four decks into one to four channels | fx, strip, dj, media (stream, stretch, analysis) | deck library, cue points, mixer settings | independent cue and program, booth |
+| [PL-1 player](PL-1.md) and [MX-1 DJ mixer](MX-1.md), up to four decks into one to four channels | fx, strip, dj, media (stream, stretch, analysis) | deck library, cue points, mixer settings | independent cue and program, booth |
 | Radio | strip, limiter, media (stream) | rundown on a wall-clock schedule | long-running playback, fallback source |
 | Hub | union | all | all |
 
@@ -144,7 +144,7 @@ clock does not fit decks or a radio schedule.
 **What is shared, and what is not:**
 - The DJ mixer channel shares GB-1's strip parts (filter knob, gain
   smoothing, meters, limiter, pedals, art) and adds an isolator EQ, fader
-  and crossfader laws and a cue bus ([MX-1](SISTERS.md#3-mx-1-the-mixer)).
+  and crossfader laws and a cue bus ([MX-1](MX-1.md)).
   GB-1's mixer today has 16 channels, eight post-fader sends and four
   groups, and the web node has no inputs and one stereo output.
 - The deck crossfader and GB-1's scene morph share one gesture and issue

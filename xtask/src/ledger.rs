@@ -158,27 +158,11 @@ impl State {
     }
 }
 
-/// The sister products' line, run beside GB-1's milestones and counted
-/// after the last, so none of them waits on it.
-const SISTERS: &str = "S";
-
 fn milestone_number(m: &str) -> Result<u8> {
-    if m == SISTERS {
-        return Ok(11);
-    }
     m.strip_prefix('M')
         .and_then(|n| n.parse().ok())
         .filter(|n| *n <= 10)
-        .ok_or_else(|| format!("bad milestone `{m}` (M0–M10, or {SISTERS})"))
-}
-
-/// The milestone numbered `n`.
-fn milestone_name(n: u8) -> String {
-    if n > 10 {
-        SISTERS.to_owned()
-    } else {
-        format!("M{n}")
-    }
+        .ok_or_else(|| format!("bad milestone `{m}` (M0–M10)"))
 }
 
 fn load() -> Result<Vec<Row>> {
@@ -410,7 +394,7 @@ pub fn status(milestone: Option<&str>) -> Result {
     println!("milestone {}", state.milestone);
     let line: Vec<String> = per
         .iter()
-        .map(|(m, (p, t))| format!("{} {p}/{t}", milestone_name(*m)))
+        .map(|(m, (p, t))| format!("M{m} {p}/{t}"))
         .collect();
     println!("ledger    {}", line.join("  "));
     let blocked: BTreeSet<&str> = state.blocked.iter().map(|b| b.row.as_str()).collect();
@@ -948,14 +932,6 @@ mod tests {
         ])
         .unwrap_err();
         assert!(err.ends_with("ran no test"), "{err}");
-    }
-
-    #[test]
-    fn the_sister_line_follows_every_milestone() {
-        assert_eq!(milestone_number(SISTERS).ok(), Some(11));
-        assert!(milestone_number("M11").is_err());
-        assert_eq!(milestone_name(11), SISTERS);
-        assert_eq!(milestone_name(10), "M10");
     }
 
     #[test]

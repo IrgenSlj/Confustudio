@@ -35,7 +35,7 @@ fn render(engine: &mut Engine) -> [Stereo; 3] {
 }
 
 #[test]
-fn sisters_first_blend_preserves_gb1_and_keeps_closed_deck_cue_out_of_capture() {
+fn set_first_blend_preserves_gb1_and_keeps_closed_deck_cue_out_of_capture() {
     let project = Project::factory();
     let cue = Cue::first(&project);
     let (take, sample) = asset();
@@ -86,7 +86,7 @@ fn sisters_first_blend_preserves_gb1_and_keeps_closed_deck_cue_out_of_capture() 
 }
 
 #[test]
-fn sisters_deck_seek_crossfades_during_play_and_queues_the_latest_position() {
+fn set_deck_seek_crossfades_during_play_and_queues_the_latest_position() {
     let project = Project::factory();
     let (take, sample) = asset();
     let blend = compile_blend(&project, Cue::first(&project), &take).unwrap();
@@ -125,7 +125,7 @@ fn sisters_deck_seek_crossfades_during_play_and_queues_the_latest_position() {
 }
 
 #[test]
-fn sisters_the_deck_sleeps_at_eof_and_wakes_for_a_cue() {
+fn set_the_deck_sleeps_at_eof_and_wakes_for_a_cue() {
     let project = Project::factory();
     let (take, sample) = asset();
     let blend = compile_blend(&project, Cue::first(&project), &take).unwrap();

@@ -19,19 +19,19 @@ use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
 use crate::app::Action;
-use crate::sisters::{self, Live};
+use crate::faces::{self, Live};
 use crate::stage::{DEVICE, TOP};
 
 /// One product, as the bench shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Product {
-    /// The groovebox.
+    /// GB-1, the groovebox.
     #[default]
-    Groovebox,
-    /// The player.
-    Player,
-    /// The mixer, with this many channels, 1 to [`CHANNELS`].
-    Mixer(u8),
+    Gb1,
+    /// PL-1, the player.
+    Pl1,
+    /// MX-1, the mixer, with this many channels, 1 to [`CHANNELS`].
+    Mx1(u8),
 }
 
 /// The mixer's most channels.
@@ -47,17 +47,17 @@ impl Product {
     /// so any of them line up side by side.
     pub fn size(self) -> Vec2 {
         match self {
-            Self::Groovebox | Self::Player => DEVICE,
-            Self::Mixer(n) => vec2(MIXER_SIDES + CHANNEL * f32::from(n), DEVICE.y),
+            Self::Gb1 | Self::Pl1 => DEVICE,
+            Self::Mx1(n) => vec2(MIXER_SIDES + CHANNEL * f32::from(n), DEVICE.y),
         }
     }
 
     /// The name on the bar.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Groovebox => "GB-1",
-            Self::Player => "PL-1",
-            Self::Mixer(_) => "MX-1",
+            Self::Gb1 => "GB-1",
+            Self::Pl1 => "PL-1",
+            Self::Mx1(_) => "MX-1",
         }
     }
 }
@@ -101,14 +101,9 @@ impl Default for Set {
     /// GB-1 on the first channel and PL-1 on the second, GB-1 shown.
     fn default() -> Self {
         let deck = |product, id| Deck { product, id };
-        let free = deck(Product::Groovebox, 0);
+        let free = deck(Product::Gb1, 0);
         Self {
-            decks: [
-                deck(Product::Groovebox, 0),
-                deck(Product::Player, 1),
-                free,
-                free,
-            ],
+            decks: [deck(Product::Gb1, 0), deck(Product::Pl1, 1), free, free],
             len: 2,
             on: 0,
         }
@@ -123,7 +118,7 @@ impl Set {
 
     /// The mixer, a channel for each deck.
     pub fn mixer(&self) -> Product {
-        Product::Mixer(self.len)
+        Product::Mx1(self.len)
     }
 
     /// The device on the bench: a deck's place, or past the last for the
@@ -139,13 +134,13 @@ impl Set {
             .map_or(self.mixer(), |d| d.product)
     }
 
-    /// Where the controls of the sister device on the bench keep their
+    /// Where the controls of the board-drawn device on the bench keep their
     /// states: a PL-1 deck's own place, or the mixer's for its width.
     /// None for GB-1, which keeps its own.
     pub fn slot(&self) -> Option<usize> {
         match self.decks().get(usize::from(self.on)) {
             Some(Deck {
-                product: Product::Player,
+                product: Product::Pl1,
                 id,
             }) => Some(usize::from(*id)),
             Some(_) => None,
@@ -228,13 +223,13 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
                 let channels = set.decks().len() as u8;
                 key(
                     ui,
-                    Product::Mixer(1).name(),
-                    Product::Mixer(1).name(),
+                    Product::Mx1(1).name(),
+                    Product::Mx1(1).name(),
                     on == channels,
                     Change::Show(channels),
                 );
                 if channels < DECKS {
-                    for product in [Product::Groovebox, Product::Player] {
+                    for product in [Product::Gb1, Product::Pl1] {
                         let name = format!("+ {}", product.name());
                         key(ui, &name, &name, false, Change::Add(product));
                     }
@@ -244,7 +239,7 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
     picked
 }
 
-/// The sister faces' files, by the names the page fetches them under:
+/// The board-drawn faces' files, by the names the page fetches them under:
 /// each product's paint list, then its control sheet.
 pub const FILES: [&str; 6] = [
     "pl1",
@@ -312,19 +307,19 @@ impl Delivery {
 
     fn face(&mut self, product: Product, stage: bool) -> Option<ReadFace> {
         let (at, json, sheet) = match product {
-            Product::Player => (0, 0, 1),
-            Product::Mixer(1) => (2, 2, 5),
-            Product::Mixer(2) => (4, 3, 5),
-            Product::Mixer(3) => (6, 4, 5),
-            Product::Mixer(4) => (8, 4, 5),
+            Product::Pl1 => (0, 0, 1),
+            Product::Mx1(1) => (2, 2, 5),
+            Product::Mx1(2) => (4, 3, 5),
+            Product::Mx1(3) => (6, 4, 5),
+            Product::Mx1(4) => (8, 4, 5),
             _ => return None,
         };
         let at = at + usize::from(stage);
         if let Some(face) = &self.faces[at] {
             return Some(face.clone());
         }
-        let board = if product == Product::Mixer(3) {
-            self.face(Product::Mixer(4), stage)?
+        let board = if product == Product::Mx1(3) {
+            self.face(Product::Mx1(4), stage)?
                 .and_then(|four| four.without_channel(4).map(Arc::new).ok_or(()))
         } else {
             let (json, sheet) = (self.file(json)?, self.file(sheet)?);
@@ -362,7 +357,7 @@ struct Painted {
     _atlas: TextureHandle,
 }
 
-/// The face of a sister product on `device` at `scale` pixels a point:
+/// The face of a board-drawn product on `device` at `scale` pixels a point:
 /// its board past the chassis, which GB-1's own code draws, less the
 /// controls a finger works, which it hands back to draw as they stand.
 pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Product) -> Arc<Live> {
@@ -396,7 +391,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
         }
     };
     let key = (product, stage, device.min, scale);
-    let id = Id::unique("sister face");
+    let id = Id::unique("board face");
     let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui
         .data(|d| d.get_temp::<Painted>(id))
@@ -410,7 +405,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
             display: FontFamily::Name(crate::view::DISPLAY.into()),
         };
         let at = (device.min, scale, &atlas);
-        let live = sisters::live(ctx, &board, &faces, at);
+        let live = faces::live(ctx, &board, &faces, at);
         let shapes = board.shapes(ctx, &faces, at, |i, p| {
             p.item >= CHASSIS && p.state == 0 && !live.hides(i, p)
         });
@@ -442,10 +437,10 @@ mod tests {
         const FACE: &str = include_str!("../../../assets/boards/pl1.json");
         // Use the same hand-in and reader as the running interface.
         assert!(give("pl1", "{}"));
-        assert!(board(Product::Player, false).is_none());
+        assert!(board(Product::Pl1, false).is_none());
         assert!(board_failed());
         assert!(give("pl1", FACE));
-        assert!(board(Product::Player, false).is_some());
+        assert!(board(Product::Pl1, false).is_some());
         assert!(!board_failed());
     }
 
@@ -462,19 +457,19 @@ mod tests {
     #[test]
     fn the_set_starts_two_decks_and_a_mixer_and_keeps_one_deck() {
         let mut set = Set::default();
-        assert_eq!(set.mixer(), Product::Mixer(2));
-        assert_eq!(set.product(), Product::Groovebox);
+        assert_eq!(set.mixer(), Product::Mx1(2));
+        assert_eq!(set.product(), Product::Gb1);
         assert_eq!(set.slot(), None);
         // The mixer sits past the last deck, its slot after the decks'.
         assert!(set.change(Change::Show(2)));
-        assert_eq!((set.product(), set.slot()), (Product::Mixer(2), Some(5)));
+        assert_eq!((set.product(), set.slot()), (Product::Mx1(2), Some(5)));
         // Decks come up to four, each PL-1 with its own slot, and show.
-        assert!(set.change(Change::Add(Product::Player)));
-        assert!(set.change(Change::Add(Product::Groovebox)));
-        assert!(!set.change(Change::Add(Product::Player)));
-        assert_eq!(set.mixer(), Product::Mixer(4));
+        assert!(set.change(Change::Add(Product::Pl1)));
+        assert!(set.change(Change::Add(Product::Gb1)));
+        assert!(!set.change(Change::Add(Product::Pl1)));
+        assert_eq!(set.mixer(), Product::Mx1(4));
         assert!(set.change(Change::Show(2)));
-        assert_eq!((set.product(), set.slot()), (Product::Player, Some(2)));
+        assert_eq!((set.product(), set.slot()), (Product::Pl1, Some(2)));
         // Taking a deck before the one shown keeps it shown.
         assert!(set.change(Change::Remove(0)));
         assert_eq!((set.on(), set.slot()), (1, Some(2)));
@@ -484,10 +479,10 @@ mod tests {
         }
         assert_eq!(set.decks().len(), 1);
         assert!(!set.change(Change::Remove(0)));
-        assert_eq!(set.mixer(), Product::Mixer(1));
+        assert_eq!(set.mixer(), Product::Mx1(1));
         assert!(set.on() <= 1);
         // A slot freed takes the next PL-1.
-        set.change(Change::Add(Product::Player));
+        set.change(Change::Add(Product::Pl1));
         assert!(
             set.decks()
                 .iter()

@@ -25,7 +25,7 @@ const stress = read('stress.json').toString('utf8');
  * egui, its text crates built for size, and four font subsets) and the
  * engine 246,000; 1,667,309 by 2026-12-16. Raised with room for M6's
  * screens and the art's tiny sizes; 1,878,637 by 2026-12-17 with the
- * sister products' painter and controls, their faces fetched at idle and
+ * board painter and the PL-1 and MX-1 controls, their faces fetched at idle and
  * so outside it. The merged build measures 1,887,446 on a laptop and the
  * CI build some 13,000 more; against the build before it, the interface
  * start, the first note and the song's mean load are unchanged. Set back

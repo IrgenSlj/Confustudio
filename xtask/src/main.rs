@@ -27,7 +27,7 @@ pub type Result<T = ()> = std::result::Result<T, String>;
 const HELP: &str = "\
 cargo xtask <task>
 
-  status [MILESTONE]     ledger progress, next rows, blocked questions (S for sisters)
+  status [MILESTONE]     ledger progress, next rows, blocked questions
   check [--fast]         everything CI runs (--fast: format, layers, ledger, guards, build)
   ledger pass <id>...    run the rows' checks (each once) and mark them passing
   ledger verify [debug | release | phone] [--since REV]

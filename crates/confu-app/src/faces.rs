@@ -1,4 +1,4 @@
-//! The sister products' controls under a finger: keys, switches that
+//! The controls of a face drawn from its board, under a finger: keys, switches that
 //! stay down, keys that light one of a row and hot cue pads, which light;
 //! faders, switches and levers, which slide; knobs, which turn and light
 //! their ring of dots. Each draws live over the
@@ -48,7 +48,7 @@ const VINYL: &str = "jog_mode";
 /// The knob that sets how heavy the wheel is, from 0, light, to 1.
 const WEIGHT: &str = "jog_weight";
 
-/// The controls of a sister product a finger works, painted for one
+/// The controls a finger works on a board-drawn face, painted for one
 /// place and zoom.
 #[derive(Default)]
 pub struct Live {
@@ -702,7 +702,7 @@ enum Grip {
     Let,
 }
 
-/// The sister products' controls: where they stand and the fingers on
+/// The board-drawn faces' controls: where they stand and the fingers on
 /// them.
 #[derive(Default)]
 pub struct State {
@@ -821,7 +821,7 @@ pub fn show(ui: &Ui, slot: Option<usize>, live: Arc<Live>, state: &mut State, as
         .chain(live.jog.as_ref().map(|j| j.rect));
     state.zones.clear();
     for (i, rect) in rects.enumerate() {
-        let owner = Id::unique(("sister", i)).value();
+        let owner = Id::unique(("face control", i)).value();
         state.zones.push(owner);
         asks.zones.push((owner, rect));
     }
@@ -1152,21 +1152,18 @@ mod tests {
         };
         let near = |a: f32, b: f32| (a - b).abs() < 0.01;
         // The channel fader: its cap, the cap's line, the slot's travel.
-        let fader = find(Product::Mixer(4), "ch1_fader");
+        let fader = find(Product::Mx1(4), "ch1_fader");
         assert_eq!(fader.moved.len(), 2);
         assert!(near(fader.travel.span, 275.05) && fader.travel.axis == 1);
         // The assign switch at A carries its light; phones sits at stereo.
-        let assign = find(Product::Mixer(4), "ch1_assign");
+        let assign = find(Product::Mx1(4), "ch1_assign");
         assert!(near(assign.travel.start, 0.0) && assign.moved.len() == 3);
-        assert!(near(
-            find(Product::Mixer(4), "phones_mono").travel.start,
-            1.0
-        ));
+        assert!(near(find(Product::Mx1(4), "phones_mono").travel.start, 1.0));
         // The direction lever at forward leaves a socket where its light was.
-        let lever = find(Product::Player, "direction");
+        let lever = find(Product::Pl1, "direction");
         assert!(near(lever.travel.start, 0.5) && near(lever.travel.span, 56.0));
         assert!(lever.socket.is_some());
-        for (product, n) in [(Product::Mixer(4), 15), (Product::Player, 2)] {
+        for (product, n) in [(Product::Mx1(4), 15), (Product::Pl1, 2)] {
             let board = crate::product::board(product, false).unwrap();
             let kinds = board.kinds.iter();
             let rigs =
@@ -1177,7 +1174,7 @@ mod tests {
 
     #[test]
     fn every_light_of_the_mixer_lies_in_its_row() {
-        let board = crate::product::board(Product::Mixer(4), false).unwrap();
+        let board = crate::product::board(Product::Mx1(4), false).unwrap();
         let act = |name: &str| {
             let kind = board.kind(board.control(name).unwrap()).unwrap();
             act(kind, name).unwrap().0
@@ -1236,7 +1233,7 @@ mod knobs {
 
     #[test]
     fn every_knob_points_where_its_dots_are_lit() {
-        let board = crate::product::board(Product::Mixer(4), false).unwrap();
+        let board = crate::product::board(Product::Mx1(4), false).unwrap();
         let mut n = 0;
         for kind in &board.kinds {
             let name = &board.controls[usize::from(kind.control)];
@@ -1249,23 +1246,23 @@ mod knobs {
             assert_eq!(knob(&d).lit(d.start).count(), drawn, "{name}");
         }
         assert_eq!(n, 30);
-        let trim = find(Product::Mixer(4), "ch1_trim");
+        let trim = find(Product::Mx1(4), "ch1_trim");
         assert!(!trim.bipolar && (trim.start - 0.55).abs() < 0.01);
         for name in ["ch1_eq_hi", "ch1_filter", "master_filter"] {
-            let d = find(Product::Mixer(4), name);
+            let d = find(Product::Mx1(4), name);
             assert!(d.bipolar && (d.start - 0.5).abs() < 0.01, "{name}");
         }
-        assert!(!find(Product::Mixer(4), "mic_level").bipolar);
+        assert!(!find(Product::Mx1(4), "mic_level").bipolar);
     }
 
     #[test]
     fn the_weight_knob_lights_its_ring_up_to_its_pointer() {
-        let d = find(Product::Player, WEIGHT);
+        let d = find(Product::Pl1, WEIGHT);
         assert!(!d.bipolar && d.hidden.len() == DOTS + 3);
         // It draws its dots unlit too, where the mixer's knobs draw none.
-        assert!(d.off.is_some() && find(Product::Mixer(4), "ch1_trim").off.is_none());
+        assert!(d.off.is_some() && find(Product::Mx1(4), "ch1_trim").off.is_none());
         // The cap stands in the middle of its ring of dots.
-        let board = crate::product::board(Product::Player, false).unwrap();
+        let board = crate::product::board(Product::Pl1, false).unwrap();
         let ring: Vec<f32> = (board.looks.iter())
             .filter(|p| (31..=51).contains(&p.item))
             .map(|p| p.bounds.center().distance(d.centre))
@@ -1293,8 +1290,8 @@ mod knobs {
             zones: vec![0, 1],
             ..State::default()
         };
-        let trim = knob(&find(Product::Mixer(4), "ch1_trim"));
-        let eq = knob(&find(Product::Mixer(4), "ch1_eq_hi"));
+        let trim = knob(&find(Product::Mx1(4), "ch1_trim"));
+        let eq = knob(&find(Product::Mx1(4), "ch1_eq_hi"));
         state.turns[1] = vec![trim.start, eq.start];
         state.live = Arc::new(Live {
             knobs: vec![trim, eq],

@@ -556,8 +556,8 @@ typed groups:
 - The look is a setting of the device, never song data: the wordmark
   switches it and the host keeps it for the next visit.
 
-**Boards.** The sister faces, PL-1 and MX-1 with one to four channels,
-are drawn from the design hand-off by the board painter in
+**Boards.** The faces of PL-1 and of MX-1 with one to four channels are
+drawn from the design hand-off by the board painter in
 `confu-widgets` (`board.rs`), not by hand-placed widgets:
 - A board file in `assets/boards/` is one paint list for both looks,
   one item a line. A colour both looks share is written once; a token's
@@ -570,7 +570,7 @@ are drawn from the design hand-off by the board painter in
   the place or the pixel density changes.
 - A control sheet beside each face (`*-controls.json`) names the
   controls and their drawn states. The face is painted less the
-  controls a finger works; `confu-app`'s `sisters` module draws those
+  controls a finger works; `confu-app`'s `faces` module draws those
   from their states each frame. MX-1 with three channels is cut from
   four.
 - The faces cost nothing until shown: the web build serves their files
@@ -578,7 +578,8 @@ are drawn from the design hand-off by the board painter in
   through `ui_board`; native builds include them.
 - The set's bar above the device chooses what the bench shows (view
   state, never song data). The modules, the rack, the set clock and the
-  loop from GB-1's takes to PL-1 are in [the sister products](SISTERS.md).
+  loop from GB-1's takes to PL-1 are in [Products](PRODUCTS.md), with
+  the recipe every product follows.
 
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is our own hidden DOM
@@ -897,8 +898,9 @@ capability comes in where its milestone says so.
 - The ledger is the plan: rows go in milestone order and, within one, in
   the order they are worked. `needs` lists the rows that must pass
   first; `status` shows the rows ready now and what the rest wait on.
-  The sister products' rows run on a line of their own, `S`, counted
-  after M10, so no GB-1 milestone waits on them.
+  Every product's rows sit in these milestones: a row only one product
+  has is in the area named by its code (`pl1`, `mx1`), a row across
+  products in `studio` ([Products](PRODUCTS.md#the-recipe)).
 - `rewrite/state.json` records `{milestone, blocked: [{row,
   question}]}`. It is overwritten, never appended.
 - `tests/oracle/` holds the manifest, approvals and fixtures. It is read
@@ -931,8 +933,8 @@ pattern ids.
 | M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C11, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
 | M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ; then in slices: first-load and edit-time measures, the mode contract (D4), side panels and drawers, knobs and step locks, tracks and keys, scenes, screen life, the web mirror (D6) | Ledger rows for those areas; owner plays a beat once panels, knobs and step locks land |
-| M6 Modes | In slices, each ending in something the owner plays: INSTRUMENTS; FX; MIXER with R128; perform and MIDI with A3; ROLL and AUTOMATION with A5; PROJECT and settings | Each area's ledger rows |
-| M7 Taps | B4 taps, B5, stems real time and offline (B12) | Stems null |
-| M8 Files | E1–E4, C10 journal, relink, settings | Kill-and-recover; legacy import |
-| M9 Parity | Ledger through M9 at 100%; budgets met on the floor device; the owner's library and screen readers checked; the root switch and its revert | The site root switches to the new app |
+| M6 Modes | In slices, each ending in something the owner plays: INSTRUMENTS; FX; MIXER with R128; perform and MIDI with A3; ROLL and AUTOMATION with A5; PROJECT and settings; the studio's two views; MX-1's core and the first blend controls | Each area's ledger rows |
+| M7 Taps | B4 taps, B5, stems real time and offline (B12); PL-1's deck core, media and jog; the set on one clock | Stems null |
+| M8 Files | E1–E4, C10 journal, relink, settings; takes with their grid, their library, the deck library and the mixer's settings | Kill-and-recover; legacy import |
+| M9 Parity | Key lock, the rack and the default set; ledger through M9 at 100%; budgets met on the floor device; the owner's library and screen readers checked; the root switch and its revert | The site root switches to the new app |
 | M10 After the switch | MPE, more export formats, cue and inputs, treadle pedals | Each area's ledger rows |

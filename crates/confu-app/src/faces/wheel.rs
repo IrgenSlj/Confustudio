@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn the_wheel_is_found_in_its_drawing() {
-        let board = crate::product::board(Product::Player, false).unwrap();
+        let board = crate::product::board(Product::Pl1, false).unwrap();
         let kind = board.kind(board.control("jog").unwrap()).unwrap();
         let plan = plan(&board, kind).unwrap();
         assert!((plan.centre - Pos2::new(485.95, 934.95)).length() < 0.5);

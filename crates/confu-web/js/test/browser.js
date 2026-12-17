@@ -421,7 +421,7 @@ const press = (page, name) => page.eval(`(() => {
 /** Waits until the mirror holds `name`, or no longer holds it. */
 const holds = (page, name, held, what) => page.until(`${NAMES}.includes(${JSON.stringify(name)}) === ${held}`, what);
 
-/** The set's bar: the sister faces, fetched once the page is idle, show
+/** The set's bar: the PL-1 and MX-1 faces, fetched once the page is idle, show
  * and take their controls from GB-1's; a deck comes and goes; GB-1
  * comes back. */
 async function set(page) {

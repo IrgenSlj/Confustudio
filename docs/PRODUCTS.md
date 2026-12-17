@@ -1,0 +1,196 @@
+# Products
+
+CONFUstudio is one studio of equal products. Each is made by the same
+recipe from the same parts: a change to a shared part reaches every
+product at once, and a next model adds only its difference.
+
+| Code name | Name | What it is | Its own doc |
+| --- | --- | --- | --- |
+| GB-1 | CONFUgroover | A groovebox: synths, drums, a sampler, a sequencer, effect pedals and a mixer | [Manual](MANUAL.md) |
+| PL-1 | CONFUplayer | A DJ player: one deck with its jog, cues and loops | [PL-1](PL-1.md) |
+| MX-1 | CONFUmixer | A DJ mixer with one to four channels, narrower for each one fewer | [MX-1](MX-1.md) |
+
+The code name names the product in code, the ledger and these docs; the
+CONFU name is for people. A next model takes the next number (PL-2,
+MX-3) and keeps its family's parts.
+
+
+Terms: a **deck** is one playing track and its controls. A **set** is the
+products on the bench together: up to four decks (PL-1s, GB-1s, or both)
+
+## The recipe
+
+1. **One chassis.** The body, its colours and textures, the screws, the
+   CONFUstudio wordmark, the gear, the margins, and the speaker with its
+   LED show are drawn by one piece of code (`chassis.rs` and `view.rs` in
+   `confu-app`) from the tokens in `assets/tokens.css`. A product never
+   redraws them, so a change there reaches every product.
+2. **Its own controls.** A board and a control sheet from the design
+   hand-off (`assets/boards/<code>.json` and `<code>-controls.json`),
+   painted by the board painter and worked by `confu-app`'s `faces`
+   module ([Architecture](ARCHITECTURE.md), Boards). A board names a
+   token rather than repeat its value. GB-1's controls are still its own
+   widgets; it moves onto a board when the hand-off holds a whole one.
+3. **Shared parts for its sound.** Modules named by what they do, never
+   by product: `confu.deck`, `confu.clubmixer`, the `fx` pedals, the
+   strip. A product is a graph of them, and the set compiles every product
+   on the bench into one patch on one clock.
+4. **One wiring path.** A control is a module parameter, set through the
+   session's commands as GB-1's are, so it undoes, answers over MCP and is
+   tested the same way. Only live gestures stay outside the session.
+   PL-1 and MX-1 keep their controls as view state until their cores land.
+5. **Its own saved shape.** Each product owns its session format: the
+   song for GB-1, the deck library for PL-1, the settings for MX-1.
+6. **Its rows.** In the shared milestones. A row only one product has is
+   in the area named by its code (`pl1`, `mx1`); a row across products is
+   in `studio`. GB-1's rows keep the areas of the parts it built first.
+7. **Its doc.** What the products share lives here; a product's own doc
+   holds only its signal chain and controls.
+
+## The studio
+
+- **The wordmark.** CONFUstudio is the logo on every device. A tap
+  switches the look; a hold switches full screen.
+- **The bench.** It opens on GB-1. The bar above the device puts a
+  product in view and grows or shrinks [the set](#the-set). What is in
+  view is view state, never song data.
+- **Views.** One key beside ZOOM IN and FIT switches between two:
+  - *Console*: one device fits the screen, the bar picks which, and a
+    zoom goes inside it.
+  - *Setup*: the whole set side by side at one scale, MX-1 in the middle
+    with a deck on each side, as on a DJ booth. The first zoom in shows
+    one console with its neighbours half in view on either side; the
+    bar's keys then scroll between consoles, and FIT shows the whole set
+    again. Every face stays live, and a scroll moves the faces' shapes
+    rather than rebuilding them.
+  - Later: with four decks, tabs on each player's left switch it between
+    two decks in place, DECK 1/2 on the left and DECK 3/4 on the right;
+    and the screen split between two or three devices where the device is
+    fast enough.
+
+  ![Set-ups. A: GB-1 with a one-channel MX-1 beside it. B: GB-1 left, PL-1 right, a two-channel MX-1 in the middle. C: two PL-1s around a four-channel MX-1, each switching between two decks with tabs on its left](images/set-ups.webp)
+
+- **Finishes.** Candidate colour finishes for the set, not yet chosen:
+  studio (the current look), pale blue, sage, ochre, salmon, one colour
+  per device, a stage-coloured MX-1 between studio devices, and two
+  night finishes, umber and forest. A finish is a board look, so it
+  costs a palette, not new drawing code.
+
+  ![Colour studies D0 to D8 for GB-1, a four-channel MX-1 and PL-1: studio, pale blue, sage, ochre, salmon, a mix of ochre, pale blue and salmon, studio with a stage MX-1, umber night and forest night](images/colour-studies.webp)
+
+
+## Wiring principles
+
+
+1. **One stage, one place.** Every stage below lives in exactly one
+   function, and every product calls the same one: the filter knob, the
+   gain laws, the isolator, the limiter, the pedals.
+2. **Fold gains.** Every gain after a channel's cue tap (mute, fader,
+   crossfader, its curves) is one product, ramped once per sample.
+   A channel costs its filters plus one multiply-add.
+3. **Skip what rests.** A neutral stage passes its input bit for bit (B11).
+   A paused deck, an empty channel and a closed cue send produce silence.
+4. **Keep the signal taps visible.** A deck exposes stereo audio. The mixer
+   exposes stereo program and pre-fader cue. The final limiter stays on
+   the program path. Change strip gains with parameters and use a live
+   graph edit when a device or route changes.
+5. **Effects are pedals.** The mixer's beat effects and its send/return
+   insert are GB-1 pedal modules held in a *rack* ([MX-1](MX-1.md#the-rack)), so every
+   new beat effect is also a GB-1 pedal and every pedal can be an insert.
+6. **Tempo travels with the audio.** Each source publishes its tempo and
+   beat phase to [the set clock](#the-set-clock). The beat effects read the
+   tempo of the channel they sit on; nothing detects what is already known.
+7. **Displays read, never feed.** Meters, waveforms, lamps and the jog
+   ring read engine telemetry; no display state reaches the audio.
+
+
+## The set clock
+
+
+Each deck publishes its tempo, its beat phase and whether it is the tempo
+master into one engine table, written before the mixer runs. SYNC on a
+deck corrects its speed and phase toward the master. The mixer reads a
+channel's tempo for its beat effects; TAP overrides it. A GB-1 on a
+channel publishes its song tempo. Following a tempo master is a later
+step for GB-1.
+
+
+## The set
+
+
+The bar above the console is the set: GB-1 on MX-1's first channel and
+PL-1 on its second, all three ready to play. **+** adds a GB-1 or a PL-1,
+up to four decks; MX-1 has one channel for each deck, so it widens from
+one to four channels as decks come and go. Selecting a console is view
+state. Routing and track references belong to the set; playback positions
+and active gestures stay live.
+
+- **Transparent at rest.** Every MX-1 control starts at rest: trim 0 dB,
+  EQ flat, filter centred, faders at unity, crossfader assign THRU, beat
+  effects off, master at 0 dB. Null a flat strip before output protection,
+  or compare standalone and set program with the same limiter and latency.
+  The two-source audition closes the incoming fader to exercise pre-fader cue.
+- **One engine.** The set compiles to one patch: each GB-1's song graph,
+  each deck module and the mixer module, on one clock. Adding a deck is a
+  live edit: what already plays keeps running.
+- **One GB-1 as two decks (A/B).** A second GB-1 deck may follow the
+  first's song with its own transport and scene: two takes of one song on
+  two channels. It costs a second song graph while both play. After the set plays.
+
+## The loop
+
+
+Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
+
+- **SHARE** (GB-1's capture key) records the next bars of what you hear
+  into a 24-bit WAV, at most two hours, so a take at 96 kHz stereo still
+  fits a plain WAV (4 GiB), which every program opens. The take then goes where you send it: PL-1,
+  a download, a pad, or another app through the system's share sheet.
+- **The take carries its tempo.** A cue marker on every bar (the
+  standard `cue ` and `labl` chunks) and the tempo map in a chunk of our
+  own, which other programs skip. Scene changes become named cues. A
+  deck reads its grid from the file: SYNC, beat jump and quantised cues
+  are exact from the first play, with no analysis.
+- **One library.** Takes are written in chunks by the recording worker
+  into the browser's private storage ([Platform](PLATFORM.md#recording)),
+  and GB-1's sampler and PL-1 list the same library. The app asks for
+  persistent storage.
+- **Streaming.** A take is never loaded whole: pages stream from storage
+  into the pool, 24-bit to float as each page arrives.
+- **Exports.** The song and its stems, from SONG and PROJECT, offer the
+  same choices as SHARE.
+- **Later sources.** Outside WAV and AIFF need analysis. Compressed
+  formats, and video, are chosen later: the browser's decoders cost no
+  code, our own (through the code factory) run everywhere. Every source
+  ends as float pages plus an optional grid, so a format is one reader.
+
+
+## Code
+
+| Where | What |
+| --- | --- |
+| `assets/tokens.css`, `assets/boards/` | The chassis' colours and textures; each product's board and control sheet |
+| `confu-dsp` | Gain laws, isolator, filter knob, time-stretch, shared by every product |
+| `confu-modules` `dj` family | `confu.deck` (`deck/`: playhead, jog, slip), `confu.clubmixer` (`clubmixer/`: channel, colour, talk, phones), `Rack` |
+| `confu-modules` `fx` family | The pedals, TRANS, FLANGER and PHASER among them, in GB-1's board and MX-1's rack alike |
+| `confu-media` | Decode into pages, beat grid, tempo, key, waveform bands; in workers, cached by source digest |
+| `confu-engine` | The set clock table; booth and cue ports |
+| `confu-widgets` | The board painter |
+| `confu-app` | `chassis` and `view` (the shared chassis), `product` (the range, the set, the bar), `faces` (board-drawn controls) |
+| Session schemas | Deck library (cues, loops, grids), mixer settings, set layout: later |
+
+## Plan
+
+The ledger is the plan: every product's rows sit in the shared
+milestones. Key lock and inserted effects also need the B5 summing and
+monitoring delay contract. Streaming PCM and analysis of unknown grids
+are separate tasks: CONFU takes carry their own grid once SHARE writes it.
+
+The engine can already run the first two-source set on resident PCM. To
+audition it with the factory groove, run
+`cargo run -p confu-cli -- audition-blend TAKE.wav OUT-DIR`. The first bar
+has the incoming deck in cue; the second fades it into program. The new
+directory gets stereo program and cue, plus a two-ear split file with cue
+on the left and program on the right. A project JSON file as a third
+argument plays it on GB-1. The audition takes mono or stereo WAV within
+the sampler's resident PCM limit.

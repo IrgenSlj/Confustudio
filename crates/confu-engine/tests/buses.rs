@@ -24,7 +24,7 @@ fn render(engine: &mut Engine) -> [Stereo; 3] {
 }
 
 #[test]
-fn sisters_stereo_routes_survive_preparation_and_share_one_frame_clock() {
+fn set_stereo_routes_survive_preparation_and_share_one_frame_clock() {
     let patch = Patch::from_json(SET, &MODULES).unwrap();
     let data = patch.to_prepared(&MODULES).unwrap();
     let mut engine = Engine::new(&MODULES, 48_000.0, 128);
@@ -49,7 +49,7 @@ fn sisters_stereo_routes_survive_preparation_and_share_one_frame_clock() {
 }
 
 #[test]
-fn sisters_live_cue_removal_does_not_interrupt_program() {
+fn set_live_cue_removal_does_not_interrupt_program() {
     let patch = Patch::from_json(SET, &MODULES).unwrap();
     let mut engine = Engine::with_patch(&MODULES, 48_000.0, 128, &patch);
     let mut reference = Engine::with_patch(&MODULES, 48_000.0, 128, &patch);
@@ -68,7 +68,7 @@ fn sisters_live_cue_removal_does_not_interrupt_program() {
 }
 
 #[test]
-fn sisters_a_bus_cannot_name_an_absent_slot_or_port() {
+fn set_a_bus_cannot_name_an_absent_slot_or_port() {
     for patch in [
         SET.replace("[1, \"out\"]", "[8, \"out\"]"),
         SET.replace("[2, \"out\"]", "[2, \"missing\"]"),

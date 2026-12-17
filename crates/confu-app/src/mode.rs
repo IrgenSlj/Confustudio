@@ -106,8 +106,8 @@ pub struct Views {
     pub instrument: panel::Instrument,
     /// The effects rack.
     pub effects: panel::Effects,
-    /// The sister products' controls.
-    pub sisters: crate::sisters::State,
+    /// The board-drawn faces' controls.
+    pub faces: crate::faces::State,
 }
 
 impl Views {
@@ -127,7 +127,7 @@ impl Views {
             &self.project,
             &self.instrument,
             &self.effects,
-            &self.sisters,
+            &self.faces,
         ]
     }
 
@@ -138,7 +138,7 @@ impl Views {
             &mut self.project,
             &mut self.instrument,
             &mut self.effects,
-            &mut self.sisters,
+            &mut self.faces,
         ]
     }
 

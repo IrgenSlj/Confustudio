@@ -728,7 +728,7 @@ impl App {
                 ..plain(rect)
             }));
         self.views.seq.zones = asks.pads;
-        // And every finger on a sister product's key.
+        // And every finger on a board-drawn face's control.
         self.zones
             .extend(asks.zones.iter().map(|&(owner, rect)| Zone {
                 owner,
@@ -1036,7 +1036,7 @@ impl App {
     /// not built yet ask nothing.
     fn keyed(&self, command: keys::Command) -> Option<Action> {
         use keys::Command as K;
-        if self.set.product() != Product::Groovebox
+        if self.set.product() != Product::Gb1
             && !matches!(
                 command,
                 K::ZoomIn | K::ZoomOut | K::Fit | K::Show(keys::View::Settings)
@@ -1343,7 +1343,7 @@ impl App {
                 }
                 // A PL-1 taken away leaves its place to the next one, fresh.
                 if let Some(slot) = gone {
-                    self.views.sisters.forget(slot);
+                    self.views.faces.forget(slot);
                 }
                 let product = self.set.product();
                 if product == before {

@@ -1,0 +1,96 @@
+# PL-1, the player
+
+PL-1 (CONFUplayer) is a DJ player: one deck, its jog, its cues and
+loops. It is made by [the recipe](PRODUCTS.md#the-recipe) every product
+follows; this page holds only what is its own.
+
+```
+ track pages ─► READ ─────────────► TIME / PITCH ─────────► DECK OUT L/R
+ (decoded,      two heads:           skipped while            to an MX-1 channel
+  paged)        play + fade          pitch = speed            or a host port
+                  ▲ position            ▲ speed, pitch
+                  │                     │
+ PLAYHEAD ────────┘          RATE ──────┘
+ play, cue, hot cues A–H,    speed = (1 + tempo × range + bend + sync) × motor
+ loops, beat jump, search,   pitch = key lock ? 1 : speed,
+ direction, jog, quantize              × joystick bend × vibrato
+   ▲ slip return
+ SLIP SHADOW: a position only, running at speed while a hold lasts
+```
+
+- **Track pages.** A decoded track lives in fixed pages, as samples do
+  ([Sampler](SAMPLER.md#41-sample-pool-confu-engine-read-by-modules-through-confu-sdk)).
+  Decoding starts at the cue point, then fills outward, so a deck plays
+  within a page of loading. Under memory pressure, pages far from the
+  playhead and stored cues are the first candidates for eviction. Reserve
+  memory to keep admitted hot cues ready. If a cue cannot be kept resident,
+  show its readiness and prefetch it before use.
+- **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
+  stretched for the speed. While the hand scratches, it reads with the
+  4-point Hermite kernel, as draft quality does (B10).
+- **Two heads.** Every jump (cue, hot cue, loop wrap, beat jump, slip
+  return) starts the new head and fades the old one out over 5 ms, so
+  the transition limits discontinuities. Quantize chooses a grid line the
+  engine can still meet. The target cue position is independent of when
+  that jump runs.
+- **Time / pitch.** One stage takes two ratios. While pitch equals speed,
+  the read already did the work and the stage is skipped. Key lock (pitch
+  1) and the joystick (bend on x, vibrato on y) set pitch apart from speed:
+  then the read runs at the pitch ratio and a time-stretch makes up the
+  speed. Scratching, or a speed outside 0.1–1.9, hands back to the plain
+  read over a crossfade.
+- **Rate.** `tempo` is the fader (top is minus), `range` is 6, 10, 16 or
+  100 %, `bend` is the jog's side ring through a leaky integrator, `sync`
+  is the set clock's correction, `motor` is the platter: 1 while it
+  plays, the hand's speed while the top is held with VINYL on, and the
+  brake and start ramps between.
+- **Slip shadow.** While slip is on and a hold lasts (scratch, loop,
+  reverse, hot cue held), a position keeps running at the speed. Releasing
+  jumps the play head to it through the two heads. It reads no audio.
+
+## Jog
+
+The jog is one state machine over one velocity filter: Motor, Touch,
+Release, Brake, Spinback, Start and Search are the same filter fed
+different targets. The figures come from a reference deck: one turn moves
+1.8 s of audio; paused, the jog moves the cue in steps of 6.7 ms.
+
+| Touch | VINYL on | VINYL off | Paused |
+| --- | --- | --- | --- |
+| Top (platter) | holds and scratches; the hand's angle drives the play head | bends | moves the cue in 6.7 ms steps |
+| Side (ring) | bends | bends | moves the cue |
+
+The deck plays only when told to: it starts paused, after a load too.
+
+- **Finger and mouse drags are absolute:** the platter follows the
+  finger's angle through a position follower, so a slow drag is a slow
+  scratch. A flick throws the platter and its weight carries it.
+- **Weight** (the simulated resistance) is the jog weight knob above
+  the wheel: platter mass, dry and viscous friction, how much the finger
+  slips. Heavier means the platter keeps turning after a throw and takes
+  longer to stop under the finger. Browsing tracks moves to the screen.
+- **Position mark:** a mark on the centre screen turns with the platter,
+  so a still wheel shows where it stands.
+- **Touch strength:** where a screen reports touch pressure or area, a
+  harder press holds the platter firmer (less slip); elsewhere a touch is
+  simply a hold.
+- **Ring light:** white while the deck is off air, red while on air (its
+  MX-1 channel open and on the crossfader's live side), blinking as the
+  track nears its end (30 s, faster at 15 s). The mixer publishes on-air
+  per channel; the app maps channel to deck.
+
+## Keys
+
+- **CUE** paused: sets the cue. Playing: returns to the cue and pauses
+  (back cue). Held at the cue: plays while held; PLAY while holding
+  latches playback. CUE lit at the cue, PLAY flashing when paused.
+- **Hot cues A–H:** an empty pad stores the position (and the loop, if
+  one plays) in its colour; a stored pad jumps there. Held in slip mode,
+  the deck returns to the shadow on release.
+- **Loops:** IN, OUT, EXIT/RELOOP; beat loops 4 and 8; IN or OUT held
+  during a loop adjusts that end. Beat jump moves by the jump size.
+- **Search:** SEARCH scans with sound while held; paused, it steps like
+  the jog. TRACK ◀◀ ▶▶ goes to the track's start or the next track.
+- **Direction:** FWD, REV (the jog reverses too), SLIP REV (reverse
+  while held; with slip on, the shadow runs forward and the deck ends up
+  where it would have been; ends by itself after 8 beats).

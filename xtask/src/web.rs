@@ -130,7 +130,7 @@ fn link_flags() -> String {
     )
 }
 
-/// The sister faces' paint lists and control sheets in `assets/boards`,
+/// The board-drawn faces' paint lists and control sheets in `assets/boards`,
 /// as the interface names them.
 const BOARDS: [&str; 6] = [
     "pl1",
@@ -162,7 +162,7 @@ fn build(record: bool) -> Result<PathBuf> {
         write(&site.join(m.file()), &bytes)?;
         println!("web: {} is {} bytes", m.file(), bytes.len());
     }
-    // The sister faces, which the page hands the interface once it runs.
+    // The board-drawn faces, which the page hands the interface once it runs.
     let boards = site.join("boards");
     std::fs::create_dir_all(&boards).map_err(|e| format!("{}: {e}", boards.display()))?;
     for name in BOARDS {
