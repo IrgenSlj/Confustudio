@@ -3,11 +3,14 @@
 //! A test switch above the device's top edge picks one, until the setups
 //! that put several on the bench arrive.
 
-use egui::{Align2, CornerRadius, Id, Order, Rect, Stroke, Ui, Vec2, vec2};
+use std::sync::{Arc, OnceLock};
 
-use confu_widgets::paint;
+use egui::epaint::Shape;
+use egui::{Align2, FontFamily, Id, Order, Pos2, Rect, Stroke, TextureHandle, Ui, Vec2, vec2};
+
+use confu_widgets::board::{Board, Faces};
 use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{STAGE, Tokens};
 
 use crate::app::Action;
 use crate::stage::{DEVICE, TOP};
@@ -27,7 +30,7 @@ pub enum Product {
 /// The mixer's most channels.
 pub const CHANNELS: u8 = 4;
 /// One mixer channel's width, in points.
-const CHANNEL: f32 = 150.0;
+const CHANNEL: f32 = 131.88;
 /// The mixer's width outside its channels: mic and headphones on the
 /// left, master and effects on the right.
 const MIXER_SIDES: f32 = DEVICE.x - CHANNEL * CHANNELS as f32;
@@ -106,23 +109,85 @@ pub fn switch(
     picked
 }
 
-/// A sister product before its face lands: its body and its name.
-pub fn placeholder(ui: &Ui, tokens: &Tokens, device: Rect, product: Product) {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
-    let edge = round(s.radius_edge);
-    let painter = ui.painter();
-    paint::rounded_box(
-        painter,
-        device,
-        CornerRadius::same(edge),
-        c.body,
-        &tokens.shadows.device,
-    );
-    painter.text(
-        device.center(),
-        Align2::CENTER_CENTER,
-        product.name(),
-        egui::FontId::proportional(48.0),
-        colour(c.ink),
-    );
+/// The board of `product` in the stage look or the studio one, read on
+/// first use and kept; GB-1 draws itself and has none.
+fn board(product: Product, stage: bool) -> Option<&'static Board> {
+    static BOARDS: [OnceLock<Option<Board>>; 8] = [const { OnceLock::new() }; 8];
+    let (at, json) = match (product, stage) {
+        (Product::Player, false) => (0, include_str!("../../../assets/boards/pl1-studio.json")),
+        (Product::Player, true) => (1, include_str!("../../../assets/boards/pl1-stage.json")),
+        (Product::Mixer(1), false) => (
+            2,
+            include_str!("../../../assets/boards/mx1-1ch-studio.json"),
+        ),
+        (Product::Mixer(1), true) => (3, include_str!("../../../assets/boards/mx1-1ch-stage.json")),
+        (Product::Mixer(2), false) => (
+            4,
+            include_str!("../../../assets/boards/mx1-2ch-studio.json"),
+        ),
+        (Product::Mixer(2), true) => (5, include_str!("../../../assets/boards/mx1-2ch-stage.json")),
+        (Product::Mixer(4), false) => (
+            6,
+            include_str!("../../../assets/boards/mx1-4ch-studio.json"),
+        ),
+        (Product::Mixer(4), true) => (7, include_str!("../../../assets/boards/mx1-4ch-stage.json")),
+        _ => return None,
+    };
+    BOARDS[at].get_or_init(|| Board::parse(json).ok()).as_ref()
 }
+
+/// A face painted once for a place and a zoom, and the ramps it reads.
+#[derive(Clone)]
+struct Painted {
+    key: (Product, bool, Pos2, f32),
+    shapes: Arc<Vec<Shape>>,
+    /// Held while the shapes are drawn.
+    _atlas: TextureHandle,
+}
+
+/// The face of a sister product on `device` at `scale` pixels a point:
+/// its board past the chassis, which GB-1's own code draws.
+pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Product) {
+    let stage = tokens.theme == STAGE;
+    let Some(board) = board(product, stage) else {
+        let ink = colour(tokens.colours.ink);
+        let font = egui::FontId::proportional(48.0);
+        ui.painter().text(
+            device.center(),
+            Align2::CENTER_CENTER,
+            product.name(),
+            font,
+            ink,
+        );
+        return;
+    };
+    let key = (product, stage, device.min, scale);
+    let id = Id::unique("sister face");
+    let kept = ui
+        .data(|d| d.get_temp::<Painted>(id))
+        .filter(|p| p.key == key);
+    let painted = kept.unwrap_or_else(|| {
+        let ctx = ui.ctx();
+        let atlas = board.atlas(ctx);
+        let faces = Faces {
+            sans: FontFamily::Proportional,
+            mono: FontFamily::Monospace,
+            display: FontFamily::Name(crate::view::DISPLAY.into()),
+        };
+        let shapes = board.shapes(ctx, &faces, (device.min, scale, &atlas), |p| {
+            p.item >= CHASSIS
+        });
+        let painted = Painted {
+            key,
+            shapes: Arc::new(shapes),
+            _atlas: atlas,
+        };
+        ui.data_mut(|d| d.insert_temp(id, painted.clone()));
+        painted
+    });
+    ui.painter().extend(painted.shapes.iter().cloned());
+}
+
+/// The paint list's first items, the chassis every product shares: the
+/// gear, the body, its screws and the wordmark.
+const CHASSIS: u16 = 12;

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod board;
 pub mod dots;
 pub mod paint;
 pub mod print;

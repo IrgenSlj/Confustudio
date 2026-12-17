@@ -55,6 +55,11 @@ impl Rgba {
         Self { r, g, b, a }
     }
 
+    /// The colour CSS writes `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
+    pub fn css(text: &str) -> Option<Self> {
+        Colour::read(text)
+    }
+
     /// Relative luminance of the colour (WCAG 2.2), ignoring opacity.
     pub fn luminance(self) -> f32 {
         let linear = |c: u8| {

@@ -106,31 +106,38 @@ impl Icon {
 
     /// Draws the icon filling `rect`, keeping its proportions, centred.
     pub fn paint(&self, painter: &Painter, rect: Rect, colour: Color32) {
+        let feather = 1.0 / painter.pixels_per_point();
+        painter.extend(self.shapes(rect, colour, feather));
+    }
+
+    /// The shapes that draw the icon filling `rect`, keeping its
+    /// proportions, centred, its fills' edges feathered over `feather`.
+    pub fn shapes(&self, rect: Rect, colour: Color32, feather: f32) -> Vec<Shape> {
         let scale = (rect.width() / self.view.width()).min(rect.height() / self.view.height());
         let size = self.view.size() * scale;
         let at = rect.center() - size / 2.0;
         let place = |p: Pos2| at + (p - self.view.min) * scale;
-        let feather = 1.0 / painter.pixels_per_point();
         let mut mesh = Mesh::default();
         for outline in &self.outlines {
             let points: Vec<Pos2> = outline.iter().map(|&p| place(p)).collect();
             fill(&mut mesh, &points, feather, colour);
         }
-        painter.add(mesh);
+        let mut shapes = vec![Shape::mesh(mesh)];
         for line in &self.lines {
             let points = line.points.iter().map(|&p| place(p)).collect();
             let pen = Stroke::new(line.width * scale, colour);
-            painter.add(if line.closed {
+            shapes.push(if line.closed {
                 Shape::closed_line(points, pen)
             } else {
                 Shape::line(points, pen)
             });
         }
+        shapes
     }
 }
 
 /// The value of `name="…"` in the first tag that has it.
-fn attribute<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn attribute<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
     let start = svg.find(&format!("{name}=\""))? + name.len() + 2;
     let end = svg[start..].find('"')?;
     Some(&svg[start..start + end])
@@ -138,7 +145,7 @@ fn attribute<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
 
 /// A subpath as a fill closes it: a ring of three points or more turning
 /// counter-clockwise on screen, or nothing.
-fn ring(points: &[Pos2]) -> Option<Vec<Pos2>> {
+pub(crate) fn ring(points: &[Pos2]) -> Option<Vec<Pos2>> {
     let mut ring = points.to_vec();
     ring.dedup_by(|a, b| a.distance(*b) < 1e-4);
     if ring.len() > 1 && ring[0].distance(ring[ring.len() - 1]) < 1e-4 {
@@ -156,7 +163,7 @@ fn ring(points: &[Pos2]) -> Option<Vec<Pos2>> {
 /// A subpath as a pen `width` wide draws it, an open one's ends reaching
 /// `cap` further: a round cap drawn square, which at an icon's sizes
 /// strays from round by under half a pixel, and leaves one shape to draw.
-fn line(points: Vec<Pos2>, closed: bool, width: f32, cap: f32) -> Option<Line> {
+pub(crate) fn line(points: Vec<Pos2>, closed: bool, width: f32, cap: f32) -> Option<Line> {
     let mut points = points;
     points.dedup_by(|a, b| a.distance(*b) < 1e-4);
     if closed && points.len() > 2 && points[0].distance(points[points.len() - 1]) < 1e-4 {
@@ -180,7 +187,7 @@ fn line(points: Vec<Pos2>, closed: bool, width: f32, cap: f32) -> Option<Line> {
 
 /// Reads path data into subpaths, each with whether it closes, curves
 /// flattened to `tolerance`.
-fn subpaths(d: &str, tolerance: f32) -> Result<Vec<(Vec<Pos2>, bool)>, Error> {
+pub(crate) fn subpaths(d: &str, tolerance: f32) -> Result<Vec<(Vec<Pos2>, bool)>, Error> {
     let mut out = Vec::new();
     let mut lex = Lexer {
         s: d.as_bytes(),

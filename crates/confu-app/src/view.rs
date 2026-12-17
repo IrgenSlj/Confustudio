@@ -209,14 +209,19 @@ pub fn show(
             let at = (bench.device, bench.scale);
             asks.actions
                 .extend(product::switch(ui, tokens, at, bench.product));
-            if bench.product != Product::Groovebox {
-                product::placeholder(ui, tokens, bench.device, bench.product);
-                return;
-            }
-            body(ui, &chassis, tokens);
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
+            if bench.product != Product::Groovebox {
+                shell(ui.painter(), &chassis, tokens);
+                product::face(ui, tokens, at, bench.product);
+                band(ui, head, row, |ui| {
+                    wordmark(ui, tokens, &mut asks.actions);
+                });
+                gear(ui, chassis.device, tokens, &mut asks.actions);
+                return;
+            }
+            body(ui, &chassis, tokens);
             band(ui, head, row, |ui| {
                 wordmark(ui, tokens, &mut asks.actions);
             });
@@ -285,10 +290,30 @@ pub fn show(
     bench_keys(ui, tokens, bench, asks);
 }
 
-/// The chassis: the body with its shadow, its screws, and the screen.
+/// The chassis: the shell, the screen, the rule beside the transport.
 fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let c = &tokens.colours;
     let painter = ui.painter();
+    shell(painter, chassis, tokens);
+    let screen = CornerRadius::same(SCREEN_CORNER);
+    paint::rounded_box(
+        painter,
+        chassis.screen,
+        screen,
+        c.screen,
+        &tokens.shadows.screen,
+    );
+    let column = chassis.transport();
+    painter.vline(
+        column.right() - 0.5,
+        column.y_range(),
+        Stroke::new(1.0, colour(KEY_RULE)),
+    );
+}
+
+/// The body every product shares, with its shadow and its screws.
+fn shell(painter: &egui::Painter, chassis: &Chassis, tokens: &Tokens) {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
     let edge = round(s.radius_edge);
     let corners = CornerRadius {
         nw: edge,
@@ -306,20 +331,6 @@ fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
     for (at, turn) in chassis.screws() {
         paint::screw(painter, at, turn, tokens);
     }
-    let screen = CornerRadius::same(SCREEN_CORNER);
-    paint::rounded_box(
-        painter,
-        chassis.screen,
-        screen,
-        c.screen,
-        &tokens.shadows.screen,
-    );
-    let column = chassis.transport();
-    painter.vline(
-        column.right() - 0.5,
-        column.y_range(),
-        Stroke::new(1.0, colour(KEY_RULE)),
-    );
 }
 
 /// A band of the chassis laid out by `layout`, its paint kept inside.

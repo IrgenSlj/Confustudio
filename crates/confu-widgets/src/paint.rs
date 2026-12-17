@@ -22,7 +22,7 @@ use crate::tokens::{Layer, Rgba, Tokens};
 
 /// CSS blurs with a Gaussian of σ = blur / 2; egui ramps linearly. A ramp
 /// as wide as the Gaussian's 10–90 % span, 2.56 σ over 0.8, matches it.
-const BLUR: f32 = 1.6;
+pub(crate) const BLUR: f32 = 1.6;
 
 /// How an inset layer is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

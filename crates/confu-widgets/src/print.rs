@@ -56,7 +56,7 @@ impl Dotted {
 /// Diagonal relief lines at 45°, rising to the right: a `light` line and
 /// a `shade` line, each `line` points wide, the pair every `period`
 /// points across them.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Hatched {
     /// From one light line to the next, across them, in points.
     pub period: f32,
@@ -71,12 +71,21 @@ pub struct Hatched {
 impl Hatched {
     /// Lays the lines over `rect` with `corners`, placed from `origin`.
     pub fn paint(self, painter: &Painter, (rect, corners): (Rect, CornerRadius), origin: Pos2) {
-        if self.period <= 0.0 || self.line <= 0.0 {
-            return;
+        if self.period > 0.0 && self.line > 0.0 {
+            painter.add(self.shape(painter.ctx(), (rect, corners), origin));
         }
+    }
+
+    /// The lines over `rect` with `corners`, placed from `origin`, as a
+    /// shape to keep; the period and the line must be above zero.
+    pub fn shape(
+        self,
+        ctx: &Context,
+        (rect, corners): (Rect, CornerRadius),
+        origin: Pos2,
+    ) -> RectShape {
         // Along a row the lines repeat every period times √2.
         let span = self.period * core::f32::consts::SQRT_2;
-        let ctx = painter.ctx();
         let ppp = ctx.pixels_per_point();
         let cell = (span * ppp).round().max(2.0) as usize;
         let line = (self.line * core::f32::consts::SQRT_2 * ppp * 16.0).round() as usize;
@@ -86,7 +95,7 @@ impl Hatched {
         });
         let at = |p: Pos2| ((p - origin) / span).to_pos2();
         let uv = Rect::from_min_max(at(rect.min), at(rect.max));
-        painter.add(RectShape::filled(rect, corners, Color32::WHITE).with_texture(id, uv));
+        RectShape::filled(rect, corners, Color32::WHITE).with_texture(id, uv)
     }
 }
 

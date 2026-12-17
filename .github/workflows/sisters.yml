@@ -1,0 +1,19 @@
+name: Sisters
+
+# Each push to the sisters branch redeploys the site from main, whose
+# deploy builds this branch at /sisters.
+
+on:
+  push:
+    branches: [sisters]
+
+permissions:
+  actions: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
