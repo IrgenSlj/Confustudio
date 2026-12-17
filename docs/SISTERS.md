@@ -1,0 +1,256 @@
+# PL-1 and MX-1
+
+GB-1's sister products: **PL-1**, a DJ player, and **MX-1**, a DJ mixer
+with one to four channels. They reuse GB-1's engine, modules, widgets and
+art, and add only what a deck and a club mixer need. This page holds their
+signal chains, the wiring onto GB-1's code, and the plan. The products'
+place in the platform is in [Platform](PLATFORM.md#products).
+
+Terms: a **deck** is one playing track and its controls. A **set** is the
+products on the bench together: up to four decks (PL-1s, GB-1s, or both)
+into one MX-1. **On air** means a channel can be heard on the master.
+
+## 1. Wiring principles
+
+1. **One stage, one place.** Every stage below lives in exactly one
+   function, and both products call the same one: the filter knob, the
+   gain laws, the isolator, the limiter, the pedals.
+2. **Fold gains.** Every gain after a channel's cue tap (mute, fader,
+   crossfader, its curves) is one product, ramped once per sample.
+   A channel costs its filters plus one multiply-add.
+3. **Skip what rests.** A stage at rest is skipped and passes its input
+   bit for bit (B11): a flat EQ, a centred filter, a closed slot, an empty
+   channel, a deck that is paused.
+4. **One module per product.** A deck is one module, the mixer is one
+   module. Inside, stages call each other on the same buffers: no graph
+   hops, no extra ports, and a slot change is a parameter, not a rebuild.
+5. **Effects are pedals.** The mixer's beat effects and its send/return
+   insert are GB-1 pedal modules held in a *rack* (section 4), so every
+   new beat effect is also a GB-1 pedal and every pedal can be an insert.
+6. **Tempo travels with the audio.** Each source publishes its tempo and
+   beat phase to the set clock (section 5). The beat effects read the
+   tempo of the channel they sit on; nothing detects what is already known.
+7. **Displays read, never feed.** Meters, waveforms, lamps and the jog
+   ring read engine telemetry; no display state reaches the audio.
+
+## 2. PL-1: the deck
+
+```
+ track pages ─► READ ─────────────► TIME / PITCH ─────────► DECK OUT L/R
+ (decoded,      two heads:           skipped while            to an MX-1 channel
+  paged)        play + fade          pitch = speed            or a host port
+                  ▲ position            ▲ speed, pitch
+                  │                     │
+ PLAYHEAD ────────┘          RATE ──────┘
+ play, cue, hot cues A–H,    speed = (1 + tempo × range + bend + sync) × motor
+ loops, beat jump, search,   pitch = key lock ? 1 : speed,
+ direction, jog, quantize              × joystick bend × vibrato
+   ▲ slip return
+ SLIP SHADOW: a position only, running at speed while a hold lasts
+```
+
+- **Track pages.** A decoded track lives in fixed pages, as samples do
+  ([Sampler](SAMPLER.md#41-sample-pool-confu-engine-read-by-modules-through-confu-sdk)).
+  Decoding starts at the cue point, then fills outward, so a deck plays
+  within a page of loading. Under memory pressure, pages far from the
+  playhead and every stored cue are dropped and decoded again on demand;
+  the pages around hot cues stay, so a hot cue never waits.
+- **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
+  stretched for the speed. While the hand scratches, it reads with the
+  4-point Hermite kernel, as draft quality does (B10).
+- **Two heads.** Every jump (cue, hot cue, loop wrap, beat jump, slip
+  return) starts the new head and fades the old one out over 5 ms, so
+  nothing clicks. Quantize moves the jump to the nearest grid line first.
+- **Time / pitch.** One stage takes two ratios. While pitch equals speed,
+  the read already did the work and the stage is skipped. Key lock (pitch
+  1) and the joystick (bend on x, vibrato on y) set pitch apart from speed:
+  then the read runs at the pitch ratio and a time-stretch makes up the
+  speed. Scratching, or a speed outside 0.1–1.9, hands back to the plain
+  read over a crossfade.
+- **Rate.** `tempo` is the fader (top is minus), `range` is 6, 10, 16 or
+  100 %, `bend` is the jog's side ring through a leaky integrator, `sync`
+  is the set clock's correction, `motor` is the platter: 1 while it
+  plays, the hand's speed while the top is held with VINYL on, and the
+  brake and start ramps between.
+- **Slip shadow.** While slip is on and a hold lasts (scratch, loop,
+  reverse, hot cue held), a position keeps running at the speed. Releasing
+  jumps the play head to it through the two heads. It reads no audio.
+
+### Jog
+
+The jog is one state machine over one velocity filter: Motor, Touch,
+Release, Brake, Spinback, Start and Search are the same filter fed
+different targets. The figures come from a reference deck: one turn moves
+1.8 s of audio; paused, the jog moves the cue in steps of 6.7 ms.
+
+| Touch | VINYL on | VINYL off | Paused |
+| --- | --- | --- | --- |
+| Top (platter) | holds and scratches; the hand's angle drives the play head | bends | moves the cue in 6.7 ms steps |
+| Side (ring) | bends | bends | moves the cue |
+
+- **Finger and mouse drags are absolute:** the platter follows the
+  finger's angle through a position follower, so a slow drag is a slow
+  scratch. A flick throws the platter and its weight carries it.
+- **Weight** (the simulated resistance) is a setting: platter mass, dry
+  and viscous friction, how much the finger slips. Heavier means the
+  platter keeps turning after a throw and takes longer to stop under the
+  finger.
+- **Touch strength:** where a screen reports touch pressure or area, a
+  harder press holds the platter firmer (less slip); elsewhere a touch is
+  simply a hold.
+- **Ring light:** white while the deck is off air, red while on air (its
+  MX-1 channel open and on the crossfader's live side), blinking as the
+  track nears its end (30 s, faster at 15 s). The mixer publishes on-air
+  per channel; the app maps channel to deck.
+
+### Keys
+
+- **CUE** paused: sets the cue. Playing: returns to the cue and pauses
+  (back cue). Held at the cue: plays while held; PLAY while holding
+  latches playback. CUE lit at the cue, PLAY flashing when paused.
+- **Hot cues A–H:** an empty pad stores the position (and the loop, if
+  one plays) in its colour; a stored pad jumps there. Held in slip mode,
+  the deck returns to the shadow on release.
+- **Loops:** IN, OUT, EXIT/RELOOP; beat loops 4 and 8; IN or OUT held
+  during a loop adjusts that end. Beat jump moves by the jump size.
+- **Search:** SEARCH scans with sound while held; paused, it steps like
+  the jog. TRACK ◀◀ ▶▶ goes to the track's start or the next track.
+- **Direction:** FWD, REV (the jog reverses too), SLIP REV (reverse
+  while held; with slip on, the shadow runs forward and the deck ends up
+  where it would have been; ends by itself after 8 beats).
+
+## 3. MX-1: the mixer
+
+One module, four channels in its descriptor. The 1-, 2- and 3-channel
+faces drive the first channels and leave the rest unconnected, which
+rests and costs nothing; the 1-channel face also holds assign at THRU.
+
+### Channel (×4)
+
+```
+ IN ─► TRIM·EQ ─► FILTER / COLOUR FX ─► S/R INSERT ─┬─► g ─► [BEAT FX] ─► g' ─► Σ MUSIC
+                                                     ├─► meter
+                                                     └─► CUE ─► Σ CUE
+ g  = mute × fader(CH CURVE)        on the slot channel: g before, g' after the effect
+ g' = crossfader(assign, XF CURVE)  elsewhere g × g' is one ramp
+```
+
+- **Trim and EQ** are one pass: the trim is the EQ's output gain.
+- **EQ** is an isolator: three bands split by fourth-order crossovers
+  (crossover points set by ear), each band from +6 dB down to −26 dB,
+  and silent on the knob's last dot. All flat, the split is skipped; it
+  fades in over 5 ms when a band leaves 0 dB. The same isolator splits the
+  beat effects' LOW, MID and HI bands.
+- **Filter** is GB-1's filter knob: low-pass left, high-pass right,
+  skipped in the dead zone at the centre. With a colour key on, the knob
+  drives that effect instead: DUB ECHO, SWEEP, NOISE or FILTER (resonant;
+  PARAMETER is the resonance). One key serves every channel; each channel
+  keeps its own state.
+- **S/R insert** runs the rack's insert chain on the slot channel.
+- **The cue and meter tap** sits after the insert and before mute, so a
+  muted or closed channel can still be cued and read.
+- **Mute** sits at the fader: an echo already in the beat-effect slot
+  rings out.
+- **Beat FX** is post-fader, on one slot at a time (a channel or the
+  master). The slot changes over 5 ms.
+
+### Laws
+
+All gains are amplitudes from position `x` in 0..1.
+
+| Control | Curve | Law |
+| --- | --- | --- |
+| Channel fader | long (gentle start) | `x³` |
+| | middle | `x²` |
+| | fast (full early) | `1 − (1 − x)³` |
+| Crossfader, side A (B mirrors) | smooth | `cos(πx/2)`: constant power |
+| | middle | `min(1, 2(1 − x))`: both full at the centre |
+| | cut | 1 until the last 3 % of travel, then a straight fall to 0 |
+
+The laws are tuned by ear against these shapes; tests hold the ends,
+monotony and the cut width.
+
+### Master, mic, phones
+
+```
+ Σ MUSIC ─► TALK-OVER DUCK ─► + MIC ─► [BEAT FX master] ─► MASTER FILTER ─┬─► × BOOTH ─► limiter ─► BOOTH
+                                                                          └─► × MASTER × ATT ─┬─► limiter ─► MASTER · REC
+                                                                                              └─► meter, phones
+ MIC ─► LEVEL ─► LOW CUT ─► HI · LOW ─► OFF · ON · TALK ──(level ≥ −10 dB)──► duck depth
+ Σ CUE (channel cues + master cue) ─► MIXING (cue ↔ master) ─► MONO SPLIT | STEREO ─► LEVEL ─► PHONES
+```
+
+- **Talk over** ducks the music, never the mic: by the chosen depth
+  (−6, −12, −18 default, −24 dB) on the whole band, or only the mids (the
+  default mode). The detector follows the mic after its level.
+- **ATT** joins the master gain before the limiter, so lowering it
+  lowers the limiting too.
+- **Limiters** are `confu.limiter`, one for the master, one for the
+  booth, as the next modules in the graph.
+- **Phones** take the master before the limiter, so cue and master line
+  up with no delay line. MONO SPLIT puts the cue on the left and the
+  master on the right: the same [split cue](PLATFORM.md#dj-cue) the
+  pocket DJ uses. A soft clip guards the phones level.
+
+### Outputs
+
+| Port | Carries |
+| --- | --- |
+| master | program, after the limiter; also recorded |
+| booth | the booth feed, after its limiter |
+| cue | the phones mix |
+| send | the slot's send, for an external effect |
+
+## 4. The rack
+
+A rack holds child modules inside a parent module and runs them on the
+parent's buffers. Children are made off the audio thread and carried with
+the parent through installs; each gets its own parameters and a transport
+whose tempo is the slot's tempo, so a synced pedal follows the deck it
+sits on.
+
+- **Beat FX:** one child per type (DELAY, ECHO, REVERB, TRANS, FLANGER,
+  PHASER). Only the selected one and any still ringing out run; a child
+  at rest is skipped. DELAY, ECHO and REVERB are GB-1's pedals; TRANS,
+  FLANGER and PHASER are new pedals that GB-1 gains too.
+- **S/R:** a short chain of any pedals, as an insert on the slot channel.
+
+## 5. The set clock
+
+Each deck publishes its tempo, its beat phase and whether it is the tempo
+master into one engine table, written before the mixer runs. SYNC on a
+deck corrects its speed and phase toward the master. The mixer reads a
+channel's tempo for its beat effects; TAP overrides it. A GB-1 on a
+channel publishes its song tempo. Following a tempo master is a later
+step for GB-1.
+
+## 6. Code
+
+| Where | What | New or shared |
+| --- | --- | --- |
+| `confu-dsp` | gain laws, isolator, filter knob, time-stretch | laws, isolator and stretch new; the filter knob moves out of the mixer |
+| `confu-modules` `dj` family | `confu.deck` (`deck/`: playhead, jog, slip), `confu.clubmixer` (`clubmixer/`: channel, colour, talk, phones), `Rack` | new |
+| `confu-modules` `fx` family | `confu.trans`, `confu.flanger`, `confu.phaser` | new pedals, shared with GB-1 |
+| `confu-modules` | the sampler's read and phase | moves to `confu-dsp` for the deck |
+| `confu-media` | decode into pages, beat grid, tempo, key, waveform bands | new, in workers, cached by source digest |
+| `confu-engine` | set clock table; booth and cue ports | new |
+| `confu-widgets` | board painter (built), control states from the design hand-off | painter built |
+| `confu-app` | the PL-1 and MX-1 faces, their gestures | faces built |
+| session schemas | deck library (cues, loops, grids), mixer settings, set layout | later |
+
+## 7. Plan
+
+Each step lands green and shows at the branch's page.
+
+| Step | Ships | Done when |
+| --- | --- | --- |
+| S0 Faces | PL-1 and MX-1 1–4 drawn from the design hand-off | built |
+| S1 Controls | every key, knob, fader and switch moves and lights on the face, state kept in the app | each control style answers a drag or press in a test |
+| S2 Mixer core | `confu.clubmixer`: trim, isolator, filter, cue, laws, master, phones; laws in `confu-dsp` | curves, rest bit-exactness and talk over pass tests; a render nulls a flat channel against its input |
+| S3 Deck core | `confu.deck` on a pooled sample: play, cue, hot cues, loops, beat jump, two heads | no click at any jump; slip returns where the track would be |
+| S4 Media | decode into pages, analysis in a worker | a long track plays a page after loading; grid within a frame of a reference |
+| S5 Jog | the jog state machine, weight, touch, ring lights | scratch, brake and throw renders are deterministic |
+| S6 Key lock | time-stretch with two ratios | golden metrics and a level-matched listen |
+| S7 Rack | beat FX and S/R as child pedals; TRANS, FLANGER, PHASER | a synced echo follows its channel's tempo |
+| S8 Set | decks into the mixer, set clock, SYNC, on-air lights | two decks mix, sync and cue on split phones |
+| S9 Sessions | deck library and mixer settings | cues survive a reload |
