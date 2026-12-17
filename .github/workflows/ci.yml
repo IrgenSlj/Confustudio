@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, sisters]
   pull_request:
   workflow_dispatch:
   # Nightly: every passing row, as a push reruns only those it reaches.
