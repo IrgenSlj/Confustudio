@@ -16,6 +16,7 @@ mod functions;
 pub mod keys;
 pub mod link;
 mod locks;
+pub mod look;
 pub mod mirror;
 mod mixer;
 mod mode;

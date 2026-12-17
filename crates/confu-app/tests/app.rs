@@ -1404,6 +1404,67 @@ fn settings_switch_the_screen_reader() {
     assert_eq!(d.kept.len(), 2, "no change, nothing to keep");
 }
 
+/// Settings recolours the device from the 64 palette colours, one set
+/// over both themes: a pick is kept in the settings, text on a recoloured
+/// pad wears the ink that stands out, and Reset brings the theme's own
+/// back. Theme and Motion are keys of their own.
+#[test]
+fn settings_recolour_the_device_over_both_themes() {
+    let mut d = Driver::new();
+    let studio = d.app.tokens().colours.clone();
+    // A sheet sizes itself unseen in its first frame.
+    let open = |d: &mut Driver, label: &str| {
+        d.tap(label);
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    open(&mut d, Text::ShowSettings.name());
+    open(&mut d, Text::Colours.name());
+    d.tap(Text::ColourPads.name());
+    d.frame(Vec::new());
+    d.tap("abyss");
+    let pads = d.app.tokens().colours.pad;
+    let abyss = d.app.tokens().palette[39];
+    assert_eq!(pads, abyss, "the pads wear the pick");
+    assert_ne!(pads, studio.pad);
+    let ink = d.app.tokens().colours.pad_ink;
+    assert!(pads.contrast(ink) >= 4.5, "the ink stands out on it");
+    assert_eq!(
+        d.kept.last().map(String::as_str),
+        Some(r#"{"version":1,"status":true,"click":false,"colours":{"pads":"pal-abyss"}}"#)
+    );
+
+    d.app.theme("stage");
+    assert_eq!(d.app.tokens().colours.pad, abyss, "over Stage too");
+    assert_ne!(d.app.tokens().colours.surface, studio.surface);
+    d.app.theme("studio");
+
+    let mut again = Driver::new();
+    again.app.settings(d.kept.last().expect("kept"));
+    assert_eq!(again.app.tokens().colours.pad, abyss, "read back");
+
+    d.tap(Text::ResetColours.name());
+    assert_eq!(d.app.tokens().colours, studio, "the theme's own");
+
+    open(&mut d, Text::Close.name());
+    d.tap(&format!(
+        "{}: {}",
+        Text::Motion.name(),
+        Text::MotionSystem.name()
+    ));
+    assert!(
+        d.kept
+            .last()
+            .is_some_and(|k| k.ends_with(r#""motion":"less"}"#))
+    );
+    d.tap(&format!(
+        "{}: {}",
+        Text::Theme.name(),
+        Text::ThemeStudio.name()
+    ));
+    assert_eq!(d.app.tokens().theme, "stage");
+}
+
 /// A hold on the gear opens the stats, a tap Settings. The stats read the
 /// engine's report, count what went wrong, and time the interface's
 /// frames while they are open.
@@ -1462,7 +1523,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     d.frame(Vec::new());
     assert!(d.shows(Text::StatusOnScreen.name()), "U opens");
     let mut met = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..8 {
         d.key("Tab", Modifiers::NONE);
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
@@ -1473,6 +1534,9 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
             "Close",
             "Status on screen",
             "Screen reader",
+            "Theme: Studio",
+            "Motion: As system",
+            "Colours",
             "Keyboard",
             "Preview screensaver"
         ]

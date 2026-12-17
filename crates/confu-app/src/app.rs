@@ -34,6 +34,7 @@ use crate::card::Notes;
 use crate::control::{Control, Held};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
+use crate::look;
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
@@ -322,6 +323,8 @@ pub struct App {
     /// What the stats sheet shows.
     stats: Stats,
     /// The person asked their system for less motion.
+    less: bool,
+    /// The device holds still: the system's wish or the settings'.
     still: bool,
 }
 
@@ -401,6 +404,7 @@ impl App {
             kept: None,
             sheet: None,
             stats: Stats::default(),
+            less: false,
             still: false,
         };
         app.sync();
@@ -410,7 +414,7 @@ impl App {
     /// Wears the built-in `theme`; false, and the look stays, when there is
     /// no such theme.
     pub fn theme(&mut self, theme: &str) -> bool {
-        let Ok(tokens) = Tokens::built_in(theme) else {
+        let Ok(tokens) = look::tokens(theme, &self.settings.colours) else {
             return false;
         };
         dress(&self.ctx, &tokens, self.still);
@@ -421,7 +425,12 @@ impl App {
 
     /// Takes the device's settings from the text the page kept of them.
     pub fn settings(&mut self, text: &str) {
-        self.settings = Settings::read(text);
+        let settings = Settings::read(text);
+        let recoloured = settings.colours != self.settings.colours;
+        self.settings = settings;
+        if recoloured {
+            self.theme(&self.tokens.theme.clone());
+        }
         self.ctx.request_repaint();
     }
 
@@ -436,6 +445,7 @@ impl App {
     /// and positions are the page's pixels.
     pub fn frame(&mut self, mut input: RawInput) -> Frame {
         let now_ms = input.time.unwrap_or(0.0) * 1000.0;
+        self.hold(now_ms);
         if let Some(screen) = input.screen_rect {
             self.window = screen.size();
         }
@@ -866,12 +876,20 @@ impl App {
     /// host's clock `now_ms`: the dot display holds its lines still and
     /// no ring of light sets out, and what would slide or fade jumps.
     pub fn motion(&mut self, reduced: bool, now_ms: f64) {
-        if reduced == self.still {
+        self.less = reduced;
+        self.hold(now_ms);
+    }
+
+    /// Holds the device still, or lets it move, as the settings and the
+    /// system ask at `now_ms`.
+    fn hold(&mut self, now_ms: f64) {
+        let still = self.settings.motion.still(self.less);
+        if still == self.still {
             return;
         }
-        self.still = reduced;
-        self.speaker.hold_still(reduced, now_ms);
-        dress(&self.ctx, &self.tokens, reduced);
+        self.still = still;
+        self.speaker.hold_still(still, now_ms);
+        dress(&self.ctx, &self.tokens, still);
         self.ctx.request_repaint();
     }
 
@@ -1591,7 +1609,11 @@ impl App {
         let changed = self.settings != settings;
         if changed {
             self.kept = Some(settings.write());
+            let recoloured = settings.colours != self.settings.colours;
             self.settings = settings;
+            if recoloured {
+                self.theme(&self.tokens.theme.clone());
+            }
         }
         changed
     }

@@ -16,10 +16,11 @@ use egui::{
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::{Layer, Rgba, Tokens};
+use confu_widgets::tokens::{Layer, PALETTE, Rgba, STAGE, Tokens};
 
 use crate::app::Action;
 use crate::keys::Command;
+use crate::look::{self, GROUPS, Motion};
 use crate::settings::Settings;
 use crate::stats::{self, Ring, Stats};
 use crate::view::tip;
@@ -34,6 +35,9 @@ pub enum Sheet {
     /// Which key runs which command, opened from the settings; while
     /// `listening`, the next key pressed goes to that command.
     Keyboard { listening: Option<Command> },
+    /// The player's colours, opened from the settings, with the group
+    /// the palette recolours.
+    Colours { group: usize },
 }
 
 /// The key list's most rows shown at once, and a heading's height, in
@@ -49,6 +53,12 @@ const SIDES: f32 = 12.0;
 const CORNER: f32 = 12.0;
 /// The shade over the device under it.
 const SHADE: Rgba = Rgba::hex(0x0d_0b_09_aa);
+/// The colour groups' keys a row, and the gap between palette tiles, in
+/// pixels.
+const GROUP_COLUMNS: f32 = 3.0;
+const TILE_GAP: f32 = 4.0;
+/// The ink dot in a palette tile's corner, and its inset.
+const INK_DOT: f32 = 6.0;
 /// The Close key's width.
 const CLOSE: f32 = 96.0;
 /// How far a pressed key sinks.
@@ -102,7 +112,13 @@ pub fn show(
     // A row a finger's height for the title with Close, then the body.
     let row = px(s.touch_min);
     let (title, body) = match sheet {
-        Sheet::Settings => (Text::ShowSettings, 4.0 * row + 3.0 * gap),
+        Sheet::Settings => (Text::ShowSettings, 7.0 * row + 6.0 * gap),
+        Sheet::Colours { .. } => {
+            let tile = tile(width - 2.0 * gap, point);
+            let groups = (GROUPS.len() as f32 / GROUP_COLUMNS).ceil();
+            let tiles = 8.0 * tile + 7.0 * px(TILE_GAP);
+            (Text::Colours, groups * (row + gap) + tiles + gap + row)
+        }
         Sheet::Stats => (Text::Stats, px(GLASS)),
         Sheet::Keyboard { .. } => {
             let tall = ui.ctx().content_rect().height() - 2.0 * px(SIDES) - 4.0 * gap - 2.0 * row;
@@ -166,7 +182,30 @@ pub fn show(
                             ..device.settings.clone()
                         }));
                     }
-                    let next = second.translate(vec2(0.0, row + gap));
+                    let theme = second.translate(vec2(0.0, row + gap));
+                    let stage = tokens.theme == STAGE;
+                    let named = if stage {
+                        Text::ThemeStage
+                    } else {
+                        Text::ThemeStudio
+                    };
+                    if keys.choice(ui, theme, Text::Theme, named).clicked() {
+                        actions.push(Action::Look);
+                    }
+                    let motion = theme.translate(vec2(0.0, row + gap));
+                    let now = device.settings.motion;
+                    if keys.choice(ui, motion, Text::Motion, now.text()).clicked() {
+                        let at = Motion::ALL.iter().position(|&m| m == now).unwrap_or(0);
+                        actions.push(Action::Settings(Settings {
+                            motion: Motion::ALL[(at + 1) % Motion::ALL.len()],
+                            ..device.settings.clone()
+                        }));
+                    }
+                    let colours = motion.translate(vec2(0.0, row + gap));
+                    if keys.key(ui, colours, Text::Colours, None).clicked() {
+                        actions.push(Action::Sheet(Some(Sheet::Colours { group: 0 })));
+                    }
+                    let next = colours.translate(vec2(0.0, row + gap));
                     if keys.key(ui, next, Text::Keyboard, None).clicked() {
                         let keyboard = Sheet::Keyboard { listening: None };
                         actions.push(Action::Sheet(Some(keyboard)));
@@ -189,6 +228,7 @@ pub fn show(
                         }));
                     }
                 }
+                Sheet::Colours { group } => colours(ui, body, device, (&keys, group), actions),
                 Sheet::Stats => {
                     // The figures move while the sheet is open.
                     ui.ctx().request_repaint();
@@ -199,8 +239,96 @@ pub fn show(
         });
     if shown.inner || shown.should_close() {
         // The key list goes back to the settings it opened from.
-        let back = matches!(sheet, Sheet::Keyboard { .. }).then_some(Sheet::Settings);
+        let back = matches!(sheet, Sheet::Keyboard { .. } | Sheet::Colours { .. })
+            .then_some(Sheet::Settings);
         actions.push(Action::Sheet(back));
+    }
+}
+
+/// A palette tile's side across `width`, a pixel being `point` points.
+fn tile(width: f32, point: f32) -> f32 {
+    (width - 7.0 * TILE_GAP * point) / 8.0
+}
+
+/// The colour groups as keys, each over a bar of its colour, the chosen
+/// one down; under them the palette, each tile with a dot of the ink it
+/// wears and the chosen group's colour ringed; then Reset to theme.
+fn colours(
+    ui: &Ui,
+    body: Rect,
+    device: &Device<'_>,
+    (keys, chosen): (&Keys<'_>, usize),
+    actions: &mut Vec<Action>,
+) {
+    let tokens = keys.tokens;
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let px = |v: f32| v * keys.point;
+    let (row, gap) = (px(s.touch_min), px(s.space_3));
+    let wide = (body.width() - (GROUP_COLUMNS - 1.0) * gap) / GROUP_COLUMNS;
+    let columns = GROUP_COLUMNS as usize;
+    let mut bottom = body.top();
+    for (i, group) in GROUPS.iter().enumerate() {
+        let (column, line) = ((i % columns) as f32, (i / columns) as f32);
+        let at = body.min + vec2(column * (wide + gap), line * (row + gap));
+        let rect = Rect::from_min_size(at, vec2(wide, row));
+        bottom = rect.bottom();
+        if keys
+            .keyed(ui, rect, (group.text, None), Some(i == chosen))
+            .clicked()
+        {
+            actions.push(Action::Sheet(Some(Sheet::Colours { group: i })));
+        }
+        let bar = Rect::from_min_max(
+            pos2(rect.left() + gap, rect.bottom() - px(s.space_3)),
+            pos2(rect.right() - gap, rect.bottom() - px(s.space_2)),
+        );
+        let corners = CornerRadius::same(round(px(s.radius_sm)));
+        ui.painter()
+            .rect_filled(bar, corners, colour((group.of)(c)));
+    }
+    let group = &GROUPS[chosen.min(GROUPS.len() - 1)];
+    let now = (group.of)(c);
+    let side = tile(body.width(), keys.point);
+    let step = side + px(TILE_GAP);
+    let top = bottom + gap;
+    let corners = CornerRadius::same(round(px(s.radius_sm)));
+    let outline = Stroke::new(px(1.0), colour(c.ink).gamma_multiply(MUTED / 4.0));
+    for (i, name) in PALETTE.iter().enumerate() {
+        let at = pos2(
+            body.left() + (i % 8) as f32 * step,
+            top + (i / 8) as f32 * step,
+        );
+        let rect = Rect::from_min_size(at, vec2(side, side));
+        let fill = tokens.palette[i];
+        let r = ui.interact(rect, ui.make_persistent_id(("palette", i)), Sense::click());
+        let label = name.trim_start_matches("pal-").replace('-', " ");
+        r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, fill == now, &label));
+        let r = r.on_hover_text(&label);
+        let painter = ui.painter();
+        painter.rect_filled(rect, corners, colour(fill));
+        painter.rect_stroke(rect, corners, outline, StrokeKind::Inside);
+        let ink = tokens.palette[look::ink(&tokens.palette, fill)];
+        let dot = rect.right_bottom() - vec2(1.0, 1.0) * px(INK_DOT + TILE_GAP / 2.0);
+        painter.circle_filled(dot, px(INK_DOT / 2.0), colour(ink));
+        if fill == now || r.has_focus() {
+            let ring = Stroke::new(px(ON_RING), colour(c.focus));
+            painter.rect_stroke(rect, corners, ring, StrokeKind::Outside);
+        }
+        if r.clicked() {
+            let mut picks = device.settings.colours.clone();
+            picks.insert(group.id.to_owned(), (*name).to_owned());
+            actions.push(Action::Settings(Settings {
+                colours: picks,
+                ..device.settings.clone()
+            }));
+        }
+    }
+    let reset = Rect::from_min_max(pos2(body.left(), body.bottom() - row), body.max);
+    if keys.key(ui, reset, Text::ResetColours, None).clicked() {
+        actions.push(Action::Settings(Settings {
+            colours: Default::default(),
+            ..device.settings.clone()
+        }));
     }
 }
 
@@ -460,12 +588,33 @@ impl Keys<'_> {
     /// whether it is `on` at its right end. It sinks while pressed, and a
     /// switch that is on stays down, ringed.
     fn key(&self, ui: &Ui, rect: Rect, text: Text, on: Option<bool>) -> Response {
+        let state = on.map(|on| if on { Text::On } else { Text::Off });
+        self.keyed(ui, rect, (text, state), on)
+    }
+
+    /// A key named `text` that shows its `value` at its right end, and
+    /// moves to the next value when pressed.
+    fn choice(&self, ui: &Ui, rect: Rect, text: Text, value: Text) -> Response {
+        self.keyed(ui, rect, (text, Some(value)), None)
+    }
+
+    fn keyed(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        (text, value): (Text, Option<Text>),
+        on: Option<bool>,
+    ) -> Response {
         let (c, s) = (&self.tokens.colours, &self.tokens.sizes);
         let px = |v: f32| v * self.point;
         let r = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
-        r.widget_info(|| match on {
-            Some(on) => WidgetInfo::selected(Role::CheckBox, true, on, text.name()),
-            None => WidgetInfo::labeled(Role::Button, true, text.name()),
+        r.widget_info(|| match (on, value) {
+            (Some(on), _) => WidgetInfo::selected(Role::CheckBox, true, on, text.name()),
+            (None, Some(value)) => {
+                let name = format!("{}: {}", text.name(), value.name());
+                WidgetInfo::labeled(Role::Button, true, name)
+            }
+            (None, None) => WidgetInfo::labeled(Role::Button, true, text.name()),
         });
         let r = tip(r, text);
         let pressed = r.is_pointer_button_down_on();
@@ -499,13 +648,12 @@ impl Keys<'_> {
         let font = FontId::new(px(label.size), FontFamily::Proportional);
         let ink = colour(c.ink);
         let inside = face.shrink2(vec2(px(s.space_3), 0.0));
-        let (at, align) = match on {
+        let (at, align) = match value {
             Some(_) => (inside.left_center(), Align2::LEFT_CENTER),
             None => (inside.center(), Align2::CENTER_CENTER),
         };
         painter.text(at, align, text.name().to_uppercase(), font.clone(), ink);
-        if let Some(on) = on {
-            let state = if on { Text::On } else { Text::Off };
+        if let Some(state) = value {
             painter.text(
                 inside.right_center(),
                 Align2::RIGHT_CENTER,

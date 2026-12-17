@@ -212,6 +212,25 @@ strings! {
     KeyTaken: "taken from {}";
     KeyKept: "{} is kept for playing";
     PreviewScreensaver: "Preview screensaver", "Show the screensaver now. Any touch or key wakes the screen.";
+    Theme: "Theme", "Studio, light, or Stage, dark. The wordmark's Studio switches them too.";
+    ThemeStudio: "Studio";
+    ThemeStage: "Stage";
+    Motion: "Motion", "Less motion holds the speaker's text and the Band still. As system follows the system's setting.";
+    MotionSystem: "As system";
+    MotionLess: "Less";
+    MotionFull: "Full";
+    Colours: "Colours", "Recolour the device from the 64 palette colours, over both themes.";
+    ResetColours: "Reset to theme", "Every group back to the theme's own colour.";
+    ColourBackground: "Background";
+    ColourConsole: "Console";
+    ColourPanels: "Panels";
+    ColourPads: "Pads";
+    ColourScreen: "Screen";
+    ColourLeds: "LEDs";
+    ColourDrums: "Drum tracks";
+    ColourBass: "Bass tracks";
+    ColourLead: "Lead tracks";
+    ThemeColour: "theme";
 
     // The screensaver.
     WakeScreen: "Wake screen";

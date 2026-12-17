@@ -7,8 +7,10 @@
 use std::collections::BTreeMap;
 
 use confu_json::Value;
+use confu_widgets::tokens::PALETTE;
 
 use crate::keys::Keymap;
+use crate::look::{GROUPS, Motion};
 use crate::presets::Preset;
 
 /// The version this build writes. A change to a field's meaning bumps it
@@ -31,6 +33,10 @@ pub struct Settings {
     pub orders: BTreeMap<String, Vec<String>>,
     /// The player's sound presets, each module's in their order.
     pub presets: Vec<Preset>,
+    /// The player's colours: a palette name by colour group.
+    pub colours: BTreeMap<String, String>,
+    /// How much the device moves.
+    pub motion: Motion,
 }
 
 impl Default for Settings {
@@ -42,6 +48,8 @@ impl Default for Settings {
             reader: false,
             orders: BTreeMap::new(),
             presets: Vec::new(),
+            colours: BTreeMap::new(),
+            motion: Motion::System,
         }
     }
 }
@@ -75,6 +83,22 @@ impl Settings {
         }
         if let Some(Value::Array(presets)) = value.get("presets") {
             settings.presets = presets.iter().filter_map(Preset::read).collect();
+        }
+        if let Some(Value::Object(colours)) = value.get("colours") {
+            let known = |group: &str, name: &str| {
+                GROUPS.iter().any(|g| g.id == group) && PALETTE.contains(&name)
+            };
+            settings.colours = (colours.iter())
+                .filter_map(|(group, name)| {
+                    let name = name.as_str()?;
+                    known(group, name).then(|| (group.clone(), name.to_owned()))
+                })
+                .collect();
+        }
+        if let Some(motion) = value.get("motion").and_then(Value::as_str) {
+            settings.motion = (Motion::ALL.into_iter())
+                .find(|m| m.id() == motion)
+                .unwrap_or_default();
         }
         if let Some(Value::Object(keys)) = value.get("keys") {
             let changes: Vec<(String, Vec<String>)> = (keys.iter())
@@ -128,6 +152,16 @@ impl Settings {
         if !self.presets.is_empty() {
             let each = Value::Array(self.presets.iter().map(Preset::value).collect());
             text.push_str(&format!(",\"presets\":{each}"));
+        }
+        if !self.colours.is_empty() {
+            let each = (self.colours.iter()).map(|(group, name)| format!("\"{group}\":\"{name}\""));
+            text.push_str(&format!(
+                ",\"colours\":{{{}}}",
+                each.collect::<Vec<_>>().join(",")
+            ));
+        }
+        if self.motion != Motion::System {
+            text.push_str(&format!(",\"motion\":\"{}\"", self.motion.id()));
         }
         text.push('}');
         text
