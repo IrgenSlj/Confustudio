@@ -213,8 +213,8 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
         };
         let at = (device.min, scale, &atlas);
         let live = sisters::live(ctx, board, &faces, at);
-        let shapes = board.shapes(ctx, &faces, at, |p| {
-            p.item >= CHASSIS && p.state == 0 && !live.hides(p)
+        let shapes = board.shapes(ctx, &faces, at, |i, p| {
+            p.item >= CHASSIS && p.state == 0 && !live.hides(i, p)
         });
         let painted = Painted {
             key,

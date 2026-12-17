@@ -333,15 +333,15 @@ impl Board {
         ctx.load_texture("board", mesh::atlas(&self.ramps), options)
     }
 
-    /// The shapes that draw the looks `keep` takes, the board's corner at
-    /// `origin`, edges feathered over one pixel at `ppp` pixels a point,
-    /// its ramps from `atlas`.
+    /// The shapes that draw the looks `keep` takes, by their place in
+    /// [`Board::looks`], the board's corner at `origin`, edges feathered
+    /// over one pixel at `ppp` pixels a point, its ramps from `atlas`.
     pub fn shapes(
         &self,
         ctx: &Context,
         faces: &Faces,
         (origin, ppp, atlas): (Pos2, f32, &TextureHandle),
-        keep: impl Fn(&Placed) -> bool,
+        keep: impl Fn(usize, &Placed) -> bool,
     ) -> Vec<Shape> {
         let pen = mesh::Pen {
             feather: 1.0 / ppp,
@@ -357,7 +357,7 @@ impl Board {
             pen,
         };
         let shift = origin.to_vec2();
-        for placed in self.looks.iter().filter(|p| keep(p)) {
+        for (_, placed) in self.looks.iter().enumerate().filter(|&(i, p)| keep(i, p)) {
             match &placed.look {
                 Look::Box(b) => out.boxed(ctx, b, shift),
                 Look::Ring(r) => {
