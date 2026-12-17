@@ -30,12 +30,13 @@ const TABS: [(Option<Area>, Text); SIDE - 1] = [
     (None, Text::ShowRoll),
     (None, Text::ShowAutomation),
 ];
-/// Square where a tab meets the device, a fillet at its top right.
+/// Square where a tab meets the device, the large fillet at its bottom
+/// right, as on the keys.
 const CORNERS: CornerRadius = CornerRadius {
     nw: 0,
     sw: 0,
-    ne: 12,
-    se: 3,
+    ne: 3,
+    se: 12,
 };
 /// A tab's name: 11 points, a tenth of that apart.
 const NAME: f32 = 11.0;
