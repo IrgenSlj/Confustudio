@@ -110,30 +110,55 @@ pub fn switch(
     picked
 }
 
+/// The sister faces' files, by the names the page fetches them under:
+/// each product's paint list, then its control sheet.
+pub const FILES: [&str; 6] = [
+    "pl1",
+    "pl1-controls",
+    "mx1-1ch",
+    "mx1-2ch",
+    "mx1-4ch",
+    "mx1-controls",
+];
+
+/// The files the page has handed in.
+static GIVEN: [OnceLock<Box<str>>; 6] = [const { OnceLock::new() }; 6];
+
+/// Takes the face file `name`, for good: whether it is one, and new.
+pub fn give(name: &str, text: &str) -> bool {
+    let at = FILES.iter().position(|&f| f == name);
+    at.is_some_and(|at| GIVEN[at].set(text.into()).is_ok())
+}
+
+/// The face file `FILES[at]`, once the page has handed it in. Outside a
+/// browser it is built in.
+fn file(at: usize) -> Option<&'static str> {
+    #[cfg(not(target_arch = "wasm32"))]
+    const BUILT_IN: [&str; 6] = [
+        include_str!("../../../assets/boards/pl1.json"),
+        include_str!("../../../assets/boards/pl1-controls.json"),
+        include_str!("../../../assets/boards/mx1-1ch.json"),
+        include_str!("../../../assets/boards/mx1-2ch.json"),
+        include_str!("../../../assets/boards/mx1-4ch.json"),
+        include_str!("../../../assets/boards/mx1-controls.json"),
+    ];
+    let given = GIVEN[at].get().map(|s| &**s);
+    #[cfg(not(target_arch = "wasm32"))]
+    let given = given.or(Some(BUILT_IN[at]));
+    given
+}
+
 /// The board of `product` in the stage look or the studio one, with its
-/// control sheet, read on first use and kept; GB-1 draws itself and has
-/// none. Its colours take the built-in tokens.
+/// control sheet, read on first use and kept; none for GB-1, which draws
+/// itself, nor before the page hands its files in. Its colours take the
+/// built-in tokens.
 pub(crate) fn board(product: Product, stage: bool) -> Option<&'static Board> {
     static BOARDS: [OnceLock<Option<Board>>; 8] = [const { OnceLock::new() }; 8];
-    const PLAYER: &str = include_str!("../../../assets/boards/pl1-controls.json");
-    const MIXER: &str = include_str!("../../../assets/boards/mx1-controls.json");
     let (at, json, sheet) = match product {
-        Product::Player => (0, include_str!("../../../assets/boards/pl1.json"), PLAYER),
-        Product::Mixer(1) => (
-            2,
-            include_str!("../../../assets/boards/mx1-1ch.json"),
-            MIXER,
-        ),
-        Product::Mixer(2) => (
-            4,
-            include_str!("../../../assets/boards/mx1-2ch.json"),
-            MIXER,
-        ),
-        Product::Mixer(4) => (
-            6,
-            include_str!("../../../assets/boards/mx1-4ch.json"),
-            MIXER,
-        ),
+        Product::Player => (0, 0, 1),
+        Product::Mixer(1) => (2, 2, 5),
+        Product::Mixer(2) => (4, 3, 5),
+        Product::Mixer(4) => (6, 4, 5),
         // The design draws no three-channel mixer: four less the last.
         Product::Mixer(3) => {
             static THREE: [OnceLock<Option<Board>>; 2] = [const { OnceLock::new() }; 2];
@@ -143,6 +168,7 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<&'static Board> {
         }
         _ => return None,
     };
+    let (json, sheet) = (file(json)?, file(sheet)?);
     let read = || {
         let tokens = Tokens::built_in(if stage { STAGE } else { STUDIO }).ok()?;
         Board::parse_with(json, sheet, &tokens).ok()
@@ -216,3 +242,18 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
 /// The paint list's first items, the chassis every product shares: the
 /// gear, the body, its screws and the wordmark.
 const CHASSIS: u16 = 12;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_fetches_every_face_file() {
+        let page = include_str!("../../confu-web/js/ui.js");
+        let list = page.split("export const FACES = [").nth(1).unwrap();
+        let names: Vec<&str> = (list.split(']').next().unwrap().split(','))
+            .map(|n| n.trim().trim_matches('\''))
+            .collect();
+        assert_eq!(names, FILES);
+    }
+}

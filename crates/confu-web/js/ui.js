@@ -18,6 +18,8 @@ const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, 
 const KIND = { mouse: 0, pen: 1, touch: 2 };
 /** Transport inputs from outside the canvas, such as media keys. */
 export const TRANSPORT = { PLAY_PAUSE: 0, STOP: 1, RESTART: 2 };
+/** The sister faces' files, as product.rs names them. */
+export const FACES = ['pl1', 'pl1-controls', 'mx1-1ch', 'mx1-2ch', 'mx1-4ch', 'mx1-controls'];
 /** Whether kept settings switch the screen reader on. */
 function reading(settings) {
   try {
@@ -322,6 +324,14 @@ export class Module {
     return this.x.ui_settings(this.ui, bytes.length) === 1;
   }
 
+  /** Hands over the sister face file `name`; false when it is no such
+   * file or came before. */
+  board(name, text) {
+    const bytes = new TextEncoder().encode(`${name}\n${text}`);
+    this.input(bytes);
+    return this.x.ui_board(this.ui, bytes.length) === 1;
+  }
+
   /** Copies `bytes` into the module's input. */
   input(bytes) {
     const at = this.x.ui_input(this.ui, bytes.length);
@@ -383,7 +393,23 @@ export class Interface {
     if (mirror) ui.mirrorTo(mirror, speech);
     if (settings) ui.mirror?.reader(reading(settings));
     ui.listen();
+    ui.faces(new URL('boards/', new URL(wasm, document.baseURI)));
     return ui;
+  }
+
+  /** Fetches the sister faces' files from `base` once the page is idle,
+   * and draws again as each arrives: a face shows when its files have. */
+  async faces(base) {
+    await new Promise((go) => (globalThis.requestIdleCallback ?? setTimeout)(go));
+    await Promise.all(FACES.map(async (name) => {
+      try {
+        const response = await fetch(new URL(`${name}.json`, base));
+        if (!response.ok) throw new Error(`${response.status}`);
+        if (this.module.board(name, await response.text())) this.request();
+      } catch (e) {
+        console.warn(`The face file ${name}: ${e.message}`);
+      }
+    }));
   }
 
   constructor(canvas, module, painter = new Painter(canvas)) {
