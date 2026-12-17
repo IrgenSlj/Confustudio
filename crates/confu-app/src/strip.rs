@@ -25,14 +25,14 @@ use egui::{
 
 use crate::app::Action;
 use crate::keys;
-use crate::seq::{light, mix};
+use crate::seq::light;
 use crate::view::{self, Asks};
 use crate::wheel;
 
 /// Keys the rail shows at once: the mixer's strips line up with them.
 pub const VISIBLE: usize = 10;
 /// Around and between the keys: a panel's inset is its children's gap.
-pub const SPACE: f32 = 6.0;
+pub const SPACE: f32 = 8.0;
 /// A press resting this long lifts its key.
 pub const HOLD_MS: f64 = 380.0;
 /// Two taps on a key closer than this are a double tap.
@@ -381,18 +381,22 @@ const WELL: CornerRadius = CornerRadius {
 };
 /// A key's corners.
 const KEY: CornerRadius = CornerRadius {
-    nw: 6,
-    ne: 6,
-    sw: 6,
+    nw: 8,
+    ne: 8,
+    sw: 8,
     se: 14,
 };
 /// Inside a key: across and at the top, then at the bottom.
 const INSET: f32 = 9.0;
 const INSET_BOTTOM: f32 = 8.0;
-/// The level light: its size and how much of the track's light it shows
-/// unlit.
-const LAMP: [f32; 2] = [24.0, 5.0];
-const LAMP_TINT: f32 = 0.25;
+/// The track's light: a bar across the key's top this far in from its
+/// sides and top, this tall, glowing this wide, wider on the current key.
+const STRIPE_IN: f32 = 6.0;
+const STRIPE: f32 = 8.0;
+const STRIPE_CORNER: u8 = 4;
+const GLOW: f32 = 8.0;
+const GLOW_CURRENT: f32 = 12.0;
+const GLOW_ALPHA: f32 = 0.6;
 /// The kind icon's size, and its gap after the number.
 const KIND: f32 = 12.0;
 const KIND_GAP: f32 = 4.0;
@@ -400,7 +404,9 @@ const KIND_GAP: f32 = 4.0;
 const NAME_ROWS: usize = 2;
 /// A muted key's opacity.
 const OFF: f32 = 0.45;
-/// The current key's ring in its light, and the focus ring and its gap.
+/// The add place's outline.
+const ADD_LINE: f32 = 1.5;
+/// A lifted key's ring in its light, and the focus ring and its gap.
 const RING: f32 = 2.0;
 const FOCUS: f32 = 2.0;
 const FOCUS_GAP: f32 = 2.0;
@@ -504,10 +510,12 @@ fn adder(
 ) {
     let (tokens, icons) = look;
     let c = &tokens.colours;
-    paint::rounded_box(painter, rect, KEY, c.pad, &tokens.shadows.raise);
+    // No key: the key's outline in the add line, and a plus.
+    let line = Stroke::new(ADD_LINE, colour(c.add_line));
+    painter.rect_stroke(rect, KEY, line, StrokeKind::Inside);
     let side = rect.width().min(rect.height()) * 0.4;
     let glyph = Rect::from_center_size(rect.center(), vec2(side, side));
-    icons.plus.paint(painter, glyph, colour(c.pad_ink));
+    icons.plus.paint(painter, glyph, colour(c.add_line));
     let r = ui.interact(
         rect.intersect(view),
         Id::unique("add track"),
@@ -589,15 +597,19 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
     if face.off {
         painter.multiply_opacity(OFF);
     }
-    // The pads' own material, alike on every key: the ring marks the
-    // current track.
+    // The pads' own material, alike on every key: the current one is
+    // pressed in, the others stand raised.
     let (fill, ink) = (c.pad, colour(c.pad_ink));
-    let mut shadow = tokens.shadows.raise.to_vec();
+    let mut shadow = if face.current {
+        tokens.shadows.press.to_vec()
+    } else {
+        tokens.shadows.raise.to_vec()
+    };
     if face.lifted {
         shadow.insert(0, LIFT);
     }
     paint::rounded_box(&painter, rect, KEY, fill, &shadow);
-    if face.current || face.lifted {
+    if face.lifted {
         let ring = Stroke::new(RING, colour(led));
         painter.rect_stroke(rect, KEY, ring, StrokeKind::Outside);
     }
@@ -616,13 +628,26 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         rect.min + vec2(INSET, INSET),
         rect.max - vec2(INSET, INSET_BOTTOM),
     );
-    let lamp = if face.off {
-        c.grey_300
-    } else {
-        mix(c.grey_300, led, LAMP_TINT)
+    let stripe = Rect::from_min_max(
+        rect.min + vec2(STRIPE_IN, STRIPE_IN),
+        pos2(rect.right() - STRIPE_IN, rect.top() + STRIPE_IN + STRIPE),
+    );
+    let (lamp, glow) = match (face.off, face.current) {
+        (true, _) => (c.grey_300, None),
+        (false, current) => (led, Some(if current { GLOW_CURRENT } else { GLOW })),
     };
-    let lamp_rect = Rect::from_min_size(inner.min, vec2(LAMP[0], LAMP[1]));
-    painter.rect_filled(lamp_rect, CornerRadius::same(3), colour(lamp));
+    let halo = glow.map(|blur| Layer {
+        inset: false,
+        offset: [0.0, 0.0],
+        blur,
+        spread: 0.0,
+        colour: Rgba {
+            a: (GLOW_ALPHA * 255.0) as u8,
+            ..led
+        },
+    });
+    let corners = CornerRadius::same(STRIPE_CORNER);
+    paint::rounded_box(&painter, stripe, corners, lamp, halo.as_slice());
     // The name sits on the bottom; the number and kind halfway between the
     // light and where a name of two lines would start, so every key's
     // number lines up.
@@ -649,7 +674,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
     let name = painter.layout_job(job);
     let at = pos2(inner.left(), inner.bottom() - name.size().y);
     painter.galley(at, name, ink);
-    let middle = (lamp_rect.bottom() + inner.bottom() - NAME_ROWS as f32 * line) / 2.0;
+    let middle = (stripe.bottom() + inner.bottom() - NAME_ROWS as f32 * line) / 2.0;
     let font = FontId::new(s.value_11.size, FontFamily::Monospace);
     let number = painter.layout_no_wrap(format!("{:02}", face.index + 1), font, ink);
     let at = pos2(inner.left(), middle - number.size().y / 2.0);
