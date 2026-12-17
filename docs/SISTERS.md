@@ -250,11 +250,24 @@ song data.
 - **Views.** Two configurations:
   - *One console*: one device fills the screen, the bar picks which, and
     a zoom goes inside it. Built.
-  - *The whole set*: every device side by side in channel order, decks
-    then MX-1, at one scale. Zoom in and scroll horizontally across them;
-    a device keeps its own controls wherever it sits.
+  - *The whole set*: the devices side by side at one scale, as on a DJ
+    booth, MX-1 in the middle with a deck on each side. Zoom in and
+    scroll horizontally across them; a device keeps its own controls
+    wherever it sits. At most two decks are in view: with four, tabs on
+    each player's left switch it in place, DECK 1/2 on the left side and
+    DECK 3/4 on the right.
   Later, the screen split between two or three devices where the device
   is fast enough.
+
+  ![Set-ups. A: GB-1 with a one-channel MX-1 beside it. B: GB-1 left, PL-1 right, a two-channel MX-1 in the middle. C: two PL-1s around a four-channel MX-1, each switching between two decks with tabs on its left](images/set-ups.webp)
+
+- **Colour studies.** Candidate finishes for the set, not yet chosen:
+  studio (the current look), pale blue, sage, ochre, salmon, one colour
+  per device, a stage-coloured MX-1 between studio devices, and two
+  night finishes, umber and forest. A finish is a board look, so it
+  costs a palette, not new drawing code.
+
+  ![Colour studies D0 to D8 for GB-1, a four-channel MX-1 and PL-1: studio, pale blue, sage, ochre, salmon, a mix of ochre, pale blue and salmon, studio with a stage MX-1, umber night and forest night](images/colour-studies.webp)
 
 ## 7. The loop
 

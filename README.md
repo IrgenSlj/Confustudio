@@ -104,8 +104,14 @@ so a take recorded on GB-1 plays on PL-1 and mixes on MX-1 straight away.
 Two ways to see a set:
 - **One console.** One device fills the screen; the bar picks which. This
   is the view built today.
-- **The whole set.** Every device laid out side by side, as on a DJ booth:
-  zoom in, and scroll across them horizontally. Planned.
+- **The whole set.** The devices laid out side by side, as on a DJ booth,
+  MX-1 in the middle: zoom in, and scroll across them horizontally. At
+  most two decks are in view; with four, each player switches between
+  two decks in place. Planned.
+
+![Set-ups. A: GB-1 with a one-channel MX-1 beside it. B: GB-1 left, PL-1 right, a two-channel MX-1 in the middle. C: two PL-1s around a four-channel MX-1, each switching between two decks](./docs/images/set-ups.webp)
+
+The colour studies for the set are in [Sisters](docs/SISTERS.md).
 
 The faces, the wiring and the plan are in [the sister products](./docs/SISTERS.md).
 
