@@ -579,6 +579,9 @@ fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> 
                 .ok()
         })
         .map_or(0.0, |b| b * scale);
+    // A key's own legend centres on it; loose text sits in a box of its
+    // size unless it asks to centre.
+    let key = !fills.is_empty() || item.get("control").is_some();
     if !fills.is_empty() || !shadows.is_empty() {
         looks.push(Look::Box(Boxed {
             rect,
@@ -592,13 +595,20 @@ fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> 
     }
     if let Some(text) = item.get("text") {
         looks.push(Look::Text(
-            label(text, rect, turn, scale, opacity).ok_or("text")?,
+            label(text, rect, turn, scale, opacity, key).ok_or("text")?,
         ));
     }
     Ok(looks)
 }
 
-fn label(text: &Value, rect: Rect, turn: f32, scale: f32, opacity: f32) -> Option<Label> {
+fn label(
+    text: &Value,
+    rect: Rect,
+    turn: f32,
+    scale: f32,
+    opacity: f32,
+    key: bool,
+) -> Option<Label> {
     let size = text.get("size")?.as_f64()? as f32 * scale;
     let face = face(text.get("font")?.as_str()?)?;
     let mut words = text.get("content")?.as_str()?.to_owned();
@@ -633,7 +643,7 @@ fn label(text: &Value, rect: Rect, turn: f32, scale: f32, opacity: f32) -> Optio
         size,
         spacing,
         ink,
-        centred: text.get("align").and_then(Value::as_str) == Some("center"),
+        centred: key || text.get("align").and_then(Value::as_str) == Some("center"),
         glow: layers(text.get("glow"), scale)?,
     })
 }
