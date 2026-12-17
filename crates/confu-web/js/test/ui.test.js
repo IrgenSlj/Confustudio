@@ -694,7 +694,9 @@ test('input.tab-leaves-canvas: Tab walks every control and leaves after the last
 
 test('a failed face fetch can retry on the open interface', async (t) => {
   let unavailable = true;
+  const requested = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
+    requested.push(url.pathname);
     if (unavailable && url.pathname.endsWith('/pl1.json')) return { ok: false };
     return { ok: true, text: async () => '{}' };
   });
@@ -704,6 +706,8 @@ test('a failed face fetch can retry on the open interface', async (t) => {
   ui.onFacesError = (failed) => errors.push(failed);
   await ui.loadFaces();
   unavailable = false;
+  requested.length = 0;
   await ui.loadFaces();
+  assert.deepEqual(requested, ['/boards/pl1.json']);
   assert.deepEqual(errors, [true, false]);
 });

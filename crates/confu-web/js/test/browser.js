@@ -425,7 +425,7 @@ const holds = (page, name, held, what) => page.until(`${NAMES}.includes(${JSON.s
  * and take their controls from GB-1's; a deck comes and goes; GB-1
  * comes back. */
 async function set(page) {
-  const FACES = `performance.getEntriesByType('resource').filter((r) => r.name.includes('/boards/') && (r.responseStatus ?? 200) === 200).length`;
+  const FACES = `new Set(performance.getEntriesByType('resource').filter((r) => r.name.includes('/boards/') && (r.responseStatus ?? 200) === 200).map((r) => r.name)).size`;
   await page.until(`${FACES} === 6`, 'the six face files arrive', 10_000);
   for (const [key, shows, gone] of [
     ['PL-1 ·2', 'PL-1 ·2', 'Kick Tune'],

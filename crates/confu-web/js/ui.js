@@ -408,24 +408,27 @@ export class Interface {
   async loadFaces() {
     if (this.loadingFaces) return;
     this.loadingFaces = true;
-    const files = await Promise.all(FACES.map(async (name) => {
+    // A parse error can involve both a board and its control sheet.
+    // Retry those together. A failed transfer needs only its own file.
+    const names = this.missingFaces?.length && !this.module.boardFailed() ? this.missingFaces : FACES;
+    const failures = await Promise.all(names.map(async (name) => {
       try {
         const response = await fetch(new URL(`${name}.json`, this.faceBase), { cache: 'no-cache' });
-        if (!response.ok) return false;
-        return this.module.board(name, await response.text());
+        if (response.ok && this.module.board(name, await response.text())) return null;
       } catch {
-        return false;
+        // Report the missing file together with any other failed downloads.
       }
+      return name;
     }));
     this.loadingFaces = false;
-    this.missingFaces = files.some((ok) => !ok);
+    this.missingFaces = failures.filter((name) => name !== null);
     this.request();
     this.faceErrors();
   }
 
   faceErrors() {
     if (!this.onFacesError || this.loadingFaces) return;
-    const failed = this.missingFaces || this.module.boardFailed();
+    const failed = Boolean(this.missingFaces?.length) || this.module.boardFailed();
     if (failed === this.facesFailed) return;
     this.facesFailed = failed;
     this.onFacesError(failed);
