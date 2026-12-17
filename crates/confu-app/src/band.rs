@@ -1,61 +1,126 @@
-//! The Band, the screensaver's cast: one dot character a track. Each
-//! member is an ellipse of square dots with the track's light on its head,
-//! two eyes, ember cheeks and a mouth that opens while its note sounds.
-//! Pure drawing: [`crate::saver`] decides the poses.
+//! The Band, the screensaver's cast: one pixel character a track, drawn
+//! in solid cells of white, grey and the track's light, a drawing a pose
+//! from `assets/band/band.txt`. Pure drawing: [`crate::saver`] decides the
+//! poses.
+
+use std::sync::OnceLock;
 
 use confu_song::{Track, TrackKind};
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Rgba;
 use egui::emath::Rot2;
 use egui::epaint::Mesh;
-use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Vec2, pos2, vec2};
+use egui::{Color32, Painter, Pos2, pos2, vec2};
 
-/// The glass, the dots' warm white, the names' sand, a resting member's
-/// grey, and the ember of cheeks and sparks.
-pub const GLASS: Rgba = Rgba::hex(0x0f_0c_0b_ff);
+/// The words' warm white, the names' sand, a resting member's grey, and
+/// the ember of sparks and the tips.
 pub const WARM: Rgba = Rgba::hex(0xff_f3_e0_ff);
 pub const SAND: Rgba = Rgba::hex(0xf2_c4_8d_ff);
 pub const DIM: Rgba = Rgba::hex(0xb8_ad_9f_ff);
 pub const EMBER: Rgba = Rgba::hex(0xff_44_22_ff);
 
-/// Member shapes in dots, wide by tall: kick, snare, clap, hat, open hat,
-/// bass, lead.
-const DIMS: [(f32, f32); 7] = [
-    (13.0, 11.0),
-    (11.0, 11.0),
-    (9.0, 12.0),
-    (9.0, 6.0),
-    (9.0, 9.0),
-    (15.0, 9.0),
-    (7.0, 10.0),
+/// The drawings, member by member, pose by pose.
+const DRAWINGS: &str = include_str!("../../../assets/band/band.txt");
+/// The members, in the drawings' order.
+const MEMBERS: [&str; 12] = [
+    "kick",
+    "snare",
+    "clap",
+    "hat",
+    "open-hat",
+    "bass",
+    "lead",
+    "acidlove",
+    "monoceros",
+    "polypragmon",
+    "piano",
+    "sampler",
 ];
-/// The members that hop on a hit rather than squash, and that get
-/// sparks, hands or hair on a strong one.
+/// The member that hops on a hit as well as squashing.
 const HAT: usize = 3;
-const SNARE: usize = 1;
-const CLAP: usize = 2;
-const OPEN_HAT: usize = 4;
-/// Drum notes (kick, snare, hat, open hat, clap) to member shapes.
+/// Drum notes (kick, snare, hat, open hat, clap) to members.
 const DRUM_MEMBER: [usize; 5] = [0, 1, 3, 4, 2];
 /// A hit's energy halves and more in this many seconds.
 const HIT_DECAY: f32 = 0.16;
+/// Hit energy over which a member shows a hit, and a strong one.
+const HIT: f32 = 0.2;
+const STRONG: f32 = 0.5;
+/// A resting member's fade.
+const RESTING: f32 = 0.45;
 
-/// The member a track plays as: its drum voice, or bass below C4 and
-/// lead from it up.
+/// The member a track plays as: its drum voice, its instrument, or on the
+/// synth bass below C4 and lead from it up.
 pub fn member_of(track: &Track) -> usize {
     match track.kind {
         TrackKind::Drum { note } => (DRUM_MEMBER.get(note as usize).copied()).unwrap_or(0),
-        TrackKind::Melodic { root, .. } if root < 0.0 => 5,
-        TrackKind::Melodic { .. } => 6,
+        TrackKind::Melodic { root, .. } => match track.target_descriptor().id {
+            "confu.acid" => 7,
+            "confu.mono" => 8,
+            "confu.poly" => 9,
+            "confu.piano" => 10,
+            "confu.sampler" => 11,
+            _ if root < 0.0 => 5,
+            _ => 6,
+        },
     }
 }
+
+/// A pose a member is drawn in, in the drawings' order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame {
+    Rest,
+    Blink,
+    LookLeft,
+    LookRight,
+    /// Its note sounds: mouth open.
+    Sound,
+    /// A hit lands: squashed.
+    Hit,
+    /// A strong hit: the snare's sparks, the clap's hands, the open hat's
+    /// hair.
+    Strong,
+    Hop,
+    /// Dips on the beat.
+    Nod,
+    /// Resting: eyes shut, a z.
+    Doze,
+    Yawn,
+    Stretch,
+    Wave,
+    /// Talks to its right-hand neighbour.
+    Chat,
+    /// Struck by the bolt.
+    Zapped,
+    /// Leapt over: ducks and shuts its eyes.
+    Duck,
+}
+
+const FRAMES: usize = 16;
+const FRAME_NAMES: [&str; FRAMES] = [
+    "rest",
+    "blink",
+    "look-left",
+    "look-right",
+    "sound",
+    "hit",
+    "strong",
+    "hop",
+    "nod",
+    "doze",
+    "yawn",
+    "stretch",
+    "wave",
+    "chat",
+    "zapped",
+    "duck",
+];
 
 /// A member's mouth.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mouth {
     #[default]
     Shut,
-    /// A line, while its note sounds or it talks.
+    /// While its note sounds or it talks.
     Open,
     /// Round: a yawn or a gasp.
     Round,
@@ -64,21 +129,53 @@ pub enum Mouth {
 /// How a member stands this frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pose {
-    /// Hit energy 0–1: squash, hop and sparks.
+    /// Hit energy 0–1.
     pub k: f32,
     pub muted: bool,
     /// Points above the ground.
     pub lift: f32,
-    /// Taller by a quarter at 1, shorter below 0.
-    pub stretch: f32,
-    /// No squash: reduced motion, or a member that holds still.
+    /// No hits drawn: reduced motion, or a member that holds still.
     pub still: bool,
     /// Eyes: −1 left … 1 right.
     pub look: f32,
     pub blink: bool,
     pub mouth: Mouth,
+    /// Dipping on the beat.
+    pub nod: bool,
     /// Radians, about its feet.
     pub tilt: f32,
+    /// A pose an act or a gag holds, over every other.
+    pub act: Option<Frame>,
+}
+
+impl Pose {
+    /// The drawing this pose shows; `calm` draws no hits.
+    pub fn frame(&self, calm: bool) -> Frame {
+        let moving = !calm && !self.still;
+        if self.muted {
+            Frame::Doze
+        } else if let Some(act) = self.act {
+            act
+        } else if moving && self.k > STRONG {
+            Frame::Strong
+        } else if moving && self.k > HIT {
+            Frame::Hit
+        } else if self.blink {
+            Frame::Blink
+        } else if self.mouth == Mouth::Open {
+            Frame::Sound
+        } else if self.mouth == Mouth::Round {
+            Frame::Yawn
+        } else if self.nod {
+            Frame::Nod
+        } else if self.look < -0.5 {
+            Frame::LookLeft
+        } else if self.look > 0.5 {
+            Frame::LookRight
+        } else {
+            Frame::Rest
+        }
+    }
 }
 
 /// Hit energy from a hit's age in seconds: 1 as it lands, decaying.
@@ -95,165 +192,136 @@ pub fn idle_blink(member: usize, seconds: f64) -> bool {
     (seconds + member as f64 * 1.7) % 5.3 < 0.14
 }
 
-/// Squares in a mesh, turned about a member's feet.
-struct Pen {
-    mesh: Mesh,
-    at: Pos2,
-    turn: Rot2,
-    fade: f32,
+/// A cell's ink: white, grey or the track's light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ink {
+    White,
+    Grey,
+    Light,
 }
 
-impl Pen {
-    /// A `w` by `h` square from (`x`, `y`) off the feet, in `ink`.
-    fn fill(&mut self, (x, y): (f32, f32), (w, h): (f32, f32), ink: Color32) {
-        let ink = ink.gamma_multiply(self.fade);
-        let first = u32::try_from(self.mesh.vertices.len()).unwrap_or(u32::MAX);
-        for (dx, dy) in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
-            let p = self.at + self.turn * vec2(dx, dy);
-            self.mesh.colored_vertex(p, ink);
+/// One drawing as runs of like cells: (column, row from the ground up,
+/// cells wide, ink), columns counted from the feet.
+#[derive(Debug, Default)]
+struct Drawing {
+    runs: Vec<(i16, i16, i16, Ink)>,
+}
+
+/// The drawings, `member * FRAMES + frame`, read once.
+fn drawings() -> &'static [Drawing] {
+    static READ: OnceLock<Vec<Drawing>> = OnceLock::new();
+    READ.get_or_init(|| read(DRAWINGS))
+}
+
+/// Reads the drawings file: `# ` starts a note; a head line names a member, a pose, the feet's
+/// column and the rows above the ground; rows of cells follow.
+fn read(text: &str) -> Vec<Drawing> {
+    let mut out: Vec<Drawing> = (0..MEMBERS.len() * FRAMES)
+        .map(|_| Drawing::default())
+        .collect();
+    let mut at: Option<(usize, i16, i16)> = None;
+    let mut row = 0;
+    for line in text.lines() {
+        if line.starts_with("# ") || line.is_empty() {
+            at = None;
+            continue;
         }
-        self.mesh.add_triangle(first, first + 1, first + 2);
-        self.mesh.add_triangle(first, first + 2, first + 3);
+        let head: Vec<&str> = line.split(' ').collect();
+        if let [member, frame, feet, tall] = head[..] {
+            let m = MEMBERS.iter().position(|n| *n == member);
+            let f = FRAME_NAMES.iter().position(|n| *n == frame);
+            at = m
+                .zip(f)
+                .and_then(|(m, f)| Some((m * FRAMES + f, feet.parse().ok()?, tall.parse().ok()?)));
+            row = 0;
+            continue;
+        }
+        let Some((i, feet, tall)) = at else { continue };
+        let up = tall - 1 - row;
+        let mut cells = line.bytes().enumerate().peekable();
+        while let Some((x, b)) = cells.next() {
+            let ink = match b {
+                b'#' => Ink::White,
+                b'g' => Ink::Grey,
+                b'L' => Ink::Light,
+                _ => continue,
+            };
+            let mut wide = 1;
+            while cells.next_if(|&(_, n)| n == b).is_some() {
+                wide += 1;
+            }
+            out[i].runs.push((x as i16 - feet, up, wide, ink));
+        }
+        row += 1;
     }
+    out
 }
 
-/// Draws `member` standing on `ground` at `x`, its dots `c` apart, the
-/// track's `light` on its head; `calm` holds it still; `seconds` drifts a
-/// resting member's z.
+/// Draws `member` standing on `ground` at `x` in cells `c` wide, in
+/// `white`, `grey` and the track's `light`; `calm` draws no hits.
 pub fn draw(
     painter: &Painter,
     (member, x, ground, c): (usize, f32, f32, f32),
-    light: Rgba,
+    [white, grey, light]: [Rgba; 3],
     pose: &Pose,
-    (calm, seconds): (bool, f64),
+    calm: bool,
 ) {
-    let (mut w, mut h) = DIMS.get(member).copied().unwrap_or(DIMS[0]);
-    let mut lift = pose.lift;
-    if pose.stretch != 0.0 {
-        h *= 1.0 + pose.stretch * 0.25;
-    }
-    let k = pose.k;
-    if !calm && !pose.muted && !pose.still {
-        if member == HAT {
-            lift += 3.0 * k * c;
-        } else {
-            w *= 1.0 + 0.28 * k;
-            h *= 1.0 - 0.28 * k;
-        }
-    }
-    if pose.muted {
-        h *= 0.82;
-    }
-    let mut pen = Pen {
-        mesh: Mesh::default(),
-        at: pos2(x, ground - lift),
-        turn: Rot2::from_angle(pose.tilt),
-        fade: if pose.muted { 0.45 } else { 1.0 },
+    let frame = pose.frame(calm);
+    let Some(drawing) = drawings().get(member.min(MEMBERS.len() - 1) * FRAMES + frame as usize)
+    else {
+        return;
     };
-    let top = -h * c;
-    let (rx, ry) = (w / 2.0, h / 2.0);
-    let dot = c - 0.8;
-    // The body: rows of dots inside the ellipse.
-    let warm = colour(WARM);
-    for r in 0..h.ceil() as i32 {
-        let dy = (r as f32 + 0.5 - ry) / ry;
-        if !(-1.0..=1.0).contains(&dy) {
-            continue;
-        }
-        // Halves round up, as the first version's did.
-        let half = rx * (1.0 - dy * dy).sqrt();
-        let round = |v: f32| (v + 0.5).floor() as i32;
-        for q in round(-half)..round(half) {
-            pen.fill(
-                (q as f32 * c + 0.4, top + r as f32 * c + 0.4),
-                (dot, dot),
-                warm,
-            );
-        }
+    let mut lift = pose.lift;
+    if member == HAT && matches!(frame, Frame::Hit | Frame::Strong) {
+        lift += 3.0 * pose.k * c;
     }
-    // The track's light on the head.
-    pen.fill((-c / 2.0, top - c * 1.6), (c, c), colour(light));
-    // The eyes, shut as two lines when it blinks or rests.
-    let eyes = top + (h * 0.36).round() * c;
-    let apart = (w * 0.22).round().max(1.0);
-    let look = pose.look.clamp(-1.0, 1.0).round();
-    let glass = colour(GLASS);
-    if pose.muted || pose.blink {
-        for side in [-apart - 1.0, apart - 1.0] {
-            pen.fill(
-                ((side + look) * c, eyes + c * 0.3),
-                (c * 2.0, c * 0.5),
-                glass,
-            );
-        }
+    let fade = if pose.muted { RESTING } else { 1.0 };
+    let inks = [white, grey, light].map(|i| colour(i).gamma_multiply(fade));
+    // The chat faces right: the right-hand one of the pair turns it round.
+    let side = if frame == Frame::Chat && pose.look < 0.0 {
+        -1.0
     } else {
-        for side in [-apart, apart - 1.0] {
-            pen.fill(((side + look) * c, eyes), (c, c), glass);
-        }
-    }
-    // The mouth while its note sounds, or a yawn.
-    if !pose.muted && (k > 0.4 || pose.mouth != Mouth::Shut) {
-        let tall = if pose.mouth == Mouth::Round { 1.4 } else { 1.0 };
-        pen.fill(
-            (-c, top + (h * 0.66).round() * c),
-            (c * 2.0, c * tall),
-            glass,
+        1.0
+    };
+    let feet = pos2(x, ground - lift);
+    let turn = Rot2::from_angle(pose.tilt);
+    let mut mesh = Mesh::default();
+    for &(col, up, wide, ink) in &drawing.runs {
+        let ink = inks[ink as usize];
+        let (left, right) = (f32::from(col) - 0.5, f32::from(col + wide) - 0.5);
+        let (bottom, top) = (-f32::from(up), -f32::from(up) - 1.0);
+        quad(
+            &mut mesh,
+            (feet, turn),
+            [left * side, right * side],
+            [top, bottom],
+            c,
+            ink,
         );
     }
-    // The cheeks.
-    let cheeks = colour(EMBER).gamma_multiply(if pose.muted { 0.5 } else { 0.9 });
-    let cheek = top + (h * 0.55).round() * c;
-    for side in [-rx + 1.0, rx - 2.0] {
-        pen.fill((side * c, cheek), (c, c * 0.7), cheeks);
+    painter.add(mesh);
+}
+
+/// A cell run from `xs` across and `ys` down, in cells off the feet.
+fn quad(
+    mesh: &mut Mesh,
+    (feet, turn): (Pos2, Rot2),
+    xs: [f32; 2],
+    ys: [f32; 2],
+    c: f32,
+    ink: Color32,
+) {
+    let first = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
+    for (x, y) in [
+        (xs[0], ys[0]),
+        (xs[1], ys[0]),
+        (xs[1], ys[1]),
+        (xs[0], ys[1]),
+    ] {
+        mesh.colored_vertex(feet + turn * vec2(x * c, y * c), ink);
     }
-    // A strong hit: the snare's sparks, the clap's hands, the open hat's
-    // hair.
-    if !pose.muted && !calm && k > 0.3 {
-        let spark = colour(EMBER).gamma_multiply(0.8);
-        match member {
-            SNARE => {
-                for (sx, sy) in [
-                    (-rx - 1.0, 1.0),
-                    (rx, 1.0),
-                    (-rx - 2.0, 2.0),
-                    (rx + 1.0, 2.0),
-                ] {
-                    pen.fill((sx * c, top - sy * c), (c, c), spark);
-                }
-            }
-            CLAP => {
-                for sx in [-rx - 3.0, rx + 1.0] {
-                    pen.fill((sx * c, -h * c / 2.0), (c * 2.0, c), spark);
-                }
-            }
-            OPEN_HAT => {
-                let tall = (2.0 + 3.0 * k).round();
-                for dx in [-2.0, 0.0, 2.0] {
-                    pen.fill((dx * c, top - tall * c), (c * 0.8, tall * c), warm);
-                }
-            }
-            _ => {}
-        }
-    }
-    let at = pen.at;
-    painter.add(pen.mesh);
-    // A resting member's z drifts up.
-    if pose.muted {
-        let drift = if calm {
-            0.0
-        } else {
-            (seconds / 1.4).fract() as f32
-        };
-        let z = at + Vec2::new((rx + 1.0) * c, top - (2.0 + drift * 4.0) * c);
-        let font = FontId::new((c * 3.0).max(11.0), FontFamily::Monospace);
-        painter.text(
-            z,
-            Align2::LEFT_BOTTOM,
-            "z",
-            font,
-            colour(DIM).gamma_multiply(0.7),
-        );
-    }
+    mesh.add_triangle(first, first + 1, first + 2);
+    mesh.add_triangle(first, first + 2, first + 3);
 }
 
 #[cfg(test)]
@@ -271,5 +339,46 @@ mod tests {
         };
         assert!((13..=15).contains(&blinks(0)), "{}", blinks(0));
         assert!(idle_blink(0, 0.05) && !idle_blink(1, 0.05));
+    }
+
+    #[test]
+    fn every_member_has_every_pose_standing_on_the_ground() {
+        let all = drawings();
+        assert_eq!(all.len(), MEMBERS.len() * FRAMES);
+        for (i, drawing) in all.iter().enumerate() {
+            let name = (MEMBERS[i / FRAMES], FRAME_NAMES[i % FRAMES]);
+            assert!(!drawing.runs.is_empty(), "{name:?}");
+            assert_eq!(
+                drawing.runs.iter().map(|r| r.1).min(),
+                Some(0),
+                "{name:?} on the ground"
+            );
+            let rest = i % FRAMES == Frame::Rest as usize;
+            assert!(
+                !rest || drawing.runs.iter().any(|r| r.3 == Ink::Light),
+                "{name:?} wears its light"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pose_picks_its_drawing() {
+        let pose = |f: fn(&mut Pose)| {
+            let mut p = Pose::default();
+            f(&mut p);
+            p
+        };
+        assert_eq!(Pose::default().frame(false), Frame::Rest);
+        assert_eq!(pose(|p| p.k = 0.9).frame(false), Frame::Strong);
+        assert_eq!(pose(|p| p.k = 0.3).frame(false), Frame::Hit);
+        assert_eq!(pose(|p| p.k = 0.9).frame(true), Frame::Rest, "calm");
+        assert_eq!(pose(|p| p.muted = true).frame(false), Frame::Doze);
+        assert_eq!(pose(|p| p.look = -1.0).frame(false), Frame::LookLeft);
+        assert_eq!(pose(|p| p.mouth = Mouth::Round).frame(false), Frame::Yawn);
+        let act = pose(|p| {
+            p.act = Some(Frame::Wave);
+            p.k = 1.0;
+        });
+        assert_eq!(act.frame(false), Frame::Wave);
     }
 }

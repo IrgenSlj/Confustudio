@@ -21,7 +21,7 @@ use egui::{
 };
 
 use crate::app::Action;
-use crate::band::{self, DIM, EMBER, Mouth, Pose, SAND, WARM};
+use crate::band::{self, DIM, EMBER, Frame, Mouth, Pose, SAND, WARM};
 use crate::seq::light;
 
 /// The Band's widget: it takes the keyboard.
@@ -378,6 +378,9 @@ fn gag_pose(gag: Gag, left: bool, t: f32, pose: &mut Pose, c: f32) -> f32 {
                 pose.mouth = Mouth::Open;
             }
             pose.tilt = if on { 0.08 * side } else { 0.0 };
+            if on {
+                pose.act = Some(Frame::Chat);
+            }
             0.0
         }
         Gag::Zap if !left => {
@@ -389,9 +392,8 @@ fn gag_pose(gag: Gag, left: bool, t: f32, pose: &mut Pose, c: f32) -> f32 {
         }
         // Struck: a jolt up, a frizzled stretch, a dizzy wobble, a blink.
         Gag::Zap => {
-            pose.stretch = arc(t, 0.16, 0.4);
             if t > 0.16 && t < 0.5 {
-                pose.mouth = Mouth::Round;
+                pose.act = Some(Frame::Zapped);
             }
             pose.tilt = if t > 0.4 && t < 0.8 {
                 (t * 40.0).sin() * 0.18
@@ -404,12 +406,16 @@ fn gag_pose(gag: Gag, left: bool, t: f32, pose: &mut Pose, c: f32) -> f32 {
         Gag::Leap if left => {
             pose.tilt = arc(t, 0.15, 0.55) * 0.5;
             pose.look = 1.0;
+            if t > 0.15 && t < 0.55 {
+                pose.act = Some(Frame::Hop);
+            }
             arc(t, 0.15, 0.55) * 11.0 * c
         }
         // The one leapt over ducks and shuts its eyes.
         Gag::Leap => {
-            pose.stretch = -arc(t, 0.2, 0.5) * 0.6;
-            pose.blink = t > 0.25 && t < 0.45;
+            if t > 0.2 && t < 0.5 {
+                pose.act = Some(Frame::Duck);
+            }
             0.0
         }
         Gag::Shove if left => {
@@ -466,8 +472,8 @@ fn paint(
             painter.circle_stroke(at, radius + 10.0 * ring, Stroke::new(2.0, ember));
         }
     }
-    // The stage's edge.
-    let edge = colour(EMBER).gamma_multiply(0.35);
+    // The stage's edge: the floor's red dashes.
+    let edge = colour(tokens.colours.band_floor);
     let mut x = stage.left() + 2.0;
     while x < stage.right() - 2.0 {
         painter.rect_filled(
@@ -521,6 +527,7 @@ fn paint(
                 lift += k * 16.0;
                 if nod < 1.0 {
                     lift -= 2.0 * (1.0 - nod);
+                    pose.nod = true;
                 }
             }
             if calm {
@@ -541,13 +548,13 @@ fn paint(
                 match act {
                     Act::Blink => pose.blink = progress > 0.4 && progress < 0.6,
                     Act::Look => pose.look = if progress < 0.5 { -1.0 } else { 1.0 },
-                    Act::Stretch if !calm => pose.stretch = up,
-                    Act::Hop if !calm => lift += up * 14.0,
-                    Act::Yawn => pose.mouth = Mouth::Round,
-                    Act::Wave if !calm => {
-                        pose.look = 1.0;
-                        pose.mouth = Mouth::Open;
+                    Act::Stretch if !calm && up > 0.3 => pose.act = Some(Frame::Stretch),
+                    Act::Hop if !calm => {
+                        lift += up * 14.0;
+                        pose.act = Some(Frame::Hop);
                     }
+                    Act::Yawn => pose.mouth = Mouth::Round,
+                    Act::Wave if !calm => pose.act = Some(Frame::Wave),
                     _ => {}
                 }
             } else {
@@ -563,8 +570,9 @@ fn paint(
             }
         }
         pose.lift = lift;
-        band::draw(painter, (member, x, ground, c), led, &pose, (calm, seconds));
-        let (name_ink, rest_ink) = (colour(SAND), colour(DIM).gamma_multiply(0.7));
+        let inks = [tokens.colours.milk_50, tokens.colours.grey_400, led];
+        band::draw(painter, (member, x, ground, c), inks, &pose, calm);
+        let (name_ink, rest_ink) = (colour(led), colour(DIM).gamma_multiply(0.7));
         let name: String = track.name.to_uppercase().chars().take(6).collect();
         let name_ink = if muted {
             colour(DIM).gamma_multiply(0.6)
