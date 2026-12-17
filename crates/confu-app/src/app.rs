@@ -39,7 +39,7 @@ use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
 use crate::play::{self, Function, Modes, Sound, Sounding};
-use crate::product::{Change, Set};
+use crate::product::{Change, Product, Set};
 use crate::saver::{self, Saver};
 use crate::seq::{Focus, Kicks};
 use crate::settings::Settings;
@@ -1011,6 +1011,14 @@ impl App {
     /// not built yet ask nothing.
     fn keyed(&self, command: keys::Command) -> Option<Action> {
         use keys::Command as K;
+        if self.set.product() != Product::Groovebox
+            && !matches!(
+                command,
+                K::ZoomIn | K::ZoomOut | K::Fit | K::Show(keys::View::Settings)
+            )
+        {
+            return None;
+        }
         Some(match command {
             K::PlayPause => Action::Transport(Input::PlayPause),
             K::Restart => Action::Transport(Input::Restart),

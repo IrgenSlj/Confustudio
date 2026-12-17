@@ -505,6 +505,8 @@ strings! {
     ShowEffects: "Effects";
     ShowProject: "Project";
     ShowSettings: "Settings";
+    DesignPreview: "Design preview";
+    RemoveDeck: "Remove {}";
     ShowInstrument: "Instrument";
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";

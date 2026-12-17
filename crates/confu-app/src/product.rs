@@ -7,9 +7,13 @@
 use std::sync::{Arc, OnceLock};
 
 use egui::epaint::Shape;
-use egui::{Align2, FontFamily, Id, Order, Pos2, Rect, Stroke, TextureHandle, Ui, Vec2, vec2};
+use egui::{
+    Align2, FontFamily, Id, Order, Pos2, Rect, Role, Stroke, TextureHandle, Ui, Vec2, WidgetInfo,
+    vec2,
+};
 
 use confu_widgets::board::{Board, Faces};
+use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
@@ -191,7 +195,7 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
         .show(ui.ctx(), |ui| {
             ui.spacing_mut().item_spacing = vec2(s.space_1, 0.0) * point;
             ui.spacing_mut().button_padding = vec2(s.space_3, 0.0) * point;
-            let mut key = |ui: &mut Ui, word: &str, lit: bool, change| {
+            let mut key = |ui: &mut Ui, word: &str, accessible: &str, lit: bool, change| {
                 let ink = if lit { c.milk_50 } else { c.ink };
                 let word = egui::RichText::new(word)
                     .size(label.size * point)
@@ -201,7 +205,12 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
                     .stroke(Stroke::NONE)
                     .corner_radius(round(s.radius_round))
                     .min_size(vec2(0.0, (TOP - 2.0 * s.space_2) * point));
-                if ui.add(key).clicked() && !lit {
+                let response = ui.add(key);
+                response.widget_info(|| match change {
+                    Change::Show(_) => WidgetInfo::selected(Role::Button, true, lit, accessible),
+                    _ => WidgetInfo::labeled(Role::Button, true, accessible),
+                });
+                if response.clicked() && !lit {
                     picked = Some(Action::Set(change));
                 }
             };
@@ -209,26 +218,24 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
                 let on = set.on();
                 for (at, deck) in (0..).zip(set.decks()) {
                     let name = format!("{} ·{}", deck.product.name(), at + 1);
-                    key(ui, &name, at == on, Change::Show(at));
+                    key(ui, &name, &name, at == on, Change::Show(at));
                     if at == on && set.decks().len() > 1 {
-                        key(ui, "×", false, Change::Remove(at));
+                        let remove = Text::RemoveDeck.with(&name);
+                        key(ui, "×", &remove, false, Change::Remove(at));
                     }
                 }
                 let channels = set.decks().len() as u8;
                 key(
                     ui,
                     Product::Mixer(1).name(),
+                    Product::Mixer(1).name(),
                     on == channels,
                     Change::Show(channels),
                 );
                 if channels < DECKS {
                     for product in [Product::Groovebox, Product::Player] {
-                        key(
-                            ui,
-                            &format!("+ {}", product.name()),
-                            false,
-                            Change::Add(product),
-                        );
+                        let name = format!("+ {}", product.name());
+                        key(ui, &name, &name, false, Change::Add(product));
                     }
                 }
             });

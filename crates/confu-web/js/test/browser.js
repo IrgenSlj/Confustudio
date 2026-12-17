@@ -429,14 +429,20 @@ async function set(page) {
   await page.until(`${FACES} === 6`, 'the six face files arrive', 10_000);
   for (const [key, shows, gone] of [
     ['PL-1 ·2', 'PL-1 ·2', 'Kick Tune'],
-    ['MX-1', 'MX-1', '×'],
+    ['MX-1', 'MX-1', 'Remove PL-1 ·2'],
     ['+ PL-1', 'PL-1 ·3', 'Kick Tune'],
   ]) {
     if (!(await press(page, key))) throw new Error(`no "${key}" on the bar: ${await page.eval(NAMES)}`);
     await holds(page, shows, true, `"${key}" keeps "${shows}"`);
     await holds(page, gone, false, `"${key}" takes away "${gone}"`);
+    await page.eval(`document.getElementById('ui').focus(), new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    await page.key('Escape', 'Escape');
+    await page.until(`document.activeElement === document.getElementById('ui')`, 'the preview has the keys');
+    await page.key('Space', ' ');
+    await page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+    if (!(await page.eval(PLAYING))) throw new Error('Space stopped the hidden groovebox');
   }
-  await press(page, '×');
+  await press(page, 'Remove PL-1 ·3');
   await holds(page, 'PL-1 ·3', false, 'the cross takes the deck away');
   await press(page, 'GB-1 ·1');
   await holds(page, 'Kick Tune', true, 'GB-1 comes back');

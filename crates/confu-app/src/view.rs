@@ -222,6 +222,7 @@ pub fn show(
                 crate::sisters::show(ui, bench.set.slot(), live, sisters, asks);
                 band(ui, head, row, |ui| {
                     wordmark(ui, tokens, &mut asks.actions);
+                    ui.label(Text::DesignPreview.name());
                 });
                 gear(ui, chassis.device, tokens, &mut asks.actions);
                 return;
