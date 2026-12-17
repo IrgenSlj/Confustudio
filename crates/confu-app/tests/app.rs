@@ -1660,7 +1660,7 @@ fn the_screensaver_teaches_stopped_and_playing_and_wakes_without_stopping() {
     play_for(&mut d, 3_000.0);
     d.frame(Vec::new());
     assert!(d.shows(wake), "a minute while playing");
-    assert_eq!(tip(&d).as_deref(), Some(Text::TipKeep.name()));
+    assert_eq!(tip(&d).as_deref(), Some(Text::TipShare.name()));
     // Beside the Band, a click wakes it, and the music plays on.
     let corner = d.node(wake).bounds().expect("bounds");
     let corner = pos2(corner.x0 as f32 + 4.0, corner.y0 as f32 + 4.0) * d.scale();

@@ -1475,9 +1475,17 @@ pub fn descriptor(id: &str) -> Option<&'static ModuleDescriptor> {
     registered(id).or((id == MISSING.id).then_some(&MISSING))
 }
 
+/// GB-1's document and controls share this list when validating module IDs.
+pub(crate) fn project_descriptors() -> impl Iterator<Item = &'static ModuleDescriptor> {
+    confu_modules::REGISTRY.iter().copied().filter(|d| {
+        d.id != confu_modules::deck::DESCRIPTOR.id
+            && d.id != confu_modules::clubmixer::DESCRIPTOR.id
+    })
+}
+
 /// A registered module's descriptor: what edits and requests may name.
 pub(crate) fn registered(id: &str) -> Option<&'static ModuleDescriptor> {
-    confu_modules::REGISTRY.iter().copied().find(|d| d.id == id)
+    project_descriptors().find(|d| d.id == id)
 }
 
 pub(crate) fn schema(path: String, message: &str) -> ProjectError {

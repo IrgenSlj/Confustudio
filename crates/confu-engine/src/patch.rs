@@ -32,7 +32,8 @@
 //!   sends this one events. It always comes from the new patch, carried or
 //!   not.
 //! - `output` names a slot and one or two output ports (one is copied to both
-//!   channels).
+//!   channels). Optional `cue` and `record` use the same syntax. A missing
+//!   cue is silent and a missing record route follows program.
 //! - Optional `carry`, `[[old slot, new slot], ...]`, makes loading a live
 //!   edit of the running graph: those modules keep their state and the
 //!   transport keeps playing (`Engine::replace`). Carried modules keep their
@@ -118,8 +119,12 @@ pub struct Patch {
     pub modules: Vec<PatchModule>,
     /// Connections.
     pub cables: Vec<Cable>,
-    /// Engine output; silence if absent.
+    /// Program output, or silence if absent.
     pub output: Option<PatchOutput>,
+    /// Independent headphones source, or silence if absent.
+    pub cue: Option<PatchOutput>,
+    /// Capture source. If absent, capture follows stereo program.
+    pub record: Option<PatchOutput>,
     /// Live edit: `(old slot, new slot)` of modules that keep running.
     /// `None` loads fresh and stops the transport.
     pub carry: Option<Vec<(usize, usize)>>,
@@ -204,24 +209,29 @@ impl Patch {
             cables.push(cable);
         }
 
-        let output = match root.get("output") {
-            None | Some(Value::Null) => None,
-            Some(v) => {
-                let parts = v.as_array().ok_or("`output` must be [slot, port, port?]")?;
-                let slot = slot_number(parts.first())?;
-                let m = find(slot)?;
-                let port = |i: usize| -> Result<usize, String> {
-                    let name = parts
-                        .get(i)
-                        .and_then(Value::as_str)
-                        .ok_or("`output` ports must be strings")?;
-                    output_port(m.descriptor, name)
-                };
-                let left = port(1)?;
-                let right = if parts.len() > 2 { port(2)? } else { left };
-                Some(PatchOutput { slot, left, right })
-            }
+        let stereo = |bus: &str| -> Result<Option<PatchOutput>, String> {
+            let Some(v) = root.get(bus).filter(|v| !matches!(v, Value::Null)) else {
+                return Ok(None);
+            };
+            let parts = v
+                .as_array()
+                .filter(|parts| (2..=3).contains(&parts.len()))
+                .ok_or_else(|| format!("`{bus}` must be [slot, port, port?]"))?;
+            let slot = slot_number(parts.first())?;
+            let module = find(slot)?;
+            let port = |i: usize| {
+                let name = parts[i]
+                    .as_str()
+                    .ok_or_else(|| format!("`{bus}` ports must be strings"))?;
+                output_port(module.descriptor, name)
+            };
+            let left = port(1)?;
+            let right = if parts.len() == 3 { port(2)? } else { left };
+            Ok(Some(PatchOutput { slot, left, right }))
         };
+        let output = stereo("output")?;
+        let cue = stereo("cue")?;
+        let record = stereo("record")?;
 
         let carry = match root.get("carry") {
             None | Some(Value::Null) => None,
@@ -300,6 +310,8 @@ impl Patch {
             modules,
             cables,
             output,
+            cue,
+            record,
             carry,
             midi,
         })

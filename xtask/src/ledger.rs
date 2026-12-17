@@ -158,11 +158,27 @@ impl State {
     }
 }
 
+/// The sister products' line, run beside GB-1's milestones and counted
+/// after the last, so none of them waits on it.
+const SISTERS: &str = "S";
+
 fn milestone_number(m: &str) -> Result<u8> {
+    if m == SISTERS {
+        return Ok(11);
+    }
     m.strip_prefix('M')
         .and_then(|n| n.parse().ok())
         .filter(|n| *n <= 10)
-        .ok_or_else(|| format!("bad milestone `{m}` (M0–M10)"))
+        .ok_or_else(|| format!("bad milestone `{m}` (M0–M10, or {SISTERS})"))
+}
+
+/// The milestone numbered `n`.
+fn milestone_name(n: u8) -> String {
+    if n > 10 {
+        SISTERS.to_owned()
+    } else {
+        format!("M{n}")
+    }
 }
 
 fn load() -> Result<Vec<Row>> {
@@ -342,7 +358,11 @@ fn need_problems(rows: &[Row]) -> Vec<String> {
 /// The failing rows that can be worked on now, in ledger order, and for
 /// each failing need, how many rows wait behind it
 /// (most first).
-fn ready<'a>(rows: &'a [Row], blocked: &BTreeSet<&str>) -> (Vec<&'a Row>, Vec<(&'a str, usize)>) {
+fn ready<'a>(
+    rows: &'a [Row],
+    blocked: &BTreeSet<&str>,
+    milestone: Option<&str>,
+) -> (Vec<&'a Row>, Vec<(&'a str, usize)>) {
     let passing: BTreeSet<&str> = rows
         .iter()
         .filter(|r| r.passes)
@@ -353,6 +373,7 @@ fn ready<'a>(rows: &'a [Row], blocked: &BTreeSet<&str>) -> (Vec<&'a Row>, Vec<(&
     for row in rows
         .iter()
         .filter(|r| !r.passes && !blocked.contains(r.id.as_str()))
+        .filter(|r| milestone.is_none_or(|m| r.milestone == m))
     {
         let waiting: Vec<&str> = row
             .needs
@@ -373,7 +394,10 @@ fn ready<'a>(rows: &'a [Row], blocked: &BTreeSet<&str>) -> (Vec<&'a Row>, Vec<(&
 }
 
 /// Prints the milestone, progress per milestone, the next rows and blocked questions.
-pub fn status() -> Result {
+pub fn status(milestone: Option<&str>) -> Result {
+    if let Some(milestone) = milestone {
+        milestone_number(milestone)?;
+    }
     validate()?;
     let rows = load()?;
     let state = load_state()?;
@@ -386,11 +410,11 @@ pub fn status() -> Result {
     println!("milestone {}", state.milestone);
     let line: Vec<String> = per
         .iter()
-        .map(|(m, (p, t))| format!("M{m} {p}/{t}"))
+        .map(|(m, (p, t))| format!("{} {p}/{t}", milestone_name(*m)))
         .collect();
     println!("ledger    {}", line.join("  "));
     let blocked: BTreeSet<&str> = state.blocked.iter().map(|b| b.row.as_str()).collect();
-    let (next, held) = ready(&rows, &blocked);
+    let (next, held) = ready(&rows, &blocked, milestone);
     println!("next");
     for row in next.iter().take(5) {
         println!("  {} {}  {}", row.milestone, row.id, row.behaviour);
@@ -401,9 +425,17 @@ pub fn status() -> Result {
             println!("  {n} behind {need}");
         }
     }
-    if !state.blocked.is_empty() {
+    let mut relevant = state
+        .blocked
+        .iter()
+        .filter(|b| {
+            milestone.is_none_or(|m| rows.iter().any(|r| r.id == b.row && r.milestone == m))
+                || held.iter().any(|&(need, _)| need == b.row)
+        })
+        .peekable();
+    if relevant.peek().is_some() {
         println!("blocked");
-        for b in &state.blocked {
+        for b in relevant {
             println!("  {}: {}", b.row, b.question);
         }
     }
@@ -919,6 +951,14 @@ mod tests {
     }
 
     #[test]
+    fn the_sister_line_follows_every_milestone() {
+        assert_eq!(milestone_number(SISTERS).ok(), Some(11));
+        assert!(milestone_number("M11").is_err());
+        assert_eq!(milestone_name(11), SISTERS);
+        assert_eq!(milestone_name(10), "M10");
+    }
+
+    #[test]
     fn core_milestone_waits_for_owner() {
         let row = |id: &str, milestone: &str| Row {
             id: id.into(),
@@ -979,7 +1019,7 @@ mod tests {
             row("core.mode", "M6", &["core.panel"], false),
         ];
         assert!(need_problems(&rows).is_empty());
-        let (next, held) = ready(&rows, &BTreeSet::new());
+        let (next, held) = ready(&rows, &BTreeSet::new(), None);
         let ids: Vec<&str> = next.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["core.panel", "core.knob"]);
         assert_eq!(held, [("core.panel", 2), ("core.drawer", 1)]);

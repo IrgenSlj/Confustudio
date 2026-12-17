@@ -272,8 +272,7 @@ fn of(ty: &Type) -> Keywords {
             vec![kw("anyOf", vec![palette, hex])]
         }
         Type::Module(family) => {
-            let ids: Vec<&str> = confu_modules::REGISTRY
-                .iter()
+            let ids: Vec<&str> = crate::project::project_descriptors()
                 .filter(|d| d.block.family == *family)
                 .map(|d| d.id)
                 .collect();

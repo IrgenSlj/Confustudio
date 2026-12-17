@@ -106,6 +106,8 @@ pub struct Views {
     pub instrument: panel::Instrument,
     /// The effects rack.
     pub effects: panel::Effects,
+    /// The sister products' controls.
+    pub sisters: crate::sisters::State,
 }
 
 impl Views {
@@ -118,23 +120,25 @@ impl Views {
         }
     }
 
-    fn each(&self) -> [&dyn Mode; 5] {
+    fn each(&self) -> [&dyn Mode; 6] {
         [
             &self.seq,
             &self.mixer,
             &self.project,
             &self.instrument,
             &self.effects,
+            &self.sisters,
         ]
     }
 
-    fn all(&mut self) -> [&mut dyn Mode; 5] {
+    fn all(&mut self) -> [&mut dyn Mode; 6] {
         [
             &mut self.seq,
             &mut self.mixer,
             &mut self.project,
             &mut self.instrument,
             &mut self.effects,
+            &mut self.sisters,
         ]
     }
 

@@ -47,7 +47,7 @@ Done: you are jamming. Everything below makes it yours.
   harder.
 - **Store two moods.** Hold **A** to store the sound as it is now. Change a
   few knobs, then hold **B**. Slide the fader between A and B.
-- **Keep it.** Press **KEEP**. GB-1 records the next bars to a WAV file,
+- **Share it.** Press **SHARE**. GB-1 records the next bars to a WAV file,
   starting on the next bar line.
 
 ## I want to
@@ -75,7 +75,7 @@ Done: you are jamming. Everything below makes it yours.
 - …louder without clipping: [the master](#the-master).
 - …perform: [the perform strip](#the-perform-strip),
   [scenes](#scenes-and-the-fader).
-- …record what I just played: [Keep](#keep).
+- …record what I just played and send it on: [Share](#share).
 - …save, share or export: [saving and sharing](#saving-and-sharing).
 - …know a shortcut: [keyboard](#keyboard).
 - …understand a word: [words](#words).
@@ -105,7 +105,7 @@ From top to bottom:
   hard a compressor works, and the filter and envelope of the selected
   sound.
 - **The perform strip**, under the screen: the stick, BPM, swing, FILL,
-  REPEAT, ARP, KEEP and the scene fader.
+  REPEAT, ARP, SHARE and the scene fader.
 - **The main area** changes with the tabs **SEQ**, **MIXER**, **ROLL**,
   **AUTOMATION** and **PROJECT** on the device's right edge, under them
   the red **FX** key.
@@ -390,7 +390,7 @@ The row under the screen is for playing, not editing:
 - **FILL**, held, plays the fill steps.
 - **REPEAT**, held, loops the beat you are in, in time. **ARP**, held,
   turns it into a rising figure.
-- **KEEP** records what you hear: see [Keep](#keep).
+- **SHARE** records what you hear: see [Share](#share).
 
 <!-- more -->
 
@@ -423,15 +423,16 @@ centre it. A second finger on the fader takes over smoothly. Locking knobs
 is an edit, so one hold's locks undo together; moving the fader is a
 performance and never changes the song.
 
-### Keep
+### Share
 
-Press **KEEP** and GB-1 records the next bars of exactly what you hear into
-a WAV file, starting on the next bar line. Drag KEEP up or down first to
-choose how many bars.
+Press **SHARE** and GB-1 records the next bars of exactly what you hear
+into a WAV file, starting on the next bar line. Drag SHARE up or down
+first to choose how many bars. Then send the take on: download it, play
+it on PL-1, or share it with another app.
 
 <!-- more -->
 
-Pressed while stopped, KEEP waits for Play. Press it again to end a take
+Pressed while stopped, SHARE waits for Play. Press it again to end a take
 early and keep what it has. Dragging sideways jumps in big steps, and a
 take can run for up to two hours. The metronome is never recorded.
 
@@ -949,7 +950,7 @@ tab, give one file per track, group and return, ready for another studio.
   16-bit with dither.
 - Stems add up exactly to the mix, without the master's processing, so the
   mixing engineer starts from your balance.
-- [Keep](#keep) records a live take instead.
+- [Share](#share) records a live take instead.
 
 ### Presets and knob caps
 

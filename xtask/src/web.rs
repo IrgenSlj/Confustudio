@@ -40,6 +40,8 @@ const INTERFACE: Wasm = Wasm {
         "ui_open",
         "ui_theme",
         "ui_settings",
+        "ui_board",
+        "ui_board_failed",
         "ui_frame",
         "ui_output",
         "ui_resync",
@@ -128,6 +130,17 @@ fn link_flags() -> String {
     )
 }
 
+/// The sister faces' paint lists and control sheets in `assets/boards`,
+/// as the interface names them.
+const BOARDS: [&str; 6] = [
+    "pl1",
+    "pl1-controls",
+    "mx1-1ch",
+    "mx1-2ch",
+    "mx1-4ch",
+    "mx1-controls",
+];
+
 /// Builds and audits the modules, assembles `target/site/next`, and
 /// returns the site's directory.
 fn build(record: bool) -> Result<PathBuf> {
@@ -148,6 +161,13 @@ fn build(record: bool) -> Result<PathBuf> {
         size(&root, m, bytes.len(), record)?;
         write(&site.join(m.file()), &bytes)?;
         println!("web: {} is {} bytes", m.file(), bytes.len());
+    }
+    // The sister faces, which the page hands the interface once it runs.
+    let boards = site.join("boards");
+    std::fs::create_dir_all(&boards).map_err(|e| format!("{}: {e}", boards.display()))?;
+    for name in BOARDS {
+        let file = format!("{name}.json");
+        copy(&root.join("assets/boards").join(&file), &boards.join(&file))?;
     }
     for file in [
         "index.html",

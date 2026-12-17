@@ -1501,8 +1501,7 @@ pub(crate) mod tests {
     }
 
     fn module(family: Family) -> &'static str {
-        confu_modules::REGISTRY
-            .iter()
+        crate::project::project_descriptors()
             .find(|d| d.block.family == family)
             .expect("a module of each family a command names")
             .id

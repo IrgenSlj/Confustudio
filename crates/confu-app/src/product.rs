@@ -1,0 +1,500 @@
+//! The products on the bench: GB-1, the groovebox; PL-1, the player;
+//! MX-1, the mixer with one to four channels, narrower for each one fewer.
+//! A set holds them: GB-1s and PL-1s as decks, each on a channel of MX-1.
+//! The bar above the device's top edge puts one on the bench, and adds
+//! and takes away decks.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use egui::epaint::Shape;
+use egui::{
+    Align2, FontFamily, Id, Order, Pos2, Rect, Role, Stroke, TextureHandle, Ui, Vec2, WidgetInfo,
+    vec2,
+};
+
+use confu_widgets::board::{Board, Faces};
+use confu_widgets::strings::Text;
+use confu_widgets::style::{colour, round};
+use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
+
+use crate::app::Action;
+use crate::sisters::{self, Live};
+use crate::stage::{DEVICE, TOP};
+
+/// One product, as the bench shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Product {
+    /// The groovebox.
+    #[default]
+    Groovebox,
+    /// The player.
+    Player,
+    /// The mixer, with this many channels, 1 to [`CHANNELS`].
+    Mixer(u8),
+}
+
+/// The mixer's most channels.
+pub const CHANNELS: u8 = 4;
+/// One mixer channel's width, in points.
+const CHANNEL: f32 = 131.88;
+/// The mixer's width outside its channels: mic and headphones on the
+/// left, master and effects on the right.
+const MIXER_SIDES: f32 = DEVICE.x - CHANNEL * CHANNELS as f32;
+
+impl Product {
+    /// The design size, in points. Every product stands as tall as GB-1,
+    /// so any of them line up side by side.
+    pub fn size(self) -> Vec2 {
+        match self {
+            Self::Groovebox | Self::Player => DEVICE,
+            Self::Mixer(n) => vec2(MIXER_SIDES + CHANNEL * f32::from(n), DEVICE.y),
+        }
+    }
+
+    /// The name on the bar.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Groovebox => "GB-1",
+            Self::Player => "PL-1",
+            Self::Mixer(_) => "MX-1",
+        }
+    }
+}
+
+/// The most decks a set holds: one for each of the mixer's channels.
+pub const DECKS: u8 = CHANNELS;
+
+/// A deck: a GB-1 or a PL-1 on one of the mixer's channels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deck {
+    /// What it is.
+    pub product: Product,
+    /// Its own place for its controls' states while it stays in the set,
+    /// below [`DECKS`].
+    pub id: u8,
+}
+
+/// The devices of a set: up to [`DECKS`] decks in channel order, MX-1
+/// with a channel for each, and the one on the bench. View state, never
+/// song data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Set {
+    decks: [Deck; DECKS as usize],
+    len: u8,
+    /// The device on the bench: a deck's place, or `len` for the mixer.
+    on: u8,
+}
+
+/// A change to the set, from its bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Put the deck at this place, or the mixer past the last, on the bench.
+    Show(u8),
+    /// Add a deck of this product on a new last channel, and show it.
+    Add(Product),
+    /// Take away the deck at this place, while another stays.
+    Remove(u8),
+}
+
+impl Default for Set {
+    /// GB-1 on the first channel and PL-1 on the second, GB-1 shown.
+    fn default() -> Self {
+        let deck = |product, id| Deck { product, id };
+        let free = deck(Product::Groovebox, 0);
+        Self {
+            decks: [
+                deck(Product::Groovebox, 0),
+                deck(Product::Player, 1),
+                free,
+                free,
+            ],
+            len: 2,
+            on: 0,
+        }
+    }
+}
+
+impl Set {
+    /// The decks, in channel order.
+    pub fn decks(&self) -> &[Deck] {
+        &self.decks[..usize::from(self.len)]
+    }
+
+    /// The mixer, a channel for each deck.
+    pub fn mixer(&self) -> Product {
+        Product::Mixer(self.len)
+    }
+
+    /// The device on the bench: a deck's place, or past the last for the
+    /// mixer.
+    pub fn on(&self) -> u8 {
+        self.on
+    }
+
+    /// The product on the bench.
+    pub fn product(&self) -> Product {
+        self.decks()
+            .get(usize::from(self.on))
+            .map_or(self.mixer(), |d| d.product)
+    }
+
+    /// Where the controls of the sister device on the bench keep their
+    /// states: a PL-1 deck's own place, or the mixer's for its width.
+    /// None for GB-1, which keeps its own.
+    pub fn slot(&self) -> Option<usize> {
+        match self.decks().get(usize::from(self.on)) {
+            Some(Deck {
+                product: Product::Player,
+                id,
+            }) => Some(usize::from(*id)),
+            Some(_) => None,
+            None => Some(usize::from(DECKS + self.len - 1)),
+        }
+    }
+
+    /// Makes `change`: whether the set or the device on the bench changed.
+    pub fn change(&mut self, change: Change) -> bool {
+        let before = *self;
+        match change {
+            Change::Show(at) => self.on = at.min(self.len),
+            Change::Add(product) if self.len < DECKS && product != self.mixer() => {
+                let taken = |id| self.decks().iter().any(|d| d.id == id);
+                let id = (0..DECKS).find(|&id| !taken(id)).unwrap_or(0);
+                self.decks[usize::from(self.len)] = Deck { product, id };
+                self.on = self.len;
+                self.len += 1;
+            }
+            Change::Remove(at) if self.len > 1 && at < self.len => {
+                self.decks[usize::from(at)..usize::from(self.len)].rotate_left(1);
+                self.len -= 1;
+                // The bench keeps its device, or takes the one before.
+                if self.on > at || self.on == self.len {
+                    self.on = self.on.saturating_sub(1).min(self.len);
+                }
+            }
+            _ => {}
+        }
+        *self != before
+    }
+}
+
+/// The set's bar, centred above `device`, at its own size in pixels
+/// whatever the zoom: a key for each deck, named for its product and
+/// channel, then the mixer's; a cross after the deck on the bench while
+/// another stays; a key to add each kind of deck while there is room.
+pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) -> Option<Action> {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let point = 1.0 / scale;
+    let label = &tokens.styles.label_11;
+    let mut picked = None;
+    egui::Area::new(Id::unique("set bar"))
+        .order(Order::Foreground)
+        .pivot(Align2::CENTER_BOTTOM)
+        .fixed_pos(device.center_top() - vec2(0.0, s.space_2 * point))
+        .constrain(false)
+        .show(ui.ctx(), |ui| {
+            ui.spacing_mut().item_spacing = vec2(s.space_1, 0.0) * point;
+            ui.spacing_mut().button_padding = vec2(s.space_3, 0.0) * point;
+            let mut key = |ui: &mut Ui, word: &str, accessible: &str, lit: bool, change| {
+                let ink = if lit { c.milk_50 } else { c.ink };
+                let word = egui::RichText::new(word)
+                    .size(label.size * point)
+                    .color(colour(ink));
+                let key = egui::Button::new(word)
+                    .fill(colour(if lit { c.ink_900 } else { c.body }))
+                    .stroke(Stroke::NONE)
+                    .corner_radius(round(s.radius_round))
+                    .min_size(vec2(0.0, (TOP - 2.0 * s.space_2) * point));
+                let response = ui.add(key);
+                response.widget_info(|| match change {
+                    Change::Show(_) => WidgetInfo::selected(Role::Button, true, lit, accessible),
+                    _ => WidgetInfo::labeled(Role::Button, true, accessible),
+                });
+                if response.clicked() && !lit {
+                    picked = Some(Action::Set(change));
+                }
+            };
+            ui.horizontal(|ui| {
+                let on = set.on();
+                for (at, deck) in (0..).zip(set.decks()) {
+                    let name = format!("{} ·{}", deck.product.name(), at + 1);
+                    key(ui, &name, &name, at == on, Change::Show(at));
+                    if at == on && set.decks().len() > 1 {
+                        let remove = Text::RemoveDeck.with(&name);
+                        key(ui, "×", &remove, false, Change::Remove(at));
+                    }
+                }
+                let channels = set.decks().len() as u8;
+                key(
+                    ui,
+                    Product::Mixer(1).name(),
+                    Product::Mixer(1).name(),
+                    on == channels,
+                    Change::Show(channels),
+                );
+                if channels < DECKS {
+                    for product in [Product::Groovebox, Product::Player] {
+                        let name = format!("+ {}", product.name());
+                        key(ui, &name, &name, false, Change::Add(product));
+                    }
+                }
+            });
+        });
+    picked
+}
+
+/// The sister faces' files, by the names the page fetches them under:
+/// each product's paint list, then its control sheet.
+pub const FILES: [&str; 6] = [
+    "pl1",
+    "pl1-controls",
+    "mx1-1ch",
+    "mx1-2ch",
+    "mx1-4ch",
+    "mx1-controls",
+];
+
+type ReadFace = Result<Arc<Board>, ()>;
+
+#[derive(Default)]
+struct Delivery {
+    files: [Option<Box<str>>; FILES.len()],
+    faces: [Option<ReadFace>; 10],
+}
+
+thread_local! {
+    static DELIVERY: RefCell<Delivery> = RefCell::new(Delivery::default());
+}
+
+/// Takes a received board file. A later delivery can replace a bad file.
+pub fn give(name: &str, text: &str) -> bool {
+    let Some(at) = FILES.iter().position(|&f| f == name) else {
+        return false;
+    };
+    DELIVERY.with_borrow_mut(|delivery| {
+        if delivery.files[at].as_deref() != Some(text) {
+            delivery.files[at] = Some(text.into());
+            let affected = match at {
+                0 | 1 => 0..2,
+                2 => 2..4,
+                3 => 4..6,
+                4 => 6..10,
+                _ => 2..10,
+            };
+            delivery.faces[affected].fill(None);
+        }
+    });
+    true
+}
+
+/// Whether any face already requested could not be read.
+pub(crate) fn board_failed() -> bool {
+    DELIVERY.with_borrow(|delivery| delivery.faces.iter().flatten().any(Result::is_err))
+}
+
+impl Delivery {
+    fn file(&self, at: usize) -> Option<&str> {
+        #[cfg(not(target_arch = "wasm32"))]
+        const BUILT_IN: [&str; 6] = [
+            include_str!("../../../assets/boards/pl1.json"),
+            include_str!("../../../assets/boards/pl1-controls.json"),
+            include_str!("../../../assets/boards/mx1-1ch.json"),
+            include_str!("../../../assets/boards/mx1-2ch.json"),
+            include_str!("../../../assets/boards/mx1-4ch.json"),
+            include_str!("../../../assets/boards/mx1-controls.json"),
+        ];
+        let given = self.files[at].as_deref();
+        #[cfg(not(target_arch = "wasm32"))]
+        let given = given.or(Some(BUILT_IN[at]));
+        given
+    }
+
+    fn face(&mut self, product: Product, stage: bool) -> Option<ReadFace> {
+        let (at, json, sheet) = match product {
+            Product::Player => (0, 0, 1),
+            Product::Mixer(1) => (2, 2, 5),
+            Product::Mixer(2) => (4, 3, 5),
+            Product::Mixer(3) => (6, 4, 5),
+            Product::Mixer(4) => (8, 4, 5),
+            _ => return None,
+        };
+        let at = at + usize::from(stage);
+        if let Some(face) = &self.faces[at] {
+            return Some(face.clone());
+        }
+        let board = if product == Product::Mixer(3) {
+            self.face(Product::Mixer(4), stage)?
+                .and_then(|four| four.without_channel(4).map(Arc::new).ok_or(()))
+        } else {
+            let (json, sheet) = (self.file(json)?, self.file(sheet)?);
+            Tokens::built_in(if stage { STAGE } else { STUDIO })
+                .map_err(|_| ())
+                .and_then(|tokens| {
+                    Board::parse_with(json, sheet, &tokens)
+                        .map(Arc::new)
+                        .map_err(|_| ())
+                })
+        };
+        self.faces[at] = Some(board.clone());
+        Some(board)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
+    DELIVERY
+        .with_borrow_mut(|delivery| delivery.face(product, stage))
+        .and_then(Result::ok)
+}
+
+/// A face painted once for a place and a zoom, and the ramps it reads.
+#[derive(Clone)]
+struct Painted {
+    key: (Product, bool, Pos2, f32),
+    /// How full the font atlas stood once its words were laid out: less
+    /// now, and the atlas was cleared, its words pointing into nothing.
+    fill: f32,
+    shapes: Arc<Vec<Shape>>,
+    live: Arc<Live>,
+    board: Arc<Board>,
+    /// Held while the shapes are drawn.
+    _atlas: TextureHandle,
+}
+
+/// The face of a sister product on `device` at `scale` pixels a point:
+/// its board past the chassis, which GB-1's own code draws, less the
+/// controls a finger works, which it hands back to draw as they stand.
+pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Product) -> Arc<Live> {
+    let stage = tokens.theme == STAGE;
+    let face = DELIVERY.with_borrow_mut(|delivery| delivery.face(product, stage));
+    let board = match face {
+        Some(Ok(board)) => board,
+        loading => {
+            let ink = colour(tokens.colours.ink);
+            let at = device.center();
+            ui.painter().text(
+                at,
+                Align2::CENTER_CENTER,
+                product.name(),
+                egui::FontId::proportional(48.0),
+                ink,
+            );
+            let status = if loading.is_none() {
+                Text::FaceLoading
+            } else {
+                Text::FaceUnavailable
+            };
+            ui.painter().text(
+                at + vec2(0.0, 42.0),
+                Align2::CENTER_CENTER,
+                status.name(),
+                egui::FontId::proportional(18.0),
+                ink,
+            );
+            return Arc::default();
+        }
+    };
+    let key = (product, stage, device.min, scale);
+    let id = Id::unique("sister face");
+    let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
+    let kept = ui
+        .data(|d| d.get_temp::<Painted>(id))
+        .filter(|p| p.key == key && Arc::ptr_eq(&p.board, &board) && p.fill <= fill());
+    let painted = kept.unwrap_or_else(|| {
+        let ctx = ui.ctx();
+        let atlas = board.atlas(ctx);
+        let faces = Faces {
+            sans: FontFamily::Proportional,
+            mono: FontFamily::Monospace,
+            display: FontFamily::Name(crate::view::DISPLAY.into()),
+        };
+        let at = (device.min, scale, &atlas);
+        let live = sisters::live(ctx, &board, &faces, at);
+        let shapes = board.shapes(ctx, &faces, at, |i, p| {
+            p.item >= CHASSIS && p.state == 0 && !live.hides(i, p)
+        });
+        let painted = Painted {
+            key,
+            fill: fill(),
+            shapes: Arc::new(shapes),
+            live: Arc::new(live),
+            board,
+            _atlas: atlas,
+        };
+        ui.data_mut(|d| d.insert_temp(id, painted.clone()));
+        painted
+    });
+    ui.painter().extend(painted.shapes.iter().cloned());
+    painted.live
+}
+
+/// The paint list's first items, the chassis every product shares: the
+/// gear, the body, its screws and the wordmark.
+const CHASSIS: u16 = 12;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bad_face_can_be_replaced_without_restarting_the_interface() {
+        const FACE: &str = include_str!("../../../assets/boards/pl1.json");
+        // Use the same hand-in and reader as the running interface.
+        assert!(give("pl1", "{}"));
+        assert!(board(Product::Player, false).is_none());
+        assert!(board_failed());
+        assert!(give("pl1", FACE));
+        assert!(board(Product::Player, false).is_some());
+        assert!(!board_failed());
+    }
+
+    #[test]
+    fn the_page_fetches_every_face_file() {
+        let page = include_str!("../../confu-web/js/ui.js");
+        let list = page.split("export const FACES = [").nth(1).unwrap();
+        let names: Vec<&str> = (list.split(']').next().unwrap().split(','))
+            .map(|n| n.trim().trim_matches('\''))
+            .collect();
+        assert_eq!(names, FILES);
+    }
+
+    #[test]
+    fn the_set_starts_two_decks_and_a_mixer_and_keeps_one_deck() {
+        let mut set = Set::default();
+        assert_eq!(set.mixer(), Product::Mixer(2));
+        assert_eq!(set.product(), Product::Groovebox);
+        assert_eq!(set.slot(), None);
+        // The mixer sits past the last deck, its slot after the decks'.
+        assert!(set.change(Change::Show(2)));
+        assert_eq!((set.product(), set.slot()), (Product::Mixer(2), Some(5)));
+        // Decks come up to four, each PL-1 with its own slot, and show.
+        assert!(set.change(Change::Add(Product::Player)));
+        assert!(set.change(Change::Add(Product::Groovebox)));
+        assert!(!set.change(Change::Add(Product::Player)));
+        assert_eq!(set.mixer(), Product::Mixer(4));
+        assert!(set.change(Change::Show(2)));
+        assert_eq!((set.product(), set.slot()), (Product::Player, Some(2)));
+        // Taking a deck before the one shown keeps it shown.
+        assert!(set.change(Change::Remove(0)));
+        assert_eq!((set.on(), set.slot()), (1, Some(2)));
+        // The last deck stays.
+        for _ in 0..3 {
+            set.change(Change::Remove(0));
+        }
+        assert_eq!(set.decks().len(), 1);
+        assert!(!set.change(Change::Remove(0)));
+        assert_eq!(set.mixer(), Product::Mixer(1));
+        assert!(set.on() <= 1);
+        // A slot freed takes the next PL-1.
+        set.change(Change::Add(Product::Player));
+        assert!(
+            set.decks()
+                .iter()
+                .map(|d| d.id)
+                .collect::<Vec<_>>()
+                .windows(2)
+                .all(|w| w[0] != w[1])
+        );
+    }
+}

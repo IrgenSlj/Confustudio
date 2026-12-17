@@ -413,6 +413,8 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
         modules,
         cables,
         output: (output.0.0, output.0.1, right.1),
+        cue: None,
+        record: None,
         midi,
     }
 }

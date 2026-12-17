@@ -241,7 +241,7 @@ strings! {
     TipShape: "Hold a pad to shape its hit";
     TipTempo: "Tap BPM to set the tempo";
     TipScene: "Hold A or B to store a scene";
-    TipKeep: "Keep records the next bars to WAV; drag it for more";
+    TipShare: "Share records the next bars to WAV; drag it for more";
     TipFill: "Hold Fill to play fill trigs";
     TipCrossfader: "Try the crossfader after storing scenes A and B";
     TipMute: "Double-tap a track key to mute it";
@@ -505,6 +505,10 @@ strings! {
     ShowEffects: "Effects";
     ShowProject: "Project";
     ShowSettings: "Settings";
+    DesignPreview: "Design preview";
+    FaceLoading: "Loading face";
+    FaceUnavailable: "Face unavailable";
+    RemoveDeck: "Remove {}";
     ShowInstrument: "Instrument";
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";

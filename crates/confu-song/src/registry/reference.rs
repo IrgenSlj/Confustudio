@@ -79,8 +79,7 @@ fn write(out: &mut String) -> fmt::Result {
 
     writeln!(out, "\n## Modules\n\n| Family | Module IDs |\n|---|---|")?;
     for family in families() {
-        let ids: Vec<String> = confu_modules::REGISTRY
-            .iter()
+        let ids: Vec<String> = crate::project::project_descriptors()
             .filter(|d| d.block.family == family)
             .map(|d| format!("`{}`", d.id))
             .collect();

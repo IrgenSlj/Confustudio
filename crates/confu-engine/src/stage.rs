@@ -50,6 +50,8 @@ pub struct Graph {
     new_for_old: Vec<Option<usize>>,
     order: Vec<usize>,
     output: Option<PatchOutput>,
+    cue: Option<PatchOutput>,
+    record: Option<PatchOutput>,
     tempo: f64,
     /// Keeps the transport running (the patch had `carry`).
     live: bool,
@@ -188,6 +190,8 @@ impl Engine {
             }
         }
         self.output = graph.output;
+        self.cue = graph.cue;
+        self.record = graph.record;
         for &i in &graph.fresh {
             let Some(slot) = self.slots[i].as_mut() else {
                 continue;
@@ -342,6 +346,8 @@ impl Stager {
                 new_for_old,
                 order,
                 output: patch.output,
+                cue: patch.cue,
+                record: patch.record,
                 tempo: patch.tempo,
                 live: patch.carry.is_some(),
                 routes: core::mem::take(&mut patch.midi),

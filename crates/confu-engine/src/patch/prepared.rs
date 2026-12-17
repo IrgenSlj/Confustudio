@@ -5,6 +5,7 @@
 use super::*;
 
 const MAGIC: &[u8; 4] = b"CFP1";
+const BUS_MAGIC: &[u8; 4] = b"CFP2";
 const NONE: usize = u32::MAX as usize;
 const BAD: &str = "invalid prepared graph";
 type Result<T> = core::result::Result<T, &'static str>;
@@ -15,6 +16,15 @@ impl Writer {
     fn word(&mut self, n: usize) -> Result<()> {
         self.0
             .extend_from_slice(&u32::try_from(n).map_err(|_| BAD)?.to_le_bytes());
+        Ok(())
+    }
+
+    fn stereo(&mut self, output: Option<PatchOutput>) -> Result<()> {
+        self.word(output.map_or(NONE, |out| out.slot))?;
+        if let Some(out) = output {
+            self.word(out.left)?;
+            self.word(out.right)?;
+        }
         Ok(())
     }
 
@@ -96,7 +106,9 @@ impl Patch {
         &self,
         factory: &dyn ModuleFactory,
     ) -> core::result::Result<Vec<u8>, &'static str> {
-        let mut w = Writer(MAGIC.to_vec());
+        let stereo_buses = self.cue.is_some() || self.record.is_some();
+        let magic = if stereo_buses { BUS_MAGIC } else { MAGIC };
+        let mut w = Writer(magic.to_vec());
         w.double(self.tempo);
         w.word(self.modules.len())?;
         for m in &self.modules {
@@ -155,10 +167,10 @@ impl Patch {
                 w.word(field)?;
             }
         }
-        w.word(self.output.map_or(NONE, |out| out.slot))?;
-        if let Some(out) = self.output {
-            w.word(out.left)?;
-            w.word(out.right)?;
+        w.stereo(self.output)?;
+        if stereo_buses {
+            w.stereo(self.cue)?;
+            w.stereo(self.record)?;
         }
         w.word(self.carry.as_ref().map_or(NONE, Vec::len))?;
         if let Some(pairs) = &self.carry {
@@ -196,11 +208,17 @@ impl Patch {
         bytes: &[u8],
         factory: &dyn ModuleFactory,
     ) -> core::result::Result<PreparedPatch, &'static str> {
-        let mut r = Reader(
-            bytes
-                .strip_prefix(MAGIC)
-                .ok_or("unsupported prepared graph version")?,
-        );
+        let (payload, stereo_buses) = if let Some(payload) = bytes.strip_prefix(BUS_MAGIC) {
+            (payload, true)
+        } else {
+            (
+                bytes
+                    .strip_prefix(MAGIC)
+                    .ok_or("unsupported prepared graph version")?,
+                false,
+            )
+        };
+        let mut r = Reader(payload);
         let tempo = r.double()?;
         if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {
             return Err(BAD);
@@ -318,16 +336,23 @@ impl Patch {
                 Err(BAD)
             }
         })?;
-        let slot = r.word()?;
-        let output = if slot == NONE {
-            None
-        } else {
+        let mut stereo = || {
+            let slot = r.word()?;
+            if slot == NONE {
+                return Ok(None);
+            }
             let (left, right) = (r.word()?, r.word()?);
             let count = descriptor(slot)?.outputs.len();
             if left >= count || right >= count {
                 return Err(BAD);
             }
-            Some(PatchOutput { slot, left, right })
+            Ok(Some(PatchOutput { slot, left, right }))
+        };
+        let output = stereo()?;
+        let (cue, record) = if stereo_buses {
+            (stereo()?, stereo()?)
+        } else {
+            (None, None)
         };
         let count = r.word()?;
         let carry = if count == NONE {
@@ -393,6 +418,8 @@ impl Patch {
                 modules,
                 cables,
                 output,
+                cue,
+                record,
                 carry,
                 midi,
             },

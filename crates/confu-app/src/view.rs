@@ -32,6 +32,7 @@ use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Param, Target};
 use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
+use crate::product::{self, Product, Set};
 use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
@@ -129,6 +130,9 @@ pub struct Asks {
     /// The track keys fingers can land on: each one's owner, where it
     /// shows in points, its track and its place.
     pub strip: Vec<(u64, Rect, BlockId, usize)>,
+    /// Other zones where every finger is its own: each one's owner, and
+    /// where it lies in points.
+    pub zones: Vec<(u64, Rect)>,
     /// The wheel no view took, in the page's pixels.
     pub wheel: Vec2,
 }
@@ -152,6 +156,10 @@ pub struct Bench {
     pub fit: bool,
     /// Zoom in shows: a narrow window, short of the closest zoom.
     pub zoom_in: bool,
+    /// The product on the bench.
+    pub product: Product,
+    /// The set it is one of.
+    pub set: Set,
 }
 
 /// What the screen's glass shows: the engine's last fresh status, and
@@ -203,10 +211,23 @@ pub fn show(
             };
             let all = (ui.max_rect(), CornerRadius::ZERO);
             room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
-            body(ui, &chassis, tokens);
+            let at = (bench.device, bench.scale);
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
+            if bench.product != Product::Groovebox {
+                shell(ui.painter(), &chassis, tokens);
+                let live = product::face(ui, tokens, at, bench.product);
+                let sisters = &mut middle.views.sisters;
+                crate::sisters::show(ui, bench.set.slot(), live, sisters, asks);
+                band(ui, head, row, |ui| {
+                    wordmark(ui, tokens, &mut asks.actions);
+                    ui.label(Text::DesignPreview.name());
+                });
+                gear(ui, chassis.device, tokens, &mut asks.actions);
+                return;
+            }
+            body(ui, &chassis, tokens);
             band(ui, head, row, |ui| {
                 wordmark(ui, tokens, &mut asks.actions);
             });
@@ -267,13 +288,37 @@ pub fn show(
             let at = (chassis.device, bench.scale);
             crate::panel::show(ui, (middle.views, &middle.cx), at, keys, asks);
         });
+    // After the device, so the keyboard reaches the set's bar last.
+    let at = (bench.device, bench.scale);
+    asks.actions
+        .extend(product::bar(ui, tokens, at, &bench.set));
     bench_keys(ui, tokens, bench, asks);
 }
 
-/// The chassis: the body with its shadow, its screws, and the screen.
+/// The chassis: the shell, the screen, the rule beside the transport.
 fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let c = &tokens.colours;
     let painter = ui.painter();
+    shell(painter, chassis, tokens);
+    let screen = CornerRadius::same(SCREEN_CORNER);
+    paint::rounded_box(
+        painter,
+        chassis.screen,
+        screen,
+        c.screen,
+        &tokens.shadows.screen,
+    );
+    let column = chassis.transport();
+    painter.vline(
+        column.right() - 0.5,
+        column.y_range(),
+        Stroke::new(1.0, colour(KEY_RULE)),
+    );
+}
+
+/// The body every product shares, with its shadow and its screws.
+fn shell(painter: &egui::Painter, chassis: &Chassis, tokens: &Tokens) {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
     let edge = round(s.radius_edge);
     let corners = CornerRadius {
         nw: edge,
@@ -291,20 +336,6 @@ fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
     for (at, turn) in chassis.screws() {
         paint::screw(painter, at, turn, tokens);
     }
-    let screen = CornerRadius::same(SCREEN_CORNER);
-    paint::rounded_box(
-        painter,
-        chassis.screen,
-        screen,
-        c.screen,
-        &tokens.shadows.screen,
-    );
-    let column = chassis.transport();
-    painter.vline(
-        column.right() - 0.5,
-        column.y_range(),
-        Stroke::new(1.0, colour(KEY_RULE)),
-    );
 }
 
 /// A band of the chassis laid out by `layout`, its paint kept inside.

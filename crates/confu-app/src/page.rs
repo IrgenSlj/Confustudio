@@ -14,6 +14,8 @@
 //! write the song's JSON at ui_input(ui, n); ui_open(ui, n, song_mode)  0: opened
 //! write a theme's name at ui_input(ui, n); ui_theme(ui, n)     1: worn
 //! write the kept settings at ui_input(ui, n); ui_settings(ui, n) 1: taken
+//! write a face file's name, a line feed and the file at ui_input(ui, n);
+//!       ui_board(ui, n)                                         1: taken
 //! each frame: write input records at ui_input(ui, n);
 //!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
 //! the engine lost its state: ui_resync(ui), then a frame
@@ -120,6 +122,29 @@ pub unsafe extern "C" fn ui_theme(ui: *mut Ui, len: u32) -> u32 {
         (Some(app), Some(name)) => u32::from(app.theme(name)),
         _ => 0,
     }
+}
+
+/// Takes a sister face's file, its name from [`crate::product::FILES`],
+/// a line feed and its text in the first `len` input bytes. 1 when it is
+/// taken; 0 when it is no such file or is not text.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_board(ui: *mut Ui, len: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_ref() }) else {
+        return 0;
+    };
+    let text = (ui.input.get(..len as usize)).and_then(|b| core::str::from_utf8(b).ok());
+    let file = text.and_then(|t| t.split_once('\n'));
+    u32::from(file.is_some_and(|(name, text)| crate::product::give(name, text)))
+}
+
+/// Whether a requested preview face failed to parse.
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_board_failed() -> u32 {
+    u32::from(crate::product::board_failed())
 }
 
 /// Takes the device's settings from the text the page kept of them, in

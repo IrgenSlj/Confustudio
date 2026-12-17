@@ -55,6 +55,11 @@ impl Rgba {
         Self { r, g, b, a }
     }
 
+    /// The colour CSS writes `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
+    pub fn css(text: &str) -> Option<Self> {
+        Colour::read(text)
+    }
+
     /// Relative luminance of the colour (WCAG 2.2), ignoring opacity.
     pub fn luminance(self) -> f32 {
         let linear = |c: u8| {
@@ -239,6 +244,10 @@ trait Kind {
     fn read(text: &str) -> Option<Self::Out>;
     /// Scales `value` by `k` where it is a length.
     fn scale(_value: &mut Self::Out, _k: f32) {}
+    /// `value` where it is a colour.
+    fn rgba(_value: &Self::Out) -> Option<Rgba> {
+        None
+    }
 }
 
 struct Colour;
@@ -253,6 +262,9 @@ struct Edges;
 
 impl Kind for Colour {
     type Out = Rgba;
+    fn rgba(value: &Rgba) -> Option<Rgba> {
+        Some(*value)
+    }
     fn read(text: &str) -> Option<Rgba> {
         let digits = (text.strip_prefix('#')?.chars())
             .map(|c| c.to_digit(16))
@@ -488,6 +500,15 @@ macro_rules! groups {
 
                 fn scale(&mut self, k: f32) {
                     $(<$kind as Kind>::scale(&mut self.$field, k);)*
+                }
+
+                /// The colour token `--css` names, if this group has it.
+                #[allow(unreachable_patterns, reason = "a group may hold no colour")]
+                fn colour(&self, css: &str) -> Option<Rgba> {
+                    match css {
+                        $($css => <$kind as Kind>::rgba(&self.$field),)*
+                        _ => None,
+                    }
                 }
             }
         )*
@@ -933,6 +954,29 @@ impl Tokens {
     /// The built-in sheets' `theme`.
     pub fn built_in(theme: &str) -> Result<Tokens, Error> {
         Tokens::read(&BUILT_IN, theme).map(|(tokens, _)| tokens)
+    }
+
+    /// The colour token `--name` names, in any group or the palette.
+    pub fn colour(&self, name: &str) -> Option<Rgba> {
+        (self.colours.colour(name))
+            .or_else(|| self.speaker.colour(name))
+            .or_else(|| self.pedal.colour(name))
+            .or_else(|| self.shadows.colour(name))
+            .or_else(|| self.sizes.colour(name))
+            .or_else(|| self.motion.colour(name))
+            .or_else(|| self.faces.colour(name))
+            .or_else(|| {
+                PALETTE
+                    .iter()
+                    .position(|&p| p == name)
+                    .map(|i| self.palette[i])
+            })
+    }
+
+    /// The names a board's colours may take, roles first: the device's
+    /// roles, the speaker's and the palette, never a pedal's.
+    pub fn colour_names() -> impl Iterator<Item = &'static str> {
+        (Colours::NAMES.iter().chain(Speaker::NAMES).chain(&PALETTE)).copied()
     }
 
     /// The same look with every length `k` times as long: what draws

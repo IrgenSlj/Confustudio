@@ -1,7 +1,7 @@
 {
   "descriptors": {
-    "sha256": "9bc46cad1c637af9bcdd323cbc776647638f2191434afff439dbe546e5ab8fc2",
-    "reason": "2026-12-17: confu.seq version 8: the owner sets the bank to 64 patterns, so its pattern param spans max 63 in 64 steps where it spanned 128; no other descriptor changed. Before, version 7 (C11) widened it from 16 to 128"
+    "sha256": "8e0620d4bd93c44fe3b6dcbffbf074cf9098f9f56140a193de6540a4fee0782c",
+    "reason": "Adds the confu.clubmixer and confu.deck descriptors for the first blend. 2026-12-17: confu.seq version 8: the owner sets the bank to 64 patterns, so its pattern param spans max 63 in 64 steps where it spanned 128; no other descriptor changed. Before, version 7 (C11) widened it from 16 to 128"
   },
   "render/beat@44100": {
     "sha256": "0bf9515e7b30efdf607644f0be2e1b0a79bf7f022a3db96c37daa5ff5212ef9a",

@@ -18,6 +18,8 @@ const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, 
 const KIND = { mouse: 0, pen: 1, touch: 2 };
 /** Transport inputs from outside the canvas, such as media keys. */
 export const TRANSPORT = { PLAY_PAUSE: 0, STOP: 1, RESTART: 2 };
+/** The sister faces' files, as product.rs names them. */
+export const FACES = ['pl1', 'pl1-controls', 'mx1-1ch', 'mx1-2ch', 'mx1-4ch', 'mx1-controls'];
 /** Whether kept settings switch the screen reader on. */
 function reading(settings) {
   try {
@@ -322,6 +324,18 @@ export class Module {
     return this.x.ui_settings(this.ui, bytes.length) === 1;
   }
 
+  /** Hands over the sister face file `name`; false when it is no such
+   * file or came before. */
+  board(name, text) {
+    const bytes = new TextEncoder().encode(`${name}\n${text}`);
+    this.input(bytes);
+    return this.x.ui_board(this.ui, bytes.length) === 1;
+  }
+
+  boardFailed() {
+    return this.x.ui_board_failed() === 1;
+  }
+
   /** Copies `bytes` into the module's input. */
   input(bytes) {
     const at = this.x.ui_input(this.ui, bytes.length);
@@ -383,7 +397,41 @@ export class Interface {
     if (mirror) ui.mirrorTo(mirror, speech);
     if (settings) ui.mirror?.reader(reading(settings));
     ui.listen();
+    ui.faceBase = new URL('boards/', new URL(wasm, document.baseURI));
+    const load = () => ui.loadFaces();
+    if (globalThis.requestIdleCallback) requestIdleCallback(load, { timeout: 1_500 });
+    else setTimeout(load, 0);
     return ui;
+  }
+
+  /** Re-fetches preview assets without replacing the open project. */
+  async loadFaces() {
+    if (this.loadingFaces) return;
+    this.loadingFaces = true;
+    // A parse error can involve both a board and its control sheet.
+    // Retry those together. A failed transfer needs only its own file.
+    const names = this.missingFaces?.length && !this.module.boardFailed() ? this.missingFaces : FACES;
+    const failures = await Promise.all(names.map(async (name) => {
+      try {
+        const response = await fetch(new URL(`${name}.json`, this.faceBase), { cache: 'no-cache' });
+        if (response.ok && this.module.board(name, await response.text())) return null;
+      } catch {
+        // Report the missing file together with any other failed downloads.
+      }
+      return name;
+    }));
+    this.loadingFaces = false;
+    this.missingFaces = failures.filter((name) => name !== null);
+    this.request();
+    this.faceErrors();
+  }
+
+  faceErrors() {
+    if (!this.onFacesError || this.loadingFaces) return;
+    const failed = Boolean(this.missingFaces?.length) || this.module.boardFailed();
+    if (failed === this.facesFailed) return;
+    this.facesFailed = failed;
+    this.onFacesError(failed);
   }
 
   constructor(canvas, module, painter = new Painter(canvas)) {
@@ -499,6 +547,7 @@ export class Interface {
     const took = stopwatch();
     this.reports();
     const out = this.module.frame(this.records.bytes.subarray(0, this.records.len), this.time / 1000);
+    this.faceErrors();
     this.records.clear();
     let sent = false;
     let ppp = 1;

@@ -68,7 +68,7 @@ pub fn heap_calls_in(f: impl FnOnce()) -> usize {
 }
 
 pub fn bind_test_sample(module: &mut dyn Module) {
-    if module.descriptor().id != "confu.sampler" {
+    if !matches!(module.descriptor().id, "confu.sampler" | "confu.deck") {
         return;
     }
     const FRAMES: u32 = 4096;

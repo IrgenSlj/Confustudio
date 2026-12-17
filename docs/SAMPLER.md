@@ -88,7 +88,7 @@ deleting a library blob can remove the user's only persistent copy.
    and shaped, on phone and desktop, from the factory kit or your own files.
 2. Shape it on the screen: start, length, loop and crossfade, reverse,
    envelope and filter, and change the sample or slice on any step.
-3. Resample: catch the last bars you just played (Keep → pad), record any
+3. Resample: catch the last bars you just played (Share → pad), record any
    track, bus or the master on the next bar, or bounce a track with its pedals
    into one sample.
 4. Chop: slice by grid, by transients or by hand, play the slices from the
@@ -132,9 +132,9 @@ canonicalization. Include samples in S1 project interchange so local
 storage eviction does not destroy the only copy.
 [Web Audio decoding and resampling](https://www.w3.org/TR/webaudio/#dom-baseaudiocontext-decodeaudiodata)
 
-The existing [Keep WAV](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/docs/BROWSER-AUDIO.md#storage-and-document-wiring) uses a rolling
+The first version's [Keep WAV](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/docs/BROWSER-AUDIO.md#storage-and-document-wiring) uses a rolling
 master ring in the worklet with engine-timed bar cues. S3 adds engine tap
-capture and exact whole-bar extraction for Keep → pad.
+capture and exact whole-bar extraction for Share → pad.
 
 ## 3. Data model
 
@@ -207,7 +207,7 @@ capture and exact whole-bar extraction for Keep → pad.
         armed: start tick (next bar) and length in bars, or open until stop
         writes block outputs into pool pages reserved before arming
  retro: a master ring of the last 8 bars, always on while playing
-        "Keep → pad" copies the last N whole bars into a new sample
+        "Share → pad" copies the last N whole bars into a new sample
 ```
 
 - Capture runs inside `Engine::process` after the tapped slot, so it is
@@ -300,7 +300,7 @@ capture and exact whole-bar extraction for Keep → pad.
     Slices, the 16 pads play slices 1–16 (paging reaches 64).
   - Recording in Slices mode writes slice locks.
 - **Loading:** drop a file on a track or on the screen, or pick from the
-  bank. Holding Keep offers "Keep → pad", "Record next bar" and "Bounce
+  bank. Holding Share offers "Share → pad", "Record next bar" and "Bounce
   track".
 - **The sampler's face** is an instrument block, so it needs a look. That is
   an identity decision for the owner (see §9).
@@ -329,7 +329,7 @@ capture and exact whole-bar extraction for Keep → pad.
 | --- | --- | --- | --- |
 | **S1 play** | Load, audition and sequence a mono or stereo WAV. Save, reopen and share the editable project | S1 test release above. Factory kit, waveform overview and AIFF remain follow-ups | Unity PCM, native/WASM parity, realtime allocation and browser round-trip passed. Physical playback and large-upload regression runs remain open |
 | **S2 shape** | Edit region, loop and crossfade on the screen; filter; velocity; lock sample per step; mono choke | Editor canvas; loop fwd/ping-pong + crossfade; Svf; sample locks | Loop-seam metric; editor holds the frame budget at 4× slowdown |
-| **S3 resample** | Keep → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
+| **S3 resample** | Share → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
 | **S4 chop** | Slice by grid, transients or hand; play slices on pads; record slice locks | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; Slices pad mode | Onset F-measure ≥ 0.9 on our set |
 | **S5 tempo** | Loops follow the song tempo | Tempo estimate; repitch-to-tempo; slice-retrigger warp | A 4-bar loop at ±20 % tempo stays bar-locked over 64 bars |
 | **S6 hi-fi + grit** | HQ playback (done: sinc reader, golden aliasing metrics); the vintage converter | Converter mode | Aliasing metric in the golden file; HQ CPU within budget |

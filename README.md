@@ -72,8 +72,8 @@ The named instruments use playable faces in the left Instrument rack.
   mix to neutral while the music keeps playing; both are one undo away.
 - **Bad audio stays out:** a pedal that produces broken audio switches off
   and flashes red. Turning it on again restores its last clean settings.
-- **Performance strip:** Fill, Repeat, Tape stop, Keep (capture what you
-  just played), a filter/crush pad, tap tempo and swing.
+- **Performance strip:** Fill, Repeat, Tape stop, Share (capture what you
+  just played and send it on), a filter/crush pad, tap tempo and swing.
 
 ### Screen and workflow
 
@@ -90,6 +90,30 @@ The named instruments use playable faces in the left Instrument rack.
   seconds, when the problem clears, or with a tap.
 - **Layouts:** phone and desktop, keyboard reachable. Hold any track key to
   drag it; hold a group key to move the whole group.
+
+## The set: PL-1 and MX-1
+
+GB-1 has two sisters in the making: **PL-1**, a DJ player built on the
+sampler and the engine, and **MX-1**, a DJ mixer with one to four channels,
+built on GB-1's mixer. A set is up to four decks, GB-1s and PL-1s, each on
+a channel of MX-1. It starts with GB-1 and PL-1 into a two-channel MX-1,
+and the bar above the device adds and removes decks. The faces and their
+controls are built; the sound comes next, every control starting at rest,
+so a take recorded on GB-1 plays on PL-1 and mixes on MX-1 straight away.
+
+Two ways to see a set:
+- **One console.** One device fills the screen; the bar picks which. This
+  is the view built today.
+- **The whole set.** The devices laid out side by side, as on a DJ booth,
+  MX-1 in the middle: zoom in, and scroll across them horizontally. At
+  most two decks are in view; with four, each player switches between
+  two decks in place. Planned.
+
+![Set-ups. A: GB-1 with a one-channel MX-1 beside it. B: GB-1 left, PL-1 right, a two-channel MX-1 in the middle. C: two PL-1s around a four-channel MX-1, each switching between two decks](./docs/images/set-ups.webp)
+
+The colour studies for the set are in [Sisters](docs/SISTERS.md).
+
+The faces, the wiring and the plan are in [the sister products](./docs/SISTERS.md).
 
 ## How the rewrite works
 
@@ -132,6 +156,8 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
   milestones of the rewrite.
 - [Platform](./docs/PLATFORM.md): the product range, studio and DJ I/O,
   files and the open library.
+- [The sister products](./docs/SISTERS.md): PL-1, MX-1, the set and the
+  loop from GB-1's takes to the mixer.
 - [Control protocol](./docs/CONTROL-PROTOCOL.md): editing by every caller,
   the assistant included. [Touch](./docs/TOUCH.md): finger and navigation
   rules.

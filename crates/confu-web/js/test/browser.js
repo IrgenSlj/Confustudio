@@ -408,6 +408,47 @@ async function tabOut(page) {
   return `${controls.length} controls, then ${past === null ? 'out of the page' : 'round to the first'}`;
 }
 
+/** The names of the controls the mirror holds, in Tab order. */
+const NAMES = `[...document.querySelectorAll('#mirror *')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label') ?? el.textContent)`;
+
+/** Presses the mirrored control named `name`, as a screen reader does. */
+const press = (page, name) => page.eval(`(() => {
+  const named = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === ${JSON.stringify(name)});
+  named?.click();
+  return !!named;
+})()`);
+
+/** Waits until the mirror holds `name`, or no longer holds it. */
+const holds = (page, name, held, what) => page.until(`${NAMES}.includes(${JSON.stringify(name)}) === ${held}`, what);
+
+/** The set's bar: the sister faces, fetched once the page is idle, show
+ * and take their controls from GB-1's; a deck comes and goes; GB-1
+ * comes back. */
+async function set(page) {
+  const FACES = `new Set(performance.getEntriesByType('resource').filter((r) => r.name.includes('/boards/') && (r.responseStatus ?? 200) === 200).map((r) => r.name)).size`;
+  await page.until(`${FACES} === 6`, 'the six face files arrive', 10_000);
+  for (const [key, shows, gone] of [
+    ['PL-1 ·2', 'PL-1 ·2', 'Kick Tune'],
+    ['MX-1', 'MX-1', 'Remove PL-1 ·2'],
+    ['+ PL-1', 'PL-1 ·3', 'Kick Tune'],
+  ]) {
+    if (!(await press(page, key))) throw new Error(`no "${key}" on the bar: ${await page.eval(NAMES)}`);
+    await holds(page, shows, true, `"${key}" keeps "${shows}"`);
+    await holds(page, gone, false, `"${key}" takes away "${gone}"`);
+    await page.eval(`document.getElementById('ui').focus(), new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    await page.key('Escape', 'Escape');
+    await page.until(`document.activeElement === document.getElementById('ui')`, 'the preview has the keys');
+    await page.key('Space', ' ');
+    await page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+    if (!(await page.eval(PLAYING))) throw new Error('Space stopped the hidden groovebox');
+  }
+  await press(page, 'Remove PL-1 ·3');
+  await holds(page, 'PL-1 ·3', false, 'the cross takes the deck away');
+  await press(page, 'GB-1 ·1');
+  await holds(page, 'Kick Tune', true, 'GB-1 comes back');
+  return 'PL-1, MX-1 with three channels and two, and GB-1 again';
+}
+
 async function stop(page) {
   await page.key('Space', ' ');
   await page.until(STOPPED, 'Space stops');
@@ -461,6 +502,7 @@ try {
         await page.key('Escape', 'Escape');
         await page.until(`document.activeElement === document.getElementById('ui')`, 'Escape gives the canvas the keys');
       }));
+    await journey('the set\'s bar shows each face, and adds and takes away a deck', () => set(page));
     await journey('stop, and the speakers fall silent', () => stop(page));
     await journey('reload, and the song plays again', async () => {
       const { dropouts, late } = await page.figures();
