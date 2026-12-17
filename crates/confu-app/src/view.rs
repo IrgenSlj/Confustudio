@@ -21,7 +21,6 @@ use confu_widgets::vector::{Icon, Icons};
 use egui::accesskit::{self, ActionData};
 use egui::emath::TSTransform;
 use egui::epaint::{CornerRadius, StrokeKind};
-use egui::layers::ShapeIdx;
 use egui::{
     Event, EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -215,15 +214,18 @@ pub fn show(
             };
             let all = (ui.max_rect(), CornerRadius::ZERO);
             room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
-            let at = (bench.device, bench.scale);
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
             if bench.product != Product::Gb1 {
                 shell(ui.painter(), &chassis, tokens);
-                let live = product::face(ui, tokens, at, bench.product);
+                // Painted once a zoom from the origin, and moved here.
+                let corner = bench.device.min.to_vec2();
                 let faces = &mut middle.views.faces;
-                crate::faces::show(ui, bench.set.slot(), live, faces, asks);
+                paint::moved(ui, TSTransform::from_translation(corner), |ui| {
+                    let live = product::face(ui, tokens, bench.scale, bench.product);
+                    crate::faces::show(ui, (bench.set.slot(), corner), live, faces, asks);
+                });
             } else {
                 body(ui, &chassis, tokens);
             }
@@ -471,30 +473,26 @@ fn speaker(
         &tokens.shadows.well,
     );
     let (dots, start) = voice.dots.unwrap_or((&[], 0));
-    // A kick swells the grille about its middle, the housing still: its
-    // shapes scale once painted, so the layout never sees it.
-    let layer = ui.layer_id();
-    let first = ui.ctx().graphics(|g| g.get(layer).map(|l| l.next_idx()));
-    voice
-        .panel
-        .paint(painter, insert.min, GRILLE_CORNERS, look, |col, row| {
-            if grille.spells(dots, start, col, row) {
-                return Led::On;
-            }
-            match voice.ring.map(|age| grille.ring(col, row, age)) {
-                Some(light) if light > 0.0 => Led::Glow(light),
-                _ => Led::Off,
-            }
-        });
-    if voice.swell != 1.0 {
-        let about = insert.center().to_vec2();
-        let swell = TSTransform::new(about * (1.0 - voice.swell), voice.swell);
-        ui.ctx().graphics_mut(|g| {
-            let list = g.entry(layer);
-            let end = list.next_idx();
-            list.transform_range(first.unwrap_or(ShapeIdx(0)), end, swell);
-        });
-    }
+    // A kick swells the grille about its middle, the housing still.
+    let about = insert.center().to_vec2();
+    let swell = TSTransform::new(about * (1.0 - voice.swell), voice.swell);
+    paint::moved(ui, swell, |ui| {
+        voice.panel.paint(
+            ui.painter(),
+            insert.min,
+            GRILLE_CORNERS,
+            look,
+            |col, row| {
+                if grille.spells(dots, start, col, row) {
+                    return Led::On;
+                }
+                match voice.ring.map(|age| grille.ring(col, row, age)) {
+                    Some(light) if light > 0.0 => Led::Glow(light),
+                    _ => Led::Off,
+                }
+            },
+        );
+    });
     // A live region there from the first frame, so each message is news.
     let id = ui.make_persistent_id("dot display");
     let status = ui.interact(insert, id.with("status"), Sense::hover());

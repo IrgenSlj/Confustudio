@@ -722,18 +722,30 @@ pub struct State {
     held: Vec<Held>,
     /// PL-1's wheel as it turns.
     spin: wheel::Spin,
+    /// Where the face's corner stands: its controls are drawn and found
+    /// from there.
+    corner: Vec2,
 }
 
 /// Where controls keep their states: a place for each PL-1 deck, then
 /// one for each width of the mixer (see [`Set::slot`](crate::product::Set::slot)).
 const SLOTS: usize = 2 * crate::product::DECKS as usize;
 
-/// Draws the controls in `slot` over their face as they stand, and asks
-/// for a zone each. None for a device whose controls are not drawn here.
-pub fn show(ui: &Ui, slot: Option<usize>, live: Arc<Live>, state: &mut State, asks: &mut Asks) {
+/// Draws the controls in `slot` over their face as they stand, its corner
+/// at `corner`, and asks for a zone each. None for a device whose controls
+/// are not drawn here. `live` stands at the origin: the face moves without
+/// being built again.
+pub fn show(
+    ui: &Ui,
+    (slot, corner): (Option<usize>, Vec2),
+    live: Arc<Live>,
+    state: &mut State,
+    asks: &mut Asks,
+) {
     let Some(slot) = slot else {
         return;
     };
+    state.corner = corner;
     if slot != state.shown {
         // Another device: fingers on the old one go.
         state.held.clear();
@@ -823,7 +835,7 @@ pub fn show(ui: &Ui, slot: Option<usize>, live: Arc<Live>, state: &mut State, as
     for (i, rect) in rects.enumerate() {
         let owner = Id::unique(("face control", i)).value();
         state.zones.push(owner);
-        asks.zones.push((owner, rect));
+        asks.zones.push((owner, rect.translate(corner)));
     }
 }
 
@@ -999,6 +1011,19 @@ impl Mode for State {
     }
 
     fn finger(&mut self, _cx: &Cx, (finger, _): (Finger, f64), _out: &mut Vec<Action>) {
+        // From the face's own origin, where its controls stand.
+        let finger = match finger {
+            Finger::Down { hold, owner, at } => Finger::Down {
+                hold,
+                owner,
+                at: at - self.corner,
+            },
+            Finger::Move { hold, at } => Finger::Move {
+                hold,
+                at: at - self.corner,
+            },
+            other => other,
+        };
         self.touch(finger);
     }
 

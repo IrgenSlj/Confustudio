@@ -23,7 +23,7 @@ use crate::faces::{self, Live};
 use crate::stage::{DEVICE, TOP};
 
 /// One product, as the bench shows it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Product {
     /// GB-1, the groovebox.
     #[default]
@@ -256,6 +256,8 @@ type ReadFace = Result<Arc<Board>, ()>;
 struct Delivery {
     files: [Option<Box<str>>; FILES.len()],
     faces: [Option<ReadFace>; 10],
+    /// The faces painted so far.
+    painted: u64,
 }
 
 thread_local! {
@@ -281,6 +283,11 @@ pub fn give(name: &str, text: &str) -> bool {
         }
     });
     true
+}
+
+/// The faces painted so far: once a product, look and zoom.
+pub fn painted() -> u64 {
+    DELIVERY.with_borrow(|delivery| delivery.painted)
 }
 
 /// Whether any face already requested could not be read.
@@ -343,10 +350,10 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
         .and_then(Result::ok)
 }
 
-/// A face painted once for a place and a zoom, and the ramps it reads.
+/// A face painted once for a zoom, from the origin, and the ramps it reads.
 #[derive(Clone)]
 struct Painted {
-    key: (Product, bool, Pos2, f32),
+    key: (bool, f32),
     /// How full the font atlas stood once its words were laid out: less
     /// now, and the atlas was cleared, its words pointing into nothing.
     fill: f32,
@@ -357,17 +364,19 @@ struct Painted {
     _atlas: TextureHandle,
 }
 
-/// The face of a board-drawn product on `device` at `scale` pixels a point:
-/// its board past the chassis, which GB-1's own code draws, less the
-/// controls a finger works, which it hands back to draw as they stand.
-pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Product) -> Arc<Live> {
+/// The face of a board-drawn product at `scale` pixels a point, from the
+/// origin, to be moved where its device stands: its board past the
+/// chassis, which GB-1's own code draws, less the controls a finger
+/// works, which it hands back to draw as they stand. Painted once a
+/// product and zoom: a pan moves it.
+pub fn face(ui: &Ui, tokens: &Tokens, scale: f32, product: Product) -> Arc<Live> {
     let stage = tokens.theme == STAGE;
     let face = DELIVERY.with_borrow_mut(|delivery| delivery.face(product, stage));
     let board = match face {
         Some(Ok(board)) => board,
         loading => {
             let ink = colour(tokens.colours.ink);
-            let at = device.center();
+            let at = (product.size() / 2.0).to_pos2();
             ui.painter().text(
                 at,
                 Align2::CENTER_CENTER,
@@ -390,8 +399,8 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
             return Arc::default();
         }
     };
-    let key = (product, stage, device.min, scale);
-    let id = Id::unique("board face");
+    let key = (stage, scale);
+    let id = Id::unique(("board face", product));
     let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui
         .data(|d| d.get_temp::<Painted>(id))
@@ -404,7 +413,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
             mono: FontFamily::Monospace,
             display: FontFamily::Name(crate::view::DISPLAY.into()),
         };
-        let at = (device.min, scale, &atlas);
+        let at = (Pos2::ZERO, scale, &atlas);
         let live = faces::live(ctx, &board, &faces, at);
         let shapes = board.shapes(ctx, &faces, at, |i, p| {
             p.item >= CHASSIS && p.state == 0 && !live.hides(i, p)
@@ -418,6 +427,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
             _atlas: atlas,
         };
         ui.data_mut(|d| d.insert_temp(id, painted.clone()));
+        DELIVERY.with_borrow_mut(|delivery| delivery.painted += 1);
         painted
     });
     ui.painter().extend(painted.shapes.iter().cloned());

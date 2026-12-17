@@ -1887,6 +1887,36 @@ fn pattern_d4_the_bench_pans_and_a_double_tap_fits() {
     assert!((d.scale() - fitted).abs() < 1e-4, "a double tap fits");
 }
 
+/// A pan moves a board-drawn face without building it again; a zoom
+/// builds it once more.
+#[test]
+fn a_pan_moves_a_face_without_building_it_again() {
+    use confu_app::product::{give, painted};
+    assert!(give("pl1", include_str!("../../../assets/boards/pl1.json")));
+    let controls = include_str!("../../../assets/boards/pl1-controls.json");
+    assert!(give("pl1-controls", controls));
+    let mut d = Driver::new();
+    // The bar's area lays itself out unseen on its first frame.
+    d.frame(Vec::new());
+    d.tap("PL-1 ·2");
+    d.key("Equal", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    let built = painted();
+    assert!(built > 0, "PL-1's face is drawn");
+    // Left of the device, which reaches past the window's top and bottom.
+    let bench = pos2(40.0, d.window.y / 2.0);
+    d.down(bench);
+    for k in 1..=5 {
+        d.moved(bench + vec2(0.0, 10.0 * k as f32));
+    }
+    d.up(bench + vec2(0.0, 50.0));
+    d.frame(Vec::new());
+    assert_eq!(painted(), built, "a pan moves the face");
+    d.key("Equal", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(painted(), built + 1, "a zoom paints it afresh");
+}
+
 /// D4: two fingers on the bench pinch the device about them, the point
 /// between them staying put; Ctrl and the wheel zoom about the pointer.
 #[test]

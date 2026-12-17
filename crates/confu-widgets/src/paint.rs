@@ -1,5 +1,6 @@
 //! Paint for the device's own parts, as the sheets draw them: a box with
-//! its shadows, a screw, and the settings gear.
+//! its shadows, a screw, and the settings gear; and a way to move what
+//! is painted once it is.
 //!
 //! A sheet's shadow is a CSS box shadow. Its outer layers are blurred
 //! rounded boxes under the box. egui has no inner shadow, so the inset
@@ -14,15 +15,37 @@
 //! The band trick wants an opaque fill and bands that do not overlap: at
 //! most one band layer from each edge, which the sheets keep (tested).
 
-use egui::emath::Rot2;
+use egui::emath::{Rot2, TSTransform};
 use egui::epaint::{CornerRadius, Mesh, RectShape, Shape, Stroke, StrokeKind, Vertex};
+use egui::layers::ShapeIdx;
 use egui::{
-    Color32, ColorImage, Id, Painter, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
-    pos2, vec2,
+    Color32, ColorImage, Id, Painter, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Ui,
+    Vec2, pos2, vec2,
 };
 
 use crate::style::colour;
 use crate::tokens::{Layer, Rgba, Tokens};
+
+/// Paints what `draw` paints on `ui`'s layer, then moves and scales it
+/// all by `by`: shapes built once in a place of their own stand anywhere,
+/// at any swell, never built again nor laid out. Only the shapes move:
+/// not what clips them, nor what fingers land on.
+pub fn moved<R>(ui: &Ui, by: TSTransform, draw: impl FnOnce(&Ui) -> R) -> R {
+    let layer = ui.layer_id();
+    let first = ui
+        .ctx()
+        .graphics(|g| g.get(layer).map_or(0, |l| l.next_idx().0));
+    let drawn = draw(ui);
+    if by != TSTransform::IDENTITY {
+        ui.ctx().graphics_mut(|g| {
+            let list = g.entry(layer);
+            for i in first..list.next_idx().0 {
+                list.mutate_shape(ShapeIdx(i), |c| c.shape.transform(by));
+            }
+        });
+    }
+    drawn
+}
 
 /// CSS blurs with a Gaussian of σ = blur / 2; egui ramps linearly. A ramp
 /// as wide as the Gaussian's 10–90 % span, 2.56 σ over 0.8, matches it.
