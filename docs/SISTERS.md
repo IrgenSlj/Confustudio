@@ -293,7 +293,8 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 
 ## 9. Plan
 
-Each step lands green and shows at the branch's page.
+Each step lands green and shows at the branch's page. The ledger holds
+them as `sisters.*` rows on the `S` line.
 
 | Step | Ships | Done when |
 | --- | --- | --- |

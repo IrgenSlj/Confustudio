@@ -873,6 +873,8 @@ capability comes in where its milestone says so.
 - The ledger is the plan: rows go in milestone order and, within one, in
   the order they are worked. `needs` lists the rows that must pass
   first; `status` shows the rows ready now and what the rest wait on.
+  The sister products' rows run on a line of their own, `S`, counted
+  after M10, so no GB-1 milestone waits on them.
 - `rewrite/state.json` records `{milestone, blocked: [{row,
   question}]}`. It is overwritten, never appended.
 - `tests/oracle/` holds the manifest, approvals and fixtures. It is read
