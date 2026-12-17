@@ -41,9 +41,9 @@ repository variables.
 - All transcendental math goes through `confu_dsp::math` (`libm`), so
   renders are bit-identical on every target.
 - A crate depends only on its own layer or lower ones
-  ([crate layers](./docs/PLATFORM.md#crate-layers)). A new crate states its
-  `layer` under `[package.metadata.agora]` in its Cargo.toml and joins the
-  workspace member list.
+  ([crate layers](./docs/PLATFORM.md#crate-layers)). A new crate states a
+  `description` and, under `[package.metadata.agora]`, its `layer` and
+  `kind` in its Cargo.toml, and joins the workspace member list.
 - An approved new dependency must be permissively licensed. Engine crates
   aim for `libm` and nothing else.
 - Changing a param (not its smoothing) or a port of a module bumps its
