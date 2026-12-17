@@ -425,12 +425,26 @@ pub fn face(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), product: Pro
 }
 
 /// The paint list's first items, the chassis every product shares: the
-/// gear, the body, its screws and the wordmark.
-const CHASSIS: u16 = 12;
+/// gear, the body, its screws, the wordmark and the speaker.
+const CHASSIS: u16 = 14;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chassis::Chassis;
+    use confu_widgets::dots::Grille;
+
+    #[test]
+    fn every_product_has_the_speaker_its_width_holds() {
+        let cols = |product: Product| {
+            let device = Rect::from_min_size(egui::Pos2::ZERO, product.size());
+            Chassis::of(device).grille_cols(Grille::WIDE.pitch)
+        };
+        assert_eq!(cols(Product::Gb1), Grille::WIDE.cols);
+        assert_eq!(cols(Product::Pl1), Grille::WIDE.cols);
+        let mixers = [1, 2, 3, 4].map(|n| cols(Product::Mx1(n)));
+        assert_eq!(mixers, [21, 40, 59, 78]);
+    }
 
     #[test]
     fn a_bad_face_can_be_replaced_without_restarting_the_interface() {

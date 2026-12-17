@@ -220,18 +220,17 @@ pub fn show(
                 let live = product::face(ui, tokens, at, bench.product);
                 let faces = &mut middle.views.faces;
                 crate::faces::show(ui, bench.set.slot(), live, faces, asks);
-                band(ui, head, row, |ui| {
-                    wordmark(ui, tokens, &mut asks.actions);
-                    ui.label(Text::DesignPreview.name());
-                });
-                gear(ui, chassis.device, tokens, &mut asks.actions);
-                return;
+            } else {
+                body(ui, &chassis, tokens);
             }
-            body(ui, &chassis, tokens);
             band(ui, head, row, |ui| {
                 wordmark(ui, tokens, &mut asks.actions);
             });
             speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
+            if bench.product != Product::Gb1 {
+                gear(ui, chassis.device, tokens, &mut asks.actions);
+                return;
+            }
             let open = middle.views.panels;
             // The tiles stay in reach under the screensaver: ready to play.
             let tiles = (session, open);

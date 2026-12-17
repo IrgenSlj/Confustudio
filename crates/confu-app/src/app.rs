@@ -32,6 +32,7 @@ use crate::actions::Press;
 use crate::banks::{self, BankId};
 use crate::bar;
 use crate::card::Notes;
+use crate::chassis::Chassis;
 use crate::control::{Control, Held};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
@@ -506,6 +507,13 @@ impl App {
             product: self.set.product(),
             set: self.set,
         };
+        // Every product's speaker fills the head beside the wordmark.
+        let grille = self.panel.grille();
+        let cols = Chassis::of(bench.device).grille_cols(grille.pitch);
+        if cols != grille.cols {
+            self.panel = Panel::new(Grille { cols, ..grille });
+            self.speaker.fit(cols, now_ms);
+        }
         // A resting finger still holds its control, and its pad.
         for grip in &self.grips {
             self.session.hold(Actor::User, grip.gesture, now_ms);

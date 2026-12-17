@@ -120,6 +120,22 @@ impl Speaker {
         let showing = self.shows(now).is_some();
         self.still = still;
         self.pulse = None;
+        self.restart(showing, now);
+    }
+
+    /// Makes the display `width` holes across from `now`: a line still
+    /// showing starts over at the new width.
+    pub fn fit(&mut self, width: usize, now: f64) {
+        if width == self.width {
+            return;
+        }
+        let showing = self.shows(now).is_some();
+        self.width = width;
+        self.restart(showing, now);
+    }
+
+    /// Starts the line over from `now` if it was `showing`, else drops it.
+    fn restart(&mut self, showing: bool, now: f64) {
         let line = self.line.take().filter(|_| showing);
         if let Some(line) = line {
             let line = self.line(&line.text, now, line.idle);

@@ -39,6 +39,8 @@ const SCREW: f32 = 12.0;
 
 /// Around the speaker's grille inside its housing, the same on every side.
 const SPEAKER_PAD: Vec2 = vec2(10.0, 10.0);
+/// The head's room the wordmark keeps, left of the speaker's housing.
+const WORDMARK_ROOM: f32 = 358.0;
 
 /// The device's bands, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,6 +112,14 @@ impl Chassis {
     pub fn glass(&self) -> Rect {
         let s = self.screen;
         Rect::from_min_max(pos2(s.left() + TRANSPORT, s.top()), s.max)
+    }
+
+    /// How many holes across, `pitch` apart, the speaker's grille has: as
+    /// many as the head holds beside the wordmark, so every product's
+    /// speaker ends at the same margin, however wide the device.
+    pub fn grille_cols(&self, pitch: f32) -> usize {
+        let room = self.head.width() - WORDMARK_ROOM - 2.0 * SPEAKER_PAD.x;
+        (room / pitch).floor().max(0.0) as usize
     }
 
     /// The speaker's housing at the head's right for a grille `grille`
