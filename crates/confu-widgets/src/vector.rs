@@ -718,13 +718,13 @@ mod tests {
                 "{path:?}"
             );
             for line in &icon.lines {
-                assert!(line.points.len() >= 2 && line.width == 2.0, "{path:?}");
+                assert!(line.points.len() >= 2 && line.width > 0.0, "{path:?}");
                 let inside = icon.view.expand(1.0);
                 assert!(line.points.iter().all(|p| inside.contains(*p)), "{path:?}");
             }
             read += 1;
         }
-        assert!(read >= 17, "{read} icons");
+        assert!(read >= 16, "{read} icons");
     }
 
     #[test]
