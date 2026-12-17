@@ -212,8 +212,6 @@ pub fn show(
             let all = (ui.max_rect(), CornerRadius::ZERO);
             room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
             let at = (bench.device, bench.scale);
-            asks.actions
-                .extend(product::bar(ui, tokens, at, &bench.set));
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
@@ -294,6 +292,10 @@ pub fn show(
             let at = (chassis.device, bench.scale);
             crate::panel::show(ui, (middle.views, &middle.cx), at, keys, asks);
         });
+    // After the device, so the keyboard reaches the set's bar last.
+    let at = (bench.device, bench.scale);
+    asks.actions
+        .extend(product::bar(ui, tokens, at, &bench.set));
     bench_keys(ui, tokens, bench, asks);
 }
 

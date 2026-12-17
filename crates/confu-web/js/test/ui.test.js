@@ -112,10 +112,9 @@ test('the look the device switches to reaches the page to keep', () => {
   ui.ontheme = (name) => kept.push(name);
   let time = 0;
   ui.frame(time);
-  // The set's bar leads the keyboard order with six keys: the two decks,
-  // the shown one's cross, the mixer and the two to add. Then the
-  // wordmark: CONFU, then studio.
-  for (let i = 0; i < 8; i++) time = press(ui, 'Tab', 'Tab', time);
+  // The wordmark leads the keyboard order: CONFU, then studio.
+  time = press(ui, 'Tab', 'Tab', time);
+  time = press(ui, 'Tab', 'Tab', time);
   time = press(ui, 'Space', ' ', time);
   assert.deepEqual(kept, ['stage']);
   press(ui, 'Space', ' ', time);
