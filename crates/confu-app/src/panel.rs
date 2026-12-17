@@ -9,7 +9,7 @@
 //! or up to the side keys, one at a time. A veil over the rest holds the
 //! device still until a tap on it or Escape shuts the drawer.
 
-use confu_song::{Chain, descriptor};
+use confu_song::{BlockId, Chain, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -19,7 +19,7 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::LayoutJob;
 use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
-use crate::actions::{self, Actions};
+use crate::actions::{self, Actions, Press};
 use crate::app::Action;
 use crate::bar::word;
 use crate::board::{self, Board};
@@ -383,6 +383,15 @@ impl Instrument {
     pub fn pick(&mut self) {
         self.picker.open();
         self.roll = Roll::default();
+    }
+
+    /// Presses an action of `track` from the keyboard, as the panel next
+    /// shows. A delete asked out of sight, with the panel not `shown` or
+    /// the picker over it, asks again.
+    pub fn press(&mut self, track: BlockId, press: Press, shown: bool) {
+        let seen = shown && !self.picker.is_open();
+        self.picker = Picker::default();
+        self.actions.press(track, press, seen);
     }
 }
 

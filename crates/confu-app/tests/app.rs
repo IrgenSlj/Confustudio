@@ -2282,6 +2282,68 @@ fn keys_and_assistive_clicks_switch_pads() {
     assert_ne!(d.lit(2), was, "a screen reader's press");
 }
 
+/// D3, S1: with nothing focused the step keys first show the cursor, then
+/// move it along the track and round its ends, turning the page; Delete
+/// makes the cursor's step plain again.
+#[test]
+fn the_step_keys_show_the_cursor_then_move_it_through_every_bar() {
+    let mut d = Driver::new();
+    let before = d.app.session().project().clone();
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.focused(), Some(Text::Pad.with(1)), "the cursor shows");
+    assert_eq!(*d.app.session().project(), before, "and nothing changed");
+
+    // Two keys of the player's own, which a focused pad does not keep.
+    let kept = r#"{"version":1,"keys":{"PreviousStep":["Comma"],"NextStep":["Period"],"ToggleStep":["Slash"]}}"#;
+    d.app.settings(kept);
+    d.key("Period", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.focused(), Some(Text::Pad.with(2)));
+    let was = d.lit(1);
+    d.key("Slash", Modifiers::NONE);
+    assert_ne!(d.lit(1), was, "the cursor's step switches");
+    for _ in 0..2 {
+        d.key("Comma", Modifiers::NONE);
+        d.frame(Vec::new());
+    }
+    let (project, at) = (d.app.session().project(), d.app.session().selection());
+    let sequence = project.sequence(at.track().expect("a track"), at.pattern());
+    let length = sequence.expect("a sequence").length;
+    assert_eq!(
+        d.focused(),
+        Some(Text::Pad.with(length)),
+        "round to the end"
+    );
+    d.key("Period", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.focused(), Some(Text::Pad.with(1)), "and back");
+    // The pad's own arrows go round and turn the page too.
+    d.key("ArrowLeft", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.focused(), Some(Text::Pad.with(length)));
+    d.key("ArrowRight", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.focused(), Some(Text::Pad.with(1)));
+
+    if !d.lit(0) {
+        d.key("Enter", Modifiers::NONE);
+    }
+    let plain = d.plain();
+    let pad = d.pad(0);
+    d.fingers(&[(1, Phase::Down, pad)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, pad)]);
+    let over = d.centre(Text::StepVelocity.name());
+    d.wheel(over, vec2(0.0, -80.0));
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_ne!(d.step_at(0), Some(plain.clone()), "a locked step");
+    d.focus_on(&Text::Pad.with(1));
+    d.key("Delete", Modifiers::NONE);
+    assert_eq!(d.step_at(0), Some(plain), "Delete makes it plain");
+}
+
 /// S1: the step keys move the length by one and the preset keys to the
 /// next of 4, 16, 32 and 64; each is one undo step, and the dot display
 /// says the new length.
@@ -2687,6 +2749,13 @@ fn the_arrows_move_the_keys_an_octave() {
         d.tap(Text::OctaveDown.name());
     }
     assert!(!d.enabled(Text::OctaveDown.name()), "two down at most");
+    assert_eq!(d.key_at(low), Text::PlayNote.with("A-1"));
+    // The keyboard's own octave keys do the same.
+    d.key("Equals", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.key_at(low), Text::PlayNote.with("A0"));
+    d.key("Minus", Modifiers::NONE);
+    d.frame(Vec::new());
     assert_eq!(d.key_at(low), Text::PlayNote.with("A-1"));
 }
 
@@ -3789,6 +3858,63 @@ fn track_edits_persist_and_undo_restores_the_exact_lane() {
     let mut again = Driver::with(Project::from_json(&saved).expect("a project"), window);
     again.frame(Vec::new());
     assert!(again.shows("Pluck"), "the name saves with the song");
+}
+
+/// D3: F2 opens the track's name with all of it picked, to type over.
+/// Delete empties the picked steps; with none it asks, and pressed again
+/// deletes the track. The question mark shows the keys and shuts them.
+#[test]
+fn keys_rename_and_delete_the_track_and_show_the_keys() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.focus_track("Bass");
+    d.key("F2", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert_eq!(d.focused().as_deref(), Some(Text::TrackName.name()));
+    d.type_text("Pluck");
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.on("Pluck"), "typed over the old name");
+    d.key("KeyI", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::InstrumentPanel.name()));
+
+    // The picked steps go first; the track stays.
+    let count = d.app.session().project().tracks().len();
+    let lit = (0..16).find(|&n| d.lit(n)).expect("a lit pad");
+    let pad = d.pad(lit);
+    d.fingers(&[(1, Phase::Down, pad)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, pad)]);
+    assert_eq!(d.picks(), [lit]);
+    d.key("Delete", Modifiers::NONE);
+    assert!(!d.lit(lit), "the picked step is empty");
+    assert_eq!(d.app.session().project().tracks().len(), count);
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+
+    let before = d.app.session().project().clone();
+    d.key("Delete", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::ConfirmDelete.name()), "asked once more");
+    assert_eq!(*d.app.session().project(), before);
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::DeleteTrack.name()), "Escape takes it back");
+    d.key("Delete", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.key("Delete", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.app.session().project().tracks().len(), count - 1);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(*d.app.session().project(), before, "one undo step");
+
+    d.key("Slash", Modifiers::SHIFT);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::ResetKeys.name()), "the key list");
+    d.key("Slash", Modifiers::SHIFT);
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::ResetKeys.name()));
 }
 
 /// A held melodic step takes a chord on its Note bank, named as the

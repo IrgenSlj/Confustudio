@@ -777,7 +777,7 @@ struct Pad<'a> {
 
 /// The `index`th pad's id: by place, so the cursor stays put as the page
 /// turns.
-fn id(index: usize) -> Id {
+pub(crate) fn id(index: usize) -> Id {
     Id::unique(("pad", index))
 }
 
@@ -886,7 +886,8 @@ fn beat(pad: &Pad<'_>) -> Option<String> {
 
 /// The pad as a control for keys and assistive tools: focusable within
 /// the length and read as a toggle. Focused, it is the step cursor: the
-/// arrows move the focus among the pads, Enter or Space switches it.
+/// arrows move the focus among the pads, left and right on past the page
+/// shown, and Enter or Space switches it.
 fn control(
     ui: &Ui,
     rect: Rect,
@@ -928,7 +929,10 @@ fn control(
         .length()
         .saturating_sub(pad.step - pad.index)
         .min(PAGE);
-    let toggles = presses(ui, &r, pad.index, shown);
+    let (toggles, past) = presses(ui, &r, pad.index, shown);
+    if past != 0 {
+        asks.actions.push(Action::Cursor(past));
+    }
     // Each press switches it again: an even count leaves it.
     if toggles % 2 == 1 {
         asks.actions
@@ -938,11 +942,12 @@ fn control(
 
 /// The presses on the `index`th pad `r` this frame: assistive clicks, and
 /// focused, Enter or Space. Focused, the arrows move the focus among the
-/// first `shown` pads.
-fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> usize {
+/// first `shown` pads; with them, how far left or right they went past
+/// those, and 0 if they did not.
+fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> (usize, isize) {
     let clicks = ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));
     if !r.has_focus() {
-        return clicks;
+        return (clicks, 0);
     }
     let filter = EventFilter {
         horizontal_arrows: true,
@@ -952,7 +957,7 @@ fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> usize {
     ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
     // Taken, so the pad the focus moves to this frame does not move it
     // again.
-    let (moved, presses) = ui.input_mut(|i| {
+    let (across, rows, presses) = ui.input_mut(|i| {
         let mut n = |key| keys::take(i, Modifiers::NONE, key);
         let (right, left, down, up) = (
             n(Key::ArrowRight),
@@ -961,20 +966,17 @@ fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> usize {
             n(Key::ArrowUp),
         );
         let presses = keys::presses(i);
-        let signed =
-            |a: usize, b: usize| i32::try_from(a).unwrap_or(0) - i32::try_from(b).unwrap_or(0);
-        (
-            signed(right, left) + COLUMNS as i32 * signed(down, up),
-            presses,
-        )
+        let signed = |a: usize, b: usize| a as isize - b as isize;
+        (signed(right, left), signed(down, up), presses)
     });
-    if let Ok(to) = usize::try_from(index as i32 + moved)
-        && moved != 0
-        && to < shown
-    {
-        ui.memory_mut(|m| m.request_focus(id(to)));
+    let presses = clicks + presses;
+    let moved = across + COLUMNS as isize * rows;
+    match index.checked_add_signed(moved).filter(|&to| to < shown) {
+        Some(to) if moved != 0 => ui.memory_mut(|m| m.request_focus(id(to))),
+        None if rows == 0 => return (presses, across),
+        _ => {}
     }
-    clicks + presses
+    (presses, 0)
 }
 
 /// A key as it stands this frame.
@@ -1008,7 +1010,7 @@ fn play_control(ui: &Ui, rect: Rect, key: &Note, asks: &mut Asks) {
         }
         node.add_action(accesskit::Action::Click);
     });
-    if presses(ui, &r, key.index, PAGE) > 0 {
+    if presses(ui, &r, key.index, PAGE).0 > 0 {
         asks.actions.push(Action::Tap(key.index));
     }
 }

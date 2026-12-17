@@ -9,6 +9,8 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::epaint::StrokeKind;
+use egui::text_edit::TextEditState;
+use egui::text_selection::CCursorRange;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
@@ -20,6 +22,15 @@ const NAME: f32 = 112.0;
 const KEY: f32 = 104.0;
 const GAP: f32 = 8.0;
 
+/// An action of the track that a key command presses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    /// Type its name over.
+    Rename,
+    /// Delete track: asks, and pressed again deletes it.
+    Delete,
+}
+
 /// The track's actions, and what they hold between frames.
 #[derive(Default)]
 pub struct Actions {
@@ -27,6 +38,8 @@ pub struct Actions {
     typing: Option<(confu_song::BlockId, String)>,
     /// The track Delete track asks to confirm.
     deleting: Option<confu_song::BlockId>,
+    /// The action a key command pressed, and the track it is for.
+    pressed: Option<(confu_song::BlockId, Press)>,
     /// The colour key and its window.
     colour: Picker,
 }
@@ -49,6 +62,15 @@ impl Actions {
         }
     }
 
+    /// Presses an action of `track`, as the row next shows. A delete asked
+    /// that was not `seen` asks again.
+    pub fn press(&mut self, track: confu_song::BlockId, press: Press, seen: bool) {
+        if !seen {
+            self.deleting = None;
+        }
+        self.pressed = Some((track, press));
+    }
+
     /// The actions for `track` in the row `row`, the window's room `room`.
     pub fn show(
         &mut self,
@@ -58,19 +80,39 @@ impl Actions {
         tokens: &Tokens,
         asks: &mut Asks,
     ) {
+        // The pass that only measures a panel as it opens is hidden, and
+        // nothing hidden keeps the keyboard: the press waits for the next.
+        let pressed = (self.pressed.take_if(|_| !ui.is_sizing_pass()))
+            .filter(|&(seq, _)| seq == track.seq)
+            .map(|(_, press)| press);
+        if pressed == Some(Press::Rename) {
+            self.rename(ui, track);
+        }
         let name = Rect::from_min_size(row.min, vec2(NAME, row.height()));
         self.name(ui, name, track, tokens, asks);
         let key = Rect::from_min_size(pos2(name.right() + GAP, row.top()), vec2(KEY, row.height()));
         self.colour.show(ui, (key, room), track, tokens, asks);
         let delete = Rect::from_min_max(pos2(key.right() + GAP, row.top()), row.max);
-        self.delete(ui, delete, (project, track), tokens, asks);
+        let pressed = pressed == Some(Press::Delete);
+        self.delete(ui, (delete, pressed), (project, track), tokens, asks);
+    }
+
+    /// Puts the keyboard in the name field with the whole name picked, so
+    /// that typing replaces it.
+    fn rename(&mut self, ui: &Ui, track: &Track) {
+        let id = name_id();
+        let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        let all = CCursorRange::select_all_str(&track.name);
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+        self.typing = Some((track.seq, track.name.clone()));
+        ui.memory_mut(|m| m.request_focus(id));
     }
 
     /// The name field: Enter or a tap away renames the track; Escape, or
     /// a name left empty, keeps the name it had.
     fn name(&mut self, ui: &mut Ui, rect: Rect, track: &Track, tokens: &Tokens, asks: &mut Asks) {
         let c = &tokens.colours;
-        let id = Id::unique("track name");
         if self
             .typing
             .as_ref()
@@ -82,7 +124,7 @@ impl Actions {
             return;
         };
         let edit = TextEdit::singleline(draft)
-            .id(id)
+            .id(name_id())
             .char_limit(TRACK_NAME)
             .font(FontId::proportional(tokens.styles.ui_13.size))
             .text_color(colour(c.ink))
@@ -105,12 +147,13 @@ impl Actions {
         self.typing = None;
     }
 
-    /// Delete track: the first press asks, the second deletes the track
-    /// and, when no other track plays it, its voice. The last track stays.
+    /// Delete track, `pressed` by its key command or here: the first press
+    /// asks, the second deletes the track and, when no other track plays
+    /// it, its voice. The last track stays.
     fn delete(
         &mut self,
         ui: &Ui,
-        rect: Rect,
+        (rect, pressed): (Rect, bool),
         (project, track): (&Project, &Track),
         tokens: &Tokens,
         asks: &mut Asks,
@@ -132,7 +175,7 @@ impl Actions {
             (enabled, asking),
             tokens,
         );
-        if !enabled || !r.clicked() {
+        if !enabled || !(pressed || r.clicked()) {
             return;
         }
         if !asking {
@@ -154,6 +197,11 @@ impl Actions {
         };
         asks.actions.push(Action::Edit(command));
     }
+}
+
+/// The name field's id.
+fn name_id() -> Id {
+    Id::unique("track name")
 }
 
 /// A key with words on it, `id` and `words`, filling `rect` less its

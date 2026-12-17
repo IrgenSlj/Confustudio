@@ -28,6 +28,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::actions::Press;
 use crate::banks::{self, BankId};
 use crate::bar;
 use crate::card::Notes;
@@ -41,7 +42,7 @@ use crate::panel::Panels;
 use crate::play::{self, Function, Modes, Sound, Sounding};
 use crate::product::{Change, Product, Set};
 use crate::saver::{self, Saver};
-use crate::seq::{Focus, Kicks};
+use crate::seq::{self, Focus, Kicks};
 use crate::settings::Settings;
 use crate::sheet::{self, Sheet};
 use crate::speaker::{self, Deck, Speaker};
@@ -124,6 +125,11 @@ pub enum Action {
     Panels(Panels),
     /// Open the instrument panel at the machine picker, to add a track.
     Pick,
+    /// Open the instrument panel and press this action of its track.
+    Press(Press),
+    /// Move the step cursor by this many steps, round the track's ends,
+    /// turning the bar with it; on no pad yet, only show it.
+    Cursor(isize),
     /// Turn the screen's slider wheel to this bank: no undo step.
     Bank(BankId),
     /// Change what the person works on.
@@ -1016,6 +1022,16 @@ impl App {
         core::mem::replace(&mut self.views.panels, open) != open
     }
 
+    /// The step under the step cursor: the pad with the focus, while the
+    /// pads are steps.
+    fn cursor(&self) -> Option<usize> {
+        let focus = Focus::of(&self.session).filter(|f| !self.modes.keys(f.track))?;
+        let focused = self.ctx.memory(|m| m.focused())?;
+        let index = (0..PAGE).find(|&n| seq::id(n) == focused)?;
+        let step = self.session.selection().bar() * PAGE + index;
+        (step < focus.length()).then_some(step)
+    }
+
     /// What a key command asks of the session. Commands whose view is
     /// not built yet ask nothing.
     fn keyed(&self, command: keys::Command) -> Option<Action> {
@@ -1103,7 +1119,53 @@ impl App {
                 tracks.get(to)?;
                 strip::move_to(track, to)
             }
-            _ => return None,
+            K::Hints => match self.sheet {
+                Some(Sheet::Keyboard { .. }) => Action::Sheet(None),
+                _ => Action::Sheet(Some(Sheet::Keyboard { listening: None })),
+            },
+            // The rest edit what a sheet would cover.
+            _ if self.sheet.is_some() => return None,
+            K::PreviousStep | K::NextStep | K::ToggleStep => {
+                let focus = Focus::of(&self.session)?;
+                if self.views.area != Area::Sequencer || self.modes.keys(focus.track) {
+                    return None;
+                }
+                match (command, self.cursor()) {
+                    (_, None) => Action::Cursor(0),
+                    (K::PreviousStep, _) => Action::Cursor(-1),
+                    (K::NextStep, _) => Action::Cursor(1),
+                    (_, Some(step)) => Action::Edit(focus.toggle(step, &self.modes)),
+                }
+            }
+            K::OctaveDown | K::OctaveUp => {
+                if !self.modes.keys(Focus::of(&self.session)?.track) {
+                    return None;
+                }
+                Action::Function(match command {
+                    K::OctaveUp => Function::Up,
+                    _ => Function::Down,
+                })
+            }
+            K::Rename => Action::Press(Press::Rename),
+            // The picked steps, else the cursor's, else the track, which
+            // asks once more.
+            K::Delete => match self.views.area {
+                Area::Sequencer if !self.session.selection().picks().is_empty() => Action::Clear,
+                Area::Sequencer | Area::Mixer => match self.cursor() {
+                    Some(step) => {
+                        let focus = Focus::of(&self.session)?;
+                        focus.step(step)?;
+                        Action::Edit(focus.reset(step))
+                    }
+                    None => Action::Press(Press::Delete),
+                },
+                _ => return None,
+            },
+            // Their views are not built yet.
+            K::Show(keys::View::Roll | keys::View::Automation)
+            | K::Master
+            | K::Save
+            | K::Export => return None,
         })
     }
 
@@ -1306,6 +1368,31 @@ impl App {
                     ..self.views.panels
                 };
                 self.open(open);
+                true
+            }
+            Action::Press(press) => {
+                let Some(track) = self.session.selection().track() else {
+                    return false;
+                };
+                let shown = self.views.panels.instrument;
+                self.views.instrument.press(track, press, shown);
+                self.open(Panels {
+                    instrument: true,
+                    ..self.views.panels
+                });
+                true
+            }
+            Action::Cursor(by) => {
+                let Some(length) = Focus::of(&self.session).map(|f| f.length()) else {
+                    return false;
+                };
+                let to = match self.cursor() {
+                    Some(step) => (step as isize + by).rem_euclid(length as isize) as usize,
+                    None => self.session.selection().bar() * PAGE,
+                };
+                self.views.seq.pinned = true;
+                self.session.select(Select::Bar(to / PAGE));
+                (self.ctx).memory_mut(|m| m.request_focus(seq::id(to % PAGE)));
                 true
             }
             Action::Cue(cue) => self.session.cue_to(cue),
