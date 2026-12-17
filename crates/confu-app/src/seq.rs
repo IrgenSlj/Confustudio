@@ -15,6 +15,7 @@ use confu_song::{
     slot_of,
 };
 use confu_widgets::paint;
+use confu_widgets::print::Dotted;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Colours, Layer, Rgba, Tokens};
@@ -843,6 +844,18 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
         ring(&painter, rect, 0.0, NOW_MILK, c.milk_50);
         ring(&painter, rect, NOW_MILK, NOW_LED, light[1]);
     }
+    // The printed dots, white over a lit pad.
+    let lit = pad.on.is_some() && pad.within;
+    let print = Dotted {
+        pitch: tokens.sizes.pad_dot_pitch,
+        size: tokens.sizes.pad_dot_size,
+    };
+    print.paint(
+        &painter,
+        (rect, CORNERS),
+        if lit { c.pad_dot_lit } else { c.pad_dot },
+        rect.min,
+    );
     let ring = if ui.memory(|m| m.has_focus(id(pad.index))) {
         Some(c.focus)
     } else {
@@ -851,7 +864,6 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
     if let Some(ink) = ring {
         outline(&painter, rect, ink);
     }
-    let lit = pad.on.is_some() && pad.within;
     let ink = colour(if lit { c.milk_50 } else { c.pad_ink });
     let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
     painter.text(

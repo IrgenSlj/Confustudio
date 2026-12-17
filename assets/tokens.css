@@ -117,6 +117,7 @@
   --skin-glow: #ffffffe6;
   --pad-dot: #39373629;
   --pad-dot-lit: #ffffff59;
+  --room-dot: #3937361f;
   --tab: var(--pal-recess);
   --add-line: var(--pal-pebble);
   --strip-dark: var(--pal-ink-800);
@@ -311,6 +312,7 @@
   --skin-glow: #ffffffcc;
   --pad-dot: #39373629;
   --pad-dot-lit: #ffffff59;
+  --room-dot: #6f95ff14;
   --tab: var(--pal-stage-key-side);
   --add-line: var(--pal-slate);
   --strip-dark: var(--pal-ink-800);
@@ -365,6 +367,10 @@
   --side-panel: 300px;
   --roll-row: 14px;
   --speaker-pitch: 7px;
+  --room-dot-pitch: 14px;
+  --room-dot-size: 2.2px;
+  --pad-dot-pitch: 4px;
+  --pad-dot-size: 1px;
   --dock: 84px;
   --dur-press: 50ms;
   --dur-snap: 90ms;

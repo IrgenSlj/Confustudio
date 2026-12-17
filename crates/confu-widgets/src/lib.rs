@@ -4,6 +4,7 @@
 
 pub mod dots;
 pub mod paint;
+pub mod print;
 pub mod strings;
 pub mod style;
 pub mod tokens;

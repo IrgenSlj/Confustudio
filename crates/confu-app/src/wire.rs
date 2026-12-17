@@ -7,8 +7,8 @@
 use egui::epaint::{ImageData, Primitive};
 use egui::{
     CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
-    RawInput, Rect, TextureFilter, TextureId, TouchDeviceId, TouchId, TouchPhase, ViewportId, pos2,
-    vec2,
+    RawInput, Rect, TextureFilter, TextureId, TextureWrapMode, TouchDeviceId, TouchId, TouchPhase,
+    ViewportId, pos2, vec2,
 };
 
 use confu_engine::status::Status;
@@ -115,9 +115,10 @@ pub mod input {
 
 /// Output kinds, app to page.
 pub mod output {
-    /// `id, x, y, width, height, whole, linear: u32`, then RGBA8 rows,
+    /// `id, x, y, width, height, whole, flags: u32`, then RGBA8 rows,
     /// premultiplied, in gamma space. `whole` replaces the texture at the
-    /// new size; otherwise the rows patch it at `x, y`.
+    /// new size; otherwise the rows patch it at `x, y`. Flag 1 filters it
+    /// linearly, flag 2 repeats it past its edges.
     pub const TEXTURE_SET: u16 = 1;
     /// `id: u32`.
     pub const TEXTURE_FREE: u16 = 2;
@@ -546,7 +547,8 @@ pub fn write(mut frame: Frame, messages: &[Message], mirror: &[u8], out: &mut Ve
                 w as u32,
                 h as u32,
                 u32::from(delta.pos.is_none()),
-                u32::from(delta.options.magnification == TextureFilter::Linear),
+                u32::from(delta.options.magnification == TextureFilter::Linear)
+                    | u32::from(delta.options.wrap_mode == TextureWrapMode::Repeat) << 1,
             ] {
                 b.extend_from_slice(&n.to_le_bytes());
             }

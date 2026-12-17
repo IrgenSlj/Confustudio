@@ -606,6 +606,7 @@ groups! {
         skin_glow: Colour = "skin-glow",
         pad_dot: Colour = "pad-dot",
         pad_dot_lit: Colour = "pad-dot-lit",
+        room_dot: Colour = "room-dot",
         tab: Colour = "tab",
         add_line: Colour = "add-line",
         strip_dark: Colour = "strip-dark",
@@ -666,6 +667,10 @@ groups! {
         side_panel: Length = "side-panel",
         roll_row: Length = "roll-row",
         speaker_pitch: Length = "speaker-pitch",
+        room_dot_pitch: Length = "room-dot-pitch",
+        room_dot_size: Length = "room-dot-size",
+        pad_dot_pitch: Length = "pad-dot-pitch",
+        pad_dot_size: Length = "pad-dot-size",
         dock: Length = "dock",
     }
 

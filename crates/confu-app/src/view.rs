@@ -13,6 +13,7 @@ use confu_song::{BlockId, Command, Project, TEMPO_RANGE};
 use confu_surface::Policy;
 use confu_widgets::dots::{Led, Panel};
 use confu_widgets::paint;
+use confu_widgets::print::Dotted;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Rgba, Tokens};
@@ -195,6 +196,13 @@ pub fn show(
         .frame(egui::Frame::NONE.fill(colour(c.surface)))
         .show(ui, |ui| {
             let chassis = Chassis::of(bench.device);
+            // The room's printed grid, placed from the device's corner.
+            let room = Dotted {
+                pitch: tokens.sizes.room_dot_pitch,
+                size: tokens.sizes.room_dot_size,
+            };
+            let all = (ui.max_rect(), CornerRadius::ZERO);
+            room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
             body(ui, &chassis, tokens);
             let row = egui::Layout::left_to_right(egui::Align::Center);
             let head = chassis.head;

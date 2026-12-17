@@ -165,11 +165,11 @@ export class Painter {
 
   /** Sets a texture, whole or a patch of it. */
   setTexture(v, at, len) {
-    const [id, x, y, w, h, whole, linear] = [0, 4, 8, 12, 16, 20, 24].map((o) => v.getUint32(at + o, true));
+    const [id, x, y, w, h, whole, flags] = [0, 4, 8, 12, 16, 20, 24].map((o) => v.getUint32(at + o, true));
     if (len < 28 + w * h * 4) throw new Error('a texture record is short');
     const pixels = new Uint8Array(v.buffer, v.byteOffset + at + 28, w * h * 4);
     if (whole) {
-      const shadow = { w, h, linear, pixels: pixels.slice() };
+      const shadow = { w, h, flags, pixels: pixels.slice() };
       this.shadows.set(id, shadow);
       this.upload(id, shadow);
       return;
@@ -186,18 +186,20 @@ export class Painter {
   }
 
   /** Uploads a texture whole. */
-  upload(id, { w, h, linear, pixels }) {
+  upload(id, { w, h, flags, pixels }) {
     const gl = this.gl;
     let texture = this.textures.get(id);
     if (!texture) this.textures.set(id, (texture = gl.createTexture()));
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    const filter = linear ? gl.LINEAR : gl.NEAREST;
+    // Flag 1 filters linearly, flag 2 repeats past the edges.
+    const filter = flags & 1 ? gl.LINEAR : gl.NEAREST;
+    const wrap = flags & 2 ? gl.REPEAT : gl.CLAMP_TO_EDGE;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   }
 
