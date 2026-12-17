@@ -556,6 +556,30 @@ typed groups:
 - The look is a setting of the device, never song data: the wordmark
   switches it and the host keeps it for the next visit.
 
+**Boards.** The sister faces, PL-1 and MX-1 with one to four channels,
+are drawn from the design hand-off by the board painter in
+`confu-widgets` (`board.rs`), not by hand-placed widgets:
+- A board file in `assets/boards/` is one paint list for both looks,
+  one item a line. A colour both looks share is written once; a token's
+  colour is `var(--name)`, so a token sheet or a skin retints it; any
+  other is `pair(studio, stage)`. An item's `stage` field holds what
+  the stage look changes in its shape. `board::look` resolves a list
+  for the theme in use before it is read.
+- egui has no gradients or inner shadows, so the painter meshes each
+  box as rings of points round its outline. The shapes are kept until
+  the place or the pixel density changes.
+- A control sheet beside each face (`*-controls.json`) names the
+  controls and their drawn states. The face is painted less the
+  controls a finger works; `confu-app`'s `sisters` module draws those
+  from their states each frame. MX-1 with three channels is cut from
+  four.
+- The faces cost nothing until shown: the web build serves their files
+  under `boards/`, the page fetches them when idle and hands each in
+  through `ui_board`; native builds include them.
+- The set's bar above the device chooses what the bench shows (view
+  state, never song data). The modules, the rack, the set clock and the
+  loop from GB-1's takes to PL-1 are in [the sister products](SISTERS.md).
+
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is our own hidden DOM
 mirror of the AccessKit tree.
