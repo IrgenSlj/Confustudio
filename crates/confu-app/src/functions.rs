@@ -18,7 +18,7 @@ use egui::{
 use crate::app::Action;
 use crate::pads::{COLUMNS, Grid, KEY_SPACE as SPLIT, PAGE};
 use crate::play::{Function, Modes, REACH, Velocity};
-use crate::seq::{CORNERS, Focus, PAD_SHADOW, mix, tray_fill};
+use crate::seq::{CORNERS, Focus, PAD_SHADOW, mix};
 use crate::view;
 
 /// A whole key's legend stacks its mark over its label this far apart; a
@@ -34,7 +34,7 @@ const TRACKING: f32 = 0.06;
 const ARROW: Vec2 = vec2(14.0, 11.0);
 /// A whole key's LED lies flat; a half key's stands.
 const LED: Vec2 = vec2(28.0, 6.0);
-const HALF_LED: Vec2 = vec2(6.0, 14.0);
+const HALF_LED: Vec2 = vec2(5.0, 15.0);
 /// Chords has two LEDs this far apart: more than one note.
 const LED_PAIR: f32 = 14.0;
 const LED_GLOW: f32 = 10.0;
@@ -252,7 +252,7 @@ fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgb
             rect,
             key.enabled,
             (mix(c.dark_key, led, LIT), &shadow),
-            c.recess,
+            c.fn_column,
         );
     } else {
         body(
@@ -260,11 +260,14 @@ fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgb
             rect,
             key.enabled,
             (c.dark_key, &PAD_SHADOW),
-            c.recess,
+            c.fn_column,
         );
     }
+    // A switch that is off reads dim; an action or a switch on, light.
     let ink = if lit {
         Color32::WHITE
+    } else if key.on == Some(false) {
+        colour(c.fn_ink_off)
     } else {
         colour(c.dark_key_ink)
     };
@@ -288,13 +291,13 @@ fn body(
     rect: Rect,
     enabled: bool,
     (fill, shadow): (Rgba, &[Layer]),
-    recess: Rgba,
+    column: Rgba,
 ) {
     if enabled {
         paint::rounded_box(painter, rect, CORNERS, fill, shadow);
         return;
     }
-    let fill = mix(tray_fill(recess), fill, IDLE);
+    let fill = mix(column, fill, IDLE);
     let shadow: Vec<Layer> = (shadow.iter())
         .map(|l| Layer {
             colour: Rgba {
@@ -404,7 +407,7 @@ fn lamp(painter: &Painter, rect: Rect, on: bool, led: Rgba, tokens: &Tokens) {
         };
         paint::rounded_box(painter, rect, round, led, &[glow]);
     } else {
-        paint::rounded_box(painter, rect, round, tokens.colours.grey_300, &[]);
+        paint::rounded_box(painter, rect, round, tokens.colours.fn_marker_off, &[]);
     }
 }
 

@@ -105,8 +105,7 @@ pub(crate) const PAD_SHADOW: [Layer; 3] = [
 ];
 const BEAT_LINE: f32 = 0.3;
 const OUT_SHADOW: [Layer; 1] = [layer(true, [0.0, -2.0], 0.0, 0.0, 0x00_00_00_14)];
-/// The function keys' tray: darker than the well, ribbed, sunk.
-const TRAY_SHADE: f32 = 0.55;
+/// The function keys' tray: ribbed, sunk.
 const TRAY_SHADOW: [Layer; 1] = [layer(true, [0.0, 1.0], 3.0, 0.0, 0x00_00_00_4d)];
 const RIB: Rgba = Rgba::hex(0xff_ff_ff_08);
 const RIB_EVERY: f32 = 3.0;
@@ -686,7 +685,7 @@ fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: &mut Asks) 
         c.recess,
         &tokens.shadows.well,
     );
-    tray(ui, &grid, c.recess);
+    tray(ui, &grid, c.fn_column);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
     let playing_bar = playing.map(|step| step / PAGE);
@@ -743,15 +742,10 @@ fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: &mut Asks) 
     }
 }
 
-/// The function keys' tray: a ribbed recess with a rim around it.
-/// The tray's colour, from the well's.
-pub(crate) fn tray_fill(recess: Rgba) -> Rgba {
-    mix(recess, Rgba::hex(0x00_00_00_ff), 1.0 - TRAY_SHADE)
-}
-
-fn tray(ui: &Ui, grid: &Grid, recess: Rgba) {
+/// The function keys' tray: a ribbed recess in the column's colour with a
+/// rim around it.
+fn tray(ui: &Ui, grid: &Grid, fill: Rgba) {
     let (painter, rect) = (ui.painter(), grid.functions);
-    let fill = tray_fill(recess);
     let rim = CornerRadius::same(TRAY_CORNER + KEY_SPACE as u8);
     painter.rect_filled(grid.tray, rim, colour(fill));
     let corners = CornerRadius::same(TRAY_CORNER);
