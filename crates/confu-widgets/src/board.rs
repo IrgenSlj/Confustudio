@@ -1000,6 +1000,11 @@ mod tests {
 mod hand_off {
     use super::*;
 
+    const SHEETS: [&str; 2] = [
+        include_str!("../../../assets/boards/pl1-controls.json"),
+        include_str!("../../../assets/boards/mx1-controls.json"),
+    ];
+
     const JSON: [&str; 4] = [
         include_str!("../../../assets/boards/pl1.json"),
         include_str!("../../../assets/boards/mx1-1ch.json"),
@@ -1028,8 +1033,54 @@ mod hand_off {
             pairs += json.matches("pair(").count();
             tokens += json.matches("var(--").count();
         }
-        assert!(pairs <= 1017, "{pairs} pairs: lower the bound");
-        assert!(tokens >= 739, "{tokens} tokens");
+        assert!(pairs <= 969, "{pairs} pairs: lower the bound");
+        assert!(tokens >= 758, "{tokens} tokens");
+    }
+
+    #[test]
+    fn a_board_names_the_shadows_it_shares() {
+        use crate::tokens::{STAGE, STUDIO};
+        let looks = [STUDIO, STAGE].map(|t| Tokens::built_in(t).unwrap());
+        for json in JSON {
+            let raw = confu_json::parse(json).unwrap();
+            let [studio, stage] = looks.each_ref().map(|t| look(json, t).unwrap());
+            let read = |root: &Value, i: usize| {
+                layers(items(root).unwrap()[i].get("shadows"), 1.0).unwrap()
+            };
+            for (i, item) in items(&raw).unwrap().iter().enumerate() {
+                if !matches!(item.get("shadows"), Some(Value::Array(_))) {
+                    continue;
+                }
+                let own = [read(&studio, i), read(&stage, i)];
+                for name in Tokens::shadow_names() {
+                    let copies = (looks.iter().zip(&own)).all(|(t, o)| t.shadow(name) == Some(o));
+                    assert!(!copies, "item {i} copies --{name}: name it");
+                }
+            }
+        }
+        // A sheet's states paint each look on its own side.
+        for sheet in SHEETS {
+            let sheet = confu_json::parse(sheet).unwrap();
+            let styles = sheet.get("styles").and_then(Value::as_object).unwrap();
+            let states = styles
+                .iter()
+                .filter_map(|(_, s)| s.get("states")?.as_object());
+            for (state, paints) in states.flatten() {
+                for (t, side) in looks.iter().zip(["studio", "stage"]) {
+                    let paints = paints.get(side).and_then(Value::as_array);
+                    for p in paints.into_iter().flatten() {
+                        let Some(own @ Value::Array(_)) = p.get("shadows") else {
+                            continue;
+                        };
+                        let own = layers(Some(own), 1.0).unwrap();
+                        for name in Tokens::shadow_names() {
+                            let copies = t.shadow(name) == Some(&own);
+                            assert!(!copies, "{state} {side} copies --{name}: name it");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

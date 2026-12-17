@@ -38,7 +38,7 @@ impl Board {
         let stage = tokens.theme == STAGE;
         let mut board = Self::read(&root)?;
         let items = super::items(&root)?;
-        let sheet = confu_json::parse(sheet).map_err(Error::Json)?;
+        let sheet = super::look::sheet(sheet, tokens)?;
         let styles =
             (sheet.get("styles").and_then(Value::as_object)).ok_or(Error::Sheet("styles"))?;
         let side = if stage { "stage" } else { "studio" };

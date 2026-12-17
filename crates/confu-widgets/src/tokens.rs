@@ -248,6 +248,10 @@ trait Kind {
     fn rgba(_value: &Self::Out) -> Option<Rgba> {
         None
     }
+    /// `value` where it is a shadow.
+    fn layers(_value: &Self::Out) -> Option<&[Layer]> {
+        None
+    }
 }
 
 struct Colour;
@@ -360,6 +364,9 @@ impl Kind for Fonts {
 
 impl Kind for Shadow {
     type Out = Vec<Layer>;
+    fn layers(value: &Vec<Layer>) -> Option<&[Layer]> {
+        Some(value)
+    }
     fn read(text: &str) -> Option<Vec<Layer>> {
         if text == "none" {
             return Some(Vec::new());
@@ -507,6 +514,16 @@ macro_rules! groups {
                 fn colour(&self, css: &str) -> Option<Rgba> {
                     match css {
                         $($css => <$kind as Kind>::rgba(&self.$field),)*
+                        _ => None,
+                    }
+                }
+
+                /// The shadow token `--css` names, if this group has it.
+                #[allow(dead_code, reason = "a board's shadows are the theme's")]
+                #[allow(unreachable_patterns, reason = "a group may hold no shadow")]
+                fn layers(&self, css: &str) -> Option<&[Layer]> {
+                    match css {
+                        $($css => <$kind as Kind>::layers(&self.$field),)*
                         _ => None,
                     }
                 }
@@ -971,6 +988,17 @@ impl Tokens {
                     .position(|&p| p == name)
                     .map(|i| self.palette[i])
             })
+    }
+
+    /// The theme's shadow token `--name` names: a board's shadows take
+    /// these, never a pedal's.
+    pub fn shadow(&self, name: &str) -> Option<&[Layer]> {
+        self.shadows.layers(name)
+    }
+
+    /// The names [`Tokens::shadow`] knows.
+    pub fn shadow_names() -> &'static [&'static str] {
+        Shadows::NAMES
     }
 
     /// The names a board's colours may take, roles first: the device's
