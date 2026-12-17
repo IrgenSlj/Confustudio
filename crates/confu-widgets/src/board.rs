@@ -14,10 +14,12 @@
 //! moved by the shadow's offset, its blur a ramp.
 
 mod cut;
+mod look;
 mod mesh;
 mod sheet;
 mod svg;
 
+pub use look::{hex, look};
 pub use sheet::{Kind, UNLIT};
 
 use std::sync::Arc;
@@ -33,7 +35,7 @@ use confu_json::Value;
 
 use crate::print::Hatched;
 use crate::style::colour;
-use crate::tokens::{Layer, Rgba};
+use crate::tokens::{Layer, Rgba, Tokens};
 use crate::vector::Icon;
 
 /// A product's face: its size and its looks in paint order.
@@ -280,9 +282,9 @@ pub enum Error {
 }
 
 impl Board {
-    /// Reads a hand-off's paint list.
-    pub fn parse(json: &str) -> Result<Self, Error> {
-        Self::read(&confu_json::parse(json).map_err(Error::Json)?)
+    /// Reads a paint list in `tokens`' look.
+    pub fn parse(json: &str, tokens: &Tokens) -> Result<Self, Error> {
+        Self::read(&look(json, tokens)?)
     }
 
     /// Reads a parsed paint list.
@@ -998,21 +1000,41 @@ mod tests {
 mod hand_off {
     use super::*;
 
-    const BOARDS: [&str; 8] = [
-        include_str!("../../../assets/boards/pl1-studio.json"),
-        include_str!("../../../assets/boards/pl1-stage.json"),
-        include_str!("../../../assets/boards/mx1-1ch-studio.json"),
-        include_str!("../../../assets/boards/mx1-1ch-stage.json"),
-        include_str!("../../../assets/boards/mx1-2ch-studio.json"),
-        include_str!("../../../assets/boards/mx1-2ch-stage.json"),
-        include_str!("../../../assets/boards/mx1-4ch-studio.json"),
-        include_str!("../../../assets/boards/mx1-4ch-stage.json"),
+    const JSON: [&str; 4] = [
+        include_str!("../../../assets/boards/pl1.json"),
+        include_str!("../../../assets/boards/mx1-1ch.json"),
+        include_str!("../../../assets/boards/mx1-2ch.json"),
+        include_str!("../../../assets/boards/mx1-4ch.json"),
     ];
+
+    /// Each board in each look, with its paint list.
+    fn boards() -> impl Iterator<Item = (Board, &'static str)> {
+        use crate::tokens::{STAGE, STUDIO};
+        let looks = [STUDIO, STAGE].map(|t| Tokens::built_in(t).unwrap());
+        (JSON.iter()).flat_map(move |json| {
+            looks
+                .iter()
+                .map(|t| (Board::parse(json, t).unwrap(), *json))
+                .collect::<Vec<_>>()
+        })
+    }
+
+    #[test]
+    fn the_colours_no_token_names_only_fall() {
+        // A pair names two colours no token holds; as tokens take them
+        // the count falls, and it may not rise.
+        let (mut pairs, mut tokens) = (0, 0);
+        for json in JSON {
+            pairs += json.matches("pair(").count();
+            tokens += json.matches("var(--").count();
+        }
+        assert!(pairs <= 1017, "{pairs} pairs: lower the bound");
+        assert!(tokens >= 792, "{tokens} tokens");
+    }
 
     #[test]
     fn every_hand_off_board_reads_whole() {
-        for json in BOARDS {
-            let board = Board::parse(json).unwrap();
+        for (board, json) in boards() {
             let items = confu_json::parse(json).unwrap();
             let items = items.get("items").and_then(Value::as_array).unwrap();
             // Every item past the chassis draws something, but a group.
@@ -1029,8 +1051,7 @@ mod hand_off {
 
     #[test]
     fn every_label_has_room_for_a_letter_a_char_wide() {
-        for json in BOARDS {
-            let board = Board::parse(json).unwrap();
+        for (board, _) in boards() {
             for l in board.looks.iter().filter_map(|l| match &l.look {
                 Look::Text(t) => Some(t),
                 _ => None,
@@ -1043,8 +1064,7 @@ mod hand_off {
 
     #[test]
     fn the_chassis_is_the_first_twelve_items() {
-        for json in BOARDS {
-            let board = Board::parse(json).unwrap();
+        for (board, _) in boards() {
             let body = board.looks.iter().find(|l| l.item == 1).unwrap();
             let Look::Box(b) = &body.look else {
                 panic!("body")

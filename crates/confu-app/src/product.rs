@@ -10,7 +10,7 @@ use egui::{Align2, FontFamily, Id, Order, Pos2, Rect, Stroke, TextureHandle, Ui,
 
 use confu_widgets::board::{Board, Faces};
 use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::{STAGE, Tokens};
+use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
 use crate::app::Action;
 use crate::sisters::{self, Live};
@@ -112,54 +112,30 @@ pub fn switch(
 
 /// The board of `product` in the stage look or the studio one, with its
 /// control sheet, read on first use and kept; GB-1 draws itself and has
-/// none.
+/// none. Its colours take the built-in tokens.
 pub(crate) fn board(product: Product, stage: bool) -> Option<&'static Board> {
     static BOARDS: [OnceLock<Option<Board>>; 8] = [const { OnceLock::new() }; 8];
     const PLAYER: &str = include_str!("../../../assets/boards/pl1-controls.json");
     const MIXER: &str = include_str!("../../../assets/boards/mx1-controls.json");
-    let (at, json, sheet) = match (product, stage) {
-        (Product::Player, false) => (
-            0,
-            include_str!("../../../assets/boards/pl1-studio.json"),
-            PLAYER,
-        ),
-        (Product::Player, true) => (
-            1,
-            include_str!("../../../assets/boards/pl1-stage.json"),
-            PLAYER,
-        ),
-        (Product::Mixer(1), false) => (
+    let (at, json, sheet) = match product {
+        Product::Player => (0, include_str!("../../../assets/boards/pl1.json"), PLAYER),
+        Product::Mixer(1) => (
             2,
-            include_str!("../../../assets/boards/mx1-1ch-studio.json"),
+            include_str!("../../../assets/boards/mx1-1ch.json"),
             MIXER,
         ),
-        (Product::Mixer(1), true) => (
-            3,
-            include_str!("../../../assets/boards/mx1-1ch-stage.json"),
-            MIXER,
-        ),
-        (Product::Mixer(2), false) => (
+        Product::Mixer(2) => (
             4,
-            include_str!("../../../assets/boards/mx1-2ch-studio.json"),
+            include_str!("../../../assets/boards/mx1-2ch.json"),
             MIXER,
         ),
-        (Product::Mixer(2), true) => (
-            5,
-            include_str!("../../../assets/boards/mx1-2ch-stage.json"),
-            MIXER,
-        ),
-        (Product::Mixer(4), false) => (
+        Product::Mixer(4) => (
             6,
-            include_str!("../../../assets/boards/mx1-4ch-studio.json"),
-            MIXER,
-        ),
-        (Product::Mixer(4), true) => (
-            7,
-            include_str!("../../../assets/boards/mx1-4ch-stage.json"),
+            include_str!("../../../assets/boards/mx1-4ch.json"),
             MIXER,
         ),
         // The design draws no three-channel mixer: four less the last.
-        (Product::Mixer(3), stage) => {
+        Product::Mixer(3) => {
             static THREE: [OnceLock<Option<Board>>; 2] = [const { OnceLock::new() }; 2];
             let four = board(Product::Mixer(4), stage)?;
             let three = THREE[usize::from(stage)].get_or_init(|| four.without_channel(4));
@@ -167,8 +143,11 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<&'static Board> {
         }
         _ => return None,
     };
-    let read = || Board::parse_with(json, sheet, stage).ok();
-    BOARDS[at].get_or_init(read).as_ref()
+    let read = || {
+        let tokens = Tokens::built_in(if stage { STAGE } else { STUDIO }).ok()?;
+        Board::parse_with(json, sheet, &tokens).ok()
+    };
+    BOARDS[at + usize::from(stage)].get_or_init(read).as_ref()
 }
 
 /// A face painted once for a place and a zoom, and the ramps it reads.

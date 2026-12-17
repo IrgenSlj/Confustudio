@@ -184,8 +184,12 @@ fn narrow(p: &mut Placed, by: f32) {
 mod tests {
     use super::*;
 
-    const FOUR: &str = include_str!("../../../../assets/boards/mx1-4ch-studio.json");
-    const TWO: &str = include_str!("../../../../assets/boards/mx1-2ch-studio.json");
+    const FOUR: &str = include_str!("../../../../assets/boards/mx1-4ch.json");
+    const TWO: &str = include_str!("../../../../assets/boards/mx1-2ch.json");
+
+    fn studio() -> crate::tokens::Tokens {
+        crate::tokens::Tokens::built_in(crate::tokens::STUDIO).unwrap()
+    }
 
     /// Every look of `made` that has no look of `drawn` at its place.
     fn unmatched<'a>(made: &'a Board, drawn: &Board) -> Vec<&'a Placed> {
@@ -200,8 +204,8 @@ mod tests {
 
     #[test]
     fn two_channels_cut_from_four_are_the_designed_two_but_the_crossfader() {
-        let four = Board::parse(FOUR).unwrap();
-        let two = Board::parse(TWO).unwrap();
+        let four = Board::parse(FOUR, &studio()).unwrap();
+        let two = Board::parse(TWO, &studio()).unwrap();
         let cut = four.without_channel(4).unwrap().without_channel(3).unwrap();
         assert!((cut.size.x - two.size.x).abs() < 0.1, "{}", cut.size.x);
         // The design draws the crossfader again for its width; the cut
@@ -224,6 +228,11 @@ mod tests {
 
     #[test]
     fn the_first_channel_cannot_be_cut() {
-        assert!(Board::parse(TWO).unwrap().without_channel(1).is_none());
+        assert!(
+            Board::parse(TWO, &studio())
+                .unwrap()
+                .without_channel(1)
+                .is_none()
+        );
     }
 }

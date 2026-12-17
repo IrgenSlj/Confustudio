@@ -10,6 +10,7 @@
 use confu_json::Value;
 
 use super::{Board, Error, Look, Placed, read};
+use crate::tokens::{STAGE, Tokens};
 
 /// What a control is, as the sheet names it, and the states it is drawn in.
 #[derive(Clone, Debug)]
@@ -30,10 +31,11 @@ pub struct Kind {
 pub const UNLIT: &str = "unlit";
 
 impl Board {
-    /// Reads a paint list and the control sheet that goes with it, its
-    /// `stage` parts or its studio ones.
-    pub fn parse_with(json: &str, sheet: &str, stage: bool) -> Result<Self, Error> {
-        let root = confu_json::parse(json).map_err(Error::Json)?;
+    /// Reads a paint list in both looks and the control sheet that goes
+    /// with it, in `tokens`' look.
+    pub fn parse_with(json: &str, sheet: &str, tokens: &Tokens) -> Result<Self, Error> {
+        let root = super::look(json, tokens)?;
+        let stage = tokens.theme == STAGE;
         let mut board = Self::read(&root)?;
         let items = super::items(&root)?;
         let sheet = confu_json::parse(sheet).map_err(Error::Json)?;
@@ -75,7 +77,7 @@ impl Board {
                                 Some(part) if paints(item, part) => restyle(item, part),
                                 _ => item.clone(),
                             };
-                            same &= styled == *item;
+                            same &= alike(&styled, item);
                             board.add(i, control, n + 1, &styled, |l| l)?;
                         }
                         if same && kind.drawn.is_none() {
@@ -128,6 +130,20 @@ impl Board {
 fn paints(item: &Value, part: &Value) -> bool {
     let art = |v: &Value| v.get("kind").and_then(Value::as_str) == Some("svg");
     !art(item) && !art(part)
+}
+
+/// Whether `a` and `b` hold the same, their fields in any order.
+fn alike(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && (a.iter()).all(|(k, x)| b.iter().any(|(l, y)| k == l && alike(x, y)))
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| alike(x, y))
+        }
+        _ => a == b,
+    }
 }
 
 /// `item` painted as `part`: its fills, shadows and opacity, and its
@@ -192,12 +208,17 @@ fn unlit(look: Look) -> Look {
 mod tests {
     use super::*;
 
-    const PAINT: &str = include_str!("../../../../assets/boards/pl1-studio.json");
+    const PAINT: &str = include_str!("../../../../assets/boards/pl1.json");
     const SHEET: &str = include_str!("../../../../assets/boards/pl1-controls.json");
 
     #[test]
     fn every_control_with_states_is_drawn_in_one_of_them() {
-        let board = Board::parse_with(PAINT, SHEET, false).unwrap();
+        let board = Board::parse_with(
+            PAINT,
+            SHEET,
+            &Tokens::built_in(crate::tokens::STUDIO).unwrap(),
+        )
+        .unwrap();
         let lamps = board.kinds.iter().filter(|k| !k.states.is_empty());
         let (drawn, unknown): (Vec<_>, Vec<_>) = lamps.partition(|k| k.drawn.is_some());
         let names: Vec<_> = (unknown.iter())
@@ -208,7 +229,12 @@ mod tests {
 
     #[test]
     fn a_state_keeps_each_keys_own_legend() {
-        let board = Board::parse_with(PAINT, SHEET, false).unwrap();
+        let board = Board::parse_with(
+            PAINT,
+            SHEET,
+            &Tokens::built_in(crate::tokens::STUDIO).unwrap(),
+        )
+        .unwrap();
         let quantize = board.control("quantize").unwrap();
         let kind = board.kind(quantize).unwrap();
         let on = kind.states.iter().position(|s| &**s == "on").unwrap() + 1;
