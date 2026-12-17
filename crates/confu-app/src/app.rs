@@ -614,6 +614,7 @@ impl App {
             asks.over.clear();
             asks.pads.clear();
             asks.strip.clear();
+            asks.zones.clear();
             asks.keys = false;
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
@@ -669,6 +670,7 @@ impl App {
             asks.controls.clear();
             asks.pads.clear();
             asks.strip.clear();
+            asks.zones.clear();
             asks.over.clear();
             asks.wheel = Vec2::ZERO;
         }
@@ -710,6 +712,13 @@ impl App {
                 ..plain(rect)
             }));
         self.views.seq.zones = asks.pads;
+        // And every finger on a sister product's key.
+        self.zones
+            .extend(asks.zones.iter().map(|&(owner, rect)| Zone {
+                owner,
+                policy: Policy::EachFinger,
+                ..plain(rect)
+            }));
         // And every finger on a track key.
         self.zones
             .extend(asks.strip.iter().map(|&(owner, rect, ..)| Zone {

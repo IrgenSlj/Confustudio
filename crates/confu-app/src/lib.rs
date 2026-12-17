@@ -37,6 +37,7 @@ mod seq;
 pub mod settings;
 mod sheet;
 mod side;
+mod sisters;
 mod sliders;
 pub mod speaker;
 pub mod stage;

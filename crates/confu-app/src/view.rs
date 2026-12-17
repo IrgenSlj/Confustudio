@@ -130,6 +130,9 @@ pub struct Asks {
     /// The track keys fingers can land on: each one's owner, where it
     /// shows in points, its track and its place.
     pub strip: Vec<(u64, Rect, BlockId, usize)>,
+    /// Other zones where every finger is its own: each one's owner, and
+    /// where it lies in points.
+    pub zones: Vec<(u64, Rect)>,
     /// The wheel no view took, in the page's pixels.
     pub wheel: Vec2,
 }
@@ -214,7 +217,9 @@ pub fn show(
             let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
             if bench.product != Product::Groovebox {
                 shell(ui.painter(), &chassis, tokens);
-                product::face(ui, tokens, at, bench.product);
+                let lamps = product::face(ui, tokens, at, bench.product);
+                let sisters = &mut middle.views.sisters;
+                crate::sisters::show(ui, bench.product, lamps, sisters, asks);
                 band(ui, head, row, |ui| {
                     wordmark(ui, tokens, &mut asks.actions);
                 });

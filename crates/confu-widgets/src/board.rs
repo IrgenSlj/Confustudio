@@ -15,7 +15,10 @@
 
 mod cut;
 mod mesh;
+mod sheet;
 mod svg;
+
+pub use sheet::{Kind, UNLIT};
 
 use std::sync::Arc;
 
@@ -44,6 +47,8 @@ pub struct Board {
     pub controls: Vec<Box<str>>,
     /// The linear and radial ramps, each a row of [`Board::atlas`].
     pub ramps: Vec<Ramp>,
+    /// What each control the control sheet names is, and its states.
+    pub kinds: Vec<Kind>,
 }
 
 /// One look and where it came from.
@@ -55,6 +60,9 @@ pub struct Placed {
     pub control: Option<u16>,
     /// Its item's box on the device, turned and scaled as drawn.
     pub bounds: Rect,
+    /// 0 as the paint list draws it, else the state of its control's
+    /// [`Kind`] it draws, counted from 1.
+    pub state: u8,
     /// What it draws.
     pub look: Look,
 }
@@ -264,22 +272,28 @@ pub enum Error {
     Json(String),
     /// A field missing or of the wrong kind, in this item.
     Item(usize, &'static str),
+    /// A field missing or of the wrong kind in the control sheet.
+    Sheet(&'static str),
 }
 
 impl Board {
     /// Reads a hand-off's paint list.
     pub fn parse(json: &str) -> Result<Self, Error> {
-        let root = confu_json::parse(json).map_err(Error::Json)?;
+        Self::read(&confu_json::parse(json).map_err(Error::Json)?)
+    }
+
+    /// Reads a parsed paint list.
+    fn read(root: &Value) -> Result<Self, Error> {
         let device = root.get("device").ok_or(Error::Item(0, "device"))?;
         let size = vec2(number(device, "w"), number(device, "h"));
-        let items = (root.get("items").and_then(Value::as_array)).ok_or(Error::Item(0, "items"))?;
         let mut board = Self {
             size,
             looks: Vec::new(),
             controls: Vec::new(),
             ramps: Vec::new(),
+            kinds: Vec::new(),
         };
-        for (i, item) in items.iter().enumerate() {
+        for (i, item) in items(root)?.iter().enumerate() {
             let control = item.get("control").and_then(Value::as_str).map(|name| {
                 let at = board.controls.iter().position(|c| &**c == name);
                 at.unwrap_or_else(|| {
@@ -287,15 +301,13 @@ impl Board {
                     board.controls.len() - 1
                 }) as u16
             });
-            let bounds = Rect::from_min_size(
-                pos2(number(item, "x"), number(item, "y")),
-                vec2(number(item, "w"), number(item, "h")),
-            );
+            let bounds = bounds(item);
             for look in read(item, &mut board.ramps).map_err(|what| Error::Item(i, what))? {
                 board.looks.push(Placed {
                     item: i as u16,
                     control,
                     bounds,
+                    state: 0,
                     look,
                 });
             }
@@ -524,11 +536,21 @@ fn layout(
 }
 
 /// The looks one paint-list item draws.
-fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> {
-    let bounds = Rect::from_min_size(
+/// A paint list's items.
+fn items(root: &Value) -> Result<&[Value], Error> {
+    (root.get("items").and_then(Value::as_array)).ok_or(Error::Item(0, "items"))
+}
+
+/// An item's box on the device.
+fn bounds(item: &Value) -> Rect {
+    Rect::from_min_size(
         pos2(number(item, "x"), number(item, "y")),
         vec2(number(item, "w"), number(item, "h")),
-    );
+    )
+}
+
+fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> {
+    let bounds = bounds(item);
     // Parse reads the bounds again for each look it keeps.
     let kind = item.get("kind").and_then(Value::as_str).ok_or("kind")?;
     let scale = item.get("css_scale").and_then(Value::as_f64).unwrap_or(1.0) as f32;

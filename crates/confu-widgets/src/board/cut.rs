@@ -47,6 +47,7 @@ impl Board {
             looks: Vec::with_capacity(self.looks.len()),
             controls: self.controls.clone(),
             ramps: self.ramps.clone(),
+            kinds: self.kinds.clone(),
         };
         for p in &self.looks {
             let mut p = p.clone();
