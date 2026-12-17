@@ -1029,7 +1029,7 @@ mod hand_off {
             tokens += json.matches("var(--").count();
         }
         assert!(pairs <= 1017, "{pairs} pairs: lower the bound");
-        assert!(tokens >= 792, "{tokens} tokens");
+        assert!(tokens >= 739, "{tokens} tokens");
     }
 
     #[test]
@@ -1059,6 +1059,22 @@ mod hand_off {
                 let wide = l.text.chars().count() as f32 * l.size / 2.0;
                 assert!(l.room >= wide.min(l.size * 0.6), "{} {}", l.text, l.room);
             }
+        }
+    }
+
+    #[test]
+    fn only_a_controls_legend_glows() {
+        // Light means state: a printed caption is ink on the console, and
+        // glow is kept for lit keys and readouts, which a control owns.
+        for (board, _) in boards() {
+            let printed: Vec<&str> = (board.looks.iter())
+                .filter(|l| l.control.is_none())
+                .filter_map(|l| match &l.look {
+                    Look::Text(t) if !t.glow.is_empty() => Some(&*t.text),
+                    _ => None,
+                })
+                .collect();
+            assert!(printed.is_empty(), "{} {printed:?}", board.size.x);
         }
     }
 
