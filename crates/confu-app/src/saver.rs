@@ -51,7 +51,7 @@ const CARD: Color32 = Color32::from_rgb(0x1c, 0x17, 0x14);
 const BOLT: Color32 = Color32::from_rgb(0xff, 0xf3, 0xa0);
 const TIPS_STOPPED: [Text; 4] = [Text::TipPad, Text::TipShape, Text::TipTempo, Text::TipScene];
 const TIPS_PLAYING: [Text; 4] = [
-    Text::TipKeep,
+    Text::TipShare,
     Text::TipFill,
     Text::TipCrossfader,
     Text::TipMute,

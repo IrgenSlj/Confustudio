@@ -72,8 +72,8 @@ The named instruments use playable faces in the left Instrument rack.
   mix to neutral while the music keeps playing; both are one undo away.
 - **Bad audio stays out:** a pedal that produces broken audio switches off
   and flashes red. Turning it on again restores its last clean settings.
-- **Performance strip:** Fill, Repeat, Tape stop, Keep (capture what you
-  just played), a filter/crush pad, tap tempo and swing.
+- **Performance strip:** Fill, Repeat, Tape stop, Share (capture what you
+  just played and send it on), a filter/crush pad, tap tempo and swing.
 
 ### Screen and workflow
 

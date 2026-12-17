@@ -228,7 +228,56 @@ channel's tempo for its beat effects; TAP overrides it. A GB-1 on a
 channel publishes its song tempo. Following a tempo master is a later
 step for GB-1.
 
-## 6. Code
+## 6. The set
+
+The bar above the console is the set: GB-1 on MX-1's first channel and
+PL-1 on its second, all three ready to play. **+** adds a GB-1 or a PL-1,
+up to four decks; MX-1 has one channel for each deck, so it widens from
+one to four channels as decks come and go. The set is view state, never
+song data.
+
+- **Transparent at rest.** Every MX-1 control starts at rest: trim 0 dB,
+  EQ flat, filter centred, faders at unity, crossfader assign THRU, beat
+  effects off, master at 0 dB. Stages at rest are skipped (principle 3),
+  so a deck through the default mixer nulls against the deck alone, and
+  the first play needs no mixing.
+- **One engine.** The set compiles to one patch: each GB-1's song graph,
+  each deck module and the mixer module, on one clock. Adding a deck is a
+  live edit: what already plays keeps running.
+- **One GB-1 as two decks (A/B).** A second GB-1 deck may follow the
+  first's song with its own transport and scene: two takes of one song on
+  two channels. It costs a second song graph while both play. After S8.
+- **Views.** The whole set side by side; one device; a zoom inside a
+  device. Later, the screen split between two or three devices where the
+  device is fast enough.
+
+## 7. The loop
+
+Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
+
+- **SHARE** (GB-1's capture key) records the next bars of what you hear
+  into a 24-bit WAV, at most two hours, so a take at 96 kHz stereo still
+  fits a plain WAV (4 GiB), which every program opens. The take then goes where you send it: PL-1,
+  a download, a pad, or another app through the system's share sheet.
+- **The take carries its tempo.** A cue marker on every bar (the
+  standard `cue ` and `labl` chunks) and the tempo map in a chunk of our
+  own, which other programs skip. Scene changes become named cues. A
+  deck reads its grid from the file: SYNC, beat jump and quantised cues
+  are exact from the first play, with no analysis.
+- **One library.** Takes are written in chunks by the recording worker
+  into the browser's private storage ([Platform](PLATFORM.md#recording)),
+  and GB-1's sampler and PL-1 list the same library. The app asks for
+  persistent storage.
+- **Streaming.** A take is never loaded whole: pages stream from storage
+  into the pool, 24-bit to float as each page arrives.
+- **Exports.** The song and its stems, from SONG and PROJECT, offer the
+  same choices as SHARE.
+- **Later sources.** Outside WAV and AIFF need analysis (S4). Compressed
+  formats, and video, are chosen later: the browser's decoders cost no
+  code, our own (through the code factory) run everywhere. Every source
+  ends as float pages plus an optional grid, so a format is one reader.
+
+## 8. Code
 
 | Where | What | New or shared |
 | --- | --- | --- |
@@ -242,7 +291,7 @@ step for GB-1.
 | `confu-app` | the PL-1 and MX-1 faces, their gestures | faces built |
 | session schemas | deck library (cues, loops, grids), mixer settings, set layout | later |
 
-## 7. Plan
+## 9. Plan
 
 Each step lands green and shows at the branch's page.
 
@@ -258,3 +307,7 @@ Each step lands green and shows at the branch's page.
 | S7 Rack | beat FX and S/R as child pedals; TRANS, FLANGER, PHASER | a synced echo follows its channel's tempo |
 | S8 Set | decks into the mixer, set clock, SYNC, on-air lights | two decks mix, sync and cue on split phones |
 | S9 Sessions | deck library and mixer settings | cues survive a reload |
+| L1 Tempo in takes | SHARE writes bar cues and the tempo map | a take's grid reads back exactly |
+| L2 Library | takes in private storage, listed by the sampler and PL-1 | a take survives a reload and loads on a pad and a deck |
+| L3 Deck plays a take | pages streamed into the pool | a 10-minute take starts within a frame of PLAY; beat jumps land on bars |
+| L4 Default set | GB-1 and PL-1 through MX-1 at rest | a deck through the default mixer nulls against the deck alone |
