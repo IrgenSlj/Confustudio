@@ -83,6 +83,21 @@ cold load; migration risk; one codebase long term.
   is new. Widgets draw through egui shapes and meshes, the same on both.
   Custom shaders wait for a measured need. Switching the web to wgpu is a
   build flag once WebGPU is dependable.
+- **Screens.** Waveforms and browser previews are texture strips that
+  Rust draws: each column a fixed slice of the track, stored as one
+  texture row so a redraw is run fills; playing uploads only the new
+  columns, and the strip scrolls by texture offset, snapped to device
+  pixels, in tiles at most 2048 px wide (the size WebGL2 guarantees).
+  Everything sparse stays egui shapes on top: grid, cues, loops,
+  playhead, text, meters, curves, spectrum. Four decks, each a zoomed
+  and an overview wave, measured native: as shapes 0.2 ms and 2 MB of
+  vertices a frame at 800 px wide, 1.15 ms and 7 MB at 2880 px; as
+  strips 0.02 ms and 7.5 KB. Analysis keeps three peak bands (low under
+  600 Hz, mid, high over 4 kHz) as bytes at 441 columns a second, plus
+  coarser levels, cached by source digest. Colour, gradient and glow are
+  baked into each column once; zoom moves in steps; every deck reads one
+  clock estimate a frame, shifted by output latency. A shader waits until
+  a strip misses the phone budget: p95 frame under 8 ms at 60 Hz.
 
 ## Crate layers
 
