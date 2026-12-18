@@ -257,6 +257,7 @@ strings! {
     FpsIs: "{} fps";
     MsIs: "{} ms";
     NotRunning: "Not running";
+    PressToSound: "Press to sound";
     LateEvents: "Late events";
     DroppedEvents: "Dropped events";
     MidiDropped: "MIDI dropped";

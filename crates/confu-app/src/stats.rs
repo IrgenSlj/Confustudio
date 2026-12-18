@@ -67,7 +67,16 @@ pub struct Stats {
     pub work: Ring,
     /// When the last frame ran, in milliseconds.
     last_frame: Option<f64>,
+    /// Milliseconds from a press to its sound, the newest [`PRESSES`].
+    pub presses: Ring,
+    /// Whether the presses are whole: false where the browser hides its
+    /// output latency, so each is a floor.
+    pub whole: bool,
 }
+
+/// The presses the stats read: enough to see the spread, few enough that
+/// a change of headphones shows within a bar or two.
+pub const PRESSES: usize = 8;
 
 impl Stats {
     /// Takes the load from the engine's report.
@@ -93,6 +102,34 @@ impl Stats {
         if ms.is_finite() && ms >= 0.0 {
             self.work.push(ms);
         }
+    }
+
+    /// Takes a press that sounded `ms` after it; one of another kind
+    /// (whole, or a floor) starts afresh, since the two cannot be mixed.
+    pub fn press(&mut self, ms: f32, whole: bool) {
+        if !ms.is_finite() || ms < 0.0 {
+            return;
+        }
+        if whole != self.whole {
+            self.presses.clear();
+            self.whole = whole;
+        }
+        self.presses.push(ms);
+    }
+
+    /// The newest presses' mean, fastest and slowest, in milliseconds.
+    #[must_use]
+    pub fn pressed(&self) -> Option<(f32, f32, f32)> {
+        let mean = self.presses.mean(PRESSES)?;
+        let skip = self.presses.iter().count().saturating_sub(PRESSES);
+        let (low, high) = self
+            .presses
+            .iter()
+            .skip(skip)
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), v| {
+                (low.min(v), high.max(v))
+            });
+        Some((mean, low, high))
     }
 
     /// Frames a second over the newest second's worth of frames.
@@ -126,6 +163,22 @@ pub fn memory() -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stats_presses_read_the_newest_and_a_floor_starts_afresh() {
+        let mut stats = Stats::default();
+        assert_eq!(stats.pressed(), None);
+        for ms in [100.0, 100.0, 40.0, 30.0, 35.0, 44.0, 38.0, 41.0, 36.0, 32.0] {
+            stats.press(ms, true);
+        }
+        stats.press(f32::NAN, true);
+        let (mean, low, high) = stats.pressed().expect("presses");
+        assert_eq!((low, high), (30.0, 44.0), "the two oldest are gone");
+        assert!((mean - 37.0).abs() < 1e-4, "{mean}");
+        stats.press(8.0, false);
+        assert_eq!(stats.pressed(), Some((8.0, 8.0, 8.0)));
+        assert!(!stats.whole);
+    }
 
     #[test]
     fn stats_ring_keeps_the_newest_oldest_first() {

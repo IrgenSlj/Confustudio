@@ -1558,6 +1558,16 @@ fn settings_gear_held_opens_the_stats() {
     assert_eq!(engine.as_deref(), Some("Load 42%  Worst 60%"));
     assert!(d.shows("Underruns: 2"), "a dropout counts");
     assert!(d.shows("Late events: 0"));
+    // Press to sound, as the page times it (input.press-to-sound.devices).
+    assert!(d.shows("Press to sound: --"), "no press yet");
+    for ms in [30.0, 44.0, 37.0] {
+        d.app.press(ms, true);
+    }
+    d.frame(Vec::new());
+    assert!(d.shows("Press to sound: 37 ms (30-44)"));
+    d.app.press(8.0, false);
+    d.frame(Vec::new());
+    assert!(d.shows("Press to sound: >= 8 ms"), "a floor says so");
     report(&mut d);
     d.idle(500.0);
     let frames = d.node(Text::Interface.name()).value().map(str::to_owned);

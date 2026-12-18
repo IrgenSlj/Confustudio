@@ -895,6 +895,15 @@ impl App {
         self.stats.work(ms);
     }
 
+    /// A press sounded `ms` after it: whole, or a floor where the browser
+    /// hides its output latency. The stats read it.
+    pub fn press(&mut self, ms: f32, whole: bool) {
+        self.stats.press(ms, whole);
+        if self.sheet == Some(Sheet::Stats) {
+            self.ctx.request_repaint();
+        }
+    }
+
     /// The page says `text` in the status card's `slot` (one of
     /// [`crate::wire::note`]).
     pub fn note(&mut self, slot: u32, text: String) {

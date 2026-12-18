@@ -6,7 +6,7 @@
 import { Mirror } from './mirror.js';
 import { stopwatch } from './stopwatch.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
@@ -476,6 +476,16 @@ export class Interface {
     this.records.push(IN.NOTE, 4 + bytes.length, (v, at) => {
       v.setUint32(at, slot, true);
       this.records.bytes.set(bytes, at + 4);
+    });
+    this.request();
+  }
+
+  /** A press sounded `ms` after it, whole or, where the browser hides
+   * its output latency, a floor (`PRESS`), for the stats. */
+  press(ms, whole) {
+    this.records.push(IN.PRESS, 8, (v, at) => {
+      v.setFloat32(at, ms, true);
+      v.setUint32(at + 4, whole ? 1 : 0, true);
     });
     this.request();
   }

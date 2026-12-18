@@ -68,7 +68,7 @@ const ON_RING: f32 = 2.0;
 
 /// The stats' glass, in pixels: its height and inset, a graph's caption,
 /// the gap under it and its dots' height, and a count's line.
-const GLASS: f32 = 4.0 * GLASS_PAD + 2.0 * (CAPTION + CAPTION_GAP + GRAPH) + 5.0 * LINE;
+const GLASS: f32 = 4.0 * GLASS_PAD + 2.0 * (CAPTION + CAPTION_GAP + GRAPH) + 6.0 * LINE;
 const GLASS_PAD: f32 = 12.0;
 const CAPTION: f32 = 16.0;
 const CAPTION_GAP: f32 = 4.0;
@@ -465,7 +465,19 @@ fn stats(ui: &Ui, glass: Rect, device: &Device<'_>, (tokens, point): (&Tokens, f
         || "--".to_owned(),
         |bytes| format!("{:.1} MB", bytes as f64 / 1e6),
     );
+    // A floor says so; a whole time gives its spread.
+    let pressed = stats.pressed().map_or_else(
+        || "--".to_owned(),
+        |(mean, low, high)| {
+            if stats.whole {
+                format!("{mean:.0} ms ({low:.0}-{high:.0})")
+            } else {
+                format!(">= {mean:.0} ms")
+            }
+        },
+    );
     let lines = [
+        (Text::PressToSound, (pressed, false)),
         (Text::LateEvents, counted(|e| e.counters.late_events)),
         (Text::SilentFrames, counted(|e| e.dropped_frames)),
         (Text::DroppedEvents, counted(|e| e.counters.dropped_events)),

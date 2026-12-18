@@ -75,6 +75,9 @@ pub mod input {
     /// One line of what the page says about itself, for the status card:
     /// `slot: u32` (one of [`note`]), then UTF-8 text.
     pub const NOTE: u16 = 15;
+    /// A press sounded this long after it, for the stats: `ms: f32`, then
+    /// `whole: u32`, 0 where the browser hides its output latency.
+    pub const PRESS: u16 = 16;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -225,6 +228,9 @@ pub enum Host {
     Reader(bool),
     /// A line the page says in a slot, for [`crate::App::note`].
     Note(u32, String),
+    /// A press sounded this long after it, whole or a floor, for
+    /// [`crate::App::press`].
+    Press(f32, bool),
 }
 
 impl Page {
@@ -356,6 +362,7 @@ impl Page {
             input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
             input::READER => host.push(Host::Reader(f.u32()? != 0)),
             input::NOTE => host.push(Host::Note(f.u32()?, f.text()?.to_owned())),
+            input::PRESS => host.push(Host::Press(f.f32()?, f.u32()? != 0)),
             _ => {}
         }
         Some(())
@@ -901,6 +908,10 @@ mod tests {
             .push(
                 input::NOTE,
                 &[&2_u32.to_le_bytes()[..], "MIDI: Keys.".as_bytes()].concat(),
+            )
+            .push(
+                input::PRESS,
+                &[38.5_f32.to_le_bytes(), 0_u32.to_le_bytes()].concat(),
             );
         let (input, host, malformed) = read(&mut page, &r);
         assert_eq!(malformed, None);
@@ -924,6 +935,7 @@ mod tests {
                 Host::Motion(true),
                 Host::Reader(true),
                 Host::Note(2, "MIDI: Keys.".to_owned()),
+                Host::Press(38.5, false),
             ]
         );
     }

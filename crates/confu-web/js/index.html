@@ -156,12 +156,14 @@ const begin = async () => {
     };
     audio.onfailure = (error) => tell(`The audio stopped: ${error.message}. Reload the page.`);
     audio.onwarning = tell;
-    audio.onpress = (ms, whole) =>
+    audio.onpress = (ms, whole) => {
+      ui.press(ms, whole);
       line('press', NOTE.PRESS)(
         whole
           ? `Press to sound: ${Math.round(ms)} ms.`
           : `Press to sound: at least ${Math.round(ms)} ms. This browser hides its output delay; wireless headphones add more.`,
       );
+    };
     ui.onload = (patch) => audio.load(patch).catch((error) => tell(`The engine refused the song: ${error.message}`));
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);
