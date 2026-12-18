@@ -940,9 +940,10 @@ impl App {
     /// A finger, a pen or the mouse with its button down, in the page's
     /// pixels, at the host's clock `now_ms`. It lands on what the last
     /// frame drew; the song moves at once and the engine follows at the
-    /// next frame. A finger tapped alone on the bench twice within a
-    /// double tap fits the device; one that moves as far as a click may
-    /// not is no tap.
+    /// next frame. A finger tapped alone twice within a double tap on
+    /// anything but a control, the bench or the face's bare skin, zooms in
+    /// there, or fits the device when zoomed; one that moves as far as a
+    /// click may not is no tap.
     pub fn touch(&mut self, touch: Touch, now_ms: f64) {
         if touch.phase == Phase::Down {
             // A finger ends the wheel's turn, as a press does.
@@ -954,6 +955,8 @@ impl App {
                 self.ctx.request_repaint();
             }
         }
+        // Every control egui or the surface knows is a zone; the rest is
+        // the bench and the face's bare skin.
         let bench = !self.zones.iter().any(|z| z.rect.contains(touch.at));
         match touch.phase {
             Phase::Down if bench && self.surface.contacts() == 0 => {
@@ -962,7 +965,12 @@ impl App {
                     .is_some_and(|(t, ..)| now_ms - t < DOUBLE_TAP_MS)
                 {
                     self.tapped = None;
-                    if self.view(self.stage.refit()) {
+                    let mut stage = self.stage.refit();
+                    if self.stage.fitted() {
+                        let at = pos2(touch.at.x, touch.at.y);
+                        stage.zoom_at(view::ZOOM_IN, at, self.window);
+                    }
+                    if self.view(stage) {
                         self.ctx.request_repaint();
                     }
                 } else {

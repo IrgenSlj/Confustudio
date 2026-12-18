@@ -64,7 +64,8 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   drag and its tabs act on the release, so a drag never picks one.
 - One finger on the bench pans while zoomed in.
 - Two fingers on the bench pinch.
-- A double tap fits the view.
+- A double tap on bare space, the bench or the face's skin but never a
+  control, zooms in there; zoomed in, it fits the view.
 - Ctrl-wheel and the zoom keys also work.
 - The faces keep deliberate blank areas that act as the bench when zoomed
   in, so there is something to grab for panning.

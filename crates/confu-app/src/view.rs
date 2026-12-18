@@ -88,8 +88,8 @@ const KEY_CORNER: u8 = 2;
 /// A key's icon stands half its width tall, at most this.
 const ICON_MOST: f32 = 56.0;
 
-/// How far the Zoom in key moves in.
-const ZOOM_IN: f32 = 1.5;
+/// How far the Zoom in key, or a double tap on bare space, moves in.
+pub(crate) const ZOOM_IN: f32 = 1.5;
 
 /// The settings gear: a ring of small teeth and a hole, its centre on
 /// the right edge this far down, turned a little; only its outer half

@@ -1838,11 +1838,11 @@ fn pattern_d4_the_device_zooms_and_comes_back_to_fit() {
     assert!(!d.can_undo(), "a view is no edit");
 }
 
-/// D4: zoomed in, a drag on the bench pans and a double tap there fits;
-/// a drag that starts on a key leaves the view alone, and a drag is no
-/// tap.
+/// D4: zoomed in, a drag on the bench pans and a double tap there fits,
+/// and fitted, zooms in; a drag that starts on a key leaves the view
+/// alone, a key's double tap is the key's, and a drag is no tap.
 #[test]
-fn pattern_d4_the_bench_pans_and_a_double_tap_fits() {
+fn pattern_d4_the_bench_pans_and_a_double_tap_fits_or_zooms_in() {
     let mut d = Driver::new();
     let fitted = d.scale();
     d.key("Equal", Modifiers::COMMAND);
@@ -1885,6 +1885,20 @@ fn pattern_d4_the_bench_pans_and_a_double_tap_fits() {
     d.tap_at(bench);
     d.frame(Vec::new());
     assert!((d.scale() - fitted).abs() < 1e-4, "a double tap fits");
+    d.idle(400.0);
+    let undo = d.centre(Text::Undo.name());
+    d.tap_at(undo);
+    d.tap_at(undo);
+    d.frame(Vec::new());
+    assert!(
+        (d.scale() - fitted).abs() < 1e-4,
+        "a key's double tap is the key's"
+    );
+    d.idle(400.0);
+    d.tap_at(bench);
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "a double tap on bare space zooms in");
 }
 
 /// The set's bar: a deck's cross asks to be pressed again before it
