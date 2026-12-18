@@ -58,8 +58,9 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 
 - **The wordmark.** CONFUstudio is the logo on every device. A tap
   switches the look; a hold switches full screen.
-- **The bench.** It opens on GB-1. The bar above the device is a row of
-  equal tabs, black and red when chosen, like the side tabs: one for
+- **The bench.** It opens on GB-1. The bar above the device is one flat
+  stripe of equal tabs, square and with no gap, as tall as the side tabs
+  are wide, black and red when chosen: one for
   each deck, one for MX-1, and a **+** at the end. A tab puts its
   product in view; a deck's **×** asks *Confirm delete* and takes it
   away on a second press; **+** offers a GB-1 or a PL-1. The tabs keep

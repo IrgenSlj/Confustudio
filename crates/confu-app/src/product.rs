@@ -15,7 +15,7 @@ use egui::{
 
 use confu_widgets::board::{Board, Faces};
 use confu_widgets::strings::Text;
-use confu_widgets::style::{colour, round};
+use confu_widgets::style::colour;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
 use crate::app::{Action, DOUBLE_TAP_MS};
@@ -187,10 +187,11 @@ impl Set {
     }
 }
 
-/// The set's bar: a row of tabs standing on the device's top edge, each
-/// as wide as the others and together as wide as the widest product, so
-/// they keep their size between products; their height in pixels whatever
-/// the zoom. Over a narrower device the row shows as wide as the device and
+/// The set's bar: one stripe of tabs on the device's top edge, square and
+/// side by side with no gap, as tall as the side tabs are wide (up to the
+/// margin above the device), each as wide as the others and together as
+/// wide as the widest product, so they keep their size between products.
+/// Over a narrower device the row shows as wide as the device and
 /// scrolls under a sideways drag: then a tab acts on its release, so a
 /// drag never picks one, and the row centres the tab put on the bench, or
 /// the plus while it asks, so the tabs either side peek in. A tab for each
@@ -201,8 +202,9 @@ impl Set {
 pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) -> Option<Action> {
     let s = &tokens.sizes;
     let point = 1.0 / scale;
-    let tall = (TOP - s.space_2) * point;
-    let wide = DEVICE.x * device.width() / set.product().size().x;
+    let zoom = device.width() / set.product().size().x;
+    let tall = (SIDE_WIDTH * zoom).min((TOP - s.space_2) * point);
+    let wide = DEVICE.x * zoom;
     let spare = (wide - device.width()).max(0.0);
     let tabs = tabs(set);
     let id = Id::unique("set bar");
@@ -210,7 +212,7 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
         .data(|d| d.get_temp(id.with("asking")))
         .unwrap_or_default();
     let look = (tokens, point);
-    let gap = s.space_1 * point;
+    let gap = 0.0;
     // How far the row has scrolled, and which tab was on the bench.
     let (mut offset, was): (f32, Option<u8>) = ui
         .data(|d| d.get_temp(id.with("scroll")))
@@ -398,19 +400,6 @@ fn reach(mut rect: Rect, (tokens, point): (&Tokens, f32)) -> Rect {
     rect
 }
 
-/// A side tab's corners, turned to stand on the device's top edge and
-/// grown with the tab: square where it meets the device, the large fillet
-/// at its top right.
-fn corners(tall: f32) -> CornerRadius {
-    let grow = |r: u8| round(f32::from(r) * tall / SIDE_WIDTH);
-    CornerRadius {
-        nw: grow(side::CORNERS.ne),
-        ne: grow(side::CORNERS.se),
-        sw: 0,
-        se: 0,
-    }
-}
-
 /// Draws `tab` at `rect`: says whether it was pressed, on its release
 /// while the row `scrolls`, and where its cross is and how it was pressed.
 fn show_tab(
@@ -465,12 +454,12 @@ fn show_tab(
         let painter = ui
             .painter()
             .with_clip_rect(Rect::everything_above(rect.bottom()));
-        let corners = corners(rect.height());
+        let corners = CornerRadius::ZERO;
         let fill = if tab.lit { c.red } else { c.key_bar };
         side::paint_face(&painter, (rect, corners), fill, tokens);
         let ink = colour(side::ink(fill, tokens));
         let words = match tab.change {
-            _ if deleting => Text::ConfirmDelete.name().to_uppercase().replace(' ', "\n"),
+            _ if deleting => Text::ConfirmDelete.name().to_uppercase(),
             None => "+".to_owned(),
             Some(_) => tab.name.clone(),
         };
@@ -506,10 +495,12 @@ fn label(painter: &Painter, rect: Rect, words: String, (ink, point): (Color32, f
     painter.galley(at, galley, ink);
 }
 
-/// The plus's kinds of deck, dropped one under the other below `rect`.
+/// The plus's kinds of deck, one under the other below `rect`, each as
+/// tall as the least touch target.
 fn drop(rect: Rect, (tokens, point): (&Tokens, f32)) -> [Rect; 2] {
-    let step = rect.height() + tokens.sizes.space_1 * point;
-    [1.0, 2.0].map(|n| rect.translate(vec2(0.0, n * step)))
+    let tall = rect.height().max(tokens.sizes.touch_min * point);
+    let first = Rect::from_min_size(rect.left_bottom(), vec2(rect.width(), tall));
+    [0.0, 1.0].map(|n| first.translate(vec2(0.0, n * tall)))
 }
 
 /// A kind of deck the plus drops, at `rect`: says whether it was pressed.
@@ -523,12 +514,7 @@ fn adding(ui: &Ui, rect: Rect, product: Product, look: (&Tokens, f32)) -> bool {
     );
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
     let painter = ui.painter();
-    let top = corners(rect.height());
-    let corners = CornerRadius {
-        sw: top.nw,
-        se: top.ne,
-        ..top
-    };
+    let corners = CornerRadius::ZERO;
     side::paint_face(painter, (rect, corners), tokens.colours.key_bar, tokens);
     let ink = colour(side::ink(tokens.colours.key_bar, tokens));
     label(painter, rect, product.name().to_owned(), (ink, point));

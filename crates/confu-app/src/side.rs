@@ -32,7 +32,7 @@ const TABS: [(Option<Area>, Text); SIDE - 1] = [
 ];
 /// Square where a tab meets the device, the large fillet at its bottom
 /// right, as on the keys.
-pub(crate) const CORNERS: CornerRadius = CornerRadius {
+const CORNERS: CornerRadius = CornerRadius {
     nw: 0,
     sw: 0,
     ne: 3,
