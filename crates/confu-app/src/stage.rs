@@ -1,5 +1,6 @@
 //! The bench the device sits on. The device has one design size and is
-//! only ever scaled, never reflowed: at rest it fits the window; the zoom
+//! scaled, never reflowed, but a window taller than it lets it grow up to
+//! its reach in the bands its chassis names: at rest it fits the window; the zoom
 //! keys, a ctrl-wheel or a pinch on the bench move in; a drag on the bench
 //! pans; a double tap on the bench fits it again ([touch](../../docs/TOUCH.md)).
 //!
@@ -39,6 +40,8 @@ pub struct Stage {
     pan: Vec2,
     /// The device's design size, in its own points.
     size: Vec2,
+    /// How much taller it grows to fill a tall window, in its points.
+    reach: f32,
 }
 
 impl Default for Stage {
@@ -49,30 +52,36 @@ impl Default for Stage {
 
 impl Stage {
     /// The whole of GB-1, centred.
-    pub const FIT: Self = Self::fit(DEVICE);
+    pub const FIT: Self = Self::fit(DEVICE, crate::chassis::REACH);
 
-    /// The whole of a device of design `size`, centred.
-    pub const fn fit(size: Vec2) -> Self {
+    /// The whole of a device of design `size`, centred, growing up to
+    /// `reach` taller in a tall window.
+    pub const fn fit(size: Vec2, reach: f32) -> Self {
         Self {
             zoom: 1.0,
             pan: Vec2::ZERO,
             size,
+            reach,
         }
     }
 
     /// This device, whole and centred again.
     pub const fn refit(&self) -> Self {
-        Self::fit(self.size)
+        Self::fit(self.size, self.reach)
     }
 
-    /// The device's design size, in its own points.
-    pub fn size(&self) -> Vec2 {
-        self.size
+    /// The device's height in `window`, in its points: its design height,
+    /// grown by up to its reach where the window is taller than it, so a
+    /// tall screen shows more device, not more bench. The zoom leaves it.
+    pub fn height(&self, window: Vec2) -> f32 {
+        let room = (room(window) - Vec2::splat(2.0 * MARGIN)).max(Vec2::splat(1.0));
+        let tall = room.y / room.x * (self.size.x + OUTBOARD);
+        tall.max(self.size.y).min(self.size.y + self.reach)
     }
 
     /// The device and what stands out from it: what fits and centres.
-    fn frame(&self) -> Vec2 {
-        vec2(self.size.x + OUTBOARD, self.size.y)
+    fn frame(&self, window: Vec2) -> Vec2 {
+        vec2(self.size.x + OUTBOARD, self.height(window))
     }
 
     /// Whether the whole device is in view at rest.
@@ -87,16 +96,18 @@ impl Stage {
 
     /// Window pixels per device point.
     pub fn scale(&self, window: Vec2) -> f32 {
-        fit(self.frame(), window) * self.zoom
+        fit(self.frame(window), window) * self.zoom
     }
 
     /// Where the device sits in the window, in window pixels: its frame
     /// centred, then panned, never further than shows the bench past it.
     pub fn device(&self, window: Vec2) -> Rect {
         let scale = self.scale(window);
-        let size = self.frame() * scale;
+        let frame = self.frame(window);
+        let size = frame * scale;
         let pan = self.pan.clamp(-limit(size, window), limit(size, window));
-        Rect::from_min_size((centred(size, window) + pan).to_pos2(), self.size * scale)
+        let device = vec2(self.size.x, frame.y) * scale;
+        Rect::from_min_size((placed(size, window) + pan).to_pos2(), device)
     }
 
     /// Zoom to `zoom` past fit, keeping the device point under `at` still.
@@ -108,9 +119,10 @@ impl Stage {
         }
         let before = self.device(window);
         let point = (at - before.min) / before.width() * self.size.x;
-        let fit = fit(self.frame(), window);
-        let size = self.frame() * fit * zoom;
-        let pan = at.to_vec2() - point * fit * zoom - centred(size, window);
+        let frame = self.frame(window);
+        let fit = fit(frame, window);
+        let size = frame * fit * zoom;
+        let pan = at.to_vec2() - point * fit * zoom - placed(size, window);
         self.zoom = zoom;
         self.pan = pan.clamp(-limit(size, window), limit(size, window));
     }
@@ -118,7 +130,7 @@ impl Stage {
     /// Move the view by `by` window pixels while zoomed in.
     pub fn pan_by(&mut self, by: Vec2, window: Vec2) {
         if self.zoom > 1.0 {
-            let size = self.frame() * self.scale(window);
+            let size = self.frame(window) * self.scale(window);
             self.pan = (self.pan + by).clamp(-limit(size, window), limit(size, window));
         }
     }
@@ -138,9 +150,13 @@ fn fit(frame: Vec2, window: Vec2) -> f32 {
     (room.x / frame.x).min(room.y / frame.y)
 }
 
-/// Where a frame of `size` sits, centred in the room, unpanned.
-fn centred(size: Vec2, window: Vec2) -> Vec2 {
-    (room(window) - size) / 2.0 + vec2(0.0, TOP)
+/// Where a frame of `size` sits, unpanned: centred across, and hung from
+/// the top margin while shorter than the room, so the set's bar and the
+/// device's head stay put whatever its height; taller, centred down too,
+/// which meets the margin without a jump.
+fn placed(size: Vec2, window: Vec2) -> Vec2 {
+    let free = (room(window) - size) / 2.0;
+    vec2(free.x, free.y.min(MARGIN) + TOP)
 }
 
 /// How far a frame of `size` may move off centre: none while it fits the
@@ -153,7 +169,7 @@ fn limit(size: Vec2, window: Vec2) -> Vec2 {
 mod tests {
     use super::*;
 
-    const FRAME: Vec2 = vec2(DEVICE.x + OUTBOARD, DEVICE.y);
+    use crate::chassis::REACH;
     use egui::pos2;
 
     struct Rng(u64);
@@ -173,11 +189,13 @@ mod tests {
 
     /// The device and what stands out past its right edge.
     fn frame(device: Rect) -> Rect {
-        Rect::from_min_size(device.min, FRAME * device.width() / DEVICE.x)
+        let outboard = OUTBOARD * device.width() / DEVICE.x;
+        Rect::from_min_max(device.min, device.max + vec2(outboard, 0.0))
     }
 
     /// At rest the device and what stands out fit inside the margin,
-    /// centred, touching it on one side.
+    /// centred across under the top margin, touching it on one side, or
+    /// on all four once it grew.
     #[test]
     fn at_rest_the_device_fits_centred() {
         let mut rng = Rng(0x5eed);
@@ -193,12 +211,42 @@ mod tests {
             let room_rect = Rect::from_min_size(pos2(0.0, TOP), room);
             let inside = room_rect.shrink(MARGIN - 0.01);
             assert!(inside.contains_rect(device), "{device:?} in {window:?}");
-            assert!((device.center() - room_rect.center()).length() < 0.01);
+            assert!((device.center().x - room_rect.center().x).abs() < 0.01);
+            assert!(
+                (device.top() - (TOP + MARGIN)).abs() < 0.01,
+                "hung from the top"
+            );
             let touches = (device.width() - (room.x - 2.0 * MARGIN)).abs() < 0.01
                 || (device.height() - (room.y - 2.0 * MARGIN)).abs() < 0.01;
             assert!(touches, "as big as fits");
-            assert!((device.width() / device.height() - FRAME.x / FRAME.y).abs() < 1e-4);
+            let tall = Stage::FIT.height(window);
+            assert!((DEVICE.y..=DEVICE.y + REACH).contains(&tall));
+            let wide = DEVICE.x + OUTBOARD;
+            assert!((device.width() / device.height() - wide / tall).abs() < 1e-4);
+            if tall > DEVICE.y && tall < DEVICE.y + REACH {
+                let fills = device.size() - (room - Vec2::splat(2.0 * MARGIN));
+                assert!(fills.abs().max_elem() < 0.01, "grown to fill {window:?}");
+            }
         }
+    }
+
+    /// A window taller than the device grows it, up to its reach; a wide
+    /// one leaves it at its design height.
+    #[test]
+    fn a_tall_window_grows_the_device() {
+        let phone = vec2(414.0, 718.0);
+        let grown = Stage::FIT.height(phone);
+        assert!(
+            grown > DEVICE.y + 0.5 * REACH && grown < DEVICE.y + REACH,
+            "{grown}"
+        );
+        assert_eq!(Stage::FIT.height(vec2(414.0, 2000.0)), DEVICE.y + REACH);
+        assert_eq!(Stage::FIT.height(vec2(1280.0, 800.0)), DEVICE.y);
+        let board = Stage::fit(DEVICE, 0.0);
+        assert_eq!(board.height(phone), DEVICE.y, "a board keeps its height");
+        let mut zoomed = Stage::FIT;
+        zoomed.zoom_at(2.0, pos2(200.0, 300.0), phone);
+        assert_eq!(zoomed.height(phone), grown, "zoom leaves it");
     }
 
     /// Zooming keeps the point under the pointer still, unless that would
@@ -214,7 +262,7 @@ mod tests {
             let before = stage.device(window);
             let point = (at - before.min) / before.width();
             let free = |s: &Stage| {
-                let room = limit(FRAME * s.scale(window), window);
+                let room = limit(s.frame(window) * s.scale(window), window);
                 s.pan.x.abs() < room.x - 0.01 && s.pan.y.abs() < room.y - 0.01
             };
             stage.zoom_at(stage.zoom() * STEP, at, window);

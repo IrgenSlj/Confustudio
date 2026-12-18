@@ -52,6 +52,16 @@ impl Product {
         }
     }
 
+    /// How much taller than its design it grows in a tall window, in
+    /// points: GB-1 until its pads are square. The board-drawn faces keep
+    /// their design height until their boards say where to grow.
+    pub fn reach(self) -> f32 {
+        match self {
+            Self::Gb1 => crate::chassis::REACH,
+            Self::Pl1 | Self::Mx1(_) => 0.0,
+        }
+    }
+
     /// The name on the bar.
     pub fn name(self) -> &'static str {
         match self {

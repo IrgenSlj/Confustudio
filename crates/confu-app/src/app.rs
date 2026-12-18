@@ -1358,7 +1358,7 @@ impl App {
                 if product == before {
                     return true;
                 }
-                self.view(Stage::fit(product.size()))
+                self.view(Stage::fit(product.size(), product.reach()))
             }
             Action::Area(area) => {
                 // A view picked on a narrow window shows: the drawer shuts.

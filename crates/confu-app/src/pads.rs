@@ -12,7 +12,7 @@
 //! its own press.
 
 use crate::locks::Axis;
-use egui::{Pos2, Rect, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// Pads a page: one bar of steps.
 pub const PAGE: usize = confu_song::BAR_STEPS;
@@ -80,6 +80,15 @@ impl Grid {
             functions: tray.shrink(KEY_SPACE),
         }
     }
+}
+
+/// How much taller a middle of `size` must grow for its pads to come out
+/// square, as [`Grid::of`] lays them.
+pub const fn squaring(size: Vec2) -> f32 {
+    let (across, down) = ((COLUMNS + 1) as f32, ROWS as f32);
+    let wide = (size.x - 2.0 * SPACE - (across - 1.0) * SPACE) / across;
+    let tall = (size.y - 3.0 * SPACE - BAR - (down - 1.0) * SPACE) / down;
+    down * (wide - tall)
 }
 
 /// What the pads ask of the song and the selection.

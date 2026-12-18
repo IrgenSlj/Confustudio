@@ -4,6 +4,9 @@
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
+use crate::pads;
+use crate::stage::DEVICE;
+
 /// The chassis padding: top, sides, bottom, one outer margin.
 const PAD: [f32; 3] = [28.0; 3];
 /// The bands' heights but the middle's, which takes what is left.
@@ -16,6 +19,20 @@ const GAP: f32 = 13.0;
 /// Above the strip: twice the gap, so the tracks stand apart from the
 /// pads.
 const STRIP_GAP: f32 = 2.0 * GAP;
+
+/// How far each of the three gaps round the under band and above the
+/// strip grows at full reach: one gap more, so the design's rhythm of one
+/// and two gaps becomes two and three, more body to hold.
+const GROW_GAP: f32 = GAP;
+/// The middle at the design height.
+const MIDDLE: Vec2 = vec2(
+    DEVICE.x - 2.0 * PAD[1],
+    DEVICE.y - PAD[0] - HEAD - SCREEN - UNDER - 3.0 * GAP - STRIP_GAP - STRIP - PAD[2],
+);
+/// How much taller than its design the device grows: until its pads
+/// come out square and each gap grew by [`GROW_GAP`]. The middle takes
+/// the rest of any growth, so every view in it grows alike.
+pub const REACH: f32 = pads::squaring(MIDDLE) + 3.0 * GROW_GAP;
 
 /// The transport column's width.
 const TRANSPORT: f32 = 124.0;
@@ -60,18 +77,23 @@ pub struct Chassis {
 }
 
 impl Chassis {
-    /// The bands of the device at `device`.
+    /// The bands of the device at `device`. A device grown taller than
+    /// its design spreads the growth over the middle and the three gaps
+    /// round it; the head, the screen, the under band and the strip keep
+    /// their heights.
     pub fn of(device: Rect) -> Self {
         let [top, side, bottom] = PAD;
         let (left, right) = (device.left() + side, device.right() - side);
         let band = |y: f32, h: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + h));
+        let grown = (device.height() - DEVICE.y).max(0.0);
+        let more = grown / REACH * GROW_GAP;
         let head = band(device.top() + top, HEAD);
         let screen = band(head.bottom() + GAP, SCREEN);
-        let under = band(screen.bottom() + GAP, UNDER);
+        let under = band(screen.bottom() + GAP + more, UNDER);
         let strip = band(device.bottom() - bottom - STRIP, STRIP);
         let middle = Rect::from_min_max(
-            pos2(left, under.bottom() + GAP),
-            pos2(right, strip.top() - STRIP_GAP),
+            pos2(left, under.bottom() + GAP + more),
+            pos2(right, strip.top() - STRIP_GAP - more),
         );
         Self {
             device,
@@ -171,7 +193,6 @@ impl Chassis {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::DEVICE;
 
     #[test]
     fn the_bands_tile_the_device_top_to_bottom() {
@@ -193,6 +214,39 @@ mod tests {
         assert_eq!(c.head.top() - device.top(), PAD[0]);
         assert_eq!(device.bottom() - c.strip.bottom(), PAD[2]);
         assert_eq!(c.middle.height(), 549.0, "the design's pads panel");
+        assert_eq!(c.middle.size(), MIDDLE);
+    }
+
+    #[test]
+    fn a_taller_device_grows_its_middle_and_the_gaps_round_it() {
+        let design = Chassis::of(Rect::from_min_size(Pos2::ZERO, DEVICE));
+        let square = |c: &Chassis| {
+            let pad = pads::Grid::of(c.middle).pads[0];
+            pad.width() - pad.height()
+        };
+        assert!(square(&design) > 60.0, "wider than tall at rest");
+        for grown in [REACH / 2.0, REACH] {
+            let size = DEVICE + vec2(0.0, grown);
+            let c = Chassis::of(Rect::from_min_size(pos2(40.0, -30.0), size));
+            let bands = |c: &Chassis| [c.head, c.screen, c.under, c.strip].map(|b| b.height());
+            assert_eq!(bands(&c), bands(&design), "they keep their heights");
+            let more = grown / REACH * GROW_GAP;
+            let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+            assert!(
+                near(c.screen.top() - c.head.bottom(), GAP),
+                "the head's gap stays"
+            );
+            assert!(near(c.under.top() - c.screen.bottom(), GAP + more));
+            assert!(near(c.middle.top() - c.under.bottom(), GAP + more));
+            assert!(near(c.strip.top() - c.middle.bottom(), STRIP_GAP + more));
+            assert!(near(c.middle.height(), MIDDLE.y + grown - 3.0 * more));
+            assert!(near(c.device.bottom() - c.strip.bottom(), PAD[2]));
+            if grown == REACH {
+                assert!(square(&c).abs() < 1e-3, "square pads at full reach");
+            } else {
+                assert!(square(&c) > 1.0 && square(&c) < square(&design));
+            }
+        }
     }
 
     #[test]

@@ -45,7 +45,11 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
 ## Navigation: zoom and pan
 
 **Today:**
-- The device only scales and never reflows.
+- The device scales and never reflows. A window taller than the device
+  grows it, up to its reach, in the bands its chassis names: GB-1's middle
+  and the gaps round it, until its pads are square and each gap doubled.
+  Past its reach it scales whole. At rest it hangs from the top margin,
+  centred across, so the set's bar stays put between products.
 - One finger on the bench pans while zoomed in.
 - Two fingers on the bench pinch.
 - A double tap fits the view.
