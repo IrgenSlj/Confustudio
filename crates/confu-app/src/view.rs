@@ -153,6 +153,9 @@ pub struct Bench {
     pub device: Rect,
     /// Pixels a point: the bench keys keep their size in pixels.
     pub scale: f32,
+    /// How far the device stands taller than its design, in points: from
+    /// the stage, so a pan's rounding never reads as a new height.
+    pub grown: f32,
     /// Fit shows: the device is zoomed in.
     pub fit: bool,
     /// Zoom in shows: a narrow window, short of the closest zoom.
@@ -223,7 +226,8 @@ pub fn show(
                 let corner = bench.device.min.to_vec2();
                 let faces = &mut middle.views.faces;
                 paint::moved(ui, TSTransform::from_translation(corner), |ui| {
-                    let live = product::face(ui, tokens, bench.scale, bench.product);
+                    let at = (bench.scale, bench.grown);
+                    let live = product::face(ui, tokens, at, bench.product);
                     crate::faces::show(ui, (bench.set.slot(), corner), live, faces, asks);
                 });
             } else {

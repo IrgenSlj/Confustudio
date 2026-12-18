@@ -6,6 +6,7 @@ pub mod board;
 pub mod dots;
 pub mod paint;
 pub mod print;
+pub mod stretch;
 pub mod strings;
 pub mod style;
 pub mod tokens;

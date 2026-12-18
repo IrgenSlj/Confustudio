@@ -38,20 +38,26 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
    module ([Architecture](ARCHITECTURE.md), Boards). A board names a
    token rather than repeat its value. GB-1's controls are still its own
    widgets; it moves onto a board when the hand-off holds a whole one.
-3. **Shared parts for its sound.** Modules named by what they do, never
+3. **Its zones.** How it grows in a taller window: the gaps, bands and
+   round parts its face may stretch, named in `confu-app`'s `zones`
+   module and applied by `confu_widgets::stretch` (GB-1's chassis and
+   every board alike). Every zone grows by the same part of its reach,
+   and every column of the face adds up to the same reach, so the set
+   stands one height.
+4. **Shared parts for its sound.** Modules named by what they do, never
    by product: `confu.deck`, `confu.clubmixer`, the `fx` pedals, the
    strip. A product is a graph of them, and the set compiles every product
    on the bench into one patch on one clock.
-4. **One wiring path.** A control is a module parameter, set through the
+5. **One wiring path.** A control is a module parameter, set through the
    session's commands as GB-1's are, so it undoes, answers over MCP and is
    tested the same way. Only live gestures stay outside the session.
    PL-1 and MX-1 keep their controls as view state until their cores land.
-5. **Its own saved shape.** Each product owns its session format: the
+6. **Its own saved shape.** Each product owns its session format: the
    song for GB-1, the deck library for PL-1, the settings for MX-1.
-6. **Its rows.** In the shared milestones. A row only one product has is
+7. **Its rows.** In the shared milestones. A row only one product has is
    in the area named by its code (`pl1`, `mx1`); a row across products is
    in `studio`. GB-1's rows keep the areas of the parts it built first.
-7. **Its doc.** What the products share lives here; a product's own doc
+8. **Its doc.** What the products share lives here; a product's own doc
    holds only its signal chain and controls.
 
 ## The studio
@@ -59,13 +65,13 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 - **The wordmark.** CONFUstudio is the logo on every device. A tap
   switches the look; a hold switches full screen.
 - **The bench.** It opens on GB-1. The bar above the device is one flat
-  stripe of equal tabs, square and with no gap, as tall as the side tabs
+  stripe of square-cornered tabs with no gap, as tall as the side tabs
   are wide, black and red when chosen: one for
-  each deck, one for MX-1, and a **+** at the end. A tab puts its
+  each deck, one for MX-1, and a **+** a third as wide at the end. A tab puts its
   product in view; a deck's **×** asks *Confirm delete* and takes it
   away on a second press; **+** offers a GB-1 or a PL-1. The tabs keep
-  their size on every product: over a narrower mixer the row scrolls
-  sideways. What is in view is view state, never song data.
+  their size and place on every product: over a narrower mixer the row
+  scrolls sideways. What is in view is view state, never song data.
 - **Views.** One key beside ZOOM IN and FIT switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.

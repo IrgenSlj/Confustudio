@@ -14,6 +14,7 @@
 //! moved by the shadow's offset, its blur a ramp.
 
 mod cut;
+mod grow;
 mod look;
 mod mesh;
 mod sheet;

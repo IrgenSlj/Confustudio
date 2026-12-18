@@ -502,6 +502,7 @@ impl App {
         let bench = Bench {
             device: self.stage.device(self.window) / scale,
             scale,
+            grown: self.stage.height(self.window) - self.set.product().size().y,
             fit: bare && self.stage.zoom() > 1.0,
             zoom_in: bare && narrow && self.stage.zoom() < stage::MAX_ZOOM,
             product: self.set.product(),

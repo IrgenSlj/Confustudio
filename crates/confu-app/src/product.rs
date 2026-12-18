@@ -14,6 +14,7 @@ use egui::{
 };
 
 use confu_widgets::board::{Board, Faces};
+use confu_widgets::stretch::{self, Stretch};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -56,13 +57,9 @@ impl Product {
     }
 
     /// How much taller than its design it grows in a tall window, in
-    /// points: GB-1 until its pads are square. The board-drawn faces keep
-    /// their design height until their boards say where to grow.
+    /// points, as its [zones](crate::zones) say.
     pub fn reach(self) -> f32 {
-        match self {
-            Self::Gb1 => crate::chassis::REACH,
-            Self::Pl1 | Self::Mx1(_) => 0.0,
-        }
+        stretch::reach(&crate::zones::of(self))
     }
 
     /// The name on the bar.
@@ -193,11 +190,11 @@ impl Set {
 /// wide as the widest product, so they keep their size between products.
 /// Over a narrower device the row shows as wide as the device and
 /// scrolls under a sideways drag: then a tab acts on its release, so a
-/// drag never picks one, and the row centres the tab put on the bench, or
-/// the plus while it asks, so the tabs either side peek in. A tab for each
-/// deck, named for its product and channel, with a cross at its end while
-/// another deck stays; the mixer's; then a plus while there is room, which
-/// drops the kinds of deck to add. Black, and red for the one on the
+/// drag never picks one. Each tab keeps its place over any product, the
+/// row centred on the device until a drag moves it. A tab for each deck,
+/// named for its product and channel, with a cross at its end while
+/// another deck stays; the mixer's; then a plus a third as wide while
+/// there is room, which drops the kinds of deck to add. Black, and red for the one on the
 /// bench. A cross asks to be pressed again before it takes its deck away.
 pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) -> Option<Action> {
     let s = &tokens.sizes;
@@ -212,7 +209,6 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
         .data(|d| d.get_temp(id.with("asking")))
         .unwrap_or_default();
     let look = (tokens, point);
-    let gap = 0.0;
     // How far the row has scrolled, and which tab was on the bench.
     let (mut offset, was): (f32, Option<u8>) = ui
         .data(|d| d.get_temp(id.with("scroll")))
@@ -223,17 +219,9 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
             vec2(wide, tall),
         )
     };
-    let follow = if asking == Asking::Add {
-        tabs.iter().position(|t| t.change.is_none())
-    } else if was != Some(set.on()) {
-        tabs.iter().position(|t| t.lit)
-    } else {
-        None
-    };
-    if let Some(rect) = follow.and_then(|i| split(row_at(0.0), tabs.len(), gap).nth(i)) {
-        let rect = rect.translate(vec2(-device.left(), 0.0));
-        // Centred, so the tabs either side peek in; held in the row below.
-        offset = rect.center().x - device.width() / 2.0;
+    if was != Some(set.on()) {
+        // Centred, as over the widest product, so no tab moves.
+        offset = spare / 2.0;
     }
     let mut kept = Rect::NOTHING;
     let mut next = None;
@@ -256,7 +244,7 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
             }
             offset = offset.clamp(0.0, spare);
             let row = row_at(offset);
-            for (tab, rect) in tabs.iter().zip(split(row, tabs.len(), gap)) {
+            for (tab, rect) in tabs.iter().zip(split(row, &tabs)) {
                 let (pressed, cross) = show_tab(ui, rect, tab, (asking, scrolls), look);
                 match tab.change {
                     Some(change) if pressed => picked = Some(change),
@@ -383,13 +371,20 @@ fn tabs(set: &Set) -> Vec<Tab> {
     decks.chain([mixer]).chain(add).collect()
 }
 
-/// `row` cut into `n` tabs of one width, `gap` apart.
-fn split(row: Rect, n: usize, gap: f32) -> impl Iterator<Item = Rect> {
-    let count = n.max(1) as f32;
-    let wide = (row.width() - gap * (count - 1.0)) / count;
-    (0..n).map(move |i| {
-        let left = row.left() + i as f32 * (wide + gap);
-        Rect::from_x_y_ranges(left..=left + wide, row.y_range())
+/// The plus's width, as a part of another tab's.
+const PLUS: f32 = 1.0 / 3.0;
+
+/// `row` cut into the places of `tabs`, side by side: the plus a third
+/// as wide as the others, which share the rest alike.
+fn split(row: Rect, tabs: &[Tab]) -> impl Iterator<Item = Rect> {
+    let part = |t: &Tab| if t.change.is_none() { PLUS } else { 1.0 };
+    let each = row.width() / tabs.iter().map(part).sum::<f32>();
+    let mut left = row.left();
+    tabs.iter().map(move |t| {
+        let right = left + each * part(t);
+        let place = Rect::from_x_y_ranges(left..=right, row.y_range());
+        left = right;
+        place
     })
 }
 
@@ -636,7 +631,8 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
 /// A face painted once for a zoom, from the origin, and the ramps it reads.
 #[derive(Clone)]
 struct Painted {
-    key: (bool, f32),
+    /// The look, the scale and how far the device grew.
+    key: (bool, f32, f32),
     /// How full the font atlas stood once its words were laid out: less
     /// now, and the atlas was cleared, its words pointing into nothing.
     fill: f32,
@@ -650,9 +646,10 @@ struct Painted {
 /// The face of a board-drawn product at `scale` pixels a point, from the
 /// origin, to be moved where its device stands: its board past the
 /// chassis, which GB-1's own code draws, less the controls a finger
-/// works, which it hands back to draw as they stand. Painted once a
-/// product and zoom: a pan moves it.
-pub fn face(ui: &Ui, tokens: &Tokens, scale: f32, product: Product) -> Arc<Live> {
+/// works, which it hands back to draw as they stand. Grown `grown` points
+/// taller as its zones say. Painted once a product, zoom and height: a
+/// pan moves it.
+pub fn face(ui: &Ui, tokens: &Tokens, (scale, grown): (f32, f32), product: Product) -> Arc<Live> {
     let stage = tokens.theme == STAGE;
     let face = DELIVERY.with_borrow_mut(|delivery| delivery.face(product, stage));
     let board = match face {
@@ -682,7 +679,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, scale: f32, product: Product) -> Arc<Live>
             return Arc::default();
         }
     };
-    let key = (stage, scale);
+    let key = (stage, scale, grown);
     let id = Id::unique(("board face", product));
     let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui
@@ -690,15 +687,17 @@ pub fn face(ui: &Ui, tokens: &Tokens, scale: f32, product: Product) -> Arc<Live>
         .filter(|p| p.key == key && Arc::ptr_eq(&p.board, &board) && p.fill <= fill());
     let painted = kept.unwrap_or_else(|| {
         let ctx = ui.ctx();
-        let atlas = board.atlas(ctx);
+        let zones = crate::zones::of(product);
+        let tall = board.grown(&Stretch::new(&zones, grown));
+        let atlas = tall.atlas(ctx);
         let faces = Faces {
             sans: FontFamily::Proportional,
             mono: FontFamily::Monospace,
             display: FontFamily::Name(crate::view::DISPLAY.into()),
         };
         let at = (Pos2::ZERO, scale, &atlas);
-        let live = faces::live(ctx, &board, &faces, at);
-        let shapes = board.shapes(ctx, &faces, at, |i, p| {
+        let live = faces::live(ctx, &tall, &faces, at);
+        let shapes = tall.shapes(ctx, &faces, at, |i, p| {
             p.item >= CHASSIS && p.state == 0 && !live.hides(i, p)
         });
         let painted = Painted {
@@ -787,16 +786,16 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_s_tabs_share_its_width() {
+    fn the_bar_s_tabs_share_its_width_and_the_plus_takes_a_third() {
         let row = Rect::from_min_size(pos2(10.0, 0.0), vec2(980.0, 36.0));
-        let tabs: Vec<Rect> = split(row, 5, 4.0).collect();
-        let width = tabs[0].width();
-        assert!(tabs.iter().all(|t| (t.width() - width).abs() < 1e-3));
-        assert!(
-            tabs.windows(2)
-                .all(|w| (w[1].left() - w[0].right() - 4.0).abs() < 1e-3)
-        );
-        assert!((tabs[4].right() - row.right()).abs() < 1e-3 && tabs[0].left() == row.left());
+        let tabs = tabs(&Set::default());
+        let places: Vec<Rect> = split(row, &tabs).collect();
+        let width = places[0].width();
+        assert!(places[..3].iter().all(|t| (t.width() - width).abs() < 1e-3));
+        assert!((places[3].width() - width / 3.0).abs() < 1e-3);
+        assert!(places.windows(2).all(|w| w[1].left() == w[0].right()));
+        assert!((places[3].right() - row.right()).abs() < 1e-3);
+        assert_eq!(places[0].left(), row.left());
     }
 
     #[test]

@@ -5,6 +5,7 @@
 use egui::{Rangef, Vec2, vec2};
 
 use super::{Board, Look, Placed};
+use crate::stretch::Map;
 
 /// Slack when a look is weighed against a column, in points.
 const SLACK: f32 = 0.05;
@@ -149,23 +150,7 @@ fn refit(p: &mut Placed, from: Rangef, to: Rangef) {
 
 /// Moves a look across the device.
 fn shift(p: &mut Placed, dx: f32) {
-    let by = vec2(dx, 0.0);
-    p.bounds = p.bounds.translate(by);
-    match &mut p.look {
-        Look::Box(b) => b.rect = b.rect.translate(by),
-        Look::Text(t) => t.rect = t.rect.translate(by),
-        Look::Ring(r) => r.centre += by,
-        Look::Curved(c) => c.centre += by,
-        Look::Art(a) => {
-            let icon = &mut a.icon;
-            icon.view = icon.view.translate(by);
-            let outlines = icon.outlines.iter_mut().flatten();
-            let lines = icon.lines.iter_mut().flat_map(|l| &mut l.points);
-            for point in outlines.chain(lines) {
-                *point += by;
-            }
-        }
-    }
+    p.map(Map::by(vec2(dx, 0.0)));
 }
 
 /// Narrows a look across the strip by `by`, from its right; a look that

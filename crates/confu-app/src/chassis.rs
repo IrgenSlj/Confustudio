@@ -4,6 +4,8 @@
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
+use confu_widgets::stretch::{Stretch, Zone};
+
 use crate::pads;
 use crate::stage::DEVICE;
 
@@ -24,14 +26,23 @@ const STRIP_GAP: f32 = 2.0 * GAP;
 /// strip grows at full reach: one gap more, so the design's rhythm of one
 /// and two gaps becomes two and three, more body to hold.
 const GROW_GAP: f32 = GAP;
+/// The bands' tops at the design height.
+const SCREEN_TOP: f32 = PAD[0] + HEAD + GAP;
+const UNDER_TOP: f32 = SCREEN_TOP + SCREEN + GAP;
+const MIDDLE_TOP: f32 = UNDER_TOP + UNDER + GAP;
+const STRIP_TOP: f32 = DEVICE.y - PAD[2] - STRIP;
 /// The middle at the design height.
-const MIDDLE: Vec2 = vec2(
-    DEVICE.x - 2.0 * PAD[1],
-    DEVICE.y - PAD[0] - HEAD - SCREEN - UNDER - 3.0 * GAP - STRIP_GAP - STRIP - PAD[2],
-);
-/// How much taller than its design the device grows: until its pads
-/// come out square and each gap grew by [`GROW_GAP`]. The middle takes
-/// the rest of any growth, so every view in it grows alike.
+const MIDDLE: Vec2 = vec2(DEVICE.x - 2.0 * PAD[1], STRIP_TOP - STRIP_GAP - MIDDLE_TOP);
+/// Where GB-1 grows: a gap more round the under band and above the
+/// strip, and the middle until its pads come out square, so every view
+/// in it grows alike.
+pub const ZONES: [Zone; 4] = [
+    Zone::gap(UNDER_TOP - GAP, GROW_GAP),
+    Zone::gap(MIDDLE_TOP - GAP, GROW_GAP),
+    Zone::band(MIDDLE_TOP, MIDDLE_TOP + MIDDLE.y, pads::squaring(MIDDLE)),
+    Zone::gap(STRIP_TOP - GAP, GROW_GAP),
+];
+/// How much taller than its design the device grows, at most.
 pub const REACH: f32 = pads::squaring(MIDDLE) + 3.0 * GROW_GAP;
 
 /// The transport column's width.
@@ -81,23 +92,21 @@ pub struct Chassis {
 
 impl Chassis {
     /// The bands of the device at `device`. A device grown taller than
-    /// its design spreads the growth over the middle and the three gaps
-    /// round it; the head, the screen, the under band and the strip keep
-    /// their heights.
+    /// its design grows as [`ZONES`] say: the head, the screen, the under
+    /// band and the strip keep their heights.
     pub fn of(device: Rect) -> Self {
-        let [top, side, bottom] = PAD;
+        let side = PAD[1];
         let (left, right) = (device.left() + side, device.right() - side);
-        let band = |y: f32, h: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + h));
-        let grown = (device.height() - DEVICE.y).max(0.0);
-        let more = grown / REACH * GROW_GAP;
-        let head = band(device.top() + top, HEAD);
-        let screen = band(head.bottom() + GAP, SCREEN);
-        let under = band(screen.bottom() + GAP + more, UNDER);
-        let strip = band(device.bottom() - bottom - STRIP, STRIP);
-        let middle = Rect::from_min_max(
-            pos2(left, under.bottom() + GAP + more),
-            pos2(right, strip.top() - STRIP_GAP - more),
-        );
+        let grow = Stretch::new(&ZONES, device.height() - DEVICE.y);
+        let at = |y: f32| device.top() + y + grow.down(pos2(left, y));
+        let span = |top: f32, bottom: f32| {
+            Rect::from_min_max(pos2(left, at(top)), pos2(right, at(bottom)))
+        };
+        let head = span(PAD[0], PAD[0] + HEAD);
+        let screen = span(SCREEN_TOP, SCREEN_TOP + SCREEN);
+        let under = span(UNDER_TOP, UNDER_TOP + UNDER);
+        let middle = span(MIDDLE_TOP, MIDDLE_TOP + MIDDLE.y);
+        let strip = span(STRIP_TOP, STRIP_TOP + STRIP);
         Self {
             device,
             head,
