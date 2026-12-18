@@ -26,7 +26,11 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
    `confu-app`) from the tokens in `assets/tokens.css`. A product never
    redraws them, so a change there reaches every product. The speaker's
    grille fills the head beside the wordmark: a narrower product gets
-   fewer holes, never a different speaker.
+   fewer holes, never a different speaker. Its messages come from one
+   queue for the set: each is addressed to a console or to all, ranked
+   by when it matters, and says what neither the screen nor the console
+   already shows (no bare note names or tempos). A connected agent can
+   put its own line on a chosen console.
 2. **Its own controls.** A board and a control sheet from the design
    hand-off (`assets/boards/<code>.json` and `<code>-controls.json`),
    painted by the board painter and worked by `confu-app`'s `faces`
