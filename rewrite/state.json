@@ -21,6 +21,10 @@
     {
       "row": "studio.home-screen",
       "question": "The Home Screen icon: a plain CONFUstudio wordmark tile, or one from the art direction? (Later, when you choose.)"
+    },
+    {
+      "row": "roll.scale-feeds-pads",
+      "question": "Scale and chord pads: which chord sets, voicings and progression tools should the pads offer from the song's key, and how should the roll's selector drive them? (When the ROLL slice starts.)"
     }
   ]
 }
