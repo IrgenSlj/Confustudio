@@ -276,8 +276,8 @@ four lanes wide, structure of arrays, wait for a device budget that needs
 them (M9): the budgets hold without, and that rewrite puts every
 instrument's oracle renders at risk.
 
-The floor device is the oldest one the owner tests on, and the budgets
-are met there. SIMD128 sets the oldest browsers, those from early 2023
+The floor device is the oldest one the owner tests on, an iPhone 11,
+where the demo reads a load of 34%; the budgets are met there. SIMD128 sets the oldest browsers, those from early 2023
 on; an older one gets one plain sentence saying what it lacks. CI's CPU
 budgets are scaled by the floor device's measured speed against CI's,
 so CI fails before the floor device would drop out.

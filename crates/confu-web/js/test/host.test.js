@@ -666,7 +666,11 @@ test('input.press-to-sound: from the event to when the block that plays its edit
   const { context, audio } = await start(t);
   await until(context, audio.load(patch));
   const presses = [];
-  audio.onpress = (ms) => presses.push(ms);
+  const wholes = [];
+  audio.onpress = (ms, whole) => {
+    presses.push(ms);
+    wholes.push(whole);
+  };
   audio.measure(0);
   assert.deepEqual(audio.presses, [], 'no edit sent yet: nothing to time');
   await context.suspend();
@@ -686,9 +690,20 @@ test('input.press-to-sound: from the event to when the block that plays its edit
   const block = (context.renderQuantumSize / context.sampleRate) * 1000;
   assert.equal(presses.length, 1);
   assert.ok(Math.abs(presses[0] - (1000 + 12 - block - 990)) < 1e-9, `${presses[0]} ms`);
+  assert.deepEqual(wholes, [true]);
   await run(context, 0.1);
   assert.equal(audio.status.playing, true);
   assert.equal(presses.length, 1);
+  // A browser that hides its output latency times only to its output:
+  // the time is a floor, and says so.
+  context.outputLatency = undefined;
+  audio.edit(records.stop());
+  audio.measure(context.clock - 10);
+  await settle();
+  context.render(1);
+  await settle();
+  assert.equal(presses.length, 2);
+  assert.deepEqual(wholes, [true, false]);
 });
 
 test('a closed host leaves no processor running', async (t) => {

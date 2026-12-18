@@ -117,9 +117,9 @@ export class FakeAudioContext extends EventTarget {
   }
 
   /** When the frame at `currentTime` leaves the device: `clock` plus
-   * `outputLatency`. */
+   * `outputLatency`, none where the browser hides it. */
   getOutputTimestamp() {
-    return { contextTime: this.currentTime, performanceTime: this.clock + this.outputLatency * 1000 };
+    return { contextTime: this.currentTime, performanceTime: this.clock + (this.outputLatency ?? 0) * 1000 };
   }
 
   /** Seconds rendered: the clock stands still between renders. */

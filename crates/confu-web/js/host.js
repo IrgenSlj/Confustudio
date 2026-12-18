@@ -135,7 +135,8 @@ export class Refused extends Error {}
  * - `onfailure(error)`: no new processor would start; the audio is off
  *   until the page reloads.
  * - `onwarning(text)`.
- * - `onpress(ms)`: a measured edit sounds this long after its event.
+ * - `onpress(ms, whole)`: a measured edit sounds this long after its
+ *   event; at least this long where `whole` is false.
  *
  * `output` is where the audio plays (B6).
  */
@@ -290,10 +291,14 @@ export class Audio {
     if (running && this.ticket && this.presses.length < WINDOW) this.presses.push({ ticket: this.ticket, timeStamp });
   }
 
+  /** `onpress` also gets whether the time is whole: a browser that does
+   * not report its output latency times only to its own output, so the
+   * device's delay (wireless headphones above all) comes on top. */
   sounded(ticket, frame) {
+    const whole = Number.isFinite(this.context.outputLatency);
     while (this.presses[0]?.ticket <= ticket) {
       const ms = this.leaves(frame) - this.presses.shift().timeStamp;
-      if (Number.isFinite(ms)) this.onpress?.(ms);
+      if (Number.isFinite(ms)) this.onpress?.(ms, whole);
     }
   }
 
