@@ -57,6 +57,10 @@ pub struct Graph {
     output: Option<PatchOutput>,
     cue: Option<PatchOutput>,
     record: Option<PatchOutput>,
+    /// How late the program output is against the sequencers' clock.
+    latency: usize,
+    /// A cycle runs through a latent module (see `latency::compensate`).
+    ambiguous: bool,
     tempo: f64,
     /// Keeps the transport running (the patch had `carry`).
     live: bool,
@@ -212,6 +216,9 @@ impl Engine {
             }
         }
         self.output = graph.output;
+        core::mem::swap(&mut self.latency, &mut graph.latency);
+        core::mem::swap(&mut self.latency_ambiguous, &mut graph.ambiguous);
+        self.metronome.late = self.latency as u64;
         self.cue = graph.cue;
         self.record = graph.record;
         for &i in &graph.fresh {
@@ -312,7 +319,12 @@ impl Stager {
             latency[c.to] = staging.old_latency.get(c.from).copied().unwrap_or(0);
             wiring[c.to] = Some(&mut c.wiring.sources);
         }
-        latency::compensate(&graph.order, &latency, &mut wiring);
+        let (arrival, ambiguous) = latency::compensate(&graph.order, &latency, &mut wiring);
+        graph.latency = graph
+            .output
+            .and_then(|o| arrival.get(o.slot).copied())
+            .unwrap_or(0);
+        graph.ambiguous = ambiguous;
         self.latency = latency;
         staging.graph
     }
@@ -396,6 +408,8 @@ impl Stager {
                 new_for_old,
                 order,
                 output: patch.output,
+                latency: 0,
+                ambiguous: false,
                 cue: patch.cue,
                 record: patch.record,
                 tempo: patch.tempo,

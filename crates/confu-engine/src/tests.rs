@@ -842,3 +842,84 @@ fn pattern_b5_a_live_edit_keeps_the_audio_in_flight() {
     let (l, _) = b5_hits(&mut engine, 16, 3);
     assert_eq!(l, [(B5_LATENCY - 16, 2.0)]);
 }
+
+/// The chain impulse → pedal → output: the program is the pedal's latency
+/// late.
+const B5_CHAIN: &str = r#"{"from": [0, "l"], "to": [1, "l"]}, {"from": [0, "r"], "to": [1, "r"]},
+    {"from": [1, "l"], "to": [2, "l"]}, {"from": [1, "r"], "to": [2, "r"]}"#;
+
+/// The first frame the click sounds after play.
+fn first_click(engine: &mut Engine) -> Option<usize> {
+    engine.set_click(true);
+    engine.play();
+    let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+    (0..4).find_map(|block| {
+        engine.process(&mut l, &mut r);
+        let at = engine.click_buffer()[..64].iter().position(|x| *x != 0.0)?;
+        Some(block * 64 + at)
+    })
+}
+
+#[test]
+fn pattern_b5_read_ahead_the_playhead_and_click_wait_for_the_program() {
+    let mut engine = b5_engine(B5_CHAIN);
+    assert_eq!(engine.latency(), B5_LATENCY);
+    assert!(!engine.latency_ambiguous());
+    let mut dry = b5_engine(r#"{"from": [0, "l"], "to": [2, "l"]}"#);
+    assert_eq!(dry.latency(), 0);
+    let on_time = first_click(&mut dry).unwrap();
+    assert_eq!(
+        first_click(&mut engine),
+        Some(on_time + B5_LATENCY),
+        "with the downbeat heard"
+    );
+
+    let mut engine = b5_engine(B5_CHAIN);
+    engine.play();
+    let (mut l, mut r) = (vec![0.0; 16], vec![0.0; 16]);
+    engine.process(&mut l, &mut r);
+    assert_eq!(engine.playhead(), 0.0, "nothing heard yet past the start");
+    assert!(engine.position() > 0.0);
+    for _ in 0..8 {
+        engine.process(&mut l, &mut r);
+    }
+    let heard = engine.transport.tick_at(144 - B5_LATENCY as u64);
+    assert_eq!(engine.playhead(), heard);
+    engine.stop();
+    assert_eq!(engine.playhead(), engine.position(), "stopped, they agree");
+}
+
+#[test]
+fn pattern_b5_read_ahead_a_cycle_through_a_latent_pedal_is_ambiguous() {
+    let back = r#", {"from": [2, "l"], "to": [0, "l"]}"#;
+    assert!(b5_engine(&format!("{B5_CHAIN}{back}")).latency_ambiguous());
+    let around = r#"{"from": [0, "l"], "to": [2, "l"]}, {"from": [2, "l"], "to": [0, "l"]}"#;
+    assert!(
+        !b5_engine(around).latency_ambiguous(),
+        "no latent module in the loop"
+    );
+}
+
+#[test]
+fn pattern_b5_read_ahead_a_press_records_where_the_player_heard_it() {
+    let patch = Patch::from_json(
+        r#"{"tempo":120,"modules":[{"slot":0,"type":"confu.seq"},
+            {"slot":1,"type":"confu.saturator"}],"cables":[],"output":[1,"l","r"]}"#,
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    assert_eq!(engine.latency(), B5_LATENCY);
+    engine.count_in(4);
+    let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+    while !engine.playing() || engine.frame() < 96_000 + 24_000 {
+        engine.process(&mut l, &mut r);
+    }
+    // The downbeat is heard the latency after it plays.
+    let heard = |f: u64| f + B5_LATENCY as u64;
+    assert_eq!(
+        engine.record_target(0, heard(96_000 - 12_000)),
+        Some((0, 0))
+    );
+    assert_eq!(engine.record_target(0, heard(96_000 - 12_001)), None);
+}

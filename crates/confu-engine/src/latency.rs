@@ -102,15 +102,20 @@ impl Source {
 
 /// Sets every cable's delay for a graph run in `order`. `latency[s]` is
 /// slot `s`'s module latency; `wiring[s]` its input ports' cables. Returns
-/// each slot's arrival: how late its output is against the sequencers'
-/// clock. Allocates.
+/// each slot's arrival, how late its output is against the sequencers'
+/// clock, and whether a latency is ambiguous: a back edge brings audio
+/// later than the slot it feeds expects, so a cycle runs through a latent
+/// module and no delay can line it up. Allocates.
 pub(crate) fn compensate(
     order: &[usize],
     latency: &[usize],
     wiring: &mut [Option<&mut Vec<Vec<Source>>>],
-) -> Vec<usize> {
+) -> (Vec<usize>, bool) {
     let mut arrival = std::vec![0; latency.len()];
+    let mut target_of = std::vec![0; latency.len()];
     let mut done = std::vec![false; latency.len()];
+    // Back edges as (source, slot), judged once every arrival is known.
+    let mut back = Vec::new();
     for &s in order {
         let Some(ports) = wiring.get_mut(s).and_then(Option::as_mut) else {
             continue;
@@ -129,16 +134,21 @@ pub(crate) fn compensate(
             let len = if known(c) {
                 target - arrival[c.slot]
             } else {
+                back.push((c.slot, s));
                 0
             };
             if c.delay.len() != len {
                 c.delay = Ring::new(len);
             }
         }
+        target_of[s] = target;
         arrival[s] = target + latency.get(s).copied().unwrap_or(0);
         done[s] = true;
     }
-    arrival
+    let ambiguous = back
+        .iter()
+        .any(|&(from, to)| done.get(from) == Some(&true) && arrival[from] > target_of[to]);
+    (arrival, ambiguous)
 }
 
 #[cfg(test)]
@@ -188,8 +198,12 @@ mod tests {
         ];
         let order = [0, 1, 2, 3, 4];
         let mut refs: Vec<Option<&mut Vec<Vec<Source>>>> = wiring.iter_mut().map(Some).collect();
-        let arrival = compensate(&order, &latency, &mut refs);
+        let (arrival, ambiguous) = compensate(&order, &latency, &mut refs);
         assert_eq!(arrival, [0, 59, 0, 59, 66]);
+        assert!(
+            ambiguous,
+            "the cycle through slot 4 is late by its 7 frames"
+        );
         let lens: Vec<Vec<usize>> = wiring[3]
             .iter()
             .map(|p| p.iter().map(|c| c.delay.len()).collect())

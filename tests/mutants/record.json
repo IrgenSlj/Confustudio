@@ -24,7 +24,7 @@
   "crates/confu-engine/src/latency.rs": [
     "add 28d01859d8a8028e",
     "clear 97da498afe19ed3f",
-    "compensate dfad44ddc1dff6b8",
+    "compensate 3ccdadeef6fa025d",
     "feed 875907d349a2b6fc",
     "holds_silence 6c99ccb9401d56c2",
     "run fa0595305d554b4c"
@@ -78,9 +78,9 @@
     "count_in a05aac3af4861f31",
     "counting de91fe4f1dd03b96",
     "finish b9085d6da2abd591",
-    "new 183eaa00362a2847",
+    "new 69f40a6d44573e28",
     "next_beat 92cbdbeb40d00d00",
-    "render 6f47d2c23b6b4880",
+    "render d45e8762fe9103c3",
     "trigger 4b8fdca91760b0d3"
   ],
   "crates/confu-engine/src/midi.rs": [
@@ -110,7 +110,7 @@
     "emitted_note_on ee3ae5eaaa2e2aa8",
     "modulated 14e440d27dae7e90",
     "playheads 1094a9f26a94d9c9",
-    "record_target 7596820cb6545d4c",
+    "record_target c80cb9fe3d2f1fb3",
     "repeat_hits 84582d0ca66746dd"
   ],
   "crates/confu-engine/src/receive.rs": [
@@ -135,6 +135,7 @@
     "count_in 372526be64e4e74f",
     "counting_in e44c0afed857bb71",
     "last_bar_offset f1b63a4cd578a671",
+    "latency_ambiguous 6a85ca4e03e567a4",
     "play 39b33f48069a3254",
     "playing 59d16c2d6ea18334",
     "seek b8efadea2813b07a",

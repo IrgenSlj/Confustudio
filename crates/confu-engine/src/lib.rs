@@ -159,6 +159,11 @@ pub struct Engine {
     output: Option<PatchOutput>,
     cue: Option<PatchOutput>,
     record: Option<PatchOutput>,
+    /// How late the program output is against the sequencers' clock: the
+    /// playhead and the click wait this long (B5).
+    latency: usize,
+    /// A cycle in the graph runs through a latent module.
+    latency_ambiguous: bool,
     transport: Transport,
     /// The transport of the last block: a change wakes every slot.
     last_transport: Transport,
@@ -234,6 +239,8 @@ impl Engine {
             output: None,
             cue: None,
             record: None,
+            latency: 0,
+            latency_ambiguous: false,
             transport: Transport {
                 sample_rate: f64::from(sample_rate),
                 ..Transport::default()

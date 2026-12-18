@@ -425,7 +425,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
     web.status = Status {
         flags,
         counters: e.counters(),
-        ticks: e.position(),
+        ticks: e.playhead(),
         peak: core::mem::take(&mut web.peak),
         load: web.overload.load(),
         worst: host.load.worst(),

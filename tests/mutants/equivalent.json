@@ -70,5 +70,17 @@
     "line": "if fading && (self.close_input || self.trails || self.trail_pos != 0) {",
     "change": "&& → ||",
     "reason": "This line runs only while the dry signal is held. Not fading there means settled on, where every input gain is exactly 1, or stopped, where the module does not run and the output comes from the held dry copy. More work, the same samples."
+  },
+  {
+    "file": "crates/confu-engine/src/readout.rs",
+    "line": "Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {",
+    "change": "< → <=",
+    "reason": "A press on the start frame records on the start either way."
+  },
+  {
+    "file": "crates/confu-engine/src/metronome.rs",
+    "line": "if self.phase >= 1.0 {",
+    "change": ">= → >",
+    "reason": "The phase lands on exactly 1.0 only by rounding chance; then sin(TAU) is zero to within 1e-6 and the next step wraps it, a difference far below the click's 1e-4 floor."
   }
 ]

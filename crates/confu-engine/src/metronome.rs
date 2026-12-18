@@ -46,6 +46,9 @@ impl CountIn {
 pub struct Metronome {
     /// Click on every beat while playing.
     pub enabled: bool,
+    /// Frames each click waits, so it sounds with the program's latent
+    /// audio (B5).
+    pub late: u64,
     count_in: Option<CountIn>,
     /// The frame the last count-in started playback on.
     last_start: Option<u64>,
@@ -62,6 +65,7 @@ impl Metronome {
     pub fn new(sample_rate: f32, max_block: usize) -> Self {
         Self {
             enabled: false,
+            late: 0,
             count_in: None,
             last_start: None,
             buffer: vec![0.0; max_block.max(1)],
@@ -129,14 +133,21 @@ impl Metronome {
 
     /// Renders the click for `n` frames that started at engine `frame` into
     /// the buffer from `offset` (wrapping to the start when they would not
-    /// fit). `transport` is the state those frames played with. Never
-    /// allocates.
+    /// fit). `transport` is the state those frames played with. Each click
+    /// sounds [`Metronome::late`] frames after its beat. Never allocates.
     pub fn render(&mut self, frame: u64, n: usize, offset: usize, transport: &Transport) {
         let offset = if offset + n <= self.buffer.len() {
             offset
         } else {
             0
         };
+        // Frames before the engine's first, `late` back, are silence.
+        let skip = usize::try_from(self.late.saturating_sub(frame)).map_or(n, |s| s.min(n));
+        self.buffer[offset..offset + skip].fill(0.0);
+        if skip == n {
+            return;
+        }
+        let (frame, n, offset) = (frame + skip as u64 - self.late, n - skip, offset + skip);
         let end = frame + n as u64;
         let mut next = self.next_beat(frame, end, transport);
         for i in 0..n {

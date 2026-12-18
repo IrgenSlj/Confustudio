@@ -32,9 +32,11 @@ impl Engine {
 
     /// Quantized recording destination in a sequencer's rendered history.
     /// A note struck up to an eighth before a count-in's downbeat records
-    /// on the downbeat: players lean into the first note.
+    /// on the downbeat: players lean into the first note. The player plays
+    /// to what they hear, so a press records the program latency earlier.
     pub fn record_target(&self, slot: usize, frame: u64) -> Option<(u8, u8)> {
         let eighth = (30.0 / self.transport.tempo * f64::from(self.sample_rate)) as u64;
+        let frame = frame.saturating_sub(self.latency as u64);
         let frame = match self.metronome.last_start() {
             Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {
                 start

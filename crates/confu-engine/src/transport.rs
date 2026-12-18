@@ -106,13 +106,38 @@ impl Engine {
         self.transport.tempo
     }
 
-    /// The playhead in ticks. Holds still while stopped.
+    /// Where the sequencers are, in ticks. Holds still while stopped.
     pub fn position(&self) -> f64 {
         if self.transport.playing {
             self.transport.tick_at(self.frame)
         } else {
             self.transport.anchor_tick
         }
+    }
+
+    /// The playhead as heard: the position the program latency ago, never
+    /// before where playback started. Holds still while stopped (B5).
+    pub fn playhead(&self) -> f64 {
+        if self.transport.playing {
+            let heard = self.frame.saturating_sub(self.latency as u64);
+            self.transport
+                .tick_at(heard)
+                .max(self.transport.anchor_tick)
+        } else {
+            self.transport.anchor_tick
+        }
+    }
+
+    /// How many frames the program output lags the sequencers: the
+    /// latency of the slowest path to it.
+    pub fn latency(&self) -> usize {
+        self.latency
+    }
+
+    /// Whether a feedback cycle runs through a latent module, so no delay
+    /// lines its audio up: the compiler should warn.
+    pub fn latency_ambiguous(&self) -> bool {
+        self.latency_ambiguous
     }
 
     /// Frames rendered since the engine was created.
