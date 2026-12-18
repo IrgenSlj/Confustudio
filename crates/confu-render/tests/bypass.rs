@@ -1,12 +1,21 @@
-//! The insert footswitch (`confu_engine::bypass`): bit-exact dry at rest, a
+//! The insert footswitch (`confu_engine::bypass`): bit-exact dry at rest,
+//! late by the pedal's own latency so switching never moves the timing, a
 //! click-free crossfade, tails that ring out and then stop costing CPU, and
 //! renders that are bit-identical at any host block size.
 
 mod support;
 
+use confu_dsp::oversample::LATENCY_4X;
 use confu_engine::{BypassMode, Engine, Patch};
 
 const SR: f32 = 48_000.0;
+
+/// `x` late by `frames`: what a pedal with that latency passes when bypassed.
+fn late(x: &[f32], frames: usize) -> Vec<f32> {
+    let mut out = vec![0.0; frames];
+    out.extend_from_slice(&x[..x.len() - frames]);
+    out
+}
 
 fn insert(module: &str, params: &str, bypass: &str) -> Patch {
     let bypass = if bypass.is_empty() {
@@ -70,7 +79,11 @@ fn a_bypassed_insert_passes_the_dry_signal_bit_exactly() {
             128,
             &insert("confu.overdrive", r#"{"drive": 1}"#, mode),
         );
-        assert_eq!(render(&mut e, 48_000, 128), reference, "{mode}");
+        assert_eq!(
+            render(&mut e, 48_000, 128),
+            late(&reference, LATENCY_4X),
+            "{mode}"
+        );
     }
 }
 
@@ -83,7 +96,7 @@ fn the_footswitch_crossfades_without_a_click_and_settles_on_the_dry_signal() {
     let switch = render(&mut e, 4_800, 128);
     // No step larger than the louder of the two signals already makes.
     let mut d = Engine::with_patch(&confu_modules::MODULES, SR, 128, &dry());
-    let dry_signal = render(&mut d, 28_800, 128);
+    let dry_signal = late(&render(&mut d, 28_800, 128), LATENCY_4X);
     let limit = max_step(&steady).max(max_step(&dry_signal));
     assert!(
         max_step(&switch) <= limit * 1.01,

@@ -4,19 +4,19 @@
     "reason": "Adds the confu.clubmixer and confu.deck descriptors for the first blend. 2026-12-17: confu.seq version 8: the owner sets the bank to 64 patterns, so its pattern param spans max 63 in 64 steps where it spanned 128; no other descriptor changed. Before, version 7 (C11) widened it from 16 to 128"
   },
   "render/beat@44100": {
-    "sha256": "0bf9515e7b30efdf607644f0be2e1b0a79bf7f022a3db96c37daa5ff5212ef9a",
-    "approved": "2026-12-11",
-    "reason": "whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+    "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",
+    "approved": "2026-12-18",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "render/beat@48000": {
-    "sha256": "67cc30f9f9a56a1506c85c21e61869ac9772f7604876ffd103527a8d0992acfb",
-    "approved": "2026-12-11",
-    "reason": "whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+    "sha256": "3f7bdc67a6f5ab7846d78570d3ce7eac14de1d23156146ac421f30e44b52483c",
+    "approved": "2026-12-18",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "render/beat@96000": {
-    "sha256": "61a03fd046030bbf42328c17d988897c2ce32eaa313f72f2264a7bb50e7288e8",
-    "approved": "2026-12-11",
-    "reason": "whole-sample 4x latency, so the drums' saturator delays 29 frames, not 28.5 (B5)"
+    "sha256": "a64aff6c887527dd8f95308675792d8aac028fc8895adc3ae83721a87551d6db",
+    "approved": "2026-12-18",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "render/piano@44100": {
     "sha256": "9918dabd2bd23e4ec00158e284b1df788d861a5571263ec091cb043c3e5c09d7",
@@ -39,16 +39,19 @@
     "reason": "piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
   },
   "render/gb1-demo.confu-song@48000": {
-    "sha256": "b7fc8376df679f2b5ebad0856cd1fca55a00fc62cf6af1c172b0af873a0a08a2",
-    "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): rendered without the 4x modules (drums, overdrive, distortion), the song matches legacy bit for bit"
+    "sha256": "398a3986c08fd1e4e00d56e502242a77061decfb37e7312fd4801d2d3e4f9cc8",
+    "approved": "2026-12-18",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "render/gb1-stress.confu-song@48000": {
-    "sha256": "b0b1dd5ca4caa8d3c92316538a8b6261fd794dc44874aeeb8339de9c11101256",
-    "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): rendered without the 4x modules (drums, overdrive, distortion), the song matches legacy bit for bit"
+    "sha256": "7a9ff41aff4759158b65df1433779a4e097e3d134203d21824760de861041530",
+    "approved": "2026-12-18",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "render/performance-demo@48000": {
-    "sha256": "419a403812491ef94ae19a31582c68e415a73920e5f631404e0f78304e24565b",
-    "reason": "Follows the owner-approved B5 change (2026-12-11, whole-sample 4x latency): with the drums (its only 4x module) removed, the gestures render as legacy bit for bit"
+    "sha256": "1f45db0eeeaa9e7123e706f805f39e00e5d17806a437044970ec1dcf29cf3288",
+    "approved": "2026-12-18",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "patch/gb1-demo": {
     "sha256": "f2269cd8782844333f55421bb15f4cb0fdd98e13503ebed8a7f6b541a5e8a198",

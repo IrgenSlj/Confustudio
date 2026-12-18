@@ -62,6 +62,11 @@ fn set_first_blend_preserves_gb1_and_keeps_closed_deck_cue_out_of_capture() {
     assert_eq!(cue[0], cue[1]);
     assert_eq!(program, render(&mut reference)[0]);
     assert_eq!(capture, program);
+    // The play fade ends a little late: the mixer lines the deck up with
+    // GB-1's oversampled tracks (B5).
+    let [program, cue, _] = render(&mut engine);
+    assert!(cue[0][..64].iter().any(|&x| x < 0.125));
+    assert_eq!(program, render(&mut reference)[0]);
 
     assert!(engine.set_param_by_id(blend.mixer as usize, "ch2_fader", 1.0));
     let [program, cue, capture] = render(&mut engine);
@@ -96,12 +101,17 @@ fn set_deck_seek_crossfades_during_play_and_queues_the_latest_position() {
     assert!(engine.install_sample(parse_key(&take.hash).unwrap(), sample));
     assert!(engine.set_param_by_id(slot, "play", 1.0));
     render(&mut engine);
+    render(&mut engine); // the play fade, late by the mixer's alignment (B5)
     assert!(engine.write_data(slot, deck::SEEK, &[20_000.0]));
     let mut hot = [[0.0; 128]; 6];
     let [l, r, cl, cr, rl, rr] = &mut hot;
     engine.process_buses([l, r], [cl, cr], [rl, rr]);
     assert_eq!(cl[0], 0.125);
-    assert!(cl[127] < 0.0);
+    assert!(
+        cl[127] < 0.1,
+        "a crossfade towards the new place is under way"
+    );
+    assert!(cl.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 0.002));
     assert!(engine.write_data(slot, deck::SEEK, &[30_000.0]));
     assert!(engine.write_data(slot, deck::SEEK, &[1_000.0]));
     let cue = render(&mut engine)[1][0];

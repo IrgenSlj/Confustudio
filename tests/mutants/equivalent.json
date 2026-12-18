@@ -58,5 +58,17 @@
     "line": "if r >= m || r < 0.0 { 0.0 } else { r }",
     "change": "< → <=",
     "reason": "The two differ only at a remainder of zero, which returns zero either way: the remainder is never negative zero, since a difference of equal values rounds to positive zero."
+  },
+  {
+    "file": "crates/confu-engine/src/bypass.rs",
+    "line": "let fading = !(self.idle || self.transparent());",
+    "change": "|| → &&",
+    "reason": "A pedal is never both stopped and settled on, so the mutant reads every block as fading: it copies the dry signal and scales the input by exactly 1 (settled on) or feeds a module that does not run (stopped). More work, the same samples."
+  },
+  {
+    "file": "crates/confu-engine/src/bypass.rs",
+    "line": "if fading && (self.close_input || self.trails || self.trail_pos != 0) {",
+    "change": "&& → ||",
+    "reason": "This line runs only while the dry signal is held. Not fading there means settled on, where every input gain is exactly 1, or stopped, where the module does not run and the output comes from the held dry copy. More work, the same samples."
   }
 ]

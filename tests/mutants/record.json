@@ -1,13 +1,13 @@
 {
   "crates/confu-engine/src/bypass.rs": [
     "after 5528ddaed64e0674",
-    "before 618e58c38aebd594",
+    "before 97be771e860c6737",
     "gain d0ca6a61f0dd6962",
-    "new 507cdce9f42725b4",
-    "pass 6160a39b20487f8a",
+    "new fb8d06dce29e996a",
+    "pass c2bccf4e32c3d0bb",
     "runs 318baf744589a1ae",
     "set b76995283bfb1816",
-    "settle 47f1672a30b38e5b",
+    "settle 17fc6be7da4119c5",
     "trail_position d2b222772952c3f9",
     "transparent cd33cef360df9dad",
     "trip 0dce8c734eacfb50"
@@ -20,6 +20,14 @@
     "scan e02a2d2b65a7c9e6",
     "trip b875dbeccd5b22d5",
     "wake 10f60061111165a9"
+  ],
+  "crates/confu-engine/src/latency.rs": [
+    "add 28d01859d8a8028e",
+    "clear 97da498afe19ed3f",
+    "compensate dfad44ddc1dff6b8",
+    "feed 875907d349a2b6fc",
+    "holds_silence 6c99ccb9401d56c2",
+    "run fa0595305d554b4c"
   ],
   "crates/confu-engine/src/lib.rs": [
     "apply_step 32acf9be63b4ba87",
@@ -36,13 +44,13 @@
     "note ff34dc60c64b799f",
     "note_expr a692038bc6a1fc3b",
     "process d33d9e80f38194df",
-    "process_block cc02a5dc9edd2d9b",
+    "process_block adb10d12343154fb",
     "process_buses 5244ea703861ce93",
     "receive_midi 36d26c77cbd85a8f",
     "release_midi 1ff136593a417a55",
     "render_outputs e532f705f5031ebc",
     "replace d5233857cc1265a4",
-    "reset e107f66a196b83ff",
+    "reset 5339b9f52256bb3c",
     "schedule f1683f90f6593bf9",
     "select_track 02bd3db88d9954a9",
     "set_bypass adc3882ad6578d72",

@@ -9,6 +9,7 @@
 //! [`Trash`] so the control side drops it.
 
 use super::*;
+use crate::latency::{self, Source};
 use crate::patch::PatchModule;
 use confu_rt::trash::Trash;
 
@@ -21,6 +22,8 @@ pub struct Stager {
     prepare: PrepareContext,
     /// Module type in each slot of the graph the next one replaces.
     kinds: Vec<Option<&'static str>>,
+    /// Module latency in each slot of the last graph finished.
+    latency: Vec<usize>,
 }
 
 /// A graph being built. [`Staging::step`] builds one module at a time;
@@ -29,6 +32,8 @@ pub struct Staging {
     factory: &'static dyn ModuleFactory,
     prepare: PrepareContext,
     patch: Patch,
+    /// Module latency in each slot of the graph this one replaces.
+    old_latency: Vec<usize>,
     /// Next index into `patch.modules` to look at.
     next: usize,
     /// Per slot: the old slot of a module that keeps running.
@@ -74,7 +79,7 @@ struct Carried {
 #[derive(Default)]
 struct Wiring {
     /// Sources of each input port.
-    sources: Vec<Vec<(usize, usize)>>,
+    sources: Vec<Vec<Source>>,
     connected_inputs: u64,
     event_sources: Vec<usize>,
 }
@@ -112,6 +117,11 @@ impl Engine {
                 .slots
                 .iter()
                 .map(|s| s.as_ref().map(|s| s.module.descriptor().id))
+                .collect(),
+            latency: self
+                .slots
+                .iter()
+                .map(|s| s.as_ref().map_or(0, |s| s.module.latency_frames()))
                 .collect(),
         }
     }
@@ -158,6 +168,18 @@ impl Engine {
                 continue;
             };
             core::mem::swap(&mut slot.sources, &mut c.wiring.sources);
+            // A cable that stays keeps the audio inside its delay.
+            for (new, old) in slot.sources.iter_mut().zip(&mut c.wiring.sources) {
+                for n in new.iter_mut().filter(|n| n.delay.len() > 0) {
+                    if let Some(o) = old.iter_mut().find(|o| {
+                        o.port == n.port
+                            && o.delay.len() == n.delay.len()
+                            && graph.new_for_old.get(o.slot).copied().flatten() == Some(n.slot)
+                    }) {
+                        core::mem::swap(&mut o.delay, &mut n.delay);
+                    }
+                }
+            }
             core::mem::swap(&mut slot.event_sources, &mut c.wiring.event_sources);
             slot.connected_inputs = c.wiring.connected_inputs;
             // Modulation always follows the new patch; an unchanged spec
@@ -247,7 +269,9 @@ impl Engine {
     /// Stages and switches in one go, dropping the old graph here: the
     /// allocating path behind [`Engine::load`] and [`Engine::replace`].
     pub(crate) fn load_ordered(&mut self, patch: Patch, order: Option<Vec<usize>>) {
-        let mut graph = self.stager().begin_ordered(patch, order).finish();
+        let mut stager = self.stager();
+        let staging = stager.begin_ordered(patch, order);
+        let mut graph = stager.finish(staging);
         self.switch(&mut graph);
     }
 }
@@ -265,7 +289,32 @@ impl Stager {
 
     /// Builds all of `patch` at once.
     pub fn stage(&mut self, patch: Patch) -> Box<Graph> {
-        self.begin(patch).finish()
+        let staging = self.begin(patch);
+        self.finish(staging)
+    }
+
+    /// Builds whatever is left of `staging`, then delays every cable so
+    /// parallel paths meet in time (B5). Graphs are finished in the order
+    /// they were begun. Allocates.
+    pub fn finish(&mut self, mut staging: Staging) -> Box<Graph> {
+        while staging.step() {}
+        let graph = &mut *staging.graph;
+        let mut latency = vec![0; graph.slots.len()];
+        let mut wiring: Vec<Option<&mut Vec<Vec<Source>>>> =
+            (0..graph.slots.len()).map(|_| None).collect();
+        for (s, slot) in graph.slots.iter_mut().enumerate() {
+            if let Some(slot) = slot {
+                latency[s] = slot.module.latency_frames();
+                wiring[s] = Some(&mut slot.sources);
+            }
+        }
+        for c in &mut graph.carried {
+            latency[c.to] = staging.old_latency.get(c.from).copied().unwrap_or(0);
+            wiring[c.to] = Some(&mut c.wiring.sources);
+        }
+        latency::compensate(&graph.order, &latency, &mut wiring);
+        self.latency = latency;
+        staging.graph
     }
 
     fn begin_ordered(&mut self, mut patch: Patch, order: Option<Vec<usize>>) -> Staging {
@@ -285,7 +334,7 @@ impl Stager {
         let mut wiring: Vec<Wiring> = ports
             .iter()
             .map(|&n| Wiring {
-                sources: vec![Vec::new(); n],
+                sources: (0..n).map(|_| Vec::new()).collect(),
                 ..Wiring::default()
             })
             .collect();
@@ -293,7 +342,7 @@ impl Stager {
             match *cable {
                 Cable::Audio { from, to } => {
                     if let Some(w) = wiring.get_mut(to.0).filter(|w| to.1 < w.sources.len()) {
-                        w.sources[to.1].push(from);
+                        w.sources[to.1].push(Source::new(from));
                         w.connected_inputs |= 1u64 << to.1;
                     }
                 }
@@ -336,6 +385,7 @@ impl Stager {
         Staging {
             factory: self.factory,
             prepare: self.prepare,
+            old_latency: self.latency.clone(),
             next: 0,
             carried_from,
             wiring,
@@ -375,12 +425,6 @@ impl Staging {
         }
         false
     }
-
-    /// Builds whatever is left and returns the graph.
-    pub fn finish(mut self) -> Box<Graph> {
-        while self.step() {}
-        self.graph
-    }
 }
 
 impl Slot {
@@ -400,6 +444,7 @@ impl Slot {
         for (offset, values) in &m.data {
             module.write_data(*offset, values);
         }
+        let latency = module.latency_frames();
         Slot {
             module,
             params: m.params.clone(),
@@ -422,7 +467,7 @@ impl Slot {
             note_tick: 0.0,
             stale_modulation: true,
             bypass: (d.kind == ModuleKind::Effect)
-                .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block))
+                .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block, latency))
                 .flatten(),
             repeat: NoteRepeat::default(),
             heard: m.params.clone(),

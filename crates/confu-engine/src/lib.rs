@@ -22,6 +22,7 @@ pub mod counters;
 pub mod guard;
 pub mod heap_guard;
 pub mod hello;
+mod latency;
 mod live;
 pub mod load;
 pub mod metronome;
@@ -93,8 +94,9 @@ struct Slot {
     outputs: Vec<Vec<f32>>,
     /// One buffer per input port: the sum of its sources.
     inputs: Vec<Vec<f32>>,
-    /// Sources of each input port.
-    sources: Vec<Vec<(usize, usize)>>,
+    /// Sources of each input port, each delayed to the slot's latest
+    /// arrival (B5).
+    sources: Vec<Vec<latency::Source>>,
     connected_inputs: u64,
     /// Slots whose events this slot receives.
     event_sources: Vec<usize>,
@@ -647,6 +649,9 @@ impl Engine {
             if let Some(b) = s.bypass.as_mut() {
                 b.settle();
             }
+            for c in s.sources.iter_mut().flatten() {
+                c.delay.clear();
+            }
             s.host_events.clear();
             s.events_out.clear();
         }
@@ -814,25 +819,31 @@ impl Engine {
             // whether or not the module runs.
             self.midi.take(slot.module.as_mut(), self.frame);
 
-            // Inputs: sum each port's sources. A source that has not run yet
-            // this block (a cycle) still holds the previous block. A sum of
-            // silent sources is +0.0 throughout.
+            // Inputs: sum each port's sources, each through its delay. A
+            // source that has not run yet this block (a cycle) still holds
+            // the previous block. A sum of silent sources is +0.0 throughout.
             let mut quiet = true;
-            for (port, sources) in slot.sources.iter().enumerate() {
+            for (port, sources) in slot.sources.iter_mut().enumerate() {
                 let sum = &mut slot.inputs[port][..n];
                 sum.fill(0.0);
-                for &(src, src_port) in sources {
-                    let (buf, silent) = if src == i {
-                        (&slot.outputs[src_port], slot.silent)
-                    } else if let Some(s) = self.slots[src].as_ref() {
-                        (&s.outputs[src_port], s.silent)
+                for c in sources {
+                    let (buf, silent) = if c.slot == i {
+                        (&slot.outputs[c.port], slot.silent)
+                    } else if let Some(s) = self.slots[c.slot].as_ref() {
+                        (&s.outputs[c.port], s.silent)
                     } else {
                         continue;
                     };
-                    quiet &= silent >> src_port & 1 == 1;
-                    for (a, b) in sum.iter_mut().zip(&buf[..n]) {
-                        *a += b;
+                    let silent = silent >> c.port & 1 == 1;
+                    if c.delay.len() == 0 {
+                        for (a, b) in sum.iter_mut().zip(&buf[..n]) {
+                            *a += b;
+                        }
+                    } else {
+                        quiet &= c.delay.holds_silence();
+                        c.delay.add(&buf[..n], silent, sum);
                     }
+                    quiet &= silent;
                 }
             }
 

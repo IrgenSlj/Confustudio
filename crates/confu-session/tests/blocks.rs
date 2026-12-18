@@ -798,8 +798,9 @@ fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
         },
     );
     // Off: the pedal passes its input through bit for bit, so any bypassed
-    // pedal in that place sounds the same (the chain stays wired; the
-    // engine crossfades the footswitch).
+    // pedal of the same latency in that place sounds the same (the chain
+    // stays wired; the engine crossfades the footswitch). An oversampled
+    // pedal keeps its latency when off, so the timing never jumps (B5).
     let mut other = dry.clone();
     edit(
         &mut other,
@@ -808,7 +809,7 @@ fn a_bypassed_insert_keeps_its_settings_and_sounds_like_no_insert() {
             index: 0,
             block: Block {
                 bypass: true,
-                ..effect(16, "confu.distortion")
+                ..effect(16, "confu.ensemble")
             },
         },
     );

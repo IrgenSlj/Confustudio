@@ -34,6 +34,9 @@ impl Module for Poison {
             out[k] = bad;
         }
     }
+    fn latency_frames(&self) -> usize {
+        self.inner.latency_frames()
+    }
 }
 
 /// Wraps a real module: plays 0.5 on every output while `loud` is set,
@@ -272,18 +275,24 @@ fn block(engine: &mut Engine) -> (Vec<f32>, Vec<f32>) {
 fn an_insert_that_makes_bad_audio_switches_off_and_passes_its_input() {
     for bad in [1, 2, 3] {
         let (mut engine, mode) = guarded(1);
+        let latency = engine.slot(1).unwrap().module.latency_frames();
+        assert!(latency > 0, "the overdrive oversamples");
         block(&mut engine);
+        let mut past = engine.slot(0).unwrap().outputs[0][..128].to_vec();
         assert_eq!(engine.trips(), 0);
         engine.take_peak(1);
         mode.store(bad, Ordering::Relaxed);
         let mut dry_peak = 0.0f32;
         for _ in 0..3 {
             // The trip block and the blocks after it are the dry input,
-            // bit for bit, from the block's first sample.
+            // bit for bit, from the block's first sample, late by the
+            // pedal's own latency so the timing never jumps (B5).
             let (l, r) = block(&mut engine);
             let dry = &engine.slot(0).unwrap().outputs[0][..128];
-            assert_eq!((&l[..], &r[..]), (dry, dry), "mode {bad}");
             dry_peak = dry.iter().fold(dry_peak, |m, x| m.max(x.abs()));
+            past.extend_from_slice(dry);
+            let late = &past[past.len() - 128 - latency..past.len() - latency];
+            assert_eq!((&l[..], &r[..]), (late, late), "mode {bad}");
         }
         assert_eq!(engine.trips(), 1, "a switched-off pedal stops running");
         assert_eq!(engine.counters().trips, 1);
@@ -699,4 +708,137 @@ fn order_is_topological_and_survives_cycles() {
         audio(6, 2),
     ];
     assert_eq!(execution_order(7, &cables, |i| i != 4), [3, 0, 1, 2, 5, 6]);
+}
+
+/// Wraps a real module: writes 1.0 on every output at the first frame it
+/// ever processes, silence after. Keeps the real module's latency.
+struct Impulse {
+    inner: Box<dyn Module>,
+    fired: bool,
+}
+
+impl Module for Impulse {
+    fn descriptor(&self) -> &'static confu_sdk::ModuleDescriptor {
+        self.inner.descriptor()
+    }
+    fn prepare(&mut self, ctx: &confu_sdk::PrepareContext) {
+        self.inner.prepare(ctx);
+    }
+    fn reset(&mut self, params: &[f32]) {
+        self.inner.reset(params);
+    }
+    fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
+        for out in ctx.outputs.iter_mut() {
+            out.fill(0.0);
+            if !self.fired {
+                out[0] = 1.0;
+            }
+        }
+        self.fired = true;
+    }
+    fn latency_frames(&self) -> usize {
+        self.inner.latency_frames()
+    }
+}
+
+/// Slot 0 fires an impulse; slot 1 is a 4× oversampled pedal, bypassed;
+/// slot 2, a bypassed EQ, is where paths meet. `cables` wire them.
+fn b5_engine(cables: &str) -> Engine {
+    let json = format!(
+        r#"{{"modules": [{{"slot": 0, "type": "confu.eq"}},
+            {{"slot": 1, "type": "confu.saturator", "bypass": "cut"}},
+            {{"slot": 2, "type": "confu.eq", "bypass": "cut"}}],
+          "cables": [{cables}], "output": [2, "l", "r"]}}"#
+    );
+    let patch = Patch::from_json(&json, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    let s = engine.slot_mut(0).unwrap();
+    let inner = core::mem::replace(&mut s.module, confu_modules::create("confu.eq").unwrap());
+    s.module = Box::new(Impulse {
+        inner,
+        fired: false,
+    });
+    engine
+}
+
+/// Frame and value of each nonzero sample.
+type Hits = Vec<(usize, f32)>;
+
+/// Frames and values of every nonzero sample in `blocks` blocks of `n`.
+fn b5_hits(engine: &mut Engine, n: usize, blocks: usize) -> (Hits, Hits) {
+    let (mut l, mut r) = (vec![0.0; n * blocks], vec![0.0; n * blocks]);
+    for (l, r) in l.chunks_mut(n).zip(r.chunks_mut(n)) {
+        engine.process(l, r);
+    }
+    let hits = |x: &[f32]| {
+        x.iter()
+            .copied()
+            .enumerate()
+            .filter(|&(_, v)| v != 0.0)
+            .collect()
+    };
+    (hits(&l), hits(&r))
+}
+
+const B5_LATENCY: usize = confu_dsp::oversample::LATENCY_4X;
+
+#[test]
+fn pattern_b5_a_dry_path_meets_an_oversampled_pedal_in_time() {
+    // Two paths into one input: through the pedal and around it. Without
+    // compensation they comb: two impulses, the second one latency late.
+    let mut engine = b5_engine(
+        r#"{"from": [0, "l"], "to": [1, "l"]}, {"from": [0, "r"], "to": [1, "r"]},
+           {"from": [1, "l"], "to": [2, "l"]}, {"from": [1, "r"], "to": [2, "r"]},
+           {"from": [0, "l"], "to": [2, "l"]}, {"from": [0, "r"], "to": [2, "r"]}"#,
+    );
+    let (l, r) = b5_hits(&mut engine, 128, 2);
+    assert_eq!(l, [(B5_LATENCY, 2.0)]);
+    assert_eq!(r, [(B5_LATENCY, 2.0)]);
+}
+
+#[test]
+fn pattern_b5_ports_of_one_slot_line_up() {
+    // A mixer's channels are ports: the left goes through the pedal, the
+    // right around it, and both arrive together.
+    let mut engine = b5_engine(
+        r#"{"from": [0, "l"], "to": [1, "l"]}, {"from": [1, "l"], "to": [2, "l"]},
+           {"from": [0, "r"], "to": [2, "r"]}"#,
+    );
+    let (l, r) = b5_hits(&mut engine, 32, 4);
+    assert_eq!(l, [(B5_LATENCY, 1.0)]);
+    assert_eq!(r, [(B5_LATENCY, 1.0)]);
+}
+
+#[test]
+fn pattern_b5_a_reset_forgets_the_audio_in_flight() {
+    // The impulse is inside the delays (the dry path's and the bypassed
+    // pedal's) when the engine resets: nothing of it comes out after.
+    let mut engine = b5_engine(
+        r#"{"from": [0, "l"], "to": [1, "l"]}, {"from": [1, "l"], "to": [2, "l"]},
+           {"from": [0, "l"], "to": [2, "l"]}"#,
+    );
+    assert!(b5_hits(&mut engine, 16, 1).0.is_empty());
+    engine.reset();
+    assert!(b5_hits(&mut engine, 16, 8).0.is_empty());
+}
+
+#[test]
+fn pattern_b5_a_live_edit_keeps_the_audio_in_flight() {
+    // The impulse is inside the dry path's delay when the same graph is
+    // staged again live: it still comes out once, on time.
+    let cables = r#"{"from": [0, "l"], "to": [1, "l"]}, {"from": [1, "l"], "to": [2, "l"]},
+           {"from": [0, "l"], "to": [2, "l"]}"#;
+    let mut engine = b5_engine(cables);
+    let (l, _) = b5_hits(&mut engine, 16, 1);
+    assert!(l.is_empty());
+    let json = format!(
+        r#"{{"modules": [{{"slot": 0, "type": "confu.eq"}},
+            {{"slot": 1, "type": "confu.saturator", "bypass": "cut"}},
+            {{"slot": 2, "type": "confu.eq", "bypass": "cut"}}],
+          "cables": [{cables}], "output": [2, "l", "r"]}}"#
+    );
+    let patch = Patch::from_json(&json, &confu_modules::MODULES).unwrap();
+    engine.replace(&patch, &[(0, 0), (1, 1), (2, 2)]);
+    let (l, _) = b5_hits(&mut engine, 16, 3);
+    assert_eq!(l, [(B5_LATENCY - 16, 2.0)]);
 }

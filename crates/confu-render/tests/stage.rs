@@ -262,7 +262,7 @@ fn pattern_b2_staging_steps_between_blocks() {
             taken = 0;
         }
         if b % EVERY == EVERY / 2 && b / EVERY < edits.len() {
-            let graph = staging.take().unwrap().finish();
+            let graph = stager.finish(staging.take().unwrap());
             steps.push(taken);
             engine.install(graph, &mut trash).unwrap();
             collector.collect();

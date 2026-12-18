@@ -240,7 +240,10 @@ impl Web {
         self.collector.collect();
         // The trash was just emptied, and the stager began this graph
         // against the one running: nothing refuses it.
-        if let Err(refused) = self.engine.install(staging.finish(), &mut self.trash) {
+        if let Err(refused) = self
+            .engine
+            .install(self.stager.finish(staging), &mut self.trash)
+        {
             unreachable!("the engine refused a staged graph: {refused:?}");
         }
     }

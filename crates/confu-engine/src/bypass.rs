@@ -12,6 +12,9 @@
 //! A policy change during a fade or a ringing tail also takes [`FADE_MS`].
 //! Cutting a tail that is already ringing leaves its input closed.
 //!
+//! The dry signal is delayed by the effect's latency, so the slot's
+//! output keeps one timing whatever the footswitch does (B5).
+//!
 //! Everything is counted in samples from integer state and decided on an
 //! absolute frame grid, so a render is bit-identical at any block size.
 //! Waking a stopped module resets it (its state is silence by then) and
@@ -21,6 +24,8 @@ use std::vec;
 use std::vec::Vec;
 
 use confu_sdk::ModuleDescriptor;
+
+use crate::latency::Ring;
 
 /// Crossfade length.
 pub const FADE_MS: f32 = 10.0;
@@ -86,18 +91,23 @@ pub struct Bypass {
     quiet_len: u32,
     /// Copies of the paired inputs, for the dry side of a fade.
     dry: Vec<Vec<f32>>,
-    /// `dry` holds this block's input (the module may have heard it scaled).
+    /// One delay per pair, by the effect's latency; empty with none.
+    delay: Vec<Ring>,
+    /// `dry` holds this block's dry signal (the module may have heard its
+    /// input scaled, and with latency it is delayed).
     held: bool,
 }
 
 impl Bypass {
-    /// Bypass state for an effect, settled in `mode` (no fade on load).
-    /// `None` for a module with no input and output of the same name.
+    /// Bypass state for an effect, settled in `mode` (no fade on load),
+    /// whose output trails its input by `latency` frames. `None` for a
+    /// module with no input and output of the same name.
     pub fn new(
         d: &ModuleDescriptor,
         mode: Mode,
         sample_rate: f32,
         max_block: usize,
+        latency: usize,
     ) -> Option<Self> {
         let pairs: Vec<(usize, usize)> = d
             .outputs
@@ -112,6 +122,11 @@ impl Bypass {
         let on = mode != Mode::Active;
         Some(Self {
             dry: vec![vec![0.0; max_block]; pairs.len()],
+            delay: if latency == 0 {
+                Vec::new()
+            } else {
+                (0..pairs.len()).map(|_| Ring::new(latency)).collect()
+            },
             held: false,
             pairs,
             on,
@@ -151,7 +166,8 @@ impl Bypass {
     }
 
     /// Ends any fade where it leads: the state a load in the current mode
-    /// starts from. For a reset, which clears what the module rang.
+    /// starts from, with the dry delay emptied. For a reset, which clears
+    /// what the module rang.
     pub fn settle(&mut self) {
         self.trail_pos = if self.trails { self.len } else { 0 };
         self.close_input = false;
@@ -159,6 +175,7 @@ impl Bypass {
         self.idle = self.on;
         self.quiet = 0;
         self.held = false;
+        self.delay.iter_mut().for_each(Ring::clear);
     }
 
     /// Whether the module runs this block.
@@ -194,14 +211,24 @@ impl Bypass {
     /// Before the module runs: keeps the dry input and, for trails, fades
     /// the input the module hears.
     pub fn before(&mut self, inputs: &mut [Vec<f32>], n: usize) {
-        self.held = !(self.idle || self.transparent());
+        // A delayed dry signal is fed every block, so it is ready the
+        // moment the footswitch moves.
+        let fading = !(self.idle || self.transparent());
+        self.held = fading || !self.delay.is_empty();
         if !self.held {
             return;
         }
-        for (dry, &(i, _)) in self.dry.iter_mut().zip(&self.pairs) {
-            dry[..n].copy_from_slice(&inputs[i][..n]);
+        if self.delay.is_empty() {
+            for (dry, &(i, _)) in self.dry.iter_mut().zip(&self.pairs) {
+                dry[..n].copy_from_slice(&inputs[i][..n]);
+            }
+        } else {
+            for ((dry, ring), &(i, _)) in self.dry.iter_mut().zip(&mut self.delay).zip(&self.pairs)
+            {
+                ring.run(&inputs[i][..n], &mut dry[..n]);
+            }
         }
-        if self.close_input || self.trails || self.trail_pos != 0 {
+        if fading && (self.close_input || self.trails || self.trail_pos != 0) {
             for &(i, _) in &self.pairs {
                 for (k, x) in inputs[i][..n].iter_mut().enumerate() {
                     let (_, g) = self.gain(k);
@@ -304,8 +331,9 @@ impl Bypass {
     fn pass(&self, inputs: &[Vec<f32>], outputs: &mut [Vec<f32>], from: usize, n: usize) {
         for (dry, &(i, o)) in self.dry.iter().zip(&self.pairs) {
             // Trails scaled the module's input in place: the dry copy holds
-            // the original for this block when the module ran.
-            let src = if from > 0 {
+            // the original for this block when the module ran, and the
+            // delayed signal when there is latency.
+            let src = if self.held {
                 &dry[from..n]
             } else {
                 &inputs[i][from..n]
@@ -350,7 +378,27 @@ mod tests {
         let d = confu_modules::create("confu.distortion")
             .unwrap()
             .descriptor();
-        Bypass::new(d, mode, 48_000.0, 128).unwrap()
+        Bypass::new(d, mode, 48_000.0, 128, 0).unwrap()
+    }
+
+    #[test]
+    fn a_pedal_loaded_off_passes_its_input_bit_exactly_late_by_its_latency() {
+        let d = confu_modules::create("confu.distortion")
+            .unwrap()
+            .descriptor();
+        let input: Vec<f32> = (0..1_024_u64)
+            .map(|f| (f % 97) as f32 / 97.0 - 0.5)
+            .collect();
+        for mode in [Mode::Cut, Mode::Trails] {
+            for latency in [0, 29] {
+                let mut b = Bypass::new(d, mode, 48_000.0, 128, latency).unwrap();
+                let (out, heard) = run(&mut b, 0..1_024, 0.25);
+                assert!(heard.is_empty(), "{mode:?}: the module never runs");
+                let mut late = vec![0.0; latency];
+                late.extend_from_slice(&input[..1_024 - latency]);
+                assert_eq!(out, late, "{mode:?}, {latency} frames");
+            }
+        }
     }
 
     #[test]
@@ -442,7 +490,7 @@ mod tests {
             seed % n
         };
         for _ in 0..400 {
-            let mut b = Bypass::new(d, modes[next(3) as usize], 48_000.0, 64).unwrap();
+            let mut b = Bypass::new(d, modes[next(3) as usize], 48_000.0, 64, 0).unwrap();
             let mut inputs = vec![vec![0.0; 64]; 2];
             let mut outputs = vec![vec![0.0; 64]; 2];
             let mut last: Option<(f32, f32, Option<f32>)> = None;
@@ -484,7 +532,7 @@ mod tests {
         let d = confu_modules::create("confu.distortion")
             .unwrap()
             .descriptor();
-        let mut b = Bypass::new(d, Mode::Active, 48_000.0, 128).unwrap();
+        let mut b = Bypass::new(d, Mode::Active, 48_000.0, 128, 0).unwrap();
         b.set(Mode::Trails);
         // The tail sounds, pauses for 30 ms, sounds again until frame 9_888,
         // then falls silent: exactly 50 ms later the grid frame ends at
