@@ -721,7 +721,9 @@ makes it approved. `oracle diff` names each item's verdict: legacy,
 approved, proposed or unexpected. A recorded difference supersedes the
 legacy hash and every earlier one, so a return to one is unexpected.
 Proposed passes the daily checks; `milestone M9` fails until each is
-approved.
+approved. After the root switch the oracle re-bases: every hash is
+re-recorded from the new app, approvals empty, and `oracle legacy` goes
+(`studio.oracle-rebase`).
 
 **G2 Tests.**
 - unit tests;

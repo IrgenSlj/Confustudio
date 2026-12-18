@@ -7,8 +7,8 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 
 1. `cargo xtask status` names the milestone and the rows ready next, in
    plan order; take the first.
-2. Port or build what a row describes, with its test. The reference is
-   `git show legacy-final:<path>`.
+2. Port or build what a row describes, with its test. A port's reference is
+   `git show legacy-final:<path>`; new work follows the docs.
 3. Set the row's `check` to the cargo command that proves it, then
    `cargo xtask ledger pass <id>`. Never set `passes` by hand.
 4. `cargo xtask check` is green: commit and push to `main`.

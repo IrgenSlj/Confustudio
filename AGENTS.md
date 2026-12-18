@@ -10,10 +10,12 @@ The patterns, crates and milestones are in
 [Architecture](docs/ARCHITECTURE.md); the product and its I/O in
 [Platform](docs/PLATFORM.md).
 
-The first version is the reference: `git show legacy-final:<path>`, and
-`git log legacy-final` for why things are as they are. Its renders are
-the oracle (`tests/oracle/`). Port behaviour, not code shape: each port
-lands with the pattern its ledger row names.
+The first version is the reference only for behaviour still being
+ported (`keep` rows): `git show legacy-final:<path>`, and
+`git log legacy-final` for why. New work and the interface follow the
+docs, not it. The oracle (`tests/oracle/`) is a tripwire against
+unintended sound changes, not a judge of quality. Port behaviour, not
+code shape: each port lands with the pattern its ledger row names.
 
 ## Commands
 
