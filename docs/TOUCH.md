@@ -52,8 +52,12 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   faders.
   Past its reach it scales whole. Every product shows at the scale the
   widest fits, so a narrower mixer is narrower on screen, never closer.
-  At rest it hangs from the top margin, centred across, so the set's
-  bar stays put between products.
+  At rest the device itself is centred, across and down; what stands out
+  (the bar above, the side keys and gear, the zoom keys' band) only keeps
+  a small edge on screen. The zoom keys' band is kept only where ZOOM IN
+  cannot sit beside the device, so a phone on its side uses its whole
+  height. A narrower product centres where the widest would, so the bar
+  stays put between products.
 - The bar's tabs act on the press. A deck's **×** asks first; the second
   tap of a double tap never confirms, a keyboard or assistive press does.
   Over a device narrower than the row, the row scrolls under a sideways

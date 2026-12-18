@@ -621,6 +621,10 @@ export class Interface {
   listen() {
     const c = this.canvas;
     c.style.touchAction = 'none';
+    // Some phones still zoom the page on a quick second tap, whatever the
+    // touch action says: two fast notes on a pad are no zoom. Pointers
+    // carry every press, so the touch's own default is never needed.
+    c.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
     // With a mirror, Tab walks its elements and leaves the page after the
     // last; the canvas still takes the focus a press gives it.
     const mirror = this.mirror?.root;

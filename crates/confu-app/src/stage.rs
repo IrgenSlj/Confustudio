@@ -10,7 +10,7 @@
 //! The scale goes into the points egui lays out in, not into a transform of
 //! finished shapes, so text and lines are drawn crisp at every zoom.
 
-use egui::{Pos2, Rect, Vec2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// The device's design size, in its own points.
 pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
@@ -20,15 +20,23 @@ pub const OUTBOARD: f32 = 46.0;
 /// The bench kept above the device for the set's bar, in window
 /// pixels.
 pub const TOP: f32 = 44.0;
-/// The bench shown around the fitted device, in window pixels.
+/// The bench kept between the window's edge and what stands out from the
+/// fitted device, in window pixels.
+const EDGE: f32 = 6.0;
+/// The bench a zoomed-in device may be panned to show past its edge, in
+/// window pixels.
 const MARGIN: f32 = 16.0;
 /// How far past fit the view zooms.
 pub const MAX_ZOOM: f32 = 4.0;
 /// One press of a zoom key.
 pub const STEP: f32 = 1.25;
 /// A narrow window keeps this band of bench under the device for the zoom
-/// keys, so they never cover the keys along its bottom edge.
-const RESERVE: f32 = 52.0;
+/// keys, so they never cover the keys along its bottom edge: a key's
+/// touch height, its gap below and the bench above, in window pixels.
+const RESERVE: f32 = 68.0;
+/// The bench ZOOM IN takes at the window's right, with its margin, in
+/// window pixels: a device that leaves this beside it needs no band.
+const KEYS: f32 = 128.0;
 
 /// Whether `window` is narrow: too tall or too small to set the side gear
 /// beside the device, so it opens in drawers and the zoom keys show.
@@ -77,7 +85,7 @@ impl Stage {
     /// grown by up to its reach where the window is taller than it, so a
     /// tall screen shows more device, not more bench. The zoom leaves it.
     pub fn height(&self, window: Vec2) -> f32 {
-        let room = (room(window) - Vec2::splat(2.0 * MARGIN)).max(Vec2::splat(1.0));
+        let room = room(window).max(Vec2::splat(1.0));
         let tall = room.y / room.x * self.across();
         tall.max(self.size.y).min(self.size.y + self.reach)
     }
@@ -116,7 +124,17 @@ impl Stage {
         let size = frame * scale;
         let pan = self.pan.clamp(-limit(size, window), limit(size, window));
         let device = vec2(self.size.x, frame.y) * scale;
-        Rect::from_min_size((placed(size, window) + pan).to_pos2(), device)
+        Rect::from_min_size(self.rest(scale, window) + pan, device)
+    }
+
+    /// Where the device's corner rests at `scale`, unpanned: where the
+    /// widest product would, centred on its middle, so a narrower one
+    /// takes its place and the set's bar never moves.
+    fn rest(&self, scale: f32, window: Vec2) -> Pos2 {
+        let out = OUTBOARD * scale;
+        let widest = vec2(self.across(), self.height(window)) * scale;
+        let at = placed(widest, out, window);
+        at + vec2((widest.x - out - self.size.x * scale) / 2.0, 0.0)
     }
 
     /// Zoom to `zoom` past fit, keeping the device point under `at` still.
@@ -131,7 +149,7 @@ impl Stage {
         let frame = self.frame(window);
         let fit = fit(vec2(self.across(), frame.y), window);
         let size = frame * fit * zoom;
-        let pan = at.to_vec2() - point * fit * zoom - placed(size, window);
+        let pan = at - point * fit * zoom - self.rest(fit * zoom, window);
         self.zoom = zoom;
         self.pan = pan.clamp(-limit(size, window), limit(size, window));
     }
@@ -145,33 +163,78 @@ impl Stage {
     }
 }
 
-/// The part of `window` the device rests in: all of it but the band a
-/// narrow one keeps.
+/// The part of `window` the device and what stands out from it rest in:
+/// all of it but the bar's band above, the band a narrow one keeps for the
+/// zoom keys below, and the edge.
 fn room(window: Vec2) -> Vec2 {
-    let reserve = if narrow(window) { RESERVE } else { 0.0 };
-    window - vec2(0.0, reserve + TOP)
+    window - vec2(2.0 * EDGE, TOP + below(window))
+}
+
+/// The bench kept under the device: the zoom keys' band in a narrow
+/// window, else the edge. A wide one, a phone on its side, rests the
+/// widest device clear of the keys without it, and keeps that height.
+fn below(window: Vec2) -> f32 {
+    if !narrow(window) {
+        return EDGE;
+    }
+    let room = window - vec2(2.0 * EDGE, TOP + EDGE);
+    let across = DEVICE.x + OUTBOARD;
+    let tall =
+        (room.y / room.x.max(1.0) * across).clamp(DEVICE.y, DEVICE.y + crate::chassis::REACH);
+    let frame = vec2(across, tall) * (room.x / across).min(room.y / tall);
+    let left =
+        ((window.x - frame.x + OUTBOARD * frame.x / across) / 2.0).min(window.x - EDGE - frame.x);
+    if window.x - left - frame.x >= KEYS {
+        EDGE
+    } else {
+        RESERVE
+    }
 }
 
 /// The scale at which a `frame`, the widest device with what stands out,
 /// fits `window`.
 fn fit(frame: Vec2, window: Vec2) -> f32 {
-    let room = (room(window) - Vec2::splat(2.0 * MARGIN)).max(Vec2::splat(1.0));
+    let room = room(window).max(Vec2::splat(1.0));
     (room.x / frame.x).min(room.y / frame.y)
 }
 
-/// Where a frame of `size` sits, unpanned: centred across, and hung from
-/// the top margin while shorter than the room, so the set's bar and the
-/// device's head stay put whatever its height; taller, centred down too,
-/// which meets the margin without a jump.
-fn placed(size: Vec2, window: Vec2) -> Vec2 {
-    let free = (room(window) - size) / 2.0;
-    vec2(free.x, free.y.min(MARGIN) + TOP)
+/// Where a `frame` of the device and the `out` that stands out past its
+/// right edge rests, unpanned: the device centred in the window, then
+/// moved just enough to keep the bar, the side keys and the zoom keys'
+/// band on screen. Past the room it centres there, to pan.
+fn placed(frame: Vec2, out: f32, window: Vec2) -> Pos2 {
+    let room = room(window);
+    let device = frame.x - out;
+    let x = if frame.x <= room.x {
+        ((window.x - device) / 2.0).min(window.x - EDGE - frame.x)
+    } else {
+        EDGE + (room.x - frame.x) / 2.0
+    };
+    let y = if frame.y <= room.y {
+        ((window.y - frame.y) / 2.0).clamp(TOP, TOP + room.y - frame.y)
+    } else {
+        TOP + (room.y - frame.y) / 2.0
+    };
+    pos2(x, y)
 }
 
-/// How far a frame of `size` may move off centre: none while it fits the
-/// room, and past that no further than the margin of bench beyond its edge.
+/// How far a frame of `size` may move off its rest: none along a side
+/// that fits the room, and past that no further than shows the margin of
+/// bench beyond its edge.
 fn limit(size: Vec2, window: Vec2) -> Vec2 {
-    ((size - room(window)) / 2.0 + Vec2::splat(MARGIN)).max(Vec2::ZERO)
+    let room = room(window);
+    let bounds = vec2(window.x, room.y);
+    let past = |size: f32, room: f32, bounds: f32| {
+        if size > room {
+            ((size - bounds) / 2.0 + MARGIN).max(0.0)
+        } else {
+            0.0
+        }
+    };
+    vec2(
+        past(size.x, room.x, bounds.x),
+        past(size.y, room.y, bounds.y),
+    )
 }
 
 #[cfg(test)]
@@ -202,38 +265,49 @@ mod tests {
         Rect::from_min_max(device.min, device.max + vec2(outboard, 0.0))
     }
 
-    /// At rest the device and what stands out fit inside the margin,
-    /// centred across under the top margin, touching it on one side, or
-    /// on all four once it grew.
+    /// At rest the device is as big as fits with what stands out kept on
+    /// screen, centred across and down unless that would push the bar, the
+    /// side keys or the zoom keys' band off it, and ZOOM IN beside it when
+    /// it keeps no band.
     #[test]
     fn at_rest_the_device_fits_centred() {
         let mut rng = Rng(0x5eed);
         for _ in 0..500 {
             let window = rng.window();
-            let device = frame(Stage::FIT.device(window));
+            let device = Stage::FIT.device(window);
+            let outer = frame(device);
             let room = room(window);
-            assert_eq!(
-                room.y < window.y - TOP,
-                narrow(window),
-                "a band under it when narrow"
-            );
-            let room_rect = Rect::from_min_size(pos2(0.0, TOP), room);
-            let inside = room_rect.shrink(MARGIN - 0.01);
-            assert!(inside.contains_rect(device), "{device:?} in {window:?}");
-            assert!((device.center().x - room_rect.center().x).abs() < 0.01);
+            let band = room.y < window.y - TOP - EDGE;
+            assert!(!band || narrow(window), "a band only when narrow");
             assert!(
-                (device.top() - (TOP + MARGIN)).abs() < 0.01,
-                "hung from the top"
+                band || !narrow(window) || window.x - outer.max.x >= KEYS - 0.01,
+                "ZOOM IN clears {outer:?} in {window:?}"
             );
-            let touches = (device.width() - (room.x - 2.0 * MARGIN)).abs() < 0.01
-                || (device.height() - (room.y - 2.0 * MARGIN)).abs() < 0.01;
+            let room_rect = Rect::from_min_size(pos2(EDGE, TOP), room);
+            assert!(
+                room_rect.expand(0.01).contains_rect(outer),
+                "{outer:?} in {window:?}"
+            );
+            let centred = window / 2.0 - device.center().to_vec2();
+            assert!(
+                centred.x.abs() < 0.01 || (outer.right() - room_rect.right()).abs() < 0.01,
+                "centred across, or the side keys at the edge"
+            );
+            assert!(
+                centred.y.abs() < 0.01
+                    || (device.top() - TOP).abs() < 0.01
+                    || (device.bottom() - room_rect.bottom()).abs() < 0.01,
+                "centred down, or the bar or the zoom keys' band at the edge"
+            );
+            let touches =
+                (outer.width() - room.x).abs() < 0.01 || (outer.height() - room.y).abs() < 0.01;
             assert!(touches, "as big as fits");
             let tall = Stage::FIT.height(window);
             assert!((DEVICE.y..=DEVICE.y + REACH).contains(&tall));
             let wide = DEVICE.x + OUTBOARD;
-            assert!((device.width() / device.height() - wide / tall).abs() < 1e-4);
+            assert!((outer.width() / outer.height() - wide / tall).abs() < 1e-4);
             if tall > DEVICE.y && tall < DEVICE.y + REACH {
-                let fills = device.size() - (room - Vec2::splat(2.0 * MARGIN));
+                let fills = outer.size() - room;
                 assert!(fills.abs().max_elem() < 0.01, "grown to fill {window:?}");
             }
         }
@@ -263,7 +337,7 @@ mod tests {
     /// never jumps.
     #[test]
     fn a_narrower_device_keeps_the_scale() {
-        let mixer = Stage::fit(vec2(DEVICE.x - 3.0 * 131.88, DEVICE.y), 0.0);
+        let mixer = Stage::fit(vec2(DEVICE.x - 3.0 * 131.88, DEVICE.y), REACH);
         let windows = [
             (414.0, 718.0),
             (718.0, 414.0),
@@ -274,9 +348,11 @@ mod tests {
             assert_eq!(mixer.scale(window), Stage::FIT.scale(window), "{window:?}");
             let scale = mixer.scale(window);
             let (wide, narrow) = (Stage::FIT.device(window), mixer.device(window));
-            let middle = |d: Rect| (d.min.x + d.max.x + OUTBOARD * scale) / 2.0;
-            assert!(narrow.width() < wide.width());
-            assert!((middle(narrow) - middle(wide)).abs() < 0.01, "{window:?}");
+            assert!(narrow.width() < wide.width() - 300.0 * scale);
+            assert!(
+                (narrow.center().x - wide.center().x).abs() < 0.01,
+                "{window:?}"
+            );
             assert!((narrow.top() - wide.top()).abs() < 0.01, "{window:?}");
         }
     }

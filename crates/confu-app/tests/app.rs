@@ -1996,24 +1996,26 @@ fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
     let mut d = Driver::in_mixer();
     let fitted = d.scale();
     // On the mixer's plain lower half, about the device's middle: the
-    // pads take every finger.
+    // pads take every finger. Each step zooms half the fit again, past
+    // the few zooms where the device still fits across and keeps its side
+    // keys in view, which would hold it still.
     let (a, b) = (pos2(512.0, 550.0), pos2(512.0, 650.0));
     let pin = d.centre(Text::Play.name());
     d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
     for k in 1..=4 {
-        let spread = 20.0 * k as f32;
+        let spread = 25.0 * k as f32;
         d.fingers(&[
             (10, Phase::Move, a - vec2(0.0, spread)),
             (11, Phase::Move, b + vec2(0.0, spread)),
         ]);
     }
     d.fingers(&[
-        (10, Phase::Up, a - vec2(0.0, 80.0)),
-        (11, Phase::Up, b + vec2(0.0, 80.0)),
+        (10, Phase::Up, a - vec2(0.0, 100.0)),
+        (11, Phase::Up, b + vec2(0.0, 100.0)),
     ]);
     d.frame(Vec::new());
     let zoom = d.scale() / fitted;
-    assert!((zoom - 260.0 / 100.0).abs() < 1e-3, "{zoom}");
+    assert!((zoom - 300.0 / 100.0).abs() < 1e-3, "{zoom}");
     let about = pos2(512.0, 600.0);
     let moved = d.centre(Text::Play.name()) - about;
     assert!(
@@ -2083,7 +2085,12 @@ fn pattern_d4_the_transport_keys_stand_down_the_screen() {
     let play = bounds(&d, Text::Play.name());
     let stop = bounds(&d, Text::Stop.name());
     assert!(play.height() >= 56.0 && play.width() >= 100.0, "{play:?}");
-    assert_eq!((play.x0, play.size()), (stop.x0, stop.size()), "one column");
+    let same = |a: f64, b: f64| (a - b).abs() < 0.01;
+    assert!(
+        same(play.x0, stop.x0) && same(play.width(), stop.width()),
+        "one column"
+    );
+    assert!(same(play.height(), stop.height()), "one size");
     assert!(stop.y0 > play.y1, "Play over Stop");
     assert!(bounds(&d, Text::Tempo.name()).y0 > stop.y1 + stop.height() * 2.0);
     assert!(

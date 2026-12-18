@@ -17,6 +17,10 @@
     {
       "row": "device.floor-calibrates-ci",
       "question": "On the oldest device you test on, open /next and play the demo for ten seconds: what Load figure does the status card on the screen read, and which device is it? CI reads the same figure, and the ratio sets its CPU budgets. (At the M5 playtest, when you play a beat.)"
+    },
+    {
+      "row": "studio.home-screen",
+      "question": "The Home Screen icon: a plain CONFUstudio wordmark tile, or one from Claude Design? (Later, when you choose.)"
     }
   ]
 }
