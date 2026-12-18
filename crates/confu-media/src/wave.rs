@@ -41,7 +41,8 @@ pub struct Column {
 }
 
 impl Column {
-    fn max(self, o: Self) -> Self {
+    /// Each peak the larger of the two.
+    pub fn max(self, o: Self) -> Self {
         Self {
             low: self.low.max(o.low),
             mid: self.mid.max(o.mid),
@@ -124,7 +125,7 @@ impl Analyser {
         if self.frame > start {
             self.close();
         }
-        Wave::from_columns(self.columns)
+        Wave::new(self.columns)
     }
 }
 
@@ -135,7 +136,8 @@ pub struct Wave {
 }
 
 impl Wave {
-    fn from_columns(base: Vec<Column>) -> Self {
+    /// A wave from its level-0 columns, building the coarser levels.
+    pub fn new(base: Vec<Column>) -> Self {
         let mut levels = alloc::vec![base];
         while let Some(last) = levels.last().filter(|l| l.len() > TILE) {
             let next = last
@@ -184,7 +186,7 @@ impl Wave {
                 all: c[3],
             })
             .collect();
-        Ok(Self::from_columns(base))
+        Ok(Self::new(base))
     }
 }
 

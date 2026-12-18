@@ -10,3 +10,4 @@ pub mod strings;
 pub mod style;
 pub mod tokens;
 pub mod vector;
+pub mod wave;

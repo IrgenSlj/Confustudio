@@ -343,6 +343,7 @@ name = "confu-widgets"
 version = "0.1.0"
 dependencies = [
  "confu-json",
+ "confu-media",
  "egui",
 ]
 
