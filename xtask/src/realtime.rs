@@ -207,9 +207,16 @@ pub(crate) fn code_only(text: &str) -> String {
 }
 
 /// `code` with every test-only item blanked (`#[cfg(test)]`, or `test`
-/// inside `cfg(all(..))`): up to its `;` or through its braces.
+/// inside `cfg(all(..))`): up to its `;` or through its braces. A file that
+/// opens with `#![cfg(test)]` is a test module: all of it is blanked.
 pub(crate) fn without_tests(code: &str) -> String {
     const ATTR: &str = "#[cfg(";
+    if code.trim_start().starts_with("#![cfg(test)]") {
+        return code
+            .chars()
+            .map(|c| if c == '\n' { c } else { ' ' })
+            .collect();
+    }
     let mut out: Vec<char> = code.chars().collect();
     let text: Vec<char> = out.clone();
     let mut from = 0;
@@ -310,6 +317,16 @@ mod more { fn h() { std::thread::spawn(|| {}); } }
     fn code_is_checked_on_token_boundaries() {
         let text = "use std::sync::Mutex;\nfn f() { eprintln!(\"x\"); }\nstruct NoMutexHere;\nfn try_locked() {}\n";
         assert_eq!(violations(text), vec![(1, "Mutex"), (2, "eprintln!")]);
+    }
+
+    #[test]
+    fn a_test_module_file_is_not_code() {
+        let text = "//! Tests.\n#![cfg(test)]\nuse std::sync::Mutex;\n";
+        assert_eq!(violations(text), vec![]);
+        assert_eq!(
+            violations("use std::sync::Mutex;\n#![cfg(test)]\n"),
+            vec![(1, "Mutex")]
+        );
     }
 
     #[test]

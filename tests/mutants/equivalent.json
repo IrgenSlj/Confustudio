@@ -12,7 +12,7 @@
     "reason": "s * 0.0 is a signed zero or NaN, so adding or subtracting it leaves the probe NaN exactly when some sample was NaN or infinite."
   },
   {
-    "file": "crates/confu-engine/src/lib.rs",
+    "file": "crates/confu-engine/src/readout.rs",
     "line": "Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {",
     "change": "< → <=",
     "reason": "A note struck exactly on the downbeat frame records there through either arm."

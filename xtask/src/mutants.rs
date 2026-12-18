@@ -43,6 +43,8 @@ const CORE: &[&str] = &[
     "crates/confu-engine/src/modulation.rs",
     "crates/confu-engine/src/receive.rs",
     "crates/confu-engine/src/repeat.rs",
+    "crates/confu-engine/src/readout.rs",
+    "crates/confu-engine/src/transport.rs",
 ];
 
 /// Test suites, cheapest first: the engine's own tests, the renders that
