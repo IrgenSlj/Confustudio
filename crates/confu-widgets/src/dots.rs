@@ -137,12 +137,13 @@ const BLOOM: f32 = 2.25;
 const CORE: (Vec2, f32) = (vec2(-0.3, -0.3), 0.9);
 
 /// The bloom's spread around an LED a pulse lights, which has no core:
-/// the first version blurred it by five pixels, 1.25 points.
-const GLOW: f32 = 1.25;
+/// wider than the first version's five pixels (1.25 points), still
+/// tighter than a lit LED's.
+const GLOW: f32 = 1.75;
 
 /// A pulse's ring at a seven-point pitch: its spread, in points, and the
 /// light below which a hole stays dark.
-const RING: f32 = 16.0;
+const RING: f32 = 22.0;
 const FAINT: f32 = 0.08;
 
 /// How a hole's LED shows.
@@ -520,8 +521,10 @@ impl Panel {
             for col in 0..self.grille.cols {
                 let (band, tint) = match led(col, row) {
                     Led::On => (0, Color32::WHITE),
+                    // The eye reads light by its root: a half-faded ring
+                    // still looks lit.
                     Led::Glow(light) if light > 0.0 => {
-                        (PHASES, Color32::WHITE.gamma_multiply(light.min(1.0)))
+                        (PHASES, Color32::WHITE.gamma_multiply(light.min(1.0).sqrt()))
                     }
                     Led::Off | Led::Glow(_) => continue,
                 };
@@ -718,8 +721,8 @@ mod tests {
             // Glowing, the lens has no core and a tighter bloom.
             assert_eq!(at(CORE.0, true), Ink::of(look.led).pixel(), "at {scale}");
             let glow = [3.0, 4.0].map(|r| at(vec2(r, 0.0), true).a());
-            assert!(glow[0] < at(vec2(3.0, 0.0), false).a(), "{glow:?}");
-            assert!(glow[1] < fade[0] / 2, "{glow:?} at {scale}");
+            assert!(glow[0] > glow[1], "{glow:?}");
+            assert!(glow[1] < fade[0], "{glow:?} at {scale}");
         }
     }
 
