@@ -195,7 +195,7 @@ pub enum Action {
 }
 
 /// Two bench taps closer than this fit the device.
-const DOUBLE_TAP_MS: f64 = 300.0;
+pub(crate) const DOUBLE_TAP_MS: f64 = 300.0;
 /// Points a finger on a screen slider goes before it shows its way: up
 /// or down slides it, across turns the banks.
 const SLOP: f32 = 8.0;

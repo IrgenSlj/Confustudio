@@ -49,8 +49,11 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   grows it, up to its reach, in the bands its chassis names: GB-1's middle
   and the gaps round it, until its pads are square and each gap doubled.
   Past its reach it scales whole. Every product shows at the scale the
-  widest fits, so a narrower mixer is narrower on screen, never closer. At rest it hangs from the top margin,
-  centred across, so the set's bar stays put between products.
+  widest fits, so a narrower mixer is narrower on screen, never closer.
+  At rest it hangs from the top margin, centred across, so the set's
+  bar stays put between products.
+- The bar's tabs act on the press. A deck's **×** asks first; the second
+  tap of a double tap never confirms, a keyboard or assistive press does.
 - One finger on the bench pans while zoomed in.
 - Two fingers on the bench pinch.
 - A double tap fits the view.

@@ -1887,6 +1887,46 @@ fn pattern_d4_the_bench_pans_and_a_double_tap_fits() {
     assert!((d.scale() - fitted).abs() < 1e-4, "a double tap fits");
 }
 
+/// The set's bar: a deck's cross asks to be pressed again before it
+/// takes the deck away, and a finger elsewhere takes the question back;
+/// a double tap never confirms. The plus drops the kinds of deck to add.
+#[test]
+fn the_bar_asks_before_it_takes_a_deck_away() {
+    let mut d = Driver::new();
+    // The bar's area lays itself out unseen on its first frame.
+    d.frame(Vec::new());
+    let (remove, confirm) = ("Remove PL-1 ·2", "Confirm delete: PL-1 ·2");
+    d.tap(remove);
+    d.frame(Vec::new());
+    assert!(d.shows(confirm), "the cross asks");
+    d.tap("GB-1 ·1");
+    d.frame(Vec::new());
+    assert!(
+        d.shows(remove),
+        "a finger elsewhere takes the question back"
+    );
+    d.tap(remove);
+    d.frame(Vec::new());
+    d.tap(confirm);
+    d.frame(Vec::new());
+    assert!(d.shows("PL-1 ·2"), "a double tap does not confirm");
+    d.idle(400.0);
+    d.tap(confirm);
+    d.frame(Vec::new());
+    assert!(
+        !d.shows("PL-1 ·2") && !d.shows(remove),
+        "the deck is gone, and the last cross"
+    );
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ PL-1");
+    d.frame(Vec::new());
+    assert!(
+        d.shows("PL-1 ·2") && !d.shows("+ GB-1"),
+        "PL-1 is added and the plus closes"
+    );
+}
+
 /// A pan moves a board-drawn face without building it again; a zoom
 /// builds it once more.
 #[test]

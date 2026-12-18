@@ -508,6 +508,7 @@ strings! {
     FaceLoading: "Loading face";
     FaceUnavailable: "Face unavailable";
     RemoveDeck: "Remove {}";
+    AddDeck: "Add a deck";
     ShowInstrument: "Instrument";
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";

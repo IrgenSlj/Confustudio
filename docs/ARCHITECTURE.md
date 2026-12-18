@@ -576,8 +576,9 @@ drawn from the design hand-off by the board painter in
 - The faces cost nothing until shown: the web build serves their files
   under `boards/`, the page fetches them when idle and hands each in
   through `ui_board`; native builds include them.
-- The set's bar above the device chooses what the bench shows (view
-  state, never song data). The modules, the rack, the set clock and the
+- The set's bar above the device (`product::bar`) is a row of tabs
+  drawn with the side tabs' face: it chooses what the bench shows (view
+  state, never song data), adds decks and takes them away after asking. The modules, the rack, the set clock and the
   loop from GB-1's takes to PL-1 are in [Products](PRODUCTS.md), with
   the recipe every product follows.
 

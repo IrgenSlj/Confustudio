@@ -13,7 +13,7 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::epaint::{CornerRadius, StrokeKind, TextShape};
-use egui::{Color32, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, vec2};
+use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 use crate::app::Action;
 use crate::chassis::{Chassis, SIDE};
@@ -32,15 +32,15 @@ const TABS: [(Option<Area>, Text); SIDE - 1] = [
 ];
 /// Square where a tab meets the device, the large fillet at its bottom
 /// right, as on the keys.
-const CORNERS: CornerRadius = CornerRadius {
+pub(crate) const CORNERS: CornerRadius = CornerRadius {
     nw: 0,
     sw: 0,
     ne: 3,
     se: 12,
 };
 /// A tab's name: 11 points, a tenth of that apart.
-const NAME: f32 = 11.0;
-const TRACKING: f32 = 0.1;
+pub(crate) const NAME: f32 = 11.0;
+pub(crate) const TRACKING: f32 = 0.1;
 /// A greyed tab's name.
 const GREYED: f32 = 0.4;
 /// The accent line down a lit tab's inner edge, and the dark one down the
@@ -107,31 +107,46 @@ fn tab(
             Some(Area::Project) => c.project_tab,
             _ => c.tab,
         };
-        paint::rounded_box(painter, rect, CORNERS, face, &tokens.shadows.raise);
-        hatch(tokens).paint(painter, (rect, CORNERS), rect.min);
+        paint_face(painter, (rect, CORNERS), face, tokens);
         if lit {
             let line = Rect::from_min_size(rect.min, vec2(LINE, rect.height()));
             painter.rect_filled(line, 0, colour(c.accent));
         }
         let ink = colour(ink(face, tokens)).gamma_multiply(if enabled { 1.0 } else { GREYED });
-        let job = egui::text::LayoutJob::single_section(
-            text.name().to_uppercase(),
-            egui::TextFormat {
-                font_id: FontId::new(NAME, FontFamily::Proportional),
-                extra_letter_spacing: TRACKING * NAME,
-                color: ink,
-                ..egui::TextFormat::default()
-            },
-        );
-        let galley = painter.layout_job(job);
+        let galley = painter.layout_job(name(text.name().to_uppercase(), NAME, ink));
         // A quarter turn clockwise about its top left: it reads downwards.
         // The spacing after the last letter does not count.
         let size = galley.size() - vec2(TRACKING * NAME, 0.0);
         let at = rect.center() + vec2(size.y, -size.x) / 2.0;
         painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
-        ring(ui, &r, rect, tokens);
+        ring(ui, &r, (rect, CORNERS), tokens);
     }
     pressed(ui, &r)
+}
+
+/// A tab's face: `fill` in relief lines, raised, with `corners`. The
+/// set's tabs share it.
+pub(crate) fn paint_face(
+    painter: &Painter,
+    (rect, corners): (Rect, CornerRadius),
+    fill: Rgba,
+    tokens: &Tokens,
+) {
+    paint::rounded_box(painter, rect, corners, fill, &tokens.shadows.raise);
+    hatch(tokens).paint(painter, (rect, corners), rect.min);
+}
+
+/// A tab's name in `ink`, `size` points tall, its letters spaced.
+pub(crate) fn name(text: String, size: f32, ink: Color32) -> egui::text::LayoutJob {
+    egui::text::LayoutJob::single_section(
+        text,
+        egui::TextFormat {
+            font_id: FontId::new(size, FontFamily::Proportional),
+            extra_letter_spacing: TRACKING * size,
+            color: ink,
+            ..egui::TextFormat::default()
+        },
+    )
 }
 
 /// The tabs' relief lines.
@@ -147,7 +162,7 @@ fn hatch(tokens: &Tokens) -> Hatched {
 
 /// Milk or ink on `face`, whichever reads better, so a recoloured tab
 /// keeps its name.
-fn ink(face: Rgba, tokens: &Tokens) -> Rgba {
+pub(crate) fn ink(face: Rgba, tokens: &Tokens) -> Rgba {
     let c = &tokens.colours;
     if face.contrast(c.milk_50) >= face.contrast(c.ink) {
         c.milk_50
@@ -170,8 +185,7 @@ fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
         return r;
     }
     let painter = ui.painter();
-    paint::rounded_box(painter, rect, CORNERS, c.red, &tokens.shadows.raise);
-    hatch(tokens).paint(painter, (rect, CORNERS), rect.min);
+    paint_face(painter, (rect, CORNERS), c.red, tokens);
     if open {
         let line = Rect::from_min_size(rect.min, vec2(LINE, rect.height()));
         painter.rect_filled(line, 0, colour(c.ink));
@@ -181,7 +195,7 @@ fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
         let galley = painter.layout_no_wrap(letter.to_owned(), font, Color32::WHITE);
         painter.galley(at - galley.size() / 2.0, galley, Color32::WHITE);
     }
-    ring(ui, &r, rect, tokens);
+    ring(ui, &r, (rect, CORNERS), tokens);
     r
 }
 
@@ -198,11 +212,16 @@ fn letters(centre: Pos2) -> [Pos2; 2] {
     [centre - half, centre + half]
 }
 
-/// The focus ring round a side key.
-fn ring(ui: &Ui, r: &egui::Response, rect: Rect, tokens: &Tokens) {
+/// The focus ring round a tab at `rect` with `corners`.
+pub(crate) fn ring(
+    ui: &Ui,
+    r: &egui::Response,
+    (rect, corners): (Rect, CornerRadius),
+    tokens: &Tokens,
+) {
     if r.has_focus() {
         let ring = Stroke::new(tokens.sizes.stroke_bold, colour(tokens.colours.focus));
-        (ui.painter()).rect_stroke(rect.expand(2.0), CORNERS, ring, StrokeKind::Outside);
+        (ui.painter()).rect_stroke(rect.expand(2.0), corners, ring, StrokeKind::Outside);
     }
 }
 

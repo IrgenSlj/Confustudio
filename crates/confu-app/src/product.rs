@@ -1,16 +1,16 @@
 //! The products on the bench: GB-1, the groovebox; PL-1, the player;
 //! MX-1, the mixer with one to four channels, narrower for each one fewer.
 //! A set holds them: GB-1s and PL-1s as decks, each on a channel of MX-1.
-//! The bar above the device's top edge puts one on the bench, and adds
-//! and takes away decks.
+//! The bar's tabs on the device's top edge put one on the bench, and add
+//! and take away decks.
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use egui::epaint::Shape;
 use egui::{
-    Align2, FontFamily, Id, Order, Pos2, Rect, Role, Stroke, TextureHandle, Ui, Vec2, WidgetInfo,
-    vec2,
+    Align2, Color32, CornerRadius, FontFamily, Id, Order, Painter, PointerButton, Pos2, Rect,
+    Response, Role, Sense, TextureHandle, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use confu_widgets::board::{Board, Faces};
@@ -18,9 +18,12 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
-use crate::app::Action;
+use crate::app::{Action, DOUBLE_TAP_MS};
+use crate::chassis::SIDE_WIDTH;
 use crate::faces::{self, Live};
+use crate::side;
 use crate::stage::{DEVICE, TOP};
+use crate::view::pressed;
 
 /// One product, as the bench shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -184,69 +187,311 @@ impl Set {
     }
 }
 
-/// The set's bar, centred above `device`, at its own size in pixels
-/// whatever the zoom: a key for each deck, named for its product and
-/// channel, then the mixer's; a cross after the deck on the bench while
-/// another stays; a key to add each kind of deck while there is room.
+/// The set's bar: a row of tabs standing on the device's top edge, each
+/// as wide as the others and together as wide as the widest product,
+/// centred on the device so they stay put between products; at their own
+/// size in pixels whatever the zoom. A tab for each deck, named for its
+/// product and channel, with a cross at its end while another deck stays;
+/// the mixer's; then a plus while there is room, which drops the kinds of
+/// deck to add. Black, and red for the one on the bench. A cross asks to
+/// be pressed again before it takes its deck away.
 pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) -> Option<Action> {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let s = &tokens.sizes;
     let point = 1.0 / scale;
-    let label = &tokens.styles.label_11;
+    let tall = (TOP - s.space_2) * point;
+    let wide = DEVICE.x.max(device.width());
+    let row = Rect::from_center_size(
+        pos2(device.center().x, device.top() - tall / 2.0),
+        vec2(wide, tall),
+    );
+    let tabs = tabs(set);
+    let id = Id::unique("set bar");
+    let asking: Asking = ui
+        .data(|d| d.get_temp(id.with("asking")))
+        .unwrap_or_default();
+    let look = (tokens, point);
+    let mut kept = Rect::NOTHING;
+    let mut next = None;
     let mut picked = None;
-    egui::Area::new(Id::unique("set bar"))
+    egui::Area::new(id)
         .order(Order::Foreground)
-        .pivot(Align2::CENTER_BOTTOM)
-        .fixed_pos(device.center_top() - vec2(0.0, s.space_2 * point))
+        .fixed_pos(row.min)
         .constrain(false)
         .show(ui.ctx(), |ui| {
-            ui.spacing_mut().item_spacing = vec2(s.space_1, 0.0) * point;
-            ui.spacing_mut().button_padding = vec2(s.space_3, 0.0) * point;
-            let mut key = |ui: &mut Ui, word: &str, accessible: &str, lit: bool, change| {
-                let ink = if lit { c.milk_50 } else { c.ink };
-                let word = egui::RichText::new(word)
-                    .size(label.size * point)
-                    .color(colour(ink));
-                let key = egui::Button::new(word)
-                    .fill(colour(if lit { c.ink_900 } else { c.body }))
-                    .stroke(Stroke::NONE)
-                    .corner_radius(round(s.radius_round))
-                    .min_size(vec2(0.0, (TOP - 2.0 * s.space_2) * point));
-                let response = ui.add(key);
-                response.widget_info(|| match change {
-                    Change::Show(_) => WidgetInfo::selected(Role::Button, true, lit, accessible),
-                    _ => WidgetInfo::labeled(Role::Button, true, accessible),
-                });
-                if response.clicked() && !lit {
-                    picked = Some(Action::Set(change));
+            ui.expand_to_include_rect(reach(row, look));
+            for (tab, rect) in tabs.iter().zip(split(row, tabs.len(), s.space_1 * point)) {
+                let (pressed, cross) = show_tab(ui, rect, tab, asking, look);
+                match tab.change {
+                    Some(change) if pressed => picked = Some(change),
+                    None if pressed && asking == Asking::Add => next = Some(Asking::Nothing),
+                    None if pressed => next = Some(Asking::Add),
+                    _ => {}
                 }
-            };
-            ui.horizontal(|ui| {
-                let on = set.on();
-                for (at, deck) in (0..).zip(set.decks()) {
-                    let name = format!("{} ·{}", deck.product.name(), at + 1);
-                    key(ui, &name, &name, at == on, Change::Show(at));
-                    if at == on && set.decks().len() > 1 {
-                        let remove = Text::RemoveDeck.with(&name);
-                        key(ui, "×", &remove, false, Change::Remove(at));
+                if let (Some((end, x)), Some(id), Some(Change::Show(deck))) =
+                    (cross, tab.cross, tab.change)
+                {
+                    let armed = asking.deleting(id);
+                    if armed.is_some() {
+                        kept = reach(end, look);
+                    }
+                    if x.clicked() {
+                        let now = ui.input(|i| i.time);
+                        match armed {
+                            // A finger's second tap of a double tap does not
+                            // confirm; a keyboard or assistive press does.
+                            Some(at)
+                                if !x.clicked_by(PointerButton::Primary)
+                                    || (now - at) * 1000.0 >= DOUBLE_TAP_MS =>
+                            {
+                                picked = Some(Change::Remove(deck));
+                            }
+                            Some(_) => {}
+                            None => next = Some(Asking::Delete(id, now)),
+                        }
                     }
                 }
-                let channels = set.decks().len() as u8;
-                key(
-                    ui,
-                    Product::Mx1(1).name(),
-                    Product::Mx1(1).name(),
-                    on == channels,
-                    Change::Show(channels),
-                );
-                if channels < DECKS {
-                    for product in [Product::Gb1, Product::Pl1] {
-                        let name = format!("+ {}", product.name());
-                        key(ui, &name, &name, false, Change::Add(product));
+                if asking == Asking::Add && tab.change.is_none() {
+                    kept = reach(rect, look);
+                    for (product, at) in [Product::Gb1, Product::Pl1]
+                        .into_iter()
+                        .zip(drop(rect, look))
+                    {
+                        kept = kept.union(at);
+                        ui.expand_to_include_rect(at);
+                        if adding(ui, at, product, look) {
+                            picked = Some(Change::Add(product));
+                        }
                     }
                 }
-            });
+            }
         });
-    picked
+    // A question stands until it is answered or a finger lands elsewhere.
+    let elsewhere = ui.input(|i| {
+        i.pointer.any_pressed()
+            && i.pointer
+                .press_origin()
+                .is_some_and(|at| !kept.contains(at))
+    });
+    let next = next.unwrap_or(if picked.is_some() || elsewhere {
+        Asking::Nothing
+    } else {
+        asking
+    });
+    ui.data_mut(|d| d.insert_temp(id.with("asking"), next));
+    picked.map(Action::Set)
+}
+
+/// What the bar asks before it acts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Asking {
+    /// Nothing.
+    #[default]
+    Nothing,
+    /// To press the cross of the deck with this id again; since when, in
+    /// seconds on egui's clock.
+    Delete(u8, f64),
+    /// Which kind of deck to add.
+    Add,
+}
+
+impl Asking {
+    /// Since when the cross of the deck with this id has asked, if it has.
+    fn deleting(self, id: u8) -> Option<f64> {
+        match self {
+            Self::Delete(asked, at) if asked == id => Some(at),
+            _ => None,
+        }
+    }
+}
+
+/// One of the bar's tabs.
+#[derive(Debug, PartialEq, Eq)]
+struct Tab {
+    /// Its name, which a screen reader reads too.
+    name: String,
+    /// What a press asks for; none for the plus, which drops the kinds of
+    /// deck to add.
+    change: Option<Change>,
+    /// Whether its product is on the bench.
+    lit: bool,
+    /// Its deck's id while it has a cross to take the deck away.
+    cross: Option<u8>,
+}
+
+/// The bar's tabs in order: each deck's, the mixer's, then the plus while
+/// there is room.
+fn tabs(set: &Set) -> Vec<Tab> {
+    let (on, channels) = (set.on(), set.decks().len() as u8);
+    let decks = (0..).zip(set.decks()).map(|(at, deck)| Tab {
+        name: format!("{} ·{}", deck.product.name(), at + 1),
+        change: Some(Change::Show(at)),
+        lit: at == on,
+        cross: (channels > 1).then_some(deck.id),
+    });
+    let mixer = Tab {
+        name: Product::Mx1(1).name().to_owned(),
+        change: Some(Change::Show(channels)),
+        lit: on == channels,
+        cross: None,
+    };
+    let add = (channels < DECKS).then(|| Tab {
+        name: Text::AddDeck.name().to_owned(),
+        change: None,
+        lit: false,
+        cross: None,
+    });
+    decks.chain([mixer]).chain(add).collect()
+}
+
+/// `row` cut into `n` tabs of one width, `gap` apart.
+fn split(row: Rect, n: usize, gap: f32) -> impl Iterator<Item = Rect> {
+    let count = n.max(1) as f32;
+    let wide = (row.width() - gap * (count - 1.0)) / count;
+    (0..n).map(move |i| {
+        let left = row.left() + i as f32 * (wide + gap);
+        Rect::from_x_y_ranges(left..=left + wide, row.y_range())
+    })
+}
+
+/// Where a tab at `rect` takes a finger: up past its top, as tall as the
+/// least touch target.
+fn reach(mut rect: Rect, (tokens, point): (&Tokens, f32)) -> Rect {
+    rect.min.y = rect.min.y.min(rect.max.y - tokens.sizes.touch_min * point);
+    rect
+}
+
+/// A side tab's corners, turned to stand on the device's top edge and
+/// grown with the tab: square where it meets the device, the large fillet
+/// at its top right.
+fn corners(tall: f32) -> CornerRadius {
+    let grow = |r: u8| round(f32::from(r) * tall / SIDE_WIDTH);
+    CornerRadius {
+        nw: grow(side::CORNERS.ne),
+        ne: grow(side::CORNERS.se),
+        sw: 0,
+        se: 0,
+    }
+}
+
+/// Draws `tab` at `rect`: says whether it was pressed, and where its cross
+/// is and how it was pressed.
+fn show_tab(
+    ui: &Ui,
+    rect: Rect,
+    tab: &Tab,
+    asking: Asking,
+    look: (&Tokens, f32),
+) -> (bool, Option<(Rect, Response)>) {
+    let (tokens, point) = look;
+    let c = &tokens.colours;
+    let r = ui.interact(
+        reach(rect, look),
+        Id::unique(("set tab", &tab.name)),
+        Sense::click(),
+    );
+    r.widget_info(|| match tab.change {
+        Some(_) => WidgetInfo::selected(Role::Button, true, tab.lit, &tab.name),
+        None => WidgetInfo::labeled(Role::Button, true, &tab.name),
+    });
+    let pressed = pressed(ui, &r) && !tab.lit;
+    // The cross: the tab's end, as wide as a third of the tab.
+    let (body, cross) = if tab.cross.is_some() {
+        let (body, end) = rect.split_left_right_at_x(rect.max.x - rect.width() / 3.0);
+        (body, Some(end))
+    } else {
+        (rect, None)
+    };
+    let deleting = tab.cross.and_then(|id| asking.deleting(id)).is_some();
+    let cross = cross.map(|end| {
+        let x = ui.interact(
+            reach(end, look),
+            Id::unique(("set cross", &tab.name)),
+            Sense::click(),
+        );
+        x.widget_info(|| {
+            let name = if deleting {
+                format!("{}: {}", Text::ConfirmDelete.name(), tab.name)
+            } else {
+                Text::RemoveDeck.with(&tab.name)
+            };
+            WidgetInfo::labeled(Role::Button, true, name)
+        });
+        (end, x)
+    });
+    if ui.is_rect_visible(rect) {
+        // Nothing of it falls on the device below.
+        let painter = ui
+            .painter()
+            .with_clip_rect(Rect::everything_above(rect.bottom()));
+        let corners = corners(rect.height());
+        let fill = if tab.lit { c.red } else { c.key_bar };
+        side::paint_face(&painter, (rect, corners), fill, tokens);
+        let ink = colour(side::ink(fill, tokens));
+        let words = match tab.change {
+            _ if deleting => Text::ConfirmDelete.name().to_uppercase().replace(' ', "\n"),
+            None => "+".to_owned(),
+            Some(_) => tab.name.clone(),
+        };
+        label(
+            &painter,
+            body.shrink2(vec2(tokens.sizes.space_1 * point, 0.0)),
+            words,
+            (ink, point),
+        );
+        if let Some((end, _)) = &cross {
+            label(&painter, *end, "×".to_owned(), (ink, point));
+        }
+        side::ring(ui, &r, (rect, corners), tokens);
+        if let Some((end, x)) = &cross {
+            side::ring(ui, x, (*end, CornerRadius::ZERO), tokens);
+        }
+    }
+    (pressed, cross)
+}
+
+/// `words` in `ink`, centred in `rect` and as large as a tab's name while
+/// they fit.
+fn label(painter: &Painter, rect: Rect, words: String, (ink, point): (Color32, f32)) {
+    let mut size = side::NAME * point;
+    let mut galley = painter.layout_job(side::name(words.clone(), size, ink));
+    let fits = (rect.width() / galley.size().x).min(rect.height() / galley.size().y);
+    if fits < 1.0 {
+        size *= fits;
+        galley = painter.layout_job(side::name(words, size, ink));
+    }
+    // The spacing after each line's last letter does not count.
+    let at = rect.center() - (galley.size() - vec2(side::TRACKING * size, 0.0)) / 2.0;
+    painter.galley(at, galley, ink);
+}
+
+/// The plus's kinds of deck, dropped one under the other below `rect`.
+fn drop(rect: Rect, (tokens, point): (&Tokens, f32)) -> [Rect; 2] {
+    let step = rect.height() + tokens.sizes.space_1 * point;
+    [1.0, 2.0].map(|n| rect.translate(vec2(0.0, n * step)))
+}
+
+/// A kind of deck the plus drops, at `rect`: says whether it was pressed.
+fn adding(ui: &Ui, rect: Rect, product: Product, look: (&Tokens, f32)) -> bool {
+    let (tokens, point) = look;
+    let name = format!("+ {}", product.name());
+    let r = ui.interact(
+        rect,
+        Id::unique(("set add", product.name())),
+        Sense::click(),
+    );
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    let painter = ui.painter();
+    let top = corners(rect.height());
+    let corners = CornerRadius {
+        sw: top.nw,
+        se: top.ne,
+        ..top
+    };
+    side::paint_face(painter, (rect, corners), tokens.colours.key_bar, tokens);
+    let ink = colour(side::ink(tokens.colours.key_bar, tokens));
+    label(painter, rect, product.name().to_owned(), (ink, point));
+    side::ring(ui, &r, (rect, corners), tokens);
+    pressed(ui, &r)
 }
 
 /// The board-drawn faces' files, by the names the page fetches them under:
@@ -486,6 +731,43 @@ mod tests {
             .map(|n| n.trim().trim_matches('\''))
             .collect();
         assert_eq!(names, FILES);
+    }
+
+    #[test]
+    fn the_bar_has_a_tab_for_each_deck_the_mixer_and_a_plus_while_there_is_room() {
+        let mut set = Set::default();
+        let names = |set: &Set| tabs(set).into_iter().map(|t| t.name).collect::<Vec<_>>();
+        assert_eq!(names(&set), ["GB-1 ·1", "PL-1 ·2", "MX-1", "Add a deck"]);
+        let bar = tabs(&set);
+        assert!(bar[0].lit && bar[..2].iter().all(|t| t.cross.is_some()));
+        assert!(bar[2..].iter().all(|t| t.cross.is_none() && !t.lit));
+        set.change(Change::Add(Product::Pl1));
+        set.change(Change::Add(Product::Gb1));
+        assert_eq!(
+            names(&set).last().map(String::as_str),
+            Some("MX-1"),
+            "no room"
+        );
+        for _ in 0..3 {
+            set.change(Change::Remove(0));
+        }
+        assert!(
+            tabs(&set).iter().all(|t| t.cross.is_none()),
+            "the last deck stays"
+        );
+    }
+
+    #[test]
+    fn the_bar_s_tabs_share_its_width() {
+        let row = Rect::from_min_size(pos2(10.0, 0.0), vec2(980.0, 36.0));
+        let tabs: Vec<Rect> = split(row, 5, 4.0).collect();
+        let width = tabs[0].width();
+        assert!(tabs.iter().all(|t| (t.width() - width).abs() < 1e-3));
+        assert!(
+            tabs.windows(2)
+                .all(|w| (w[1].left() - w[0].right() - 4.0).abs() < 1e-3)
+        );
+        assert!((tabs[4].right() - row.right()).abs() < 1e-3 && tabs[0].left() == row.left());
     }
 
     #[test]

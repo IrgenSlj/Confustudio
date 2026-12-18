@@ -57,9 +57,12 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 
 - **The wordmark.** CONFUstudio is the logo on every device. A tap
   switches the look; a hold switches full screen.
-- **The bench.** It opens on GB-1. The bar above the device puts a
-  product in view and grows or shrinks [the set](#the-set). What is in
-  view is view state, never song data.
+- **The bench.** It opens on GB-1. The bar above the device is a row of
+  equal tabs, black and red when chosen, like the side tabs: one for
+  each deck, one for MX-1, and a **+** at the end. A tab puts its
+  product in view; a deck's **×** asks *Confirm delete* and takes it
+  away on a second press; **+** offers a GB-1 or a PL-1. What is in view
+  is view state, never song data.
 - **Views.** One key beside ZOOM IN and FIT switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.
@@ -126,6 +129,7 @@ step for GB-1.
 
 The bar above the console is the set: GB-1 on MX-1's first channel and
 PL-1 on its second, all three ready to play. **+** adds a GB-1 or a PL-1,
+and a deck's **×** takes it away after asking,
 up to four decks; MX-1 has one channel for each deck, so it widens from
 one to four channels as decks come and go. Selecting a console is view
 state. Routing and track references belong to the set; playback positions

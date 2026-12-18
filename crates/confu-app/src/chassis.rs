@@ -45,7 +45,7 @@ pub const KEYS: usize = 4;
 /// The side tabs and the FX key, top to bottom.
 pub const SIDE: usize = 6;
 /// A side key's width, and between the side keys.
-const SIDE_WIDTH: f32 = 27.6;
+pub(crate) const SIDE_WIDTH: f32 = 27.6;
 const SIDE_GAP: f32 = 8.0;
 
 /// Screws: their insets from each corner, and their slots' turns in

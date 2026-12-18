@@ -107,7 +107,8 @@ GB-1 plays on PL-1 and mixes on MX-1 straight away. Their own parts are in
 
 The three share one chassis, one engine and one recipe
 ([Products](./docs/PRODUCTS.md)). The studio opens on GB-1; the bar above
-the device brings up PL-1 or MX-1 and adds or takes away decks, up to
+the device is a row of tabs: one brings up PL-1 or MX-1, **+** adds a
+deck and **×** takes one away after asking, up to
 four GB-1s and PL-1s, each on a channel of MX-1. Two views:
 - **Console.** One device fills the screen. Built.
 - **Setup.** The whole set side by side; the first zoom shows one console
