@@ -422,8 +422,9 @@ fn stats(ui: &Ui, glass: Rect, device: &Device<'_>, (tokens, point): (&Tokens, f
         || Text::NotRunning.name().to_owned(),
         |e| {
             format!(
-                "{}  {}",
-                Text::LoadIs.with(percent(e.load)),
+                "{}  {}  {}",
+                Text::LoadIs.with(percent(e.steady)),
+                Text::PeakIs.with(percent(e.load)),
                 Text::WorstIs.with(percent(e.worst))
             )
         },

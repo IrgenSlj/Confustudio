@@ -2,7 +2,9 @@
 //!
 //! Load is a block's processing time over its period: 1.0 spends the whole
 //! period, which drops out. [`Load`] rises at once and falls toward the
-//! present load with a 5 s time constant, so a spike stays readable; a time
+//! present load with a 5 s time constant, so a spike stays readable; its
+//! steady load is the mean over about the last 2 s, which a spike moves
+//! little, so the two together say what plays and what peaked. A time
 //! over four periods is a timer error (the thread was descheduled outside
 //! the engine, the device paused) and is ignored. A host that learns of
 //! dropouts only afterwards (a browser's playback statistics) reports each
@@ -22,6 +24,8 @@ use confu_dsp::math;
 
 /// Seconds for the load to fall 1/e of the way to the present load.
 const FALL_SECONDS: f32 = 5.0;
+/// Seconds the steady load averages over: its time constant either way.
+const STEADY_SECONDS: f32 = 2.0;
 /// Times past this many periods are timer errors.
 pub const TIMER_ERROR: f32 = 4.0;
 /// The spread a [`Timing`] window allows its load: one standard deviation
@@ -42,6 +46,7 @@ pub const RECOVER_SECONDS: f32 = 10.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Load {
     value: f32,
+    steady: f32,
 }
 
 impl Load {
@@ -52,6 +57,8 @@ impl Load {
             return;
         }
         let now = elapsed / period;
+        let keep = math::exp(-period / STEADY_SECONDS);
+        self.steady = now + (self.steady - now) * keep;
         self.value = if now >= self.value {
             now
         } else {
@@ -68,6 +75,12 @@ impl Load {
     /// The load: 1.0 spends the whole period.
     pub fn value(&self) -> f32 {
         self.value
+    }
+
+    /// The steady load: the mean of about the last 2 s, rising and falling
+    /// alike.
+    pub fn steady(&self) -> f32 {
+        self.steady
     }
 }
 
@@ -225,6 +238,11 @@ impl Overload {
         self.load.value()
     }
 
+    /// The steady load ([`Load::steady`]).
+    pub fn steady(&self) -> f32 {
+        self.load.steady()
+    }
+
     /// The current step.
     pub fn step(&self) -> Step {
         self.step
@@ -280,6 +298,27 @@ mod tests {
         assert!(l.value() < 0.6);
         l.underrun();
         assert_eq!(l.value(), 1.0);
+    }
+
+    #[test]
+    fn a_spike_holds_the_peak_and_barely_moves_the_steady_load() {
+        let mut l = Load::default();
+        for _ in 0..(10.0 / PERIOD) as usize {
+            l.observe(0.1 * PERIOD, PERIOD);
+        }
+        assert!((l.steady() - 0.1).abs() < 1e-3, "{}", l.steady());
+        // One block at 0.9, as an edit or a load can cost.
+        l.observe(0.9 * PERIOD, PERIOD);
+        for _ in 0..(1.0 / PERIOD) as usize {
+            l.observe(0.1 * PERIOD, PERIOD);
+        }
+        assert!(l.value() > 0.6, "the peak holds: {}", l.value());
+        assert!((l.steady() - 0.1).abs() < 1e-3, "{}", l.steady());
+        // A load that stays moves it within a few time constants.
+        for _ in 0..(3.0 * STEADY_SECONDS / PERIOD) as usize {
+            l.observe(0.4 * PERIOD, PERIOD);
+        }
+        assert!((l.steady() - 0.4).abs() < 0.02, "{}", l.steady());
     }
 
     #[test]

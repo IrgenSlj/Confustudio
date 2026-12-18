@@ -71,7 +71,7 @@ pub fn show(
     actions: &mut Vec<Action>,
 ) {
     let c = &tokens.colours;
-    let percent = engine.map(|s| (s.load * 100.0).round().clamp(0.0, 999.0));
+    let percent = engine.map(|s| (s.steady * 100.0).round().clamp(0.0, 999.0));
     let mut lines: Vec<String> = if on {
         (notes.0.iter())
             .filter(|l| !l.is_empty())

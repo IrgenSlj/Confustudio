@@ -436,6 +436,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         callback_load: web.callback_load.value(),
         callback_worst: host.callback.worst(),
         callback_over: host.callback.over(),
+        steady: web.overload.steady(),
     }
     .encode();
     web.status.as_ptr()

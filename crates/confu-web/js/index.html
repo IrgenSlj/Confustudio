@@ -142,7 +142,7 @@ const begin = async () => {
       const bar = Math.floor(s.ticks / 3840) + 1;
       const beat = Math.floor((s.ticks % 3840) / 960) + 1;
       const step = ['', ', shedding voices', ', draft quality'][s.step];
-      say(`${s.playing ? 'Playing' : 'Stopped'} at ${bar}.${beat}. Load ${Math.round(s.load * 100)}%${step}. `
+      say(`${s.playing ? 'Playing' : 'Stopped'} at ${bar}.${beat}. Load ${Math.round(s.steady * 100)}%, peak ${Math.round(s.load * 100)}%${step}. `
         + `Dropouts ${s.xruns}. Late events ${s.lateEvents}.`);
     };
     audio.onresync = () => {

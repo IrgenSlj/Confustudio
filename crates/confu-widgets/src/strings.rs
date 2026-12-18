@@ -252,6 +252,7 @@ strings! {
     Stats: "Stats";
     Engine: "Engine";
     LoadIs: "Load {}";
+    PeakIs: "Peak {}";
     WorstIs: "Worst {}";
     Interface: "Interface";
     FpsIs: "{} fps";

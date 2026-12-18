@@ -1300,13 +1300,15 @@ fn settings_cpu_indicator_reads_the_engines_load() {
     assert_eq!(cpu(&d), None, "no engine, no figure");
     let status = Status {
         load: 0.424,
+        steady: 0.204,
         ..Status::default()
     };
     d.app.status(status, d.time * 1000.0);
     d.frame(Vec::new());
     assert_eq!(
         cpu(&d),
-        Some((Role::Meter, Some("42%".to_owned()), Some(42.0)))
+        Some((Role::Meter, Some("20%".to_owned()), Some(20.0))),
+        "the steady load, not the held peak"
     );
     assert!(
         d.again.is_some_and(|ms| ms <= 1000.0),
@@ -1535,6 +1537,7 @@ fn settings_gear_held_opens_the_stats() {
     let report = |d: &mut Driver| {
         let status = Status {
             load: 0.424,
+            steady: 0.204,
             worst: 0.6,
             xruns: 2,
             ..Status::default()
@@ -1555,7 +1558,7 @@ fn settings_gear_held_opens_the_stats() {
     assert!(d.shows(Text::Stats.name()), "the release adds nothing");
     assert!(!d.shows(Text::StatusOnScreen.name()));
     let engine = d.node(Text::Engine.name()).value().map(str::to_owned);
-    assert_eq!(engine.as_deref(), Some("Load 42%  Worst 60%"));
+    assert_eq!(engine.as_deref(), Some("Load 20%  Peak 42%  Worst 60%"));
     assert!(d.shows("Underruns: 2"), "a dropout counts");
     assert!(d.shows("Late events: 0"));
     // Press to sound, as the page times it (input.press-to-sound.devices).

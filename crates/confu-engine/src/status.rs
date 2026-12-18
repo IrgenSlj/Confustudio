@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (500 now)        |
+//! | 0      | `u16` length of the status in bytes (504 now)        |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -32,8 +32,10 @@
 //! | 484    | `f32` the whole callback's load meter, as at 64      |
 //! | 488    | `f32` the longest callback so far, as a share of it  |
 //! | 492    | `u64` callbacks that took their whole budget or more |
+//! | 500    | `f32` the steady load: the render's mean over ~2 s   |
 //!
-//! The load at 64 times the engine's render alone; the callback's around
+//! The load at 64 holds a spike for seconds; the steady load at 500 is
+//! what playing costs. Both time the engine's render alone; the callback's around
 //! everything the host does in one (edits, staging, collecting the output,
 //! the status), so the gap between the two is the host's own cost.
 //!
@@ -43,7 +45,7 @@ use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = CALLBACK_AT + 16;
+pub const LEN: usize = STEADY_AT + 4;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -58,6 +60,9 @@ const HITS_AT: usize = HEADS_AT + PLAYHEADS * HEAD_LEN;
 
 /// Where the whole callback's timing starts.
 const CALLBACK_AT: usize = HITS_AT + PLAYHEADS * 2;
+
+/// Where the steady load is.
+const STEADY_AT: usize = CALLBACK_AT + 16;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -173,6 +178,9 @@ pub struct Status {
     pub callback_worst: f32,
     /// Callbacks that took their whole budget or more.
     pub callback_over: u64,
+    /// The steady load: the render's mean over about 2 s, which a spike
+    /// barely moves.
+    pub steady: f32,
 }
 
 impl Status {
@@ -219,6 +227,7 @@ impl Status {
         put(CALLBACK_AT, &self.callback_load.to_le_bytes());
         put(CALLBACK_AT + 4, &self.callback_worst.to_le_bytes());
         put(CALLBACK_AT + 8, &self.callback_over.to_le_bytes());
+        put(STEADY_AT, &self.steady.to_le_bytes());
         b
     }
 
@@ -266,6 +275,7 @@ impl Status {
             callback_load: f32_at(CALLBACK_AT),
             callback_worst: f32_at(CALLBACK_AT + 4),
             callback_over: u64_at(CALLBACK_AT + 8),
+            steady: f32_at(STEADY_AT),
         })
     }
 }
@@ -297,6 +307,7 @@ mod tests {
             callback_load: 0.5,
             callback_worst: 1.5,
             callback_over: 10,
+            steady: 0.25,
         }
     }
 

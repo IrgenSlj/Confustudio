@@ -16,7 +16,7 @@ export const STALL_MS = 1000;
 const HELLO_LEN = 28;
 /** The status's length in this version: the page reads its counters and
  * timing, the interface the playheads. */
-const STATUS_LEN = 500;
+const STATUS_LEN = 504;
 
 /** The hello's fields (crates/confu-engine/src/hello.rs). */
 export function decodeHello(buffer) {
@@ -62,6 +62,7 @@ export function decodeStatus(buffer) {
     callbackLoad: v.getFloat32(484, true),
     callbackWorst: v.getFloat32(488, true),
     callbackOver: u64(492),
+    steady: v.getFloat32(500, true),
   };
 }
 
