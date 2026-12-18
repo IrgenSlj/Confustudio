@@ -1378,6 +1378,67 @@ fn settings_status_card_closes_and_what_was_told_still_shows() {
     assert!(!card(&mut d), "until the cross lets it go");
 }
 
+/// The card stays as tall as its cross, two lines, however many lines
+/// the page says; the wheel scrolls the rest through it, taking the CPU
+/// figure's line out of view, and a drag brings it back.
+#[test]
+fn settings_status_card_shows_two_lines_and_scrolls_the_rest() {
+    let mut d = Driver::new();
+    let tall = |d: &mut Driver| {
+        d.frame(Vec::new());
+        let b = d.node(Text::StatusLines.name()).bounds().expect("bounds");
+        b.y1 - b.y0
+    };
+    let status = Status {
+        load: 0.3,
+        ..Status::default()
+    };
+    d.app.status(status, d.time * 1000.0);
+    d.app.note(u32::from(note::MIDI), "MIDI: Keys.".to_owned());
+    let two = tall(&mut d);
+    for (slot, said) in [
+        (note::PRESS, "Press to sound: 19 ms."),
+        (note::ENGINE, "Engine: 48 kHz."),
+        (note::HOST, "Host: ready."),
+    ] {
+        d.app.note(u32::from(slot), said.to_owned());
+    }
+    assert_eq!(tall(&mut d), two, "five lines, still two tall");
+    let read = d.node(Text::StatusLines.name()).value().unwrap_or_default();
+    assert!(
+        read.contains("Host: ready."),
+        "a screen reader reads every line"
+    );
+    assert!(d.shows(Text::Cpu.name()));
+
+    let close = d.node(Text::CloseStatus.name()).bounds().expect("bounds");
+    let at = pos2(close.x0 as f32 - 80.0, ((close.y0 + close.y1) / 2.0) as f32) * d.scale();
+    d.wheel(at, vec2(0.0, -1000.0));
+    d.frame(Vec::new());
+    assert!(
+        !d.shows(Text::Cpu.name()),
+        "the wheel scrolls its line away"
+    );
+    d.down(at);
+    for k in 1..=8 {
+        d.moved(at + vec2(0.0, 1000.0 * k as f32 / 8.0));
+    }
+    d.up(at + vec2(0.0, 1000.0));
+    d.frame(Vec::new());
+    assert!(d.shows(Text::Cpu.name()), "a drag down brings it back");
+
+    assert!(!d.on(Text::AllStatus.name()));
+    d.tap(Text::AllStatus.name());
+    assert!(d.on(Text::AllStatus.name()));
+    let grown = tall(&mut d);
+    assert!(
+        grown > two * 2.0,
+        "grown to all five lines: {grown} against {two}"
+    );
+    d.tap(Text::AllStatus.name());
+    assert_eq!(tall(&mut d), two, "and back to two");
+}
+
 /// Settings switches a screen reader's touch through the web mirror, and
 /// the page's hidden button does the same; both are kept (pattern.D6).
 #[test]

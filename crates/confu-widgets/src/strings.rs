@@ -200,6 +200,8 @@ strings! {
     // The settings sheet.
     StatusOnScreen: "Status on screen", "Show a card on the screen with the engine's load, its dropouts and what the browser says. Its cross hides it. [More](#settings)";
     CloseStatus: "Close the status";
+    StatusLines: "Status lines";
+    AllStatus: "All the status", "Grow the card to every status line, or back to two.";
     ScreenReader: "Screen reader", "Let a screen reader's touch reach the controls. [More](#settings)";
     On: "On";
     Off: "Off";
