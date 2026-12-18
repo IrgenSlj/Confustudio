@@ -48,7 +48,8 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
 - The device scales and never reflows. A window taller than the device
   grows it, up to its reach, in the bands its chassis names: GB-1's middle
   and the gaps round it, until its pads are square and each gap doubled.
-  Past its reach it scales whole. At rest it hangs from the top margin,
+  Past its reach it scales whole. Every product shows at the scale the
+  widest fits, so a narrower mixer is narrower on screen, never closer. At rest it hangs from the top margin,
   centred across, so the set's bar stays put between products.
 - One finger on the bench pans while zoomed in.
 - Two fingers on the bench pinch.

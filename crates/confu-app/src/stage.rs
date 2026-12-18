@@ -4,6 +4,9 @@
 //! keys, a ctrl-wheel or a pinch on the bench move in; a drag on the bench
 //! pans; a double tap on the bench fits it again ([touch](../../docs/TOUCH.md)).
 //!
+//! Every product shows at the scale the widest fits, so a narrower one, a
+//! mixer with fewer channels, is narrower on screen, never closer.
+//!
 //! The scale goes into the points egui lays out in, not into a transform of
 //! finished shapes, so text and lines are drawn crisp at every zoom.
 
@@ -75,11 +78,17 @@ impl Stage {
     /// tall screen shows more device, not more bench. The zoom leaves it.
     pub fn height(&self, window: Vec2) -> f32 {
         let room = (room(window) - Vec2::splat(2.0 * MARGIN)).max(Vec2::splat(1.0));
-        let tall = room.y / room.x * (self.size.x + OUTBOARD);
+        let tall = room.y / room.x * self.across();
         tall.max(self.size.y).min(self.size.y + self.reach)
     }
 
-    /// The device and what stands out from it: what fits and centres.
+    /// The width the scale fits, in points: the widest product's and what
+    /// stands out past it, so the view never jumps between products.
+    fn across(&self) -> f32 {
+        self.size.x.max(DEVICE.x) + OUTBOARD
+    }
+
+    /// The device and what stands out from it: what centres and pans.
     fn frame(&self, window: Vec2) -> Vec2 {
         vec2(self.size.x + OUTBOARD, self.height(window))
     }
@@ -96,7 +105,7 @@ impl Stage {
 
     /// Window pixels per device point.
     pub fn scale(&self, window: Vec2) -> f32 {
-        fit(self.frame(window), window) * self.zoom
+        fit(vec2(self.across(), self.height(window)), window) * self.zoom
     }
 
     /// Where the device sits in the window, in window pixels: its frame
@@ -120,7 +129,7 @@ impl Stage {
         let before = self.device(window);
         let point = (at - before.min) / before.width() * self.size.x;
         let frame = self.frame(window);
-        let fit = fit(frame, window);
+        let fit = fit(vec2(self.across(), frame.y), window);
         let size = frame * fit * zoom;
         let pan = at.to_vec2() - point * fit * zoom - placed(size, window);
         self.zoom = zoom;
@@ -143,8 +152,8 @@ fn room(window: Vec2) -> Vec2 {
     window - vec2(0.0, reserve + TOP)
 }
 
-/// The scale at which a `frame`, the device with what stands out, fits
-/// `window`.
+/// The scale at which a `frame`, the widest device with what stands out,
+/// fits `window`.
 fn fit(frame: Vec2, window: Vec2) -> f32 {
     let room = (room(window) - Vec2::splat(2.0 * MARGIN)).max(Vec2::splat(1.0));
     (room.x / frame.x).min(room.y / frame.y)
@@ -247,6 +256,29 @@ mod tests {
         let mut zoomed = Stage::FIT;
         zoomed.zoom_at(2.0, pos2(200.0, 300.0), phone);
         assert_eq!(zoomed.height(phone), grown, "zoom leaves it");
+    }
+
+    /// A narrower product, a mixer with fewer channels, shows at the
+    /// widest one's scale with the same top and middle: switching to it
+    /// never jumps.
+    #[test]
+    fn a_narrower_device_keeps_the_scale() {
+        let mixer = Stage::fit(vec2(DEVICE.x - 3.0 * 131.88, DEVICE.y), 0.0);
+        let windows = [
+            (414.0, 718.0),
+            (718.0, 414.0),
+            (912.0, 1368.0),
+            (1440.0, 900.0),
+        ];
+        for window in windows.map(|(x, y)| vec2(x, y)) {
+            assert_eq!(mixer.scale(window), Stage::FIT.scale(window), "{window:?}");
+            let scale = mixer.scale(window);
+            let (wide, narrow) = (Stage::FIT.device(window), mixer.device(window));
+            let middle = |d: Rect| (d.min.x + d.max.x + OUTBOARD * scale) / 2.0;
+            assert!(narrow.width() < wide.width());
+            assert!((middle(narrow) - middle(wide)).abs() < 0.01, "{window:?}");
+            assert!((narrow.top() - wide.top()).abs() < 0.01, "{window:?}");
+        }
     }
 
     /// Zooming keeps the point under the pointer still, unless that would
