@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use egui::epaint::Shape;
 use egui::{
-    Align2, Color32, CornerRadius, FontFamily, Id, Order, Painter, PointerButton, Pos2, Rect,
-    Response, Role, Sense, TextureHandle, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, FontFamily, Id, Order, Painter, PointerButton, Pos2, Rangef,
+    Rect, Response, Role, Sense, TextureHandle, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use confu_widgets::board::{Board, Faces};
@@ -188,39 +188,74 @@ impl Set {
 }
 
 /// The set's bar: a row of tabs standing on the device's top edge, each
-/// as wide as the others and together as wide as the widest product,
-/// centred on the device so they stay put between products; at their own
-/// size in pixels whatever the zoom. A tab for each deck, named for its
-/// product and channel, with a cross at its end while another deck stays;
-/// the mixer's; then a plus while there is room, which drops the kinds of
-/// deck to add. Black, and red for the one on the bench. A cross asks to
-/// be pressed again before it takes its deck away.
+/// as wide as the others and together as wide as the widest product, so
+/// they keep their size between products; their height in pixels whatever
+/// the zoom. Over a narrower device the row shows as wide as the device and
+/// scrolls under a sideways drag: then a tab acts on its release, so a
+/// drag never picks one, and the row centres the tab put on the bench, or
+/// the plus while it asks, so the tabs either side peek in. A tab for each
+/// deck, named for its product and channel, with a cross at its end while
+/// another deck stays; the mixer's; then a plus while there is room, which
+/// drops the kinds of deck to add. Black, and red for the one on the
+/// bench. A cross asks to be pressed again before it takes its deck away.
 pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) -> Option<Action> {
     let s = &tokens.sizes;
     let point = 1.0 / scale;
     let tall = (TOP - s.space_2) * point;
-    let wide = DEVICE.x.max(device.width());
-    let row = Rect::from_center_size(
-        pos2(device.center().x, device.top() - tall / 2.0),
-        vec2(wide, tall),
-    );
+    let wide = DEVICE.x * device.width() / set.product().size().x;
+    let spare = (wide - device.width()).max(0.0);
     let tabs = tabs(set);
     let id = Id::unique("set bar");
     let asking: Asking = ui
         .data(|d| d.get_temp(id.with("asking")))
         .unwrap_or_default();
     let look = (tokens, point);
+    let gap = s.space_1 * point;
+    // How far the row has scrolled, and which tab was on the bench.
+    let (mut offset, was): (f32, Option<u8>) = ui
+        .data(|d| d.get_temp(id.with("scroll")))
+        .unwrap_or_default();
+    let row_at = |offset: f32| {
+        Rect::from_min_size(
+            pos2(device.left() - offset, device.top() - tall),
+            vec2(wide, tall),
+        )
+    };
+    let follow = if asking == Asking::Add {
+        tabs.iter().position(|t| t.change.is_none())
+    } else if was != Some(set.on()) {
+        tabs.iter().position(|t| t.lit)
+    } else {
+        None
+    };
+    if let Some(rect) = follow.and_then(|i| split(row_at(0.0), tabs.len(), gap).nth(i)) {
+        let rect = rect.translate(vec2(-device.left(), 0.0));
+        // Centred, so the tabs either side peek in; held in the row below.
+        offset = rect.center().x - device.width() / 2.0;
+    }
     let mut kept = Rect::NOTHING;
     let mut next = None;
     let mut picked = None;
     egui::Area::new(id)
         .order(Order::Foreground)
-        .fixed_pos(row.min)
+        .fixed_pos(pos2(device.left(), device.top() - tall))
         .constrain(false)
         .show(ui.ctx(), |ui| {
-            ui.expand_to_include_rect(reach(row, look));
-            for (tab, rect) in tabs.iter().zip(split(row, tabs.len(), s.space_1 * point)) {
-                let (pressed, cross) = show_tab(ui, rect, tab, asking, look);
+            let view = Rect::from_min_size(
+                pos2(device.left(), device.top() - tall),
+                vec2(device.width(), tall),
+            );
+            ui.expand_to_include_rect(reach(view, look));
+            ui.set_clip_rect(Rect::from_x_y_ranges(device.x_range(), Rangef::EVERYTHING));
+            let scrolls = spare > 0.0;
+            if scrolls {
+                let drag = ui.interact(reach(view, look), id.with("drag"), Sense::drag());
+                offset -= drag.drag_delta().x;
+            }
+            offset = offset.clamp(0.0, spare);
+            let row = row_at(offset);
+            for (tab, rect) in tabs.iter().zip(split(row, tabs.len(), gap)) {
+                let (pressed, cross) = show_tab(ui, rect, tab, (asking, scrolls), look);
                 match tab.change {
                     Some(change) if pressed => picked = Some(change),
                     None if pressed && asking == Asking::Add => next = Some(Asking::Nothing),
@@ -277,7 +312,10 @@ pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) ->
     } else {
         asking
     });
-    ui.data_mut(|d| d.insert_temp(id.with("asking"), next));
+    ui.data_mut(|d| {
+        d.insert_temp(id.with("asking"), next);
+        d.insert_temp(id.with("scroll"), (offset, Some(set.on())));
+    });
     picked.map(Action::Set)
 }
 
@@ -373,13 +411,13 @@ fn corners(tall: f32) -> CornerRadius {
     }
 }
 
-/// Draws `tab` at `rect`: says whether it was pressed, and where its cross
-/// is and how it was pressed.
+/// Draws `tab` at `rect`: says whether it was pressed, on its release
+/// while the row `scrolls`, and where its cross is and how it was pressed.
 fn show_tab(
     ui: &Ui,
     rect: Rect,
     tab: &Tab,
-    asking: Asking,
+    (asking, scrolls): (Asking, bool),
     look: (&Tokens, f32),
 ) -> (bool, Option<(Rect, Response)>) {
     let (tokens, point) = look;
@@ -393,7 +431,11 @@ fn show_tab(
         Some(_) => WidgetInfo::selected(Role::Button, true, tab.lit, &tab.name),
         None => WidgetInfo::labeled(Role::Button, true, &tab.name),
     });
-    let pressed = pressed(ui, &r) && !tab.lit;
+    let pressed = if scrolls {
+        r.clicked()
+    } else {
+        pressed(ui, &r)
+    } && !tab.lit;
     // The cross: the tab's end, as wide as a third of the tab.
     let (body, cross) = if tab.cross.is_some() {
         let (body, end) = rect.split_left_right_at_x(rect.max.x - rect.width() / 3.0);
@@ -705,10 +747,11 @@ mod tests {
             let device = Rect::from_min_size(egui::Pos2::ZERO, product.size());
             Chassis::of(device).grille_cols(Grille::WIDE.pitch)
         };
-        assert_eq!(cols(Product::Gb1), Grille::WIDE.cols);
-        assert_eq!(cols(Product::Pl1), Grille::WIDE.cols);
+        assert_eq!(cols(Product::Gb1), Some(Grille::WIDE.cols));
+        assert_eq!(cols(Product::Pl1), Some(Grille::WIDE.cols));
+        // Too short to read a word, the narrowest mixers have none.
         let mixers = [1, 2, 3, 4].map(|n| cols(Product::Mx1(n)));
-        assert_eq!(mixers, [21, 40, 59, 78]);
+        assert_eq!(mixers, [None, None, Some(59), Some(78)]);
     }
 
     #[test]

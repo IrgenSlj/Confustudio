@@ -232,7 +232,9 @@ pub fn show(
             band(ui, head, row, |ui| {
                 wordmark(ui, tokens, &mut asks.actions);
             });
-            speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
+            if chassis.grille_cols(voice.panel.grille().pitch).is_some() {
+                speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
+            }
             if bench.product != Product::Gb1 {
                 gear(ui, chassis.device, tokens, &mut asks.actions);
                 return;

@@ -1927,6 +1927,38 @@ fn the_bar_asks_before_it_takes_a_deck_away() {
     );
 }
 
+/// Over a mixer narrower than the bar, the row scrolls under a sideways
+/// drag, and the drag picks no tab.
+#[test]
+fn the_bar_scrolls_over_a_narrow_mixer() {
+    let mut d = Driver::new();
+    d.frame(Vec::new());
+    // One deck left: the mixer has one channel.
+    d.tap("Remove PL-1 ·2");
+    d.frame(Vec::new());
+    d.idle(400.0);
+    d.tap("Confirm delete: PL-1 ·2");
+    d.frame(Vec::new());
+    d.tap("MX-1");
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.on("MX-1"), "the mixer is on the bench");
+    let before = d.centre("MX-1").x;
+    d.drag("MX-1", -120.0);
+    d.frame(Vec::new());
+    assert!(
+        d.centre("MX-1").x < before - 60.0,
+        "the row follows the drag"
+    );
+    assert!(d.on("MX-1"), "a drag picks no tab");
+    // Back to the row's start, where GB-1's tab is in view again.
+    d.drag("MX-1", 400.0);
+    d.frame(Vec::new());
+    d.tap("GB-1 ·1");
+    d.frame(Vec::new());
+    assert!(d.on("GB-1 ·1"), "a tap still picks one");
+}
+
 /// A pan moves a board-drawn face without building it again; a zoom
 /// builds it once more.
 #[test]

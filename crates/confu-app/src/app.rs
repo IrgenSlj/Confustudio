@@ -507,10 +507,12 @@ impl App {
             product: self.set.product(),
             set: self.set,
         };
-        // Every product's speaker fills the head beside the wordmark.
+        // Every product's speaker fills the head beside the wordmark, if
+        // it has one.
         let grille = self.panel.grille();
-        let cols = Chassis::of(bench.device).grille_cols(grille.pitch);
-        if cols != grille.cols {
+        if let Some(cols) = Chassis::of(bench.device).grille_cols(grille.pitch)
+            && cols != grille.cols
+        {
             self.panel = Panel::new(Grille { cols, ..grille });
             self.speaker.fit(cols, now_ms);
         }

@@ -26,7 +26,8 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
    `confu-app`) from the tokens in `assets/tokens.css`. A product never
    redraws them, so a change there reaches every product. The speaker's
    grille fills the head beside the wordmark: a narrower product gets
-   fewer holes, never a different speaker. Its messages come from one
+   fewer holes, never a different speaker, and a head with room for fewer
+   than eight letters has none. Its messages come from one
    queue for the set: each is addressed to a console or to all, ranked
    by when it matters, and says what neither the screen nor the console
    already shows (no bare note names or tempos). A connected agent can
@@ -61,8 +62,9 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
   equal tabs, black and red when chosen, like the side tabs: one for
   each deck, one for MX-1, and a **+** at the end. A tab puts its
   product in view; a deck's **×** asks *Confirm delete* and takes it
-  away on a second press; **+** offers a GB-1 or a PL-1. What is in view
-  is view state, never song data.
+  away on a second press; **+** offers a GB-1 or a PL-1. The tabs keep
+  their size on every product: over a narrower mixer the row scrolls
+  sideways. What is in view is view state, never song data.
 - **Views.** One key beside ZOOM IN and FIT switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.
