@@ -151,10 +151,11 @@ dispatch until profiling says otherwise.
 | Radio | strip, limiter, media (stream) | rundown on a wall-clock schedule | long-running playback, fallback source |
 | Hub | union | all | all |
 
-The pro mixer comes first: it tests the missing platform interfaces
-(device input, independent cue, program recording) with the least new
-DSP. Each product owns its session format, because the song's musical
-clock does not fit decks or a radio schedule.
+The [studio plan](PRODUCTS.md#plan) exercises program, cue and capture
+on one engine clock first. The browser blend uses split monitoring.
+Independent device outputs and live inputs follow in M10. Each product
+owns its session format because the song's musical clock does not fit
+decks or a radio schedule.
 
 **What is shared, and what is not:**
 - The DJ mixer channel shares GB-1's strip parts (filter knob, gain
@@ -231,7 +232,9 @@ Plug in and play; wire by hand only when wanted.
   and MIDI ports against roles, with a meter per input, a test tone per
   output pair and the round trip measured by loopback. Its MIDI section
   lists each device by name: an input's notes on or off and its auto
-  channel, the port behind each MIDI out.
+  channel, the port behind each MIDI out. Rust owns the device settings
+  and restores the channel, role and clock choices on reconnect. The page
+  relays ports and bytes.
 - **Tablets.** Stereo in and out works on every system. More channels
   depend on the system: the host reads the device's channel layout and
   offers what it allows, and the cue falls back to split. Some tablet
@@ -270,8 +273,10 @@ DJ mixer on a phone with one pair of earbuds.
   no wiring: they follow the selection.
   Notes leave with sample-accurate timestamps: the host maps the anchored
   clock (`tick_at`, `frame_of`) to device time with a per-port offset.
-- Clock out (24 PPQN, start, stop, song position) and clock in with drift
-  smoothing. CC maps through the registry, MIDI learn on any control.
+- Clock out (24 PPQN, start, stop, song position) follows the engine
+  clock with program latency applied once so gear follows the heard beat.
+  Clock in smooths drift and follows tempo within 0.1 BPM. CC maps
+  through the registry, with MIDI learn on any control.
 - The instrument's audio returns on an input pair, recorded and processed
   like a track, compensated by a measured round trip.
 

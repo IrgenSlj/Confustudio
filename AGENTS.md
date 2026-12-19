@@ -4,18 +4,21 @@ How to work in this repository, for coding agents and people alike.
 
 ## Working on CONFUstudio
 
-This branch is the rewrite of GB-1 in Rust, interface in egui. Start with
-`cargo xtask status`, then follow [the loop](CONTRIBUTING.md#the-loop).
-The patterns, crates and milestones are in
-[Architecture](docs/ARCHITECTURE.md); the product and its I/O in
-[Platform](docs/PLATFORM.md).
+This branch builds GB-1, PL-1 and MX-1 in Rust with egui. Start with
+`cargo xtask status`, read the [engineering handoff](docs/ENGINEERING-REVIEW.md#next-session)
+and follow [the loop](CONTRIBUTING.md#the-loop). Start at the first ready
+row. Take related ready rows together when they share one change and can
+ship and revert together. Keep each row's proof. Run the full gate once
+per green step.
 
-The first version is the reference only for behaviour still being
-ported (`keep` rows): `git show legacy-final:<path>`, and
-`git log legacy-final` for why. New work and the interface follow the
-docs, not it. The oracle (`tests/oracle/`) is a tripwire against
-unintended sound changes, not a judge of quality. Port behaviour, not
-code shape: each port lands with the pattern its ledger row names.
+See [Architecture](docs/ARCHITECTURE.md) for patterns, crates and
+milestones and [Platform](docs/PLATFORM.md) for products and I/O.
+
+Use `git show legacy-final:<path>` and `git log legacy-final` only for
+behaviour still being ported (`keep` rows). Follow today's specs and
+prove the result in the current app. Use the oracle to catch unintended
+changes. Follow [G1](docs/ARCHITECTURE.md#g-quality-and-tooling) for
+intentional differences and retirement of the legacy baseline.
 
 ## Commands
 
@@ -23,23 +26,23 @@ code shape: each port lands with the pattern its ledger row names.
 cargo xtask status                # milestone, rows ready next, parked questions
 cargo xtask check [--fast]        # the gate; --fast skips clippy and tests
 cargo test -p confu-engine NAME   # one crate, one test (test builds are optimised)
-cargo xtask ledger pass <id>      # run a row's check and mark it passing
+cargo xtask ledger pass <id>...   # run each distinct check once for these rows
 cargo xtask ledger verify [debug|release|phone] [--since REV]  # rerun passing rows' checks
 cargo xtask ledger fmt            # rewrite the ledger one row per line
 cargo xtask web                   # build both WASM modules into target/site/next
 cargo xtask web test [ROW]        # the browser host's JS tests
 cargo xtask web browser [phone]   # the journeys in CONFU_BROWSER, or the phone engine (macOS)
 cargo xtask art                   # face art in its shipped sizes, target/art/compare.html
-cargo xtask oracle diff all       # compare current renders with the legacy hashes
-cargo xtask oracle legacy         # rebuild the legacy CLI, reproduce every hash
+cargo xtask oracle diff all       # compare current outputs with expected hashes
+cargo xtask oracle legacy         # reproduce the frozen baseline until rebase
 cargo xtask mutants               # after an engine-core change (slow)
 cargo deny check                  # advisories, licences, sources (deny.toml)
 cargo run -p confu-cli -- help    # render, measure, compile, serve, mcp, commands
 ```
 
 `check` runs neither `cargo deny`, the oracle nor `ledger verify`; CI
-does. Run `oracle diff all` before pushing a saved-shape change (it moves
-the `factory-song` hash), run `web test` when `crates/confu-web/js/`
+does. Run `oracle diff all` before pushing a change to sound, descriptors
+or saved shape (including `factory-song`). Run `web test` when `crates/confu-web/js/`
 changes, and read `gh run list` after each push.
 
 ## How the pieces connect

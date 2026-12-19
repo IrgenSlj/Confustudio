@@ -14,10 +14,10 @@ mix it on MX-1.
 
 The site serves the first version of GB-1 (Rust engine in an AudioWorklet,
 Svelte interface), kept on the `legacy` branch and the `legacy-final` tag.
-This branch is the rewrite: everything in Rust, the interface in egui on the
-web and natively, rebuilt from a ledger of every behaviour and proven
-against the legacy renders bit for bit. The plan is in
-[Architecture](./docs/ARCHITECTURE.md). The [full-track playtest](https://irgenslj.github.io/Confustudio/next/?demo=full) opens a five-section arrangement in song mode.
+This branch builds the studio in Rust with an egui interface for web and
+native hosts. The [engineering review](./docs/ENGINEERING-REVIEW.md)
+explains the remaining work, how to test the sound and how the new app
+takes over. The [full-track playtest](https://irgenslj.github.io/Confustudio/next/?demo=full) opens a five-section arrangement in song mode.
 
 ![GB-1: the touchscreen with the master EQ and meters, the performance strip, the mixer with a group bus, and the pedalboard](./docs/images/gb1.jpg)
 
@@ -121,16 +121,18 @@ four GB-1s and PL-1s, each on a channel of MX-1. Two views:
 - `rewrite/ledger.json` lists every behaviour: kept, changed, dropped or
   new, with its milestone and the check that proves it. A row passes only
   when its check runs green.
-- `tests/oracle/` holds the SHA-256 of every legacy render, compiled song
-  and module listing. Ported code must reproduce them, or the owner
-  approves the difference.
-- `cargo xtask` runs the loop:
+- The current specs, tests, measurements and listening checks guide changes.
+  The [oracle](./docs/ARCHITECTURE.md#g-quality-and-tooling) detects unexpected
+  changes to selected outputs. After the site switch the new app supplies
+  the reference outputs.
+- Follow [the development loop](./CONTRIBUTING.md#the-loop) to ship related
+  ready rows together with a test for each behaviour.
 
 ```bash
 cargo xtask status              # milestone, progress, next rows, open questions
 cargo xtask check               # the local gate; CI adds deny, oracle, ledger verify
-cargo xtask ledger pass <id>    # run a row's check and mark it passing
-cargo xtask oracle legacy       # rebuild the legacy CLI and reproduce every hash
+cargo xtask ledger pass <id>... # run each distinct check once for these rows
+cargo xtask oracle diff all     # check the current app against expected outputs
 ```
 
 Requires [rustup](https://rustup.rs); the pinned toolchain installs from
@@ -145,7 +147,7 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
 | `crates/` | The Rust crates, added as they are ported ([layers](./docs/PLATFORM.md#crate-layers)) |
 | `xtask/` | The rewrite's tooling: checks, ledger, oracle, layers |
 | `rewrite/` | The ledger and the current milestone |
-| `tests/oracle/` | Legacy hashes and approved differences |
+| `tests/oracle/` | Reference hashes, recorded differences and face measurements |
 | `tests/legacy/` | Legacy song fixtures and DSP golden metrics |
 | `tests/protocol/` | Worklet message fixture shared by the engine and its host |
 | `assets/` | Fonts, caps, faces, pedals, icons and tokens |

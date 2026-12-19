@@ -5,15 +5,31 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 
 ## The loop
 
-1. `cargo xtask status` names the milestone and the rows ready next, in
-   plan order; take the first.
-2. Port or build what a row describes, with its test. A port's reference is
-   `git show legacy-final:<path>`; new work follows the docs.
-3. Set the row's `check` to the cargo command that proves it, then
-   `cargo xtask ledger pass <id>`. Never set `passes` by hand.
-4. `cargo xtask check` is green: commit and push to `main`.
-5. When every row of the milestone passes, `cargo xtask mutants --all`,
-   then `cargo xtask milestone M<n>`.
+1. Run `cargo xtask status`, check the working tree and run
+   `cargo xtask check --fast`. Resolve a failing baseline first. The
+   [engineering handoff](docs/ENGINEERING-REVIEW.md#next-session) explains
+   where to look. The ledger sets the order.
+2. Take the first ready row. Include nearby ready rows in the same milestone
+   when one change and test setup cover them and one revert makes sense.
+   Read each row's `needs`, spec and check. Leave independent risks separate.
+   A prerequisite must pass before you start its dependent row.
+3. Write the tests with the change. Use `git show legacy-final:<path>` only
+   for a `keep` row's behaviour. Follow the current design for implementation.
+   Run focused tests as you work. Give every case in a merged row an assertion
+   that can fail on its own.
+4. Replace each finished row's `check` with the cargo command that proves all
+   its cases. Keep the criteria visible in the behaviour and named tests.
+   Run `cargo xtask ledger pass <id>...` with the finished IDs separated by
+   spaces. Identical commands run once. Share a command only if it tests
+   every listed row. Check the test names and the diff. Each successful
+   command saves its rows immediately, even if a later command fails.
+   Fix the failure and rerun before committing. Never edit `passes` by hand.
+5. Run the applicable checks below and `cargo xtask check` once for the
+   whole step. Commit the green step to `main`, push, read `gh run list`
+   once and continue from fresh status. Keep unrelated work out of the commit.
+6. When the milestone and all earlier ones are complete, review the
+   [milestone gates](docs/ARCHITECTURE.md#rewrite), run
+   `cargo xtask mutants --all`, then `cargo xtask milestone M<n>`.
 
 A question only the owner can answer goes in `rewrite/state.json` under
 `blocked`, with its row; work continues on rows it does not affect.
@@ -49,8 +65,12 @@ repository variables.
 - Changing a param (not its smoothing) or a port of a module bumps its
   descriptor `version`.
   Changing the saved shape adds a song migration.
-- A different render goes in `tests/oracle/approved.json` with its
-  reason, proposed; the owner approves it, by date, before parity (M9).
+- For changes to sound, descriptors or saved shape, run
+  `cargo xtask oracle diff all` before pushing. Investigate every unexpected
+  output. Follow [G1](docs/ARCHITECTURE.md#g-quality-and-tooling) for
+  proposals, owner approval and the switch to current references.
+- Run `cargo xtask web test` when the browser glue changes. Exercise affected
+  journeys with `cargo xtask web browser` and the phone engine where applicable.
 - No brand or product names of other companies in tracked files, commits
   or pull requests: describe the principle instead.
 - Commit subjects are imperative and at most 72 characters.

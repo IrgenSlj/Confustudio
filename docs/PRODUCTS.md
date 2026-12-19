@@ -200,8 +200,11 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 
 ## Plan
 
-The ledger is the plan: every product's rows sit in the shared
-milestones. Key lock and inserted effects also need the B5 summing and
+The [ledger](../rewrite/ledger.json) sets the order for the shared
+[milestones](ARCHITECTURE.md#rewrite). The
+[engineering review](ENGINEERING-REVIEW.md#delivery-by-milestone)
+identifies where the products must work together. Key lock and
+inserted effects also need the B5 summing and
 monitoring delay contract. Streaming PCM and analysis of unknown grids
 are separate tasks: CONFU takes carry their own grid once SHARE writes it.
 

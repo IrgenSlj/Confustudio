@@ -63,8 +63,8 @@ ratios), oversampling-aware. One `Smoother` in `confu-dsp`; settled, it
 returns its target exactly. A module may update costly coefficients at its
 own control rate (4, 8 or 16 frames), counted per sample so block size
 never moves it, and restarted by each note so a note's first sample hears
-its params (the oracle depends on both). `ramp_frames` is a linear segment;
-the smoother applies to unramped changes only.
+its params. `ramp_frames` defines a linear segment. The smoother applies
+only to unramped changes.
 - Check: a step across a param's whole range is no rougher than the module
   held at either end or swept in 50 ms.
 
@@ -140,7 +140,8 @@ params, ports) lives beside the DSP; one `modules!` line per module (feature,
 file, constructor) yields the registry, the factory arm and the cargo
 feature. `confu descriptors` prints the JSON. Unknown ids fail when a patch
 is parsed, never in `process`. Shipped ids and param order never change.
-- Check: registry, factory and features agree; descriptors equal the oracle.
+- Check that the registry, factory and features agree. Test versions and
+  the order of shipped params. Compare the listing under G1.
 
 **B4 One strip chain with named taps.** source → inserts → strip (gain,
 pan, EQ, filter, mute, solo) → sends A–H (each pre or post) → group →
@@ -273,8 +274,8 @@ core.
 (F5). Native and WASM render the same bits: the host's tests play the
 factory song against a native render in two block sizes. Voices laid out
 four lanes wide, structure of arrays, wait for a device budget that needs
-them (M9): the budgets hold without, and that rewrite puts every
-instrument's oracle renders at risk.
+them (M9). Measure the bottleneck first and verify deterministic output
+across targets after any change to the voice layout.
 
 The floor device is the slowest one the owner tests on, a 2019 Surface
 (4-core i5, 8 GB). SIMD128 sets the oldest browsers, those from early
@@ -713,17 +714,33 @@ parity. Until then every layer keeps the door open:
 
 ## G. Quality and tooling
 
-**G1 Oracle.** `tests/oracle/manifest.json` pins the legacy renders,
-descriptors and factory song by SHA-256. The legacy CLI is rebuilt from the
-`legacy-final` tag for differential runs on seeded random songs. A different hash goes in
-`tests/oracle/approved.json` with its reason, proposed; the owner's date
-makes it approved. `oracle diff` names each item's verdict: legacy,
-approved, proposed or unexpected. A recorded difference supersedes the
-legacy hash and every earlier one, so a return to one is unexpected.
-Proposed passes the daily checks; `milestone M9` fails until each is
-approved. After the root switch the oracle re-bases: every hash is
-re-recorded from the new app, approvals empty, and `oracle legacy` goes
-(`studio.oracle-rebase`).
+**G1 Oracle.** A reference hash tells us that bytes changed. The current
+spec, test and measurement tell us whether the result is right. New features
+get tests in the current system. Use the first version to resolve a
+`keep` row's behaviour or investigate a regression.
+
+1. **During the rewrite**, `cargo xtask oracle diff all` compares the current
+   CLI's renders, compiled patches, descriptors and factory song with
+   `tests/oracle/manifest.json` and the latest differences in
+   `tests/oracle/approved.json`. The manifest stays frozen. The separate
+   `cargo xtask oracle legacy` rebuilds the tagged CLI to reproduce it.
+2. **When an output changes**, isolate the cause. Fix unintended changes.
+   For an intended change, add a test of the new behaviour and compare the
+   affected outputs. For audible changes include measurements and a
+   level-matched listen. Record the new hash and reason as a proposal.
+   An earlier approval applies only to its exact hash. Only the owner can
+   approve a replacement by date. A recorded hash supersedes all earlier
+   hashes, including the original. A return to one fails as unexpected.
+3. **Before switching the root**, resolve every proposal with the owner.
+   Daily checks accept proposed hashes. `cargo xtask milestone M9` rejects
+   them. That command runs after the switch, so check the verdicts before
+   `cutover.root-switch` as well. A null test alone cannot approve a hash.
+4. **After the switch**, `studio.oracle-rebase` records every reference
+   from the accepted new app, clears the legacy differences and retires
+   the tagged rebuild and its approval path. Future changes to those
+   references still require owner approval. Keep the independent DSP,
+   migration and geometry tests. See the
+   [retirement checks](ENGINEERING-REVIEW.md#retiring-the-legacy-oracle).
 
 **G2 Tests.**
 - unit tests;
@@ -772,7 +789,7 @@ MIDI 2.0 per-note messages carry, so no later protocol changes the engine.
 Mapping lives at the host edge: (channel, key) or the per-note number
 becomes a `NoteId`; 7-, 14- and 32-bit values normalise to `f32`; MPE
 member channels become `NoteExpr`. MIDI input at M4 (parity, no SysEx);
-MPE input at M6.
+MPE input at M10 (`proto.mpe-in`).
 
 **H2 MIDI out ports.** An external instrument is the `confu.midi_out`
 module (port and channel params, no audio) standing where a track's
@@ -786,9 +803,8 @@ a queue of fixed capacity. A full queue loses and counts starts, but owes
 a release: it goes out at the first block with room, before any newer
 start on its key, so no key stays held. The host drains after
 every block and install and converts frames to device time with a
-per-port offset (A1). Clock out (24 PPQN, start, stop, song position),
-then clock in with drift smoothing, come first after parity and need no
-engine change.
+per-port offset (A1). M6 adds clock out (24 PPQN, start, stop, song
+position) aligned to program latency, then clock in with drift smoothing.
 - Check: three sequenced notes leave on their exact frames at block sizes
   1 to 1000; stop, removal and release leave no key held, even past a
   full queue; sending touches no heap.
@@ -797,8 +813,9 @@ engine change.
 24 bit, 32-bit float; the extensible format for PCM above 16 bits and above
 two channels (float stereo keeps format 3); `fact` with float; `cue `
 markers with labels. 16-bit is TPDF-dithered from counter-based noise, so a
-render is the same file every time; 24-bit rounds. M7 adds broadcast `bext` with `TimeReference` on stems and RF64
-for takes past 4 GiB (a reserved `JUNK` chunk becomes `ds64`). Tests read
+render is the same file every time. The 24-bit writer rounds. M10 adds
+broadcast `bext` with `TimeReference` on stems and RF64 for takes past
+4 GiB (a reserved `JUNK` chunk becomes `ds64`). Tests read
 every file back with a strict reader. Media in `.confu` is FLAC
 (RFC 9639); lossy input is decoded once on import and stored as FLAC, so
 renders stay deterministic.
@@ -815,17 +832,18 @@ and OSC 1.0 come after parity with the native host.
 **H5 Browser platform.** Each API is feature-detected and degrades as the
 [I/O table](PLATFORM.md#studio-io) says.
 - M4: AudioWorklet (render-size hint and playback stats where present);
-  output device choice with the media-element fallback; capture with echo
-  cancellation, noise suppression and gain control off; our own service
-  worker for cross-origin isolation; wake lock and media session; MIDI in.
+  output device choice with the media-element fallback, our service worker
+  for cross-origin isolation, wake lock, media session and MIDI in.
 - M5: Pointer Events 3; the WAI-ARIA 1.2 DOM mirror (D6) is our own, as
   the accessibility-tree library has no web adapter.
-- M7: origin-private storage with `persist()` for chunked takes.
-- M8: Web Locks and `BroadcastChannel`, so one tab owns the journal.
+- M7 records takes. M8 keeps them in origin-private storage with
+  `persist()` and uses Web Locks and `BroadcastChannel` for one journal writer.
+- M10 adds browser input with echo cancellation, noise suppression and
+  gain control off.
 
 **H6 Loudness.** BS.1770-5 (in `confu-dsp`) feeds R 128 meters:
 momentary, short-term, integrated, range and true peak (M6), checked
-against the EBU conformance signals. The export report (M7) states
+against the EBU conformance signals. The export report (M10) states
 integrated level and true peak against a chosen streaming target.
 
 **H7 Licences.** Specs are free to implement; code is the constraint. G5
@@ -836,13 +854,13 @@ permissive binding, then the system format on Apple platforms. Network
 tempo sync and the low-latency Windows driver interface stay out: their
 licences are not taken.
 
-**After parity:** community packages (faces, sounds, then modules, F7);
-MIDI clock out then in; native audio and MIDI; plugins
-in H7 order; open DAW project export, then import; MCP over HTTP and OSC;
-MIDI 2.0 I/O with capability inquiry, and network MIDI 2.0; control
-surfaces over MIDI; HID and gamepads; WHIP and HLS for going live. Not
-planned: other apps' private project files, post-production interchange
-(custom licence), notation exchange.
+**After parity.** The longer-term plan includes community packages
+(faces, sounds, then modules, F7), native audio and MIDI, plugins in H7
+order, open DAW project export then import, and MCP over HTTP and OSC.
+Other directions include MIDI 2.0 I/O with capability inquiry, network
+MIDI 2.0, control surfaces over MIDI, HID and gamepads, and WHIP and HLS
+for going live. Private project formats, post-production interchange
+(custom licence) and notation exchange stay out of scope.
 
 **Sounds after parity.** Each is a module behind `module!` with its own
 face, named by the owner or by what it is; a model follows a circuit or an
@@ -880,7 +898,7 @@ instrument, never a product.
   descriptor. Its grain engine (scheduler, windows, per-grain pitch and
   pan, freeze) lives in the SDK, so a later live grain delay that writes a
   ring buffer reuses it.
-- **Also:** a tuner for guitar and bass inputs (M7), a spring reverb
+- **Also:** a tuner for guitar and bass inputs, a spring reverb
   (dispersive all-pass chirps, which the delay-network reverb cannot
   make), a bit crusher and sample-rate reducer, an octaver, and a vocoder
   with a synth as carrier and an input as modulator.
@@ -889,15 +907,16 @@ instrument, never a product.
 
 The legacy app is frozen on the `legacy` branch and tag `legacy-final`,
 and stays live at the site root until the new app reaches parity. The new
-app deploys to `/next`. Main starts empty. Code enters only through port
-commits that bring the code and its tests and pass the new gates. New
-capability comes in where its milestone says so.
+app deploys to `/next`. The ledger orders work on all three products. The
+[engineering review](ENGINEERING-REVIEW.md) explains the choices and
+risks behind that order.
 
 **State files.** Git is the log; these hold only current truth.
 - `rewrite/ledger.json` lists every behaviour as `{id, area, behaviour,
   source, decision: keep|change|drop|new, spec, check, milestone, needs,
-  passes}`. Only `cargo xtask ledger pass <id>` sets `passes`, after its
-  check runs. CI reruns that check.
+  passes}`. Only `cargo xtask ledger pass <id>...` sets `passes` after
+  a successful check. Several rows can share a step and retain separate
+  proofs. CI reruns the checks.
 - The ledger is the plan: rows go in milestone order and, within one, in
   the order they are worked. `needs` lists the rows that must pass
   first; `status` shows the rows ready now and what the rest wait on.
@@ -906,27 +925,24 @@ capability comes in where its milestone says so.
   products in `studio` ([Products](PRODUCTS.md#the-recipe)).
 - `rewrite/state.json` records `{milestone, blocked: [{row,
   question}]}`. It is overwritten, never appended.
-- `tests/oracle/` holds the manifest, approvals and fixtures. It is read
-  only.
-- `git log legacy-final` is the archaeology. Each area's milestone mines
-  its commit subjects for regression rows.
+- G1 governs changes to `tests/oracle/`. For a `keep` row, use
+  `git log legacy-final` to investigate the original behaviour.
 
-**Session loop.**
-1. Run `xtask status`.
-2. Run `xtask check --fast`; a red tree is the first task.
-3. Take the first ready row, parking owner questions in `blocked`.
-4. Port it with its check.
-5. Run `ledger pass`, commit, push.
+**Session loop.** Follow [the loop](../CONTRIBUTING.md#the-loop) for
+selection, batching, checks and handoff. Start each step with the first ready
+row. Keep unrelated work and independent risks separate.
 
 At a milestone's end, a fresh reviewer compares the diff to the cited
 pattern ids.
 
-**Done for a milestone:**
-- every row up to the milestone passes;
-- every oracle item is bit-exact, nulls below −120 dBFS, or is approved;
-- `xtask check` is green;
-- no test was removed;
-- the milestone gate below holds.
+**Milestone gates**
+
+- Every row through the milestone passes.
+- Every reference has an expected G1 verdict, with no proposals by cutover.
+  Where a null test is specified, the residual also meets its limit.
+- `cargo xtask check` is green.
+- No test was removed.
+- The milestone gate below holds.
 
 | Milestone | Ships | Gate |
 | --- | --- | --- |
@@ -936,8 +952,8 @@ pattern ids.
 | M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C11, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |
 | M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ; then in slices: first-load and edit-time measures, the mode contract (D4), side panels and drawers, knobs and step locks, tracks and keys, scenes, screen life, the web mirror (D6) | Ledger rows for those areas; owner plays a beat once panels, knobs and step locks land |
-| M6 Modes | In slices, each ending in something the owner plays: INSTRUMENTS; B5 then FX; MIXER with R128, sidechain keys and channel utilities; perform and MIDI (clock in and out, CC learn, track swing, variation, tap tempo, note capture) with A3; ROLL (the song's key feeding scale and chord pads) and AUTOMATION with A5; PROJECT (time signatures) and settings; the studio's two views; MX-1's core and the first blend controls | Each area's ledger rows |
+| M6 Modes | Playable slices in ledger order. Studio accessibility and views, MX-1 core and first blend, instruments, B5 and FX, mixer with R 128 and sidechains, scenes, recording with A3, MIDI, Roll, automation with A5, time signatures, settings and press budgets | Each area's ledger rows |
 | M7 Taps | B4 taps, stems real time and offline (B12); PL-1's deck core, media and jog; the set on one clock | Stems null |
 | M8 Files | E1–E4, C10 journal, relink, settings; takes with their grid, their library, the deck library and the mixer's settings | Kill-and-recover; legacy import |
-| M9 Parity | Key lock, the rack and the default set; ledger through M9 at 100%; budgets met on the floor device; the owner's library and screen readers checked; the root switch and its revert | The site root switches to the new app |
-| M10 After the switch | MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, pattern generators, then stem separation after its research | Each area's ledger rows |
+| M9 Parity | Key lock, the rack and the default set. Meet floor-device budgets, check the owner's library and screen readers, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
+| M10 After the switch | MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, pattern generators, stem separation after its research, final face art and the measured first-load pass | Each area's ledger rows |
