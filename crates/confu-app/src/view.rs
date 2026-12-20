@@ -228,7 +228,7 @@ pub fn show(
                 paint::moved(ui, TSTransform::from_translation(corner), |ui| {
                     let at = (bench.scale, bench.grown);
                     let live = product::face(ui, tokens, at, bench.product);
-                    crate::faces::show(ui, (bench.set.slot(), corner), live, faces, asks);
+                    crate::faces::show(ui, tokens, (bench.set.slot(), corner), live, faces, asks);
                 });
             } else {
                 body(ui, &chassis, tokens);

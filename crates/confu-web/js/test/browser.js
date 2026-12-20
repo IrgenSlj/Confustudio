@@ -455,6 +455,61 @@ async function set(page) {
   return 'PL-1, MX-1 with three channels and two, and GB-1 again';
 }
 
+/** Operates the actual face through the native controls in the page mirror. */
+async function faceControls(page) {
+  const control = (name) => `document.querySelector('#mirror [aria-label="${name}"]')`;
+  const play = control('Play or pause deck');
+  const weight = control('Jog weight');
+  const fader = control('Channel 1 fader');
+  const pressed = (on) => page.until(`${play}?.getAttribute('aria-pressed') === '${on}'`, `deck play is ${on}`);
+  const value = (el, text) => page.until(`${el}?.getAttribute('aria-valuetext') === '${text}'`, `range says "${text}"`);
+  const adjust = (el, to) => page.eval(`(() => {
+    const range = ${el};
+    if (range?.type !== 'range') throw new Error('expected a native range');
+    range.value = ${to};
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+
+  await press(page, 'PL-1 ·2');
+  await pressed(false);
+  const start = await page.eval(`${weight}.getAttribute('aria-valuetext')`);
+  await press(page, 'Play or pause deck');
+  await pressed(true);
+  await page.eval(`${play}.focus(), new Promise((done) => requestAnimationFrame(() => done(true)))`);
+  await page.key('Space', ' ');
+  await pressed(false);
+  await adjust(weight, 0.25);
+  await value(weight, '25%');
+
+  await press(page, 'MX-1');
+  await holds(page, 'Channel 1 fader', true, 'the channel has a fader');
+  await adjust(fader, 0.75);
+  await value(fader, '75%');
+  await press(page, 'Add a deck');
+  await holds(page, '+ PL-1', true, 'the bar offers a second PL-1');
+  await press(page, '+ PL-1');
+  await value(weight, start);
+  await pressed(false);
+  await adjust(weight, 0.875);
+  await value(weight, '88%');
+  await press(page, 'PL-1 ·2');
+  await value(weight, '25%');
+  await press(page, 'Remove PL-1 ·3');
+  await holds(page, 'Confirm delete: PL-1 ·3', true, 'the cross asks first');
+  await press(page, 'Confirm delete: PL-1 ·3');
+  await holds(page, 'PL-1 ·3', false, 'the second PL-1 has gone');
+  await press(page, 'MX-1');
+  await value(fader, '75%');
+  await page.eval(`new Promise((done, fail) => {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      fail(new Error('an idle fader changed its mirror node'));
+    });
+    observer.observe(${fader}, { attributes: true });
+    setTimeout(() => { observer.disconnect(); done(true); }, 300);
+  })`);
+}
+
 async function stop(page) {
   await page.key('Space', ' ');
   await page.until(STOPPED, 'Space stops');
@@ -509,6 +564,14 @@ try {
         await page.until(`document.activeElement === document.getElementById('ui')`, 'Escape gives the canvas the keys');
       }));
     await journey('the set\'s bar shows each face, and adds and takes away a deck', () => set(page));
+    await journey('studio.semantic: mirror keys and ranges operate independent faces', () =>
+      faceControls(page).finally(async () => {
+        await press(page, 'GB-1 ·1');
+        await holds(page, 'Kick Tune', true, 'GB-1 comes back');
+        await page.eval(`document.getElementById('ui').focus(), new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+        await page.key('Escape', 'Escape');
+        await page.until(`document.activeElement === document.getElementById('ui')`, 'the groovebox canvas has the keys');
+      }));
     await journey('stop, and the speakers fall silent', () => stop(page));
     await journey('reload, and the song plays again', async () => {
       const { dropouts, late } = await page.figures();

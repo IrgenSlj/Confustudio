@@ -13,11 +13,12 @@ use egui::epaint::Shape;
 use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
 
 use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
+use confu_widgets::tokens::Tokens;
 
-use crate::app::Action;
-use crate::mode::{Cx, Finger, Mode};
 use crate::view::Asks;
 
+mod input;
+mod semantic;
 mod wheel;
 
 /// How far a cap goes down under a finger, in points.
@@ -65,6 +66,7 @@ pub struct Live {
     vinyl: Option<usize>,
     /// The knob that sets how heavy the wheel is.
     weight: Option<usize>,
+    controls: Vec<semantic::Control>,
 }
 
 /// The wheel as drawn live, in app points.
@@ -258,17 +260,22 @@ pub fn live(
     let paint = |keep: &dyn Fn(usize, &Placed) -> bool| board.shapes(ctx, faces, at, keep);
     let mut live = Live::default();
     for kind in &board.kinds {
+        use semantic::Binding;
         let name = &board.controls[usize::from(kind.control)];
-        if let Some(lamp) = lamp(board, &paint, kind, name) {
+        let (binding, rect) = if let Some(lamp) = lamp(board, &paint, kind, name) {
+            let i = live.lamps.len();
+            let rect = lamp.rect;
             match &**name {
-                PLAY => live.play = Some(live.lamps.len()),
-                VINYL => live.vinyl = Some(live.lamps.len()),
+                PLAY => live.play = Some(i),
+                VINYL => live.vinyl = Some(i),
                 _ => {}
             }
             live.lamps.push(lamp);
+            (Binding::Lamp(i), rect)
         } else if let Some(plan) = wheel::plan(board, kind) {
+            let rect = wheel::rect(&plan);
             live.jog = Some(Jog {
-                rect: wheel::rect(&plan).translate(origin.to_vec2()),
+                rect: rect.translate(origin.to_vec2()),
                 centre: plan.centre + origin.to_vec2(),
                 top: plan.top,
                 edge: plan.edge,
@@ -276,6 +283,7 @@ pub fn live(
                 period: plan.period,
             });
             live.turned.extend(plan.ring);
+            (Binding::Jog, rect)
         } else if let Some(rig) = rig(board, kind, name) {
             let moved = |_, p: &Placed| p.state == 0 && rig.moved.binary_search(&p.item).is_ok();
             let socket = rig.socket.map_or_else(Vec::new, |(item, by)| {
@@ -283,6 +291,7 @@ pub fn live(
                 shapes.iter_mut().for_each(|s| s.translate(by));
                 shapes
             });
+            let i = live.slides.len();
             live.slides.push(Slide {
                 rect: rig.rect,
                 travel: rig.travel,
@@ -290,6 +299,7 @@ pub fn live(
                 socket,
             });
             live.moved.extend(rig.moved);
+            (Binding::Slide(i), rig.rect)
         } else if let Some(dial) = dial(board, kind) {
             // One drawn dot, copied to every place round the knob.
             let ring = |(look, at): (usize, Pos2)| -> Vec<Vec<Shape>> {
@@ -303,8 +313,9 @@ pub fn live(
                     })
                     .collect()
             };
+            let i = live.knobs.len();
             if **name == *WEIGHT {
-                live.weight = Some(live.knobs.len());
+                live.weight = Some(i);
             }
             live.knobs.push(Knob {
                 rect: dial.rect,
@@ -316,6 +327,16 @@ pub fn live(
                 off: dial.off.map_or_else(Vec::new, ring),
             });
             live.turned.extend(dial.hidden);
+            (Binding::Knob(i), dial.rect)
+        } else {
+            live.controls
+                .extend(semantic::Control::readout(board, kind, name, origin));
+            continue;
+        };
+        if let Some(control) =
+            semantic::Control::new(name, binding, rect.translate(origin.to_vec2()))
+        {
+            live.controls.push(control);
         }
     }
     let shift = origin.to_vec2();
@@ -720,6 +741,8 @@ pub struct State {
     zones: Vec<u64>,
     /// The fingers on them.
     held: Vec<Held>,
+    /// Momentary keys activated by keyboard or assistive technology this frame.
+    tapped: Vec<usize>,
     /// PL-1's wheel as it turns.
     spin: wheel::Spin,
     /// Where the face's corner stands: its controls are drawn and found
@@ -737,6 +760,7 @@ const SLOTS: usize = 2 * crate::product::DECKS as usize;
 /// being built again.
 pub fn show(
     ui: &Ui,
+    tokens: &Tokens,
     (slot, corner): (Option<usize>, Vec2),
     live: Arc<Live>,
     state: &mut State,
@@ -752,8 +776,7 @@ pub fn show(
         state.spin = wheel::Spin::default();
         state.shown = slot;
     }
-    state.live = live;
-    let live = &*state.live;
+    state.live = Arc::clone(&live);
     let values = &mut state.states[slot];
     if values.len() != live.lamps.len() {
         *values = live.lamps.iter().map(|l| l.start).collect();
@@ -766,6 +789,11 @@ pub fn show(
     if turns.len() != live.knobs.len() {
         *turns = live.knobs.iter().map(|k| k.start).collect();
     }
+    state.tapped.clear();
+    semantic::show(ui, tokens, &live, state);
+    let values = &state.states[slot];
+    let places = &state.places[slot];
+    let turns = &state.turns[slot];
     let painter = ui.painter();
     fn moved(shapes: &[Shape], by: Vec2) -> impl Iterator<Item = Shape> + '_ {
         shapes.iter().cloned().map(move |mut s| {
@@ -774,8 +802,7 @@ pub fn show(
         })
     }
     for (i, lamp) in live.lamps.iter().enumerate() {
-        let held =
-            (state.held.iter()).any(|h| matches!(h.grip, Grip::Lamp { lamp, .. } if lamp == i));
+        let held = state.lamp_down(i);
         let (value, down) = match (held, lamp.act) {
             (true, Act::Key { pressed: Some(p) }) => (p, false),
             _ => (values[i], held),
@@ -839,519 +866,5 @@ pub fn show(
     }
 }
 
-impl State {
-    /// A deck left the set: its slot starts again at rest when next shown.
-    pub fn forget(&mut self, slot: usize) {
-        self.states[slot].clear();
-        self.places[slot].clear();
-        self.turns[slot].clear();
-    }
-
-    /// A finger lands on the lamp `lamp`: what it does to the states, and
-    /// what they were before, for a cancel to put back.
-    fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
-        let lamps = &self.live.lamps;
-        let values = &mut self.states[self.shown];
-        let mut before = vec![(lamp, values[lamp])];
-        match lamps[lamp].act {
-            Act::Key { .. } => {}
-            Act::Light {
-                off,
-                on,
-                row,
-                stays,
-            } => {
-                let lit = values[lamp] == on && !stays;
-                values[lamp] = if lit { off } else { on };
-                if row.is_some() && !lit {
-                    for (i, l) in lamps.iter().enumerate().filter(|&(i, _)| i != lamp) {
-                        if let Act::Light { off, row: r, .. } = l.act
-                            && r == row
-                        {
-                            before.push((i, values[i]));
-                            values[i] = off;
-                        }
-                    }
-                }
-            }
-            Act::Pad { empty, stored } => {
-                if values[lamp] == empty {
-                    values[lamp] = stored;
-                }
-            }
-        }
-        before
-    }
-
-    /// What `finger` does to the controls.
-    fn touch(&mut self, finger: Finger) {
-        let lamps = self.live.lamps.len();
-        let slides = self.live.slides.len();
-        let held = |s: &Self, hold| s.held.iter().position(|h| h.hold == hold);
-        match finger {
-            Finger::Down { hold, owner, at } => {
-                let Some(n) = self.zones.iter().position(|&o| o == owner) else {
-                    return;
-                };
-                let grip = if n < lamps {
-                    let before = self.press(n);
-                    Grip::Lamp { lamp: n, before }
-                } else if n == lamps + slides + self.live.knobs.len() {
-                    let Some(jog) = &self.live.jog else {
-                        return;
-                    };
-                    let r = (at - jog.centre).length();
-                    if r > jog.edge {
-                        Grip::Let
-                    } else {
-                        let vinyl = self.live.on(self.live.vinyl, &self.states[self.shown]);
-                        let touch = if r < jog.top && vinyl {
-                            wheel::Touch::Hold
-                        } else {
-                            wheel::Touch::Nudge
-                        };
-                        self.spin.grab(hold, touch, wheel::bearing(jog.centre, at));
-                        Grip::Jog
-                    }
-                } else if n >= lamps + slides {
-                    // A newer finger takes the knob where it points.
-                    let knob = n - lamps - slides;
-                    for h in &mut self.held {
-                        if matches!(h.grip, Grip::Knob { knob: k, .. } if k == knob) {
-                            h.grip = Grip::Let;
-                        }
-                    }
-                    let from = self.turns[self.shown][knob];
-                    Grip::Knob {
-                        knob,
-                        at: at.y,
-                        from,
-                    }
-                } else {
-                    // A newer finger takes the slide where it stands.
-                    let slide = n - lamps;
-                    for h in &mut self.held {
-                        if matches!(h.grip, Grip::Slide { slide: s, .. } if s == slide) {
-                            h.grip = Grip::Let;
-                        }
-                    }
-                    let Some(s) = self.live.slides.get(slide) else {
-                        return;
-                    };
-                    let from = self.places[self.shown][slide];
-                    let at = at[s.travel.axis];
-                    Grip::Slide { slide, at, from }
-                };
-                self.held.push(Held { hold, grip });
-            }
-            Finger::Move { hold, at } => {
-                let Some(h) = held(self, hold) else {
-                    return;
-                };
-                match self.held[h].grip {
-                    Grip::Slide {
-                        slide,
-                        at: landed,
-                        from,
-                    } => {
-                        let t = &self.live.slides[slide].travel;
-                        let to = t.settle(from + (at[t.axis] - landed) / t.span);
-                        self.places[self.shown][slide] = to;
-                    }
-                    Grip::Knob {
-                        knob,
-                        at: landed,
-                        from,
-                    } => {
-                        let k = &self.live.knobs[knob];
-                        self.turns[self.shown][knob] = k.settle(from + (landed - at.y) / TURN);
-                    }
-                    Grip::Jog => {
-                        if let Some(jog) = &self.live.jog {
-                            self.spin.drag(hold, wheel::bearing(jog.centre, at));
-                        }
-                    }
-                    Grip::Lamp { .. } | Grip::Let => {}
-                }
-            }
-            Finger::Up { hold } => {
-                self.spin.free(hold);
-                self.held.retain(|h| h.hold != hold);
-            }
-            Finger::Cancel { hold } => {
-                let Some(h) = held(self, hold) else {
-                    return;
-                };
-                match self.held.remove(h).grip {
-                    Grip::Lamp { before, .. } => {
-                        for (i, v) in before {
-                            self.states[self.shown][i] = v;
-                        }
-                    }
-                    Grip::Slide { slide, from, .. } => self.places[self.shown][slide] = from,
-                    Grip::Knob { knob, from, .. } => self.turns[self.shown][knob] = from,
-                    Grip::Jog => self.spin.free(hold),
-                    Grip::Let => {}
-                }
-            }
-        }
-    }
-}
-
-impl Mode for State {
-    /// Drawn over its product's face by [`show`].
-    fn show(&mut self, _cx: &Cx, _ui: &mut Ui, _rect: Rect, _asks: &mut Asks) {}
-
-    fn owns(&self, owner: u64) -> bool {
-        self.zones.contains(&owner)
-    }
-
-    fn has(&self, hold: u64) -> bool {
-        self.held.iter().any(|h| h.hold == hold)
-    }
-
-    fn finger(&mut self, _cx: &Cx, (finger, _): (Finger, f64), _out: &mut Vec<Action>) {
-        // From the face's own origin, where its controls stand.
-        let finger = match finger {
-            Finger::Down { hold, owner, at } => Finger::Down {
-                hold,
-                owner,
-                at: at - self.corner,
-            },
-            Finger::Move { hold, at } => Finger::Move {
-                hold,
-                at: at - self.corner,
-            },
-            other => other,
-        };
-        self.touch(finger);
-    }
-
-    fn idle(&self) -> bool {
-        self.held.is_empty()
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::product::Product;
-
-    /// A fader 100 points long, at the top.
-    const FADER: Travel = Travel {
-        axis: 1,
-        span: 100.0,
-        stops: 0,
-        centre: false,
-        start: 0.0,
-    };
-
-    /// A state showing lamps that do `acts`, each in its start state, and
-    /// one fader, its zones' owners counted from 0.
-    fn shown(acts: &[Act]) -> State {
-        let lamps: Vec<Lamp> = (acts.iter())
-            .map(|&act| Lamp {
-                control: 0,
-                rect: Rect::ZERO,
-                act,
-                start: 1,
-                looks: Vec::new(),
-            })
-            .collect();
-        let fader = Slide {
-            rect: Rect::ZERO,
-            travel: FADER,
-            cap: Vec::new(),
-            socket: Vec::new(),
-        };
-        let mut state = State {
-            shown: 1,
-            zones: (0..=lamps.len() as u64).collect(),
-            ..State::default()
-        };
-        state.states[1] = vec![1; lamps.len()];
-        state.places[1] = vec![0.0];
-        state.live = Arc::new(Live {
-            lamps,
-            slides: vec![fader],
-            ..Live::default()
-        });
-        state
-    }
-
-    const fn light(row: Option<u8>, stays: bool) -> Act {
-        Act::Light {
-            off: 1,
-            on: 2,
-            row,
-            stays,
-        }
-    }
-
-    #[test]
-    fn a_key_lit_in_a_row_puts_the_others_out() {
-        let mut state = shown(&[light(Some(1), false); 3]);
-        state.press(0);
-        state.press(1);
-        assert_eq!(state.states[1], [1, 2, 1]);
-        // Pressed again it goes out, and the row stays dark.
-        state.press(1);
-        assert_eq!(state.states[1], [1, 1, 1]);
-    }
-
-    #[test]
-    fn a_radio_key_stays_lit_and_a_cancel_puts_the_row_back() {
-        let mut state = shown(&[
-            light(Some(0), true),
-            light(Some(0), true),
-            light(None, false),
-        ]);
-        state.touch(Finger::Down {
-            hold: 1,
-            owner: 0,
-            at: Pos2::ZERO,
-        });
-        state.touch(Finger::Up { hold: 1 });
-        state.touch(Finger::Down {
-            hold: 2,
-            owner: 1,
-            at: Pos2::ZERO,
-        });
-        assert_eq!(state.states[1], [1, 2, 1]);
-        state.touch(Finger::Cancel { hold: 2 });
-        assert_eq!(state.states[1], [2, 1, 1]);
-    }
-
-    #[test]
-    fn a_fader_follows_its_newest_finger_without_a_jump() {
-        let mut state = shown(&[]);
-        let at = |y| Pos2::new(0.0, y);
-        state.touch(Finger::Down {
-            hold: 1,
-            owner: 0,
-            at: at(500.0),
-        });
-        state.touch(Finger::Move {
-            hold: 1,
-            at: at(530.0),
-        });
-        assert!((state.places[1][0] - 0.3).abs() < 1e-6);
-        // A second finger takes it where it stands; the first lets go.
-        state.touch(Finger::Down {
-            hold: 2,
-            owner: 0,
-            at: at(0.0),
-        });
-        state.touch(Finger::Move {
-            hold: 1,
-            at: at(600.0),
-        });
-        state.touch(Finger::Move {
-            hold: 2,
-            at: at(10.0),
-        });
-        assert!((state.places[1][0] - 0.4).abs() < 1e-6);
-        state.touch(Finger::Cancel { hold: 2 });
-        assert!((state.places[1][0] - 0.3).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_switch_clicks_into_its_places_and_a_tempo_fader_into_its_centre() {
-        let switch = Travel { stops: 3, ..FADER };
-        assert_eq!(switch.settle(0.3), 0.5);
-        assert_eq!(switch.settle(0.2), 0.0);
-        let tempo = Travel {
-            centre: true,
-            ..FADER
-        };
-        assert_eq!(tempo.settle(0.53), 0.5);
-        assert_eq!(tempo.settle(0.56), 0.56);
-    }
-
-    #[test]
-    fn every_slide_finds_its_cap_and_starts_where_it_is_drawn() {
-        let find = |product, name: &str| {
-            let board = crate::product::board(product, false).unwrap();
-            let kind = board.kind(board.control(name).unwrap()).unwrap();
-            rig(&board, kind, name).unwrap()
-        };
-        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
-        // The channel fader: its cap, the cap's line, the slot's travel.
-        let fader = find(Product::Mx1(4), "ch1_fader");
-        assert_eq!(fader.moved.len(), 2);
-        assert!(near(fader.travel.span, 275.05) && fader.travel.axis == 1);
-        // The assign switch at A carries its light; phones sits at stereo.
-        let assign = find(Product::Mx1(4), "ch1_assign");
-        assert!(near(assign.travel.start, 0.0) && assign.moved.len() == 3);
-        assert!(near(find(Product::Mx1(4), "phones_mono").travel.start, 1.0));
-        // The direction lever at forward leaves a socket where its light was.
-        let lever = find(Product::Pl1, "direction");
-        assert!(near(lever.travel.start, 0.5) && near(lever.travel.span, 56.0));
-        assert!(lever.socket.is_some());
-        for (product, n) in [(Product::Mx1(4), 15), (Product::Pl1, 2)] {
-            let board = crate::product::board(product, false).unwrap();
-            let kinds = board.kinds.iter();
-            let rigs =
-                kinds.filter_map(|k| rig(&board, k, &board.controls[usize::from(k.control)]));
-            assert_eq!(rigs.count(), n, "{product:?}");
-        }
-    }
-
-    #[test]
-    fn every_light_of_the_mixer_lies_in_its_row() {
-        let board = crate::product::board(Product::Mx1(4), false).unwrap();
-        let act = |name: &str| {
-            let kind = board.kind(board.control(name).unwrap()).unwrap();
-            act(kind, name).unwrap().0
-        };
-        assert!(matches!(
-            act("scfx_noise"),
-            Act::Light {
-                row: Some(1),
-                stays: false,
-                ..
-            }
-        ));
-        assert!(matches!(
-            act("bfx_echo"),
-            Act::Light {
-                row: Some(2),
-                stays: true,
-                ..
-            }
-        ));
-        assert!(matches!(
-            act("bfx_ch1"),
-            Act::Light {
-                row: Some(0),
-                stays: true,
-                ..
-            }
-        ));
-        assert!(matches!(act("ch1_cue"), Act::Light { row: None, .. }));
-    }
-}
-
-#[cfg(test)]
-mod knobs {
-    use super::*;
-    use crate::product::Product;
-
-    /// The knob `name` of `product` as drawn.
-    fn find(product: Product, name: &str) -> Dial {
-        let board = crate::product::board(product, false).unwrap();
-        dial(&board, board.kind(board.control(name).unwrap()).unwrap()).unwrap()
-    }
-
-    /// As a knob that turns, without its looks.
-    fn knob(d: &Dial) -> Knob {
-        Knob {
-            rect: d.rect,
-            centre: d.centre,
-            bipolar: d.bipolar,
-            start: d.start,
-            pointer: Vec::new(),
-            dots: Vec::new(),
-            off: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn every_knob_points_where_its_dots_are_lit() {
-        let board = crate::product::board(Product::Mx1(4), false).unwrap();
-        let mut n = 0;
-        for kind in &board.kinds {
-            let name = &board.controls[usize::from(kind.control)];
-            let Some(d) = dial(&board, kind) else {
-                continue;
-            };
-            n += 1;
-            // Its dots, the looks before its pointer's three.
-            let drawn = d.hidden.len() - 3;
-            assert_eq!(knob(&d).lit(d.start).count(), drawn, "{name}");
-        }
-        assert_eq!(n, 30);
-        let trim = find(Product::Mx1(4), "ch1_trim");
-        assert!(!trim.bipolar && (trim.start - 0.55).abs() < 0.01);
-        for name in ["ch1_eq_hi", "ch1_filter", "master_filter"] {
-            let d = find(Product::Mx1(4), name);
-            assert!(d.bipolar && (d.start - 0.5).abs() < 0.01, "{name}");
-        }
-        assert!(!find(Product::Mx1(4), "mic_level").bipolar);
-    }
-
-    #[test]
-    fn the_weight_knob_lights_its_ring_up_to_its_pointer() {
-        let d = find(Product::Pl1, WEIGHT);
-        assert!(!d.bipolar && d.hidden.len() == DOTS + 3);
-        // It draws its dots unlit too, where the mixer's knobs draw none.
-        assert!(d.off.is_some() && find(Product::Mx1(4), "ch1_trim").off.is_none());
-        // The cap stands in the middle of its ring of dots.
-        let board = crate::product::board(Product::Pl1, false).unwrap();
-        let ring: Vec<f32> = (board.looks.iter())
-            .filter(|p| (31..=51).contains(&p.item))
-            .map(|p| p.bounds.center().distance(d.centre))
-            .collect();
-        let (lo, hi) = (ring.iter()).fold((f32::MAX, 0f32), |(l, h), &r| (l.min(r), h.max(r)));
-        assert!(ring.len() == DOTS && hi - lo < 0.5, "{ring:?}");
-        // Its pointer, drawn in its carrier's space, lies on its cap.
-        for &i in &d.pointer {
-            let r = match &board.looks[i].look {
-                Look::Box(b) => b.rect,
-                Look::Art(a) => a.icon.view,
-                _ => unreachable!(),
-            };
-            assert!(r.center().distance(d.centre) < 30.0, "{r:?}");
-        }
-        let k = knob(&d);
-        assert_eq!(k.settle(0.52), 0.52);
-        assert_eq!(k.lit(0.5), 0..=10);
-    }
-
-    #[test]
-    fn a_knob_turns_with_a_finger_up_and_a_bipolar_one_falls_into_its_centre() {
-        let mut state = State {
-            shown: 1,
-            zones: vec![0, 1],
-            ..State::default()
-        };
-        let trim = knob(&find(Product::Mx1(4), "ch1_trim"));
-        let eq = knob(&find(Product::Mx1(4), "ch1_eq_hi"));
-        state.turns[1] = vec![trim.start, eq.start];
-        state.live = Arc::new(Live {
-            knobs: vec![trim, eq],
-            ..Live::default()
-        });
-        let at = |y| Pos2::new(0.0, y);
-        state.touch(Finger::Down {
-            hold: 1,
-            owner: 0,
-            at: at(100.0),
-        });
-        state.touch(Finger::Move {
-            hold: 1,
-            at: at(100.0 - TURN / 10.0),
-        });
-        assert!((state.turns[1][0] - 0.65).abs() < 1e-4);
-        state.touch(Finger::Cancel { hold: 1 });
-        assert!((state.turns[1][0] - 0.55).abs() < 0.01);
-        state.touch(Finger::Down {
-            hold: 2,
-            owner: 1,
-            at: at(100.0),
-        });
-        state.touch(Finger::Move {
-            hold: 2,
-            at: at(100.0 + TURN),
-        });
-        assert_eq!(state.turns[1][1], 0.0);
-        assert_eq!(state.live.knobs[1].lit(0.0), 0..=10);
-        state.touch(Finger::Move {
-            hold: 2,
-            at: at(103.0),
-        });
-        assert_eq!(state.turns[1][1], 0.5);
-        state.touch(Finger::Up { hold: 2 });
-        assert!(state.held.is_empty());
-    }
-}
+mod tests;

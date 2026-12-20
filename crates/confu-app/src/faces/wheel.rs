@@ -125,6 +125,15 @@ fn wrapped(a: f32) -> f32 {
 }
 
 impl Spin {
+    /// Places the platter after a keyboard or assistive adjustment.
+    pub(super) fn set_angle(&mut self, angle: f32) {
+        *self = Self {
+            angle,
+            aim: angle,
+            ..Self::default()
+        };
+    }
+
     /// A finger `hold` lands at `bearing`, working the wheel by `touch`;
     /// it takes the wheel from any other.
     pub fn grab(&mut self, hold: u64, touch: Touch, bearing: f32) {
