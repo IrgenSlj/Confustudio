@@ -22,6 +22,7 @@ const READ_BY: &[(&str, &str)] = &[
     ("docs/COMMANDS.md", "confu-song"),
     // The manual, whose sections the strings table links to.
     ("docs/MANUAL.md", "confu-widgets"),
+    ("docs/MANUAL-REFERENCE.md", "confu-widgets"),
 ];
 
 /// Which rows a change reaches.

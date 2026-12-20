@@ -1,4 +1,4 @@
-//! The manual's format (docs/ARCHITECTURE.md, D7): one Markdown file, two
+//! The manual's format (docs/ARCHITECTURE.md, D7): two Markdown files, two
 //! readings. In a section the text before `<!-- more -->` is in Short and
 //! Full; the rest is Full only. The interface's strings table links into it
 //! as short text does.
@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 const MORE: &str = "<!-- more -->";
 const MANUAL: &str = "docs/MANUAL.md";
+const REFERENCE: &str = "docs/MANUAL-REFERENCE.md";
 const STRINGS: &str = "crates/confu-widgets/src/strings.rs";
 
 pub fn check() -> Result {
@@ -15,7 +16,7 @@ pub fn check() -> Result {
         let path = root().join(path);
         std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
     };
-    let manual = read(MANUAL)?;
+    let manual = load()?;
     let mut problems = problems(&manual);
     if problems.is_empty() {
         problems = table_problems(&manual, &read(STRINGS)?);
@@ -25,6 +26,12 @@ pub fn check() -> Result {
         return Err(format!("{STRINGS}:\n{}", problems.join("\n")));
     }
     Err(format!("{MANUAL}:\n{}", problems.join("\n")))
+}
+
+fn load() -> Result<String> {
+    let read =
+        |file| std::fs::read_to_string(root().join(file)).map_err(|e| format!("{file}: {e}"));
+    Ok(read(MANUAL)? + &read(REFERENCE)?)
 }
 
 /// Everything wrong with the links in the strings table, whose rows run
@@ -131,7 +138,11 @@ fn read(text: &str) -> (Vec<String>, BTreeMap<String, bool>) {
             s.short = true;
         }
         for target in links(raw) {
-            match target.strip_prefix('#') {
+            let section = target
+                .strip_prefix("MANUAL.md")
+                .or_else(|| target.strip_prefix("MANUAL-REFERENCE.md"))
+                .unwrap_or(target);
+            match section.strip_prefix('#') {
                 Some(t) => s.links.push((n, t.to_owned(), in_short)),
                 None => out.push(format!("{n}: links stay inside the manual: {target}")),
             }
@@ -207,15 +218,14 @@ mod tests {
 
     #[test]
     fn the_manual_is_sound() {
-        let text = include_str!("../../docs/MANUAL.md");
-        assert_eq!(problems(text), Vec::<String>::new());
+        assert_eq!(problems(&load().unwrap()), Vec::<String>::new());
     }
 
     #[test]
     fn pattern_d7_the_strings_link_to_short_sections() {
-        let manual = include_str!("../../docs/MANUAL.md");
+        let manual = load().unwrap();
         let table = include_str!("../../crates/confu-widgets/src/strings.rs");
-        assert_eq!(table_problems(manual, table), Vec::<String>::new());
+        assert_eq!(table_problems(&manual, table), Vec::<String>::new());
         let manual = "# T\n## A\nshort\n## B\n<!-- more -->\nfull\n";
         let table = |row: &str| format!("x\nstrings! {{\n{row}\n}}\n[c](#none)\n");
         assert!(table_problems(manual, &table("X: \"[a](#a)\";")).is_empty());

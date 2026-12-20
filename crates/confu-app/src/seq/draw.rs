@@ -1,0 +1,418 @@
+//! The sequencer tray, pad faces and their keyboard controls.
+
+use super::*;
+
+/// Draws the sequencer in `middle`.
+pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: &mut Asks) {
+    let (session, tokens, modes) = (cx.session, cx.tokens, cx.modes);
+    let playing = cx.playing();
+    let c = &tokens.colours;
+    let grid = Grid::of(middle);
+    let painter = ui.painter();
+    paint::rounded_box(
+        painter,
+        middle,
+        CornerRadius::same(WELL_CORNER),
+        c.recess,
+        &tokens.shadows.well,
+    );
+    tray(ui, &grid, c.fn_column);
+    let focus = Focus::of(session);
+    let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
+    let playing_bar = playing.map(|step| step / PAGE);
+    bar::show(
+        ui,
+        &grid,
+        session,
+        (lit, state.held, playing_bar),
+        tokens,
+        asks,
+    );
+    let Some(focus) = focus else {
+        return;
+    };
+    let bar = session.selection().bar();
+    let picks = session.selection().picks();
+    state.faces.fit(grid.pads[0].size());
+    let light = light(focus.track, c);
+    functions::show(ui, &grid, (&focus, bar), modes, (tokens, light[1]), asks);
+    asks.keys = modes.keys(focus.track);
+    if asks.keys {
+        for (i, &rect) in grid.pads.iter().enumerate() {
+            let semis = modes.semitone(i);
+            let key = Note {
+                index: i,
+                name: play::name(focus.track, semis).unwrap_or_default(),
+                chord: modes.chords,
+                scale: play::on_scale(focus.track, semis),
+                root: play::is_root(semis),
+                struck: cx.sounding.struck(i),
+            };
+            play_control(ui, rect, &key, asks);
+            draw_key(ui, rect, &key, light, tokens, &mut state.faces);
+            asks.pads.push((id(i).value(), rect, i));
+        }
+        return;
+    }
+    for (i, &rect) in grid.pads.iter().enumerate() {
+        let step = bar * PAGE + i;
+        let pad = Pad {
+            index: i,
+            step,
+            within: step < focus.length(),
+            on: focus.step(step),
+            picked: picks.contains(step),
+            pressed: state.pads.pressed(step),
+            now: playing == Some(step),
+        };
+        control(ui, rect, &pad, (&focus, modes), asks);
+        draw(ui, rect, &pad, light, tokens, &mut state.faces);
+        if pad.within {
+            asks.pads.push((id(i).value(), rect, step));
+        }
+    }
+}
+
+/// The function keys' tray: a ribbed recess in the column's colour with a
+/// rim around it.
+fn tray(ui: &Ui, grid: &Grid, fill: Rgba) {
+    let (painter, rect) = (ui.painter(), grid.functions);
+    let rim = CornerRadius::same(TRAY_CORNER + KEY_SPACE as u8);
+    painter.rect_filled(grid.tray, rim, colour(fill));
+    let corners = CornerRadius::same(TRAY_CORNER);
+    paint::rounded_box(painter, rect, corners, fill, &TRAY_SHADOW);
+    let ribs = painter.with_clip_rect(rect.shrink(f32::from(TRAY_CORNER) / 2.0));
+    let mut y = rect.bottom();
+    while y > rect.top() {
+        let line = Rect::from_min_max(pos2(rect.left(), y - 1.0), pos2(rect.right(), y));
+        ribs.rect_filled(line, 0.0, colour(RIB));
+        y -= RIB_EVERY;
+    }
+}
+
+/// One pad as it stands this frame.
+struct Pad<'a> {
+    /// Its place on the page, from the top left.
+    index: usize,
+    /// Its step in the sequence.
+    step: usize,
+    /// Within the track's length: it plays and takes fingers.
+    within: bool,
+    on: Option<&'a Step>,
+    picked: bool,
+    /// A finger is on it, and whether it holds it.
+    pressed: Option<bool>,
+    /// The playhead is on it.
+    now: bool,
+}
+
+/// The `index`th pad's id: by place, so the cursor stays put as the page
+/// turns.
+pub(crate) fn id(index: usize) -> Id {
+    Id::unique(("pad", index))
+}
+
+/// Paints a pad: its cap with the sheen, the glow of its step, the cursor
+/// or the pick around it, and its number.
+fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, faces: &mut Faces) {
+    let c = &tokens.colours;
+    let mut painter = ui.painter().clone();
+    let stands: &[Layer] = if pad.within { &PAD_SHADOW } else { &OUT_SHADOW };
+    let mut rect = paint::face_in(rect, stands, stands);
+    match pad.pressed {
+        Some(true) => rect = Rect::from_center_size(rect.center(), rect.size() * HELD),
+        Some(false) => rect = rect.translate(vec2(0.0, SINK)),
+        None => {}
+    }
+    let sheen = faces.sheen(ui.ctx(), c.sheen);
+    if !pad.within {
+        painter.multiply_opacity(OUT_OPACITY);
+        paint::faced_box(
+            &painter,
+            rect,
+            CORNERS,
+            (grey(c.pad), Some(sheen)),
+            &OUT_SHADOW,
+        );
+    } else {
+        let beat = pad.index.is_multiple_of(BEAT);
+        let mut shadow = PAD_SHADOW.to_vec();
+        if beat {
+            let line = mix(c.pad_ink, Rgba { a: 0, ..c.pad_ink }, 1.0 - BEAT_LINE);
+            shadow.push(Layer {
+                inset: true,
+                offset: [0.0, 3.0],
+                blur: 0.0,
+                spread: 0.0,
+                colour: line,
+            });
+        }
+        paint::faced_box(&painter, rect, CORNERS, (c.pad, Some(sheen)), &shadow);
+    }
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    if let Some(step) = pad.on.filter(|_| pad.within) {
+        let glow = faces.glow(ui.ctx(), light, step.accent);
+        let shown = GLOW_LEAST + GLOW_VELOCITY * step.velocity as f32;
+        let tint = Color32::WHITE.gamma_multiply(shown);
+        painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+        if step.accent {
+            let ring = Stroke::new(ACCENT_RING, colour(light[1]).gamma_multiply(shown));
+            painter.rect_stroke(rect, CORNERS, ring, StrokeKind::Inside);
+        }
+    }
+    if pad.now && pad.within {
+        if pad.on.is_none() {
+            let glow = faces.glow(ui.ctx(), light, false);
+            let tint = Color32::WHITE.gamma_multiply(NOW_GLOW);
+            painter
+                .add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+        }
+        ring(&painter, rect, 0.0, NOW_MILK, c.milk_50);
+        ring(&painter, rect, NOW_MILK, NOW_LED, light[1]);
+    }
+    // The printed dots, white over a lit pad.
+    let lit = pad.on.is_some() && pad.within;
+    let print = Dotted {
+        pitch: tokens.sizes.pad_dot_pitch,
+        size: tokens.sizes.pad_dot_size,
+    };
+    print.paint(
+        &painter,
+        (rect, CORNERS),
+        if lit { c.pad_dot_lit } else { c.pad_dot },
+        rect.min,
+    );
+    let ring = if ui.memory(|m| m.has_focus(id(pad.index))) {
+        Some(c.focus)
+    } else {
+        pad.picked.then_some(PICKED)
+    };
+    if let Some(ink) = ring {
+        outline(&painter, rect, ink);
+    }
+    let ink = colour(if lit { c.milk_50 } else { c.pad_ink });
+    let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
+    painter.text(
+        rect.min + NUMBER_INSET,
+        egui::Align2::LEFT_TOP,
+        format!("{:02}", pad.step + 1),
+        font.clone(),
+        ink.gamma_multiply(NUMBER_OPACITY),
+    );
+    if let Some(beat) = beat(pad) {
+        painter.text(
+            rect.max - BEAT_INSET,
+            egui::Align2::RIGHT_BOTTOM,
+            beat,
+            font,
+            ink,
+        );
+    }
+}
+
+/// Where a beat starts on `pad`, as its bar and beat from 1: `1.2`.
+fn beat(pad: &Pad<'_>) -> Option<String> {
+    (pad.index.is_multiple_of(BEAT))
+        .then(|| format!("{}.{}", pad.step / PAGE + 1, pad.index / BEAT + 1))
+}
+
+/// The pad as a control for keys and assistive tools: focusable within
+/// the length and read as a toggle. Focused, it is the step cursor: the
+/// arrows move the focus among the pads, left and right on past the page
+/// shown, and Enter or Space switches it.
+fn control(
+    ui: &Ui,
+    rect: Rect,
+    pad: &Pad<'_>,
+    (focus, modes): (&Focus<'_>, &Modes),
+    asks: &mut Asks,
+) {
+    let sense = if pad.within {
+        Sense::focusable_noninteractive()
+    } else {
+        Sense::hover()
+    };
+    let r = ui.interact(rect, id(pad.index), sense);
+    let label = Text::Pad.with(pad.step + 1);
+    let on = pad.on.is_some();
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, pad.within, on, &label));
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        if !pad.within {
+            node.set_description(Text::PastLength.name());
+            return;
+        }
+        let beat = beat(pad).map(|beat| Text::PadBeat.with(beat));
+        let velocity = (pad.on).map(|step| Text::PadVelocity.with((step.velocity * 100.0).round()));
+        let said: Vec<String> = beat.into_iter().chain(velocity).collect();
+        if !said.is_empty() {
+            node.set_description(said.join(", "));
+        }
+        // Read when asked, never announced at every step.
+        if pad.now {
+            node.set_aria_current(accesskit::AriaCurrent::Step);
+        }
+        node.add_action(accesskit::Action::Click);
+    });
+    if !pad.within {
+        return;
+    }
+    // Among the pads of this page within the length.
+    let shown = focus
+        .length()
+        .saturating_sub(pad.step - pad.index)
+        .min(PAGE);
+    let (toggles, past) = presses(ui, &r, pad.index, shown);
+    if past != 0 {
+        asks.actions.push(Action::Cursor(past));
+    }
+    // Each press switches it again: an even count leaves it.
+    if toggles % 2 == 1 {
+        asks.actions
+            .push(Action::Edit(focus.toggle(pad.step, modes)));
+    }
+}
+
+/// The presses on the `index`th pad `r` this frame: assistive clicks, and
+/// focused, Enter or Space. Focused, the arrows move the focus among the
+/// first `shown` pads; with them, how far left or right they went past
+/// those, and 0 if they did not.
+fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> (usize, isize) {
+    let clicks = ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));
+    if !r.has_focus() {
+        return (clicks, 0);
+    }
+    let filter = EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..EventFilter::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+    // Taken, so the pad the focus moves to this frame does not move it
+    // again.
+    let (across, rows, presses) = ui.input_mut(|i| {
+        let mut n = |key| keys::take(i, Modifiers::NONE, key);
+        let (right, left, down, up) = (
+            n(Key::ArrowRight),
+            n(Key::ArrowLeft),
+            n(Key::ArrowDown),
+            n(Key::ArrowUp),
+        );
+        let presses = keys::presses(i);
+        let signed = |a: usize, b: usize| a as isize - b as isize;
+        (signed(right, left), signed(down, up), presses)
+    });
+    let presses = clicks + presses;
+    let moved = across + COLUMNS as isize * rows;
+    match index.checked_add_signed(moved).filter(|&to| to < shown) {
+        Some(to) if moved != 0 => ui.memory_mut(|m| m.request_focus(id(to))),
+        None if rows == 0 => return (presses, across),
+        _ => {}
+    }
+    (presses, 0)
+}
+
+/// A key as it stands this frame.
+struct Note {
+    /// Its place on the page, from the top left.
+    index: usize,
+    /// The note it plays, named.
+    name: String,
+    /// It plays a chord on that note.
+    chord: bool,
+    /// On the track's scale; the root at some octave.
+    scale: bool,
+    root: bool,
+    /// A finger or a key holds it.
+    struck: bool,
+}
+
+/// A key as a control for keys and assistive tools: a button named for
+/// what it plays. A press plays it for a tap's length.
+fn play_control(ui: &Ui, rect: Rect, key: &Note, asks: &mut Asks) {
+    let r = ui.interact(rect, id(key.index), Sense::focusable_noninteractive());
+    let label = if key.chord {
+        Text::PlayChord.with(&key.name)
+    } else {
+        Text::PlayNote.with(&key.name)
+    };
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &label));
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        if !key.scale {
+            node.set_description(Text::OffScale.name());
+        }
+        node.add_action(accesskit::Action::Click);
+    });
+    if presses(ui, &r, key.index, PAGE).0 > 0 {
+        asks.actions.push(Action::Tap(key.index));
+    }
+}
+
+/// Paints a key: a pad's cap, glowing faintly on the scale, brighter at
+/// the root and fully while struck, the root's dot and the note's name.
+fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, faces: &mut Faces) {
+    let c = &tokens.colours;
+    let painter = ui.painter();
+    let rect = paint::face_in(rect, &PAD_SHADOW, &PAD_SHADOW);
+    let rect = if key.struck {
+        rect.translate(vec2(0.0, SINK))
+    } else {
+        rect
+    };
+    let sheen = faces.sheen(ui.ctx(), c.sheen);
+    paint::faced_box(painter, rect, CORNERS, (c.pad, Some(sheen)), &PAD_SHADOW);
+    let shown = match (key.struck, key.root, key.scale) {
+        (true, ..) => KEY_STRUCK,
+        (false, true, true) => KEY_ROOT_SCALE,
+        (false, true, false) => KEY_ROOT,
+        (false, false, true) => KEY_SCALE,
+        (false, false, false) => 0.0,
+    };
+    if shown > 0.0 {
+        let glow = faces.glow(ui.ctx(), light, false);
+        let tint = Color32::WHITE.gamma_multiply(shown);
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+    }
+    // Milk reads only on a deep glow; a faint one keeps the dark ink.
+    let ink = colour(if shown >= KEY_ROOT {
+        c.milk_50
+    } else {
+        c.pad_ink
+    });
+    if key.root {
+        let dot = Rect::from_min_size(rect.min + ROOT_INSET, Vec2::splat(ROOT_DOT));
+        let glow = Layer {
+            inset: false,
+            offset: [0.0, 0.0],
+            blur: ROOT_DOT,
+            spread: 0.0,
+            colour: light[1],
+        };
+        let round = CornerRadius::same((ROOT_DOT / 2.0) as u8);
+        paint::rounded_box(painter, dot, round, c.milk_50, &[glow]);
+    }
+    let font = FontId::new(KEY_NAME, FontFamily::Monospace);
+    let at = pos2(rect.left() + NAME_INSET.x, rect.bottom() - NAME_INSET.y);
+    painter.text(at, egui::Align2::LEFT_BOTTOM, &key.name, font, ink);
+    if ui.memory(|m| m.has_focus(id(key.index))) {
+        outline(painter, rect, c.focus);
+    }
+}
+
+/// A ring just outside a pad: the cursor, or the pick.
+fn outline(painter: &egui::Painter, rect: Rect, ink: Rgba) {
+    ring(painter, rect, OUTLINE_GAP, OUTLINE, ink);
+}
+
+/// A ring `width` wide around a pad, `gap` from it, rounded with it.
+fn ring(painter: &egui::Painter, rect: Rect, gap: f32, width: f32, ink: Rgba) {
+    let wider = |r: u8| r + gap as u8;
+    let around = CornerRadius {
+        nw: wider(CORNERS.nw),
+        ne: wider(CORNERS.ne),
+        sw: wider(CORNERS.sw),
+        se: wider(CORNERS.se),
+    };
+    let stroke = Stroke::new(width, colour(ink));
+    painter.rect_stroke(rect.expand(gap), around, stroke, StrokeKind::Outside);
+}

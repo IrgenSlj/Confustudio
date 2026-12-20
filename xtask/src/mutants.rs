@@ -42,6 +42,7 @@ const CORE: &[&str] = &[
     "crates/confu-engine/src/metronome.rs",
     "crates/confu-engine/src/midi.rs",
     "crates/confu-engine/src/modulation.rs",
+    "crates/confu-engine/src/process.rs",
     "crates/confu-engine/src/receive.rs",
     "crates/confu-engine/src/repeat.rs",
     "crates/confu-engine/src/readout.rs",
